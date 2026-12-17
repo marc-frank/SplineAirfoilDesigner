@@ -223,8 +223,10 @@ pub struct MixState {
     pub(crate) hover_now: Option<usize>,
     /// The spoke the chart drew lit on the last frame (the tests read it).
     pub lit_spoke: Option<usize>,
+    /// The column's Add airfoil button of this frame, for the list it opens.
+    pub(crate) add_button: Option<egui::Response>,
     /// The Add airfoil list was opened by the invitation's button, not
-    /// the table's: it stays under the one that opened it.
+    /// the column's: it stays under the one that opened it.
     pub(crate) add_from_invitation: bool,
     /// Where the button that showed the Add airfoil list last was: the
     /// list stays there while open when neither button is on screen.
@@ -291,6 +293,7 @@ impl Default for MixState {
             hovered: None,
             hover_now: None,
             lit_spoke: None,
+            add_button: None,
             add_from_invitation: false,
             add_anchor: None,
             gesture: Gesture::default(),
@@ -486,6 +489,24 @@ fn shape_of(run: &Run, placed: &[BSpline]) -> Shape {
         camber: shape.map(|s| (s.max_camber, s.max_camber_x)),
         radius: Some(leading_edge_radius(placed) / chord_length(placed)).filter(|r| r.is_finite()),
     }
+}
+
+/// The shape of `run`, kept in `shapes` while it has the same curves; none
+/// where it is not measured yet and no time is `left` this frame.
+fn measured(shapes: &mut HashMap<u32, (Vec<BSpline>, Shape)>, run: &Run, placed: &[BSpline], left: &mut Duration) -> Option<Shape> {
+    if let Some((of, shape)) = shapes.get(&run.number) {
+        if of == placed {
+            return Some(*shape);
+        }
+    }
+    if left.is_zero() {
+        return None;
+    }
+    let start = Instant::now();
+    let shape = shape_of(run, placed);
+    *left = left.saturating_sub(start.elapsed());
+    shapes.insert(run.number, (placed.to_vec(), shape));
+    Some(shape)
 }
 
 /// Whether `run` is of an airfoil whose points lie off unit chord (the
@@ -762,19 +783,12 @@ impl App {
         let MixState { live, shapes, .. } = &mut self.mix;
         let mix = live.as_ref()?.mix.as_ref().ok()?;
         let (run, placed) = (mix.runs.get(k)?, mix.sources.get(k)?);
-        if let Some((of, shape)) = shapes.get(&run.number) {
-            if of == placed {
-                return Some(*shape);
-            }
-        }
-        if left.is_zero() {
-            return None;
-        }
-        let start = Instant::now();
-        let shape = shape_of(run, placed);
-        *left = left.saturating_sub(start.elapsed());
-        shapes.insert(run.number, (placed.clone(), shape));
-        Some(shape)
+        measured(shapes, run, placed, left)
+    }
+
+    /// The shape of `run`, a stored mix, as [`Self::mixed_shape`] measures.
+    pub(crate) fn run_shape(&mut self, run: &Run, left: &mut Duration) -> Option<Shape> {
+        measured(&mut self.mix.shapes, run, &core::as_it_lies(run), left)
     }
 
     /// Puts the current mix on its profile: the mix as its curve, the
@@ -791,7 +805,7 @@ impl App {
             .iter()
             .zip(&names)
             .map(|(&(i, n), name)| {
-                let fit = self.fit_items(i, false).into_iter().find(|(m, _)| *m == n).map(|(_, t)| t).unwrap_or_default();
+                let fit = self.fit_items(i).into_iter().find(|(m, _)| *m == n).map(|(_, t)| t).unwrap_or_default();
                 i18n::tf("mixing-source-tip", &[("name", name.as_str().into()), ("fit", fit.into())])
             })
             .collect();
@@ -993,6 +1007,18 @@ impl App {
         }
         // A source fitted again under its number mixes into another curve.
         matches!(self.current_mix(), Some(Ok(mix)) if mix.fit.section_control_points == run.result.section_control_points && mix.fit.section_knots == run.result.section_knots)
+    }
+
+    /// The stored mix the sheet shows: the one being adjusted, else the one
+    /// the mix is already.
+    pub(crate) fn mix_shown(&mut self) -> Option<u32> {
+        if let Some(a) = self.mix.adjusting {
+            return Some(a.run);
+        }
+        if self.no_mix_why().is_some() {
+            return None;
+        }
+        self.mix_in_project()
     }
 
     /// "In the project as run 7, naca2412".
@@ -1332,6 +1358,7 @@ impl App {
             chosen.push(Chosen { airfoil: airfoil.key, name, run, weight: source.weight, locked: source.locked, gone });
         }
         let name = file.airfoil(run.airfoil).map(|a| a.outline.display_name().to_string()).unwrap_or_default();
+        let lost = self.mix_to_keep().is_some();
         self.mix_step(|app| {
             app.mix.chosen = chosen;
             app.mix.missing = missing;
@@ -1345,7 +1372,9 @@ impl App {
         });
         self.mix_is_kept(number);
         self.set_mode(Mode::Mixing);
-        self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
+        // One the project does not hold was let go: how to get it back.
+        let said = if lost { "mixing-status-adjusting-undo" } else { "mixing-status-adjusting" };
+        self.set_status(i18n::tf(said, &[("name", name.into()), ("run", number.into())]));
     }
 
     /// Stop adjusting: the mix stays, as a new one (Add to project adds it
@@ -1921,6 +1950,8 @@ impl App {
                 widgets::rule(ui, &p);
                 chart = self.mix_weights_group(ui);
                 widgets::rule(ui, &p);
+                self.mix_airfoils_group(ui);
+                widgets::rule(ui, &p);
                 self.mix_facts_group(ui);
             });
             let room = free - (scrolled.content_size.y - chart);
@@ -1974,7 +2005,7 @@ impl App {
     }
 
     /// A group's head in the mix column: its name in Base Bold.
-    fn mix_group_head(ui: &mut Ui, p: &Palette, name: &str) -> crate::theme::GridRow {
+    pub(crate) fn mix_group_head(ui: &mut Ui, p: &Palette, name: &str) -> crate::theme::GridRow {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = SettingsGrid::of(ui.ctx()).row(rect.shrink2(Vec2::new(size::INSET, 0.0)));
         ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, name, crate::fonts::bold_id(typeface::BASE), p.ink);

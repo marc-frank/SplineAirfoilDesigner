@@ -1366,13 +1366,13 @@ tool and spend no new tokens: the radar chart is its one bold element.
   again are disabled: a click that adds is answered where it was made,
   the status line only repeats it.
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
-  helper for both): the sheet over the table, the rule between them, its
+  helper for both): the sheet over the list of the mixes, the rule between them, its
   height, folding and Ctrl+Shift+E the log's. No report column, no trace.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, its count or "Adjusting run 7" in pencil,
   and at the right Export (the title row's whole-sheet action, as
   Fitting's), before it New mix while there is a mix to let go (a push
-  button in words, as the table's plus adds an airfoil to this one), and
+  button in words, as the column's plus adds an airfoil to this one), and
   before that, while a stored mix is adjusted, Stop adjusting (a flat
   `Cross`). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
@@ -1382,47 +1382,49 @@ tool and spend no new tokens: the radar chart is its one bold element.
   its spoke, or its line under the pointer) in ink with its label, the
   only label. The legend strip is Fitting's, without Deviation, its
   choices shared with Fitting.
-- **The table** in the log's place: a bar row (30, frame) with Airfoils
-  in Base Bold, the count in pencil, Add airfoil (`Plus`) and apart the
-  hide chevron at its right, as the log's; the notices; the heads (34,
-  frame, the log's head style, a rule under them, not sorted: the order
-  is the spokes');
-  rows of 30 banded and filled under the pointer as the log's
-  (`log::row_fill`), the row lit from the profile or the chart filled as
-  under the pointer. A row, packed from the left as the log's columns
-  are: the thumbnail (pencil, ink when lit), the name (the column as
-  wide as the longest name), the fit dropdown, the weight field (84,
-  named "Weight of {name}"), the lock toggle, the fit's max thickness and
+- **The airfoils mixed**, a group of the column between Weights and Mix:
+  its head in Base Bold with Add airfoil (`Plus`) in the slot, then rows
+  of 30 in the order of the spokes, the row lit from the profile or the
+  chart filled as under the pointer. A row: the thumbnail (pencil, ink
+  when lit), the name (its fit and measures on hover), a `ChevronDown`
+  with the fits to choose from only where there are several, the weight
+  field (70, named "Weight of {name}"), the lock toggle and remove
+  (`Delete`, the bin a run is deleted with) at the slot's right edge. An
+  airfoil neither on unit chord nor aligned has `Align` (14, alert) after
+  its name, and a line under the rows counts them after the same glyph:
+  the mix takes every fit as it lies, so it is the user's to align. An
+  airfoil without a fit of the group keeps its row, its lamp before the
+  name in alert, all but remove disabled; the notice under the rows says
+  so and offers Remove them. A source of an adjusted stored mix whose
+  airfoil is gone has a row after the others, without a thumbnail. A
+  notice without a button says which fits the stored mix named are gone
+  and replaced by the airfoil's newest.
+- **The list of the mixes** in the log's place: a bar row (30, frame) with
+  Mixes in Base Bold, the count in pencil and the hide chevron at its
+  right, as the log's; the heads (34, frame, the log's head style, a rule
+  under them, not sorted: the newest first); rows of 30 banded, filled
+  under the pointer and selected as the log's (`log::row_fill`), the mix
+  on the sheet selected. A row, packed from the left: the thumbnail, the
+  name, the run, what it is mixed of in pencil, its max thickness and
   where it is, its max camber and where it is, and its leading-edge
-  radius (numbers at the right of their columns, 12 apart, selectable;
-  an en dash where one does not apply, "sharp" for no radius; blank for
-  the few frames until a fit is measured); what is left over stands
-  before remove (`Delete`, the bin a run is deleted with) at the table's
-  right edge under the chevron. Narrow, the places and the radius go
-  first, then the name is cut to 60 at least, then the other values go,
-  then the thumbnail, then the dropdown's items shorten (then cut with an
-  ellipsis). An airfoil neither on unit chord nor aligned has `Align` (14,
-  alert) after its name, and the bar counts them in ink after the same
-  glyph: the mix takes every fit as it lies, so it is the user's to align. An
-  airfoil without a fit of the group keeps its row, its
-  lamp before the name in alert, everything else disabled; the notice
-  above the rows says so and offers Remove them. A source of an adjusted
-  stored mix whose airfoil is gone has such a row too, after the others,
-  without a thumbnail. A notice without a button says which fits the
-  stored mix named are gone and replaced by the airfoil's newest.
+  radius (numbers at the right of their columns; an en dash where one
+  does not apply, "sharp" for no radius; blank for the few frames until
+  it is measured). A click opens the mix, a right-click has Show in
+  project too. Narrow, what it is mixed of is cut to 140 first, then the
+  places and the radius go, then the other values, then the thumbnail.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
   added is dimmed with its reason in its tooltip. It stays open while
   airfoils are added, where it was when its button is no longer on
-  screen (the invitation gone with the first airfoil, the table hidden).
-  With the table hidden, the status line's chevron that shows it is
-  named "Show the airfoils" in Mixing.
+  screen (the invitation gone with the first airfoil, the column hidden).
+  With the list of the mixes hidden, the status line's chevron that shows
+  it is named "Show the mixes" in Mixing.
 - **Nothing chosen** the sheet under its title row is the invitation:
   "Add airfoils to mix" (Display), what mixing does, and Add airfoil (a
   secondary button the invitation's width) opening the list under it. In
-  a project with stored mixes a second one under it, Adjust a stored mix,
+  a project whose list of mixes is hidden a second one under it, Adjust a stored mix,
   opens a menu of them, newest first. The report of a stored mix says
   what it mixes (its five heaviest airfoils with their weights) and has
   Adjust mix, a secondary button, under it; it has no verdict and no

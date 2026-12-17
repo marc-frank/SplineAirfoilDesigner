@@ -1,50 +1,49 @@
 //! The Mixing view's body (specification 19.25), framed as the Fitting
 //! view's: the sheet (its title row with the mix's name, the profile of the
-//! mix over its sources, the legend strip) over the table of the airfoils
-//! mixed (a row an airfoil: its profile, name, fit, weight, lock, its max
-//! thickness and camber with where they are, its nose radius, remove), past the draggable rule the two views
-//! share. Nothing chosen, an invitation to add airfoils takes the sheet's
-//! place. The radar chart of the weights stands in the mix column
-//! ([`crate::mixing`]).
+//! mix over its sources, the legend strip) over the list of the mixes the
+//! project holds (a row a mix: its profile, name, run, what it is mixed of,
+//! its max thickness and camber with where they are, its nose radius; a
+//! click opens it), past the draggable rule the two views share. Nothing
+//! chosen, an invitation to add airfoils takes the sheet's place. The radar
+//! chart of the weights and the airfoils mixed stand in the mix column
+//! ([`crate::mixing`], [`crate::mix_rows`]).
 
 use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui, Vec2};
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::number as format_number;
+use spline_airfoil_designer::project::{MixSource, Run};
 
 use crate::app::App;
 use crate::i18n;
 use crate::mixing::Shape;
 use crate::radar::{RadarChart, RadarTexts};
-use crate::report::{Notice, NoticeAction};
 use crate::sheet::Regions;
 use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, Field, NumberFormat};
+use crate::widgets;
 
 /// The Add airfoil list: as wide as this, and this many rows in view.
 const LIST_WIDTH: f32 = 380.0;
 const LIST_ROWS: usize = 12;
 
-/// The weight field's width.
-const WEIGHT_WIDTH: f32 = 84.0;
-
-/// The least room of a row's name.
-const NAME_MIN: f32 = 60.0;
+/// The most room a mix's name takes, and the least what it is mixed of
+/// takes before a column of values goes.
+const NAME_MAX: f32 = 240.0;
+const MADE_MIN: f32 = 140.0;
 
 /// A cell that does not apply: an en dash, as the log's.
 const NOT_USED: &str = "\u{2013}";
 
-/// The side of the mark after the name of an airfoil that lies off unit
-/// chord.
-const MARK: f32 = 14.0;
-
-/// How long a frame measures fits of the table at most (one fit at
+/// How long a frame measures mixes of the list at most (one at
 /// least): the rows' values come in over the next frames.
 const MEASURING: Duration = Duration::from_millis(8);
 
 /// The table's columns of values: the max thickness, where it is, the max
 /// camber, where it is, the leading-edge radius.
 const VALUES: usize = 5;
+
+/// Their heads.
+const HEADS: [&str; VALUES] = ["mixing-head-thickness", "mixing-head-thickness-at", "mixing-head-camber", "mixing-head-camber-at", "mixing-head-radius"];
 
 /// Which of them a table as wide as it is has room for.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,114 +65,66 @@ impl Shown {
     }
 }
 
-/// Where the table's columns stand across a row, from `left` to `right`:
-/// the name (after the profile where there is room) as wide as the
-/// longest, then the fit dropdown (long or short items), the weight, the
-/// lock and the values there is room for ([`Shown`]), packed from the left
-/// as the log's columns are; what is left over stands before remove at the
-/// right edge.
+/// Where the list's columns stand across a row: the name (after the
+/// profile where there is room), the run, what the mix is made of and the
+/// values there is room for ([`Shown`]), packed from the left as the log's
+/// columns are.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Columns {
     profile: bool,
-    short: bool,
     shown: Shown,
     name: (f32, f32),
-    fit: (f32, f32),
-    weight: (f32, f32),
-    lock: (f32, f32),
+    run: (f32, f32),
+    made: (f32, f32),
     values: [Option<(f32, f32)>; VALUES],
-    remove: (f32, f32),
 }
 
 impl Columns {
-    /// The columns of a row from `left` to `right` with a name `name`
-    /// wide, a fit dropdown `fit` wide (of long items) and values `widths`
-    /// wide, with or without the profile and the values.
-    fn build(left: f32, right: f32, name: f32, fit: f32, widths: &[f32; VALUES], profile: bool, shown: Shown) -> Columns {
-        let icon = size::CONTROL_HEIGHT;
-        let after = |x: (f32, f32), gap: f32, width: f32| (x.1 + gap, x.1 + gap + width);
-        let name = (left, left + if profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 } + name);
-        let fit = after(name, size::LABEL_GAP, fit);
-        let weight = after(fit, size::CONTROL_GAP, WEIGHT_WIDTH);
-        let lock = after(weight, size::CONTROL_GAP, icon);
-        let mut last = lock;
+    /// The columns of rows from `left` to `right` whose names are `name`
+    /// wide at most, their runs `run`, what they are made of `made` and
+    /// the values `widths`. Where the row is narrow, what a mix is made of
+    /// is cut first, to [`MADE_MIN`]; then the places and the radius go,
+    /// then the other values, then the profile.
+    fn of(left: f32, right: f32, name: f32, run: f32, made: f32, widths: &[f32; VALUES]) -> Columns {
+        let name = |profile: bool| name.min(NAME_MAX) + if profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 };
+        let values = |shown: Shown| (0..VALUES).filter(|&k| shown.has(k)).map(|k| size::INSET + widths[k]).sum::<f32>();
+        let room = |shown: Shown, profile: bool| right - left - name(profile) - size::INSET - run - size::INSET - values(shown);
+        let ways = [(Shown::All, true), (Shown::Largest, true), (Shown::None, true), (Shown::None, false)];
+        let (shown, profile) = ways.into_iter().find(|&(s, p)| room(s, p) >= made.min(MADE_MIN)).unwrap_or((Shown::None, false));
+        let after = |x: (f32, f32), width: f32| (x.1 + size::INSET, x.1 + size::INSET + width);
+        let made_width = made.min(room(shown, profile)).max(0.0);
+        let name = (left, left + name(profile));
+        let run = after(name, run);
+        let made = after(run, made_width);
+        let mut last = made;
         let mut values = [None; VALUES];
         for k in (0..VALUES).filter(|&k| shown.has(k)) {
-            last = after(last, size::INSET, widths[k]);
+            last = after(last, widths[k]);
             values[k] = Some(last);
         }
-        Columns { profile, short: false, shown, name, fit, weight, lock, values, remove: (right - icon, right) }
-    }
-
-    /// The room the name has after the profile.
-    #[cfg(test)]
-    fn name_room(&self) -> f32 {
-        self.name.1 - self.name.0 - if self.profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 }
-    }
-
-    /// The room left over before remove.
-    fn spare(&self) -> f32 {
-        let end = match self.values.iter().flatten().last() {
-            Some(last) => last.1 + size::INSET,
-            None => self.lock.1 + size::CONTROL_GAP,
-        };
-        self.remove.0 - end
-    }
-
-    /// The columns of rows from `left` to `right` whose names are `name`
-    /// wide at most, their fits' items `full` wide at most (`short` the
-    /// short ones), the values `widths` wide: the name as wide as the
-    /// longest. Where the row is narrow the places and the radius go
-    /// first, before a name is cut; then the names are cut, but not below
-    /// [`NAME_MIN`]; before that the other values go, then the profile,
-    /// and the short items are squeezed last.
-    fn of(left: f32, right: f32, name: f32, full: f32, short: f32, widths: &[f32; VALUES]) -> Columns {
-        let least = name.min(NAME_MIN);
-        for (shown, profile, needed) in [(Shown::All, true, name), (Shown::Largest, true, least), (Shown::None, true, least), (Shown::None, false, least)] {
-            let room = Self::build(left, right, 0.0, full, widths, profile, shown).spare();
-            if room >= needed {
-                return Self::build(left, right, name.min(room), full, widths, profile, shown);
-            }
-        }
-        let room = Self::build(left, right, 0.0, 0.0, widths, false, Shown::None).spare();
-        let fit = short.min(room - least).max(size::FIELD_MIN_WIDTH);
-        let name = name.min(Self::build(left, right, 0.0, fit, widths, false, Shown::None).spare()).max(0.0);
-        Columns { short: true, ..Self::build(left, right, name, fit, widths, false, Shown::None) }
+        Columns { profile, shown, name, run, made, values }
     }
 }
 
-/// What a row of the table shows of its airfoil, found once a frame for
-/// all rows: every weight is of the others too.
-#[derive(Debug, Clone, Copy, Default)]
-struct RowFacts {
-    /// The fit mixed; none, left out.
-    fit: Option<u32>,
-    /// The weight and lock as mixed.
-    weight: f64,
-    locked: bool,
-    /// Its weight may be locked (two others stay unlocked).
-    may_lock: bool,
-    /// Its place in the mix.
-    place: usize,
-    /// It lies off unit chord and is not aligned.
-    off_chord: bool,
+/// A mix the project holds, as its row says it.
+struct StoredMix {
+    run: std::sync::Arc<Run>,
+    name: String,
+    /// "Run 5", and "naca2412 0.60, naca0012 0.40".
+    number: String,
+    made: String,
 }
 
 /// Runs `add` in `rect`, left to right with no spacing, centred on it.
-fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(crate) fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::left_to_right(Align::Center)));
     child.spacing_mut().item_spacing.x = 0.0;
     add(&mut child)
 }
 
-/// The span `x` across `row`.
-fn span(row: Rect, x: (f32, f32)) -> Rect {
-    Rect::from_x_y_ranges(x.0..=x.1, row.y_range())
-}
-
 /// A share of the chord in percent: "12.0%".
 fn percent(v: f64) -> String {
-    i18n::tf("dialogs-percent", &[("percent", number(100.0 * v, ".1f").into())])
+    i18n::tf("dialogs-percent", &[("percent", format_number(100.0 * v, ".1f").into())])
 }
 
 /// A leading-edge radius in chords: "0.0158", or "sharp".
@@ -182,11 +133,16 @@ fn radius(v: f64) -> String {
 }
 
 impl Shape {
-    /// The table's values of it, as its columns show them. A symmetric
+    /// The list's values of it, as its columns show them. A symmetric
     /// airfoil has no place of its max camber.
     fn cells(&self) -> [Option<String>; VALUES] {
         let (t, c) = (self.thickness, self.camber);
         [t.map(|v| percent(v.0)), t.map(|v| percent(v.1)), c.map(|v| percent(v.0)), c.filter(|v| v.0 != 0.0).map(|v| percent(v.1)), self.radius.map(radius)]
+    }
+
+    /// The same in words, a line a measure: "Max thickness 12.0%".
+    pub(crate) fn lines(&self) -> Vec<String> {
+        HEADS.into_iter().zip(self.cells()).filter_map(|(id, value)| Some(format!("{} {}", i18n::s(id), value?))).collect()
     }
 }
 
@@ -217,19 +173,19 @@ impl App {
             self.explorer.points_rect = Rect::NOTHING;
             self.explorer.points_have_keys = false;
             self.probe.settle();
-            let mut table_add = None;
-            let sheet = self.split_body(ui, body, &mut regions, |app, ui, rect| table_add = app.mix_table(ui, rect));
+            let column_add = self.mix.add_button.take();
+            let sheet = self.split_body(ui, body, &mut regions, |app, ui, rect| app.mixes_table(ui, rect));
             let invitation_add = self.mix_sheet(ui, sheet, &mut regions);
             // One Add airfoil list, under the button that opened it (the
-            // invitation's, or the table's once an airfoil is chosen).
+            // invitation's, or the column's once an airfoil is chosen).
             if invitation_add.as_ref().is_some_and(|b| b.clicked()) {
                 self.mix.add_from_invitation = true;
-            } else if table_add.as_ref().is_some_and(|b| b.clicked()) {
+            } else if column_add.as_ref().is_some_and(|b| b.clicked()) {
                 self.mix.add_from_invitation = false;
             }
             // Neither on screen (the invitation gone with the first airfoil
-            // chosen, the table hidden): where the list was, while open.
-            let button = if self.mix.add_from_invitation { invitation_add.or(table_add) } else { table_add.or(invitation_add) };
+            // chosen, the column hidden): where the list was, while open.
+            let button = if self.mix.add_from_invitation { invitation_add.or(column_add) } else { column_add.or(invitation_add) };
             self.add_list(ui, button.as_ref());
             // Where the body is, for what reads it in either mode (the drop
             // overlay, View > Report column): the report column would fit
@@ -291,7 +247,7 @@ impl App {
             let why = self.mix_why_not();
             let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-export-tip"));
             self.export_menu(ui, why.is_none(), &tip);
-            // In words: the plus under it adds an airfoil to this mix.
+            // In words: the plus of the column adds an airfoil to this mix.
             if !(self.mix.chosen.is_empty() && self.mix.missing.is_empty()) && widgets::push_button(ui, &p, true, i18n::s("mixing-new")).on_hover_text(i18n::s("mixing-new-tip")).clicked() {
                 self.new_mix();
             }
@@ -405,39 +361,38 @@ impl App {
         self.mix.lit_spoke = r.hovered.or(highlight);
     }
 
-    /// The table of the airfoils in the mix, under the sheet as the log is
-    /// in Fitting: its bar row (the title, the count, Add airfoil and the
-    /// chevron that hides it), the notices, the heads, then a row an
-    /// airfoil in the chart's order. Add airfoil's button, which opens the
-    /// list.
-    fn mix_table(&mut self, ui: &mut Ui, rect: Rect) -> Option<egui::Response> {
+    /// The list of the mixes the project holds, under the sheet as the log
+    /// is in Fitting: its bar row (the title, the count and the chevron
+    /// that hides it), the heads, then a row a mix, the newest first. The
+    /// one the sheet shows is selected; a click on another opens it
+    /// ([`App::adjust_mix`]).
+    fn mixes_table(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         ui.painter().rect_filled(bar, 0.0, p.frame);
-        let add = self.mix_table_bar(ui, bar);
+        let mixes = self.project_mixes();
+        self.mixes_bar(ui, bar, mixes.len());
         let below = Rect::from_min_max(egui::pos2(rect.left(), bar.bottom()), rect.max);
         if below.height() < 1.0 {
-            return Some(add);
+            return;
         }
         ui.painter().rect_filled(below, 0.0, p.sheet);
-        let mut table = ui.new_child(egui::UiBuilder::new().id_salt("mix_table").max_rect(below).layout(Layout::top_down(Align::Min)));
+        let mut table = ui.new_child(egui::UiBuilder::new().id_salt("mixes_table").max_rect(below).layout(Layout::top_down(Align::Min)));
         table.set_clip_rect(below.intersect(ui.clip_rect()));
         table.spacing_mut().item_spacing.y = 0.0;
         let ui = &mut table;
-        self.mix_notices(ui, below);
-        let (full, short) = self.fit_item_widths(ui);
-        let facts = self.row_facts();
-        let heads = ["mixing-head-thickness", "mixing-head-thickness-at", "mixing-head-camber", "mixing-head-camber-at", "mixing-head-radius"].map(i18n::s);
+        let heads = HEADS.map(i18n::s);
         let font = egui::FontId::proportional(typeface::BASE);
         let measure = |t: &str| crate::fonts::layout_width(ui, t, &font);
         // As wide as the widest value there is: "100.0%", a radius.
         let (share, length) = (measure(&percent(1.0)), measure(&radius(0.0)).max(measure(&radius(0.1))));
-        let name = self.name_width(ui, &facts);
+        let widest = |head: &'static str, of: fn(&StoredMix) -> &str| mixes.iter().map(|m| measure(of(m))).fold(measure(i18n::s(head)), f32::max).ceil();
+        let (name, run, made) = (widest("mixing-head-mix", |m| &m.name), widest("mixing-head-run", |m| &m.number), widest("mixing-airfoils", |m| &m.made));
         let columns = |heads: &[(Vec<String>, f32); VALUES]| {
             let widths: [f32; VALUES] = std::array::from_fn(|k| heads[k].1.max(if k == 4 { length } else { share }).ceil());
-            Columns::of(below.left() + size::INSET, below.right() - size::INSET, name, full, short, &widths)
+            Columns::of(below.left() + size::INSET, below.right() - size::INSET, name, run, made, &widths)
         };
-        // On one line each where the table has the room for all of them,
+        // On one line each where the list has the room for all of them,
         // else broken where they are narrowest, as the log's.
         let mut heads_lines = heads.map(|h| (vec![h.to_string()], measure(h)));
         let mut cols = columns(&heads_lines);
@@ -450,191 +405,77 @@ impl App {
         let (head, _) = ui.allocate_exact_size(Vec2::new(below.width(), size::HEAD_HEIGHT), Sense::hover());
         self.mix_heads(ui, head, &cols, &lines);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-        if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
+        if mixes.is_empty() {
             let rows = Rect::from_min_max(egui::pos2(below.left(), head.bottom()), below.max);
-            crate::plots::centred_hint(ui.painter(), rows, i18n::s("mixing-state-empty"), p.pencil, size::INSET);
-            return Some(add);
+            crate::plots::centred_hint(ui.painter(), rows, i18n::s("mixing-mixes-none"), p.pencil, size::INSET);
+            return;
         }
-        egui::ScrollArea::vertical().id_salt("mix_rows").auto_shrink([false, false]).show(ui, |ui| {
+        let shown = self.mix_shown();
+        let mut open = None;
+        egui::ScrollArea::vertical().id_salt("mixes_rows").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let mut remove = None;
-            let many = facts.iter().filter(|f| f.fit.is_some()).count() >= 2;
             // The rows in view, and one past either end for Tab to reach.
             let in_view = ui.clip_rect().expand(size::BAR_HEIGHT);
             let mut measuring = MEASURING;
-            for (i, of_row) in facts.iter().enumerate() {
+            for (i, mix) in mixes.iter().enumerate() {
                 let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
-                if !in_view.intersects(row) {
-                    continue;
+                if in_view.intersects(row) && self.stored_mix_row(ui, row, i, &cols, mix, shown == Some(mix.run.number), &mut measuring) {
+                    open = Some(mix.run.number);
                 }
-                let pointer = ui.rect_contains_pointer(row);
-                if pointer {
-                    self.mix.hover_now = Some(i);
-                }
-                let lit = pointer || self.mix.hovered == Some(i);
-                if let Some(fill) = crate::log::row_fill(&p, i, false, lit) {
-                    ui.painter().rect_filled(row, 0.0, fill);
-                }
-                if self.airfoil_row(ui, row, i, cols, lit, of_row, many, &mut measuring) {
-                    remove = Some(i);
-                }
-            }
-            if let Some(i) = remove {
-                self.remove_chosen(i);
-            }
-            let mut remove = None;
-            for k in 0..self.mix.missing.len() {
-                let index = self.mix.chosen.len() + k;
-                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
-                if let Some(fill) = crate::log::row_fill(&p, index, false, ui.rect_contains_pointer(row)) {
-                    ui.painter().rect_filled(row, 0.0, fill);
-                }
-                if self.missing_row(ui, row, k, cols) {
-                    remove = Some(k);
-                }
-            }
-            if let Some(k) = remove {
-                self.remove_missing(k);
             }
         });
-        Some(add)
+        // The one being adjusted is open already: its changes stay.
+        if let Some(number) = open.filter(|&n| self.mix.adjusting.is_none_or(|a| a.run != n)) {
+            self.adjust_mix(number);
+        }
     }
 
-    /// The table's bar row: "Airfoils" in Base Bold and its count in
-    /// pencil ("3 airfoils, 1 left out"); at the right Add airfoil and,
-    /// apart, the chevron that hides the table (as the log's). Add
-    /// airfoil's button.
-    fn mix_table_bar(&mut self, ui: &mut Ui, bar: Rect) -> egui::Response {
+    /// The mixes the project holds, newest first, as their rows say them.
+    fn project_mixes(&self) -> Vec<StoredMix> {
+        self.stored_mixes()
+            .into_iter()
+            .filter_map(|(number, name)| {
+                let run = self.projects.run_arc(number)?.clone();
+                let part = |s: &MixSource| i18n::tf("mixing-composition-part", &[("name", s.name.as_str().into()), ("weight", format_number(s.weight, ".2f").into())]);
+                let made = run.mix.iter().flatten().map(part).collect::<Vec<_>>().join(", ");
+                Some(StoredMix { run, name, number: i18n::tf("mixing-run", &[("run", number.into())]), made })
+            })
+            .collect()
+    }
+
+    /// The list's bar row: "Mixes" in Base Bold and its count in pencil;
+    /// at the right the chevron that hides it (as the log's).
+    fn mixes_bar(&mut self, ui: &mut Ui, bar: Rect, count: usize) {
         let p = self.palette.clone();
-        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mix_table_bar").max_rect(bar.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(bar.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(bar.intersect(ui.clip_rect()));
         row.spacing_mut().item_spacing.x = size::LABEL_GAP;
-        let mut add = None;
-        let right = row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        row.add(egui::Label::new(RichText::new(i18n::s("mixing-mixes")).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink)).selectable(false));
+        if count > 0 {
+            let words = i18n::tf("mixing-mixes-count", &[("count", count.into())]);
+            row.add(egui::Label::new(RichText::new(words).color(p.pencil)).selectable(false));
+        }
+        row.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, i18n::s("mixing-hide-table")).clicked() {
                 self.set_explorer_visible(false);
             }
-            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-            let why = self.add_airfoil_why_not();
-            let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-add-airfoil-tip"));
-            add = Some(widgets::named_icon_button(ui, &p, Glyph::Plus, why.is_none(), i18n::s("mixing-add-airfoil"), &tip));
-            ui.min_rect().width()
         });
-        let room = (bar.width() - 2.0 * size::INSET - right.inner - size::LABEL_GAP).max(0.0);
-        let mut left = row.new_child(
-            egui::UiBuilder::new().max_rect(Rect::from_min_size(row.max_rect().min, Vec2::new(room, row.max_rect().height()))).layout(Layout::left_to_right(Align::Center)),
-        );
-        left.spacing_mut().item_spacing.x = size::LABEL_GAP;
-        left.add(egui::Label::new(RichText::new(i18n::s("mixing-airfoils")).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink)).selectable(false));
-        let listed = self.mix.chosen.len() + self.mix.missing.len();
-        if listed > 0 {
-            let out = self.mix_unfitted().len() + self.mix.missing.len();
-            let count = i18n::tf("mixing-table-count", &[("airfoils", listed.into()), ("out", out.into())]);
-            left.add(egui::Label::new(RichText::new(count).color(p.pencil)).truncate().selectable(false));
-        }
-        // How many of the airfoils mixed lie off unit chord, in alert as
-        // the mix takes them so: the mark of their rows, and what to do on
-        // hover.
-        let off = match self.current_mix() {
-            Some(Ok(mix)) => mix.off_chord.iter().filter(|o| **o).count(),
-            _ => 0,
-        };
-        if off > 0 {
-            let words = i18n::tf("mixing-off-chord", &[("count", off.into())]);
-            let (mark, response) = left.allocate_exact_size(Vec2::splat(MARK), Sense::hover());
-            Glyph::Align.paint(left.painter(), mark.center(), MARK, p.alert);
-            response.on_hover_text(i18n::s("mixing-off-chord-tip"));
-            left.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            left.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate().selectable(false)).on_hover_text(i18n::s("mixing-off-chord-tip"));
-        }
-        add.expect("the Add airfoil button")
     }
 
-    /// The table's notices, over its heads: the fits a stored mix named
-    /// that are gone; the airfoils without a fit of the group and the
-    /// sources gone from the project, with Remove them; the fits whose
-    /// continuity the mix does not keep ([`Self::rough_fits`]).
-    fn mix_notices(&mut self, ui: &mut Ui, area: Rect) {
-        let p = self.palette.clone();
-        let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top: size::LABEL_GAP as i8, bottom: size::LABEL_GAP as i8 };
-        let width = area.width();
-        let gone: Vec<String> = self.mix.chosen.iter().filter(|c| c.gone.is_some()).map(|c| c.name.clone()).collect();
-        if let (false, Some(a)) = (gone.is_empty(), self.mix.adjusting) {
-            let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
-            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                ui.set_width(width - 2.0 * size::INSET);
-                crate::report::notice_block(ui, &p, &Notice { text, actions: vec![] }, Some(3));
-            });
-        }
-        let unfitted = self.mix_unfitted();
-        let missing = self.mix.missing.len();
-        if let (false, Some(group)) = (unfitted.is_empty() && missing == 0, self.mix_group()) {
-            let names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
-            let listed = self.mix.chosen.len() + missing;
-            let no_fit = (!unfitted.is_empty()).then(|| {
-                let more = [("n", unfitted.len().into()), ("m", listed.into()), ("names", names.join(", ").into())];
-                self.group_words("mixing-unfitted", group, &more)
-            });
-            let gone = (missing > 0).then(|| {
-                let names: Vec<&str> = self.mix.missing.iter().map(|s| s.name.as_str()).collect();
-                i18n::tf("mixing-missing-notice", &[("n", missing.into()), ("names", names.join(", ").into())])
-            });
-            let text = match (no_fit, gone) {
-                (Some(a), Some(b)) => i18n::tf("mixing-notice-both", &[("unfitted", a.into()), ("missing", b.into())]),
-                (a, b) => a.or(b).unwrap_or_default(),
-            };
-            let notice = Notice { text, actions: vec![(i18n::t("mixing-remove-them"), NoticeAction::RemoveUnfitted)] };
-            let action = egui::Frame::new()
-                .inner_margin(margin)
-                .show(ui, |ui| {
-                    ui.set_width(width - 2.0 * size::INSET);
-                    crate::report::notice_block(ui, &p, &notice, Some(3))
-                })
-                .inner;
-            if action == Some(NoticeAction::RemoveUnfitted) {
-                self.remove_unfitted();
-            }
-        }
-        let (rough, best) = self.rough_fits();
-        if !rough.is_empty() {
-            let text = i18n::tf("mixing-rough", &[("n", rough.len().into()), ("best", format!("C{best}").into()), ("names", rough.join(", ").into())]);
-            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                ui.set_width(width - 2.0 * size::INSET);
-                crate::report::notice_block(ui, &p, &Notice { text, actions: vec![] }, Some(3));
-            });
-        }
-    }
-
-    /// The airfoils mixed whose fits are not joined so that a mix keeps it
-    /// ([`spline_airfoil_designer::mixing::keeps_continuity`]), and the
-    /// order of C continuity that would be. None with fewer than two
-    /// airfoils mixed: one alone is its fit.
-    fn rough_fits(&mut self) -> (Vec<String>, usize) {
-        let (keeps, degree) = match self.current_mix() {
-            Some(Ok(mix)) if mix.keeps.len() >= 2 => (mix.keeps.clone(), mix.fit.degree),
-            _ => return (vec![], 0),
-        };
-        let active = self.mix_active();
-        let rough = active.iter().zip(keeps).filter(|(_, keeps)| !keeps).map(|(&(i, _), _)| self.mix.chosen[i].name.clone()).collect();
-        (rough, spline_airfoil_designer::mixing::best_order(degree))
-    }
-
-    /// The table's heads in `rect` on the frame, in the log's style: Base
+    /// The list's heads in `rect` on the frame, in the log's style: Base
     /// ink on one line where there is room for all, else on up to two, left
-    /// over text and right over numbers, a 16-point rule between them; the lock and remove have none. Not
-    /// sorted: the rows keep the spokes' order.
+    /// over text and right over numbers, a 16-point rule between them.
     fn mix_heads(&self, ui: &Ui, rect: Rect, cols: &Columns, values: &[Vec<String>; VALUES]) {
         let p = &self.palette;
         ui.painter().rect_filled(rect, 0.0, p.frame);
         let font = egui::FontId::proportional(typeface::BASE);
         let line = typeface::BASE_LINE;
         let mut heads: Vec<(Vec<String>, f32, bool)> = vec![
-            (vec![i18n::t("mixing-head-airfoil")], cols.name.0, false),
-            (vec![i18n::t("mixing-head-fit")], cols.fit.0 + size::CELL_PADDING, false),
-            (vec![i18n::t("mixing-head-weight")], cols.weight.0 + size::CELL_PADDING, false),
+            (vec![i18n::t("mixing-head-mix")], cols.name.0, false),
+            (vec![i18n::t("mixing-head-run")], cols.run.0, false),
+            (vec![i18n::t("mixing-airfoils")], cols.made.0, false),
         ];
-        let mut dividers = vec![cols.fit.0 - size::LABEL_GAP / 2.0, cols.weight.0 - size::CONTROL_GAP / 2.0];
+        let mut dividers = vec![cols.run.0 - size::INSET / 2.0, cols.made.0 - size::INSET / 2.0];
         for (lines, x) in values.iter().zip(cols.values) {
             if let Some((left, right)) = x {
                 heads.push((lines.clone(), right, true));
@@ -661,252 +502,68 @@ impl App {
         }
     }
 
-    /// What every chosen airfoil's row shows ([`RowFacts`]), in their order.
-    fn row_facts(&mut self) -> Vec<RowFacts> {
-        let mut facts: Vec<RowFacts> = self.mix.chosen.iter().map(|c| RowFacts { weight: c.weight, locked: c.locked, ..Default::default() }).collect();
-        let mixed = self.mix_weights();
-        let locked: Vec<bool> = mixed.iter().map(|m| m.3).collect();
-        for (k, &(i, fit, weight, lock)) in mixed.iter().enumerate() {
-            facts[i] = RowFacts { fit: Some(fit), weight, locked: lock, may_lock: lock || crate::radar::may_lock(&locked, k), place: k, ..Default::default() };
-        }
-        // The mix's fits are the same airfoils', in the same order.
-        if let Some(Ok(mix)) = self.current_mix() {
-            for (k, m) in mixed.iter().enumerate() {
-                facts[m.0].off_chord = mix.off_chord[k];
-            }
-        }
-        facts
-    }
-
-    /// The names' width: of the longest name of the rows, with the lamp
-    /// of one left out before it or the mark of one off unit chord after.
-    fn name_width(&self, ui: &Ui, facts: &[RowFacts]) -> f32 {
-        let font = egui::FontId::proportional(typeface::BASE);
-        let lamp = size::LAMP + size::CONTROL_GAP;
-        let more = |f: &RowFacts| match (f.fit, f.off_chord) {
-            (None, _) => lamp,
-            (_, true) => size::CONTROL_GAP + MARK,
-            _ => 0.0,
-        };
-        let chosen = self.mix.chosen.iter().zip(facts).map(|(c, f)| (c.name.as_str(), more(f)));
-        let missing = self.mix.missing.iter().map(|s| (s.name.as_str(), lamp));
-        chosen.chain(missing).map(|(name, more)| crate::fonts::layout_width(ui, name, &font) + more).fold(0.0, f32::max).ceil()
-    }
-
-    /// The fit dropdowns' widths: of their longest items, long and short
-    /// ([`Self::fit_items`]).
-    fn fit_item_widths(&self, ui: &Ui) -> (f32, f32) {
-        let width = |short: bool| {
-            let mut items: Vec<String> = (0..self.mix.chosen.len()).flat_map(|i| self.fit_items(i, short).into_iter().map(|(_, t)| t)).collect();
-            items.push(i18n::t("mixing-no-fit"));
-            let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-            widgets::combo_width(ui, &refs)
-        };
-        (width(false), width(true))
-    }
-
-    /// The items of chosen airfoil `i`'s fit dropdown: its fits of the
-    /// group, newest first, "Run 12, 2 × 7 control points", or `short`
-    /// "Run 12, 2 × 7"; none without.
-    pub(crate) fn fit_items(&self, i: usize, short: bool) -> Vec<(u32, String)> {
-        let Some(c) = self.mix.chosen.get(i) else { return vec![] };
-        self.mix_fits_of(c.airfoil)
-            .into_iter()
-            .filter_map(|n| {
-                let run = self.projects.run(n)?;
-                let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
-                let total: usize = counts.iter().sum();
-                let points = crate::sidebar::count_text(&counts);
-                let id = if short { "mixing-fit-item-short" } else { "mixing-fit-item" };
-                Some((n, i18n::tf(id, &[("run", n.into()), ("points", points.into()), ("count", total.into())])))
-            })
-            .collect()
-    }
-
-    /// The value cells of a row: each a label of the toolkit's
-    /// (selectable), right-aligned in its column; a pencil en dash where
-    /// there is none.
-    fn value_cells(ui: &mut Ui, p: &Palette, row: Rect, cols: &Columns, shape: &Shape, salt: impl std::hash::Hash + std::fmt::Debug + Copy) {
-        if cols.shown == Shown::None {
-            return;
-        }
-        for (k, (value, x)) in shape.cells().into_iter().zip(cols.values).enumerate() {
-            let Some(x) = x else { continue };
-            let mut cell = ui.new_child(egui::UiBuilder::new().id_salt(("mix_value", k, salt)).max_rect(span(row, x)).layout(Layout::right_to_left(Align::Center)));
-            let label = match value {
-                Some(v) => egui::Label::new(RichText::new(v).color(p.ink)).selectable(true),
-                None => egui::Label::new(RichText::new(NOT_USED).color(p.pencil)).selectable(false),
-            };
-            cell.add(label.extend());
-        }
-    }
-
-    /// A row of the table: the profile, the name, the fit, the weight, the
-    /// lock, the values of the fit mixed and remove. One without a fit of
-    /// the group is dimmed after an alert lamp, left out of the mix; one
-    /// off unit chord has an alert mark after its name. `lit`: its row, spoke or
-    /// source line is under the pointer (its profile in ink). `many`: two
-    /// airfoils or more are mixed. `measuring`: the time this frame has
-    /// left to measure fits. True where remove was clicked.
+    /// A row of the list, selected where the sheet shows its mix: the
+    /// profile, the name, the run, what it is mixed of and its values
+    /// (blank until they are measured, in one of the next frames: this one
+    /// has `measuring` left for it); a right-click, what else there is to
+    /// do with it. True where it is to be opened.
     #[allow(clippy::too_many_arguments)]
-    fn airfoil_row(&mut self, ui: &mut Ui, row: Rect, i: usize, cols: Columns, lit: bool, facts: &RowFacts, many: bool, measuring: &mut Duration) -> bool {
+    fn stored_mix_row(&mut self, ui: &mut Ui, row: Rect, i: usize, cols: &Columns, mix: &StoredMix, selected: bool, measuring: &mut Duration) -> bool {
         let p = self.palette.clone();
-        let c = self.mix.chosen[i].clone();
-        // The weight and lock as mixed (settled), the user's for one left
-        // out.
-        let RowFacts { fit, weight: mixed, locked, .. } = *facts;
-        let active = fit.is_some();
+        let response = ui.interact(row, ui.make_persistent_id(("mixes_row", mix.run.number)), Sense::click());
+        let label = i18n::tf("mixing-stored-item", &[("name", mix.name.as_str().into()), ("run", mix.run.number.into())]);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &label));
+        if let Some(fill) = crate::log::row_fill(&p, i, selected, response.hovered()) {
+            ui.painter().rect_filled(row, 0.0, fill);
+        }
+        if response.has_focus() {
+            ui.painter().add(widgets::focus_border(&p, row, egui::CornerRadius::ZERO));
+        }
         let [w, h] = size::PROFILE;
-        let control = |x: (f32, f32)| Rect::from_x_y_ranges(x.0..=x.1, egui::Rangef::new(row.center().y - size::CONTROL_HEIGHT / 2.0, row.center().y + size::CONTROL_HEIGHT / 2.0));
         let mut x = cols.name.0;
         if cols.profile {
-            let outline = self.projects.airfoil_arc(c.airfoil).cloned().map(|a| self.explorer.outlines.of(&a));
-            if let Some(outline) = outline {
-                let color = match (active, lit) {
-                    (false, _) => p.disabled,
-                    (true, true) => p.ink,
-                    (true, false) => p.pencil,
-                };
+            if let Some(outline) = self.projects.airfoil_arc(mix.run.airfoil).cloned().map(|a| self.explorer.outlines.of(&a)) {
+                let color = if selected { p.ink } else { p.pencil };
                 crate::profiles::paint(ui.painter(), Rect::from_min_size(egui::pos2(x, row.center().y - h / 2.0), Vec2::new(w, h)), &outline, color);
             }
             x += w + size::LABEL_GAP;
         }
-        // The name, after the lamp of one left out.
-        if !active {
-            Glyph::LampMissed.paint(ui.painter(), egui::pos2(x + size::LAMP / 2.0, row.center().y), size::LAMP, p.alert);
-            x += size::LAMP + size::CONTROL_GAP;
-        }
-        let marked = active && facts.off_chord;
-        let room = (cols.name.1 - x - if marked { size::CONTROL_GAP + MARK } else { 0.0 }).max(0.0);
         let font = egui::FontId::proportional(typeface::BASE);
-        let mut job = egui::text::LayoutJob::simple_singleline(c.name.clone(), font, if active { p.ink } else { p.disabled });
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-        let galley = ui.painter().layout_job(job);
-        let name_rect = Rect::from_min_size(egui::pos2(x, row.center().y - galley.size().y / 2.0), galley.size());
-        ui.painter().galley(name_rect.min, galley, p.ink);
-        let why_out = (!active).then(|| self.mix_group().map(|g| self.group_words("mixing-unfitted-row", g, &[])).unwrap_or_default());
-        let name_response = ui.interact(name_rect, ui.make_persistent_id(("mix_name", c.airfoil.0)), Sense::hover());
-        name_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &c.name));
-        if let Some(why) = &why_out {
-            name_response.on_hover_text(why);
-        }
-        if marked {
-            let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_GAP + MARK / 2.0, row.center().y), Vec2::splat(MARK));
-            Glyph::Align.paint(ui.painter(), mark.center(), MARK, p.alert);
-            let response = ui.interact(mark, ui.make_persistent_id(("mix_off_chord", c.airfoil.0)), Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("mixing-off-chord-row")));
-            response.on_hover_text(i18n::s("mixing-off-chord-tip"));
-        }
-        // The fit.
-        let fit_rect = control(cols.fit);
-        let items = self.fit_items(i, cols.short);
-        let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
-        let no_fit = [i18n::s("mixing-no-fit")];
-        let texts: Vec<&str> = if items.is_empty() { no_fit.to_vec() } else { items.iter().map(|(_, t)| t.as_str()).collect() };
-        let mut selected = items.iter().position(|(n, _)| Some(*n) == fit).unwrap_or(0);
-        let fit_tip = why_out.clone().unwrap_or_else(|| i18n::t("mixing-fit-tip"));
-        let picked = place(ui, fit_rect, ("mix_fit", c.airfoil.0), |ui| {
-            ui.add_enabled_ui(active, |ui| widgets::named_combo(ui, &p, ("mix_fit", c.airfoil.0), &fit_name, &mut selected, &texts, fit_rect.width(), &fit_tip)).inner
-        });
-        if picked {
-            // The newest is taken as "the newest", so a newer fit follows.
-            let run = items.get(selected).map(|(n, _)| *n).filter(|_| selected > 0);
-            self.set_mix_run(i, run);
-        }
-        // The weight.
-        let format = |v: f64| number(v, ".3f");
-        let parse = |t: &str| widgets::parse_scientific(t).map(|v| (v * 1000.0).round() / 1000.0);
-        let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
-        let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
-        let editable = active && !locked && many;
-        let weight_tip = if !active {
-            why_out.clone().unwrap_or_default()
-        } else if locked {
-            i18n::t("mixing-weight-locked")
-        } else if !many {
-            i18n::t("mixing-needs-two")
-        } else {
-            i18n::t("mixing-weight-tip")
+        let text = |x: (f32, f32), text: &str, color| {
+            let words = widgets::elided(ui, text, &font, x.1 - x.0);
+            ui.painter().text(egui::pos2(x.0, row.center().y), egui::Align2::LEFT_CENTER, words, font.clone(), color);
         };
-        let mut value = if active { mixed } else { 0.0 };
-        let weight_name = i18n::tf("mixing-weight-name", &[("name", c.name.as_str().into())]);
-        let field = Field::new(WEIGHT_WIDTH, &weight_tip).with_name(&weight_name);
-        let typed = place(ui, control(cols.weight), ("mix_weight", c.airfoil.0), |ui| {
-            ui.add_enabled_ui(editable, |ui| widgets::number_field(ui, &p, ("mix_weight", c.airfoil.0), &mut value, (0.0, 1.0), field, &fmt)).inner
-        });
-        if typed && editable {
-            self.set_mix_weight(i, value);
-        }
-        // The lock: refused where it would leave fewer than two unlocked.
-        let lock_name = i18n::tf("mixing-lock", &[("name", c.name.as_str().into())]);
-        let refused = match &why_out {
-            Some(why) => Some(why.clone()),
-            None => (!facts.may_lock).then(|| i18n::t("mixing-lock-refused")),
-        };
-        let clicked = place(ui, control(cols.lock), ("mix_lock", c.airfoil.0), |ui| match &refused {
-            Some(why) => widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, why),
-            None => {
-                let tip = if locked { i18n::s("mixing-unlock-tip") } else { i18n::s("mixing-lock-tip") };
-                widgets::named_icon_toggle(ui, &p, Glyph::Lock, locked, &lock_name, tip)
+        text((x, cols.name.1), &mix.name, p.ink);
+        text(cols.run, &mix.number, p.ink);
+        text(cols.made, &mix.made, p.pencil);
+        if cols.shown != Shown::None {
+            match self.run_shape(&mix.run, measuring) {
+                Some(shape) => {
+                    for (value, x) in shape.cells().into_iter().zip(cols.values) {
+                        let Some(x) = x else { continue };
+                        let (words, color) = match &value {
+                            Some(v) => (v.as_str(), p.ink),
+                            None => (NOT_USED, p.pencil),
+                        };
+                        ui.painter().text(egui::pos2(x.1, row.center().y), egui::Align2::RIGHT_CENTER, words, font.clone(), color);
+                    }
+                }
+                None => ui.ctx().request_repaint(),
             }
-        })
-        .clicked();
-        if clicked && refused.is_none() {
-            self.set_mix_locked(i, !locked);
         }
-        // What the fit mixed measures, in chords: blank until it is
-        // measured, in one of the next frames.
-        let shape = if active && cols.shown != Shown::None { self.mixed_shape(facts.place, measuring) } else { Some(Shape::default()) };
-        match shape {
-            Some(shape) => Self::value_cells(ui, &p, row, &cols, &shape, ("chosen", c.airfoil.0)),
-            None => ui.ctx().request_repaint(),
+        let mut open = response.clicked();
+        let mut show = false;
+        egui::Popup::context_menu(&response).style(crate::app::menu_items_style(&p)).show(|ui| {
+            let entries = [(i18n::s("mixing-menu-adjust-row"), ""), (i18n::s("mixing-show-in-project"), "")];
+            let m = crate::app::MenuLayout::of(ui, &entries);
+            open |= m.item_why(ui, &p, entries[0], None);
+            show = m.item_why(ui, &p, entries[1], None);
+        });
+        if show {
+            self.show_in_project(mix.run.number);
         }
-        // Remove.
-        let remove_name = i18n::tf("mixing-remove", &[("name", c.name.as_str().into())]);
-        place(ui, control(cols.remove), ("mix_remove", c.airfoil.0), |ui| widgets::named_icon_button(ui, &p, Glyph::Delete, true, &remove_name, i18n::s("mixing-remove-tip"))).clicked()
-    }
-
-    /// A row of a source of the stored mix being adjusted whose airfoil
-    /// the project no longer holds: as a row without a fit of the group,
-    /// its name dimmed after the alert lamp, its controls not available
-    /// but remove. True where remove was clicked.
-    fn missing_row(&mut self, ui: &mut Ui, row: Rect, k: usize, cols: Columns) -> bool {
-        let p = self.palette.clone();
-        let source = self.mix.missing[k].clone();
-        let why = i18n::t("mixing-missing-row");
-        let control = |x: (f32, f32)| Rect::from_x_y_ranges(x.0..=x.1, egui::Rangef::new(row.center().y - size::CONTROL_HEIGHT / 2.0, row.center().y + size::CONTROL_HEIGHT / 2.0));
-        let mut x = cols.name.0;
-        if cols.profile {
-            x += size::PROFILE[0] + size::LABEL_GAP;
-        }
-        Glyph::LampMissed.paint(ui.painter(), egui::pos2(x + size::LAMP / 2.0, row.center().y), size::LAMP, p.alert);
-        x += size::LAMP + size::CONTROL_GAP;
-        let mut job = egui::text::LayoutJob::simple_singleline(source.name.clone(), egui::FontId::proportional(typeface::BASE), p.disabled);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((cols.name.1 - x).max(0.0));
-        let galley = ui.painter().layout_job(job);
-        let name_rect = Rect::from_min_size(egui::pos2(x, row.center().y - galley.size().y / 2.0), galley.size());
-        ui.painter().galley(name_rect.min, galley, p.disabled);
-        let name_response = ui.interact(name_rect, ui.make_persistent_id(("mix_missing_name", k)), Sense::hover());
-        name_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &source.name));
-        name_response.on_hover_text(&why);
-        let fit_rect = control(cols.fit);
-        let fit_name = i18n::tf("mixing-fit-name", &[("name", source.name.as_str().into())]);
-        let mut selected = 0;
-        let items = [i18n::s("mixing-missing")];
-        place(ui, fit_rect, ("mix_missing_fit", k), |ui| ui.add_enabled_ui(false, |ui| widgets::named_combo(ui, &p, ("mix_missing_fit", k), &fit_name, &mut selected, &items, fit_rect.width(), &why)));
-        let format = |v: f64| number(v, ".3f");
-        let parse = |t: &str| widgets::parse_scientific(t);
-        let step = |v: f64, _: i32| v;
-        let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
-        let mut value = 0.0;
-        let weight_name = i18n::tf("mixing-weight-name", &[("name", source.name.as_str().into())]);
-        let field = Field::new(WEIGHT_WIDTH, &why).with_name(&weight_name);
-        place(ui, control(cols.weight), ("mix_missing_weight", k), |ui| ui.add_enabled_ui(false, |ui| widgets::number_field(ui, &p, ("mix_missing_weight", k), &mut value, (0.0, 1.0), field, &fmt)));
-        let lock_name = i18n::tf("mixing-lock", &[("name", source.name.as_str().into())]);
-        place(ui, control(cols.lock), ("mix_missing_lock", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, &why));
-        Self::value_cells(ui, &p, row, &cols, &Shape::default(), ("missing", k));
-        let remove_name = i18n::tf("mixing-remove", &[("name", source.name.as_str().into())]);
-        place(ui, control(cols.remove), ("mix_missing_remove", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Delete, true, &remove_name, i18n::s("mixing-remove-tip"))).clicked()
+        response.on_hover_text(format!("{label}\n{}", mix.made));
+        open
     }
 
     /// Why Add airfoil is not available: no project, or no fits.
@@ -955,7 +612,7 @@ impl App {
     fn add_list(&mut self, ui: &mut Ui, button: Option<&egui::Response>) {
         let p = self.palette.clone();
         // One list whichever button opened it (the invitation's, then the
-        // table's once an airfoil is chosen), so it stays open meanwhile.
+        // column's once an airfoil is chosen), so it stays open meanwhile.
         let popup_id = egui::Id::unique("mix_add_list");
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         let opened_id = popup_id.with("opened");
@@ -1063,7 +720,8 @@ impl App {
         let galley = ui.painter().layout(text.clone(), egui::FontId::proportional(typeface::BASE), p.pencil, width);
         let heading = i18n::s("mixing-invitation");
         let heading_height = ui.painter().layout_no_wrap(heading.to_string(), egui::FontId::proportional(typeface::DISPLAY), p.ink).size().y;
-        let stored = self.stored_mixes();
+        // Not while the list under the sheet shows them.
+        let stored = if self.explorer_visible { vec![] } else { self.stored_mixes() };
         let more = if stored.is_empty() { 0.0 } else { size::LABEL_GAP + size::CONTROL_HEIGHT };
         let height = heading_height + size::INSET + galley.size().y + size::INSET + size::CONTROL_HEIGHT + more;
         let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
@@ -1116,44 +774,40 @@ impl App {
 mod tests {
     use super::*;
 
-    /// The columns are packed from the left, the name as wide as the
-    /// longest, what is left over before remove at the right edge; a
-    /// narrowing table gives up the places and the radius first, then cuts
-    /// the names, then gives up the other values, then the profile, and
-    /// only then shortens the fit items.
+    /// The columns are packed from the left; a narrowing list cuts what
+    /// the mixes are made of first, then gives up the places and the
+    /// radius, then the other values, then the profile.
     #[test]
-    fn the_table_drops_columns_as_it_narrows() {
-        let (name, full, short, widths) = (90.0, 200.0, 110.0, &[60.0; VALUES]);
-        let wide = Columns::of(0.0, 1400.0, name, full, short, widths);
-        assert!(wide.shown == Shown::All && wide.profile && !wide.short, "{wide:?}");
-        assert_eq!(wide.name_room(), name, "the name as wide as the longest");
-        assert_eq!(wide.fit.0, wide.name.1 + size::LABEL_GAP, "the fit after the name");
-        assert!(wide.weight.0 > wide.fit.1 && wide.lock.0 > wide.weight.1);
-        let mut last = wide.lock.1;
+    fn the_list_drops_columns_as_it_narrows() {
+        let (name, run, made, widths) = (90.0, 40.0, 300.0, &[60.0; VALUES]);
+        let of = |width: f32| Columns::of(0.0, width, name, run, made, widths);
+        let wide = of(1400.0);
+        assert!(wide.shown == Shown::All && wide.profile, "{wide:?}");
+        assert_eq!(wide.made.1 - wide.made.0, made, "what it is made of whole");
+        let mut last = wide.made.1;
         for x in wide.values {
             let x = x.expect("every value where there is room");
             assert_eq!((x.0 - last, x.1 - x.0), (size::INSET, 60.0));
             last = x.1;
         }
-        assert_eq!(wide.remove.1, 1400.0, "remove at the right edge");
-        assert!(wide.spare() > 400.0, "what is left over stands before remove: {wide:?}");
-        // As wide as the name at its least needs.
-        let need = |name: f32, shown: Shown, profile: bool| 2000.0 - Columns::build(0.0, 2000.0, name, full, widths, profile, shown).spare();
-        let c = Columns::of(0.0, need(name, Shown::All, true), name, full, short, widths);
-        assert!(c.shown == Shown::All && c.name_room() == name, "{c:?}");
-        let c = Columns::of(0.0, need(name, Shown::All, true) - 1.0, name, full, short, widths);
-        assert!(c.shown == Shown::Largest && c.name_room() == name, "the places and the radius go before a name is cut: {c:?}");
-        let c = Columns::of(0.0, need(NAME_MIN, Shown::Largest, true), name, full, short, widths);
-        assert!(c.shown == Shown::Largest && c.profile && c.name_room() == NAME_MIN, "then the name is cut, to its least: {c:?}");
-        let c = Columns::of(0.0, need(NAME_MIN, Shown::Largest, true) - 1.0, name, full, short, widths);
-        assert!(c.shown == Shown::None && c.profile && !c.short, "then the other values go: {c:?}");
-        let c = Columns::of(0.0, need(NAME_MIN, Shown::None, true) - 1.0, name, full, short, widths);
-        assert!(c.shown == Shown::None && !c.profile && !c.short, "then the profile: {c:?}");
-        let c = Columns::of(0.0, need(NAME_MIN, Shown::None, false) - 1.0, name, full, short, widths);
-        assert!(c.short && c.fit.1 - c.fit.0 <= short, "then the short items: {c:?}");
-        assert!(c.name_room() >= NAME_MIN - 1.0 && c.spare() >= -0.5, "{c:?}");
-        for c in [wide, c] {
-            assert_eq!(c.remove.1, c.remove.0 + size::CONTROL_HEIGHT);
+        // Every width: nothing past the right edge, the parts in order,
+        // and the columns go in the order said.
+        let rank = |c: &Columns| match (c.shown, c.profile) {
+            (Shown::All, _) => 3,
+            (Shown::Largest, _) => 2,
+            (Shown::None, true) => 1,
+            (Shown::None, false) => 0,
+        };
+        let mut before = rank(&wide);
+        for width in (200..1400).rev() {
+            let c = of(width as f32);
+            let end = c.values.iter().flatten().last().map_or(c.made.1, |x| x.1);
+            assert!(end <= width as f32 + 0.01, "{width}: {c:?}");
+            assert!(c.name.1 < c.run.0 && c.run.1 < c.made.0);
+            assert!(rank(&c) == 0 || c.made.1 - c.made.0 >= MADE_MIN, "{width}: {c:?}");
+            assert!(rank(&c) <= before && before - rank(&c) <= 1, "{width}: {c:?}");
+            before = rank(&c);
         }
+        assert_eq!(before, 0);
     }
 }

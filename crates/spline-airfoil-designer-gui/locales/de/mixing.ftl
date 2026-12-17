@@ -92,24 +92,20 @@ mixing-source-tip = { $name }: { $fit }
 ## Das Blatt, die Tabelle der Profile und das Diagramm (mix_sheet.rs)
 
 mixing-airfoils = Profile
-# Die Anzahl in der Leiste der Tabelle ($out: die aus der Mischung gelassenen).
-mixing-table-count =
-    { $out ->
-        [0] { $airfoils ->
-            [one] { $airfoils } Profil
-           *[other] { $airfoils } Profile
-        }
-       *[other] { $airfoils ->
-            [one] { $airfoils } Profil
-           *[other] { $airfoils } Profile
-        }, { $out } ausgelassen
+# Die Liste der Mischungen des Projekts.
+mixing-mixes = Mischungen
+mixing-mixes-count =
+    { $count ->
+        [one] { $count } Mischung
+       *[other] { $count } Mischungen
     }
-mixing-hide-table = Profile ausblenden (Strg+Umschalt+E)
-mixing-show-table = Profile einblenden (Strg+Umschalt+E)
+mixing-mixes-none = Noch keine Mischungen im Projekt: „Zum Projekt hinzufügen“ legt die Mischung hier ab
+mixing-run = Lauf { $run }
+mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
+mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
-mixing-head-airfoil = Profil
-mixing-head-fit = Anpassung
-mixing-head-weight = Gewicht
+mixing-head-mix = Mischung
+mixing-head-run = Lauf
 mixing-head-thickness = Maximale Dicke
 mixing-head-thickness-at = Dickenrücklage
 mixing-head-camber = Maximale Wölbung
@@ -135,8 +131,6 @@ mixing-fit-item =
         [one] Kontrollpunkt
        *[other] Kontrollpunkte
     }
-mixing-fit-item-short = Lauf { $run }, { $points }
-mixing-no-fit = Keine Anpassung dieser Gruppe
 # Das Gewichtsfeld einer Zeile, für Bildschirmleser benannt.
 mixing-weight-name = Gewicht von { $name }
 mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: Die anderen nicht gesperrten Gewichte machen Platz
@@ -224,6 +218,7 @@ mixing-stop-adjusting-tip = Diese Mischung als neue behalten: Lauf { $run } blei
 # Die Zustandszeile, während eine gespeicherte Mischung bearbeitet wird ($state: die Zustandszeile).
 mixing-state-adjusting = Lauf { $run } in Bearbeitung: { $state }
 mixing-status-adjusting = Lauf { $run } in Bearbeitung, { $name }
+mixing-status-adjusting-undo = Lauf { $run } in Bearbeitung, { $name }. Die vorherige Mischung ist nicht im Projekt: Rückgängig (Strg+Z) holt sie zurück
 mixing-not-a-mix = Lauf { $run } ist keine Mischung
 # Der Hinweis auf Anpassungen, die eine gespeicherte Mischung nannte und die fehlen ($names: ihre Profile).
 mixing-gone =
@@ -232,7 +227,6 @@ mixing-gone =
        *[other] Die Anpassungen von { $names }, die Lauf { $run } mischte, sind nicht mehr im Projekt: Stattdessen werden die neuesten Anpassungen der Profile in dieser Gruppe gemischt
     }
 # Eine Quelle der gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält.
-mixing-missing = Nicht mehr im Projekt
 mixing-missing-row = Nicht mehr im Projekt: nicht in der Mischung
 
 ## Die Brücken aus der Anpassung: Läufe > Mischung bearbeiten und Ausgewählte Profile mischen, das Zeilenmenü der Liste

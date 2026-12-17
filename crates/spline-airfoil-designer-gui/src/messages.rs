@@ -187,7 +187,7 @@ impl App {
                     ui.add_space(size::GRIP - size::LABEL_GAP + size::CONTROL_GAP);
                 }
                 icon = Some(self.message_log_icon(ui, p));
-                // The log hidden (in Mixing the table of the airfoils mixed),
+                // The log hidden (in Mixing the list of the mixes),
                 // the way back is here.
                 let show = if self.mode == crate::mixing::Mode::Mixing { "mixing-show-table" } else { "fitting-msg-show-explorer" };
                 if !self.explorer_visible && widgets::flat_icon_button(ui, p, Glyph::ChevronUp, crate::i18n::s(show)).clicked() {
