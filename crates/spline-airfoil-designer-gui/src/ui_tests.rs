@@ -15752,7 +15752,10 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
             h.run_steps(2);
         }
         h.state_mut().new_mix();
-        h.run_steps(3);
+        scroll_bars(&mut h, &name("mixing nothing chosen"));
+        // With the table under the sheet hidden the invitation has the list
+        // of the stored mixes.
+        h.state_mut().set_explorer_visible(false);
         let before = scroll_bars(&mut h, &name("mixing empty")).len();
         h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
         assert_eq!(scroll_bars(&mut h, &name("stored mixes")).len(), before + 1);
