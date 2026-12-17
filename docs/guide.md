@@ -58,8 +58,9 @@ What SplineAirfoilDesigner does, feature by feature. The
   airfoils mixed with their weights and locks (a chevron chooses the fit
   where an airfoil has several), and the mix's thickness, camber,
   leading-edge radius and junctions; the mix's profile over its sources
-  with Fitting's legend strip, where Mixed airfoils hides the sources; under it the list of all mixes of the
-  project, where a click opens one again. Each airfoil is mixed as it
+  with Fitting's legend strip, where Mixed airfoils hides the sources, and
+  its curvature trace, the sources' curvature beside the mix's; under it the
+  list of all mixes of the project, where a click opens one again. Each airfoil is mixed as it
   lies, so one that is neither normalized nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'

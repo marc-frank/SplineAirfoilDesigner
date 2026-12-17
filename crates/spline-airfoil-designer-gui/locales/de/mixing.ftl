@@ -135,7 +135,7 @@ mixing-invert-tip = Filter umkehren: die Mischungen anzeigen, auf die er nicht p
 mixing-token-not-tip = Zeigt die Mischungen, auf die die Filter nicht passen
 mixing-token-comparison-tip = Ein Vergleich ohne Spalte prüft die maximale Dicke in %: zum Bearbeiten klicken
 mixing-no-match = Keine Mischung passt zu diesen Filtern.
-mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Lauf, Mischung, Maximale Dicke, ...)
+mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Nummer, Mischung, Maximale Dicke, ...)
 # Eine Zelle ohne Wert (ein Profil ohne Wölbung hat keine Wölbungsrücklage) und ihr Tooltip.
 mixing-none = Keine Angabe
 mixing-none-tip = Für diese Mischung gibt es keinen Wert
@@ -143,7 +143,8 @@ mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
 mixing-head-mix = Mischung
-mixing-head-run = Lauf
+mixing-head-number = Nummer
+mixing-head-number-tip = Die Nummer, die die Mischung als Lauf im Projekt hat
 mixing-head-thickness = Maximale Dicke
 mixing-head-thickness-at = Dickenrücklage
 mixing-head-camber = Maximale Wölbung

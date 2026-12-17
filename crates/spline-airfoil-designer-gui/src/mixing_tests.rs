@@ -470,6 +470,11 @@ fn the_mixing_view_keeps_the_rules() {
         for role in [Role::Button, Role::TextInput, Role::ComboBox] {
             for node in h.query_all_by_role(role) {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
+                // The trace's title is words that open its quantities, not
+                // a field (in Fitting, too).
+                if role == Role::ComboBox && crate::overlays::QUANTITIES.contains(&name.as_str()) {
+                    continue;
+                }
                 let height = match () {
                     _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
                     _ => size::CONTROL_HEIGHT,
@@ -1858,7 +1863,7 @@ fn several_mixes_are_copied_and_deleted() {
     h.run_steps(1);
     let text = h.output().platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).expect("copied");
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "Run\tMix\tMax thickness\tThickness position\tMax camber\tCamber position\tLeading-edge radius\tAirfoils");
+    assert_eq!(lines[0], "Number\tMix\tMax thickness\tThickness position\tMax camber\tCamber position\tLeading-edge radius\tAirfoils");
     assert!(lines.len() == 3 && lines[1].starts_with(&format!("{third}\t")) && lines[2].ends_with("naca2412 0.20, naca0012 0.80"), "{lines:?}");
     assert_eq!(h.state().status, "Copied 2 mixes");
     // The row menu of one of them is for both.
@@ -3225,4 +3230,116 @@ fn the_mixed_airfoils_are_hidden() {
     h.state_mut().set_mode(Mode::Fitting);
     h.run_steps(3);
     assert!(h.query_by_label("Mixed airfoils").is_none());
+}
+
+/// The curvature of the mix runs under its profile in Fitting's trace, with
+/// the airfoils mixed beside it as on the profile: lit with their row, gone
+/// with the toggle. The probe is one in both and keeps its place while the
+/// weights change. What shows and how tall is Fitting's.
+#[test]
+fn the_trace_shows_the_mix() {
+    use crate::trace::Channel;
+    let mut h = three_mixed();
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(3);
+    let trace = h.state().regions.trace.expect("under the legend strip");
+    assert!(trace.top() >= h.state().regions.legend.bottom() - 0.5);
+    let drawn = h.state().mix.trace.drawn.clone();
+    assert_eq!(drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature], "a mix has no deviation");
+    assert!(drawn.curvature_points > 100 && !drawn.dashed, "{}", drawn.curvature_points);
+    assert_eq!((drawn.compared_lines, drawn.compared_labels.len(), drawn.data_dots), (3, 0, 0), "the airfoils mixed, unnamed");
+    assert!(!h.state().mix.plot.drawn.layers.contains(&"data"), "its outline is not drawn as data");
+    // The junction's chip says where it is.
+    let tip = h.state().mix_junctions()[0].tip.clone();
+    assert!(tip.starts_with("Junction at the nose, C3: gap 0, angle 0°"), "{tip}");
+    assert_eq!(drawn.junctions.len(), 1);
+    shot(&mut h, "mixing_trace");
+    // A row under the pointer: its line in ink, with its name.
+    let name = h.state().mix.chosen[0].name.clone();
+    let row = rect_of(&h, &format!("Remove {name}"));
+    h.input_mut().events.push(egui::Event::PointerMoved(row.center()));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.trace.drawn.compared_labels.len(), 1, "{name} is named");
+    shot(&mut h, "mixing_trace_lit");
+    // The curve under the pointer moves the probe in both, a click pins it.
+    let curve = h.state().mix.plot.drawn.curve[0].clone();
+    let at = curve[curve.len() / 3];
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(3);
+    let i = h.state().mix.probe.hover.expect("the curve under the pointer moves the probe");
+    assert!(h.state().mix.plot.drawn.probe.is_some() && h.state().mix.trace.drawn.hairline.is_some());
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(2);
+    let (pinned, station) = h.state().mix.probe.pin.expect("pinned");
+    assert_eq!(pinned, i);
+    let readout = h.state().mix.trace.drawn.readout.clone().unwrap();
+    assert!(readout.contains("κ") && !readout.contains("deviation"), "{readout}");
+    // Other weights: the same place, another curvature.
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.probe.pin.unwrap().1, station);
+    assert_ne!(h.state().mix.trace.drawn.readout.clone().unwrap(), readout);
+    shot(&mut h, "mixing_trace_pinned");
+    assert!(h.state().probe.pin.is_none(), "Fitting's probe is its own");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().mix.probe.pin.is_none(), "Esc lets it go");
+    // F6: the profile, then the trace.
+    for id in [h.state().mix.plot.drawn.id, h.state().mix.trace.drawn.id] {
+        key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(h.ctx.memory(|m| m.focused()), id);
+    }
+    // Without the airfoils mixed.
+    h.state_mut().mix.plot.show_compared = false;
+    h.run_steps(3);
+    assert_eq!(h.state().mix.trace.drawn.compared_lines, 0);
+    // Folded with Fitting's.
+    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.run_steps(3);
+    assert!(h.state().trace_folded && h.state().regions.trace.is_none() && h.state().mix.trace.drawn.id.is_none());
+    h.get_by_label(crate::sheet::SHOW_TRACE).click();
+    h.run_steps(3);
+    assert_eq!(h.state().regions.trace, Some(trace));
+    // With the deviation alone there is nothing to show of a mix.
+    h.state_mut().trace.set(Channel::Curvature, false);
+    h.run_steps(3);
+    assert!(h.state().regions.trace.is_none() && h.query_by_label(crate::sheet::HIDE_TRACE).is_none());
+}
+
+/// A source's curvature in the trace stands beside the mix's at the places
+/// mixed: of one airfoil mixed alone the two lines are one.
+#[test]
+fn the_trace_sets_the_sources_beside_the_places_mixed() {
+    let h = three_mixed();
+    let of = |h: &Harness<'static, App>, k: usize| h.state().mix.plot.compared[k].clone();
+    let at = h.state().mix.plot.data().to_vec();
+    assert_eq!(of(&h, 0).feet.len(), at.len());
+    let weights: Vec<f64> = h.state().mix_weights().iter().map(|m| m.2).collect();
+    for (i, q) in at.iter().enumerate().step_by(37) {
+        let mixed = weights.iter().enumerate().fold(spline_airfoil_designer::Vec2::new(0.0, 0.0), |sum, (k, w)| {
+            let run = of(&h, k);
+            let (c, u) = run.feet[i];
+            sum + run.curves[c].point(u) * *w
+        });
+        assert!((mixed - *q).norm() < 1e-12, "{i}");
+    }
+}
+
+/// In a sheet too short for it under the profile the trace is a tab, as in
+/// Fitting.
+#[test]
+fn a_short_sheet_has_the_trace_as_a_tab() {
+    let mut h = three_mixed();
+    h.state_mut().set_motion(0, 0);
+    h.set_size(egui::vec2(1200.0, 520.0));
+    h.run_steps(4);
+    assert!(h.state().regions.trace_tab && h.state().regions.trace.is_none());
+    h.get_by_label("Trace").click();
+    h.run_steps(3);
+    assert!(h.state().regions.trace.is_some() && h.state().mix.trace.drawn.curvature_points > 100);
+    shot(&mut h, "mixing_trace_tab");
+    h.get_by_label("Profile").click();
+    h.run_steps(3);
+    assert!(h.state().regions.trace.is_none() && h.state().regions.profile.height() > 1.0);
 }

@@ -62,7 +62,7 @@ const KEYS: [&str; MADE_COLUMN + 1] =
 
 fn label(column: usize) -> &'static str {
     i18n::s(match column {
-        RUN_COLUMN => "mixing-head-run",
+        RUN_COLUMN => "mixing-head-number",
         AIRFOIL_COLUMN => "mixing-head-mix",
         MADE_COLUMN => "mixing-airfoils",
         measure => HEADS[measure - MEASURES],
@@ -76,7 +76,7 @@ pub(crate) static MIXES: Spec = Spec {
     columns: KEYS.len(),
     key: |c| KEYS[c],
     label,
-    help: |_| "",
+    help: |c| if c == RUN_COLUMN { i18n::s("mixing-head-number-tip") } else { "" },
     order: || (0..KEYS.len()).collect(),
     sort: (RUN_COLUMN, false),
     name_max: 240.0,

@@ -774,7 +774,7 @@ impl App {
     /// click that picks a point leaves the window's keys working.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
         let own = |id: egui::Id| {
-            let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id];
+            let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id, self.mix.trace.drawn.id];
             plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus()
         };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
@@ -871,10 +871,12 @@ impl App {
         // autoscales; again, the trace, where it is drawn: Left and Right
         // step its hairline, 0 to 3 its presets. Each where it is drawn: in
         // the Trace tab the trace alone.
-        let profile = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data() && self.sheet_tab == crate::sheet::TAB_PROFILE);
-        let trace = self.trace.drawn.id.filter(|_| self.trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
+        let (plot, trace) = if fitting_view { (&self.main_plot, &self.trace) } else { (&self.mix.plot, &self.mix.trace) };
+        let on_profile = if fitting_view { self.sheet_tab == crate::sheet::TAB_PROFILE } else { self.sheet_tab != crate::sheet::TAB_TRACE || !self.regions.trace_tab };
+        let profile = plot.drawn.id.filter(|_| plot.has_data() && on_profile);
+        let trace = trace.drawn.id.filter(|_| trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
         let stops: Vec<egui::Id> = profile.into_iter().chain(trace).collect();
-        if fitting_view && !stops.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+        if !stops.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
             let focused = ctx.memory(|m| m.focused());
             let next = match stops.iter().position(|id| Some(*id) == focused) {
                 Some(k) if k + 1 < stops.len() => stops[k + 1],
@@ -930,9 +932,11 @@ impl App {
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
         let popup = self.modal_open() || self.popover_open(ctx);
-        let free = fitting_view && !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
+        let free = !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if pinned {
+            if !fitting_view {
+                self.mix.probe.choose(None);
+            } else if pinned {
                 self.probe.choose(None);
             } else if self.comparing.any() {
                 self.stop_comparing();
@@ -1646,9 +1650,12 @@ impl App {
         let p = self.palette.clone();
         let entries = [(crate::i18n::s("menu-trace-deviation"), ""), (crate::i18n::s("menu-trace-curvature"), "")];
         let m = MenuLayout::of(ui, &entries);
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
         for (k, channel) in crate::trace::Channel::ALL.into_iter().enumerate() {
             let on = self.trace.is_on(channel);
-            if m.item(ui, &p, entries[k], true, Some(on)) {
+            // A mix has no data points, so no deviation.
+            let why = unless(!mixing || channel == crate::trace::Channel::Curvature, crate::i18n::s("menu-fitting-only"));
+            if m.item_check(ui, &p, entries[k], why, Some(on)) {
                 self.trace.set(channel, !on);
                 // A channel turned on is to be seen: a folded trace unfolds.
                 if !on {
