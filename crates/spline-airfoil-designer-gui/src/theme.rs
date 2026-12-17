@@ -1016,8 +1016,6 @@ pub enum Glyph {
     Lock,
     /// An equals sign: the weights that are not locked get equal shares.
     Equal,
-    /// A linear scale: a straight line from the corner of two axes.
-    LinearScale,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow
     /// square). Failed is the cross.
@@ -1140,7 +1138,6 @@ impl Glyph {
                 &[(8.0, 10.0), (8.0, 11.5)],
             ],
             Glyph::Equal => &[&[(3.0, 6.0), (13.0, 6.0)], &[(3.0, 10.0), (13.0, 10.0)]],
-            Glyph::LinearScale => &[&[(3.0, 3.0), (3.0, 13.0), (13.0, 13.0)], &[(3.0, 13.0), (12.0, 4.0)]],
             Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
             Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }
@@ -1191,7 +1188,7 @@ mod tests {
     /// (a point of room all round) and stand centred on it, as the others.
     #[test]
     fn the_mixing_glyphs_stand_on_the_grid() {
-        for glyph in [Glyph::Plus, Glyph::Lock, Glyph::Equal, Glyph::LinearScale] {
+        for glyph in [Glyph::Plus, Glyph::Lock, Glyph::Equal] {
             let points: Vec<(f32, f32)> = glyph.strokes().iter().flat_map(|line| line.iter().copied()).collect();
             assert!(points.iter().all(|&(x, y)| (1.0..=15.0).contains(&x) && (1.0..=15.0).contains(&y)), "{glyph:?}");
             let (left, right) = points.iter().fold((16.0f32, 0.0f32), |(l, r), &(x, _)| (l.min(x), r.max(x)));

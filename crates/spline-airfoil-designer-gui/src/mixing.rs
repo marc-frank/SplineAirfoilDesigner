@@ -2147,9 +2147,10 @@ impl App {
     }
 
     /// The Weights group: its head with Equal weights at the top right and
-    /// the chart's scale before it, then the radar chart across the column, as tall as its disc and
-    /// labels need at that width, or as the column has room for (not
-    /// less than its least). The chart's height.
+    /// the chart's scale, a choice of two, in the control column, then the
+    /// radar chart across the column, as tall as its disc and labels need
+    /// at that width, or as the column has room for (not less than its
+    /// least). The chart's height.
     fn mix_weights_group(&mut self, ui: &mut Ui) -> f32 {
         let p = self.palette.clone();
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-weights"));
@@ -2160,17 +2161,19 @@ impl App {
         }
         let width = head.slot.right() - head.label.left();
         let n = self.mix_weights().len();
-        // (Two spokes or fewer are never warped.)
-        let linear = self.mix.scale == crate::radar::Scale::Linear;
-        let at = head.slot.translate(Vec2::new(-(head.slot.width() + size::CONTROL_GAP), 0.0));
-        let clicked = crate::sidebar::place(ui, at, "mix_scale", |ui| match n {
-            0..=1 => widgets::named_icon_button(ui, &p, Glyph::LinearScale, false, i18n::s("mixing-linear"), i18n::s("mixing-needs-two")),
-            2 => widgets::named_icon_button(ui, &p, Glyph::LinearScale, false, i18n::s("mixing-linear"), i18n::s("mixing-linear-two")),
-            _ => widgets::named_icon_toggle(ui, &p, Glyph::LinearScale, linear, i18n::s("mixing-linear"), i18n::s("mixing-linear-tip")),
-        })
-        .clicked();
-        if clicked && n > 2 {
-            self.mix.scale = if linear { crate::radar::Scale::EqualHalfway } else { crate::radar::Scale::Linear };
+        // (Two spokes are never warped: linear whatever is chosen.)
+        use crate::radar::Scale;
+        let mut scale = if n == 2 { Scale::Linear } else { self.mix.scale };
+        let why = i18n::s(if n == 2 { "mixing-scale-two" } else { "mixing-needs-two" });
+        let items = [
+            (Scale::Linear, i18n::s("mixing-scale-linear"), i18n::s("mixing-scale-linear-tip")),
+            (Scale::EqualHalfway, i18n::s("mixing-scale-curved"), i18n::s("mixing-scale-curved-tip")),
+        ];
+        let changed = crate::sidebar::place(ui, head.control, "mix_scale", |ui| {
+            ui.add_enabled_ui(n > 2, |ui| widgets::segmented_why(ui, &p, &mut scale, &items, head.control.width(), why)).inner
+        });
+        if changed {
+            self.mix.scale = scale;
         }
         let height = if n < 2 {
             3.0 * size::CONTROL_HEIGHT
