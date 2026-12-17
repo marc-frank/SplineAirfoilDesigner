@@ -11254,6 +11254,54 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     h.run_steps(2);
     assert!(h.state().explorer.open_airfoils.is_empty());
     assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[10])));
+    // A right-click on a chevron, a row's or the head's, in both views: the
+    // folders' menu. The row stays where it is, or where one it stood in
+    // is listed. What has nothing left to do is not available.
+    h.state_mut().set_log_view(0);
+    h.run_steps(2);
+    scroll_runs(&mut h, 20.0 * 22.0);
+    let (row, at) = rows_on_screen(&mut h)[5];
+    let pos = egui::pos2(x, h.state().explorer.table_rect.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
+    let item = |h: &Harness<'static, App>, label: &str| {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        let nodes = h.query_all_by_label(label).filter(|n| n.rect().width() > 60.0);
+        nodes.map(|n| (n.rect().center(), n.accesskit_node().is_disabled())).next().unwrap_or_else(|| panic!("{label}"))
+    };
+    for (label, folders, open) in [
+        ("Open all airfoils", crate::explorer::Folders::Airfoils, true),
+        ("Close all airfoils", crate::explorer::Folders::Airfoils, false),
+        ("Open all searches", crate::explorer::Folders::Searches, true),
+        ("Close all searches", crate::explorer::Folders::Searches, false),
+    ] {
+        right_click_at(&mut h, pos);
+        let (to, disabled) = item(&h, label);
+        assert!(!disabled, "{label}");
+        shot(&mut h, &format!("folders_menu_{}", label.to_lowercase().replace(' ', "_")));
+        click_at(&mut h, to.x, to.y);
+        h.run_steps(2);
+        assert_eq!(h.state().any_open(folders), Some(open), "{label}");
+        assert_eq!(h.state().all_open(folders), open, "{label}");
+        assert!((place(&mut h, row).expect("in view") - at).abs() < 0.6, "{label}");
+        right_click_at(&mut h, pos);
+        assert!(item(&h, label).1, "{label}: nothing left to do");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+    for view in [0, 1] {
+        h.state_mut().fold_all(crate::explorer::Folders::Airfoils, false);
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        let head = open_all(&h, "Open all airfoils").center();
+        right_click_at(&mut h, head);
+        shot(&mut h, if view == 0 { "folders_menu_head" } else { "folders_menu_head_columns" });
+        let (to, _) = item(&h, "Open all airfoils");
+        click_at(&mut h, to.x, to.y);
+        h.run_steps(2);
+        assert!(h.state().all_open(crate::explorer::Folders::Airfoils), "view {view}");
+    }
+    h.state_mut().fold_all(crate::explorer::Folders::Airfoils, false);
+    h.state_mut().set_log_view(0);
+    h.run_steps(3);
     // The Runs menu.
     for (open, close) in [("Open all airfoils", "Close all airfoils"), ("Open all searches", "Close all searches")] {
         for label in [open, close] {
@@ -11271,6 +11319,17 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
             assert_eq!(h.state().any_open(folders), Some(label == open), "{label}");
         }
     }
+}
+
+/// A right-click at a point.
+fn right_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
 }
 
 /// Clicks at a point with Ctrl held.

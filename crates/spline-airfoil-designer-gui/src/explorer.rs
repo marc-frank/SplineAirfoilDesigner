@@ -601,6 +601,9 @@ pub struct ExplorerState {
     pub(crate) hovered_on_plot: Option<Row>,
     /// The row a right-click opened the row menu on.
     pub(crate) menu_row: Option<Row>,
+    /// The folder whose chevron the folders' menu was opened on; None for
+    /// the Run head's.
+    pub(crate) menu_folder: Option<Row>,
     /// The tolerance searches shown open, their runs below them.
     pub expanded: BTreeSet<u32>,
     /// The airfoils shown open, their runs and searches after them.
@@ -671,6 +674,7 @@ impl Default for ExplorerState {
             hovered_row: None,
             hovered_on_plot: None,
             menu_row: None,
+            menu_folder: None,
             expanded: BTreeSet::new(),
             open_airfoils: BTreeSet::new(),
             table: None,
@@ -1005,6 +1009,16 @@ impl App {
         match folders {
             Folders::Airfoils => (!self.projects.runs().is_empty()).then(|| self.projects.runs().iter().any(|r| self.explorer.open_airfoils.contains(&r.airfoil))),
             Folders::Searches => (!self.projects.searches().is_empty()).then(|| self.projects.searches().iter().any(|s| self.explorer.expanded.contains(&s.number))),
+        }
+    }
+
+    /// Whether every airfoil with runs, or every search and the airfoil that
+    /// holds it, is open: [`App::fold_all`] has none left to open.
+    pub(crate) fn all_open(&self, folders: Folders) -> bool {
+        let airfoil = |key: &AirfoilKey| self.explorer.open_airfoils.contains(key);
+        match folders {
+            Folders::Airfoils => self.projects.runs().iter().all(|r| airfoil(&r.airfoil)),
+            Folders::Searches => self.projects.searches().iter().all(|s| self.explorer.expanded.contains(&s.number) && airfoil(&s.airfoil)),
         }
     }
 

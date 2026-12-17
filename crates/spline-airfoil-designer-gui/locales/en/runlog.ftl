@@ -354,6 +354,11 @@ runlog-show-airfoil-runs = Show the runs of this airfoil ({ $key }), with Ctrl o
 # The chevron in the Run column's head.
 runlog-open-all-airfoils = Open all airfoils
 runlog-close-all-airfoils = Close all airfoils
+# A chevron's menu (a right-click), with the two above; then why not.
+runlog-open-all-searches = Open all searches
+runlog-close-all-searches = Close all searches
+runlog-all-open = They are all open
+runlog-all-closed = They are all closed
 runlog-only-differences = Only differences
 runlog-only-differences-tip = Hide the rows that say the same for every run shown
 # The row menu (a right-click on a run).

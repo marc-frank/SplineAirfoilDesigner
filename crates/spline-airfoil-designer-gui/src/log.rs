@@ -1369,8 +1369,10 @@ impl App {
     /// The chevron that opens every airfoil of the project, or closes them
     /// where one is open: over the rows' chevrons in the Run column's head,
     /// and in the Columns view at the end of the corner, before the runs'
-    /// heads. Whether it was clicked.
-    fn all_airfoils_chevron(&mut self, ui: &Ui, p: &Palette, id: egui::Id, centre: egui::Pos2, clip: Rect, table: &Table) -> bool {
+    /// heads. Whether it was clicked; a right-click asks for the folders'
+    /// menu in `menu`.
+    #[allow(clippy::too_many_arguments)]
+    fn all_airfoils_chevron(&mut self, ui: &Ui, p: &Palette, id: egui::Id, centre: egui::Pos2, clip: Rect, table: &Table, menu: &mut Option<Option<Row>>) -> bool {
         let clip = clip.intersect(ui.clip_rect());
         // As tall as a control, inside the head where the chevron stands on
         // its last line.
@@ -1390,6 +1392,9 @@ impl App {
         }
         let tip = i18n::s(if open { "runlog-close-all-airfoils" } else { "runlog-open-all-airfoils" });
         chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        if chevron.secondary_clicked() {
+            *menu = Some(None);
+        }
         let clicked = chevron.on_hover_text(tip).clicked();
         if clicked {
             self.fold_all(Folders::Airfoils, !open);
@@ -1410,6 +1415,52 @@ impl App {
             Row::Run(_) => {}
         }
         self.explorer.hold = Some(row);
+    }
+
+    /// The folders' menu, opened by a right-click on a chevron (`opened`:
+    /// on which row's, None inside for the Run head's): opens or closes all
+    /// the airfoils, and all the searches where the project has any. The
+    /// row stays where it is on the screen. One menu of the whole log, so
+    /// it stays though its row scrolls away.
+    fn folders_menu(&mut self, ui: &Ui, p: &Palette, id: egui::Id, opened: Option<Option<Row>>) {
+        if let Some(row) = opened {
+            self.explorer.menu_folder = row;
+        }
+        let mut chosen = None;
+        egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::PointerFixed, ui.layer_id())
+            .kind(egui::PopupKind::Menu)
+            .layout(Layout::top_down_justified(Align::Min))
+            .open_memory(opened.map(|_| egui::SetOpenCommand::Bool(true)))
+            .style(crate::app::menu_items_style(p))
+            .show(|ui| {
+                let items = [
+                    (Folders::Airfoils, true, "runlog-open-all-airfoils"),
+                    (Folders::Airfoils, false, "runlog-close-all-airfoils"),
+                    (Folders::Searches, true, "runlog-open-all-searches"),
+                    (Folders::Searches, false, "runlog-close-all-searches"),
+                ];
+                let items = if self.projects.searches().is_empty() { &items[..2] } else { &items[..] };
+                let entries: Vec<_> = items.iter().map(|&(_, _, text)| (i18n::s(text), "")).collect();
+                let m = crate::app::MenuLayout::of(ui, &entries);
+                for (k, (&(folders, open, _), &entry)) in items.iter().zip(&entries).enumerate() {
+                    if k == 2 {
+                        crate::app::menu_separator(ui);
+                    }
+                    let why = if open {
+                        self.all_open(folders).then(|| i18n::s("runlog-all-open"))
+                    } else {
+                        (self.any_open(folders) != Some(true)).then(|| i18n::s("runlog-all-closed"))
+                    };
+                    if m.item_why(ui, p, entry, why) {
+                        chosen = Some((folders, open));
+                    }
+                }
+            });
+        if let Some((folders, open)) = chosen {
+            self.fold_all(folders, open);
+            self.explorer.hold = self.explorer.menu_folder;
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The round button of the runs `area` shows (Logbook section 7.4,
@@ -2855,6 +2906,8 @@ impl App {
         let first = (drawn.y / ROW).floor().max(0.0) as usize;
         let end = (((drawn.y + viewport.height()) / ROW).ceil().max(0.0) as usize).min(rows);
         let mut toggle: Option<(Row, bool)> = None;
+        // The chevron the folders' menu is asked for on.
+        let mut menu = None;
         let chevron_room = if table.has_chevrons { size::ROW_CHEVRON } else { 0.0 };
         for i in first..end {
             let (id, cells) = &table.rows[i];
@@ -2907,6 +2960,9 @@ impl App {
                             painter.add(widgets::focus_border(&p, around, widgets::control_radius()));
                         }
                         let tip = chevron_tip(open, search, if open { "Left" } else { "Right" });
+                        if chevron.secondary_clicked() {
+                            menu = Some(Some(*id));
+                        }
                         if chevron.on_hover_text(tip).clicked() {
                             toggle = Some((*id, !open));
                         }
@@ -2948,7 +3004,7 @@ impl App {
             self.head_cell(&mut cell, &p, c, false, numeric(c), if chevron { size::ROW_CHEVRON } else { 0.0 }, &widths.heads[c]);
             if chevron {
                 let centre = egui::pos2(rect.left() + size::CELL_PADDING + size::ROW_CHEVRON / 2.0 - 2.0, rect.center().y + typeface::BASE_LINE / 2.0);
-                all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table);
+                all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table, &mut menu);
             }
         }
         let scrolled_heads = Rect::from_min_max(egui::pos2(viewport.left(), head.top()), egui::pos2(viewport.right(), head.bottom()));
@@ -2991,6 +3047,7 @@ impl App {
         for response in cells_response.iter().chain([&pin]) {
             self.row_context_menu(response, &at_row, table);
         }
+        self.folders_menu(ui, &p, grid.with("folders_menu"), menu);
         table_focus_target(ui, clicked.is_some() || toggle.is_some() || all);
         if let Some((row, open)) = toggle {
             self.explorer.current = Some(row);
@@ -3209,6 +3266,8 @@ impl App {
         let first = lefts.partition_point(|&x| x <= drawn.x).saturating_sub(1).min(runs);
         let end = lefts.partition_point(|&x| x < drawn.x + viewport.width()).min(runs);
         let mut toggle: Option<(Row, bool)> = None;
+        // The chevron the folders' menu is asked for on.
+        let mut menu = None;
         for i in first..end {
             let (id, cells) = &table.rows[i];
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, head.bottom()));
@@ -3247,6 +3306,9 @@ impl App {
                     let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
                     painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
                     let tip = chevron_tip(open, search, if open { "Up" } else { "Down" });
+                    if chevron.secondary_clicked() {
+                        menu = Some(Some(*id));
+                    }
                     if chevron.on_hover_text(tip).clicked() {
                         toggle = Some((*id, !open));
                     }
@@ -3278,7 +3340,7 @@ impl App {
         let mut all = false;
         if table.has_chevrons {
             let centre = egui::pos2(corner_rect.right() - size::CELL_PADDING - size::ROW_CHEVRON / 2.0, corner_rect.center().y);
-            all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, corner_rect, table);
+            all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, corner_rect, table, &mut menu);
         }
         // The rows' names, as heads: a click sorts, the funnel filters.
         let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), bottom));
@@ -3319,6 +3381,7 @@ impl App {
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
         let glyph = away.map(|i| if lefts[i] < offset.x { Glyph::ArrowLeft } else { Glyph::ArrowRight });
         self.new_runs_button(ui, &p, grid.with("follow"), viewport, true, glyph, (content.x - viewport.width()).max(0.0));
+        self.folders_menu(ui, &p, grid.with("folders_menu"), menu);
         table_focus_target(ui, clicked.is_some() || toggle.is_some() || all);
         if let Some((row, open)) = toggle {
             self.explorer.current = Some(row);
