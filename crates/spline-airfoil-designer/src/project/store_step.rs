@@ -1,5 +1,5 @@
-//! Storing a mix (Add to project, Update mix) as a step that can be taken
-//! back and taken again: undo in Mixing.
+//! Storing a mix, over itself or as a new one, and deleting one, as a step
+//! that can be taken back and taken again: undo in Mixing.
 
 use std::sync::Arc;
 
@@ -40,7 +40,15 @@ fn same_run(a: &Run, b: &Run) -> bool {
         && a.result.section_knots == b.result.section_knots
 }
 
-/// A mix stored in a project, as a step to take back and to take again:
+/// What a step does to the mix's run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreKind {
+    Added,
+    Updated,
+    Deleted,
+}
+
+/// A mix stored in a project, or deleted, as a step to take back and to take again:
 /// what the project held of the mix's airfoil and run before, and what it
 /// held after.
 ///
@@ -76,14 +84,42 @@ impl StoreStep {
         Ok(StoreStep { key, number, before, after: Held::of(project, key, number) })
     }
 
+    /// Deletes mix run `number`, and its airfoil with it where the project
+    /// has nothing else of it: one with fits of its own stays. A mix made
+    /// of this one keeps its curve, its source gone.
+    pub fn delete(project: &mut ProjectFile, number: u32) -> Result<StoreStep> {
+        let Some(run) = project.run(number) else {
+            return Err(Error::new(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())])));
+        };
+        if !run.is_mix() || run.search.is_some() {
+            return Err(Error::new(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())])));
+        }
+        let key = run.airfoil;
+        let before = Held::of(project, key, number);
+        project.runs.retain(|r| r.number != number);
+        if project.runs_of(key).next().is_none() && !project.searches.iter().any(|s| s.airfoil == key) {
+            project.airfoils.retain(|a| a.key != key);
+        }
+        Ok(StoreStep { key, number, before, after: Held::of(project, key, number) })
+    }
+
+    /// What the step does.
+    pub fn kind(&self) -> StoreKind {
+        match (&self.before.run, &self.after.run) {
+            (None, _) => StoreKind::Added,
+            (Some(_), Some(_)) => StoreKind::Updated,
+            (Some(_), None) => StoreKind::Deleted,
+        }
+    }
+
     /// The mix's airfoil and its run's number.
     pub fn place(&self) -> (AirfoilKey, u32) {
         (self.key, self.number)
     }
 
-    /// What the mix was stored as.
+    /// What the mix was stored as, or was called where it was deleted.
     pub fn name(&self) -> &str {
-        self.after.outline().map_or("", Outline::display_name)
+        self.after.outline().or(self.before.outline()).map_or("", Outline::display_name)
     }
 
     /// What the mix updated was called before; none where it was added.
@@ -112,7 +148,8 @@ impl StoreStep {
     /// no longer holds the run or the airfoil as the step left them
     /// (deleted, updated since); where the airfoil, which would go or get
     /// another outline, has other runs or searches; where the run, which
-    /// would go, is a source of another mix; or where another airfoil took
+    /// would go, is a source of another mix (a mix deleted is deleted again
+    /// all the same, as it was); or where another airfoil took
     /// the name the airfoil would have.
     pub fn refusal(&self, project: &ProjectFile, back: bool) -> Option<String> {
         let (from, to) = self.ways(back);
@@ -144,7 +181,7 @@ impl StoreStep {
                 }
             }
         }
-        if to.run.is_none() {
+        if to.run.is_none() && self.kind() != StoreKind::Deleted {
             let names = |r: &&Arc<Run>| r.mix.iter().flatten().any(|s| s.run == Some(self.number));
             if let Some(mix) = project.runs.iter().find(names) {
                 let name = project.airfoil(mix.airfoil).map_or("", |a| a.outline.display_name());
