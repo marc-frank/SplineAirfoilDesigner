@@ -465,7 +465,7 @@ fn a_drag_is_stored_when_it_ends() {
     assert_eq!(h.state().mix_undo_text(), "&Undo weights");
 }
 
-/// The toggle in the Weights head puts the chart on a linear scale and back
+/// The choice in the Weights head puts the chart on a linear scale and back
 /// (kept between sessions): the weights stay as they are and the disc where
 /// it is, and a handle dragged there takes the weight it is at. Two
 /// airfoils are on a linear scale already.
@@ -478,7 +478,7 @@ fn the_chart_has_a_linear_scale() {
     shot(&mut h, "mixing_scale_halfway");
     let handle = |h: &Harness<'static, App>| rect_of(h, "Weight of naca2412 on the chart").center();
     let (before, weights_before, rect) = (handle(&h), weights(h.state()), h.state().mix.chart_rects.unwrap().0);
-    h.get_by_label("Linear scale").click();
+    h.get_by_label("Linear").click();
     h.run_steps(3);
     assert!(h.state().mix.scale == Scale::Linear && h.state().store.bool("display/mix_linear", false));
     assert_eq!((weights(h.state()), h.state().mix.chart_rects.unwrap().0), (weights_before, rect));
@@ -492,12 +492,12 @@ fn the_chart_has_a_linear_scale() {
     h.run_steps(3);
     let w = weights(h.state())[0].0;
     assert!((w - 0.3).abs() < 0.02, "{w}");
-    h.get_by_label("Linear scale").click();
+    h.get_by_label("Curved").click();
     h.run_steps(3);
     assert_eq!(h.state().mix.scale, Scale::EqualHalfway);
     h.state_mut().remove_chosen(2);
     h.run_steps(3);
-    assert!(h.get_by_label("Linear scale").accesskit_node().is_disabled());
+    assert!(h.get_by_label("Linear").accesskit_node().is_disabled());
 }
 
 /// The Logbook's rules hold in the Mixing view: every button and field 26

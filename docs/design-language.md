@@ -1347,8 +1347,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   airfoils' names by weight; what is typed replaces it until the field is
   cleared) as label rows, their controls in the control column, as wide
   as every control of the column; Weights, its head in Base Bold with
-  Equal weights (`Equal`, a flat icon) in the slot and before it Linear
-  scale (`LinearScale`, an icon toggle, the chart's scale), then the radar chart
+  Equal weights (`Equal`, a flat icon) in the slot and the chart's scale, a
+  segmented choice [Linear | Curved] across the control column (words:
+  no glyph says a scale at 16), then the radar chart
   from the label column's left to the slot's right, as tall as its disc
   and labels need at that width, found from the spokes' directions (so
   the column holds no empty space, also where no spoke points straight
