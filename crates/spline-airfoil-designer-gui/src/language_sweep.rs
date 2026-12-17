@@ -999,11 +999,11 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     h.state_mut().set_only_differences(false);
     h.state_mut().set_log_view(0);
     s.steps(h, 2);
-    let table = h.state().explorer.table_rect;
+    let table = h.state().explorer.grid.table_rect;
     let anchor = egui::Rect::from_min_size(egui::pos2(table.center().x, table.top()), egui::vec2(100.0, 25.0));
-    h.state_mut().open_column_popup(crate::runs::RMS_DEVIATION_COLUMN, anchor);
+    h.state_mut().explorer.grid.open_popup(crate::runs::RMS_DEVIATION_COLUMN, anchor);
     s.screen(h, "a column's filter popup", true);
-    h.state_mut().explorer.close_popup();
+    h.state_mut().explorer.grid.close_popup();
     s.steps(h, 2);
 
     // Copies for people: the report, a run, the points.

@@ -180,7 +180,7 @@ impl App {
             let window = ui.ctx().content_rect().width();
             let mut regions = Regions { body, ..Default::default() };
             self.convergence_seen = None;
-            self.explorer.hovered_row = None;
+            self.explorer.grid.hovered_row = None;
             self.explorer.follow.frame_done(false);
             self.explorer.points_rect = Rect::NOTHING;
             self.explorer.points_have_keys = false;
@@ -413,7 +413,7 @@ impl App {
         let mut heads_lines = heads.map(|h| (vec![h.to_string()], measure(h)));
         let mut cols = columns(&heads_lines);
         if cols.shown != Shown::All {
-            heads_lines = heads.map(|h| crate::log::head_lines(h, &measure));
+            heads_lines = heads.map(|h| crate::grid::head_lines(h, &measure));
             cols = columns(&heads_lines);
         }
         let lines = heads_lines.map(|h| h.0);
@@ -561,7 +561,7 @@ impl App {
             None => i18n::tf("mixing-draft-item", &[("name", mix.name.as_str().into())]),
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &label));
-        if let Some(fill) = crate::log::row_fill(&p, i, selected, response.hovered()) {
+        if let Some(fill) = crate::grid::row_fill(&p, i, selected, response.hovered()) {
             ui.painter().rect_filled(row, 0.0, fill);
         }
         if response.has_focus() {

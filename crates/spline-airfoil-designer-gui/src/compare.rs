@@ -147,7 +147,7 @@ impl App {
         comparing.shown = shown;
         let at = shown
             .and_then(|_| self.shown_place(&table))
-            .or_else(|| self.explorer.current.and_then(|c| table.places.get(&c).copied()))
+            .or_else(|| self.explorer.grid.current.and_then(|c| table.places.get(&c).copied()))
             .unwrap_or(0);
         let mut candidates: Vec<(usize, Row)> = vec![];
         if let Some(airfoil) = self.plotted() {
@@ -226,8 +226,8 @@ impl App {
         self.projects.selected.clear();
         if let Some(row) = row {
             self.projects.selected.insert(row);
-            self.explorer.current = Some(row);
-            self.explorer.anchor = Some(row);
+            self.explorer.grid.current = Some(row);
+            self.explorer.grid.anchor = Some(row);
         }
         self.mark_selection();
         self.set_status(i18n::s("actions-stopped-comparing"));
@@ -243,8 +243,8 @@ impl App {
         }
         let Some(run) = self.projects.run_of_row(row).cloned() else { return };
         self.show_run(&run);
-        self.explorer.current = Some(row);
-        self.explorer.reveal = true;
+        self.explorer.grid.current = Some(row);
+        self.explorer.grid.reveal = true;
         self.mark_selection();
     }
 
@@ -322,7 +322,7 @@ impl App {
     /// The compared run drawn in ink: the one whose row is under the
     /// pointer in the log.
     pub(crate) fn compared_ink(&self) -> Option<usize> {
-        let row = self.explorer.hovered_row?;
+        let row = self.explorer.grid.hovered_row?;
         self.comparing.rows.iter().position(|(r, _)| *r == row)
     }
 }

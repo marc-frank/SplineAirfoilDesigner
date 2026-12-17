@@ -156,7 +156,7 @@ fn paced(
 
 /// Scrolls the log's rows a notch a frame: 30 down, 30 up.
 fn scroll_log(h: &mut Harness<'static, App>, i: usize) {
-    let at = h.state().explorer.table_rect.center();
+    let at = h.state().explorer.grid.table_rect.center();
     wheel(h, at, if (i / 30) % 2 == 0 { -1.0 } else { 1.0 });
 }
 
@@ -285,15 +285,15 @@ fn perf_no_fit() {
     };
     // As the filter field does for a changed text.
     let typed = |app: &mut App, text: &str| {
-        app.explorer.filters.text = text.to_string();
+        app.explorer.grid.filters.text = text.to_string();
         app.explorer.forget_points();
         app.refresh_comparison();
     };
     act(&mut h, "type a filter character", &|app| typed(app, "5"));
     act(&mut h, "type another", &|app| typed(app, "52"));
     act(&mut h, "clear the filter", &|app| typed(app, ""));
-    act(&mut h, "sort by RMS deviation", &|app| app.explorer.sort = (crate::runs::RMS_DEVIATION_COLUMN, true));
-    act(&mut h, "sort by run", &|app| app.explorer.sort = (0, true));
+    act(&mut h, "sort by RMS deviation", &|app| app.explorer.grid.sort = (crate::runs::RMS_DEVIATION_COLUMN, true));
+    act(&mut h, "sort by run", &|app| app.explorer.grid.sort = (0, true));
     let rows: Vec<u32> = h.state().projects.runs().iter().rev().take(3).map(|r| r.number).collect();
     for n in rows {
         act(&mut h, "select a run", &|app| app.select_run(crate::explorer::Row::Run(n)));

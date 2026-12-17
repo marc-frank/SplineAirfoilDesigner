@@ -241,12 +241,11 @@ impl App {
         let reduced_motion = false;
         // Reduced motion sets both glides to 0 (the user's own stay stored).
         let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
-        let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
+        let mut explorer = ExplorerState::new(crate::grid::Grid::kept(&crate::log::LOG, &store));
         explorer.columns_view = crate::log::kept_columns_view(&store);
         explorer.chart = store.bool("explorer/chart", false);
         explorer.only_differences = store.bool("explorer/only_differences", false);
         explorer.profiles = store.bool("explorer/profiles", true);
-        explorer.hide_columns_named(&store.string("explorer/hidden", ""));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let mode = crate::mixing::Mode::from_value(&store.string("panels/mode", "fitting"));
         let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
@@ -782,7 +781,7 @@ impl App {
     /// Whether a menu or a popover is open (as last drawn): Esc is its, to
     /// close it.
     pub(crate) fn popover_open(&self, ctx: &egui::Context) -> bool {
-        self.messages.open || self.explorer.popup_open() || egui::Popup::is_any_open(ctx)
+        self.messages.open || self.explorer.grid.popup_open() || egui::Popup::is_any_open(ctx)
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -918,7 +917,7 @@ impl App {
         // Else it lets go of a pinned probe, and only then stops
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
-        let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.popup_open() || self.popover_open(ctx);
+        let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.grid.popup_open() || self.popover_open(ctx);
         let free = fitting_view && !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if pinned {
@@ -1454,13 +1453,13 @@ impl App {
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item_why(ui, p, entries[0], None) {
             self.set_explorer_visible(true);
-            self.explorer.focus_filter = true;
+            self.explorer.grid.focus_filter = true;
         }
-        if m.item_why(ui, p, entries[1], unless(self.explorer.filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
+        if m.item_why(ui, p, entries[1], unless(self.explorer.grid.filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
             self.clear_filters();
         }
-        if m.item(ui, p, entries[2], true, Some(self.explorer.filters.invert)) {
-            self.explorer.filters.invert = !self.explorer.filters.invert;
+        if m.item(ui, p, entries[2], true, Some(self.explorer.grid.filters.invert)) {
+            self.explorer.grid.filters.invert = !self.explorer.grid.filters.invert;
             self.filters_changed();
         }
         menu_separator(ui);
@@ -1520,7 +1519,7 @@ impl App {
         entries.push((reset, ""));
         let m = MenuLayout::of(ui, &entries);
         for (k, &c) in order.iter().enumerate() {
-            let shows = !self.explorer.hidden.contains(&c);
+            let shows = !self.explorer.grid.hidden.contains(&c);
             let always = (c == crate::runs::RUN_COLUMN).then_some(crate::i18n::s("window-run-column-always"));
             if m.item_check(ui, &p, entries[k], always, Some(shows)) {
                 self.set_column_hidden(c, shows);

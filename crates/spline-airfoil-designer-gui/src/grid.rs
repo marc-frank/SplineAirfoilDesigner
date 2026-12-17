@@ -1,0 +1,1953 @@
+//! The table of runs the log (Fitting) and the list of the mixes (Mixing)
+//! share, with the table of Logbook section 8.6: heads that sort, filter,
+//! move and hide their columns, the filter field with its tokens, rows
+//! pinned at the left and scrolled both ways, the selection with the
+//! pointer and the keys, and the rows copied as text.
+//!
+//! A view says which columns there are ([`Spec`]), makes the rows
+//! ([`List`]) and says what one looks like beside its cells ([`Look`]); a
+//! [`Grid`] holds what the user did to the table. What is a view's own (the
+//! log's folders, its Columns view and chart, what a click on a row opens)
+//! stays with the view.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
+use std::rc::Rc;
+
+use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
+use spline_airfoil_designer::project::AirfoilKey;
+
+use crate::i18n;
+use crate::profiles::Outline;
+use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
+use crate::store::Store;
+use crate::theme::{size, typeface, Glyph, Palette};
+use crate::widgets::{self, RulerMark, RulerTick};
+
+/// The en dash a cell of a setting the run did not use shows.
+pub(crate) const NOT_USED: &str = "\u{2013}";
+
+pub(crate) const ROW: f32 = size::ROW_HEIGHT;
+pub(crate) const HEAD: f32 = size::HEAD_HEIGHT;
+/// What a head adds to its text: the padding before it, and after it the
+/// sort triangle and the funnel's box.
+pub(crate) const HEAD_EXTRA: f32 = 2.0 * size::CELL_PADDING + size::CONTROL_GAP + size::SORT_TRIANGLE + size::FUNNEL_BOX;
+const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
+/// How far in from a column's right edge its numbers and its head end
+/// (one right edge for both, Logbook section 7.4): left of the funnel's
+/// box, which never covers the head.
+const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
+/// The least width the filter keeps: room for a comparison and a word. What
+/// stands beside it gives way to it, and its tokens fold into one.
+pub const FILTER_MIN: f32 = 240.0;
+
+/// What a row is known by.
+pub(crate) trait RowKey: Copy + Ord + Hash + std::fmt::Debug + 'static {}
+impl<T: Copy + Ord + Hash + std::fmt::Debug + 'static> RowKey for T {}
+
+/// What a table's columns are, and what it says of its rows. Column
+/// [`RUN_COLUMN`] is the run's number, which always shows, and column
+/// [`AIRFOIL_COLUMN`] its airfoil's name, after its profile: both stay at
+/// the left.
+pub(crate) struct Spec {
+    /// What its ids begin with, one in the window.
+    pub id: &'static str,
+    /// Where its columns' order and the hidden ones are kept between
+    /// sessions: "{store}/columns" and "{store}/hidden".
+    pub store: &'static str,
+    pub columns: usize,
+    /// A column's key in the kept settings, in English.
+    pub key: fn(usize) -> &'static str,
+    /// A column's name and its tooltip ("" where it has none) as the window
+    /// shows them.
+    pub label: fn(usize) -> &'static str,
+    pub help: fn(usize) -> &'static str,
+    /// The columns in their first order.
+    pub order: fn() -> Vec<usize>,
+    /// The column a comparison typed without one compares.
+    pub compared: usize,
+    /// Its columns are axes of the runs plot (a head's menu).
+    pub plotted: bool,
+    /// The messages that say what its rows are.
+    pub texts: Texts,
+}
+
+/// The messages of a [`Spec`].
+pub(crate) struct Texts {
+    pub filter_hint: &'static str,
+    pub filter_tip: &'static str,
+    pub invert_tip: &'static str,
+    pub not_tip: &'static str,
+    pub comparison_tip: &'static str,
+    pub unused_tip: &'static str,
+    pub reset_tip: &'static str,
+}
+
+impl Spec {
+    /// The table's keyboard focus: its rows hold it, and by default
+    /// (Logbook section 7.4, Keys).
+    pub fn focus(&self) -> egui::Id {
+        egui::Id::unique((self.id, "table_focus"))
+    }
+
+    /// A column's head (in the Columns view, a row's name).
+    pub fn head_id(&self, column: usize) -> egui::Id {
+        egui::Id::unique((self.id, "head", column))
+    }
+
+    /// Registers the table as the focus's holder for this frame (egui drops
+    /// the focus of a widget it does not see). `take`: a row was clicked.
+    pub fn hold_focus(&self, ui: &Ui, take: bool) {
+        let response = ui.interact(ui.max_rect(), self.focus(), Sense::focusable_noninteractive());
+        if take {
+            response.request_focus();
+        }
+    }
+}
+
+/// What the user did to a table, and where it was drawn last.
+pub(crate) struct Grid<R> {
+    pub spec: &'static Spec,
+    pub filters: Filters,
+    /// Sort column and whether ascending.
+    pub sort: (usize, bool),
+    /// The columns in the order shown (header sections can be dragged).
+    pub order: Vec<usize>,
+    /// The columns hidden (a head's context menu), kept between sessions.
+    pub hidden: BTreeSet<usize>,
+    /// Where a Shift-click or Shift-arrow selects from.
+    pub anchor: Option<R>,
+    /// The table's current row: the arrow keys move from it.
+    pub current: Option<R>,
+    /// Bring the current row into view on the next frame.
+    pub reveal: bool,
+    pub popup: Option<ColumnPopup>,
+    /// Where the table was on the last frame.
+    pub table_rect: Rect,
+    /// How far the rows were scrolled on the last frame, in points: rows
+    /// down, or (in the log's Columns view) columns sideways.
+    pub scrolled: f32,
+    /// The same of the columns: sideways, or (in the Columns view) down.
+    pub scrolled_across: f32,
+    /// What the table's box holds beside its cells: the width of the row
+    /// names (in the Columns view) and the height of the heads.
+    pub names: egui::Vec2,
+    /// The filter field takes the keys on its next frame (Ctrl+F, /).
+    pub focus_filter: bool,
+    /// The last click was outside the table: it does not take the keys back
+    /// by itself.
+    pub keys_elsewhere: bool,
+    /// Where each head was on the last frame, in shown order.
+    pub sections: Vec<(usize, Rect)>,
+    /// The column whose filter glyph stands in a shaded box on this frame
+    /// (under the pointer, or its drop-down open), and the box.
+    pub shaded: Option<(usize, Rect)>,
+    /// The column whose drop-down the press of the mouse button that is
+    /// still down closed: its release on that column's glyph is the end
+    /// of that click, not a click that opens the drop-down again.
+    pub closed_by_press: Option<usize>,
+    /// Offsets a scroll bar of the table asked for: sideways, down.
+    pub scroll_to: [Option<f32>; 2],
+    /// The row under the pointer on the last frame.
+    pub hovered_row: Option<R>,
+    /// The row a right-click opened the row menu on.
+    pub menu_row: Option<R>,
+    /// The width of each row's cells as drawn, measured once.
+    pub measured: CellMeasures<R>,
+}
+
+impl<R: RowKey> Grid<R> {
+    /// A table of `spec`'s columns in the order `names` (the kept
+    /// [`column_names`](Self::column_names)); unknown names are skipped
+    /// and a column not named follows the one it usually follows.
+    pub fn new(spec: &'static Spec, names: &str) -> Self {
+        let mut order: Vec<usize> = Vec::new();
+        for name in names.split(',') {
+            if let Some(c) = (0..spec.columns).find(|&c| (spec.key)(c) == name).filter(|c| !order.contains(c)) {
+                order.push(c);
+            }
+        }
+        // A column not named (a new one) stands after the column it follows
+        // in the first order.
+        let first = (spec.order)();
+        for (k, &c) in first.iter().enumerate() {
+            if !order.contains(&c) {
+                let at = k.checked_sub(1).and_then(|before| order.iter().position(|&o| o == first[before])).map_or(0, |i| i + 1);
+                order.insert(at, c);
+            }
+        }
+        Grid {
+            spec,
+            filters: Filters::default(),
+            sort: (RUN_COLUMN, true),
+            order,
+            hidden: BTreeSet::new(),
+            anchor: None,
+            current: None,
+            reveal: false,
+            popup: None,
+            table_rect: Rect::NOTHING,
+            scrolled: 0.0,
+            scrolled_across: 0.0,
+            names: egui::Vec2::ZERO,
+            focus_filter: false,
+            keys_elsewhere: false,
+            sections: Vec::new(),
+            shaded: None,
+            closed_by_press: None,
+            scroll_to: [None, None],
+            hovered_row: None,
+            menu_row: None,
+            measured: Default::default(),
+        }
+    }
+
+    /// The table as the last session left its columns.
+    pub fn kept(spec: &'static Spec, store: &Store) -> Self {
+        let mut grid = Self::new(spec, &store.string(&format!("{}/columns", spec.store), ""));
+        grid.hide_columns_named(&store.string(&format!("{}/hidden", spec.store), ""));
+        grid
+    }
+
+    /// The columns' names in the order shown, to keep between sessions.
+    pub fn column_names(&self) -> String {
+        self.order.iter().map(|&c| (self.spec.key)(c)).collect::<Vec<_>>().join(",")
+    }
+
+    /// Hides the columns named in `names` (as kept); the Run column always
+    /// shows.
+    pub fn hide_columns_named(&mut self, names: &str) {
+        self.hidden = names.split(',').filter_map(|n| (0..self.spec.columns).find(|&c| (self.spec.key)(c) == n)).filter(|&c| c != RUN_COLUMN).collect();
+    }
+
+    fn keep_order(&self, store: &mut Store) {
+        store.set_string(&format!("{}/columns", self.spec.store), &self.column_names());
+    }
+
+    /// Shows or hides a column; kept between sessions. The Run column
+    /// always shows.
+    pub fn set_hidden(&mut self, store: &mut Store, column: usize, hidden: bool) {
+        if column == RUN_COLUMN {
+            return;
+        }
+        if hidden {
+            self.hidden.insert(column);
+        } else {
+            self.hidden.remove(&column);
+        }
+        let names: Vec<&str> = self.hidden.iter().map(|&c| (self.spec.key)(c)).collect();
+        store.set_string(&format!("{}/hidden", self.spec.store), &names.join(","));
+    }
+
+    /// Puts the columns back in their first order.
+    pub fn reset_order(&mut self, store: &mut Store) {
+        self.order = (self.spec.order)();
+        self.keep_order(store);
+    }
+
+    /// Every column of the table, hidden ones too, in the order it shows
+    /// them: Run and Airfoil, then the others in their order (what Export
+    /// runs as Parquet writes).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn table_order(&self) -> Vec<usize> {
+        let pinned = [RUN_COLUMN, AIRFOIL_COLUMN];
+        let mut order: Vec<usize> = pinned.to_vec();
+        order.extend(self.order.iter().copied().filter(|c| !pinned.contains(c)));
+        order.extend((self.spec.order)().into_iter().filter(|c| !pinned.contains(c) && !self.order.contains(c)));
+        order
+    }
+
+    /// The columns shown, in their order: the pinned ones (Run, then
+    /// Airfoil unless hidden), and the others.
+    pub fn shown_columns(&self) -> (Vec<usize>, Vec<usize>) {
+        let pinned = [RUN_COLUMN, AIRFOIL_COLUMN];
+        let shown = |c: &usize| !self.hidden.contains(c);
+        let first: Vec<usize> = pinned.into_iter().filter(shown).collect();
+        let rest = self.order.iter().copied().filter(|c| !pinned.contains(c)).filter(shown).collect();
+        (first, rest)
+    }
+
+    /// Whether a column's drop-down is open (Esc closes it).
+    pub fn popup_open(&self) -> bool {
+        self.popup.is_some()
+    }
+
+    /// Closes a column's drop-down.
+    pub fn close_popup(&mut self) {
+        self.popup = None;
+    }
+
+    /// Scrolls the table sideways to `offset`, as its scroll bar does.
+    #[cfg(test)]
+    pub fn scroll_across_to(&mut self, offset: f32) {
+        self.scroll_to[0] = Some(offset);
+    }
+
+    /// The filters ready to match rows, leaving out the filter of column
+    /// `skip`.
+    pub fn matcher(&self, skip: Option<usize>) -> Matcher<'_> {
+        self.filters.matcher_of(skip, self.spec.compared)
+    }
+
+    /// The token of each column filter, by column, of rows whose filtered
+    /// columns hold `values`.
+    pub fn column_tokens(&self, values: &BTreeMap<usize, BTreeSet<String>>) -> BTreeMap<usize, String> {
+        self.filters.excluded.iter().map(|(c, excluded)| (*c, token_text(self.spec, *c, self.filters.said.get(c), excluded, &values[c]))).collect()
+    }
+
+    /// The tokens of the filters, whose columns' say `said`: Not first, then
+    /// the column filters in the order of the columns, then the bare
+    /// comparisons.
+    pub fn tokens(&self, said: &BTreeMap<usize, String>) -> Vec<Token> {
+        let mut tokens: Vec<Token> = Vec::new();
+        if self.filters.invert {
+            tokens.push(Token::Not);
+        }
+        for c in &self.order {
+            if let Some(text) = said.get(c) {
+                tokens.push(Token::Column(*c, text.clone()));
+            }
+        }
+        for (i, term) in self.filters.comparisons.iter().enumerate() {
+            tokens.push(Token::Comparison(i, format!("{} {}", (self.spec.label)(self.spec.compared), comparison_words(term))));
+        }
+        tokens
+    }
+
+    /// Who has the keys: a click in the table's `rect` gives them back to
+    /// it, one elsewhere leaves them there; Esc returns them (`esc`: nothing
+    /// else takes it). Whether the click was in the table, where there was
+    /// one.
+    pub fn take_keys(&mut self, ui: &Ui, rect: Rect, esc: bool) -> Option<bool> {
+        let inside = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos().is_some_and(|q| rect.contains(q))));
+        if let Some(inside) = inside {
+            self.keys_elsewhere = !inside;
+        }
+        if esc && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.keys_elsewhere = false;
+        }
+        inside
+    }
+
+    /// The table holds the keys by default (Logbook section 7.4, Keys):
+    /// takes them where nothing has them.
+    pub fn take_free_keys(&self, ui: &Ui) {
+        let free = ui.memory(|m| m.focused().is_none()) && self.popup.is_none() && !self.keys_elsewhere;
+        if free && !ui.input(|i| i.pointer.any_down()) {
+            ui.memory_mut(|m| m.request_focus(self.spec.focus()));
+        }
+    }
+
+    /// Ctrl+F and /, while no field has the keys: the filter field takes
+    /// them. Whether one was pressed.
+    pub fn find_keys(&mut self, ctx: &egui::Context) -> bool {
+        let find = ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::F)));
+        let slash = ctx.input_mut(|i| {
+            let pressed = i.consume_key(egui::Modifiers::NONE, Key::Slash);
+            if pressed {
+                // The key's text is not typed into the field it opens.
+                i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == "/"));
+            }
+            pressed
+        });
+        self.focus_filter |= find || slash;
+        find || slash
+    }
+
+    /// A click on `row`, or a move to it, of the rows listed as `order`: it
+    /// is selected alone; with Ctrl added to the selection or taken out; with
+    /// Shift all from the anchor to it. `opens_onto` says which rows lie in
+    /// a range through the rows they open to.
+    pub fn click(&mut self, selected: &mut BTreeSet<R>, row: R, order: &[R], modifiers: egui::Modifiers, opens_onto: impl Fn(usize) -> bool) {
+        self.current = Some(row);
+        if modifiers.shift {
+            let anchor = *self.anchor.get_or_insert(row);
+            let (a, b) = (order.iter().position(|x| *x == anchor), order.iter().position(|x| *x == row));
+            if let (Some(a), Some(b)) = (a, b) {
+                // A range covers what lies between its ends: an open
+                // folder lists its rows there one by one, so its own
+                // row, which stands for all of them (an airfoil's for
+                // the airfoil too), is taken only as an end. A closed
+                // folder's row holds its rows, and is taken.
+                let (from, to) = (a.min(b), a.max(b));
+                if !modifiers.command {
+                    selected.clear();
+                }
+                selected.extend((from..=to).filter(|&i| i == from || i == to || !opens_onto(i)).map(|i| order[i]));
+            }
+            return;
+        }
+        if !modifiers.command {
+            selected.clear();
+            selected.insert(row);
+        } else if !selected.remove(&row) {
+            selected.insert(row);
+        }
+        self.anchor = Some(row);
+    }
+
+    /// Whether the rows have the keys, the arrows with them (kept from
+    /// moving the focus).
+    pub fn has_keys(&self, ui: &Ui) -> bool {
+        let has = ui.memory(|m| m.has_focus(self.spec.focus()));
+        if has {
+            let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(self.spec.focus(), filter));
+        }
+        has
+    }
+
+    /// Where the keys move among `order` ([`Move`]), the rows having them:
+    /// Up and Down (`sideways`: Left and Right) to the next row, Page Up and
+    /// Page Down a `page` of rows, Ctrl+Home and Ctrl+End (there Home and
+    /// End) to the first and last. Shift selects from the anchor to there;
+    /// Ctrl moves without selecting, and Ctrl+Space then selects or
+    /// deselects the row.
+    pub fn moved(&self, ui: &Ui, order: &[R], sideways: bool, page: usize) -> Option<Move> {
+        let (back, forward) = if sideways { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
+        let last = order.len().checked_sub(1)?;
+        let current = self.current.and_then(|c| order.iter().position(|x| *x == c));
+        ui.input(|i| {
+            let m = i.modifiers;
+            let jump = |key| i.key_pressed(key) && (sideways || m.command);
+            // Without a current row, a move goes to the first.
+            let at = |step: isize| current.map_or(0, |c| (c as isize + step).clamp(0, last as isize) as usize);
+            let target = if i.key_pressed(back) {
+                Some(at(-1))
+            } else if i.key_pressed(forward) {
+                Some(at(1))
+            } else if !sideways && i.key_pressed(Key::PageUp) {
+                Some(at(-(page as isize)))
+            } else if !sideways && i.key_pressed(Key::PageDown) {
+                Some(at(page as isize))
+            } else if jump(Key::Home) {
+                Some(0)
+            } else if jump(Key::End) {
+                Some(last)
+            } else {
+                None
+            };
+            if m.command && i.key_pressed(Key::Space) {
+                return current.map(Move::Pick);
+            }
+            let target = target?;
+            Some(if m.command && !m.shift { Move::Current(target) } else { Move::To(target, egui::Modifiers { shift: m.shift, ..Default::default() }) })
+        })
+    }
+
+    /// `rows` of `list` as text to paste into a sheet: the columns shown
+    /// under their names, tab-separated; which rows it has. None of them
+    /// listed, none.
+    pub fn text_of(&self, list: &List<R>, rows: &BTreeSet<R>) -> Option<(String, BTreeSet<R>)> {
+        let (pinned, rest) = self.shown_columns();
+        let columns: Vec<usize> = pinned.into_iter().chain(rest).collect();
+        let mut text = columns.iter().map(|&c| (self.spec.label)(c)).collect::<Vec<_>>().join("\t") + "\n";
+        let mut copied = BTreeSet::new();
+        for (id, cells) in list.rows.iter().filter(|(id, _)| rows.contains(id)) {
+            text += &columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t");
+            text.push('\n');
+            copied.insert(*id);
+        }
+        (!copied.is_empty()).then_some((text, copied))
+    }
+
+    /// The row a right-click on `response` is on (`at` finds the row under a
+    /// point), kept while its menu is open.
+    pub fn menu_row_of(&mut self, response: &egui::Response, at: impl Fn(egui::Pos2) -> Option<R>) -> Option<R> {
+        if response.secondary_clicked() {
+            self.menu_row = response.interact_pointer_pos().and_then(at);
+        }
+        self.menu_row
+    }
+    /// Sorts entries by their cells, as the table is sorted.
+    pub fn sort_rows<T>(&self, rows: &mut [T], cells: impl Fn(&T) -> &Cells) {
+        let (column, ascending) = self.sort;
+        rows.sort_by(|a, b| {
+            let (x, y) = (&cells(a)[column], &cells(b)[column]);
+            match (x.0.is_none(), y.0.is_none()) {
+                (true, true) => std::cmp::Ordering::Equal,
+                (true, false) => std::cmp::Ordering::Greater,
+                (false, true) => std::cmp::Ordering::Less,
+                _ => {
+                    let o = crate::runs::compare(x, y);
+                    if ascending { o } else { o.reverse() }
+                }
+            }
+        });
+    }
+
+    /// The columns' widths as rows and their heads' lines: a column as
+    /// wide as its head on up to two lines with room for the sort triangle
+    /// and the funnel, or its widest cell (the Run column with a search's
+    /// chevron and the indent of its runs, the Airfoil column with the
+    /// profile). Measured when the rows change.
+    pub fn widths(&mut self, ui: &Ui, list: &List<R>, inset: RunInset, profiles: bool) -> Rc<Widths> {
+        let key = (ui.ctx().pixels_per_point().to_bits(), profiles);
+        if let Some((_, w)) = list.widths.borrow().as_ref().filter(|(k, _)| *k == key) {
+            return w.clone();
+        }
+        let _s = crate::perf::span("table.widths");
+        let font = FontId::proportional(typeface::BASE);
+        let measure = |s: &str| crate::fonts::layout_width(ui, s, &font);
+        // Each column's widest cell, of the cells measured once a run (the
+        // Run column's in bold, as the shown run's number is).
+        let n = self.spec.columns;
+        let mut widest = vec![measure(NOT_USED); n];
+        for row in self.cell_widths(ui, list).chunks_exact(n) {
+            for (w, cell) in widest.iter_mut().zip(row) {
+                *w = w.max(*cell);
+            }
+        }
+        let mut width = Vec::with_capacity(n);
+        let mut heads = Vec::with_capacity(n);
+        let mut names = Vec::with_capacity(n);
+        for c in 0..n {
+            let (lines, mut head) = head_lines((self.spec.label)(c), &measure);
+            let mut cells = widest[c];
+            if c == RUN_COLUMN {
+                cells += inset.cells;
+                head += inset.head;
+            }
+            if c == AIRFOIL_COLUMN && profiles {
+                cells += size::PROFILE[0] + size::CELL_PADDING;
+            }
+            // Numbers end where their head does, left of the funnel's box.
+            let cell_extra = if c != RUN_COLUMN && list.numeric[c] { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
+            width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
+            heads.push(lines);
+            names.push(measure((self.spec.label)(c)));
+        }
+        let w = Rc::new(Widths { width, heads, names, run_head: inset.head });
+        *list.widths.borrow_mut() = Some((key, w.clone()));
+        w
+    }
+
+    /// The width of each of the table's rows' cells as drawn (an en dash
+    /// where unused, the Run column's in bold), a row after the other: from
+    /// [`CellMeasures`], measuring only the rows it lacks, and each shape
+    /// of text once (its digits as 0, [`crate::fonts::digit_shape`]).
+    pub fn cell_widths(&mut self, ui: &Ui, list: &List<R>) -> Rc<Vec<f32>> {
+        let ppp = ui.ctx().pixels_per_point().to_bits();
+        if let Some((_, w)) = list.cell_widths.borrow().as_ref().filter(|(k, _)| *k == ppp) {
+            return w.clone();
+        }
+        let _s = crate::perf::span("table.measure_cells");
+        let measured = &mut self.measured;
+        if measured.scale != Some(ppp) {
+            *measured = CellMeasures { scale: Some(ppp), rows: HashMap::new() };
+        }
+        measured.prune();
+        let font = FontId::proportional(typeface::BASE);
+        let bold_font = crate::fonts::bold_id(typeface::BASE);
+        // By the shape of the text (its digits written as 0, as wide) and
+        // its weight.
+        let mut texts: HashMap<(std::borrow::Cow<str>, bool), f32> = HashMap::new();
+        let mut widths = Vec::with_capacity(list.rows.len() * self.spec.columns);
+        for (id, cells) in &list.rows {
+            if let Some(row) = measured.of(*id, cells) {
+                widths.extend_from_slice(row);
+                continue;
+            }
+            let row: Box<[f32]> = cells
+                .iter()
+                .enumerate()
+                .map(|(c, cell)| {
+                    let text = crate::fonts::digit_shape(if cell.0 == Cell::Empty && c != RUN_COLUMN { NOT_USED } else { cell.1.as_str() });
+                    let bold = c == RUN_COLUMN;
+                    *texts.entry((text, bold)).or_insert_with_key(|(text, bold)| crate::fonts::layout_width(ui, text, if *bold { &bold_font } else { &font }))
+                })
+                .collect();
+            widths.extend_from_slice(&row);
+            measured.rows.insert(*id, (Rc::downgrade(cells), row));
+        }
+        let widths = Rc::new(widths);
+        *list.cell_widths.borrow_mut() = Some((ppp, widths.clone()));
+        widths
+    }
+
+    /// Where the parts of the rows' view are in `area`: the gutter, the
+    /// pinned Run and Airfoil columns and the other columns under their
+    /// heads, the overview ruler at the right. Paints their grounds.
+    pub fn lay(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, inset: RunInset, profiles: bool) -> Laid {
+        let (pinned, rest) = self.shown_columns();
+        self.begin_heads(ui);
+        let widths = self.widths(ui, list, inset, profiles);
+        let pinned_width = size::GUTTER + pinned.iter().map(|&c| widths.width[c]).sum::<f32>();
+        let mut lefts = vec![0.0];
+        for &c in &rest {
+            lefts.push(lefts.last().unwrap() + widths.width[c]);
+        }
+        let content = egui::vec2(*lefts.last().unwrap(), list.rows.len() as f32 * ROW);
+        ui.painter().rect_filled(area, 0.0, p.sheet);
+        let head = Rect::from_min_size(area.min, egui::vec2(area.width(), HEAD.min(area.height())));
+        ui.painter().rect_filled(head, 0.0, p.frame);
+        let body = Rect::from_min_max(egui::pos2(area.left(), head.bottom()), area.max.max(head.left_bottom()));
+        self.names = egui::vec2(0.0, HEAD);
+        let mut bars = [false; 2];
+        for _ in 0..2 {
+            bars[0] = content.x > body.width() - pinned_width - if bars[1] { size::SCROLL_BAR } else { 0.0 };
+            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
+        }
+        let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
+        let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
+        let pinned_rect = Rect::from_min_max(body.min, egui::pos2((body.left() + pinned_width).min(right), bottom));
+        let viewport = Rect::from_min_max(egui::pos2(pinned_rect.right(), body.top()), egui::pos2(right, bottom));
+        let rows_rect = Rect::from_min_max(body.min, viewport.max);
+        Laid { widths, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect }
+    }
+
+    /// Before a frame's heads are drawn: where they were is forgotten.
+    pub fn begin_heads(&mut self, ui: &Ui) {
+        self.sections.clear();
+        self.shaded = None;
+        if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+            self.closed_by_press = None;
+        }
+    }
+
+    /// The rows under their heads, as `laid`. Only the rows in view are
+    /// drawn.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &Laid, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
+        let Laid { widths, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
+        let (area, head, body, content, bars, pinned_rect, viewport, rows_rect) = (*area, *head, *body, *content, *bars, *pinned_rect, *viewport, *rows_rect);
+        let Draw { list, selected, shown, linked, reveal, scroll } = draw;
+        let w = |c: usize| widths.width[c];
+        let rows = list.rows.len();
+        let grid = ui.scope_id().with((self.spec.id, "rows"));
+        let mut area_ = egui::ScrollArea::both()
+            .id_salt((self.spec.id, "rows"))
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        if let Some(x) = self.scroll_to[0].take() {
+            area_ = area_.horizontal_scroll_offset(x);
+        }
+        if let Some(y) = self.scroll_to[1].take().or(scroll) {
+            area_ = area_.vertical_scroll_offset(y);
+        }
+        let focused = ui.memory(|m| m.has_focus(self.spec.focus()));
+        let current = self.current.and_then(|c| list.places.get(&c).copied()).or(shown);
+        let mut clicked: Option<(usize, egui::Modifiers)> = None;
+        let mut double: Option<usize> = None;
+        let mut hovered: Option<usize> = None;
+        let mut drawn = egui::Vec2::ZERO;
+        let numeric = |c: usize| c != RUN_COLUMN && list.numeric[c];
+        let row_of = |y: f32, offset: f32| row_at(y - body.top() + offset, rows);
+        let fill_of = |i: usize, hovered: Option<usize>| {
+            row_fill(p, i, selected.contains(&list.rows[i].0) && linked != Some(i), hovered == Some(i) || linked == Some(i))
+        };
+        let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
+        cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
+        let spec = self.spec;
+        let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
+            scroll_pinned(ui, area, viewport);
+            drawn = visible.min.to_vec2();
+            let (all, _) = ui.allocate_exact_size(content, Sense::hover());
+            let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
+            let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
+            hovered = ui.ctx().pointer_hover_pos().filter(|_| over(rows_rect)).and_then(|q| row_of(q.y, drawn.y));
+            let first = (visible.top() / ROW).floor().max(0.0) as usize;
+            let end = ((visible.bottom() / ROW).ceil().max(0.0) as usize).min(rows);
+            let columns = (lefts.partition_point(|&x| x <= visible.left()).saturating_sub(1))..lefts.partition_point(|&x| x < visible.right()).min(rest.len());
+            for i in first..end {
+                let (id, cells) = &list.rows[i];
+                let y = all.top() + i as f32 * ROW;
+                let line = Rect::from_min_max(egui::pos2(viewport.left(), y), egui::pos2(viewport.right(), y + ROW));
+                if let Some(fill) = fill_of(i, hovered) {
+                    ui.painter().rect_filled(line, 0.0, fill);
+                }
+                for k in columns.clone() {
+                    let c = rest[k];
+                    let rect = Rect::from_min_size(egui::pos2(all.left() + lefts[k], y), egui::vec2(w(c), ROW));
+                    let look = CellLook { p, numeric: numeric(c), inset: 0.0, bold: false, color: p.ink, profile: None };
+                    paint_cell(ui.painter(), rect, &cells[c], &look);
+                    name_cell(ui, spec, grid.with((id, c)), rect, viewport, &cells[c]);
+                }
+            }
+            // The run to bring into view, along the runs only: within a
+            // page of the view just into it with a row's margin; farther a
+            // third of the way down the rows.
+            if let Some(i) = reveal.filter(|&i| i < rows) {
+                let top = i as f32 * ROW;
+                let page = visible.height();
+                let near = top + ROW >= visible.top() - page && top <= visible.bottom() + page;
+                let x = all.left() + visible.center().x;
+                let line = if near {
+                    Rect::from_min_size(egui::pos2(x, all.top() + top - ROW), egui::vec2(0.0, 3.0 * ROW))
+                } else {
+                    Rect::from_min_size(egui::pos2(x, all.top() + top - (page / 3.0).floor()), egui::vec2(0.0, 0.0))
+                };
+                ui.scroll_to_rect(line, if near { None } else { Some(Align::Min) });
+            }
+            if response.clicked() {
+                clicked = response.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y)).map(|i| (i, ui.input(|i| i.modifiers)));
+            }
+            if response.double_clicked() {
+                double = response.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y));
+            }
+            response
+        });
+        let offset = scrolled.state.clamped_offset();
+        (self.scrolled, self.scrolled_across) = (offset.y, offset.x);
+        self.hovered_row = hovered.and_then(|i| list.order.get(i).copied());
+        // The pinned part: the gutter, Run and Airfoil, scrolled down only.
+        let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::CLICK);
+        if pin.clicked() {
+            clicked = pin.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y)).map(|i| (i, ui.input(|i| i.modifiers)));
+        }
+        if pin.double_clicked() {
+            double = pin.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y));
+        }
+        let painter = ui.painter().with_clip_rect(pinned_rect.intersect(ui.clip_rect()));
+        let first = (drawn.y / ROW).floor().max(0.0) as usize;
+        let end = (((drawn.y + viewport.height()) / ROW).ceil().max(0.0) as usize).min(rows);
+        let mut toggle: Option<(R, bool)> = None;
+        // The chevron the folders' menu is asked for on.
+        let mut fold_menu = None;
+        for i in first..end {
+            let (id, cells) = &list.rows[i];
+            let y = body.top() + i as f32 * ROW - drawn.y;
+            let line = Rect::from_min_max(egui::pos2(pinned_rect.left(), y), egui::pos2(pinned_rect.right(), y + ROW));
+            if let Some(fill) = fill_of(i, hovered) {
+                painter.rect_filled(line, 0.0, fill);
+            }
+            // The gutter: the shown run's bar at its left edge, the lamp.
+            if shown == Some(i) {
+                painter.rect_filled(Rect::from_min_size(line.min, egui::vec2(size::SHOWN_BAR, ROW)), 0.0, p.ink);
+            }
+            if let Some(lamp) = look.lamp(i) {
+                let color = if lamp.alert() { p.alert } else { p.pencil };
+                lamp.glyph().paint(&painter, egui::pos2(line.left() + size::GUTTER / 2.0 + 0.5, line.center().y), size::LAMP, color);
+            }
+            // The shown run's own row in bold; a row it stands inside wears
+            // the bar only (an airfoil's run count is in pencil).
+            let sums_up = look.sums_up(i);
+            let own = shown == Some(i) && !sums_up;
+            let mut x = pinned_rect.left() + size::GUTTER;
+            for &c in pinned {
+                let rect = Rect::from_min_size(egui::pos2(x, y), egui::vec2(w(c), ROW));
+                x += w(c);
+                let mut cell = CellLook { p, numeric: false, inset: 0.0, bold: false, color: p.ink, profile: None };
+                let outline;
+                if c == RUN_COLUMN {
+                    cell.bold = own;
+                    if sums_up {
+                        cell.color = p.pencil;
+                    }
+                    cell.inset = look.inset(i);
+                    if let Some((open, tip)) = look.fold(i) {
+                        // Its chevron stands before its text.
+                        let centre = egui::pos2(rect.left() + cell.inset - size::ROW_CHEVRON / 2.0 + size::CELL_PADDING - 2.0, rect.center().y);
+                        let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
+                        let chevron = ui.interact(hit, grid.with(("open_row", id)), Sense::click());
+                        let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+                        glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
+                        // With the keys, the focus border round the chevron,
+                        // as wide as the glyph, so it stays clear of the
+                        // row's name after it.
+                        if chevron.has_focus() {
+                            let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
+                            painter.add(widgets::focus_border(p, around, widgets::control_radius()));
+                        }
+                        if chevron.secondary_clicked() {
+                            fold_menu = Some(*id);
+                        }
+                        if chevron.on_hover_text(tip).clicked() {
+                            toggle = Some((*id, !open));
+                        }
+                    }
+                } else if c == AIRFOIL_COLUMN {
+                    outline = look.profile(i);
+                    if let Some(outline) = outline.as_deref() {
+                        cell.profile = Some((outline, if own { p.ink } else { p.pencil }));
+                        let [pw, ph] = size::PROFILE;
+                        let box_ = Rect::from_min_size(egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y - ph / 2.0), egui::vec2(pw, ph)).intersect(pinned_rect);
+                        if box_.width() > 0.0 && box_.height() > 0.0 {
+                            ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
+                        }
+                    }
+                }
+                paint_cell(&painter, rect, &cells[c], &cell);
+                name_cell(ui, spec, grid.with((id, c)), rect, pinned_rect, &cells[c]);
+            }
+        }
+        // The focus row: a 1-point outline inside it in the edge grey, as a
+        // field's border with the keys, while the table has the keys.
+        if let Some(i) = current.filter(|_| focused) {
+            let y = body.top() + i as f32 * ROW - drawn.y;
+            let line = Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW));
+            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, line, egui::CornerRadius::ZERO));
+        }
+        // The heads: the gutter's and the pinned ones, then the others as
+        // far as they are scrolled sideways.
+        let mut asked = None;
+        let mut run_head = (Rect::NOTHING, Rect::NOTHING);
+        let mut x = area.left() + size::GUTTER;
+        for &c in pinned {
+            let rect = Rect::from_min_size(egui::pos2(x, head.top()), egui::vec2(w(c), HEAD));
+            x += w(c);
+            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            let clip = rect.intersect(Rect::from_min_max(head.min, egui::pos2(pinned_rect.right(), head.bottom())));
+            cell.set_clip_rect(clip.intersect(ui.clip_rect()));
+            // The Run head's name over the rows' names, after the room of
+            // their chevrons.
+            let inset = if c == RUN_COLUMN { widths.run_head } else { 0.0 };
+            if c == RUN_COLUMN {
+                run_head = (rect, clip);
+            }
+            asked = self.head_cell(&mut cell, p, store, c, false, numeric(c), inset, &widths.heads[c]).or(asked);
+        }
+        let scrolled_heads = Rect::from_min_max(egui::pos2(viewport.left(), head.top()), egui::pos2(viewport.right(), head.bottom()));
+        for (k, &c) in rest.iter().enumerate() {
+            let rect = Rect::from_min_size(egui::pos2(viewport.left() + lefts[k] - drawn.x, head.top()), egui::vec2(w(c), HEAD));
+            if !rect.intersects(scrolled_heads) {
+                continue;
+            }
+            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            cell.set_clip_rect(scrolled_heads.intersect(ui.clip_rect()));
+            asked = self.head_cell(&mut cell, p, store, c, false, numeric(c), 0.0, &widths.heads[c]).or(asked);
+        }
+        ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
+        // The scroll bars: the ruler down the right, a bar along the bottom.
+        if bars[1] {
+            let track = Rect::from_min_max(viewport.right_top(), egui::pos2(body.right(), viewport.bottom()));
+            let marks = list.ruler_marks(selected, shown, widgets::thumb_track(track, false).height());
+            if let Some(to) = widgets::overview_ruler(ui, p, grid.with("ruler"), track, offset.y, viewport.height(), rows, ROW, &marks) {
+                self.scroll_to[1] = Some(to);
+                ui.ctx().request_repaint();
+            }
+        }
+        if bars[0] {
+            // Along the whole box, under the pinned columns too, so that
+            // scrolled to the start its thumb starts at the box's edge.
+            let track = Rect::from_min_max(egui::pos2(body.left(), viewport.bottom()), egui::pos2(viewport.right(), body.bottom()));
+            if let Some(to) = widgets::scroll_bar(ui, p, grid.with("across"), track, offset.x, content.x, viewport.width(), true) {
+                self.scroll_to[0] = Some(to);
+                ui.ctx().request_repaint();
+            }
+        }
+        let below = (body.top() + rows as f32 * ROW - drawn.y).clamp(body.top(), area.bottom());
+        RowsDrawn {
+            responses: [scrolled.inner, pin],
+            clicked,
+            double,
+            toggle,
+            fold_menu,
+            head: asked,
+            offset: egui::vec2(offset.x, offset.y),
+            run_head,
+            rest: Rect::from_min_max(egui::pos2(area.left(), below), area.max),
+            top: body.top() - drawn.y,
+            rows,
+        }
+    }
+
+    /// A column's head (in the Columns view, a row's name): its name on up to two
+    /// lines (Base ink; over numbers at the right, where the numbers end),
+    /// the sort triangle after it (over numbers, before it), a 1-point rule
+    /// at its right, and the funnel in its box at its right end, under the
+    /// pointer and always while the column is filtered. Hover fills it
+    /// raised on the frame (a row name of the Columns view on the sheet: hover). A
+    /// click, Enter or Space sorts by the column; on the funnel, or Alt+Down,
+    /// opens its filter; a drag moves the column; the context menu has the
+    /// rest. With the keys, a ring inside it. Its name stands `inset` in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn head_cell(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, column: usize, vertical: bool, numeric: bool, inset: f32, lines: &[String]) -> Option<HeadAsked> {
+        let mut asked = None;
+        let filtered = self.filters.excluded.contains_key(&column);
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let response = ui.interact(rect, self.spec.head_id(column), Sense::click_and_drag());
+        self.sections.push((column, rect));
+        let pinned = [RUN_COLUMN, AIRFOIL_COLUMN].contains(&column);
+        // A head dragged onto another takes its place (Run and Airfoil stay
+        // where they are pinned).
+        if response.drag_stopped() && !pinned {
+            if let Some(pos) = response.interact_pointer_pos() {
+                let across = |r: &Rect| if vertical { r.y_range().contains(pos.y) } else { r.x_range().contains(pos.x) };
+                if let Some(&(target, _)) = self.sections.iter().find(|(c, r)| *c != column && across(r)) {
+                    let order = &mut self.order;
+                    let to = if [RUN_COLUMN, AIRFOIL_COLUMN].contains(&target) {
+                        order.iter().position(|c| ![RUN_COLUMN, AIRFOIL_COLUMN].contains(c)).unwrap_or(0)
+                    } else {
+                        order.iter().position(|&c| c == target).unwrap_or(0)
+                    };
+                    order.retain(|&c| c != column);
+                    order.insert(to.min(order.len()), column);
+                    self.keep_order(store);
+                }
+            }
+        }
+        if response.dragged() && !pinned {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        let button = Rect::from_min_max(egui::pos2(rect.right() - size::FUNNEL_BOX, rect.top()), rect.right_bottom()).shrink2(egui::vec2(0.0, 2.0));
+        let hovered = response.hovered() && !response.dragged();
+        let over = hovered && response.hover_pos().is_some_and(|q| q.x >= button.left());
+        let open = self.popup.as_ref().is_some_and(|popup| popup.column == column);
+        if response.is_pointer_button_down_on() && !over {
+            ui.painter().rect_filled(rect, 0.0, p.selected);
+        } else if hovered {
+            // Heads stand on the frame; the Columns view's row names on the sheet.
+            ui.painter().rect_filled(rect, 0.0, if vertical { p.hover } else { p.raised });
+        }
+        if over || open {
+            ui.painter().rect_filled(button, egui::CornerRadius::same(size::CONTROL_RADIUS), p.selected);
+            self.shaded = Some((column, button));
+        }
+        let font = FontId::proportional(typeface::BASE);
+        let line = typeface::BASE_LINE;
+        let sorted = (self.sort.0 == column).then_some(self.sort.1);
+        // Over numbers the text ends where they do.
+        let text_right = rect.right() - NUMBER_RIGHT;
+        // Two lines stand in the middle of the head; one stands where the
+        // second would, so the heads of a row share their last line.
+        let n = lines.len() as f32;
+        let top = if vertical { rect.center().y - line * n / 2.0 } else { rect.center().y + line * (1.0 - n) };
+        let last = top + line * (n - 0.5);
+        let mut widest: f32 = 0.0;
+        let mut last_left = rect.left();
+        for (k, text) in lines.iter().enumerate() {
+            let y = top + line * (k as f32 + 0.5);
+            let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.ink);
+            widest = widest.max(galley.size().x);
+            let x = if numeric { text_right - galley.size().x } else { rect.left() + size::CELL_PADDING + inset };
+            last_left = x;
+            ui.painter().galley(egui::pos2(x, y - galley.size().y / 2.0), galley, p.ink);
+        }
+        if let Some(ascending) = sorted {
+            // On the last line: after the name, or over numbers before it.
+            let x = if numeric { last_left - size::CONTROL_GAP - size::SORT_TRIANGLE } else { rect.left() + size::CELL_PADDING + inset + widest + size::CONTROL_GAP };
+            let glyph = if ascending { Glyph::SortUp } else { Glyph::SortDown };
+            glyph.paint(ui.painter(), egui::pos2(x + size::SORT_TRIANGLE / 2.0, last), size::GLYPH, p.ink);
+        }
+        if filtered || hovered || open {
+            let glyph = if filtered { Glyph::FilterFilled } else { Glyph::Filter };
+            glyph.paint(ui.painter(), button.center(), size::GLYPH, p.ink);
+        }
+        if !vertical {
+            let divider = egui::Rangef::new(rect.center().y - size::HEAD_DIVIDER / 2.0, rect.center().y + size::HEAD_DIVIDER / 2.0);
+            ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
+        }
+        if response.has_focus() {
+            ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
+                let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
+                self.open_popup(column, anchor);
+            }
+        }
+        let tooltip = (self.spec.help)(column);
+        let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
+        if response.clicked() {
+            let x = response.interact_pointer_pos().map_or(0.0, |q| q.x);
+            if x >= button.left() {
+                // A click on the funnel of the open popup closed it with its
+                // press; any other opens this column's.
+                if self.closed_by_press.take() != Some(column) {
+                    // In the Columns view the popup opens right of the row's name.
+                    let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
+                    self.open_popup(column, anchor);
+                }
+            } else {
+                let (c, asc) = self.sort;
+                self.sort = (column, if c == column { !asc } else { true });
+                asked = Some(HeadAsked::Changed);
+            }
+        }
+        response.context_menu(|ui| {
+            if self.spec.plotted {
+                if ui.button(i18n::s("runlog-plot-as-x")).clicked() {
+                    asked = Some(HeadAsked::PlotAsX(column));
+                }
+                if ui.button(i18n::s("runlog-plot-as-y")).clicked() {
+                    asked = Some(HeadAsked::PlotAsY(column));
+                }
+                ui.separator();
+            }
+            if ui.button(i18n::s("runlog-filter-column")).clicked() {
+                self.open_popup(column, rect);
+            }
+            if ui.button(i18n::s("runlog-clear-all-filters")).clicked() {
+                self.filters.clear();
+                asked = Some(HeadAsked::Changed);
+            }
+            ui.separator();
+            let tip = if column == RUN_COLUMN { i18n::s("runlog-run-column-always") } else { i18n::s("runlog-shown-columns-again") };
+            if ui.add_enabled(column != RUN_COLUMN, egui::Button::new(i18n::s("runlog-hide-column"))).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+                self.set_hidden(store, column, true);
+                ui.close();
+            }
+            ui.menu_button(i18n::s("runlog-shown-columns"), |ui| {
+                for c in (self.spec.order)() {
+                    let mut shows = !self.hidden.contains(&c);
+                    ui.add_enabled_ui(c != RUN_COLUMN, |ui| {
+                        if widgets::checkbox(ui, p, &mut shows, (self.spec.label)(c)).clicked() {
+                            self.set_hidden(store, c, !shows);
+                        }
+                    });
+                }
+            });
+            if ui.button(i18n::s("runlog-reset-column-order")).on_hover_text(i18n::s(self.spec.texts.reset_tip)).clicked() {
+                self.reset_order(store);
+                ui.close();
+            }
+        });
+        asked
+    }
+
+    /// The tokens before the filter field, `folded` of the first in one
+    /// "3 more"; true when a filter changed.
+    pub fn filter_tokens(&mut self, ui: &mut Ui, p: &Palette, tokens: &[Token], folded: usize) -> bool {
+        let mut changed = false;
+        if folded > 0 {
+            let list: Vec<&str> = tokens[..folded].iter().map(Token::text).collect();
+            widgets::token(ui, p, &more_text(folded), false, &list.join("\n"));
+        }
+        for token in &tokens[folded..] {
+            let tip = match token {
+                Token::Not => i18n::s(self.spec.texts.not_tip),
+                Token::Column(..) => i18n::s("runlog-token-column-tip"),
+                Token::Comparison(..) => i18n::s(self.spec.texts.comparison_tip),
+            };
+            let (chip, removed) = widgets::token(ui, p, token.text(), true, tip);
+            match token {
+                Token::Not if removed || chip.clicked() => {
+                    self.filters.invert = false;
+                    changed = true;
+                }
+                Token::Column(c, _) if removed => {
+                    self.filters.excluded.remove(c);
+                    self.filters.said.remove(c);
+                    changed = true;
+                }
+                Token::Column(c, _) if chip.clicked() => {
+                    let anchor = Rect::from_min_size(chip.rect.left_bottom(), egui::Vec2::ZERO);
+                    self.open_popup(*c, anchor);
+                }
+                Token::Comparison(i, _) if removed || chip.clicked() => {
+                    let term = self.filters.comparisons.remove(*i);
+                    if chip.clicked() {
+                        // Back into the field, to be edited.
+                        let text = &mut self.filters.text;
+                        *text = format!("{} {text}", comparison_text(&term)).trim_end().to_string();
+                        self.focus_filter = true;
+                    }
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+
+    /// The filter field and its "not" icon; true when the filter changed.
+    /// Enter returns to the log, the field's bare comparisons becoming
+    /// tokens; Esc empties the field, and from an empty field returns to
+    /// the log; Backspace at its start removes the last token.
+    pub fn filter_field(&mut self, ui: &mut Ui, p: &Palette) -> bool {
+        let mut changed = false;
+        let tip = i18n::s(self.spec.texts.filter_tip);
+        let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
+        let before = self.filters.text.clone();
+        let (edit, cleared) = widgets::clearable_field(ui, p, &format!("{}_filter", self.spec.id), &mut self.filters.text, width, i18n::s(self.spec.texts.filter_hint));
+        if std::mem::take(&mut self.focus_filter) {
+            edit.request_focus();
+        }
+        changed |= edit.changed();
+        if cleared {
+            self.filters.text.clear();
+            changed = true;
+        }
+        let (enter, escape, backspace) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Backspace)));
+        if edit.lost_focus() && enter {
+            let (comparisons, rest) = split_comparisons(&self.filters.text);
+            if !comparisons.is_empty() {
+                self.filters.comparisons.extend(comparisons);
+                self.filters.text = rest;
+                changed = true;
+            }
+            // The Enter is the field's: the log it returns to does not take
+            // it as its own (loading a run's settings).
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
+            ui.memory_mut(|m| m.request_focus(self.spec.focus()));
+        } else if edit.lost_focus() && escape {
+            if self.filters.text.is_empty() {
+                ui.memory_mut(|m| m.request_focus(self.spec.focus()));
+            } else {
+                self.filters.text.clear();
+                changed = true;
+                edit.request_focus();
+            }
+        } else if backspace && edit.has_focus() && self.filters.text == before {
+            // (A Backspace that deleted nothing was at the start.)
+            let at_start = self.filters.text.is_empty()
+                || egui::TextEdit::load_state(ui.ctx(), edit.id)
+                .and_then(|s| s.cursor.char_range())
+                .is_none_or(|r| r.primary.index.0 == 0 && r.secondary.index.0 == 0);
+            if at_start {
+                changed |= self.remove_last_token();
+            }
+        }
+        edit.on_hover_text(tip);
+        let invert = self.filters.invert;
+        let tip = i18n::s(self.spec.texts.invert_tip);
+        if widgets::named_icon_toggle(ui, p, Glyph::InvertFilter, invert, i18n::s("runlog-invert"), tip).clicked() {
+            self.filters.invert = !invert;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Removes the last token of the top row: a comparison, else the last
+    /// column filter, else Not. True when one went.
+    fn remove_last_token(&mut self) -> bool {
+        let filters = &mut self.filters;
+        if filters.comparisons.pop().is_some() {
+            return true;
+        }
+        let last = self.order.iter().rev().copied().find(|c| filters.excluded.contains_key(c));
+        if let Some(c) = last {
+            filters.excluded.remove(&c);
+            filters.said.remove(&c);
+            return true;
+        }
+        std::mem::replace(&mut filters.invert, false)
+    }
+
+    /// The current row's place in `order` when it is to be brought into view.
+    pub fn take_reveal(&mut self, order: &[R]) -> Option<usize> {
+        let current = self.current;
+        std::mem::take(&mut self.reveal).then(|| order.iter().position(|row| Some(*row) == current)).flatten()
+    }
+
+    /// Opens the drop-down of column `column`'s filter under `anchor`.
+    pub fn open_popup(&mut self, column: usize, anchor: Rect) {
+        let excluded = self.filters.excluded.get(&column).cloned().unwrap_or_default();
+        self.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, focused: false, values: None });
+    }
+
+    /// The column whose drop-down is open and whose values are to be
+    /// counted anew: the project (`stamp`) or the filters changed.
+    pub fn popup_asks(&self, stamp: u64) -> Option<usize> {
+        let popup = self.popup.as_ref()?;
+        let counted = popup.values.as_ref().is_some_and(|(s, f, _)| *s == stamp && *f == self.filters);
+        (!counted).then_some(popup.column)
+    }
+
+    /// The values of the open drop-down's column, counted at `stamp`
+    /// ([`values`]).
+    pub fn popup_counted(&mut self, stamp: u64, values: Vec<Value>) {
+        let Some(popup) = self.popup.as_mut() else { return };
+        // A filter a condition set shows the values it rules out now
+        // unchecked, those of runs added since it was set too.
+        if let Some(condition) = self.filters.said.get(&popup.column) {
+            let terms = parse_filter(condition);
+            let out = values.iter().filter(|v| !terms.iter().all(|t| term_matches(t, &v.cell, &v.text)));
+            popup.excluded.extend(out.map(|v| v.text.clone()));
+        }
+        popup.values = Some((stamp, self.filters.clone(), Rc::new(values)));
+    }
+
+    /// Applies the popup's exclusions to the column filter. A filter a
+    /// condition set stays while the condition rules nothing out yet: it
+    /// applies to the runs to come. Whether the filter changed.
+    fn apply_popup(&mut self) -> bool {
+        let Some(popup) = &self.popup else { return false };
+        let filters = &mut self.filters;
+        let wanted = (!popup.excluded.is_empty() || filters.said.contains_key(&popup.column)).then(|| popup.excluded.clone());
+        if filters.excluded.get(&popup.column) == wanted.as_ref() {
+            return false;
+        }
+        match wanted {
+            Some(excluded) => filters.excluded.insert(popup.column, excluded),
+            None => filters.excluded.remove(&popup.column),
+        };
+        true
+    }
+
+    /// The column popup (Logbook section 7.4): 300 wide under its head. A
+    /// header with the column's name, Sort up, Sort down and Clear filter;
+    /// the condition, focused, with its syntax under it; Keep matching and
+    /// Add matching; "All values" with its count; the values with theirs.
+    /// `airfoil` gives the profile beside an airfoil's name. Whether the
+    /// filters or the sort changed. Its values are counted first
+    /// ([`Self::popup_asks`]).
+    pub fn show_popup(&mut self, ctx: &egui::Context, p: &Palette, mut airfoil: impl FnMut(AirfoilKey) -> Option<Outline>) -> bool {
+        let Some(popup) = &self.popup else { return false };
+        let Some((_, _, values)) = popup.values.clone() else { return false };
+        let column = popup.column;
+        let width = size::COLUMN_POPUP_WIDTH;
+        let inner = width - 2.0 * size::INSET;
+        let screen = ctx.content_rect();
+        let anchor = popup.anchor;
+        let x = if anchor.left() + width > screen.right() { anchor.right().min(screen.right()) - width } else { anchor.left() };
+        let position = egui::pos2(x.max(screen.left()), anchor.bottom());
+        let outlines: Vec<Option<Outline>> = values.iter().map(|v| airfoil(v.airfoil.filter(|_| column == AIRFOIL_COLUMN)?)).collect();
+        let mut close = false;
+        let mut sort = None;
+        let filtered = self.filters.excluded.contains_key(&column);
+        let mut said: Option<Option<String>> = None;
+        let area = egui::Area::new(egui::Id::unique("column_popup")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
+            let frame = egui::Frame::new()
+                .fill(p.sheet)
+                .stroke(egui::Stroke::new(1.0, p.rule))
+                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
+                // The theme's level-1 elevation.
+                .shadow(ctx.global_style().visuals.popup_shadow)
+                .inner_margin(egui::Margin::same(size::INSET as i8));
+            frame.show(ui, |ui| {
+                ui.set_width(inner);
+                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+                // The header: the name, Sort up, Sort down; Clear filter at
+                // the right.
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let name = RichText::new((self.spec.label)(column)).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink);
+                    ui.add(egui::Label::new(name).truncate());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let tip = i18n::s("runlog-clear-column-filter-tip");
+                        let on = filtered || !self.popup.as_ref().unwrap().excluded.is_empty();
+                        if widgets::named_icon_button(ui, p, Glyph::ClearFilter, on, i18n::s("runlog-clear-filter"), tip).clicked() {
+                            let popup = self.popup.as_mut().unwrap();
+                            popup.excluded.clear();
+                            said = Some(None);
+                            close = true;
+                        }
+                        ui.add_space(size::LABEL_GAP);
+                        if widgets::named_icon_button(ui, p, Glyph::SortDown, true, i18n::s("runlog-sort-descending"), i18n::s("log-sort-desc-tip")).clicked() {
+                            sort = Some(false);
+                        }
+                        if widgets::named_icon_button(ui, p, Glyph::SortUp, true, i18n::s("runlog-sort-ascending"), i18n::s("log-sort-asc-tip")).clicked() {
+                            sort = Some(true);
+                        }
+                    });
+                });
+                let popup = self.popup.as_mut().unwrap();
+                let tip = i18n::s("log-condition-tip");
+                let (edit, cleared) = widgets::clearable_field(ui, p, "popup_condition", &mut popup.condition, inner, i18n::s("runlog-condition"));
+                let edit = edit.on_hover_text(tip);
+                // Focused on opening: asked again until it has the keys (the
+                // popup's first frame only sizes it, and drops a request).
+                if !popup.focused {
+                    if edit.has_focus() {
+                        popup.focused = true;
+                    } else {
+                        edit.request_focus();
+                    }
+                }
+                ui.add_space(-size::CONTROL_GAP + 1.0);
+                ui.label(RichText::new(i18n::s("runlog-condition-examples")).size(typeface::MICRO).color(p.pencil));
+                let terms: Vec<Term> = parse_filter(&popup.condition);
+                let matches = |v: &Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
+                let ruled_out: BTreeSet<String> =
+                    if terms.is_empty() { BTreeSet::new() } else { values.iter().filter(|v| !matches(v)).map(|v| v.text.clone()).collect() };
+                // Keep matching: a filter the condition alone sets is said
+                // by it in its token; anything else is said by its values.
+                let keep = |popup: &mut ColumnPopup, add: bool, said: &mut Option<Option<String>>| {
+                    if !terms.is_empty() {
+                        let alone = popup.excluded.is_empty() && !add;
+                        if add {
+                            for v in values.iter().filter(|v| matches(v)) {
+                                popup.excluded.remove(&v.text);
+                            }
+                        } else {
+                            popup.excluded.extend(ruled_out.iter().cloned());
+                        }
+                        *said = Some(alone.then(|| popup.condition.trim().to_string()));
+                        popup.condition.clear();
+                    }
+                };
+                // The clear button keeps what the condition showed, then empties it.
+                if cleared {
+                    keep(popup, false, &mut said);
+                    popup.condition.clear();
+                }
+                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                // Enter elsewhere in the popup closes it.
+                if ui.input(|i| i.key_pressed(Key::Enter)) && !edit.has_focus() && !edit.lost_focus() {
+                    close = true;
+                }
+                if enter {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    keep(popup, shift, &mut said);
+                }
+                let half = (inner - size::CONTROL_GAP) / 2.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                    ui.add_enabled_ui(!terms.is_empty(), |ui| {
+                        let keep_tip = i18n::s("runlog-keep-matching-tip");
+                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-keep-matching"), half).on_hover_text(keep_tip).clicked() {
+                            keep(popup, false, &mut said);
+                        }
+                        let add_tip = i18n::s("runlog-add-matching-tip");
+                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-add-matching"), half).on_hover_text(add_tip).clicked() {
+                            keep(popup, true, &mut said);
+                        }
+                    });
+                });
+                let shown_excluded: BTreeSet<String> = popup.excluded.union(&ruled_out).cloned().collect();
+                let all = shown_excluded.is_empty();
+                let none = values.iter().all(|v| shown_excluded.contains(&v.text));
+                let total: usize = values.iter().map(|v| v.count).sum();
+                let count_at = |ui: &Ui, row: Rect, n: usize| {
+                    ui.painter().text(egui::pos2(row.right() - size::CELL_PADDING, row.center().y), egui::Align2::RIGHT_CENTER, grouped(n), FontId::proportional(typeface::BASE), p.pencil);
+                };
+                let (row, _) = ui.allocate_exact_size(egui::vec2(inner, ROW), Sense::hover());
+                let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP + 2.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+                let mut every = all;
+                if widgets::tristate_checkbox(&mut cell, p, &mut every, !all && !none, i18n::s("runlog-all-values")).clicked() {
+                    keep(popup, false, &mut said);
+                    if popup.excluded.is_empty() {
+                        popup.excluded = values.iter().map(|v| v.text.clone()).collect();
+                    } else {
+                        popup.excluded.clear();
+                    }
+                    said = Some(None);
+                }
+                count_at(ui, row, total);
+                // The values in a framed list, ten rows before it scrolls.
+                let rows = values.len().clamp(1, size::POPUP_VALUES) as f32;
+                let (list, _) = ui.allocate_exact_size(egui::vec2(inner, rows * ROW + 4.0), Sense::hover());
+                let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+                ui.painter().rect(list, radius, p.field, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(2.0)));
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(&mut inside, ROW, values.len(), |ui, range| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for k in range {
+                        let v = &values[k];
+                        let mut checked = !shown_excluded.contains(&v.text);
+                        let text = if v.text.is_empty() { i18n::s("runlog-not-used") } else { v.text.as_str() };
+                        let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
+                        let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
+                        if hover.hovered() {
+                            ui.painter().rect_filled(row, 0.0, p.raised);
+                        }
+                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
+                        if widgets::checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color)).clicked() {
+                            keep(popup, false, &mut said);
+                            if checked {
+                                popup.excluded.remove(&v.text);
+                            } else {
+                                popup.excluded.insert(v.text.clone());
+                            }
+                            said = Some(None);
+                        }
+                        let count = grouped(v.count);
+                        count_at(ui, row, v.count);
+                        if let Some(outline) = &outlines[k] {
+                            let w = crate::fonts::layout_width(ui, &count, &FontId::proportional(typeface::BASE));
+                            let [pw, ph] = size::PROFILE;
+                            let at = Rect::from_min_size(egui::pos2(row.right() - size::CELL_PADDING - w - size::LABEL_GAP - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
+                            crate::profiles::paint(ui.painter(), at, outline, p.pencil);
+                        }
+                    }
+                });
+            });
+        });
+        let mut said_changed = false;
+        if let Some(said) = said {
+            let before = self.filters.said.get(&column).cloned();
+            match said {
+                Some(condition) => self.filters.said.insert(column, condition),
+                None => self.filters.said.remove(&column),
+            };
+            said_changed = self.filters.said.get(&column) != before.as_ref();
+        }
+        if let Some(ascending) = sort {
+            self.sort = (column, ascending);
+            close = true;
+        }
+        let mut changed = self.apply_popup() || sort.is_some() || said_changed;
+        let rect = area.response.rect;
+        let clicked_outside = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q)));
+        let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+        if close || escape || clicked_outside {
+            if let Some(popup) = self.popup.as_mut() {
+                popup.condition.clear();
+                if clicked_outside {
+                    self.closed_by_press = Some(popup.column);
+                }
+            }
+            changed |= self.apply_popup();
+            if !self.filters.excluded.contains_key(&column) {
+                self.filters.said.remove(&column);
+            }
+            self.popup = None;
+        }
+        changed
+    }
+
+    /// The sentence of a table without rows (`text`) in `rect`, and where
+    /// filters hide them (`clear`) the button that clears them. Whether it
+    /// was clicked.
+    pub fn empty_state(&mut self, ui: &mut Ui, p: &Palette, rect: Rect, text: &str, clear: bool) -> bool {
+        if rect.height() < 1.0 || rect.width() < 1.0 {
+            return false;
+        }
+        let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
+        hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil);
+        if clear {
+            let label = i18n::s("runlog-clear-all-filters");
+            let width = widgets::push_button_width(ui, label);
+            let at = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(width, size::CONTROL_HEIGHT));
+            let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Center)));
+            button.set_clip_rect(rect.intersect(ui.clip_rect()));
+            if widgets::push_button(&mut button, p, true, label).on_hover_text(crate::i18n::s("log-clear-filters-tip")).clicked() {
+                self.filters.clear();
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Where the keys moved to in a table ([`Grid::moved`]), by place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Move {
+    /// There, as a click with these modifiers.
+    To(usize, egui::Modifiers),
+    /// There, the selection left as it is.
+    Current(usize),
+    /// Selects or deselects the current row.
+    Pick(usize),
+}
+
+/// The menu a right-click on `response` opens for `row` (none off the
+/// rows), its items drawn by `items`; what was chosen.
+pub(crate) fn row_popup<R, A>(response: &egui::Response, p: &Palette, row: Option<R>, items: impl FnOnce(&mut Ui, R) -> Option<A>) -> Option<A> {
+    let mut chosen = None;
+    egui::Popup::context_menu(response).style(crate::app::menu_items_style(p)).show(|ui| match row {
+        Some(row) => chosen = items(ui, row),
+        // Off the rows: no menu.
+        None => ui.close(),
+    });
+    chosen
+}
+
+/// The rows of a table with what is worked out from them, kept until what
+/// they are made from changes.
+pub(crate) struct List<R> {
+    pub rows: Vec<(R, Cells)>,
+    /// The rows, in table order.
+    pub order: Vec<R>,
+    /// Where each row is in `order`.
+    pub places: HashMap<R, usize>,
+    /// Per column: every cell that holds something holds a number.
+    pub numeric: Vec<bool>,
+    /// Per column: the rows do not all say the same.
+    pub differs: Vec<bool>,
+    /// The column filters' tokens, by column.
+    pub tokens: BTreeMap<usize, String>,
+    /// Rows that need attention, for the ruler's ticks.
+    pub attention: Vec<usize>,
+    /// The ruler's ticks as drawn, for the selection, the shown row and
+    /// the track's height they were worked out for.
+    #[allow(clippy::type_complexity)]
+    ruler: RefCell<Option<((BTreeSet<R>, Option<usize>, u32), Rc<Vec<RulerMark>>)>>,
+    /// The ticks of the rows that need attention, for the track's height:
+    /// worked out once, as many as the library has, not again when the
+    /// selection moves.
+    attention_marks: RefCell<Option<(u32, Rc<Vec<RulerMark>>)>>,
+    /// The width of each row's cells (the Run column's in bold), a row
+    /// after the other, for a font scale: the columns' widths and the
+    /// Columns view's are worked out from them.
+    cell_widths: RefCell<Option<(u32, Rc<Vec<f32>>)>>,
+    /// Per column: its width as rows and the lines of its head, for a
+    /// font scale and whether profiles are drawn.
+    widths: RefCell<Option<((u32, bool), Rc<Widths>)>>,
+}
+
+impl<R: RowKey> List<R> {
+    /// The list of `rows`; `compared` says which of them count for whether
+    /// a column's cells differ.
+    pub fn new(spec: &Spec, rows: Vec<(R, Cells)>, tokens: BTreeMap<usize, String>, compared: impl Fn(&R) -> bool) -> Self {
+        let order: Vec<R> = rows.iter().map(|(id, _)| *id).collect();
+        let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        // In one pass along the rows (each row's cells are together).
+        let mut numeric = vec![!rows.is_empty(); spec.columns];
+        let mut differs = vec![false; spec.columns];
+        let mut before: Option<&Cells> = None;
+        for (row, cells) in &rows {
+            let compared = compared(row);
+            for (c, (cell, text)) in cells.iter().enumerate() {
+                numeric[c] &= cell.is_none() || cell.is_number();
+                differs[c] |= compared && before.is_some_and(|b| b[c].1 != *text);
+            }
+            if compared {
+                before = Some(cells);
+            }
+        }
+        List {
+            rows,
+            order,
+            places,
+            numeric,
+            differs,
+            tokens,
+            attention: Vec::new(),
+            ruler: Default::default(),
+            attention_marks: Default::default(),
+            cell_widths: Default::default(),
+            widths: Default::default(),
+        }
+    }
+
+    /// The overview ruler's ticks for the rows, the selection, the shown
+    /// row and a track `height` tall: worked out when one of them changes
+    /// (kept on the list), not on every frame.
+    fn ruler_marks(&self, selected: &BTreeSet<R>, shown: Option<usize>, height: f32) -> Rc<Vec<RulerMark>> {
+        if let Some((_, marks)) = self.ruler.borrow().as_ref().filter(|((s, w, h), _)| s == selected && *w == shown && *h == height.to_bits()) {
+            return marks.clone();
+        }
+        let attention = self.attention_marks.borrow().as_ref().filter(|(h, _)| *h == height.to_bits()).map(|(_, m)| m.clone());
+        let attention = attention.unwrap_or_else(|| {
+            let ticks = self.attention.iter().map(|&i| (i, RulerTick::Attention));
+            let marks = Rc::new(widgets::ruler_marks(self.rows.len(), height, ticks));
+            *self.attention_marks.borrow_mut() = Some((height.to_bits(), marks.clone()));
+            marks
+        });
+        // Each kind's ticks are merged on their own: the selection's and
+        // the shown run's follow the attention's.
+        let ticks = selected
+            .iter()
+            .filter_map(|id| self.places.get(id))
+            .map(|&i| (i, RulerTick::Selected))
+            .chain(shown.map(|i| (i, RulerTick::Shown)));
+        let mut marks = attention.as_ref().clone();
+        marks.extend(widgets::ruler_marks(self.rows.len(), height, ticks));
+        let marks = Rc::new(marks);
+        *self.ruler.borrow_mut() = Some(((selected.clone(), shown, height.to_bits()), marks.clone()));
+        marks
+    }
+
+    /// The widths of the rows' cells, if measured.
+    #[cfg(test)]
+    pub(crate) fn cells_measured(&self) -> Option<Rc<Vec<f32>>> {
+        self.cell_widths.borrow().as_ref().map(|(_, w)| w.clone())
+    }
+}
+
+/// Room a table's rows take before their Run cell's text, and its head
+/// before its name: for the chevrons of rows that open.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RunInset {
+    pub cells: f32,
+    pub head: f32,
+}
+
+/// What a row looks like beside its cells. A plain list's rows have no
+/// more than a profile.
+pub(crate) trait Look<R> {
+    /// The lamp in the gutter.
+    fn lamp(&self, _i: usize) -> Option<Attention> {
+        None
+    }
+
+    /// How far its Run cell stands in, in points.
+    fn inset(&self, _i: usize) -> f32 {
+        0.0
+    }
+
+    /// It opens to others: whether it is open, and its chevron's tooltip.
+    fn fold(&self, _i: usize) -> Option<(bool, String)> {
+        None
+    }
+
+    /// It sums others up: its Run cell in pencil, and never the shown run's
+    /// own row.
+    fn sums_up(&self, _i: usize) -> bool {
+        false
+    }
+
+    /// The airfoil's profile, drawn before its name.
+    fn profile(&mut self, _i: usize) -> Option<Outline> {
+        None
+    }
+}
+
+/// Where a table's parts are in its box.
+pub(crate) struct Laid {
+    pub widths: Rc<Widths>,
+    pinned: Vec<usize>,
+    rest: Vec<usize>,
+    /// Where each of `rest` begins, and the last ends.
+    lefts: Vec<f32>,
+    area: Rect,
+    head: Rect,
+    pub body: Rect,
+    pub content: egui::Vec2,
+    /// Whether it scrolls sideways, and down.
+    bars: [bool; 2],
+    pinned_rect: Rect,
+    /// The columns that scroll sideways.
+    pub viewport: Rect,
+    /// The rows, the pinned columns too.
+    pub rows_rect: Rect,
+}
+
+impl Laid {
+    /// How many whole rows are in view.
+    pub fn page(&self) -> usize {
+        (self.viewport.height() / ROW).floor().max(1.0) as usize
+    }
+
+    /// How far the rows scroll down at most.
+    pub fn end(&self) -> f32 {
+        (self.content.y - self.viewport.height()).max(0.0)
+    }
+}
+
+/// How the rows are to be drawn.
+pub(crate) struct Draw<'a, R> {
+    pub list: &'a List<R>,
+    pub selected: &'a BTreeSet<R>,
+    /// The row shown on the sheet: its bar, its number in bold.
+    pub shown: Option<usize>,
+    /// The row lit from elsewhere: its line on the profile is under the
+    /// pointer.
+    pub linked: Option<usize>,
+    /// The row to bring into view.
+    pub reveal: Option<usize>,
+    /// How far down to scroll, where no scroll bar asked.
+    pub scroll: Option<f32>,
+}
+
+/// What the rows drawn were asked, and where they are.
+pub(crate) struct RowsDrawn<R> {
+    /// The cells and the pinned columns, for the row menu.
+    pub responses: [egui::Response; 2],
+    pub clicked: Option<(usize, egui::Modifiers)>,
+    pub double: Option<usize>,
+    /// A chevron clicked: open it (or close it).
+    pub toggle: Option<(R, bool)>,
+    /// A chevron right-clicked.
+    pub fold_menu: Option<R>,
+    pub head: Option<HeadAsked>,
+    pub offset: egui::Vec2,
+    /// The Run column's head, and what of it shows.
+    pub run_head: (Rect, Rect),
+    /// Below the rows.
+    pub rest: Rect,
+    /// Where the first row begins.
+    top: f32,
+    rows: usize,
+}
+
+impl<R> RowsDrawn<R> {
+    /// The row under a point.
+    pub fn row_at(&self, at: egui::Pos2) -> Option<usize> {
+        row_at(at.y - self.top, self.rows)
+    }
+}
+
+/// The row `y` down the rows.
+fn row_at(y: f32, rows: usize) -> Option<usize> {
+    let i = (y / ROW).floor();
+    (i >= 0.0 && (i as usize) < rows).then_some(i as usize)
+}
+
+/// What a head was asked that is its view's to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeadAsked {
+    /// The sort or a filter changed.
+    Changed,
+    /// The column as an axis of the runs plot.
+    PlotAsX(usize),
+    PlotAsY(usize),
+}
+
+/// A row's cells with their texts, shared by the tables made of them.
+pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
+
+/// The columns' widths and their heads' lines.
+pub(crate) struct Widths {
+    pub width: Vec<f32>,
+    pub heads: Vec<Vec<String>>,
+    /// A head's width on one line (a row name in the Columns view).
+    pub names: Vec<f32>,
+    /// How far the Run head's name stands in.
+    pub run_head: f32,
+}
+
+/// The width of each row's cells as drawn, by row: measured once for the
+/// cells it has, so a filter typed, a sort, a row hidden in
+/// the Columns view or a run added measures no other row again. A row's
+/// widths go with the cells they were measured of (held weakly: cells
+/// made anew are another allocation); all go when the font scale changes.
+pub(crate) struct CellMeasures<R> {
+    scale: Option<u32>,
+    rows: HashMap<R, (std::rc::Weak<Vec<(Cell, String)>>, Box<[f32]>)>,
+}
+
+impl<R> Default for CellMeasures<R> {
+    fn default() -> Self {
+        CellMeasures { scale: None, rows: HashMap::new() }
+    }
+}
+
+impl<R: RowKey> CellMeasures<R> {
+    /// The widths measured of `cells`, the row's cells as they are.
+    fn of(&self, row: R, cells: &Cells) -> Option<&[f32]> {
+        self.rows.get(&row).filter(|(made, _)| std::ptr::eq(made.as_ptr(), Rc::as_ptr(cells))).map(|(_, w)| &**w)
+    }
+
+    /// Forgets the rows whose cells are no more (their runs deleted, or
+    /// made anew).
+    fn prune(&mut self) {
+        self.rows.retain(|_, (made, _)| made.strong_count() > 0);
+    }
+}
+
+#[cfg(test)]
+impl<R> CellMeasures<R> {
+    /// How many rows are measured.
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+}
+
+/// What the filter matches of a row whose cells are `shown`, in a language
+/// other than English (`english`: the same cells made in English): the
+/// cells as shown, then the English texts that differ from them, so that
+/// a word of the filter ("yes", "free", "lower side") finds a row in
+/// either language. The column filters read the cells by their place,
+/// which the English ones come after, so they keep to the texts shown.
+pub(crate) fn filtered_cells(shown: &Cells, english: Vec<(Cell, String)>) -> Option<Cells> {
+    let mut extra = english.into_iter().zip(shown.iter()).filter(|(e, s)| e.1 != s.1).map(|(e, _)| e).peekable();
+    extra.peek()?;
+    Some(Rc::new(shown.iter().cloned().chain(extra).collect()))
+}
+
+/// [`filtered_cells`] of cells to be made by `make`, none in English.
+pub(crate) fn english_cells(shown: &Cells, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
+    if i18n::active() == i18n::Locale::En {
+        return None;
+    }
+    filtered_cells(shown, i18n::english(make)?)
+}
+
+/// What a column filter's token says: the condition that set it ("Max
+/// deviation > 2e-06"), else the values it keeps or leaves out, two at
+/// most ("Optimizer: VarPro LM", "Knots: not Free"), else how many it
+/// keeps ("Degree: 3 of 5 values").
+pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excluded: &BTreeSet<String>, all: &BTreeSet<String>) -> String {
+    let name = (spec.label)(column);
+    if let Some(condition) = said {
+        // Symbols and numbers ("> 2e-06"), in every language.
+        let words: Vec<String> = parse_filter(condition).iter().map(comparison_words).collect();
+        return format!("{name} {}", words.join(" "));
+    }
+    let shown = |v: &String| if v.is_empty() { i18n::t("runlog-not-used") } else { v.clone() };
+    let kept: Vec<String> = all.iter().filter(|v| !excluded.contains(*v)).map(shown).collect();
+    let out: Vec<String> = excluded.iter().map(shown).collect();
+    let column = ("column", i18n::FluentValue::from(name));
+    if kept.is_empty() {
+        i18n::tf("runlog-token-none", &[column])
+    } else if kept.len() <= 2 {
+        i18n::tf("runlog-token-values", &[column, ("values", kept.join(", ").into())])
+    } else if out.len() <= 2 {
+        i18n::tf("runlog-token-not-values", &[column, ("values", out.join(", ").into())])
+    } else {
+        i18n::tf("runlog-token-some-values", &[column, ("kept", kept.len().into()), ("all", all.len().into())])
+    }
+}
+
+/// A token before the filter field.
+#[derive(Clone)]
+pub(crate) enum Token {
+    Not,
+    Column(usize, String),
+    Comparison(usize, String),
+}
+
+impl Token {
+    pub fn text(&self) -> &str {
+        match self {
+            Token::Not => i18n::s("runlog-token-not"),
+            Token::Column(_, t) | Token::Comparison(_, t) => t,
+        }
+    }
+}
+
+/// The token that stands for `n` folded tokens: "3 more".
+pub(crate) fn more_text(n: usize) -> String {
+    i18n::tf("runlog-token-more", &[("count", n.into())])
+}
+
+/// How many of `tokens` stand before a filter field with `room` for them,
+/// the others, the earliest first, folded into one.
+pub(crate) fn tokens_kept(ui: &Ui, tokens: &[Token], room: f32) -> usize {
+    let width = |t: &Token| widgets::token_width(ui, t.text(), true) + size::CONTROL_GAP;
+    let more = |n: usize| if n > 0 { widgets::token_width(ui, &more_text(n), false) + size::CONTROL_GAP } else { 0.0 };
+    let mut kept = tokens.len();
+    while kept > 0 && tokens[tokens.len() - kept..].iter().map(width).sum::<f32>() + more(tokens.len() - kept) > room {
+        kept -= 1;
+    }
+    kept
+}
+
+/// The open column popup.
+pub(crate) struct ColumnPopup {
+    pub column: usize,
+    pub excluded: BTreeSet<String>,
+    condition: String,
+    /// The head it drops down from (a point: right of a row name in the Columns view).
+    anchor: Rect,
+    /// The condition field has had the focus it gets on opening.
+    focused: bool,
+    /// The column's values with their counts, for the filters they were
+    /// counted under.
+    values: Option<(u64, crate::runs::Filters, Rc<Vec<Value>>)>,
+}
+
+/// A value of a column, with how many rows hold it.
+pub(crate) struct Value {
+    pub cell: Cell,
+    pub text: String,
+    pub count: usize,
+    pub airfoil: Option<AirfoilKey>,
+}
+
+/// The values of a column of rows offered one after the other: those that
+/// pass the other filters, and those `excluded`, each with how many of the
+/// rows that pass hold it; blanks last, numbers first.
+pub(crate) struct Values<'a> {
+    column: usize,
+    excluded: Option<&'a BTreeSet<String>>,
+    seen: BTreeMap<String, Value>,
+}
+
+impl<'a> Values<'a> {
+    pub fn of(column: usize, filters: &'a Filters) -> Self {
+        Values { column, excluded: filters.excluded.get(&column), seen: BTreeMap::new() }
+    }
+
+    /// A row of `airfoil`, which `passes` the other filters or not.
+    pub fn offer(&mut self, cells: &[(Cell, String)], airfoil: AirfoilKey, passes: bool) {
+        let (cell, text) = &cells[self.column];
+        if passes || self.excluded.is_some_and(|e| e.contains(text)) {
+            let value = self.seen.entry(text.clone()).or_insert_with(|| Value { cell: cell.clone(), text: text.clone(), count: 0, airfoil: Some(airfoil) });
+            value.count += usize::from(passes);
+        }
+    }
+
+    pub fn sorted(self) -> Vec<Value> {
+        let mut values: Vec<Value> = self.seen.into_values().collect();
+        let rank = |v: &Value| if v.text.is_empty() { 2 } else if v.cell.is_number() { 0 } else { 1 };
+        values.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| crate::runs::compare(&(a.cell.clone(), a.text.clone()), &(b.cell.clone(), b.text.clone()))));
+        values
+    }
+}
+
+/// Groups a count's digits: "12,407".
+pub(crate) fn grouped(n: usize) -> String {
+    i18n::grouped(n)
+}
+
+/// The sentence of an empty table, in the middle of `rect`, cut at `clip`;
+/// named for a screen reader (and the tests).
+pub(crate) fn hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: egui::Color32) {
+    crate::plots::centred_hint(&ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())), rect, text, color, size::INSET);
+    let at = Rect::from_center_size(rect.center(), egui::vec2(rect.width().min(clip.width()), typeface::BASE_LINE)).intersect(clip);
+    if at.width() > 0.0 && at.height() > 0.0 {
+        let response = ui.interact(at, ui.scope_id().with(("table_hint", text)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    }
+}
+
+/// A head's text on up to two lines, broken where it is narrowest, and
+/// its width: so a long head ("Optimize junctions") never sets the width
+/// of a column of "yes". A name the tests' pseudo language marks
+/// (⟪Max deviation⟫) keeps the marks on each line.
+pub(crate) fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<String>, f32) {
+    let marked = name.strip_prefix(i18n::PSEUDO_OPEN).and_then(|n| n.strip_suffix(i18n::PSEUDO_CLOSE));
+    let line = |words: &[&str]| match marked {
+        Some(_) => format!("{}{}{}", i18n::PSEUDO_OPEN, words.join(" "), i18n::PSEUDO_CLOSE),
+        None => words.join(" "),
+    };
+    let words: Vec<&str> = marked.unwrap_or(name).split(' ').collect();
+    let mut best = (vec![name.to_string()], measure(name));
+    for k in 1..words.len() {
+        let (a, b) = (line(&words[..k]), line(&words[k..]));
+        let width = measure(&a).max(measure(&b));
+        if width < best.1 {
+            best = (vec![a, b], width);
+        }
+    }
+    best
+}
+
+/// The fill of a row (or a run's column in the Columns view): selected wins over hover,
+/// which wins over the band of its three (Logbook section 7.4, Rows).
+pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
+    if selected {
+        Some(p.selected)
+    } else if hovered {
+        Some(p.hover)
+    } else if (index / 3) % 2 == 1 {
+        Some(p.band)
+    } else {
+        None
+    }
+}
+
+/// Where a run's cell draws, and how.
+struct CellLook<'a> {
+    p: &'a Palette,
+    /// Its text right-aligned (a column of numbers).
+    numeric: bool,
+    /// How far its text stands in from the padding.
+    inset: f32,
+    bold: bool,
+    /// The colour of its text (pencil for a row of the Columns view that agrees).
+    color: egui::Color32,
+    /// The airfoil's profile before its name, and its colour.
+    profile: Option<(&'a [egui::Pos2], egui::Color32)>,
+}
+
+/// Paints a cell of the rows: an en dash in pencil where the run did not
+/// use the setting, a number at the right (where its head ends), text at
+/// the left after the profile where there is one.
+fn paint_cell(painter: &egui::Painter, rect: Rect, cell: &(Cell, String), look: &CellLook) {
+    let font = if look.bold { crate::fonts::bold_id(typeface::BASE) } else { FontId::proportional(typeface::BASE) };
+    let pad = size::CELL_PADDING;
+    let (text, color) = if cell.0 == Cell::Empty { (NOT_USED, look.p.pencil) } else { (cell.1.as_str(), look.color) };
+    if look.numeric {
+        painter.text(egui::pos2(rect.right() - NUMBER_RIGHT, rect.center().y), egui::Align2::RIGHT_CENTER, text, font, color);
+        return;
+    }
+    let mut x = rect.left() + pad + look.inset;
+    if let Some((outline, color)) = look.profile {
+        let [w, h] = size::PROFILE;
+        crate::profiles::paint(painter, Rect::from_min_size(egui::pos2(x, rect.center().y - h / 2.0), egui::vec2(w, h)), outline, color);
+        x += w + pad;
+    }
+    painter.text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
+}
+
+/// Names a painted cell for a screen reader (and the tests), and gives a
+/// cell of a setting the run did not use its tooltip.
+pub(crate) fn name_cell(ui: &Ui, spec: &Spec, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String)) {
+    let rect = rect.intersect(clip);
+    if rect.width() <= 0.0 || rect.height() <= 0.0 || cell.0 == Cell::Blank {
+        return;
+    }
+    let response = ui.interact(rect, id, Sense::hover());
+    if cell.0 == Cell::Empty {
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("runlog-not-used")));
+        response.on_hover_text(i18n::s(spec.texts.unused_tip));
+    } else {
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &cell.1));
+    }
+}
+
+/// Headers and pinned names sit outside the cells' ScrollArea. Forward
+/// both axes there, leaving input over the cells to the ScrollArea itself.
+pub(crate) fn scroll_pinned(ui: &mut Ui, area: Rect, viewport: Rect) {
+    let over = |r| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
+    if over(Rect::from_min_max(area.min, viewport.max)) && !over(viewport) {
+        let delta = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
+        if delta != egui::Vec2::ZERO {
+            ui.scroll_with_delta_animation(delta, egui::style::ScrollAnimation::none());
+        }
+    }
+}

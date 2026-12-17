@@ -12,8 +12,9 @@ use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationCo
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
 
 use crate::app::App;
+use crate::grid::Grid;
 use crate::i18n;
-use crate::runs::{compare, row, Cell, Filters, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
+use crate::runs::{compare, row, Cell, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Palette};
 use crate::widgets::{self};
 
@@ -514,7 +515,8 @@ pub(crate) struct PointPlaces {
 
 /// View state of the explorer.
 pub struct ExplorerState {
-    pub filters: Filters,
+    /// The log's table: its filters, sort, columns and selection.
+    pub(crate) grid: Grid<Row>,
     /// The log shows the runs plot (its Chart view).
     pub chart: bool,
     /// The table of points last made, with what it was made of.
@@ -529,8 +531,6 @@ pub struct ExplorerState {
     /// The log shows its Columns view: a column per run, a row per
     /// setting (kept, "explorer/columns_view").
     pub columns_view: bool,
-    /// Sort column and whether ascending.
-    pub sort: (usize, bool),
     /// The comparison plot's axes (column indices).
     /// The runs plot's axes: along x a column or the runs in the order of
     /// their y values, up y any column.
@@ -541,66 +541,25 @@ pub struct ExplorerState {
     pub(crate) points: Option<Vec<(u32, [f64; 2])>>,
     /// Where each run's point is among them.
     pub(crate) point_places: PointPlaces,
-    /// Where a Shift-click or Shift-arrow selects from.
-    pub(crate) anchor: Option<Row>,
-    /// The table's current row: the arrow keys move from it.
-    pub(crate) current: Option<Row>,
-    pub(crate) popup: Option<crate::log::ColumnPopup>,
-    /// Where the log's table was on the last frame.
-    pub table_rect: egui::Rect,
     /// Where the table of the report's Points tab was on the last frame.
     pub points_rect: egui::Rect,
     /// The Points table's line drawn with the probe's hover fill.
     pub points_probe: Option<usize>,
-    /// How far the runs were scrolled on the last frame, in points: rows
-    /// down, or (in the Columns view) columns sideways.
-    pub scrolled: f32,
-    /// The same of the settings: columns sideways, or (in the Columns view)
-    /// rows down.
-    pub scrolled_across: f32,
-    /// What the table's box holds beside its cells: the width of the row
-    /// names (in the Columns view) and the height of the header (in Rows).
-    pub(crate) names: egui::Vec2,
-    /// The columns in the order shown (header sections can be dragged).
-    pub(crate) order: Vec<usize>,
-    /// The columns hidden (a head's context menu), kept between sessions.
-    pub(crate) hidden: BTreeSet<usize>,
     /// The Columns view shows only the rows that differ between the runs.
     pub(crate) only_differences: bool,
     /// The airfoils' profiles show in the log (Preferences > Runs > Profiles).
     pub(crate) profiles: bool,
     /// The profiles as drawn, by airfoil.
     pub(crate) outlines: crate::profiles::Profiles,
-    /// The filter field takes the keys on its next frame (Ctrl+F, /).
-    pub(crate) focus_filter: bool,
-    /// The last click was outside the log: it does not take the keys back
-    /// by itself.
-    pub(crate) keys_elsewhere: bool,
-    /// Where each header section was on the last frame, in shown order.
-    pub(crate) sections: Vec<(usize, egui::Rect)>,
-    /// The column whose filter glyph stands in a shaded box on this frame
-    /// (under the pointer, or its drop-down open), and the box.
-    pub(crate) shaded: Option<(usize, egui::Rect)>,
-    /// The column whose drop-down the press of the mouse button that is
-    /// still down closed: its release on that column's glyph is the end
-    /// of that click, not a click that opens the drop-down again.
-    pub(crate) closed_by_press: Option<usize>,
-    /// Offsets a scroll bar of the table asked for: sideways, down.
-    pub(crate) scroll_to: [Option<f32>; 2],
     /// The runs as last drawn, the row to keep in place now that folders
     /// open or close, and where the view is still to be scrolled to for it
     /// (`App::kept_offset`).
     pub(crate) drawn: Option<crate::log::Drawn>,
     pub(crate) hold: Option<Row>,
     pub(crate) settle: Option<f32>,
-    /// Bring the current run's row into view on the next frame.
-    pub(crate) reveal: bool,
-    /// The log's row under the pointer on the last frame, and the row of
-    /// the compared run whose line is under it on the profile.
-    pub(crate) hovered_row: Option<Row>,
+    /// The row of the compared run whose line is under the pointer on the
+    /// profile.
     pub(crate) hovered_on_plot: Option<Row>,
-    /// The row a right-click opened the row menu on.
-    pub(crate) menu_row: Option<Row>,
     /// The folder whose chevron the folders' menu was opened on; None for
     /// the Run head's.
     pub(crate) menu_folder: Option<Row>,
@@ -619,9 +578,6 @@ pub struct ExplorerState {
     pub(crate) unseen: std::collections::BTreeMap<Row, usize>,
     /// Following the runs a job of several fits adds (`log::Follow`).
     pub(crate) follow: crate::log::Follow,
-    /// The width of each run's cells as drawn, by row, measured once
-    /// (`log::CellMeasures`).
-    pub(crate) measured: crate::log::CellMeasures,
 }
 
 /// The rows of the log that open to others, opened or closed all at once
@@ -632,48 +588,30 @@ pub(crate) enum Folders {
     Searches,
 }
 
-impl Default for ExplorerState {
-    fn default() -> Self {
+impl ExplorerState {
+    /// The explorer with its table as `grid` has it.
+    pub fn new(grid: Grid<Row>) -> Self {
         ExplorerState {
-            filters: Filters::default(),
+            grid,
             chart: false,
             point_table: None,
             point_selection: None,
             points_scroll_to: None,
             points_have_keys: false,
             columns_view: false,
-            sort: (0, true),
             x_axis: XAxis::Column(CONTROL_POINTS_COLUMN),
             y_column: RMS_DEVIATION_COLUMN,
             points: None,
             point_places: PointPlaces::default(),
-            anchor: None,
-            current: None,
-            popup: None,
-            table_rect: egui::Rect::NOTHING,
             points_rect: egui::Rect::NOTHING,
             points_probe: None,
-            scrolled: 0.0,
-            scrolled_across: 0.0,
-            names: egui::Vec2::ZERO,
-            order: crate::runs::default_order(),
-            hidden: BTreeSet::new(),
             only_differences: false,
             profiles: true,
             outlines: Default::default(),
-            focus_filter: false,
-            keys_elsewhere: false,
-            sections: Vec::new(),
-            shaded: None,
-            closed_by_press: None,
-            scroll_to: [None, None],
             drawn: None,
             hold: None,
             settle: None,
-            reveal: false,
-            hovered_row: None,
             hovered_on_plot: None,
-            menu_row: None,
             menu_folder: None,
             expanded: BTreeSet::new(),
             open_airfoils: BTreeSet::new(),
@@ -681,29 +619,11 @@ impl Default for ExplorerState {
             row_cells: Default::default(),
             unseen: Default::default(),
             follow: Default::default(),
-            measured: Default::default(),
         }
     }
 }
 
 impl ExplorerState {
-    /// Whether a column's drop-down is open (Esc closes it).
-    pub fn popup_open(&self) -> bool {
-        self.popup.is_some()
-    }
-
-    /// Closes a column's drop-down.
-    #[cfg(test)]
-    pub fn close_popup(&mut self) {
-        self.popup = None;
-    }
-
-    /// Scrolls the run table sideways to `offset`, as its scroll bar does.
-    #[cfg(test)]
-    pub fn scroll_across_to(&mut self, offset: f32) {
-        self.scroll_to[0] = Some(offset);
-    }
-
     /// Forgets the plotted points, so the next update redraws the runs.
     pub fn forget_points(&mut self) {
         self.points = None;
@@ -724,60 +644,6 @@ impl ExplorerState {
         !self.chart
     }
 
-    /// The explorer with its columns in the order `names` (the stored
-    /// [`column_names`](Self::column_names)); unknown names are skipped
-    /// and a column not named follows the one it usually follows.
-    pub fn with_column_names(names: &str) -> Self {
-        let mut order: Vec<usize> = Vec::new();
-        for name in names.split(',') {
-            if let Some(c) = COLUMNS.iter().position(|col| col.name == name).filter(|c| !order.contains(c)) {
-                order.push(c);
-            }
-        }
-        // A column not named (a new one) stands after the column it follows
-        // in the first order (results first).
-        let first = crate::runs::default_order();
-        for (k, &c) in first.iter().enumerate() {
-            if !order.contains(&c) {
-                let at = k.checked_sub(1).and_then(|before| order.iter().position(|&o| o == first[before])).map_or(0, |i| i + 1);
-                order.insert(at, c);
-            }
-        }
-        ExplorerState { order, ..ExplorerState::default() }
-    }
-
-    /// The columns' names in the order shown, to keep between sessions.
-    pub fn column_names(&self) -> String {
-        self.order.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join(",")
-    }
-
-    /// Hides the columns named in `names` (the stored "explorer/hidden");
-    /// the Run column always shows.
-    pub fn hide_columns_named(&mut self, names: &str) {
-        self.hidden = names.split(',').filter_map(crate::runs::column_named).filter(|&c| c != crate::runs::RUN_COLUMN).collect();
-    }
-
-    /// Every column of the table, hidden ones too, in the order the log
-    /// shows them: Run and Airfoil, then the others in their order (what
-    /// Export runs as Parquet writes).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn table_order(&self) -> Vec<usize> {
-        let pinned = [crate::runs::RUN_COLUMN, crate::runs::AIRFOIL_COLUMN];
-        let mut order: Vec<usize> = pinned.to_vec();
-        order.extend(self.order.iter().copied().filter(|c| !pinned.contains(c)));
-        order.extend(crate::runs::default_order().into_iter().filter(|c| !pinned.contains(c) && !self.order.contains(c)));
-        order
-    }
-
-    /// The columns shown, in their order: the pinned ones (Run, then
-    /// Airfoil unless hidden), and the others.
-    pub(crate) fn shown_columns(&self) -> (Vec<usize>, Vec<usize>) {
-        let pinned = [crate::runs::RUN_COLUMN, crate::runs::AIRFOIL_COLUMN];
-        let shown = |c: &usize| !self.hidden.contains(c);
-        let first: Vec<usize> = pinned.into_iter().filter(shown).collect();
-        let rest = self.order.iter().copied().filter(|c| !pinned.contains(c)).filter(shown).collect();
-        (first, rest)
-    }
 }
 
 /// The Points tab's tables: a line's height, and what a cell adds to its
@@ -940,8 +806,8 @@ impl App {
 
     /// Every run that passes the filters, the runs of searches open or not
     /// (what the runs plot shows), by number.
-    fn filtered_runs(&self) -> Vec<(u32, crate::log::Cells)> {
-        let filters = self.explorer.filters.matcher(None);
+    fn filtered_runs(&self) -> Vec<(u32, crate::grid::Cells)> {
+        let filters = self.explorer.grid.matcher(None);
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_for_point();
         let mut rows: Vec<_> = Vec::new();
@@ -952,7 +818,7 @@ impl App {
             }
         }
         drop(made);
-        self.sort_rows(&mut rows);
+        self.explorer.grid.sort_rows(&mut rows, |r| &r.1);
         rows
     }
 
@@ -991,15 +857,15 @@ impl App {
         if open {
             return;
         }
-        let (search, airfoil) = match self.explorer.current {
+        let (search, airfoil) = match self.explorer.grid.current {
             Some(Row::Run(n)) => self.projects.run(n).map_or((None, None), |r| (r.search, Some(r.airfoil))),
             Some(Row::Search(s)) => (None, self.projects.search(s).map(|s| s.airfoil)),
             _ => (None, None),
         };
         if let Some(key) = airfoil.filter(|key| !self.explorer.open_airfoils.contains(key)) {
-            self.explorer.current = Some(Row::Airfoil(key));
+            self.explorer.grid.current = Some(Row::Airfoil(key));
         } else if let Some(search) = search.filter(|s| !self.explorer.expanded.contains(s)) {
-            self.explorer.current = Some(Row::Search(search));
+            self.explorer.grid.current = Some(Row::Search(search));
         }
     }
 
@@ -1036,26 +902,6 @@ impl App {
         if let Some(airfoil) = airfoil {
             self.toggle_airfoil(airfoil, true);
         }
-    }
-
-    fn sort_rows<K>(&self, rows: &mut [(K, crate::log::Cells)]) {
-        let (column, ascending) = self.explorer.sort;
-        rows.sort_by(|a, b| {
-            let (x, y) = (&a.1[column], &b.1[column]);
-            match (x.0 == Cell::Empty, y.0 == Cell::Empty) {
-                (true, true) => std::cmp::Ordering::Equal,
-                (true, false) => std::cmp::Ordering::Greater,
-                (false, true) => std::cmp::Ordering::Less,
-                _ => {
-                    let o = compare(x, y);
-                    if ascending {
-                        o
-                    } else {
-                        o.reverse()
-                    }
-                }
-            }
-        });
     }
 
     /// Adds a fit of an airfoil of the project as a run, fitted on `cut`,
@@ -1430,7 +1276,7 @@ impl App {
             XAxis::Column(c) => Some(c),
             XAxis::Sorted => None,
         };
-        let rows: Vec<(u32, crate::log::Cells)> = rows
+        let rows: Vec<(u32, crate::grid::Cells)> = rows
             .into_iter()
             .filter(|(_, cells)| x_column.is_none_or(|c| cells[c].0 != Cell::Empty) && cells[yc].0 != Cell::Empty)
             .collect();
@@ -1506,7 +1352,7 @@ impl App {
         // value as the cell's text for text, a number as a readout shows it.
         let texts = y_ticks.is_some();
         let named = in_sentence(crate::log::column_label(yc));
-        let said: Vec<(u32, crate::log::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
+        let said: Vec<(u32, crate::grid::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
         c.labels = crate::plots::Labels::new(said.len(), move |i| {
             let (number, cells, y) = &said[i];
             let value = match (texts, y.fract() == 0.0) {
@@ -1619,7 +1465,7 @@ impl App {
         let row = Row::Run(number);
         self.open_to(row);
         self.click_run(row, &[row], egui::Modifiers::NONE);
-        self.explorer.reveal = true;
+        self.explorer.grid.reveal = true;
     }
 
     pub(crate) fn on_selection_changed(&mut self) {
@@ -1831,40 +1677,9 @@ impl App {
     }
 
     pub(crate) fn click_run(&mut self, row: Row, order: &[Row], modifiers: egui::Modifiers) {
-        self.explorer.current = Some(row);
-        if modifiers.shift {
-            if self.explorer.anchor.is_none() {
-                self.explorer.anchor = Some(row);
-            }
-            if let Some(anchor) = self.explorer.anchor {
-                let (a, b) = (order.iter().position(|x| *x == anchor), order.iter().position(|x| *x == row));
-                if let (Some(a), Some(b)) = (a, b) {
-                    // A range covers what lies between its ends: an open
-                    // folder lists its rows there one by one, so its own
-                    // row, which stands for all of them (an airfoil's for
-                    // the airfoil too), is taken only as an end. A closed
-                    // folder's row holds its rows, and is taken.
-                    let (from, to) = (a.min(b), a.max(b));
-                    let range: Vec<Row> = (from..=to).filter(|&i| i == from || i == to || !self.opens_onto(order, i)).map(|i| order[i]).collect();
-                    let selected = &mut self.projects.selected;
-                    if !modifiers.command {
-                        selected.clear();
-                    }
-                    selected.extend(range);
-                }
-            }
-        } else if modifiers.command {
-            let selected = &mut self.projects.selected;
-            if !selected.remove(&row) {
-                selected.insert(row);
-            }
-            self.explorer.anchor = Some(row);
-        } else {
-            let selected = &mut self.projects.selected;
-            selected.clear();
-            selected.insert(row);
-            self.explorer.anchor = Some(row);
-        }
+        // (Which rows are open folders is the project's to say.)
+        let onto: Vec<bool> = if modifiers.shift { (0..order.len()).map(|i| self.opens_onto(order, i)).collect() } else { vec![] };
+        self.explorer.grid.click(&mut self.projects.selected, row, order, modifiers, |i| onto[i]);
         self.on_selection_changed();
     }
 

@@ -1685,7 +1685,7 @@ impl App {
         if file.runs.is_empty() {
             return self.set_status(i18n::s("actions-no-runs-to-export"));
         }
-        let (file, order, path) = (file.clone(), self.explorer.table_order(), path.to_path_buf());
+        let (file, order, path) = (file.clone(), self.explorer.grid.table_order(), path.to_path_buf());
         self.set_status(tf("actions-exporting-runs", &[("count", count(file.runs.len())), ("path", path.display().to_string().into())]));
         let to = path.clone();
         let thread = std::thread::spawn(i18n::carry(move || spline_airfoil_designer::runs_parquet::save(&file, &order, &to)));
@@ -1982,7 +1982,7 @@ impl App {
             }
             // In view, wherever the table of the project before was
             // scrolled to.
-            self.explorer.reveal = true;
+            self.explorer.grid.reveal = true;
         }
         if recent {
             self.store.add_recent(path);
