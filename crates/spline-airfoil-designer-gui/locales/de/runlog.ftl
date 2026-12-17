@@ -387,6 +387,11 @@ runlog-show-airfoil-runs = Läufe dieses Profils einblenden ({ $key }), mit Strg
 # Der Pfeil im Kopf der Laufspalte.
 runlog-open-all-airfoils = Alle Profile aufklappen
 runlog-close-all-airfoils = Alle Profile zuklappen
+# Das Menü eines Pfeils (Rechtsklick), mit den beiden oben; dann warum nicht.
+runlog-open-all-searches = Alle Suchen aufklappen
+runlog-close-all-searches = Alle Suchen zuklappen
+runlog-all-open = Es sind schon alle aufgeklappt
+runlog-all-closed = Es sind schon alle zugeklappt
 runlog-only-differences = Nur Unterschiede
 runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läufe gleich sind
 # Das Kontextmenü einer Zeile (Rechtsklick auf einen Lauf).
