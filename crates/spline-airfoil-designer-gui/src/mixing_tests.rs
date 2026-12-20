@@ -421,7 +421,7 @@ fn every_change_is_in_the_project() {
     h.run_steps(3);
     let row = Row::Run(number);
     let app = h.state_mut();
-    assert_eq!((app.mode, app.projects.shown_run), (Mode::Fitting, Some(number)));
+    assert_eq!((app.mode, app.shown_run()), (Mode::Fitting, Some(number)));
     assert!(app.explorer_visible && app.projects.selected.iter().eq([&row]));
     assert!(app.table().order.contains(&row), "listed");
     shot(&mut h, "mixing_shown_in_project");
@@ -1806,7 +1806,7 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9);
     // A right-click: Show in project.
     row_menu(&mut h, second, "Show in project");
-    assert_eq!((h.state().mode, h.state().projects.shown_run), (Mode::Fitting, Some(second)));
+    assert_eq!((h.state().mode, h.state().shown_run()), (Mode::Fitting, Some(second)));
 }
 
 /// The list has the log's table: a click on a head sorts by its column, and
@@ -2471,7 +2471,7 @@ fn undo_takes_the_project_along() {
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().select_run(Row::Run(number));
     h.run_steps(2);
-    assert_eq!(h.state().projects.shown_run, Some(number));
+    assert_eq!(h.state().shown_run(), Some(number));
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(2);
     h.state_mut().projects.modified = false;
@@ -2486,7 +2486,7 @@ fn undo_takes_the_project_along() {
     let app = h.state();
     assert_eq!(holds(app), before, "{}", app.status);
     assert_eq!(app.status, format!("Took run {number}, {name}, out of the project"));
-    assert!(app.projects.selected.is_empty() && app.projects.shown_run != Some(number));
+    assert!(app.projects.selected.is_empty() && app.shown_run() != Some(number));
     assert!(app.projects.current.is_some_and(|c| before.1.contains(&c)), "an airfoil of the project on screen");
     assert!(app.projects.deleted.is_empty(), "no deletion to restore");
     assert_eq!(app.mix.chosen.len(), 1);
@@ -2681,7 +2681,7 @@ fn a_stored_mix_says_where_it_lies_without_a_notice() {
         let app = h.state();
         assert_eq!(app.projects.run(number).unwrap().aligned_to(), Some(AlignTo::Curve), "{}", app.status);
         assert_eq!(app.projects.run(number).unwrap().result, run.result, "stored as mixed");
-        let on = Chord::of_curves(&app.fit.as_ref().unwrap().curves()).unwrap();
+        let on = Chord::of_curves(&app.fit().unwrap().curves()).unwrap();
         assert!(on.leading.norm() < 1e-12 && (on.length() - 1.0).abs() < 1e-12, "{on:?}");
         assert_eq!(app.notices(), []);
         assert_eq!(lies(&mut h), at_unit);
@@ -2694,7 +2694,7 @@ fn a_stored_mix_says_where_it_lies_without_a_notice() {
         // A fit of the mix's outline.
         h.state_mut().on_fit();
         finish(&mut h);
-        let fitted = h.state().projects.shown().unwrap().clone();
+        let fitted = h.state().shown().unwrap().clone();
         assert!(fitted.airfoil == key && !fitted.is_mix());
         assert_eq!(curve_notices(h.state()), 1, "{:?}", h.state().notices());
         assert_eq!(lies(&mut h), Vec::<String>::new());
@@ -2703,7 +2703,7 @@ fn a_stored_mix_says_where_it_lies_without_a_notice() {
             h.state_mut().select_run(Row::Run(first));
             h.state_mut().projects.selected.insert(Row::Run(second));
             h.run_steps(3);
-            let shown = h.state().projects.shown().unwrap().is_mix();
+            let shown = h.state().shown().unwrap().is_mix();
             assert_eq!(curve_notices(h.state()), usize::from(!shown));
         }
     }
@@ -2848,7 +2848,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         }
         // The curvature jumps at the junction: a control point beside it
         // moved, the curve measured again.
-        let shown = h.state_mut().fit.as_mut().unwrap();
+        let shown = h.state_mut().fit_mut().unwrap();
         let section = &mut shown.section_control_points[0];
         let n = section.len();
         section[n - 3].y += 2e-3;
@@ -2916,7 +2916,7 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
             h.state_mut().settings.corners = corners;
             h.state_mut().select_run(row);
             h.run_steps(3);
-            assert_eq!(h.state().projects.shown_run, Some(number));
+            assert_eq!(h.state().shown_run(), Some(number));
             assert!(says(&h, &line));
             assert_eq!(h.state().ticked(), Vec::<&str>::new());
             assert_eq!(loads(&h), [false, false], "the head's and the log's icon");
@@ -2965,7 +2965,7 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
     h.state_mut().select_run(Row::Run(number));
     h.state_mut().on_fit();
     finish(&mut h);
-    let own = h.state().projects.shown().unwrap().clone();
+    let own = h.state().shown().unwrap().clone();
     assert!(own.airfoil == key && !own.is_mix());
     assert!(says(&h, &format!("Same as run {}", own.number)));
     h.state_mut().settings.corners = true;
@@ -2993,7 +2993,7 @@ fn a_stored_mix_is_no_point_of_a_sweep() {
     h.state_mut().settings.corners = false;
     h.state_mut().on_fit();
     finish(&mut h);
-    assert!(!h.state().projects.shown().unwrap().is_mix());
+    assert!(!h.state().shown().unwrap().is_mix());
     assert_eq!(points(&h), 1);
 }
 
@@ -3249,7 +3249,7 @@ fn a_stored_mix_shown_has_no_deviation() {
     // A fit of its outline is a fit.
     h.state_mut().on_fit();
     finish(&mut h);
-    let fitted = h.state().projects.shown().unwrap().number;
+    let fitted = h.state().shown().unwrap().number;
     assert!(h.state().projects.run(fitted).unwrap().airfoil == key_of && fitted != number);
     show(&mut h, fitted);
     check(&mut h, false);
@@ -3291,7 +3291,7 @@ fn a_stored_mix_is_not_ranked_by_its_deviation() {
     assert_eq!(cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN), none);
     h.state_mut().on_fit();
     finish(&mut h);
-    let fitted = h.state().projects.shown().unwrap().number;
+    let fitted = h.state().shown().unwrap().number;
     let stored_at = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().result.report.as_ref().unwrap().max_deviation;
     assert!(stored_at(&h, number) < 1e-12 && stored_at(&h, number) < stored_at(&h, fitted), "its stored value stays as it was");
     assert_eq!(h.state().projects.best_run_of(key_of).unwrap().number, fitted);

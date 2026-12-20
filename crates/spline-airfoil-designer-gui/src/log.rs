@@ -920,7 +920,7 @@ impl App {
 
     /// The same, with `listed` saying which rows the log lists.
     fn settings_row_in(&self, listed: impl Fn(Row) -> bool) -> Option<Row> {
-        let shown = self.projects.shown_run.and_then(|n| {
+        let shown = self.shown_run().and_then(|n| {
             let row = Row::Run(n);
             if listed(row) {
                 return Some(row);
@@ -1049,7 +1049,7 @@ impl App {
             return;
         }
         let at = |row: Row| table.places.get(&row).map(|&i| (i, 0)).or_else(|| table.closed_fits.get(&row).copied());
-        let shown = self.projects.shown_run.map(Row::Run);
+        let shown = self.shown_run().map(Row::Run);
         let from = self.explorer.grid.current.and_then(at).or_else(|| shown.and_then(at));
         let others: Vec<&(usize, usize, Row, Attention)> = table.walk.iter().filter(|w| Some((w.0, w.1)) != from).collect();
         let next = match (forward, from) {
@@ -1096,7 +1096,7 @@ impl App {
     /// airfoil's. With no run shown, the shown airfoil's row.
     pub(crate) fn shown_place(&self, table: &Table) -> Option<usize> {
         let at = |row: Row| table.places.get(&row).copied();
-        let Some(number) = self.projects.shown_run else {
+        let Some(number) = self.shown_run() else {
             return self.projects.current.filter(|_| table.grouped).and_then(|k| at(Row::Airfoil(k)));
         };
         let run = self.projects.run(number);
@@ -1702,7 +1702,7 @@ impl App {
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(plot.intersect(ui.clip_rect()));
         // The ink ring is on the run shown now, however it came to be shown.
-        let shown = self.projects.shown_run;
+        let shown = self.shown_run();
         self.comparison.shown = shown.and_then(|n| self.explorer.points.as_ref()?.iter().find(|(number, _)| *number == n).map(|(_, q)| *q));
         let chart_span = crate::perf::span("log.chart");
         let picked = self.comparison.show(&mut inside, &p, self.zoom_ms);
@@ -1852,7 +1852,7 @@ impl App {
         let in_selection = self.projects.selected.contains(&row);
         // Compared: a run (or a search, through its fit) of the shown run's
         // airfoil, not shown and not yet selected.
-        let shown = self.projects.shown_run.and_then(|n| self.projects.run(n)).map(|r| (r.number, r.airfoil));
+        let shown = self.shown_run().and_then(|n| self.projects.run(n)).map(|r| (r.number, r.airfoil));
         let compare = match (row, shown, self.projects.run_of_row(row)) {
             (_, _, _) if in_selection => None,
             (Row::Run(n) | Row::Search(n), Some((number, airfoil)), Some(run)) if run.airfoil == airfoil && run.number != number => {

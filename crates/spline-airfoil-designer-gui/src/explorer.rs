@@ -28,8 +28,6 @@ pub struct Projects {
     pub deleted: Vec<Deleted>,
     /// The selected rows of the run table.
     pub selected: BTreeSet<Row>,
-    /// The run whose fit is shown (its number).
-    pub shown_run: Option<u32>,
     /// The airfoil on screen.
     pub current: Option<AirfoilKey>,
     /// The file each airfoil was read from in this session.
@@ -112,6 +110,27 @@ impl Deleted {
         self.runs.retain(|r| r.airfoil != key);
         self.searches.retain(|s| s.airfoil != key);
         self.ended_on.retain(|(_, fit)| !gone.contains(fit));
+    }
+}
+
+/// Where the project keeps a fit offered to it ([`App::add_run`],
+/// [`App::add_search`]): the run a job ends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// As this run (a search: as the fit it ended on).
+    Stored(u32),
+    /// Not: a cancelled fit does not replace the finished run of the same
+    /// settings, which the project keeps, this one (a search: the fit that
+    /// finished search ended on).
+    Finished(u32),
+}
+
+impl Kept {
+    /// The run it is.
+    pub(crate) fn run(self) -> u32 {
+        match self {
+            Kept::Stored(number) | Kept::Finished(number) => number,
+        }
     }
 }
 
@@ -254,10 +273,6 @@ impl Projects {
         r.converged = outcome.met;
         r.cancelled = outcome.cancelled;
         Some(run)
-    }
-
-    pub fn shown(&self) -> Option<&Run> {
-        self.shown_run.and_then(|number| self.run(number))
     }
 
     /// The file name, or `Unsaved project`.
@@ -886,11 +901,12 @@ impl App {
     }
 
     /// Adds a fit of an airfoil of the project as a run, fitted on `cut`,
-    /// with the settings as they were set. A fit of that airfoil, cut and
-    /// settings again takes the earlier run's place and number
-    /// ([`Run::same_fit`]); Ok(false) when a cancelled fit would replace a
-    /// finished run. An error, the project unchanged, when the project has
-    /// no number left to give.
+    /// with the settings as they were set, and says where the project keeps
+    /// it ([`Kept`]; none without a project). A fit of that airfoil, cut
+    /// and settings again takes the earlier run's place and number
+    /// ([`Run::same_fit`]); a cancelled fit does not replace a finished run.
+    /// An error, the project unchanged, when the project has no number left
+    /// to give. What the sheet shows is the caller's ([`App::show`]).
     #[allow(clippy::too_many_arguments)]
     pub fn add_run(
         &mut self,
@@ -901,9 +917,9 @@ impl App {
         fit: FitResult,
         history: Vec<IterationRecord>,
         replot: bool,
-    ) -> spline_airfoil_designer::Result<bool> {
+    ) -> spline_airfoil_designer::Result<Option<Kept>> {
         let _s = crate::perf::span("add_run");
-        let Some(file) = self.projects.file.as_mut() else { return Ok(false) };
+        let Some(file) = self.projects.file.as_mut() else { return Ok(None) };
         let mut run = Run {
             number: 0,
             airfoil,
@@ -919,8 +935,8 @@ impl App {
         };
         run = file.aligned_as_airfoil(run);
         let existing = file.runs.iter().position(|r| r.same_fit(&run));
-        if run.result.cancelled && existing.is_some_and(|i| !file.runs[i].result.cancelled) {
-            return Ok(false);
+        if let Some(i) = existing.filter(|&i| run.result.cancelled && !file.runs[i].result.cancelled) {
+            return Ok(Some(Kept::Finished(file.runs[i].number)));
         }
         match existing {
             Some(i) => {
@@ -936,10 +952,8 @@ impl App {
         let number = existing.map_or_else(|| file.runs.last().map_or(0, |r| r.number), |i| file.runs[i].number);
         // The log, following a job of several fits, follows it.
         self.explorer.follow.added(number);
-        // The fit of the airfoil on screen is the one shown, and its
-        // airfoil's folder opens to list it.
+        // The folder of the airfoil on screen opens to list it.
         if self.projects.of_current(airfoil) {
-            self.projects.shown_run = Some(number);
             self.toggle_airfoil(airfoil, true);
         }
         self.projects.modified = true;
@@ -949,7 +963,7 @@ impl App {
             self.explorer.forget_points();
             self.refresh_comparison();
         }
-        Ok(true)
+        Ok(Some(Kept::Stored(number)))
     }
 
     /// Keeps the selection to the runs and searches the project has.
@@ -972,36 +986,6 @@ impl App {
     /// step).
     pub fn apply_run_settings(&mut self, run: &Run) {
         self.as_one_step(|app| app.settings.apply_run(run));
-    }
-
-    /// Shows a run's fit and history, on the airfoil it fitted, cut into
-    /// the run's own sections ([`ProjectFile::sections_of`]): the report of
-    /// the fit measures it against them. A transformed run's curve and
-    /// sections are shown through its transform ([`Run::shown_result`]),
-    /// so everything drawn, measured, exported or copied of it is.
-    pub fn show_run(&mut self, run: &Run) {
-        if !self.projects.of_current(run.airfoil) && !self.show_airfoil(run.airfoil) {
-            return;
-        }
-        self.show_sections_of(run);
-        // Its curve in its own frame: mapped by its transform, as its
-        // sections are.
-        self.fit = Some(run.shown_result().into_owned());
-        self.projects.shown_run = Some(run.number);
-        self.loss.set_data(run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect());
-        self.show_current_fit();
-    }
-
-    /// Puts the airfoil on screen as `run`, a run of it, shows it: cut as
-    /// it was fitted, its points as the run is aligned (another run of the
-    /// airfoil may be aligned otherwise). An airfoil the run's settings
-    /// cannot cut stays as it is on screen.
-    pub(crate) fn show_sections_of(&mut self, run: &Run) {
-        let Some(sections) = self.projects.file.as_ref().and_then(|f| f.sections_of(run).ok()) else { return };
-        if self.main_plot.data() != sections.coordinates.as_slice() {
-            self.main_plot.set_data(&sections.coordinates);
-        }
-        self.airfoil = Some(sections);
     }
 
     /// Why `row` has no settings to load or to compare with: the run it
@@ -1178,19 +1162,19 @@ impl App {
             let at = airfoils.partition_point(|x| x.key < c);
             airfoils.get(at).or(airfoils.last()).map(|x| x.key)
         });
-        if self.projects.shown_run.is_some_and(|r| self.projects.run(r).is_none()) {
-            self.fit = None;
-            self.projects.shown_run = None;
-            self.main_plot.clear_items();
-            self.loss.reset();
-        }
+        let gone = self.shown_run().is_some_and(|r| self.projects.run(r).is_none());
         self.projects.modified = true;
         self.projects.touch();
         self.retain_selection();
-        match next {
-            Some(Some(key)) => self.switch_airfoil(key),
-            Some(None) => self.clear_airfoil(),
-            None => {}
+        match (next, self.projects.current) {
+            (Some(Some(key)), _) => self.switch_airfoil(key),
+            (Some(None), _) => self.clear_airfoil(),
+            // The shown run went and its airfoil stays: shown as the
+            // airfoil is cut and aligned, not as that run placed it.
+            (None, Some(key)) if gone => {
+                self.show_airfoil(key);
+            }
+            (None, _) => {}
         }
         self.explorer.forget_points();
         self.refresh_comparison();
@@ -1233,7 +1217,32 @@ impl App {
                 self.switch_airfoil(key);
                 self.set_status(i18n::tf("runlog-restored-airfoil", &[("name", name.into()), ("runs", k.into())]));
             }
-            None => self.set_status(i18n::tf("runlog-restored-runs", &[("runs", k.into())])),
+            None => {
+                self.show_restored();
+                self.set_status(i18n::tf("runlog-restored-runs", &[("runs", k.into())]));
+            }
+        }
+    }
+
+    /// Restored rows, selected, are shown as rows selected by a click are:
+    /// the first of them in the log's order is its current row, in view,
+    /// with the folders that hold it open; one run is shown, and of
+    /// several the first where no run is.
+    fn show_restored(&mut self) {
+        let table = self.table();
+        let first = table.order.iter().copied().find(|row| self.projects.selected.contains(row)).or_else(|| self.projects.selected.first().copied());
+        if let Some(row) = first {
+            self.open_to(row);
+            self.explorer.grid.current = Some(row);
+            self.explorer.grid.anchor = Some(row);
+            self.explorer.grid.reveal = true;
+        }
+        self.on_selection_changed();
+        if self.shown_run().is_none() && !self.fitting() {
+            if let Some(run) = first.and_then(|row| self.projects.run_of_row(row)).cloned() {
+                self.show_run(&run);
+                self.mark_selection();
+            }
         }
     }
 
@@ -1435,7 +1444,7 @@ impl App {
         marked.sort_unstable();
         marked.dedup();
         self.comparison.marked = marked.into_iter().map(|i| points[i].1).collect();
-        self.comparison.shown = self.projects.shown_run.and_then(|number| places.runs.get(&number)).map(|&i| points[i].1);
+        self.comparison.shown = self.shown_run().and_then(|number| places.runs.get(&number)).map(|&i| points[i].1);
     }
 
     /// A click on the `index`th point of the runs plot: selects its run as
@@ -1461,7 +1470,7 @@ impl App {
                 (Some(_), _) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-run")),
                 (Some(run), _) => self.show_run(&run),
                 // An airfoil without runs: its points, not fitted yet.
-                (None, Row::Airfoil(key)) if !self.projects.of_current(key) || self.projects.shown_run.is_some() => {
+                (None, Row::Airfoil(key)) if !self.projects.of_current(key) || self.shown_run().is_some() => {
                     if self.fitting() {
                         self.set_status(i18n::t("runlog-cancel-to-show-airfoil"));
                     } else {
@@ -1471,6 +1480,7 @@ impl App {
                 (None, _) => {}
             }
         }
+        self.chart_follows_selection();
         self.mark_selection();
     }
 
@@ -1489,7 +1499,7 @@ impl App {
         };
         let name = self.airfoil.as_ref().map(|a| a.display_name().to_string());
         name.hash(&mut of);
-        match (tab, &self.airfoil, &self.fit) {
+        match (tab, &self.airfoil, self.fit()) {
             (1, Some(a), _) => (a.precision, bits(&a.coordinates, &mut of)).hash(&mut of),
             (2, _, Some(f)) => (f.degree, f.section_control_points.iter().for_each(|s| bits(s, &mut of))).hash(&mut of),
             _ => {}
@@ -1528,7 +1538,7 @@ impl App {
                 }
             }
             _ => {
-                let sections = self.fit.as_ref().map_or(&[][..], |f| &f.section_control_points[..]);
+                let sections = self.fit().map_or(&[][..], |f| &f.section_control_points[..]);
                 // A table a section, so that no row has to say which it is of.
                 let tables = sections
                     .iter()
@@ -1543,7 +1553,7 @@ impl App {
                     })
                     .collect();
                 let counts: Vec<usize> = sections.iter().map(Vec::len).collect();
-                let about = match &self.fit {
+                let about = match self.fit() {
                     Some(f) => named("runlog-control-points-about", &[("degree", f.degree.into()), ("counts", crate::sidebar::count_text(&counts).into())]),
                     None => String::new(),
                 };

@@ -665,7 +665,7 @@ impl App {
     /// settings, not one of its fits'), whichever row is selected. Its
     /// name and its row.
     fn compared_row(&self) -> Option<(String, Row)> {
-        let shown = self.projects.shown()?;
+        let shown = self.shown()?;
         match shown.search.filter(|&n| self.projects.search(n).is_some()) {
             Some(n) => Some((i18n::tf("window-ref-search", &[("search", n.to_string().into())]), Row::Search(n))),
             None => Some((i18n::tf("window-ref-run", &[("run", shown.number.to_string().into())]), Row::Run(shown.number))),

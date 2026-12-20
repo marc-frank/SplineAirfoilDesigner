@@ -1857,7 +1857,7 @@ impl App {
             return (self.mix_name(), None, ("mix", "yes".into()));
         }
         let name = self.airfoil.as_ref().map(|a| a.display_name().to_string()).unwrap_or_default();
-        (name, self.projects.shown_run, crate::report::mix_arg(self.projects.shown()))
+        (name, self.shown_run(), crate::report::mix_arg(self.shown()))
     }
 
     /// Export CAD (Logbook section 7.7): the format as a segmented choice,

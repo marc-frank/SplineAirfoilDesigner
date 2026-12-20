@@ -1113,7 +1113,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     if h.state().fitting() {
         s.finish(h);
     }
-    assert!(h.state().failed.is_some(), "the fit failed: {}", h.state().status);
+    assert!(h.state().fit_failed().is_some(), "the fit failed: {}", h.state().status);
     s.screen(h, "after a fit that failed", false);
     menus(h, s, "after a fit that failed");
     {

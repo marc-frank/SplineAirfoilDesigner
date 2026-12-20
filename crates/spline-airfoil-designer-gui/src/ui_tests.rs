@@ -111,7 +111,7 @@ fn reference_session() {
         assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.51e-06, in "), "{}", app.status);
         assert_eq!(app.status_kind, crate::messages::Kind::Ordinary);
         assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 run");
-        assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
+        assert_eq!(app.fit().unwrap().section_counts(), vec![25, 25]);
     }
     h.state_mut().main_plot.comb_on = true;
     h.state_mut().main_plot.refresh_comb();
@@ -292,7 +292,7 @@ fn light_theme_and_dialogs() {
         assert!(runs.iter().all(|r| r.result.section_counts() == vec![r.spline_config.num_control_points; 2]), "{counts:?}");
         assert!(counts.windows(2).all(|w| w[1] == w[0] + 1), "one more a fit: {counts:?}");
         let result = app.projects.search_result(search).unwrap();
-        assert_eq!(result.result.section_counts(), app.fit.as_ref().unwrap().section_counts());
+        assert_eq!(result.result.section_counts(), app.fit().unwrap().section_counts());
         assert_eq!(search.outcome.control_points, result.spline_config.num_control_points);
         // Each run keeps only its own evaluations.
         assert!(runs.iter().all(|r| !r.loss_history.is_empty()));
@@ -351,7 +351,7 @@ fn light_theme_and_dialogs() {
         app.click_plotted_run(last);
         let selected: Vec<Row> = app.projects.selected.iter().copied().collect();
         let [Row::Run(number)] = selected[..] else { panic!("one run selected: {selected:?}") };
-        assert_eq!(app.projects.shown_run, Some(number));
+        assert_eq!(app.shown_run(), Some(number));
         assert_eq!(app.comparison.marked, vec![point]);
         let run = app.projects.run(number).unwrap();
         assert_eq!(run.spline_config.num_control_points as f64, point[0]);
@@ -861,11 +861,11 @@ fn a_saved_report_is_shown_as_saved_and_gets_what_it_lacks() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    let report = |h: &Harness<'static, App>| h.state().fit.as_ref().unwrap().report.clone().unwrap();
+    let report = |h: &Harness<'static, App>| h.state().fit().unwrap().report.clone().unwrap();
     let measured = report(&h);
     assert!(!measured.lacks_curvature() && !measured.lacks_shape() && measured.worst_point.is_some());
     let app = h.state_mut();
-    let stored = app.fit.as_mut().unwrap().report.as_mut().unwrap();
+    let stored = app.fit_mut().unwrap().report.as_mut().unwrap();
     let f = stored.fairness.as_mut().unwrap();
     f.curvature_extrema -= 1;
     f.inflections = None;
@@ -1112,7 +1112,7 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
         assert_eq!(app.projects.runs().iter().filter(|r| r.airfoil == *key).count(), 12);
     }
     // The airfoil on screen shows its best run of the twelve.
-    let shown = app.projects.shown().unwrap();
+    let shown = app.shown().unwrap();
     assert_eq!(shown.airfoil, ids[2]);
     let best = app.projects.runs().iter().filter(|r| r.airfoil == ids[2]).map(|r| r.result.rms_deviation()).fold(f64::INFINITY, f64::min);
     assert_eq!(shown.result.rms_deviation(), best);
@@ -1285,9 +1285,9 @@ fn a_sweep_ends_on_its_best_run() {
     let runs = app.projects.runs();
     let deviations: Vec<f64> = runs.iter().map(|r| r.result.rms_deviation()).collect();
     assert!(deviations[0] < deviations[1] && deviations[1] < deviations[2], "{deviations:?}");
-    let shown = app.projects.shown().expect("a run is shown");
+    let shown = app.shown().expect("a run is shown");
     assert_eq!(shown.number, runs[0].number, "the best run, not the last step");
-    assert_eq!(app.fit.as_ref(), Some(&shown.result));
+    assert_eq!(app.fit(), Some(&shown.result));
     assert_eq!(shown.optimization_config.smoothing_weight, 5e-12);
 }
 
@@ -1627,7 +1627,7 @@ fn the_report_has_tables_of_the_points() {
     h.state_mut().on_fit();
     finish(&mut h);
     let table = h.state_mut().point_table(2);
-    let fit = h.state().fit.clone().unwrap();
+    let fit = h.state().fit().cloned().unwrap();
     assert_eq!(table.heads, ["Point", "x", "y"], "no column says the section again in every row");
     assert_eq!(table.about, "naca2412: degree 5, 2 × 10 control points");
     assert_eq!(table.tables.iter().map(|(title, rows)| (title.as_deref(), rows.len())).collect::<Vec<_>>(), [(Some("Section 1"), 10), (Some("Section 2"), 10)]);
@@ -1905,7 +1905,7 @@ fn values_are_copied_from_the_tables() {
     h.state_mut().store.set_bool("report/open/Junctions", true);
     h.state_mut().on_report();
     h.run_steps(4);
-    let curves = h.state().fit.as_ref().unwrap().curves();
+    let curves = h.state().fit().unwrap().curves();
     let junction = h.state().report_panel.as_ref().unwrap().report.junction_rows(&curves)[0].clone();
     // The group is under the others: wheel the report down to it.
     let column = h.state().regions.report.unwrap();
@@ -2447,7 +2447,7 @@ fn a_missed_tolerance_is_not_a_solver_failure() {
     assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampMissed));
     assert!(!status.contains("converge"), "{status}");
     // The readout's report knows the tolerance it missed (drawn in warn).
-    let report = h.state().fit.as_ref().unwrap().report.clone().unwrap();
+    let report = h.state().fit().unwrap().report.clone().unwrap();
     assert!(report.tolerance == Some(1e-9) && report.max_deviation > 1e-9);
     shot(&mut h, "m_missed_tolerance");
     // With the deviation shown, the points beyond the tolerance are drawn as misses.
@@ -2503,7 +2503,7 @@ fn the_curvature_points_are_marked() {
     h.get_by_label("Curvature points").click();
     h.run_steps(3);
     let app = h.state();
-    let count = app.fit.as_ref().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().curvature_extrema;
+    let count = app.fit().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().curvature_extrema;
     assert!(count > 0);
     assert_eq!(app.main_plot.extrema.len(), count);
     assert!(app.main_plot.inflections.is_empty(), "{:?}", app.main_plot.inflections);
@@ -3099,7 +3099,7 @@ fn the_target_can_be_the_rms_deviation() {
     let search = &app.projects.searches()[0];
     assert_eq!(search.optimization_config.tolerance_metric, ToleranceMetric::RmsDeviation);
     assert!(search.outcome.met, "{}", search.outcome.message);
-    let report = app.fit.as_ref().unwrap().report.clone().unwrap();
+    let report = app.fit().unwrap().report.clone().unwrap();
     assert!(report.tolerance_metric == ToleranceMetric::RmsDeviation && report.rms_deviation <= 2e-5);
     let rows = app.run_rows();
     let target = crate::runs::COLUMNS.iter().position(|c| c.name == "Target").unwrap();
@@ -3273,7 +3273,7 @@ fn questions_are_dialogs_of_the_app() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "New project");
-    assert!(h.state().airfoil.is_none() && h.state().fit.is_none());
+    assert!(h.state().airfoil.is_none() && h.state().fit().is_none());
     assert!(h.state().projects.file.is_none(), "the old project is gone");
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(3);
@@ -4210,7 +4210,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     use egui_kittest::kittest::Queryable;
     // How far the fitted curve turns at each junction, in degrees.
     fn breaks(app: &App) -> Vec<f64> {
-        let sections = &app.fit.as_ref().unwrap().section_control_points;
+        let sections = &app.fit().unwrap().section_control_points;
         sections
             .windows(2)
             .map(|w| {
@@ -4369,7 +4369,7 @@ fn control_points_that_differ_read_per_section() {
     assert_eq!(fit(&mut h, 25), "Fitting diamond: 13, 12 control points, degree 5, G0 continuity");
     {
         let app = h.state();
-        assert_eq!(app.fit.as_ref().unwrap().section_counts(), [13, 12]);
+        assert_eq!(app.fit().unwrap().section_counts(), [13, 12]);
         assert!(app.status.starts_with("Fitted diamond: 13, 12 control points, max deviation "), "{}", app.status);
     }
     shot(&mut h, "counts_per_section");
@@ -4501,7 +4501,7 @@ fn a_project_holds_several_airfoils() {
         let app = h.state();
         assert_eq!(app.projects.label(), "Unsaved project*\n2 airfoils, 1 run");
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
-        assert!(app.fit.is_none() && app.projects.shown_run.is_none());
+        assert!(app.fit().is_none() && app.shown_run().is_none());
         assert_eq!(app.projects.current, Some(app.projects.airfoils()[1].key));
     }
     h.state_mut().on_fit();
@@ -4533,20 +4533,20 @@ fn a_project_holds_several_airfoils() {
         let app = h.state();
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
         assert_eq!(app.projects.current, Some(ids[0]));
-        assert_eq!(app.projects.shown_run, Some(first));
-        assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![10, 10]);
+        assert_eq!(app.shown_run(), Some(first));
+        assert_eq!(app.fit().unwrap().section_counts(), vec![10, 10]);
     }
     // The list shows an airfoil with its latest fit.
     h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
     assert_eq!(h.state().status, "Showing naca0012 (81 points), run 3");
-    assert_eq!(h.state().fit.as_ref().unwrap().section_counts(), vec![12, 12]);
+    assert_eq!(h.state().fit().unwrap().section_counts(), vec![12, 12]);
     // The same airfoil opened again is the one the project holds.
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().len(), 2);
     assert_eq!(h.state().projects.current, Some(ids[0]));
-    assert_eq!(h.state().projects.shown_run, Some(first));
+    assert_eq!(h.state().shown_run(), Some(first));
     // A fit of these settings replaces the run of this airfoil only.
     h.state_mut().on_fit();
     finish(&mut h);
@@ -4571,10 +4571,10 @@ fn a_project_holds_several_airfoils() {
         let runs = app.projects.runs();
         let best = app.projects.best_run_of(ids[0]).unwrap().clone();
         assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Airfoil(ids[0])]);
-        assert_eq!(app.projects.shown_run, Some(best.number));
+        assert_eq!(app.shown_run(), Some(best.number));
         assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[0]]);
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
-        assert_eq!(app.fit.as_ref().unwrap().section_counts(), best.result.section_counts());
+        assert_eq!(app.fit().unwrap().section_counts(), best.result.section_counts());
         // The sidebar has the settings of the last run, as the work was left.
         assert_eq!(app.settings.control_points.value.value as usize, runs[3].spline_config.num_control_points);
         assert_ne!(runs[0].spline_config.num_control_points, runs[3].spline_config.num_control_points);
@@ -4656,7 +4656,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     let cut = run.cut.clone().expect("the run keeps its cut");
     let Place::Inserted { point, .. } = cut.junctions[0] else { panic!("{:?}", cut.junctions) };
     // The tick on the curve, at the inserted point.
-    let fit = h.state().fit.clone().unwrap();
+    let fit = h.state().fit().cloned().unwrap();
     let end = fit.curves()[0].point(1.0);
     assert!((end - point).norm() < 1e-9, "{end:?} {point:?}");
     let chips = h.state().main_plot.drawn.chips.clone();
@@ -4683,7 +4683,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.run_steps(3);
-    let shown = h.state().projects.shown_run.and_then(|n| h.state().projects.run(n)).cloned().unwrap();
+    let shown = h.state().shown_run().and_then(|n| h.state().projects.run(n)).cloned().unwrap();
     assert_eq!(h.state().airfoil.as_ref().unwrap().cut(), shown.cut.clone().unwrap());
     let sections = shown.result.section_counts().len();
     let chips = &h.state().main_plot.drawn.chips;
@@ -4744,7 +4744,7 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
     // The third control point from the junction moved off the curve: the
     // ends keep their place and tangent, the curvature jumps.
     {
-        let fit = h.state_mut().fit.as_mut().unwrap();
+        let fit = h.state_mut().fit_mut().unwrap();
         let section = &mut fit.section_control_points[0];
         let n = section.len();
         section[n - 3].y += 2e-3;
@@ -4752,7 +4752,7 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
         fit.report = None;
     }
     h.run_steps(3);
-    let jump = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0].curvature_jump;
+    let jump = h.state().fit().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0].curvature_jump;
     assert!(jump > 0.01, "{jump}");
     let said = format!("Fitted G2, but the curvature jumps by {} here.", spline_airfoil_designer::formatting::number(jump, ".2e"));
     let chip = h.state().main_plot.drawn.chips[0].clone();
@@ -4764,7 +4764,7 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
     let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.x_range().contains(n.rect().center().x)).expect("the junction's block");
     assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said.clone()));
     // The jump in the readout's own form, as the measures say it.
-    let fit = h.state().fit.as_ref().unwrap();
+    let fit = h.state().fit().unwrap();
     let measured = fit.report.as_ref().unwrap().junction_rows(&fit.curves())[0][3].clone();
     assert!(said.contains(&format!("jumps by {measured} here")), "{said} against {measured}");
     // The Junctions group closed keeps the caution in its head: its
@@ -4798,8 +4798,8 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
     finish(&mut h);
     h.run_steps(3);
     let measures = |h: &Harness<'static, App>| {
-        let fit = h.state().fit.clone().unwrap();
-        let run = h.state().projects.shown().cloned();
+        let fit = h.state().fit().cloned().unwrap();
+        let run = h.state().shown().cloned();
         let facts = h.state().junction_facts(&fit, run.as_ref());
         let m = fit.report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0];
         let size = spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), 1.0)[0];
@@ -4819,7 +4819,7 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
     // The fourth control point from the nose moved: dκ/ds jumps there, by
     // as much as the move (κ keeps).
     let nudge = |h: &mut Harness<'static, App>, by: f64| {
-        let fit = h.state_mut().fit.as_mut().unwrap();
+        let fit = h.state_mut().fit_mut().unwrap();
         // The report was of the curve before: measured again.
         fit.report = None;
         let section = &mut fit.section_control_points[0];
@@ -4962,7 +4962,7 @@ fn phase_10_shots() {
         let mut h = start();
         naca2412_fitted_g2(&mut h);
         {
-            let fit = h.state_mut().fit.as_mut().unwrap();
+            let fit = h.state_mut().fit_mut().unwrap();
             let section = &mut fit.section_control_points[0];
             let n = section.len();
             section[n - 3].y += 2e-3;
@@ -5024,7 +5024,7 @@ fn airfoils_are_folders_of_their_runs() {
     // Selecting an airfoil's row shows its best run.
     h.state_mut().select_run(Row::Airfoil(ids[0]));
     h.run_steps(3);
-    assert_eq!(h.state().projects.shown_run, Some(best.number));
+    assert_eq!(h.state().shown_run(), Some(best.number));
     assert_eq!(h.state().projects.current, Some(ids[0]));
     // The bar stands on the airfoil's row while its runs are hidden.
     let table = h.state_mut().table();
@@ -5033,7 +5033,7 @@ fn airfoils_are_folders_of_their_runs() {
     h.state_mut().select_run(Row::Airfoil(ids[2]));
     h.run_steps(3);
     assert_eq!(h.state().projects.current, Some(ids[2]));
-    assert_eq!(h.state().projects.shown_run, None);
+    assert_eq!(h.state().shown_run(), None);
     assert!(h.state().status.starts_with("Showing naca4415 ") && h.state().status.ends_with("not fitted yet"), "{}", h.state().status);
     // Right opens a row to its runs, indented; Left on a run goes up, and
     // again closes.
@@ -5195,7 +5195,7 @@ fn delete_and_enter_on_a_closed_airfoil_folder_keep_the_airfoil() {
     let (mut h, ids) = three_airfoils();
     h.state_mut().select_run(Row::Airfoil(ids[0]));
     h.run_steps(2);
-    assert!(h.state().projects.shown_run.is_some(), "it shows its best run");
+    assert!(h.state().shown_run().is_some(), "it shows its best run");
     delete_and_enter(&mut h);
     let app = h.state();
     assert_eq!(app.projects.airfoils().len(), 3, "the airfoil stays");
@@ -5287,7 +5287,7 @@ fn an_airfoil_keeps_its_place_when_its_last_run_goes() {
     h.state_mut().select_run(Row::Airfoil(ids[1]));
     h.run_steps(2);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "NACA 0012", "selected, it comes on screen");
-    assert!(h.state().fit.is_none(), "not fitted");
+    assert!(h.state().fit().is_none(), "not fitted");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kept.splineairfoil");
     save_project(h.state().projects.file.as_ref().unwrap(), &path);
@@ -5374,7 +5374,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         assert_eq!(app.status, "Deleted 1 run. Edit > Restore deleted runs brings them back.");
         assert!(app.projects.run(own).is_none());
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
-        assert!(app.fit.is_none() && app.projects.shown_run.is_none());
+        assert!(app.fit().is_none() && app.shown_run().is_none());
         assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Airfoil(ids[1])]);
     }
     assert_eq!(keys(&h), ids);
@@ -5762,9 +5762,9 @@ fn fit_all_adds_a_run_to_every_airfoil() {
         assert!(app.projects.runs().iter().all(|r| !r.loss_history.is_empty() && r.result.report.is_some() && r.cut.is_some()));
         // The airfoil on screen stays, with its new run.
         assert_eq!(app.projects.current, Some(ids[2]));
-        let shown = app.projects.shown().unwrap();
+        let shown = app.shown().unwrap();
         assert_eq!(shown.airfoil, ids[2]);
-        assert_eq!(app.fit.as_ref(), Some(&shown.result));
+        assert_eq!(app.fit(), Some(&shown.result));
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 4415");
     }
     shot(&mut h, "fit_all_done");
@@ -5790,7 +5790,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
     }
     // The airfoil on screen was not fitted: it shows as it did.
     assert_eq!(app.projects.current, Some(ids[2]));
-    assert_eq!(app.projects.shown().unwrap().airfoil, ids[2]);
+    assert_eq!(app.shown().unwrap().airfoil, ids[2]);
 }
 
 /// The run table fills the log, in Columns or Rows, under the log's top row
@@ -5927,7 +5927,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     assert_eq!(reading.state().status, LOADED);
     assert_eq!(reading.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
     assert_eq!(reading.state().airfoil.as_ref().unwrap().name, "NACA 2412");
-    assert!(reading.state().fit.is_some());
+    assert!(reading.state().fit().is_some());
 
     // Cancel gives the reading up: the window is as it was.
     let mut cancelled = slow();
@@ -6766,12 +6766,12 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     h.run_steps(30);
     assert!(!h.state().main_plot.view.follow, "zoomed");
     let other = h.state().projects.runs()[0].number;
-    assert_ne!(h.state().projects.shown_run, Some(other));
+    assert_ne!(h.state().shown_run(), Some(other));
     h.state_mut().select_run(Row::Run(other));
     assert!(!h.state().main_plot.view.fits_next());
     h.run_steps(3);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "NACA 0012");
-    assert!(!h.state().main_plot.view.follow && h.state().fit.is_some());
+    assert!(!h.state().main_plot.view.follow && h.state().fit().is_some());
     // A new project: its first airfoil is fitted again.
     h.state_mut().discard_confirmed = true;
     h.state_mut().on_new_project();
@@ -6834,7 +6834,7 @@ fn bezier_sections_are_fitted_and_searched() {
         let result = app.projects.search_result(search).unwrap();
         let within = |r: &&&spline_airfoil_designer::project::Run| r.result.report.as_ref().unwrap().max_deviation <= 1e-4;
         assert_eq!(fits.iter().filter(within).map(|r| r.spline_config.degree).min(), Some(result.spline_config.degree));
-        assert_eq!(app.fit.as_ref().unwrap().degree, result.spline_config.degree);
+        assert_eq!(app.fit().unwrap().degree, result.spline_config.degree);
         assert_eq!(search.outcome.control_points, result.spline_config.degree + 1);
     }
     shot(&mut h, "b_bezier_search");
@@ -6869,7 +6869,7 @@ fn a_run_of_another_section_count_draws_on_its_own_sections() {
     let (first, second) = (h.state().projects.runs()[0].number, h.state().projects.runs()[1].number);
     let shown = |h: &Harness<'static, App>| {
         let app = h.state();
-        (app.airfoil.as_ref().unwrap().num_sections(), app.fit.as_ref().unwrap().section_counts().len())
+        (app.airfoil.as_ref().unwrap().num_sections(), app.fit().unwrap().section_counts().len())
     };
     // The first run, of two sections, on its own two; the sidebar keeps
     // its three.
@@ -6882,9 +6882,9 @@ fn a_run_of_another_section_count_draws_on_its_own_sections() {
         assert_eq!(app.settings.sections.value.value, 3, "showing a run leaves the sidebar as it is");
     }
     // Its report is made for the sections it shows on.
-    h.state_mut().fit.as_mut().unwrap().report = None;
+    h.state_mut().fit_mut().unwrap().report = None;
     assert!(h.state_mut().ensure_report_panel());
-    assert_eq!(h.state().fit.as_ref().unwrap().report.as_ref().unwrap().section_max_deviation.len(), 2);
+    assert_eq!(h.state().fit().unwrap().report.as_ref().unwrap().section_max_deviation.len(), 2);
     h.state_mut().select_run(Row::Run(second));
     h.run_steps(3);
     assert_eq!(shown(&h), (3, 3));
@@ -7147,7 +7147,7 @@ fn fit_all_keeps_each_runs_cut() {
         let other: Vec<_> = app.projects.runs().iter().filter(|r| r.airfoil == ids[0]).collect();
         assert_eq!(other.iter().map(|r| r.result.section_counts().len()).collect::<Vec<_>>(), [3]);
         // The new fit is on screen, on its three sections.
-        assert_eq!(app.projects.shown_run, Some(runs[1].number));
+        assert_eq!(app.shown_run(), Some(runs[1].number));
         assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), runs[1].cut.clone());
         runs.iter().map(|r| r.cut.as_ref().unwrap().junctions.len()).collect()
     };
@@ -7158,7 +7158,7 @@ fn fit_all_keeps_each_runs_cut() {
     {
         let app = h.state();
         assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), app.projects.runs()[0].cut.clone());
-        assert_eq!(app.fit.as_ref().unwrap().section_counts().len(), 2);
+        assert_eq!(app.fit().unwrap().section_counts().len(), 2);
     }
     // Saved, each run keeps its cut.
     let path = dir.path().join("airfoils.asfproj");
@@ -7849,7 +7849,7 @@ fn the_state_line_compares_with_the_search_shown() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    let shown = h.state().projects.shown().cloned().expect("the search shows the fit it ended on");
+    let shown = h.state().shown().cloned().expect("the search shows the fit it ended on");
     assert_eq!(shown.search, Some(1));
     assert!(h.state().projects.selected.is_empty() || h.state().projects.selected.contains(&Row::Search(1)));
     assert!(h.query_by_label("Same as search 1").is_some(), "the state line after a search");
@@ -7874,7 +7874,7 @@ fn load_settings_keeps_the_runs_junctions() {
     assert_eq!(h.state().settings.per_junction, "G3, G2");
     h.state_mut().on_fit();
     finish(&mut h);
-    let number = h.state().projects.shown().unwrap().number;
+    let number = h.state().shown().unwrap().number;
     h.state_mut().settings.continuity = 2;
     h.run_steps(2);
     h.state_mut().settings.sections.value.set(2);
@@ -8529,20 +8529,20 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     finish(&mut h);
     h.state_mut().on_report();
     h.run_steps(3);
-    let floor = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
+    let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
     let decimals = h.state().airfoil.as_ref().unwrap().precision;
     let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::format_error(floor));
     assert!(h.query_by_label(&rounding).is_some(), "{rounding}");
     // A tolerance below the rounding.
     let below = floor / 10.0;
-    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().tolerance = Some(below);
+    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(below);
     h.run_steps(3);
     let short = spline_airfoil_designer::formatting::number(below, ".3g");
     assert!(h.query_by_label(&format!("the tolerance {short} is below it")).is_some(), "the rounding is marked");
     assert!(h.query_by_label(&format!("{short}, not met")).is_some());
     // Cancelled, but within its tolerance: met.
     {
-        let fit = h.state_mut().fit.as_mut().unwrap();
+        let fit = h.state_mut().fit_mut().unwrap();
         fit.cancelled = true;
         fit.report.as_mut().unwrap().tolerance = Some(0.1);
     }
@@ -8551,7 +8551,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     assert!(h.query_by_label("0.1, met").is_some());
     // A report stored before the worst point was measured.
     {
-        let fit = h.state_mut().fit.as_mut().unwrap();
+        let fit = h.state_mut().fit_mut().unwrap();
         fit.cancelled = false;
         let report = fit.report.as_mut().unwrap();
         report.tolerance = None;
@@ -8900,7 +8900,7 @@ fn a_miss_shows_its_worst_point() {
         // Switched off as a click on their toggles does, the knots and the
         // extrema left as measured.
         (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
-        let report = app.fit.as_mut().unwrap().report.as_mut().unwrap();
+        let report = app.fit_mut().unwrap().report.as_mut().unwrap();
         report.tolerance = Some(1e-6);
     }
     h.run_steps(3);
@@ -8921,7 +8921,7 @@ fn a_miss_shows_its_worst_point() {
 #[test]
 fn the_profile_judges_the_shown_run_by_its_own_tolerance() {
     let mut h = every_layer(1500.0, 950.0, false);
-    let largest = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().max_deviation;
+    let largest = h.state().fit().unwrap().report.as_ref().unwrap().max_deviation;
     assert!(largest > 1e-5 && largest < 2e-5, "{largest}");
     let check = |h: &Harness<'static, App>, tolerance: &str, missed: bool, what: &str| {
         let plot = &h.state().main_plot;
@@ -8941,7 +8941,7 @@ fn the_profile_judges_the_shown_run_by_its_own_tolerance() {
     h.run_steps(3);
     check(&h, "2e-05", false, "the next fit's goal");
     // The run's own tolerance below its deviation: a miss everywhere.
-    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-5);
+    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-5);
     h.run_steps(3);
     check(&h, "1e-05", true, "the run's own tolerance");
 }
@@ -9059,7 +9059,7 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
     let points = h.state().airfoil.as_ref().unwrap().coordinates.clone();
     let chord = spline_airfoil_designer::geometry::Chord::of(&points).unwrap().length();
     assert!((chord - 250.0).abs() < 0.5, "{chord}");
-    let fit = h.state().fit.clone().unwrap();
+    let fit = h.state().fit().cloned().unwrap();
     let largest = fit.report.as_ref().unwrap().max_deviation;
     let i = 30;
     let expected = spline_airfoil_designer::analysis::foot_points(&points, &fit.curves()).distance[i].abs() / chord;
@@ -9184,7 +9184,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     finish(&mut h);
     h.run_steps(3);
     shot(&mut h, "mm_turned_fitted");
-    let fit = h.state().fit.clone().unwrap();
+    let fit = h.state().fit().cloned().unwrap();
     let report = fit.report.clone().unwrap();
     let worst = report.worst_point.unwrap();
     // 3 decimals of millimetres round the data by this, in chords.
@@ -9209,7 +9209,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     assert!(trace.legend.iter().chain(&trace.legend_dropped).any(|l| *l == said), "{said} in {:?} {:?}", trace.legend, trace.legend_dropped);
     // A run that keeps no rounding (of an older project) shows the same,
     // the sheet's own from the airfoil's decimals.
-    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().precision_floor = None;
+    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().precision_floor = None;
     h.run_steps(3);
     let trace = h.state().trace.drawn.clone();
     assert!(trace.legend.iter().chain(&trace.legend_dropped).any(|l| *l == said), "{said} in {:?} {:?}", trace.legend, trace.legend_dropped);
@@ -9289,7 +9289,7 @@ fn a_cancelled_run_is_drawn_dashed() {
         let app = h.state_mut();
         let plot = &mut app.main_plot;
         (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
-        app.fit.as_mut().unwrap().cancelled = true;
+        app.fit_mut().unwrap().cancelled = true;
         app.show_current_fit();
     }
     h.run_steps(3);
@@ -9965,7 +9965,7 @@ fn the_trace_states() {
     h.state_mut().on_cancel();
     finish(&mut h);
     h.run_steps(3);
-    if h.state().fit.as_ref().is_some_and(|f| f.cancelled) {
+    if h.state().fit().is_some_and(|f| f.cancelled) {
         let d = h.state().trace.drawn.clone();
         assert_eq!(d.titles[0], "Deviation of the last step");
         assert!(d.dashed && d.stems + d.bands > 0);
@@ -9973,7 +9973,7 @@ fn the_trace_states() {
     }
     // Failed.
     h.state_mut().fail("The fit failed: section 1 has 4 points, too few for its end conditions");
-    h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+    h.state_mut().show(crate::app::Show::Failed("section 1 has 4 points, too few for its end conditions".into(), Vec::new()));
     h.run_steps(3);
     let d = h.state().trace.drawn.clone();
     assert_eq!(d.messages, [crate::trace::FAILED, crate::trace::FAILED]);
@@ -9982,7 +9982,7 @@ fn the_trace_states() {
     assert!(h.query_all_by_label_contains("The fit failed: section 1 has 4 points").next().is_some());
     // No run is shown: nothing exports or saves the one shown before, the
     // state line compares with nothing, the log marks none.
-    assert!(h.state().fit.is_none() && h.state().projects.shown_run.is_none());
+    assert!(h.state().fit().is_none() && h.state().shown_run().is_none());
     assert!(h.query_by_label("No run shown").is_some());
     // The hairline says only where it is.
     let (_, _, area) = d.channels[0];
@@ -10394,7 +10394,7 @@ fn the_trace_at_the_design_sizes() {
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_6_cancelled"));
         h.state_mut().fail("The fit failed: section 1 has 4 points, too few for its end conditions");
-        h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+        h.state_mut().show(crate::app::Show::Failed("section 1 has 4 points, too few for its end conditions".into(), Vec::new()));
         h.run_steps(3);
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_7_failed"));
@@ -11488,9 +11488,9 @@ fn the_chart_rings_the_shown_run_and_says_what_is_there() {
     h.state_mut().set_log_view(2);
     h.run_steps(3);
     assert!(h.state().comparison.shown.is_some());
-    h.state_mut().show_failure("x".into());
+    h.state_mut().show(crate::app::Show::Failed("x".into(), Vec::new()));
     h.run_steps(3);
-    assert_eq!(h.state().projects.shown_run, None);
+    assert_eq!(h.state().shown_run(), None);
     assert_eq!(h.state().comparison.shown, None, "no ring on a run no longer shown");
 }
 
@@ -11616,7 +11616,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     // with no run selected.
     h.state_mut().projects.selected.clear();
     h.run_steps(2);
-    assert!(h.state().projects.shown_run.is_some());
+    assert!(h.state().shown_run().is_some());
     key(&mut h, egui::Key::I, egui::Modifiers::ALT);
     h.run_steps(2);
     assert!(h.query_all_by_label("Load settings").any(|n| !n.accesskit_node().is_disabled()), "Fit > Load settings is available");
@@ -11649,14 +11649,14 @@ fn a_notice_says_what_to_do_next() {
     assert_eq!(labels[0], "Show the point", "{labels:?}");
     let use_label = labels.iter().find(|l| l.starts_with("Use ") && l.ends_with(" as the tolerance")).unwrap_or_else(|| panic!("{labels:?}")).to_string();
     let Some((_, crate::report::NoticeAction::UseTolerance(next))) = missed.actions.iter().find(|(l, _)| *l == use_label).cloned() else { panic!() };
-    let reached = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().max_deviation;
+    let reached = h.state().fit().unwrap().report.as_ref().unwrap().max_deviation;
     assert!(next >= reached && next < 2.5 * reached, "the next round tolerance the fit meets: {next} for {reached}");
     assert!(h.state().regions.notice.is_none(), "the column shows it, nothing floats");
     shot(&mut h, "n_notice_report");
     // Show the point: the worst point picked in the data's table.
     h.get_by_label("Show the point").click();
     h.run_steps(3);
-    let worst = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().worst_point.unwrap();
+    let worst = h.state().fit().unwrap().report.as_ref().unwrap().worst_point.unwrap();
     assert_eq!(h.state().explorer.point_selection, Some(((worst, 0), (worst, 2))));
     // Use ... as the tolerance: the shown run's settings with it, as one
     // undo step, whatever the settings are now.
@@ -11755,10 +11755,10 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     // Two runs of the airfoil; the second is shown.
     fit(&mut h, 10);
     fit(&mut h, 12);
-    assert_eq!(h.state().projects.shown_run, Some(3));
+    assert_eq!(h.state().shown_run(), Some(3));
     let other = h.state().projects.run(2).unwrap().clone();
     let stored = h.state().projects.run(3).unwrap().clone();
-    let fitted = h.state().fit.clone().unwrap();
+    let fitted = h.state().fit().cloned().unwrap();
     assert_eq!(fitted, stored.result);
     let chord = Chord::of_curves(&fitted.curves()).unwrap();
     let notice = offered(h.state()).unwrap_or_else(|| panic!("{:?}", h.state().notices()));
@@ -11774,7 +11774,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let run = app.projects.run(3).unwrap().clone();
     assert_eq!(run.transform, Some(Transform { to: AlignTo::Curve, chord }));
     assert_eq!(run.result, stored.result, "the curve is stored as fitted");
-    let shown = app.fit.clone().unwrap();
+    let shown = app.fit().cloned().unwrap();
     let on = Chord::of_curves(&shown.curves()).unwrap();
     assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
     // The data with the curve, by the one map.
@@ -11811,11 +11811,11 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     h.state_mut().show_run(&other);
     h.run_steps(2);
     assert_eq!(h.state().main_plot.data(), data.as_slice());
-    assert_eq!(h.state().fit.as_ref(), Some(&other.result));
+    assert_eq!(h.state().fit(), Some(&other.result));
     let second = h.state().projects.run(3).unwrap().clone();
     h.state_mut().show_run(&second);
     h.run_steps(2);
-    assert_eq!(h.state().fit.as_ref().map(|f| &f.section_control_points), Some(&shown.section_control_points));
+    assert_eq!(h.state().fit().map(|f| &f.section_control_points), Some(&shown.section_control_points));
     assert_eq!(h.state().main_plot.data().first(), Some(&chord.place(data[0])));
     // A fit with an aligned run on screen is of the points as stored, and
     // its run is aligned as its airfoil is: not.
@@ -11832,7 +11832,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     h.run_steps(3);
     let app = h.state();
     assert_eq!(app.projects.run(3).unwrap(), &stored, "the run as it was");
-    assert_eq!(app.fit.as_ref(), Some(&stored.result));
+    assert_eq!(app.fit(), Some(&stored.result));
     assert_eq!(app.airfoil.as_ref().unwrap().coordinates, data);
     assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are.");
     assert!(offered(app).is_some());
@@ -11938,7 +11938,7 @@ fn all_airfoils_or_the_selected_ones_align_at_once() {
         assert!(unit(on, 2e-2), "run {}: {on:?}", run.number);
     }
     // What is drawn: the shown run's points, on its curve's chord.
-    let shown = h.state().projects.shown().unwrap().clone();
+    let shown = h.state().shown().unwrap().clone();
     assert_eq!(shown.airfoil, ids[2]);
     let chord = shown.transform.unwrap().chord;
     let points = &before.airfoils[2].outline.coordinates;
@@ -12001,8 +12001,8 @@ fn a_fit_of_an_aligned_airfoil_is_of_its_points_as_read() {
         let run = app.projects.run(1).unwrap();
         assert_eq!((run.airfoil, run.aligned_to()), (ids[2], Some(to)));
         assert_eq!(run.result.section_control_points, plain.result.section_control_points);
-        assert_eq!(app.fit.as_ref(), Some(&*run.shown_result()));
-        let nose = Chord::of_curves(&app.fit.as_ref().unwrap().curves()).unwrap();
+        assert_eq!(app.fit(), Some(&*run.shown_result()));
+        let nose = Chord::of_curves(&app.fit().unwrap().curves()).unwrap();
         assert!(nose.leading.norm() < if to == AlignTo::Curve { 1e-12 } else { 2e-2 }, "{nose:?}");
         // A sweep and a batch: their runs too.
         {
@@ -12016,8 +12016,8 @@ fn a_fit_of_an_aligned_airfoil_is_of_its_points_as_read() {
         let app = h.state();
         assert_eq!(app.projects.runs().len(), 9);
         assert!(app.projects.runs().iter().all(|r| r.aligned_to() == Some(to)));
-        let shown = app.projects.shown().unwrap();
-        assert_eq!(app.fit.as_ref(), Some(&*shown.shown_result()));
+        let shown = app.shown().unwrap();
+        assert_eq!(app.fit(), Some(&*shown.shown_result()));
         shot(&mut h, &format!("align_sweep_{}", if to == AlignTo::Data { "data" } else { "curve" }));
     }
 }
@@ -12150,7 +12150,7 @@ fn a_cancelled_fit_offers_to_fit_again() {
     h.state_mut().cancel_now();
     finish(&mut h);
     let notices = h.state().notices();
-    if !h.state().fit.as_ref().is_some_and(|f| f.cancelled) {
+    if !h.state().fit().is_some_and(|f| f.cancelled) {
         return eprintln!("the fit ended before the cancel");
     }
     assert_eq!(notices.len(), 1, "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
@@ -12929,7 +12929,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     // One of another airfoil: not compared.
     h.state_mut().click_run(Row::Run(4), &order, egui::Modifiers::COMMAND);
     h.run_steps(4);
-    assert_eq!(h.state().projects.shown_run, Some(1), "the shown run stays");
+    assert_eq!(h.state().shown_run(), Some(1), "the shown run stays");
     {
         let c = &h.state().comparing;
         let rows: Vec<Row> = c.rows.iter().map(|(r, _)| *r).collect();
@@ -13008,7 +13008,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     h.input_mut().events.push(egui::Event::PointerButton { pos: spot, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
     h.run_steps(4);
     let Row::Run(number) = row else { unreachable!() };
-    assert_eq!(h.state().projects.shown_run, Some(number), "the clicked run is shown");
+    assert_eq!(h.state().shown_run(), Some(number), "the clicked run is shown");
     assert_eq!(h.state().projects.selected, selected, "the selection stays");
     assert_eq!(h.state().comparing.total, 4, "the run shown before is compared now");
     let (line, title) = h.state_mut().report_head();
@@ -13063,7 +13063,7 @@ fn the_report_of_several_rows_selected_names_them_over_the_shown_run() {
     };
     h.state_mut().select_run(Row::Search(search));
     h.run_steps(3);
-    assert_eq!(h.state().projects.shown_run, Some(ended_on));
+    assert_eq!(h.state().shown_run(), Some(ended_on));
     h.state_mut().click_run(Row::Run(4), &rows, egui::Modifiers::COMMAND);
     assert_eq!(
         head(&mut h),
@@ -13098,7 +13098,7 @@ fn the_report_of_several_rows_selected_names_them_over_the_shown_run() {
     h.state_mut().select_run(airfoils[0]);
     h.run_steps(2);
     h.state_mut().click_run(airfoils[1], &rows, egui::Modifiers::COMMAND);
-    let shown = h.state().projects.shown_run.unwrap();
+    let shown = h.state().shown_run().unwrap();
     assert_eq!(head(&mut h), (Some(format!("2 airfoils selected; the plots show run {shown} alone")), format!("Run {shown}")));
     h.run_steps(3);
     // While a fit runs: the fit, compared with the selected runs of its
@@ -13122,7 +13122,7 @@ fn the_report_of_several_rows_selected_names_them_over_the_shown_run() {
     for n in [2, 3] {
         h.state_mut().click_run(Row::Run(n), &rows, egui::Modifiers::COMMAND);
     }
-    h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+    h.state_mut().show(crate::app::Show::Failed("section 1 has 4 points, too few for its end conditions".into(), Vec::new()));
     let (line, title) = head(&mut h);
     assert_eq!(line.unwrap(), "3 runs selected; the plots compare run 1, run 2 and run 3");
     assert!(title.is_empty() && h.state().verdict().is_some_and(|v| v.short == "Failed"), "the failure's verdict under it");
@@ -13386,11 +13386,11 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     let station = h.state().probe.pin.and_then(|p| p.1).expect("its station, once the trace measured it");
     let search = h.state().projects.searches()[0].number;
     h.state_mut().toggle_search(search, true);
-    let shown = h.state().projects.shown_run;
+    let shown = h.state().shown_run();
     let other = h.state().projects.runs().iter().map(|r| r.number).find(|n| Some(*n) != shown).expect("another run");
     h.state_mut().select_run(Row::Run(other));
     h.run_steps(4);
-    assert_eq!(h.state().projects.shown_run, Some(other));
+    assert_eq!(h.state().shown_run(), Some(other));
     assert_eq!(h.state().probe.pin, Some((i, Some(station))), "the pin stays at its station");
     assert!(h.state().trace.drawn.hairline.is_some() && h.state().main_plot.drawn.probe.is_some());
     shot(&mut h, "p9_probe_other_run_1500");
@@ -13646,7 +13646,7 @@ fn the_shown_curve_wins_the_pointer_over_a_compared_run_on_it() {
     assert_eq!(h.state().main_plot.drawn.compared_hover, None, "the shown curve has the pointer");
     let i = h.state().probe.hover.expect("the probe follows the shown curve");
     click_at(&mut h, at.x, at.y);
-    assert_eq!(h.state().projects.shown_run, Some(1), "the click showed no other run");
+    assert_eq!(h.state().shown_run(), Some(1), "the click showed no other run");
     assert_eq!(h.state().probe.pinned(), Some(i), "it pinned the probe");
     assert!(h.state().comparing.any(), "still comparing");
 }
@@ -13688,7 +13688,7 @@ fn f8_reaches_a_fit_inside_a_closed_search() {
     assert!(landed, "F8 reached run {fit}");
     assert!(h.state().explorer.expanded.contains(&search), "its search opened");
     assert!(h.state_mut().table().places.contains_key(&Row::Run(fit)), "the fit is listed");
-    assert_eq!(h.state().projects.shown_run, Some(fit));
+    assert_eq!(h.state().shown_run(), Some(fit));
     let status = h.state().status.clone();
     assert!(status.starts_with(&format!("Run {fit} did not converge: ")) && status.ends_with(" of 3 that need attention"), "{status}");
     assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampNotConverged));
@@ -13758,7 +13758,7 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
         h.run_steps(1);
     }
     h.run_steps(2);
-    assert_eq!(h.state().projects.shown_run, Some(1), "a right-click shows no other run");
+    assert_eq!(h.state().shown_run(), Some(1), "a right-click shows no other run");
     for item in ["Load settings", "Copy", "Delete..."] {
         assert!(!rects_of(&h, item).is_empty(), "the menu has {item}");
     }
@@ -13766,7 +13766,7 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
     let compare = rects_of(&h, "Compare with run 2").into_iter().next().expect("the menu offers to compare");
     click_at(&mut h, compare.center().x, compare.center().y);
     h.run_steps(3);
-    assert_eq!(h.state().projects.shown_run, Some(1), "the shown run stays");
+    assert_eq!(h.state().shown_run(), Some(1), "the shown run stays");
     assert!(h.state().projects.selected.contains(&Row::Run(2)) && h.state().projects.selected.contains(&Row::Run(1)));
     assert_eq!(h.state().comparing.rows.iter().map(|(r, _)| *r).collect::<Vec<_>>(), [Row::Run(2)]);
     // A run of another airfoil is not offered.
@@ -13918,7 +13918,7 @@ fn phase_9_with_a_library() {
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     h.run_steps(2);
     // The shown run and the next rows of its airfoil selected: compared.
-    let shown = h.state().projects.shown_run.expect("a run shown");
+    let shown = h.state().shown_run().expect("a run shown");
     let airfoil = h.state().projects.run(shown).unwrap().airfoil;
     let table = h.state_mut().table();
     let rows: Vec<Row> = table.order.iter().copied().filter(|r| h.state().projects.run_of_row(*r).is_some_and(|run| run.airfoil == airfoil)).take(4).collect();
@@ -13961,7 +13961,7 @@ fn phase_10_with_a_library() {
     drop(built);
     h.run_steps(6);
     shot(&mut h, "p10_library_group_open_1500");
-    let shown = h.state().projects.shown_run.and_then(|n| h.state().projects.run(n)).map(|r| r.airfoil);
+    let shown = h.state().shown_run().and_then(|n| h.state().projects.run(n)).map(|r| r.airfoil);
     if let Some(key) = shown {
         h.state_mut().toggle_airfoil(key, false);
         h.run_steps(4);
@@ -14004,7 +14004,7 @@ fn a_narrow_trace_keeps_its_worst_point_tag() {
         h.ctx.set_zoom_factor(zoom);
         h.set_size(egui::vec2(w, ht));
         h.run_steps(4);
-        assert!(h.state().fit.is_some(), "{w} x {ht} at zoom {zoom}");
+        assert!(h.state().fit().is_some(), "{w} x {ht} at zoom {zoom}");
     }
     h.ctx.set_zoom_factor(1.0);
     h.set_size(egui::vec2(1500.0, 950.0));
@@ -14032,7 +14032,7 @@ fn a_run_with_a_point_that_is_not_a_number_is_shown() {
             h.state_mut().select_run(row);
         }
         h.run_steps(4);
-        assert!(h.state().fit.is_some(), "the run is shown, comb {comb}");
+        assert!(h.state().fit().is_some(), "the run is shown, comb {comb}");
     }
 }
 
@@ -14385,11 +14385,11 @@ fn a_held_key_steps_without_measuring_every_run_s_shape() {
         h.input_mut().events.push(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
         h.step();
     };
-    let (shapes, shown) = (h.state().trace.shapes, h.state().projects.shown_run);
+    let (shapes, shown) = (h.state().trace.shapes, h.state().shown_run());
     for _ in 0..4 {
         repeat(&mut h);
     }
-    assert_ne!(h.state().projects.shown_run, shown, "the held key stepped");
+    assert_ne!(h.state().shown_run(), shown, "the held key stepped");
     // (One shape a tenth of a second: fewer than the steps, however slow
     // the machine's frames are below that.)
     assert!(h.state().trace.shapes - shapes < 4, "fewer shapes than steps while the key repeats ({})", h.state().trace.shapes - shapes);
@@ -15012,7 +15012,7 @@ fn with_a_fit_the_traces_zero_is_the_datas_nose() {
     let data = h.state().airfoil.as_ref().unwrap().coordinates.clone();
     let Ok(Place::Point(i)) = leading_edge(&data) else { panic!("a nose point") };
     assert_eq!(ChordFrame::of(&data).along(data[i]), 0.0);
-    let curve = spline_airfoil_designer::geometry::Chord::of_curves(&h.state().fit.as_ref().unwrap().curves()).unwrap();
+    let curve = spline_airfoil_designer::geometry::Chord::of_curves(&h.state().fit().unwrap().curves()).unwrap();
     assert!((curve.leading - data[i]).norm() > 1e-3, "the curve's nose is elsewhere: {curve:?} {:?}", data[i]);
     h.state_mut().probe.pin = Some((i, None));
     h.run_steps(4);
@@ -15140,7 +15140,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     assert!(same_points(&points, &transformed.shown_result().section_control_points));
     assert!(!same_points(&points, &transformed.result.section_control_points), "not as fitted");
     // Save spline writes the shown run the same.
-    assert!(same_points(&points, &h.state().fit.as_ref().unwrap().section_control_points));
+    assert!(same_points(&points, &h.state().fit().unwrap().section_control_points));
 }
 
 /// Where spline files of the selected runs are in the folder already,
@@ -15801,7 +15801,206 @@ fn the_report_names_the_airfoil_on_screen() {
     h.state_mut().on_fit();
     finish(&mut h);
     assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(1)], "the selection stayed");
-    assert_eq!(h.state().projects.shown_run, Some(2), "the run shown");
+    assert_sheet_shows_run(&h, 2);
     let sub = h.state_mut().report_sub();
     assert!(sub.first().is_some_and(|line| line.starts_with("naca0018, ")), "{sub:?}");
+}
+
+// ---------------------------------------------------------------------
+// One owner for what the sheet shows: the curve drawn, the run it is, the
+// airfoil's placement and the convergence chart change together.
+
+/// The sheet shows run `number`: it is the run named, and the curve drawn
+/// (its degree, its sections' control points, whether it was cancelled,
+/// its evaluations) and the convergence chart's records are its own.
+fn assert_sheet_shows_run(h: &Harness<'static, App>, number: u32) {
+    let app = h.state();
+    assert_eq!(app.shown_run(), Some(number), "the run shown");
+    let run = app.projects.run(number).expect("the shown run is in the project");
+    let fit = app.fit().expect("a curve drawn");
+    let of = |f: &spline_airfoil_designer::models::FitResult| (f.degree, f.section_counts(), f.cancelled, f.num_evaluations);
+    assert_eq!(of(fit), of(&run.result), "the curve drawn is run {number}'s");
+    assert_eq!(app.loss.len(), run.loss_history.len(), "the convergence chart is run {number}'s");
+}
+
+/// A fit of a finished run's settings, cancelled on the way, is not kept:
+/// the project keeps its finished run, and the sheet shows that run, not
+/// the cancelled curve under the number of the run shown before (review
+/// finding 1).
+#[test]
+fn a_cancelled_repeat_shows_the_finished_run_the_project_keeps() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for count in [60, 8] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    assert_sheet_shows_run(&h, 2);
+    // Run 1's settings again, cancelled after its first steps.
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    for _ in 0..500 {
+        h.step();
+        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
+            break;
+        }
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    assert!(h.state().status.ends_with("The project keeps its finished run of these settings."), "{}", h.state().status);
+    assert_sheet_shows_run(&h, 1);
+}
+
+/// A sweep of tolerance searches ends on the fit of its best search: the
+/// curve drawn, the run named and the convergence chart are that fit's,
+/// not the last search's, whose result differs in its time (review
+/// findings 1, 8, 282).
+#[test]
+fn a_sweep_of_searches_shows_its_best_fit() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 2e-5);
+        s.degree.value.set(3);
+        s.continuity = 2;
+        s.degree.toggle(true);
+        s.degree.end.set(6);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let best = {
+        let p = &h.state().projects;
+        let fits: Vec<&spline_airfoil_designer::project::Run> = p.searches().iter().filter_map(|s| p.search_result(s)).collect();
+        assert_eq!(fits.len(), 4, "a search for each degree");
+        let lowest = fits.iter().map(|r| r.result.rms_deviation()).fold(f64::INFINITY, f64::min);
+        fits.iter().find(|r| r.result.rms_deviation() == lowest).unwrap().number
+    };
+    assert_ne!(Some(best), h.state().projects.searches().last().and_then(|s| s.ended_on), "the best search is not the last");
+    assert_sheet_shows_run(&h, best);
+}
+
+/// A sweep cancelled in its first fit shows the cancelled run it stored,
+/// not the curve shown before under that run's number (review finding 1).
+#[test]
+fn a_sweep_cancelled_in_its_first_fit_shows_the_run_it_stored() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 201, true);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(12);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        s.control_points.value.set(60);
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
+        h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    if let Some(r) = h.state().running.as_ref() {
+        r.cancel();
+    }
+    finish(&mut h);
+    let last = h.state().projects.runs().last().map(|r| (r.number, r.result.cancelled, r.result.degree));
+    assert_eq!(last, Some((2, true, 3)), "the sweep's first fit, cancelled, is run 2");
+    assert_sheet_shows_run(&h, 2);
+}
+
+/// The convergence chart after a tolerance search is the chart of the fit
+/// it ended on, which the sheet shows, not of all the search's fits; with
+/// the search's row selected, whose report gives the whole search's
+/// evaluations, it holds those of all its fits (review finding 282).
+#[test]
+fn the_chart_after_a_search_is_its_fits() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-5);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let ended_on = h.state().projects.searches().last().and_then(|s| s.ended_on).expect("a search that ended on a fit");
+    assert_sheet_shows_run(&h, ended_on);
+    let (search, evaluations) = h.state().projects.searches().last().map(|s| (s.number, s.outcome.evaluations)).unwrap();
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    let facts = h.state_mut().report_facts("Solver").unwrap();
+    assert!(facts.contains(&("Evaluations".to_string(), evaluations.to_string())), "{facts:?}");
+    assert_eq!(h.state().loss.len(), evaluations, "the chart holds the search's evaluations");
+    h.state_mut().select_run(Row::Run(ended_on));
+    h.run_steps(3);
+    assert_sheet_shows_run(&h, ended_on);
+}
+
+/// Deleting the shown run, aligned alone, shows its airfoil as the airfoil
+/// is aligned: its points as read, not as the deleted run placed them
+/// (review finding 9).
+#[test]
+fn deleting_the_shown_run_aligned_alone_puts_its_airfoil_back() {
+    let (mut h, keys) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let as_read = h.state().projects.airfoils().iter().find(|a| a.key == keys[0]).unwrap().outline.coordinates.clone();
+    h.state_mut().align_shown_to_curve();
+    h.run_steps(4);
+    let apart = |h: &Harness<'static, App>| {
+        let shown = &h.state().airfoil.as_ref().unwrap().coordinates;
+        assert_eq!(shown.len(), as_read.len());
+        shown.iter().zip(&as_read).map(|(a, b)| (a.x - b.x).hypot(a.y - b.y)).fold(0.0, f64::max)
+    };
+    assert!(apart(&h) > 1e-7, "aligned to its curve, the points moved");
+    let number = h.state().shown_run().unwrap();
+    h.state_mut().delete_rows(&[Row::Run(number)].into_iter().collect(), false);
+    h.run_steps(4);
+    assert!(h.state().fit().is_none() && h.state().shown_run().is_none());
+    assert!(apart(&h) < 1e-12, "the points as read");
+}
+
+/// Restored runs are shown as selected ones are: one restored run is shown
+/// and is the log's current row; of several, the first is shown where no
+/// run is (review finding 10).
+#[test]
+fn restored_runs_are_shown() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for count in [8, 10] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().select_run(Row::Run(2));
+    h.run_steps(2);
+    h.state_mut().delete_rows(&[Row::Run(2)].into_iter().collect(), false);
+    h.run_steps(3);
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(4);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(2)]);
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Run(2)));
+    assert_sheet_shows_run(&h, 2);
+    // Both deleted: nothing is shown; restored, the first is.
+    let both: std::collections::BTreeSet<Row> = [Row::Run(1), Row::Run(2)].into_iter().collect();
+    h.state_mut().delete_rows(&both, false);
+    h.run_steps(3);
+    assert!(h.state().shown_run().is_none());
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(4);
+    assert_eq!(h.state().projects.selected, both);
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Run(1)));
+    assert_sheet_shows_run(&h, 1);
 }

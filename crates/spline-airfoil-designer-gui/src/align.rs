@@ -66,7 +66,7 @@ impl App {
     /// The chord what is on screen is shown on: the shown run's, else
     /// (none is shown, or a fit runs) the airfoil's. None: as read.
     pub(crate) fn chord_on_screen(&self) -> Option<Chord> {
-        match self.projects.shown().filter(|_| !self.fitting()) {
+        match self.shown().filter(|_| !self.fitting()) {
             Some(run) => run.transform.map(|t| t.chord),
             None => self.chord_while_fitting(self.plotted()),
         }
@@ -157,7 +157,7 @@ impl App {
         }
         self.projects.modified = true;
         self.projects.touch();
-        match (self.projects.shown().cloned(), self.projects.current) {
+        match (self.shown().cloned(), self.projects.current) {
             (Some(run), _) => {
                 if done.changed_runs.binary_search(&run.number).is_ok() {
                     self.show_run(&run);
@@ -201,7 +201,7 @@ impl App {
         if self.fitting() {
             return self.set_status(crate::app::busy());
         }
-        let Some(number) = self.projects.shown_run else { return };
+        let Some(number) = self.shown_run() else { return };
         let Some(done) = self.align_these(&BTreeSet::new(), &BTreeSet::from([number]), to) else { return };
         if !done.changed() {
             return;
