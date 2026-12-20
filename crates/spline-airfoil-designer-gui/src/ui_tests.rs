@@ -15763,3 +15763,54 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         assert_eq!(scroll_bars(&mut h, &name("stored mixes")).len(), before + 1);
     }
 }
+
+/// With Auto checked the tolerance is the airfoil's on screen, not a
+/// setting: undo leaves it so, and does not name it (review finding 4).
+#[test]
+fn undo_keeps_the_automatic_tolerance_of_the_airfoil_on_screen() {
+    let wait = |h: &mut Harness<'static, App>| {
+        std::thread::sleep(Duration::from_millis(700));
+        h.run_steps(3);
+    };
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance) = (true, true);
+    }
+    h.run_steps(2);
+    h.state_mut().update_auto_tolerance();
+    wait(&mut h);
+    let first = h.state().settings.tolerance;
+    let degree = h.state().settings.degree.value.value;
+    h.state_mut().settings.degree.value.set(degree + 1);
+    h.run_steps(2);
+    wait(&mut h);
+    // An airfoil of three decimals.
+    let half = |x: f64| 0.6 * (0.2969 * x.sqrt() - 0.1260 * x - 0.3516 * x * x + 0.2843 * x.powi(3) - 0.1036 * x.powi(4));
+    let n = 40;
+    let mut text = String::from("coarse\n");
+    for k in 0..=n {
+        let x = 0.5 * (1.0 + (std::f64::consts::PI * k as f64 / n as f64).cos());
+        text += &format!("{x:.3} {:.3}\n", half(x));
+    }
+    for k in 1..=n {
+        let x = 0.5 * (1.0 - (std::f64::consts::PI * k as f64 / n as f64).cos());
+        text += &format!("{x:.3} {:.3}\n", -half(x));
+    }
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    if h.state().dialog.is_some() {
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(3);
+    }
+    wait(&mut h);
+    let second = h.state().settings.tolerance;
+    assert_ne!(first, second, "each airfoil its own automatic tolerance");
+    assert_eq!(h.state().undo_text(), format!("&Undo degree {degree} to {}", degree + 1));
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.degree.value.value, degree);
+    assert_eq!(h.state().settings.tolerance, second, "the tolerance of the airfoil on screen");
+}

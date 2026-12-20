@@ -732,6 +732,9 @@ impl App {
         // An undo takes back the cause and the adjustment as one step.
         self.adjusted.clear();
         self.settings.restore(values);
+        // With Auto checked the tolerance is the airfoil's on screen, not
+        // the one stored with the step (of the airfoil open then).
+        self.update_auto_tolerance();
         self.history.restored(self.settings.values());
         self.before = self.settings.clone();
     }
