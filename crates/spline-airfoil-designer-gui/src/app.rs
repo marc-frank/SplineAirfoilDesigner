@@ -19,6 +19,9 @@ use crate::store::Store;
 use crate::theme::{self, size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets;
 
+mod shown;
+pub(crate) use shown::Show;
+
 /// The browser version (packaging/web): no Exit.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
@@ -76,10 +79,17 @@ pub struct App {
     /// The rows of the settings column as last drawn: each label and its
     /// parts of the grid (the tests find the fields by them).
     pub settings_rows: Vec<(String, crate::theme::GridRow)>,
-    /// The airfoil on screen: the project's `current` one, cut as it was
-    /// last fitted.
+    /// The airfoil on screen: the project's `current` one, cut and placed
+    /// for what the sheet shows (written with it, [`shown`]).
     pub airfoil: Option<AirfoilData>,
-    pub fit: Option<FitResult>,
+    /// The curve on the sheet ([`App::fit`]); [`App::show`] alone sets it,
+    /// with the run it is and the failure.
+    fit: Option<FitResult>,
+    /// The run on the sheet, by its number ([`App::shown_run`]).
+    shown_run: Option<u32>,
+    /// The error of the fit that failed, which the sheet shows until
+    /// another value is shown ([`App::fit_failed`]).
+    failed: Option<String>,
     /// The status line's message and what it is (crate::messages).
     pub status: String,
     pub status_kind: crate::messages::Kind,
@@ -102,9 +112,8 @@ pub struct App {
     pub kept_sweep: Option<(String, crate::fitting::SweepChart)>,
     /// The probe the profile, the trace and the Points table share.
     pub probe: crate::trace::Probe,
-    /// The last fit failed: its error, and the profile's generation it
-    /// left (another run shown, or a new fit, ends the failure).
-    pub failed: Option<(String, u64)>,
+    /// The convergence chart: the history of what the sheet shows, or of
+    /// the job that runs.
     pub loss: LossPlot,
     pub comparison: ComparisonPlot,
     pub projects: Projects,
@@ -284,6 +293,7 @@ impl App {
             settings_rows: Vec::new(),
             airfoil: None,
             fit: None,
+            shown_run: None,
             status: String::new(),
             status_kind: crate::messages::Kind::Ordinary,
             messages: Default::default(),
@@ -851,7 +861,7 @@ impl App {
         }
         // As File > Export CAD: refused, and said why, while a fit runs.
         // In Mixing it exports the mix, or says why it cannot.
-        if pressed(ctrl(Key::E)) && (self.fit.is_some() || !fitting_view) {
+        if pressed(ctrl(Key::E)) && (self.fit().is_some() || !fitting_view) {
             self.on_export_cad();
         }
         if pressed(ctrl(Key::R)) {
@@ -1239,7 +1249,7 @@ impl App {
         // project is not, for the same reason.
         let mix_why = (self.mode == crate::mixing::Mode::Mixing).then(|| self.mix_why_not()).flatten();
         let no_fit = match self.mode {
-            crate::mixing::Mode::Fitting => busy.or(unless(self.fit.is_some(), crate::i18n::s("window-no-fit"))),
+            crate::mixing::Mode::Fitting => busy.or(unless(self.fit().is_some(), crate::i18n::s("window-no-fit"))),
             crate::mixing::Mode::Mixing => mix_why.as_deref(),
         };
         let has_project = self.projects.file.is_some();

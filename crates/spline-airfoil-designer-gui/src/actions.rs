@@ -1083,27 +1083,6 @@ impl App {
         outline.cut(split)
     }
 
-    /// Puts an airfoil of the project on screen, without a fit, cut as the
-    /// next fit will cut it (in one section where the settings cannot cut
-    /// it), on the chord it is aligned to ([`ProjectAirfoil::chord`]);
-    /// false when the project does not hold it.
-    pub fn show_airfoil(&mut self, key: AirfoilKey) -> bool {
-        let Some(held) = self.projects.airfoil_arc(key).cloned() else { return false };
-        let Ok(cut) = self.cut_by_settings(&held.outline).or_else(|_| held.outline.cut(1)) else { return false };
-        let airfoil = held.chord().map_or_else(|| cut.clone(), |chord| cut.transformed(&chord));
-        self.projects.current = Some(key);
-        self.projects.shown_run = None;
-        self.quiet = true;
-        self.settings.sections.value.set_max(airfoil.coordinates.len().saturating_sub(1).max(1));
-        self.fit = None;
-        self.main_plot.set_data(&airfoil.coordinates);
-        self.loss.reset();
-        self.airfoil = Some(airfoil);
-        self.update_auto_tolerance();
-        self.accept_settings_quietly();
-        true
-    }
-
     /// Puts another airfoil of the project on screen, with its latest fit
     /// (the one that takes the place of a removed airfoil, a restored one).
     pub fn switch_airfoil(&mut self, key: AirfoilKey) {
@@ -1124,16 +1103,6 @@ impl App {
             &[("name", a.display_name().to_string().into()), ("points", a.coordinates.len().to_string().into()), ("run", run.into())],
         );
         self.set_status(status);
-    }
-
-    /// No airfoil on screen: the window as at its start.
-    pub fn clear_airfoil(&mut self) {
-        self.airfoil = None;
-        self.fit = None;
-        self.projects.current = None;
-        self.projects.shown_run = None;
-        self.main_plot.set_data(&[]);
-        self.loss.reset();
     }
 
     /// The file the airfoil on screen was read from, else the project's.
@@ -1304,7 +1273,7 @@ impl App {
     fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
         match self.mode {
             crate::mixing::Mode::Mixing => self.mix_export().map(|(fit, airfoil, _)| (fit, airfoil)),
-            crate::mixing::Mode::Fitting => match (self.fit.clone(), self.airfoil.clone()) {
+            crate::mixing::Mode::Fitting => match (self.fit().cloned(), self.airfoil.clone()) {
                 (Some(fit), Some(airfoil)) => Ok((fit, airfoil)),
                 _ => Err(i18n::t("actions-no-fit-to-save")),
             },
@@ -1344,11 +1313,11 @@ impl App {
         if self.mode == crate::mixing::Mode::Mixing {
             return self.save_mix_spline();
         }
-        let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else {
+        let (Some(fit), Some(airfoil)) = (self.fit().cloned(), self.airfoil.clone()) else {
             return self.set_status(i18n::s("actions-no-fit-to-save"));
         };
         let stem = file_stem(airfoil.file_base(), "airfoil");
-        let default = match self.projects.shown() {
+        let default = match self.shown() {
             Some(run) => run_output_name(&stem, run),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
                 (Ok(config), Ok(options)) => output_name(&stem, &config, &options, false, LoadFrame::default()),
@@ -1359,7 +1328,7 @@ impl App {
         // continuity it was fitted with; of a fit the project does not
         // hold, what the settings give the airfoil on screen. None where
         // they do not count the curve's junctions.
-        let continuity = match self.projects.shown() {
+        let continuity = match self.shown() {
             Some(run) => run.curve_continuity(),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
                 (Ok(config), Ok(options)) => Some(self.junction_labels(&config, &options)),
@@ -1613,7 +1582,7 @@ impl App {
             if let Err(why) = self.mix_export() {
                 return self.set_status(why);
             }
-        } else if self.fit.is_none() {
+        } else if self.fit().is_none() {
             return self.set_status(i18n::s("actions-no-fit-to-export"));
         }
         // The fit kept is the one before the fit that runs, no longer the
@@ -1977,7 +1946,7 @@ impl App {
             self.select_run(row);
             // Its folders start closed, but those that hold the run shown
             // open (its airfoil's, a search's).
-            if let Some(n) = self.projects.shown_run {
+            if let Some(n) = self.shown_run() {
                 self.open_to(crate::explorer::Row::Run(n));
             }
             // In view, wherever the table of the project before was

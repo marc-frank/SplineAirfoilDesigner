@@ -613,7 +613,7 @@ impl App {
             State::Fitting
         } else if !self.main_plot.has_curve() {
             State::NotFitted
-        } else if self.fit.as_ref().is_some_and(|f| f.cancelled) {
+        } else if self.fit().is_some_and(|f| f.cancelled) {
             State::Cancelled
         } else {
             State::Fitted
@@ -637,7 +637,7 @@ impl App {
             }
             State::Fitted | State::Cancelled if self.ensure_report_panel() => {
                 let run = self.reported_run().map(|(_, r)| r);
-                if let Some(report) = self.fit.as_ref().and_then(|f| f.report.clone()) {
+                if let Some(report) = self.fit().and_then(|f| f.report.clone()) {
                     if let Some((t, metric)) = self.tolerance_of(&report, run.as_ref()) {
                         facts.corridor = corridor_of(Some(t), metric, Some(report.rms_deviation));
                     }
@@ -673,7 +673,7 @@ impl App {
             if folded && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
                 self.copy_icon(ui);
             }
-            let has_fit = self.fit.is_some() && !self.fitting();
+            let has_fit = self.fit().is_some() && !self.fitting();
             let tip = i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
             self.export_menu(ui, has_fit, tip);
             if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
@@ -788,12 +788,12 @@ impl App {
         if self.airfoil.is_none() || self.fit_failed().is_some() {
             return String::new();
         }
-        match self.projects.shown() {
+        match self.shown() {
             Some(run) => match run.search {
                 Some(s) => i18n::tf("window-run-of-search", &[("run", run.number.to_string().into()), ("search", s.to_string().into())]),
                 None => i18n::tf("window-ref-run", &[("run", run.number.to_string().into())]),
             },
-            None if self.fit.is_some() => String::new(),
+            None if self.fit().is_some() => String::new(),
             None => i18n::t("window-not-fitted-yet"),
         }
     }
@@ -936,7 +936,7 @@ impl App {
         }
         if !self.fitting() && self.ensure_report_panel() {
             let run = self.reported_run().map(|(_, r)| r);
-            let report = self.fit.as_ref().and_then(|f| f.report.as_ref())?;
+            let report = self.fit().and_then(|f| f.report.as_ref())?;
             return self.tolerance_of(report, run.as_ref()).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t).filter(positive);
         }
         let s = &self.settings;
@@ -962,7 +962,7 @@ impl App {
             let lines = a.min(c)..=a.max(c);
             if self.point_kind == 0 {
                 facts.selected_points = lines.filter(|&i| i < points).collect();
-            } else if let Some(fit) = &self.fit {
+            } else if let Some(fit) = self.fit() {
                 let mut line = 0;
                 for section in &fit.section_control_points {
                     line += 1;
@@ -990,7 +990,7 @@ impl App {
             return facts;
         }
         let run = self.reported_run().map(|(_, r)| r);
-        let Some(fit) = &self.fit else { return facts };
+        let Some(fit) = self.fit() else { return facts };
         let Some(report) = fit.report.as_ref() else { return facts };
         // The junctions: their fitted continuity, a corner said so, and
         // a jump that contradicts it.
@@ -1043,7 +1043,7 @@ impl App {
             return None;
         }
         let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
-        self.fit.as_ref()?.report.as_ref()?.worst_point.filter(|&i| i < points)
+        self.fit()?.report.as_ref()?.worst_point.filter(|&i| i < points)
     }
 
     /// Z: the profile zooms to the shown run's worst point (its width a

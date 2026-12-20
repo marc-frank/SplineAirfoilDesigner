@@ -14,8 +14,8 @@ use spline_airfoil_designer::optimize::fitted_junctions;
 use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
 use spline_airfoil_designer::BSpline;
 
-use crate::app::App;
-use crate::explorer::Row;
+use crate::app::{App, Show};
+use crate::explorer::{Kept, Row};
 use crate::job::{FitJob, Live, Outcome};
 use crate::i18n::{self, clause, count};
 use crate::messages::Kind;
@@ -29,12 +29,17 @@ pub struct Sweep {
     x_axis: Axis,
     base: SplineConfig,
     opt: OptimizationConfig,
-    results: Vec<(Vec<(Axis, AxisValue)>, FitResult)>,
+    /// The fits that finished: their combination, their fit, and the run
+    /// the project keeps it as.
+    results: Vec<(Combination, FitResult, Option<u32>)>,
     /// The combinations fitted so far, those that failed too.
     made: Vec<Combination>,
     left_out: Vec<Combination>,
     failed: usize,
     cancelled: bool,
+    /// The run the fit that was cancelled left: the one it was stored as,
+    /// or the finished run kept in its place.
+    cancelled_run: Option<u32>,
     started: Instant,
     /// The number of the first message said after it started: its
     /// failures are the errors from it on.
@@ -69,7 +74,10 @@ pub struct Airfoils {
     cancelled: bool,
     /// The lowest RMS deviation of the fits of the airfoil on screen, and
     /// the run it shows (a search's, the fit it ended on).
-    best_shown: Option<(f64, Option<u32>)>,
+    best_shown: Option<(f64, u32)>,
+    /// The run a cancelled fit of the airfoil on screen left: the one it
+    /// was stored as, or the finished run kept in its place.
+    cancelled_shown: Option<u32>,
     /// The airfoil of the latest fit kept.
     last: Option<AirfoilKey>,
     started: Instant,
@@ -178,7 +186,7 @@ impl Running {
     /// The lowest RMS deviation of a sweep's fits so far.
     pub fn lowest_so_far(&self) -> Option<f64> {
         match self {
-            Running::Sweep(_, sweep) => sweep.best().map(|(_, fit)| fit.rms_deviation()),
+            Running::Sweep(_, sweep) => sweep.best().map(|(_, fit, _)| fit.rms_deviation()),
             _ => None,
         }
     }
@@ -217,9 +225,10 @@ impl Running {
 }
 
 impl Sweep {
-    /// The fit with the lowest RMS deviation so far (the first of equals).
-    fn best(&self) -> Option<&(Combination, FitResult)> {
-        self.results.iter().fold(None::<&(Combination, FitResult)>, |b, r| match b {
+    /// The fit with the lowest RMS deviation so far (the first of equals),
+    /// with its combination and its run.
+    fn best(&self) -> Option<&(Combination, FitResult, Option<u32>)> {
+        self.results.iter().fold(None::<&(Combination, FitResult, Option<u32>)>, |b, r| match b {
             Some(b) if b.1.rms_deviation() <= r.1.rms_deviation() => Some(b),
             _ => Some(r),
         })
@@ -234,7 +243,7 @@ impl Sweep {
             planned: self.combos.clone(),
             left_out: self.left_out.clone(),
             done: self.made.clone(),
-            best: self.best().map(|(c, fit)| (c.clone(), fit.rms_deviation())),
+            best: self.best().map(|(c, fit, _)| (c.clone(), fit.rms_deviation())),
         }
     }
 }
@@ -560,24 +569,9 @@ impl App {
         self.preparing = Some(Box::new((config, opt, airfoil)));
     }
 
-    /// Puts the airfoil on screen as `cut`, a cut of its points as the
-    /// project holds them, for a fit of it: as the airfoil is aligned,
-    /// whatever the run on screen before was.
-    fn show_to_fit(&mut self, cut: AirfoilData) {
-        let placed = match self.chord_while_fitting(self.projects.current) {
-            Some(chord) => cut.transformed(&chord),
-            None => cut,
-        };
-        if self.main_plot.data() != placed.coordinates.as_slice() {
-            self.main_plot.set_data(&placed.coordinates);
-        }
-        self.airfoil = Some(placed);
-    }
-
     /// Starts the fit `on_fit` prepared.
     fn start_fit(&mut self, (config, opt, airfoil): (SplineConfig, OptimizationConfig, AirfoilData)) {
-        self.main_plot.clear_items();
-        self.loss.reset();
+        self.show_job_starting();
         let live = Live::new(airfoil.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Fit(job));
@@ -625,8 +619,7 @@ impl App {
         };
         if let Some(p) = preview {
             let _s = crate::perf::span("tick_job.preview");
-            self.main_plot.show_live_curves(placed_curves(preview_curves(&p), chord.as_ref()));
-            self.loss.set_data(history);
+            self.show_preview(placed_curves(preview_curves(&p), chord.as_ref()), history);
         }
         // A tolerance search draws its refits in the runs plot as they
         // finish, the latest marked, with the tolerance line; at its end the
@@ -652,11 +645,13 @@ impl App {
     /// Stores a tolerance search of an airfoil of the project: its settings
     /// as they were set, the cut it was fitted on, its outcome, and its
     /// fits, each a run of its own count (as that run made alone) with the
-    /// loss history of its own fit. That airfoil's search of the same cut
-    /// and settings ([`Search::same_fit`]) is replaced, its number kept; a
-    /// cancelled search does not replace a finished one (then Ok(false)).
-    /// An error, the project unchanged, when the project has no number left
-    /// to give.
+    /// loss history of its own fit; where the project keeps it ([`Kept`]:
+    /// the fit it ended on; none without a project or a search). That
+    /// airfoil's search of the same cut and settings ([`Search::same_fit`])
+    /// is replaced, its number kept; a cancelled search does not replace a
+    /// finished one. An error, the project unchanged, when the project has
+    /// no number left to give. What the sheet shows is the caller's
+    /// ([`App::show`]).
     fn add_search(
         &mut self,
         airfoil: AirfoilKey,
@@ -664,9 +659,9 @@ impl App {
         outcome: &Outcome,
         history: &[IterationRecord],
         replot: bool,
-    ) -> spline_airfoil_designer::Result<bool> {
+    ) -> spline_airfoil_designer::Result<Option<Kept>> {
         let _s = crate::perf::span("add_search");
-        let (Some(found), Some(file)) = (outcome.raw.search.clone(), self.projects.file.as_mut()) else { return Ok(false) };
+        let (Some(found), Some(file)) = (outcome.raw.search.clone(), self.projects.file.as_mut()) else { return Ok(None) };
         let mut search = Search {
             number: 0,
             airfoil,
@@ -688,8 +683,9 @@ impl App {
             ended_on: None,
         };
         let existing = file.searches.iter().position(|s| s.same_fit(&search));
-        if outcome.cancelled && existing.is_some_and(|i| !file.searches[i].outcome.cancelled) {
-            return Ok(false);
+        if let Some(i) = existing.filter(|&i| outcome.cancelled && !file.searches[i].outcome.cancelled) {
+            let kept = self.projects.search_result(&self.projects.searches()[i]).map(|r| Kept::Finished(r.number));
+            return Ok(kept);
         }
         // The fits in the order they ran, each with the seconds at its end.
         let mut fits: Vec<(f64, FitResult, bool)> = outcome
@@ -776,11 +772,9 @@ impl App {
             Some(i) => file.searches[i] = Arc::new(search),
             None => file.searches.push(Arc::new(search)),
         }
-        // The fit of the airfoil on screen is the one shown, and its
-        // airfoil's folder opens to list the search (closed, standing for
-        // that fit).
+        // The folder of the airfoil on screen opens to list the search
+        // (closed, standing for the fit it ended on).
         if self.projects.of_current(airfoil) {
-            self.projects.shown_run = ended_on;
             self.toggle_airfoil(airfoil, true);
         }
         self.projects.modified = true;
@@ -790,25 +784,28 @@ impl App {
             self.explorer.forget_points();
             self.refresh_comparison();
         }
-        Ok(true)
+        Ok(ended_on.map(Kept::Stored))
     }
 
+    /// A fit ended: the sheet shows the run it was stored as, or the
+    /// finished run the project keeps in its place; a fit the project could
+    /// not keep, under no run's name; what was shown before where it made
+    /// nothing; a failure.
     fn finish_fit(&mut self, job: &mut FitJob) {
         let log = job.live.log();
-        self.loss.set_data(log.history().collect());
         let stopped = job.live.cancelled();
         match job.join() {
             // Cancelled before its first step: nothing to keep, no failure.
             Err(_) if stopped => {
                 self.set_status(i18n::tf("fitting-cancelled-before-step", &[("name", job.name.as_str().into())]));
-                self.show_fit_before();
+                self.show_before();
                 self.explorer.forget_points();
                 self.refresh_comparison();
             }
             Err(e) => {
                 eprintln!("The fit failed: {e}");
                 self.fail(i18n::tf("fitting-fit-failed", &[("reason", clause(&e.to_string()).into())]));
-                self.show_failure(e.to_string());
+                self.show(Show::Failed(e.to_string(), log.history().collect()));
                 // The runs plot may show the search's refits.
                 self.explorer.forget_points();
                 self.refresh_comparison();
@@ -822,15 +819,19 @@ impl App {
                     Some(airfoil) => {
                         self.add_run(airfoil, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, true)
                     }
-                    None => Ok(false),
+                    None => Ok(None),
                 };
-                if added.as_ref().map_or(true, |added| !added) {
+                if !matches!(added, Ok(Some(Kept::Stored(_)))) {
                     // Not added, so not replotted: the runs plot may show the search's refits.
                     self.explorer.forget_points();
                     self.refresh_comparison();
                 }
-                let run = if matches!(added, Ok(true)) { self.projects.shown().cloned() } else { None };
-                self.show_fit_of(&outcome.fit, run.as_ref());
+                match added.as_ref().ok().copied().flatten() {
+                    Some(kept) => self.show_kept(Some(kept.run())),
+                    None => {
+                        self.show(Show::Fit(&outcome.fit, None, log.history().collect()));
+                    }
+                }
                 let specs = fitted_junctions(&job.config, &job.options, &job.cut.seams);
                 let continuity = if specs.is_empty() {
                     "none".to_string()
@@ -847,8 +848,8 @@ impl App {
                 let name = job.name.clone();
                 let (text, kind) = fitted_words(&name, &outcome, &job.options);
                 match added {
-                    Ok(true) => self.say_kind(text, kind),
-                    Ok(false) => {
+                    Ok(Some(Kept::Stored(_)) | None) => self.say_kind(text, kind),
+                    Ok(Some(Kept::Finished(_))) => {
                         let id = if outcome.raw.search.is_some() { "fitting-kept-search" } else { "fitting-kept-run" };
                         self.say_kind(i18n::tf(id, &[("text", text.into())]), kind);
                     }
@@ -859,62 +860,6 @@ impl App {
                     crate::chime::completion();
                 }
             }
-        }
-    }
-
-    /// The fit failed: the sheet shows the failure (the data without a
-    /// curve, the verdict, the trace's one line) until another run is shown
-    /// or a fit starts. No run is shown meanwhile, so nothing acts on the
-    /// one shown before (Export, Save, the state line, the log's mark).
-    pub fn show_failure(&mut self, error: String) {
-        self.fit = None;
-        self.projects.shown_run = None;
-        self.main_plot.clear_items();
-        self.failed = Some((error, self.main_plot.generation()));
-    }
-
-    /// The failure the sheet shows, where it still does.
-    pub fn fit_failed(&self) -> Option<&str> {
-        let (e, generation) = self.failed.as_ref()?;
-        (!self.fitting() && *generation == self.main_plot.generation()).then_some(e.as_str())
-    }
-
-    /// Puts `fit`, just made of the airfoil on screen, on it: as its run
-    /// `run` is aligned and cut, or where the project did not keep it, as
-    /// the airfoil is.
-    fn show_fit_of(&mut self, fit: &FitResult, run: Option<&Run>) {
-        let chord = match run {
-            Some(run) => {
-                self.show_sections_of(run);
-                run.transform.map(|t| t.chord)
-            }
-            None => self.chord_while_fitting(self.projects.current),
-        };
-        let mut shown = fit.clone();
-        if let Some(chord) = chord {
-            shown.place(|p| chord.place(p));
-        }
-        self.fit = Some(shown);
-        self.show_current_fit();
-    }
-
-    /// Draws the fit that was on screen before a job that made none: on its
-    /// own run's sections, where the job showed the airfoil otherwise.
-    fn show_fit_before(&mut self) {
-        if let Some(run) = self.projects.shown().filter(|_| self.fit.is_some()).cloned() {
-            if run.transform.map(|t| t.chord) != self.chord_while_fitting(self.projects.current) {
-                self.show_sections_of(&run);
-            }
-        }
-        self.show_current_fit();
-    }
-
-    /// Draws the current fit (or nothing) on the airfoil.
-    pub fn show_current_fit(&mut self) {
-        match &self.fit {
-            // A cancelled run's curve is the step it ended on: long-dashed.
-            Some(fit) => self.main_plot.show_curves(fit.curves(), fit.cancelled),
-            None => self.main_plot.clear_items(),
         }
     }
 
@@ -943,6 +888,7 @@ impl App {
             left_out,
             failed: 0,
             cancelled: false,
+            cancelled_run: None,
             started: Instant::now(),
             first_message,
         };
@@ -977,8 +923,7 @@ impl App {
             },
             None => return self.finish_sweep(*sweep),
         };
-        self.main_plot.clear_items();
-        self.loss.reset();
+        self.show_job_starting();
         let live = Live::new(airfoil.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Sweep(job, sweep));
@@ -986,7 +931,6 @@ impl App {
 
     fn finish_sweep_step(&mut self, job: &mut FitJob, mut sweep: Box<Sweep>) {
         let log = job.live.log();
-        self.loss.set_data(log.history().collect());
         let combo = sweep.combos[sweep.index].clone();
         sweep.index += 1;
         // Cancel ends the sweep with the fit that runs, whenever in that
@@ -1010,26 +954,32 @@ impl App {
                     Some(airfoil) => {
                         self.add_run(airfoil, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, false)
                     }
-                    None => Ok(false),
+                    None => Ok(None),
                 };
-                if let Err(e) = added {
-                    // Fitted, but not kept.
-                    sweep.failed += 1;
-                    self.log_error(step_failed(&sweep_words(&combo), &e.0));
-                    sweep.made.push(combo);
-                    self.draw_sweep_chart(sweep.chart());
-                } else if outcome.cancelled {
-                    sweep.cancelled = true;
-                } else {
-                    sweep.made.push(combo.clone());
-                    sweep.results.push((combo, outcome.fit.clone()));
-                    // On its own cut, and on the data as the sweep shows
-                    // them: each run's own alignment waits for its end.
-                    if let Some(Ok(cut)) = self.stored_outline().map(|o| o.with_cut(&job.cut, job.config.split())) {
-                        self.show_to_fit(cut);
+                match added {
+                    Err(e) => {
+                        // Fitted, but not kept.
+                        sweep.failed += 1;
+                        self.log_error(step_failed(&sweep_words(&combo), &e.0));
+                        sweep.made.push(combo);
+                        self.draw_sweep_chart(sweep.chart());
                     }
-                    self.show_fit_of(&outcome.fit, None);
-                    self.draw_sweep_chart(sweep.chart());
+                    Ok(kept) if outcome.cancelled => {
+                        sweep.cancelled = true;
+                        sweep.cancelled_run = kept.map(Kept::run);
+                    }
+                    Ok(kept) => {
+                        let run = kept.map(Kept::run);
+                        sweep.made.push(combo.clone());
+                        sweep.results.push((combo, outcome.fit.clone(), run));
+                        // On its own cut, and on the data as the sweep shows
+                        // them: each run's own alignment waits for its end.
+                        if let Some(Ok(cut)) = self.stored_outline().map(|o| o.with_cut(&job.cut, job.config.split())) {
+                            self.show_to_fit(cut);
+                        }
+                        self.show(Show::Fit(&outcome.fit, run, log.history().collect()));
+                        self.draw_sweep_chart(sweep.chart());
+                    }
                 }
             }
         }
@@ -1205,28 +1155,22 @@ impl App {
     /// the fit settings." The fits that failed are in the message log.
     fn finish_sweep(&mut self, sweep: Sweep) {
         let duration = format_duration(sweep.started.elapsed().as_secs_f64());
-        let best = sweep
-            .results
-            .iter()
-            .fold(None::<&(Vec<(Axis, AxisValue)>, FitResult)>, |b, r| match b {
-                Some(b) if b.1.rms_deviation() <= r.1.rms_deviation() => Some(b),
-                _ => Some(r),
-            })
-            .cloned();
+        let best = sweep.best().cloned();
         let runs = count(sweep.results.len());
         let mut status = match &best {
-            Some((combo, fit)) => {
+            Some((combo, fit, run)) => {
                 if !sweep.cancelled {
                     self.apply_best(combo);
                 }
                 // The run on screen is the best fit's, not the last step's,
-                // on the cut it was fitted on: what is saved or exported of
-                // it takes its settings.
-                let run = self.projects.runs().iter().rev().find(|r| &r.result == fit).cloned();
-                if let Some(run) = &run {
-                    self.projects.shown_run = Some(run.number);
+                // on the cut it was fitted on, with its own history: what is
+                // saved or exported of it takes its settings.
+                match run.and_then(|n| self.projects.run(n)).cloned() {
+                    Some(run) => self.show_run(&run),
+                    None => {
+                        self.show(Show::Fit(fit, None, Vec::new()));
+                    }
                 }
-                self.show_fit_of(fit, run.as_deref());
                 let args = [
                     ("count", runs),
                     ("duration", duration.into()),
@@ -1236,7 +1180,10 @@ impl App {
                 i18n::tf(if sweep.cancelled { "fitting-sweep-cancelled-best" } else { "fitting-sweep-done-best" }, &args)
             }
             None => {
-                self.show_fit_before();
+                // The run a fit cancelled before any finished was stored as
+                // (or the finished run kept in its place), else what was
+                // shown before.
+                self.show_kept(sweep.cancelled_run);
                 i18n::t(if sweep.cancelled { "fitting-sweep-cancelled-none" } else { "fitting-sweep-none" })
             }
         };
@@ -1393,6 +1340,7 @@ impl App {
             failed: 0,
             cancelled: false,
             best_shown: None,
+            cancelled_shown: None,
             last: None,
             started: Instant::now(),
             first_message: self.messages.next_number(),
@@ -1450,8 +1398,7 @@ impl App {
             let (config, opt) = combination_configs(&all.base, opt, combo);
             match outline.cut(config.split()) {
                 Ok(airfoil) => {
-                    self.main_plot.clear_items();
-                    self.loss.reset();
+                    self.show_job_starting();
                     let live = Live::new(airfoil.display_name(), self.live_mode);
                     let job = FitJob::start(config, opt, airfoil, live);
                     self.running = Some(Running::Airfoils(job, all));
@@ -1474,7 +1421,6 @@ impl App {
     /// as Fit spline keeps one, and ends the job.
     fn finish_airfoil_step(&mut self, job: &mut FitJob, mut all: Box<Airfoils>) {
         let log = job.live.log();
-        self.loss.set_data(log.history().collect());
         let key = all.keys[all.index];
         let name = all.name().to_string();
         let combo = all.combos[all.step].clone();
@@ -1505,15 +1451,20 @@ impl App {
                         all.failed_here = true;
                         self.log_error(step_failed(&what, &e.0));
                     }
-                    Ok(_) if outcome.cancelled => {}
-                    Ok(_) => {
+                    Ok(kept) if outcome.cancelled => {
+                        if self.projects.of_current(key) {
+                            all.cancelled_shown = kept.map(Kept::run);
+                        }
+                    }
+                    Ok(kept) => {
                         all.last = Some(key);
                         let chord = self.chord_while_fitting(Some(key));
                         self.main_plot.show_curves(placed_curves(outcome.fit.curves(), chord.as_ref()), false);
                         // The airfoil on screen shows its best fit at the end.
                         let rms = outcome.fit.rms_deviation();
-                        if self.projects.of_current(key) && all.best_shown.is_none_or(|(best, _)| rms < best) {
-                            all.best_shown = Some((rms, self.projects.shown_run));
+                        let run = kept.map(Kept::run).filter(|_| self.projects.of_current(key));
+                        if let Some(run) = run.filter(|_| all.best_shown.is_none_or(|(best, _)| rms < best)) {
+                            all.best_shown = Some((rms, run));
                         }
                     }
                 }
@@ -1562,21 +1513,13 @@ impl App {
         self.explorer.forget_points();
         self.refresh_comparison();
         match &self.airfoil {
-            Some(a) => {
-                if let Some((_, Some(run))) = all.best_shown {
-                    self.projects.shown_run = Some(run);
-                }
-                let coords = a.coordinates.clone();
-                self.main_plot.set_data(&coords);
-                match self.projects.shown().cloned() {
-                    Some(run) => self.show_run(&run),
-                    None => self.show_current_fit(),
-                }
-            }
+            // Its best new run, else the run a cancel left of it, else what
+            // was shown before.
+            Some(_) => self.show_kept(all.best_shown.map(|(_, run)| run).or(all.cancelled_shown)),
             // None was: the last one fitted shows.
             None => match all.last.and_then(|key| self.projects.last_run_of(key).cloned()) {
                 Some(run) => self.show_run(&run),
-                None => self.main_plot.set_data(&[]),
+                None => self.clear_airfoil(),
             },
         }
         self.explorer.follow.end();

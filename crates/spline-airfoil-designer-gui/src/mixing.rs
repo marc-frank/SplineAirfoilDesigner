@@ -1212,7 +1212,7 @@ impl App {
             _ => None,
         };
         let of_row = row.and_then(|r| self.projects.run_of_row(r)).filter(|r| r.is_mix() && r.search.is_none());
-        of_row.or_else(|| self.projects.shown().filter(|r| r.is_mix())).map(|r| r.number)
+        of_row.or_else(|| self.shown().filter(|r| r.is_mix())).map(|r| r.number)
     }
 
     /// The project's stored mixes, newest first: the run of each and its

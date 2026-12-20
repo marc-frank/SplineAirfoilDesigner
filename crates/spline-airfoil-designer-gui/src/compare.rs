@@ -131,7 +131,7 @@ impl App {
         let fitting = self.fitting();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let plot = &self.main_plot;
-        (self.projects.stamp, self.projects.shown_run, self.plotted(), fitting, Rc::as_ptr(&table) as usize).hash(&mut h);
+        (self.projects.stamp, self.shown_run(), self.plotted(), fitting, Rc::as_ptr(&table) as usize).hash(&mut h);
         (plot.data_stamp(), plot.curve_density, plot.show_curve).hash(&mut h);
         // The names are in the language of the window.
         i18n::active().tag().hash(&mut h);
@@ -143,7 +143,7 @@ impl App {
         let mut comparing = Comparing { key: Some(key), ..Default::default() };
         // While a fit runs no run is on the sheet: every selected run of
         // its airfoil is compared, nearest the current row.
-        let shown = if fitting { None } else { self.projects.shown_run };
+        let shown = if fitting { None } else { self.shown_run() };
         comparing.shown = shown;
         let at = shown
             .and_then(|_| self.shown_place(&table))
@@ -220,7 +220,7 @@ impl App {
     /// Stop comparing (the title row's x icon, Esc): only the shown run
     /// stays selected.
     pub(crate) fn stop_comparing(&mut self) {
-        let shown = self.projects.shown_run;
+        let shown = self.shown_run();
         let table = self.table();
         let row = shown.and_then(|_| self.shown_place(&table)).map(|i| table.order[i]);
         self.projects.selected.clear();
@@ -286,10 +286,10 @@ impl App {
             ("fit", String::new())
         } else if self.fit_failed().is_some() {
             ("none", String::new())
-        } else if let Some(run) = self.projects.shown() {
+        } else if let Some(run) = self.shown() {
             let held = self.projects.selected.iter().any(|&row| holds(row, run));
             (if held { "run" } else { "unselected" }, run.number.to_string())
-        } else if self.fit.is_some() {
+        } else if self.fit().is_some() {
             ("fit", String::new())
         } else {
             ("none", String::new())

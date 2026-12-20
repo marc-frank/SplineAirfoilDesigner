@@ -609,7 +609,7 @@ impl App {
         // A fit of no file and no name is titled as what it is.
         let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
         let run = self.reported_run().map(|(_, r)| r);
-        let curves = self.fit.as_ref().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
+        let curves = self.fit().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
         let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix));
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
@@ -624,7 +624,7 @@ impl App {
     /// The report panel of the shown fit, made when the fit changed; false
     /// without a fit.
     pub fn ensure_report_panel(&mut self) -> bool {
-        let (Some(fit), Some(airfoil)) = (self.fit.as_mut(), &self.airfoil) else {
+        let (Some(fit), Some(airfoil)) = (self.fit(), &self.airfoil) else {
             self.report_panel = None;
             return false;
         };
@@ -637,7 +637,8 @@ impl App {
             return true;
         }
         let (curves, degree) = (fit.curves(), fit.degree);
-        let shape = if let Some(report) = &mut fit.report {
+        let mut report = fit.report.clone();
+        let shape = if let Some(report) = &mut report {
             // A stored report is shown as it was measured, at once; only
             // what it lacks (a report of a file written before that was
             // measured, or of the import of formats 1 and 2) is measured
@@ -647,13 +648,15 @@ impl App {
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
             lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
         } else {
-            fit.report = Some(spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
+            report = Some(spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
             None
         };
         // Empty without a file or a name: copied as "Fit report", in the
         // language of the copy.
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
-        let report = fit.report.clone().expect("made above");
+        let report = report.expect("made above");
+        // Kept with the curve, so the verdict and the groups read it.
+        self.keep_report(report.clone());
         let chord = Chord::of_curves(&curves);
         self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
         true
@@ -668,7 +671,7 @@ impl App {
             let run = self.projects.search_result(search)?.clone();
             return Some((Some(*s), run));
         }
-        self.projects.shown().map(|r| (None, r.clone()))
+        self.shown().map(|r| (None, r.clone()))
     }
 
     /// A tolerance search's own facts, for the report of its row: its
@@ -711,7 +714,7 @@ impl App {
     /// its points are points of its own curve, so nothing measured against
     /// them is shown.
     pub(crate) fn shows_mix(&self) -> bool {
-        !self.fitting() && self.projects.shown().is_some_and(Run::is_mix)
+        !self.fitting() && self.shown().is_some_and(Run::is_mix)
     }
 
     /// The tolerance the shown fit is measured against, with what it
@@ -806,7 +809,7 @@ impl App {
         if self.fitting() || self.fit_failed().is_some() {
             return notices;
         }
-        let (Some(fit), Some(airfoil)) = (self.fit.as_ref(), self.airfoil.as_ref()) else { return notices };
+        let (Some(fit), Some(airfoil)) = (self.fit(), self.airfoil.as_ref()) else { return notices };
         let Some(report) = fit.report.as_ref() else { return notices };
         let reported = self.reported_run();
         let run = reported.as_ref().map(|(_, r)| r);
@@ -874,7 +877,7 @@ impl App {
         // report instead. A mix has no data its curve could lie off (its
         // outline is points of that curve): where it lies is a fact of the
         // report ([`chord_facts`]).
-        if self.projects.shown().is_some_and(|r| r.transform.is_none() && !r.is_mix()) && data_at_unit_chord(&airfoil.coordinates) {
+        if self.shown().is_some_and(|r| r.transform.is_none() && !r.is_mix()) && data_at_unit_chord(&airfoil.coordinates) {
             let key = fit_key(fit);
             let chord = match self.report_panel.as_ref().filter(|p| p.key == key) {
                 Some(panel) => panel.chord,
@@ -957,7 +960,7 @@ impl App {
             let full = tf("plots-verdict-failed-full", &[("reason", e.trim_end_matches('.').into())]);
             return Some(Verdict { lamp: Some(Glyph::Cross), short: t("plots-verdict-failed"), full });
         }
-        let fit = self.fit.as_ref()?;
+        let fit = self.fit()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
         if run.as_ref().is_some_and(Run::is_mix) {
@@ -1077,7 +1080,7 @@ impl App {
             let what = if self.airfoil.is_some() { t("plots-report-empty-airfoil") } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }
-        let fit = self.fit.clone().expect("a report has a fit");
+        let fit = self.fit().cloned().expect("a report has a fit");
         let report = self.report_panel.as_ref().expect("made above").report.clone();
         // An airfoil's shape has its chart.
         let shape_drawn = report.shape.is_some();
@@ -1139,7 +1142,7 @@ impl App {
             c.mix = Some(run.number);
         }
         c.verdict = self.verdict();
-        c.aligned = self.projects.shown().and_then(|r| r.aligned_to());
+        c.aligned = self.shown().and_then(|r| r.aligned_to());
         c.notices = self.notices();
         // A search's own facts.
         if let Some(search) = search_row.and_then(|s| self.projects.search(s)) {
@@ -1383,7 +1386,7 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
                 // Measured the first time it is drawn.
                 if self.report_panel.as_ref().is_some_and(|panel| panel.shape.is_none()) {
-                    let shape = self.fit.as_ref().and_then(|f| spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
+                    let shape = self.fit().and_then(|f| spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
                     if let Some(panel) = self.report_panel.as_mut() {
                         panel.shape = Some(shape);
                     }
