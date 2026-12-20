@@ -1243,9 +1243,6 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     h.state_mut().select_run(Row::Run(run.number));
     h.run_steps(2);
     assert_eq!(h.state().mix_run_target(), Some(run.number));
-    // The log's info box names its method: Mix, no optimizer.
-    let info = h.state().info();
-    assert!(info.pairs.iter().any(|(k, v)| k == "Optimizer" && v == "Mix"), "{:?}", info.pairs);
     menu_item(&mut h, "Runs", "Adjust mix");
     let app = h.state();
     assert_eq!(app.mode, Mode::Mixing);
@@ -2739,11 +2736,6 @@ fn a_stored_mix_says_nothing_of_a_solver() {
         for label in ["G0 at corners", "Smoothing"] {
             assert_eq!(curve.iter().any(|(l, _)| l == label), solved, "{label}: {curve:?}");
         }
-        let info = h.state().info();
-        for label in SOLVER.into_iter().chain(["G0 at corners"]) {
-            assert_eq!(info.pairs.iter().any(|(l, _)| l == label), solved, "{label}: {:?}", info.pairs);
-        }
-        assert_eq!(info.pairs.iter().any(|(l, _)| l == "RMS deviation"), solved, "{:?}", info.pairs);
     }
     shot(&mut h, "mixing_stored_row");
     // The log's cells, and where they sort among the runs of one airfoil:
@@ -3217,9 +3209,6 @@ fn a_stored_mix_shown_has_no_deviation() {
         assert_eq!(h.state().verdict().is_none(), mix);
         assert_eq!(h.state_mut().report_facts("Deviation").is_none(), mix);
         assert_eq!(h.query_all_by_label_contains("Max deviation ").count() == 0, mix, "the report's sentence");
-        for label in ["Max deviation", "RMS deviation"] {
-            assert_eq!(h.state().info().pairs.iter().any(|(l, _)| l == label), !mix);
-        }
         let text = copied(h);
         assert_eq!(!text.contains("deviation") && !text.contains("ounding"), mix, "{text}");
         assert!(text.contains("Degree\t"), "{text}");

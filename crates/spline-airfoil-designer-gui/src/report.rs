@@ -671,6 +671,42 @@ impl App {
         self.projects.shown().map(|r| (None, r.clone()))
     }
 
+    /// A tolerance search's own facts, for the report of its row: its
+    /// target and tolerance, the control points it started from and ended
+    /// on, the deviation it reached, its result and its effort.
+    fn search_facts(&self, search: &spline_airfoil_designer::project::Search) -> Vec<(String, String)> {
+        let (c, o, outcome) = (&search.spline_config, &search.optimization_config, &search.outcome);
+        let result = if outcome.cancelled {
+            t("runlog-result-cancelled")
+        } else if outcome.met {
+            t("runlog-result-within")
+        } else {
+            t("runlog-result-not-reached")
+        };
+        // Of the fit it ended on, written as the sidebar's readout.
+        let ended_on = self.projects.search_result(search).map(|r| crate::sidebar::count_text(&r.result.section_counts()));
+        let mut pairs = vec![
+            (t("runlog-info-tolerance-search"), search.number.to_string()),
+            (t("runlog-info-target"), o.tolerance_metric.label().to_string()),
+            (t("runlog-info-tolerance"), number(search.tolerance(), ".3e")),
+            (t("runlog-info-start-count"), c.num_control_points.to_string()),
+            (t("runlog-info-control-points"), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
+            (t("runlog-info-max-deviation"), number(outcome.max_deviation, ".3e")),
+            (t("runlog-info-result"), result),
+            (t("runlog-info-fits"), outcome.fits.to_string()),
+            (t("runlog-info-evaluations"), outcome.evaluations.to_string()),
+            (t("runlog-info-time"), format_duration(outcome.seconds)),
+        ];
+        // With an RMS target, its value beside the largest deviation.
+        if o.tolerance_metric == ToleranceMetric::RmsDeviation {
+            let rms = self.projects.search_result(search).and_then(|r| r.result.report.as_ref()).map(|r| r.rms_deviation);
+            if let Some(rms) = rms {
+                pairs.insert(5, (t("runlog-info-rms-deviation"), number(rms, ".3e")));
+            }
+        }
+        pairs
+    }
+
     /// Whether a stored mix is on screen, not a running or failed fit:
     /// its points are points of its own curve, so nothing measured against
     /// them is shown.
@@ -989,6 +1025,13 @@ impl App {
         (c.selection, c.title)
     }
 
+    /// The Report tab's lines under its title: the airfoil and the date,
+    /// then what its file says of it.
+    #[cfg(test)]
+    pub fn report_sub(&mut self) -> Vec<String> {
+        self.report_content().sub
+    }
+
     /// The facts (label, value) of the report's group `name`; None where
     /// the report has no such group.
     #[cfg(test)]
@@ -1049,9 +1092,9 @@ impl App {
             _ => t("plots-report-title-fit"),
         };
         let mut c = Content { title, ..Default::default() };
-        // The airfoil and the date, then what its file says of it.
-        let info = self.info();
-        let (name, description) = info.airfoil.clone().unwrap_or_default();
+        // The airfoil on screen, whose fit this is, and the date; then what
+        // its file says of it.
+        let (name, description) = self.airfoil.as_ref().map(|a| (a.display_name().to_string(), a.description().map(String::from))).unwrap_or_default();
         let date = run.map(|r| r.timestamp.chars().take(16).collect::<String>().replace('T', " ")).filter(|d| !d.is_empty());
         c.sub.push([Some(name), date].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "));
         if let Some(d) = description {
@@ -1098,9 +1141,9 @@ impl App {
         c.verdict = self.verdict();
         c.aligned = self.projects.shown().and_then(|r| r.aligned_to());
         c.notices = self.notices();
-        // A search's own facts, as the explorer's info box gave them.
-        if search_row.is_some() && !info.pairs.is_empty() {
-            let facts = info.pairs.iter().map(|(l, v)| fact(l.clone(), v.clone())).collect();
+        // A search's own facts.
+        if let Some(search) = search_row.and_then(|s| self.projects.search(s)) {
+            let facts = self.search_facts(search).into_iter().map(|(l, v)| fact(l, v)).collect();
             c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None, caution: None });
         }
         // Deviation; none of a mix, which was fitted to no points.
