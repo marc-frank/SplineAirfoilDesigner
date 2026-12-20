@@ -363,7 +363,12 @@ pub fn step_words(from: &Settings, to: &Settings) -> String {
         s.stop_sweeps();
         s
     };
-    let (plain_from, plain_to) = (values(from), values(to));
+    let (mut plain_from, plain_to) = (values(from), values(to));
+    // With Auto checked in both the tolerance is the airfoil's, not a
+    // setting the step changed.
+    if from.auto_tolerance && to.auto_tolerance {
+        plain_from.tolerance = plain_to.tolerance;
+    }
     let before = differences(&plain_to, &plain_from);
     let after = differences(&plain_from, &plain_to);
     let mut keys: Vec<&'static str> = after.iter().map(|d| d.key).collect();

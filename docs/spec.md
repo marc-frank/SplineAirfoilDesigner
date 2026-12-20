@@ -1697,6 +1697,8 @@ Quiet changes: the automatic tolerance set when an airfoil loads, `size_sidebar`
 
 [Rust: this history is the settings' and is the one Undo and Redo take in Fitting; in Mixing they take the mix's history (19.25).]
 
+[Rust: with Auto checked the tolerance is the airfoil's on screen, not a setting. A step restored by undo or redo takes it again from that airfoil (`update_auto_tolerance`), and Edit names no tolerance change between two steps that both have Auto checked. Before, a step brought back the automatic tolerance of the airfoil open when it was taken, and Edit named it (`Undo max deviation and degree`).]
+
 ### 19.9 Advanced badge
 
 Tracked fields: `("Per junction", text)`, `("Smoothing", spin)`, `("Junctions", check)`. The baseline (value and display text of each) is taken after the section is built and again once the window is constructed. A field counts as changed when it is visible within the Advanced content (regardless of collapse) and its value (text stripped; checked; index; numeric value) differs from its baseline. Badge text `"{k} changed"` (empty when none); tooltip `Changed this session:` followed by one line per field `"{name}: {old} → {new}"` (texts: check boxes `on`/`off`; spin boxes their displayed text; empty text `(blank)`). Updated on every change of these fields and from 19.6.
