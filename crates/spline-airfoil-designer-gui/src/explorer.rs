@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{self, Key, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::{format_duration, number};
-use spline_airfoil_designer::geometry::{AirfoilData, Cut};
+use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::geometry::Cut;
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
 
@@ -643,18 +643,6 @@ impl ExplorerState {
 /// text (a gap on each side).
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 const ROW_HEIGHT: f32 = 28.0;
-
-/// What the report column's header says (the run details, once the info
-/// box under the table): of an airfoil its name and what
-/// its file says of it (the first line, where that is more than the name),
-/// then a note or the facts of the selected run or search.
-pub(crate) struct Info {
-    pub airfoil: Option<(String, Option<String>)>,
-    /// What to select, where nothing or several are (the tests read it).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub note: Option<String>,
-    pub pairs: Vec<(String, String)>,
-}
 
 /// Tables of points in their box: a band of column heads that stays in
 /// view, and under it a row a point, its numbers in tabular digits and
@@ -1688,100 +1676,7 @@ impl App {
             _ => false,
         }
     }
-
-    /// What the info box says.
-    pub(crate) fn info(&self) -> Info {
-        let named = |a: &AirfoilData| (a.display_name().to_string(), a.description().map(String::from));
-        // The airfoil of the one run or search selected, else the one on screen.
-        let of = |key: AirfoilKey| {
-            let airfoil = self.projects.file.as_ref().and_then(|f| f.airfoil(key))?;
-            Some((airfoil.outline.display_name().to_string(), airfoil.outline.description().map(String::from)))
-        };
-        let shown = self.airfoil.as_ref().map(named);
-        let k = self.projects.selected.len();
-        if k == 0 {
-            return Info { airfoil: shown, note: Some(i18n::t("runlog-select-run-details")), pairs: vec![] };
-        }
-        if k > 1 {
-            return Info { airfoil: shown, note: Some(self.selection_words()), pairs: vec![] };
-        }
-        let row = *self.projects.selected.iter().next().unwrap();
-        if let Some(search) = row.search().and_then(|s| self.projects.search(s)) {
-            let (c, o, outcome) = (&search.spline_config, &search.optimization_config, &search.outcome);
-            let start = c.num_control_points.to_string();
-            let result = if outcome.cancelled {
-                i18n::t("runlog-result-cancelled")
-            } else if outcome.met {
-                i18n::t("runlog-result-within")
-            } else {
-                i18n::t("runlog-result-not-reached")
-            };
-            // Of the fit it ended on, written as the sidebar's readout.
-            let ended_on = self.projects.search_result(search).map(|r| crate::sidebar::count_text(&r.result.section_counts()));
-            let mut pairs = vec![
-                (i18n::t("runlog-info-tolerance-search"), search.number.to_string()),
-                (i18n::t("runlog-info-target"), o.tolerance_metric.label().to_string()),
-                (i18n::t("runlog-info-tolerance"), number(search.tolerance(), ".3e")),
-                (i18n::t("runlog-info-start-count"), start),
-                (i18n::t("runlog-info-control-points"), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
-                (i18n::t("runlog-info-max-deviation"), number(outcome.max_deviation, ".3e")),
-                (i18n::t("runlog-info-result"), result),
-                (i18n::t("runlog-info-fits"), outcome.fits.to_string()),
-                (i18n::t("runlog-info-evaluations"), outcome.evaluations.to_string()),
-                (i18n::t("runlog-info-time"), format_duration(outcome.seconds)),
-            ];
-            // With an RMS target, its value beside the largest deviation.
-            if o.tolerance_metric == ToleranceMetric::RmsDeviation {
-                let rms = self.projects.search_result(search).and_then(|r| r.result.report.as_ref()).map(|r| r.rms_deviation);
-                if let Some(rms) = rms {
-                    pairs.insert(5, (i18n::t("runlog-info-rms-deviation"), number(rms, ".3e")));
-                }
-            }
-            return Info { airfoil: of(search.airfoil), note: None, pairs };
-        }
-        let Some(run) = self.projects.run_of_row(row) else { return Info { airfoil: shown, note: None, pairs: vec![] } };
-        // What the run did, under the names of the table's columns: the
-        // sections and their control points as the sidebar's readout writes
-        // them, the continuity its curve has at each junction (G0 where
-        // one sat on a corner, none for one section), and whether it
-        // looked for corners at all.
-        let (c, o, r) = (&run.spline_config, &run.optimization_config, &run.result);
-        let yes_no = |b: bool| i18n::t(if b { "runlog-yes" } else { "runlog-no" });
-        let mut pairs = vec![
-            (i18n::t("runlog-info-optimizer"), run.method_name().to_string()),
-            (i18n::t("runlog-info-degree"), c.degree.to_string()),
-            (i18n::t("runlog-info-control-points"), crate::sidebar::count_text(&r.section_counts())),
-        ];
-        if let Some(junctions) = run.curve_continuity().filter(|j| !j.is_empty()) {
-            pairs.push((i18n::t("runlog-info-continuity"), junctions.join(", ")));
-        }
-        // A mix, which nothing solved or fitted to points, has no such
-        // setting, nor a tolerance, a deviation or what is said of a solver.
-        if run.is_mix() {
-            return Info { airfoil: of(run.airfoil), note: None, pairs };
-        }
-        pairs.push((i18n::t("runlog-info-g0-at-corners"), yes_no(c.split_at_corners)));
-        if let Some(t) = o.tolerance {
-            pairs.push((i18n::t("runlog-info-target"), o.tolerance_metric.label().to_string()));
-            pairs.push((i18n::t("runlog-info-tolerance"), number(t, ".3e")));
-        }
-        // The deviations of the report; the solver's error only for a run
-        // without one (as the sidebar's readout).
-        match &r.report {
-            Some(rep) => {
-                pairs.push((i18n::t("runlog-info-max-deviation"), number(rep.max_deviation, ".3e")));
-                pairs.push((i18n::t("runlog-info-rms-deviation"), number(rep.rms_deviation, ".3e")));
-            }
-            None => pairs.push((i18n::t("runlog-info-rms-error"), number(r.final_error, ".3e"))),
-        }
-        pairs.extend([
-            (i18n::t("runlog-info-iterations"), r.num_iterations.to_string()),
-            (i18n::t("runlog-info-evaluations"), r.num_evaluations.to_string()),
-            (i18n::t("runlog-info-time"), format_duration(r.elapsed_seconds)),
-            (i18n::t("runlog-info-converged"), yes_no(r.converged)),
-        ]);
-        Info { airfoil: of(run.airfoil), note: None, pairs }
-    }}
+}
 
 #[cfg(test)]
 mod i18n_tests {

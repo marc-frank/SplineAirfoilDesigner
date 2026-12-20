@@ -4312,26 +4312,9 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         assert_eq!(run.control_points_per_section(), 8);
     }
     shot(&mut h, "n_flap_corner_fit");
-    // The info box and the table's Per junction say what each run's curve
-    // is: G0 where it joined a sharp nose.
-    let runs: Vec<(String, u32)> = h.state().projects.runs().iter().map(|r| (h.state().projects.airfoil_name(r.airfoil).to_string(), r.number)).collect();
-    let mut said = Vec::new();
-    for (airfoil, number) in &runs {
-        h.state_mut().projects.selected = [Row::Run(*number)].into();
-        let info = h.state().info();
-        let fact = |label: &str| info.pairs.iter().find(|(l, _)| l == label).map(|(_, v)| v.clone());
-        said.push((airfoil.clone(), fact("Continuity"), fact("G0 at corners"), fact("Control points")));
-    }
-    let some = |text: &str| Some(text.to_string());
-    assert_eq!(
-        said,
-        vec![
-            ("wedge".to_string(), some("G0"), some("yes"), some("2 × 8")),
-            // The fit with Corners switched off: its nose is G3.
-            ("wedge".to_string(), some("G3"), some("no"), some("2 × 8")),
-            ("flapped".to_string(), some("G0"), some("yes"), some("2 × 8")),
-        ]
-    );
+    // The table's Per junction says what each run's curve is: G0 where it
+    // joined a sharp nose (the fit with Corners switched off: G3).
+    let runs: Vec<u32> = h.state().projects.runs().iter().map(|r| r.number).collect();
     let cells = |h: &Harness<'static, App>, name: &str| -> Vec<String> {
         let column = crate::runs::COLUMNS.iter().position(|c| c.name == name).unwrap();
         h.state().run_rows().iter().map(|(_, cells)| cells[column].1.clone()).collect()
@@ -4344,7 +4327,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     // Loading such a run's settings sets the sidebar to what was set: G3,
     // corners looked for.
     h.state_mut().settings.continuity = 1;
-    h.state_mut().load_settings(Row::Run(runs[0].1));
+    h.state_mut().load_settings(Row::Run(runs[0]));
     h.run_steps(2);
     assert_eq!((h.state().settings.continuity, h.state().settings.corners), (3, true));
 }
@@ -4391,10 +4374,10 @@ fn control_points_that_differ_read_per_section() {
     }
     shot(&mut h, "counts_per_section");
     let differ = h.state().projects.runs()[0].number;
-    let info = |h: &Harness<'static, App>| h.state().info().pairs.iter().find(|(l, _)| l == "Control points").map(|(_, v)| v.clone());
+    let info = |h: &mut Harness<'static, App>| h.state_mut().report_facts("Curve").and_then(|facts| facts.into_iter().find(|(l, _)| l == "Control points")).map(|(_, v)| v);
     h.state_mut().projects.selected = [Row::Run(differ)].into();
     h.run_steps(3);
-    assert_eq!(info(&h).as_deref(), Some("13, 12"));
+    assert_eq!(info(&mut h).as_deref(), Some("13, 12"));
     assert_eq!(h.state_mut().report_what().as_deref(), Some("A fixed-count fit of 13, 12 control points."));
     assert_eq!(h.state_mut().point_table(2).about, "diamond: degree 5, 13, 12 control points");
     // The report's Control points, with the chain's count under it.
@@ -4410,7 +4393,7 @@ fn control_points_that_differ_read_per_section() {
     let alike = h.state().projects.runs().last().unwrap().number;
     h.state_mut().projects.selected = [Row::Run(alike)].into();
     h.run_steps(3);
-    assert_eq!(info(&h).as_deref(), Some("2 × 8"));
+    assert_eq!(info(&mut h).as_deref(), Some("2 × 8"));
     // The run table: each section's where they differ, sorted by the total
     // of the sections (16, 24, 25).
     {
@@ -4583,7 +4566,7 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
         // The table's first row is selected, as by a click on it: 2412's
         // folder (two runs each, in the order of the project), its best
-        // run shown in the plots, on its airfoil, and in the info box; the
+        // run shown in the plots, on its airfoil, and in the report; the
         // folder opens to it, 0012's stays closed.
         let runs = app.projects.runs();
         let best = app.projects.best_run_of(ids[0]).unwrap().clone();
@@ -4592,20 +4575,20 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[0]]);
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), best.result.section_counts());
-        let info = app.info();
-        assert_eq!((info.airfoil.unwrap().0.as_str(), info.note, info.pairs[0].1.as_str()), ("naca2412", None, "VarPro LM"));
         // The sidebar has the settings of the last run, as the work was left.
         assert_eq!(app.settings.control_points.value.value as usize, runs[3].spline_config.num_control_points);
         assert_ne!(runs[0].spline_config.num_control_points, runs[3].spline_config.num_control_points);
     }
+    assert!(again.state_mut().report_sub()[0].starts_with("naca2412, "));
     // No list of the airfoils in the Data section: its name, as a label.
     assert_eq!(again.query_all_by_label("naca2412").count(), 5, "its folder and two runs in the table, the Data section and the sheet's title");
 
     // Removing an airfoil takes its runs along; restoring brings both back.
     h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
-    // (The info box stays with the selected run, one of the other airfoil.)
-    assert_eq!(h.state().info().airfoil.unwrap().0, "naca2412");
+    // The report names the airfoil on screen, whose run it reports, not
+    // the airfoil of the run still selected.
+    assert!(h.state_mut().report_sub()[0].starts_with("naca0012, "));
     assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the table, the Data section and the sheet's title");
     h.state_mut().confirm_remove_airfoil();
     h.run_steps(3);
@@ -5863,26 +5846,17 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     shot(&mut h, "x_table_selected");
     assert!(h.query_by_label(&format!("Run {number}")).is_some());
     {
-        let info = h.state().info();
-        assert_eq!(info.airfoil, Some(("as5045".to_string(), Some(said.to_string()))));
-        assert_eq!(info.note, None);
-        let labels: Vec<&str> = info.pairs.iter().map(|(label, _)| label.as_str()).collect();
-        assert_eq!(labels[..5], ["Optimizer", "Degree", "Control points", "Continuity", "G0 at corners"]);
-        assert_eq!(info.pairs[0].1, "VarPro LM");
-        assert!(!labels.contains(&"Airfoil"));
-        assert_eq!(info.pairs[2..5], [("Control points".to_string(), "2 × 10".to_string()), ("Continuity".to_string(), "G3".to_string()), ("G0 at corners".to_string(), "yes".to_string())]);
-        assert!(labels.contains(&"RMS deviation") && !labels.contains(&"RMS error") && !labels.contains(&"Corners"));
+        let sub = h.state_mut().report_sub();
+        assert!(sub[0].starts_with("as5045, ") && sub[1] == said, "{sub:?}");
     }
     // An airfoil without a file has no description.
     let text: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     h.state_mut().paste_text(&text);
     load_offered(&mut h);
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "Pasted airfoil");
-    assert_eq!(h.state().info().airfoil.unwrap().0, "as5045");
     h.state_mut().projects.selected.clear();
     h.run_steps(3);
     assert!(h.query_by_label(said).is_none());
-    assert_eq!(h.state().info().airfoil, Some(("Pasted airfoil".to_string(), None)));
     shot(&mut h, "x_table_pasted");
 }
 
@@ -6921,9 +6895,6 @@ fn a_run_of_another_section_count_draws_on_its_own_sections() {
     h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     assert_eq!(shown(&h), (2, 2));
-    // The info box says what its settings give its one junction.
-    let info = h.state().info();
-    assert_eq!(info.pairs.iter().find(|(label, _)| label == "Continuity").map(|(_, v)| v.as_str()), Some("G3"));
 }
 
 /// A run whose report has no worst point and no inflection count, as every
@@ -15813,4 +15784,24 @@ fn undo_keeps_the_automatic_tolerance_of_the_airfoil_on_screen() {
     h.run_steps(2);
     assert_eq!(h.state().settings.degree.value.value, degree);
     assert_eq!(h.state().settings.tolerance, second, "the tolerance of the airfoil on screen");
+}
+
+/// The report's head names the airfoil on screen, whose run it reports,
+/// not the airfoil of a row selected before another was opened (review
+/// finding 21).
+#[test]
+fn the_report_names_the_airfoil_on_screen() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("0018", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(1)], "the selection stayed");
+    assert_eq!(h.state().projects.shown_run, Some(2), "the run shown");
+    let sub = h.state_mut().report_sub();
+    assert!(sub.first().is_some_and(|line| line.starts_with("naca0018, ")), "{sub:?}");
 }

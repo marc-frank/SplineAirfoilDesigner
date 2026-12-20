@@ -128,9 +128,8 @@ runlog-applied-search = Applied the settings of search { $search } (tolerance { 
 runlog-applied-run = Applied the settings of run { $run } ({ $optimizer }, degree { $degree }, { $count } control points, { $sections } sections)
 runlog-select-run-to-load = Select a run to load its settings
 
-## The report's run details
+## The facts of a tolerance search in the report's Search group
 
-runlog-select-run-details = Select a run to view details
 runlog-info-tolerance-search = Tolerance search
 runlog-info-target = Target
 runlog-info-tolerance = Tolerance
@@ -142,18 +141,9 @@ runlog-info-result = Result
 runlog-info-fits = Fits
 runlog-info-evaluations = Evaluations
 runlog-info-time = Time
-runlog-info-optimizer = Optimizer
-runlog-info-degree = Degree
-runlog-info-continuity = Continuity
-runlog-info-g0-at-corners = G0 at corners
-runlog-info-rms-error = RMS error
-runlog-info-iterations = Iterations
-runlog-info-converged = Converged
 runlog-result-cancelled = cancelled
 runlog-result-within = within the tolerance
 runlog-result-not-reached = tolerance not reached
-runlog-yes = yes
-runlog-no = no
 
 ## The report's Points tab
 

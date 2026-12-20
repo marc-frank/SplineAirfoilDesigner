@@ -140,9 +140,8 @@ runlog-applied-run = Einstellungen von Lauf { $run } übernommen ({ $optimizer }
     })
 runlog-select-run-to-load = Einen Lauf auswählen, um seine Einstellungen zu laden
 
-## Die Details eines Laufs im Bericht
+## Die Angaben einer Toleranzsuche in der Gruppe „Suche“ des Berichts
 
-runlog-select-run-details = Einen Lauf auswählen, um seine Details zu sehen
 runlog-info-tolerance-search = Toleranzsuche
 runlog-info-target = Kriterium
 runlog-info-tolerance = Toleranz
@@ -154,18 +153,9 @@ runlog-info-result = Ergebnis
 runlog-info-fits = Anpassungen
 runlog-info-evaluations = Auswertungen
 runlog-info-time = Rechenzeit
-runlog-info-optimizer = Optimierer
-runlog-info-degree = Grad
-runlog-info-continuity = Stetigkeit
-runlog-info-g0-at-corners = G0 an Ecken
-runlog-info-rms-error = RMS-Fehler
-runlog-info-iterations = Iterationen
-runlog-info-converged = Konvergiert
 runlog-result-cancelled = abgebrochen
 runlog-result-within = innerhalb der Toleranz
 runlog-result-not-reached = Toleranz nicht erreicht
-runlog-yes = ja
-runlog-no = nein
 
 ## Die Registerkarte „Punkte“ des Berichts
 
