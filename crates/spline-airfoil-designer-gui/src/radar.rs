@@ -797,6 +797,20 @@ impl RadarChart<'_> {
                 };
                 out.drag_started = grab.is_some();
             }
+            // A drag takes the keys from a control outside the chart, as a
+            // click would: a field drawn after the chart takes a number
+            // typed into it in the frame the drag begins, so the drag goes
+            // on from it, and has nothing left to write over the drag
+            // later. (Where the press itself moved its weight, on a track,
+            // the press is newer, and the field shows it.)
+            if out.drag_started {
+                let own = |id: egui::Id| id == self.id.with("centre") || (0..n).any(|i| id == self.id.with(("handle", i)));
+                ui.memory_mut(|m| {
+                    if let Some(id) = m.focused().filter(|&id| !own(id)) {
+                        m.surrender_focus(id);
+                    }
+                });
+            }
         }
         if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
             let moved = pos - origin;

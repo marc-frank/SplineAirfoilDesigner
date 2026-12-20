@@ -1289,19 +1289,28 @@ pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> 
     })
 }
 
-/// The text being typed into a numeric field, until it is committed.
-#[derive(Clone, Default)]
-struct EditBuffer(String);
+/// What was typed into a numeric field and not yet taken: the text, the
+/// value it was typed over, and the pass the field was last drawn in. It
+/// is the field's only while that value stays and the field is drawn pass
+/// after pass ([`number_body`]).
+#[derive(Clone)]
+struct EditBuffer {
+    text: String,
+    over: f64,
+    pass: u64,
+}
 
 /// Drops what is being typed into numeric fields, so they show their
-/// values again (after an undo or redo changed them).
+/// values again (after an undo or redo changed them, or with the mix of a
+/// project let go).
 pub fn forget_edits(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove_by_type::<EditBuffer>());
 }
 
 /// A spin box: a text field holding a number, with step arrows inside its
-/// frame (hidden while disabled); edits apply on Enter or when the field
-/// loses focus. Returns true when the value changed.
+/// frame (hidden while disabled). What is typed is taken on Enter or when
+/// the field lets go of the keys; until then the value stays. Returns true
+/// when the value changed.
 pub fn number_field(
     ui: &mut Ui,
     p: &Palette,
@@ -1332,8 +1341,17 @@ fn number_body(
     let enabled = state == State::Live;
     let (outer, frame_response) = ui.allocate_exact_size(Vec2::new(width.max(40.0), size::CONTROL_HEIGHT), Sense::hover());
     let background = ui.painter().add(egui::Shape::Noop);
-    let editing: Option<String> = ui.data(|d| d.get_temp::<EditBuffer>(buffer_id)).map(|b| b.0);
-    let mut text = editing.clone().unwrap_or_else(|| (fmt.format)(*value));
+    // What was typed and not yet taken, as long as the value is the one it
+    // was typed over and the field was drawn in the pass before. A value
+    // set since (a button, the weights chart, undo, a run's settings) is
+    // newer than the text; a field not drawn meanwhile (its column hidden
+    // or another mix's, its row scrolled away, its window closed) keeps
+    // nothing for later. Either way the field shows its value again.
+    let pass = ui.ctx().cumulative_pass_nr();
+    let mut typed: Option<EditBuffer> = ui
+        .data(|d| d.get_temp::<EditBuffer>(buffer_id))
+        .filter(|b| b.over == *value && (b.pass == pass || b.pass + 1 == pass));
+    let mut text = typed.as_ref().map_or_else(|| (fmt.format)(*value), |b| b.text.clone());
     let text_rect = egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - arrows, outer.bottom()));
     let edit = TextEdit::singleline(&mut text)
         .id(id)
@@ -1357,6 +1375,11 @@ fn number_body(
     }
     let mut response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
     let commit = |text: &str, value: &mut f64| {
+        // The text the value reads as was not typed: no change, however
+        // many more digits the value has than it shows.
+        if text == (fmt.format)(*value) {
+            return false;
+        }
         if let Some(v) = (fmt.parse)(text) {
             let v = v.clamp(range.0, range.1);
             if v != *value {
@@ -1366,23 +1389,30 @@ fn number_body(
         }
         false
     };
+    // Only an edit of the text is typed text: the keys entering or leaving
+    // the field, and the arrows, type nothing.
+    if response.changed() {
+        typed = Some(EditBuffer { text: text.clone(), over: *value, pass });
+    }
     if response.has_focus() {
         let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
         if up || down {
             let v = (fmt.step)(*value, if up { 1 } else { -1 }).clamp(range.0, range.1);
             changed |= v != *value;
             *value = v;
-            text = (fmt.format)(*value);
+            typed = None;
         }
-        ui.data_mut(|d| d.insert_temp(buffer_id, EditBuffer(text.clone())));
-    } else if editing.is_some() {
-        changed |= commit(&text, value);
-        ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
+    } else if let Some(b) = typed.take() {
+        // The keys left the field (Enter, Tab, a click elsewhere, a key
+        // that gives them up): what was typed is taken.
+        changed |= commit(&b.text, value);
     }
-    if response.lost_focus() && editing.is_some() {
-        changed |= commit(&text, value);
-        ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
-    }
+    ui.data_mut(|d| match typed {
+        Some(b) => {
+            d.insert_temp(buffer_id, EditBuffer { pass, ..b });
+        }
+        None => d.remove::<EditBuffer>(buffer_id),
+    });
     // Step chevrons in a strip at the right, shown while the field is under
     // the pointer or has the focus, gone while it is disabled.
     let arrow_rect = egui::Rect::from_min_max(egui::pos2(outer.right() - arrows, outer.top()), outer.max);
