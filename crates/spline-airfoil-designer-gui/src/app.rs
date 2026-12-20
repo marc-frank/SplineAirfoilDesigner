@@ -161,11 +161,18 @@ pub struct App {
     pub trace_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
-    /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
+    /// Ctrl+Enter was pressed, or Fit spline clicked: fit once the sidebar
+    /// has taken its fields.
     pub(crate) fit_requested: bool,
     /// Ctrl+S (false) or Ctrl+Shift+S (true) was pressed: save once a field
     /// being typed in has taken its text.
     save_requested: Option<bool>,
+    /// Ctrl+B was pressed: the left column hides or shows once a field
+    /// being typed in has taken its text.
+    column_toggle_requested: bool,
+    /// Ctrl+1 or Ctrl+2 was pressed: the mode switches once a field being
+    /// typed in has taken its text.
+    mode_requested: Option<crate::mixing::Mode>,
     /// The rules' adjustments of the latest edit of the settings: the row's
     /// key and its note ("Raised to 5 for G3"), until the next edit.
     pub adjusted: Vec<(&'static str, String)>,
@@ -332,6 +339,8 @@ impl App {
             open_submenu: None,
             fit_requested: false,
             save_requested: None,
+            column_toggle_requested: false,
+            mode_requested: None,
             adjusted: Vec::new(),
             discard_confirmed: false,
             file_slice: crate::actions::FILE_SLICE,
@@ -796,6 +805,17 @@ impl App {
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }
 
+    /// Whether the control that has the keys is in the left column shown:
+    /// the settings column in Fitting, the mix column in Mixing.
+    fn keys_in_left_column(&self, ctx: &egui::Context) -> bool {
+        let column = match self.mode {
+            crate::mixing::Mode::Fitting => Some(self.sidebar_rect),
+            crate::mixing::Mode::Mixing => self.mix.column_rect,
+        };
+        let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
+        self.sidebar_visible && column.zip(focused).is_some_and(|(c, r)| c.contains(r.rect.center()))
+    }
+
     /// Whether a column's drop-down is open, of the log or of the list of
     /// the mixes.
     pub(crate) fn column_popup_open(&self) -> bool {
@@ -822,15 +842,29 @@ impl App {
         if pressed(ctrl_shift(Key::E)) {
             self.set_explorer_visible(!self.explorer_visible);
         }
+        // Ctrl+B hides or shows the left column; Ctrl+1 and Ctrl+2 switch
+        // the mode (the browser keeps them, for its tabs). As for Ctrl+S, a
+        // field they take off the screen gives up the keys and takes its
+        // text when it is drawn; the column hides or gives way after that.
+        // That is a field of the column for Ctrl+B, any of the window's for
+        // a mode; one that stays (the log's filter, Keyboard shortcuts' or
+        // Preferences' own) keeps the keys.
+        let own_window = crate::dialogs::modeless_has_keys(ctx, crate::dialogs::SHORTCUTS)
+            || crate::dialogs::modeless_has_keys(ctx, crate::dialogs::PREFERENCES);
+        let (in_column, in_view) = (typing && !own_window && self.keys_in_left_column(ctx), typing && !own_window);
         if pressed(ctrl(Key::B)) {
-            self.set_sidebar_visible(!self.sidebar_visible);
+            if in_column {
+                give_up_keys(ctx);
+            }
+            self.column_toggle_requested = true;
         }
-        // Ctrl+1 and Ctrl+2: the modes (the browser keeps them, for its tabs).
-        if pressed(ctrl(Key::Num1)) {
-            self.set_mode(crate::mixing::Mode::Fitting);
-        }
-        if pressed(ctrl(Key::Num2)) {
-            self.set_mode(crate::mixing::Mode::Mixing);
+        for (k, mode) in [(Key::Num1, crate::mixing::Mode::Fitting), (Key::Num2, crate::mixing::Mode::Mixing)] {
+            if pressed(ctrl(k)) && self.mode != mode {
+                if in_view {
+                    give_up_keys(ctx);
+                }
+                self.mode_requested = Some(mode);
+            }
         }
         // In Mixing the keys of the fitting body (its plots, the log, the
         // settings' undo, Fit spline) have nothing on screen to act on.
@@ -851,11 +885,7 @@ impl App {
         };
         if save.is_some() && self.projects.file.is_some() {
             if typing {
-                ctx.memory_mut(|m| {
-                    if let Some(id) = m.focused() {
-                        m.surrender_focus(id);
-                    }
-                });
+                give_up_keys(ctx);
             }
             self.save_requested = save;
         }
@@ -920,11 +950,7 @@ impl App {
         // the focus, so its text is committed when the sidebar is drawn,
         // and the fit starts after that.
         if fitting_view && pressed(ctrl(Key::Enter)) && !self.fitting() {
-            ctx.memory_mut(|m| {
-                if let Some(id) = m.focused() {
-                    m.surrender_focus(id);
-                }
-            });
+            give_up_keys(ctx);
             self.fit_requested = true;
         }
         // Esc closes the topmost thing first: an open menu or popover (the
@@ -2103,6 +2129,12 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title_set = Some(title);
         }
+        // A mix let go with its project takes what was typed into its
+        // weight fields with it: the next project's mix of an airfoil of
+        // the same key finds none of it.
+        if std::mem::take(&mut self.mix.forget_typed) {
+            widgets::forget_edits(&ctx);
+        }
 
         let p = self.palette.clone();
         let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
@@ -2148,6 +2180,17 @@ impl eframe::App for App {
         self.save_settings();
         self.save_display();
         drop(settle);
+        // What a key or a button asked for, now that the column's fields
+        // have taken what was typed into them (the frame drawn next, at
+        // once, shows the column hidden or the other mode).
+        if std::mem::take(&mut self.column_toggle_requested) {
+            self.set_sidebar_visible(!self.sidebar_visible);
+            ctx.request_repaint();
+        }
+        if let Some(mode) = self.mode_requested.take() {
+            self.set_mode(mode);
+            ctx.request_repaint();
+        }
         if std::mem::take(&mut self.fit_requested) {
             self.on_fit();
         }
@@ -2263,6 +2306,18 @@ impl App {
             then(self);
         }
     }
+}
+
+/// The control that has the keys gives them up: a field being typed in
+/// takes its text when it is drawn next, before what a key asked for is
+/// done at the end of the frame (a fit, a save, the column hidden, the
+/// mode switched).
+fn give_up_keys(ctx: &egui::Context) {
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
 }
 
 /// Whether the main window is minimized or covered (eframe then draws it

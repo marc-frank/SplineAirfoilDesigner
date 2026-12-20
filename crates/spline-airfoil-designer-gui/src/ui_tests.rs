@@ -3145,6 +3145,151 @@ fn ctrl_enter_fits_with_the_typed_value_and_esc_cancels() {
     assert!(h.state().status.starts_with("Cancelled ") && h.state().status.contains(" after "), "{}", h.state().status);
 }
 
+/// Types `text` over what the settings field labelled `label` holds, as a
+/// hand does: a click into it, Ctrl+A, the text, no Enter.
+fn type_over(h: &mut Harness<'static, App>, label: &str, text: &str) {
+    let field = settings_control(h, label);
+    click_at(h, field.left() + 30.0, field.center().y);
+    key(h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+/// A control of the settings column named `label`, with the mouse.
+fn click_in_column(h: &mut Harness<'static, App>, label: &str) {
+    let side = h.state().sidebar_rect;
+    let at = rects_of(h, label).into_iter().find(|r| side.contains(r.center())).unwrap_or_else(|| panic!("no {label:?} in the settings column"));
+    click_at(h, at.center().x, at.center().y);
+}
+
+/// Fit spline clicked with the mouse right after a number is typed fits
+/// that number, as Ctrl+Enter does (review finding 54).
+#[test]
+fn fit_spline_clicked_fits_the_number_typed() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.control_points.value.value, 10);
+    type_over(&mut h, "Control points", "25");
+    assert_eq!(h.state().settings.control_points.value.value, 10, "still being typed");
+    click_in_column(&mut h, "Fit spline");
+    finish(&mut h);
+    let fitted = h.state().projects.runs().last().map(|r| r.spline_config.num_control_points);
+    assert_eq!(fitted, Some(25), "{}", h.state().status);
+    assert_eq!(h.state().settings.control_points.value.value, 25);
+}
+
+/// Restore default settings and Load settings clicked while a number is
+/// typed in a field, or after its arrows stepped it, set what they set:
+/// the field takes what was typed first and writes nothing back over them.
+/// Going in and out of a field changes nothing (review findings 54, 55).
+#[test]
+fn the_head_icons_act_after_the_number_typed() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let fresh = crate::settings::Settings::default();
+    let (degree, count) = (fresh.degree.value.value, fresh.control_points.value.value);
+    let sheet = h.state().regions.sheet.center();
+    // 33 typed, another field changed: Restore sets the defaults.
+    h.state_mut().settings.degree.value.set(degree + 1);
+    h.run_steps(2);
+    type_over(&mut h, "Control points", "33");
+    click_in_column(&mut h, "Restore default settings");
+    assert_eq!(h.state().status, "Restored the default settings.");
+    assert_eq!((h.state().settings.degree.value.value, h.state().settings.control_points.value.value), (degree, count));
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.control_points.value.value, count, "nothing written back");
+    // Up three times in the field, then Restore.
+    let field = settings_control(&h, "Control points");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    for _ in 0..3 {
+        key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    }
+    assert_eq!(h.state().settings.control_points.value.value, count + 3);
+    click_in_column(&mut h, "Restore default settings");
+    assert_eq!(h.state().settings.control_points.value.value, count);
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.control_points.value.value, count, "the stepped number is not written back");
+    // A run fitted and selected, the degree changed since, 30 typed: Load
+    // settings sets the run's.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let run = h.state().projects.runs().last().unwrap().clone();
+    h.state_mut().select_run(Row::Run(run.number));
+    h.state_mut().settings.degree.value.set(run.spline_config.degree + 1);
+    h.run_steps(2);
+    type_over(&mut h, "Control points", "30");
+    click_in_column(&mut h, "Load settings");
+    assert!(h.state().status.starts_with("Applied"), "{}", h.state().status);
+    let s = &h.state().settings;
+    assert_eq!((s.degree.value.value, s.control_points.value.value), (run.spline_config.degree, run.spline_config.num_control_points));
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.control_points.value.value, run.spline_config.num_control_points, "nothing written back");
+    // In and out of a field that shows fewer digits than its value has.
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1.234567891e-5;
+    }
+    h.run_steps(2);
+    let field = settings_control(&h, "Max deviation");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.tolerance, 1.234567891e-5, "left as it was");
+}
+
+/// Ctrl+B and Ctrl+2 with a number typed and not entered: the field takes
+/// it before the column hides or gives way, so Ctrl+Enter fits it. A field
+/// that goes undrawn keeps nothing typed for later, and one that stays on
+/// screen keeps the keys (review finding 56).
+#[test]
+fn keys_that_hide_the_column_take_the_number_typed_first() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    type_over(&mut h, "Control points", "30");
+    key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!h.state().sidebar_visible && h.state().sidebar_rect == egui::Rect::NOTHING);
+    assert_eq!(h.state().settings.control_points.value.value, 30, "taken before the column hid");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(h.state().fitting(), "{}", h.state().status);
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().last().map(|r| r.spline_config.num_control_points), Some(30));
+    key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    type_over(&mut h, "Control points", "14");
+    key(&mut h, egui::Key::Num2, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().mode, crate::mixing::Mode::Mixing);
+    assert_eq!(h.state().settings.control_points.value.value, 14, "taken before Mixing came");
+    key(&mut h, egui::Key::Num1, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    // Hidden by the program while 12 is typed, then shown again: the field
+    // shows its value and takes nothing.
+    type_over(&mut h, "Control points", "12");
+    h.state_mut().set_sidebar_visible(false);
+    h.run_steps(3);
+    h.state_mut().set_sidebar_visible(true);
+    h.run_steps(3);
+    let sheet = h.state().regions.sheet.center();
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.control_points.value.value, 14, "nothing typed is taken later");
+    // A field that stays on screen keeps the keys: the log's filter.
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    let filter = h.ctx.memory(|m| m.focused());
+    assert!(filter.is_some() && h.state().typing(&h.ctx));
+    h.input_mut().events.push(egui::Event::Text("naca".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!h.state().sidebar_visible);
+    assert_eq!(h.ctx.memory(|m| m.focused()), filter, "the filter keeps the keys");
+}
+
 /// The wheel over a number field steps its value as the arrows do, without
 /// focusing it first, one step per notch.
 #[test]

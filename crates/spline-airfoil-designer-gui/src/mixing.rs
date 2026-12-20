@@ -268,6 +268,10 @@ pub struct MixState {
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
     pub(crate) found: Option<(u64, String, Option<MixGroup>, Vec<usize>)>,
+    /// The mix was let go with its project ([`App::forget_mix`]): what was
+    /// typed into the weight fields and not taken goes too, before the
+    /// next frame draws a field ([`widgets::forget_edits`]).
+    pub(crate) forget_typed: bool,
 }
 
 impl MixState {
@@ -312,6 +316,7 @@ impl MixState {
             live: None,
             shapes: HashMap::new(),
             found: None,
+            forget_typed: false,
         }
     }
 }
@@ -1520,6 +1525,7 @@ impl App {
         self.mix.probe = Default::default();
         self.mix.grid.close_popup();
         self.mix.history = MixHistory(History::new(self.mix_snapshot()));
+        self.mix.forget_typed = true;
     }
 
     /// Takes the mix as it is now into the history's current step, as no
@@ -2021,12 +2027,21 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 self.mix_spline_group(ui);
                 widgets::rule(ui, &p);
-                chart = self.mix_weights_group(ui);
+                let equal;
+                (chart, equal) = self.mix_weights_group(ui);
                 widgets::rule(ui, &p);
                 self.mix_airfoils_group(ui);
                 widgets::rule(ui, &p);
                 self.mix_facts_group(ui);
+                equal
             });
+            // Equal weights clicked: now that the weight fields have taken
+            // what was typed into them, so none writes it back over the
+            // equal weights (the frame drawn next, at once, shows them).
+            if scrolled.inner {
+                self.equal_mix_weights();
+                ui.ctx().request_repaint();
+            }
             let room = free - (scrolled.content_size.y - chart);
             if self.mix.chart_room.is_none_or(|r| (r - room).abs() > 0.5) {
                 self.mix.chart_room = Some(room);
@@ -2150,15 +2165,14 @@ impl App {
     /// the chart's scale, a choice of two, in the control column, then the
     /// radar chart across the column, as tall as its disc and labels need
     /// at that width, or as the column has room for (not less than its
-    /// least). The chart's height.
-    fn mix_weights_group(&mut self, ui: &mut Ui) -> f32 {
+    /// least). The chart's height, and whether Equal weights was clicked
+    /// ([`Self::mix_column`] makes them equal once the rows are drawn).
+    fn mix_weights_group(&mut self, ui: &mut Ui) -> (f32, bool) {
         let p = self.palette.clone();
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-weights"));
         let why = self.equal_why_not();
         let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-equal-tip"));
-        if crate::sidebar::place(ui, head.slot, "mix_equal", |ui| widgets::named_icon_button(ui, &p, Glyph::Equal, why.is_none(), i18n::s("mixing-equal"), &tip)).clicked() {
-            self.equal_mix_weights();
-        }
+        let equal = crate::sidebar::place(ui, head.slot, "mix_equal", |ui| widgets::named_icon_button(ui, &p, Glyph::Equal, why.is_none(), i18n::s("mixing-equal"), &tip)).clicked();
         let width = head.slot.right() - head.label.left();
         let n = self.mix_weights().len();
         // (Two spokes are never warped: linear whatever is chosen.)
@@ -2185,7 +2199,7 @@ impl App {
         let chart = Rect::from_x_y_ranges(head.label.left()..=head.slot.right(), rect.y_range());
         self.mix_chart(ui, chart);
         ui.add_space(size::INSET);
-        height
+        (height, equal)
     }
 
     /// The Mix group: what is measured of the mix.

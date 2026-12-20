@@ -465,6 +465,152 @@ fn a_drag_is_stored_when_it_ends() {
     assert_eq!(h.state().mix_undo_text(), "&Undo weights");
 }
 
+/// The weights as the user set them, in the order chosen.
+fn chosen_weights(h: &Harness<'static, App>) -> Vec<f64> {
+    h.state().mix.chosen.iter().map(|c| c.weight).collect()
+}
+
+/// A click into the weight field of `name`, then `text` typed over it
+/// without Enter.
+fn type_weight(h: &mut Harness<'static, App>, name: &str, text: &str) {
+    let field = rect_of(h, &format!("Weight of {name}"));
+    click_at(h, field.left() + 12.0, field.center().y);
+    key(h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+/// A click on the sheet, away from the column.
+fn click_sheet(h: &mut Harness<'static, App>) {
+    let at = h.state().regions.sheet.center();
+    click_at(h, at.x, at.y);
+}
+
+/// A weight field that has the keys writes nothing back over a drag of the
+/// chart. A number typed into it and not entered counts first: the drag
+/// takes the keys from the field, which takes the number, and the others
+/// make room from there (review finding 55).
+#[test]
+fn a_weight_field_with_the_keys_leaves_the_chart_s_drag() {
+    let mut h = three_mixed();
+    let field = rect_of(&h, "Weight of naca2412");
+    click_at(&mut h, field.left() + 12.0, field.center().y);
+    let rest = chosen_weights(&h);
+    let handle = rect_of(&h, "Weight of naca2412 on the chart");
+    drag(&mut h, handle.center(), handle.center() - egui::vec2(0.0, 40.0));
+    h.run_steps(3);
+    let dragged = chosen_weights(&h);
+    assert!(dragged[0] > rest[0] + 0.05, "{rest:?} {dragged:?}");
+    click_sheet(&mut h);
+    assert_eq!(chosen_weights(&h), dragged, "the field wrote nothing back");
+    // 0.5 typed for naca2412, then naca0012's handle dragged: 2412 and 4415
+    // make room in the proportion the typed number left them, 2 to 1.
+    assert!(h.state_mut().equal_mix_weights());
+    h.run_steps(2);
+    type_weight(&mut h, "naca2412", "0.5");
+    assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-12, "still being typed");
+    let handle = rect_of(&h, "Weight of naca0012 on the chart");
+    drag(&mut h, handle.center(), handle.center() + egui::vec2(0.0, 40.0));
+    h.run_steps(3);
+    let w = chosen_weights(&h);
+    assert!((w[1] - 0.25).abs() > 0.01, "the drag moved naca0012: {w:?}");
+    assert!((w[0] / w[2] - 2.0).abs() < 1e-9, "the typed number counted first: {w:?}");
+    let focused = h.ctx.memory(|m| m.focused());
+    assert!(focused.is_none(), "the drag took the keys: {focused:?}");
+}
+
+/// Equal weights clicked while a weight field has the keys makes them
+/// equal: after a click into the field, and after a number typed there and
+/// not entered, which is taken first (review findings 54, 55).
+#[test]
+fn equal_weights_with_the_keys_in_a_weight_field() {
+    let mut h = three_mixed();
+    let equal = |h: &Harness<'static, App>| chosen_weights(h).iter().all(|w| (w - 1.0 / 3.0).abs() < 1e-12);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(3);
+    let field = rect_of(&h, "Weight of naca0012");
+    click_at(&mut h, field.left() + 12.0, field.center().y);
+    let button = rect_of(&h, "Equal weights");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    assert!(equal(&h), "{:?}", chosen_weights(&h));
+    // naca2412 at the share Equal weights gives it, the others not: 0.7
+    // typed there is taken before Equal weights makes them equal.
+    for (c, w) in h.state_mut().mix.chosen.iter_mut().zip([1.0 / 3.0, 0.5, 1.0 / 6.0]) {
+        c.weight = w;
+    }
+    h.run_steps(2);
+    type_weight(&mut h, "naca2412", "0.7");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    assert!(equal(&h), "{:?}", chosen_weights(&h));
+    click_sheet(&mut h);
+    assert!(equal(&h), "nothing written back: {:?}", chosen_weights(&h));
+}
+
+/// Going through the weight fields without typing, with the mouse or Tab,
+/// changes nothing: a third shown as 0.333 stays a third, nothing is
+/// stored and there is no step to undo. The text a weight reads as, typed
+/// over it, is no change either (review finding 63).
+#[test]
+fn going_through_the_weight_fields_changes_nothing() {
+    let mut h = three_mixed();
+    h.state_mut().projects.modified = false;
+    let (before, undo) = (chosen_weights(&h), h.state().mix_undo_text());
+    let stored = h.state().mix.entry.and_then(|e| h.state().projects.run(e.run).cloned());
+    let unchanged = |h: &Harness<'static, App>| {
+        assert_eq!(chosen_weights(h), before);
+        assert_eq!(h.state().mix_undo_text(), undo);
+        assert!(!h.state().projects.modified);
+        assert_eq!(h.state().mix.entry.and_then(|e| h.state().projects.run(e.run).cloned()), stored);
+    };
+    for name in ["naca2412", "naca0012", "naca4415"] {
+        let field = rect_of(&h, &format!("Weight of {name}"));
+        click_at(&mut h, field.left() + 12.0, field.center().y);
+        click_sheet(&mut h);
+    }
+    unchanged(&h);
+    let field = rect_of(&h, "Weight of naca2412");
+    click_at(&mut h, field.left() + 12.0, field.center().y);
+    for _ in 0..12 {
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    }
+    click_sheet(&mut h);
+    unchanged(&h);
+    type_weight(&mut h, "naca0012", "0.333");
+    key_enter(&mut h);
+    unchanged(&h);
+}
+
+/// A weight typed and not entered when Ctrl+1 is pressed is taken into its
+/// own mix before Fitting comes, and into no other mix of the airfoil
+/// (review finding 56).
+#[test]
+fn a_weight_typed_before_ctrl_1_stays_in_its_mix() {
+    let mut h = three_mixed();
+    let a = h.state().mix.entry.expect("stored").run;
+    h.state_mut().duplicate_mix(a);
+    h.run_steps(4);
+    let b = h.state().mix.entry.expect("the duplicate").run;
+    assert_ne!(a, b);
+    let in_b = h.state().projects.run(b).unwrap().mix.clone();
+    h.state_mut().adjust_mix(a);
+    h.run_steps(4);
+    type_weight(&mut h, "naca2412", "0.5");
+    key(&mut h, egui::Key::Num1, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().mode, Mode::Fitting);
+    let weight_of = |h: &Harness<'static, App>, run: u32| {
+        let sources = h.state().projects.run(run).and_then(|r| r.mix.clone()).unwrap_or_default();
+        sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight)
+    };
+    assert!(weight_of(&h, a).is_some_and(|w| (w - 0.5).abs() < 1e-9), "taken into its own mix: {:?}", weight_of(&h, a));
+    h.state_mut().adjust_mix(b);
+    h.run_steps(5);
+    assert_eq!(h.state().projects.run(b).unwrap().mix, in_b, "the other mix is as it was");
+    assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-9, "{:?}", chosen_weights(&h));
+}
+
 /// The choice in the Weights head puts the chart on a linear scale and back
 /// (kept between sessions): the weights stay as they are and the disc where
 /// it is, and a handle dragged there takes the weight it is at. Two

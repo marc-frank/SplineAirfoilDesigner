@@ -908,7 +908,12 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   Enter says the same on the status line ("Run 5 is a mix and has no fit
   settings"). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
-  as for Ctrl+Enter. While a fit runs, Ctrl+E is refused as File >
+  as for Ctrl+Enter; so does a field that Ctrl+B (the left column's) or
+  Ctrl+1 and Ctrl+2 (the mode's) take off the screen, while one that
+  stays keeps the focus. A button or an icon clicked beside a field (Fit
+  spline, Restore default settings, Load settings, Equal weights) acts
+  once the field has committed its text, so the field writes nothing
+  back over what the button set. While a fit runs, Ctrl+E is refused as File >
   Export CAD and the Export icon are, and says why on the status line
   (the fit kept is the one before, no longer the one on screen); so are
   the saves of the fit. The browser's menus name the shortcuts the page

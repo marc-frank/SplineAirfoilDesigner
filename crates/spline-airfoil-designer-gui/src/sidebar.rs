@@ -80,6 +80,16 @@ struct State {
     loaded: bool,
 }
 
+/// An icon of the column's top row that was clicked. It acts once the
+/// column is drawn, after the fields have taken what was typed into them,
+/// so a field writes nothing back over what it sets.
+#[derive(Debug, Clone, Copy)]
+enum HeadAction {
+    RestoreDefaults,
+    LoadSettings(Row),
+    Hide,
+}
+
 /// The rows of a column as they are drawn: the palette, the grid, the
 /// ticks of the fields that differ and the rows so far.
 struct Form {
@@ -591,6 +601,7 @@ impl App {
                 .exact_size(head)
                 .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::symmetric(size::INSET as i8, 0)))
                 .show(ui, |ui| self.settings_head(ui, &state));
+            let asked = head.inner;
             let r = head.response.rect;
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
             let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
@@ -625,6 +636,7 @@ impl App {
                 rows.extend(form.rows);
                 widgets::keys_into_view(ui);
             });
+            asked
         });
         self.settings_rows = rows;
         let rect = shown.response.rect;
@@ -641,6 +653,17 @@ impl App {
         // Double-clicking the edge puts the default width back.
         if widgets::edge_double_clicked(ui.ctx(), rect, rect.right()) {
             self.reset_sidebar = true;
+            ui.ctx().request_repaint();
+        }
+        // The top row's icon clicked, now that the fields have taken what
+        // was typed into them: what it sets is not written over by a field,
+        // and the frame drawn next, at once, shows it.
+        if let Some(action) = shown.inner {
+            match action {
+                HeadAction::RestoreDefaults => self.restore_default_settings(),
+                HeadAction::LoadSettings(row) => self.load_settings(row),
+                HeadAction::Hide => self.set_sidebar_visible(false),
+            }
             ui.ctx().request_repaint();
         }
     }
@@ -721,8 +744,9 @@ impl App {
     /// The column's top row: the mode's tabs (Fitting, Mixing), Restore
     /// default settings and Load settings ending on the control column's
     /// edge and in the trailing slot the button that hides the column;
-    /// under it the state line.
-    fn settings_head(&mut self, ui: &mut Ui, state: &State) {
+    /// under it the state line. The icon clicked, which [`Self::sidebar`]
+    /// carries out once the fields are drawn.
+    fn settings_head(&mut self, ui: &mut Ui, state: &State) -> Option<HeadAction> {
         let p = self.palette.clone();
         let grid = SettingsGrid::of(ui.ctx());
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -751,23 +775,23 @@ impl App {
         let why_not = self.restore_defaults_why_not();
         let restore_tip = why_not.unwrap_or(crate::app::restore_defaults_tip());
         let restore_name = i18n::s("window-restore-defaults");
+        let mut asked = None;
         if place(ui, restore, "restore_defaults", |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, why_not.is_none(), restore_name, restore_tip)).clicked() {
-            self.restore_default_settings();
+            asked = Some(HeadAction::RestoreDefaults);
         }
         let load_name = i18n::s("window-load-settings");
         if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, load_name, &tip)).clicked() {
-            if let Some(row) = selected {
-                self.load_settings(row);
-            }
+            asked = selected.map(HeadAction::LoadSettings).or(asked);
         }
         if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-hide-sidebar"))).clicked() {
-            self.set_sidebar_visible(false);
+            asked = Some(HeadAction::Hide);
         }
         // The state line, as wide as the controls: at most two lines.
         ui.add_space(size::CONTROL_GAP);
         let reach = row.control.right() - row.label.left();
         let galley = wrapped(ui, &state.line, reach, size::STATE_LINES, p.pencil);
         ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&state.line);
+        asked
     }
 
     /// The hidden sidebar: a rail with the button that shows it.
@@ -1243,8 +1267,11 @@ impl App {
                         self.fit_airfoils_items(ui, &p, &m, (entries[0], entries[1]));
                     });
             });
+            // The fit starts at the end of the frame, as for Ctrl+Enter:
+            // the fields, drawn after this area, take what was typed into
+            // them first.
             if fit.on_hover_text(tip).clicked() {
-                self.on_fit();
+                self.fit_requested = true;
             }
             more.on_hover_text(more_tip);
         }
