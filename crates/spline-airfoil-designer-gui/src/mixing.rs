@@ -6,9 +6,13 @@
 //!
 //! The mix on the sheet is an entry of the project's list of mixes: as
 //! soon as two airfoils mix it is stored as an airfoil of its own with the
-//! mix as its run, and every change the user makes of it updates both in
-//! place ([`App::mix_change`]). New mix starts the next entry. Until two
-//! airfoils mix it is a draft, of which the project holds nothing.
+//! mix as its run. A change the user makes of what it mixes or how is
+//! stored over both while two airfoils or more mix ([`App::mix_change`]),
+//! a new name or a lock is written into them as stored, and another spline
+//! group is only looked at; where they cannot be updated in place, the
+//! change makes a new entry ([`App::store_mix`]). New mix starts the next
+//! entry. Until two airfoils mix it is a draft, of which the project holds
+//! nothing.
 //!
 //! The mix on the sheet is [`MixState`] on [`App`]: the airfoils chosen,
 //! the fit of each, the weights and locks, the group, its name and its
