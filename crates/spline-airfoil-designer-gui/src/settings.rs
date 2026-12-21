@@ -1014,9 +1014,10 @@ pub type Combination = Vec<(Axis, AxisValue)>;
 /// their degree and junctions, and those whose settings a fit and the
 /// project file refuse ([`SplineConfig::validated`],
 /// [`OptimizationConfig::validated`]), such as a degree too low for the
-/// continuity of their junctions: the rules of an open sweep compare the
-/// degree with the junctions of its fewest sections alone
-/// ([`Settings::keep_curve_valid`]).
+/// continuity of their junctions: for an open sweep, step 1 of
+/// [`Settings::keep_curve_valid`] compares the degree with the junctions
+/// of its fewest sections alone (with Bézier the rule first compares it
+/// with those of its largest section count).
 pub fn sweep_fits(base: &SplineConfig, opt: &OptimizationConfig, axes: &[(Axis, Vec<AxisValue>)]) -> (Vec<Combination>, Vec<Combination>) {
     combinations(axes).into_iter().partition(|combo| {
         let (c, o) = combination_configs(base, opt, combo);
@@ -1531,5 +1532,34 @@ mod bezier_tests {
         let mut plain = Settings::default();
         plain.restore(&Settings::default().values());
         assert_eq!((plain.bezier, pair(&plain)), (false, (5, 10)));
+    }
+
+    /// The degree of an open sweep with Bézier: the rule compares it with
+    /// the junctions of the sweep's largest section count first, so a
+    /// sweep of the sections from 1 to 2 at C3 raises it to a degree that
+    /// two sections take, and no combination is left out for its degree.
+    /// (Without Bézier, step 1 compares it with the junctions of the
+    /// fewest sections alone, and steps of two sections whose degree is
+    /// too low for C3 are left out:
+    /// `ui_tests::a_sweep_leaves_out_settings_a_fit_refuses`.)
+    #[test]
+    fn a_bezier_sweep_raises_the_degree_for_its_largest_section_count() {
+        let mut s = Settings::default();
+        change(&mut s, |s| s.bezier = true);
+        change(&mut s, |s| s.sections.value.set(1));
+        change(&mut s, |s| s.degree.value.set(2));
+        change(&mut s, |s| {
+            s.degree.toggle(true);
+            s.degree.end.set(3);
+        });
+        assert!(s.control_points.active, "an open sweep");
+        assert_eq!((s.continuity, s.degree.values()), (3, vec![2, 3]), "one section has no junction");
+        change(&mut s, |s| {
+            s.sections.toggle(true);
+            s.sections.end.set(2);
+        });
+        assert_eq!((s.continuity, s.degree.values(), s.sections.values()), (3, vec![4], vec![1, 2]));
+        let (fits, left_out) = sweep_fits(&s.spline_config().unwrap(), &s.optimization_config().unwrap(), &sweep_axes(&s));
+        assert_eq!((fits.len(), left_out.len()), (2, 0));
     }
 }
