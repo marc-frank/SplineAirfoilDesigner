@@ -297,7 +297,8 @@ impl App {
 
     /// Whether a fit runs: then the status line says `why` and the caller
     /// does nothing, as the running fit holds what it would change (a file
-    /// dropped or read, an airfoil shown or made).
+    /// dropped, read or opened, another airfoil shown, the default settings
+    /// restored).
     pub(crate) fn refused_while_fitting(&mut self, why: &str) -> bool {
         let fitting = self.fitting();
         if fitting {
