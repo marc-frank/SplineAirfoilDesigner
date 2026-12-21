@@ -483,7 +483,11 @@ mod tests {
         let fit = mix(&[(&ac, 0.5), (&bc, 0.5)]).unwrap();
         let (outline, _) = stored_mix(&fit, sources(&[0.5, 0.5]), "M", 61).unwrap();
         assert!(crate::geometry::orientation(&outline.coordinates) > 0.0);
-        assert!(outline.coordinates[0].y > outline.coordinates[outline.coordinates.len() - 1].y);
+        // Both ends are the closed trailing edge, on the axis to rounding
+        // (2.5e-18 and 9.1e-24 on Windows, -1.9e-17 and 8.7e-19 on Linux):
+        // the points beside them show that the upper side comes first.
+        let c = &outline.coordinates;
+        assert!(c[1].y > c[c.len() - 2].y, "{:e} {:e}", c[1].y, c[c.len() - 2].y);
     }
 
     /// Fits joined with C3 mix into a curve joined with C3, whichever the
