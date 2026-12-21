@@ -41,7 +41,7 @@ use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::geometry::{AirfoilData, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
 use spline_airfoil_designer::models::FitResult;
-use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run, StoreKind, StoreStep};
+use spline_airfoil_designer::project::{now_iso, AirfoilKey, MixSource, Run, StoreKind, StoreStep};
 use spline_airfoil_designer::BSpline;
 use web_time::Instant;
 
@@ -996,12 +996,17 @@ impl App {
     /// A name no airfoil of the project but `except` has: the mix's own
     /// ([`Self::mix_base_name`]), else it numbered ("... (2)").
     fn free_mix_name(&self, except: Option<AirfoilKey>) -> String {
-        let base = self.mix_base_name();
+        self.free_name(&self.mix_base_name(), except)
+    }
+
+    /// A name no airfoil of the project but `except` has: `base`, else it
+    /// numbered ("... (2)").
+    fn free_name(&self, base: &str, except: Option<AirfoilKey>) -> String {
         let taken = |name: &str| self.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name);
-        if !taken(&base) {
-            return base;
+        if !taken(base) {
+            return base.to_string();
         }
-        let numbered = |k: usize| i18n::tf("mixing-name-numbered", &[("name", base.as_str().into()), ("count", k.into())]);
+        let numbered = |k: usize| i18n::tf("mixing-name-numbered", &[("name", base.into()), ("count", k.into())]);
         (2..).map(numbered).find(|name| !taken(name)).unwrap_or_default()
     }
 
@@ -1300,20 +1305,35 @@ impl App {
         }
     }
 
-    /// Duplicate mix: a copy of stored mix `number` as a new entry of its
-    /// own, on the sheet. One step of the mix's history.
+    /// Duplicate mix: a copy of stored mix `number`, its outline and run as
+    /// the project stores them (its curve, whatever became of its sources
+    /// since), added as a new entry of its own under its name numbered (a
+    /// blended name numbered from the blend), and opened on the sheet. One
+    /// step of the mix's history.
     pub fn duplicate_mix(&mut self, number: u32) {
-        if !self.projects.run(number).is_some_and(Run::is_mix) {
-            return;
-        }
+        let Some(file) = self.projects.file.as_ref() else { return };
+        let Some(run) = file.run(number).filter(|r| r.is_mix()) else { return };
+        let Some(outline) = file.airfoil(run.airfoil).map(|a| a.outline.clone()) else { return };
+        let sources = run.mix.as_deref().unwrap_or_default();
+        let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+        let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
+        let blended = core::blend_name(&names, &weights);
+        let base = if numbered_of(&blended, outline.display_name()) { blended } else { outline.display_name().to_string() };
+        let name = self.free_name(&base, None);
+        let outline = Outline { name: name.clone(), filename: String::new(), ..outline };
+        let copy = Run { timestamp: now_iso(), transform: None, ..run.clone() };
         self.mix_step(|app| {
-            if app.mix.entry.is_none_or(|e| e.run != number) {
-                app.load_mix(number);
+            let Some(file) = app.projects.file.as_mut() else { return };
+            match StoreStep::add(file, outline, copy) {
+                Ok(step) => {
+                    let (key, copy) = step.place();
+                    app.store_taken(step);
+                    app.mix_run_put(key, copy);
+                    app.load_mix(copy);
+                    app.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", copy.into())]));
+                }
+                Err(e) => app.fail(i18n::tf("mixing-status-failed", &[("error", e.to_string().into())])),
             }
-            app.mix.entry = None;
-            app.mix.mixes += 1;
-            app.mix.named = app.mix.mixes;
-            app.store_mix();
         });
     }
 

@@ -1611,6 +1611,72 @@ fn a_mix_is_duplicated() {
     assert_eq!(mixes(&h), [other, first]);
 }
 
+/// Duplicate mix copies the mix as the project stores it, also where the
+/// run of a source is gone since: the copy has the stored curve, outline
+/// and sources under the name numbered, and on the sheet it says what is
+/// gone as the first one does; the first stays as it was (review finding
+/// 145).
+#[test]
+fn a_duplicate_keeps_the_stored_curve_where_a_source_s_run_is_gone() {
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    let first = h.state().projects.run(number).unwrap().clone();
+    let points = h.state().projects.airfoil_arc(key).unwrap().outline.coordinates.clone();
+    let (airfoil, old) = (h.state().mix.chosen[0].airfoil, h.state().mix.chosen[0].run.unwrap());
+    // The first source fitted again with other settings, its run deleted.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(airfoil);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(7);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().delete_rows(&[Row::Run(old)].into(), false);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    h.state_mut().duplicate_mix(number);
+    h.run_steps(3);
+    let copy = h.state().mix.entry.expect("the copy on the sheet").run;
+    assert_ne!(copy, number);
+    let run = h.state().projects.run(copy).unwrap().clone();
+    assert_eq!((&run.result.section_control_points, &run.result.section_knots), (&first.result.section_control_points, &first.result.section_knots), "the stored curve");
+    assert_eq!(run.mix, first.mix, "the sources as stored");
+    assert_eq!(h.state().projects.airfoil_arc(run.airfoil).unwrap().outline.coordinates, points, "the stored outline");
+    let name = name_of(&h, copy);
+    assert_eq!(name, format!("{} (2)", name_of(&h, number)));
+    assert_eq!(h.state().projects.run(number), Some(&first), "the first stays");
+    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].gone), (None, Some(old)));
+    assert!(h.query_by_label_contains(&format!("that run {copy} mixed is no longer in the project")).is_some(), "the notice");
+    assert_eq!(h.state().status, format!("Added {name} to the project as run {copy}"));
+    assert_eq!(h.state().mix_undo_text(), "&Undo duplicate mix");
+}
+
+/// Duplicate mix copies the stored mix also where the airfoil of a source
+/// is gone: the copy lists it as gone, as the first does, and is stored
+/// even where fewer than two airfoils are left to mix (review finding 145).
+#[test]
+fn a_duplicate_keeps_the_stored_curve_where_a_source_s_airfoil_is_gone() {
+    let mut h = three_mixed();
+    let keys: Vec<AirfoilKey> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    let first = h.state().projects.run(number).unwrap().clone();
+    for (gone, left) in [(keys[1], 2), (keys[2], 1)] {
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().delete_rows(&[Row::Airfoil(gone)].into(), true);
+        h.state_mut().set_mode(Mode::Mixing);
+        h.run_steps(3);
+        let before = mixes(&h);
+        h.state_mut().duplicate_mix(number);
+        h.run_steps(3);
+        let copy = h.state().mix.entry.unwrap_or_else(|| panic!("no copy on the sheet: {}", h.state().status)).run;
+        assert_eq!(mixes(&h), [vec![copy], before].concat());
+        let run = h.state().projects.run(copy).unwrap();
+        assert_eq!((&run.result.section_control_points, &run.mix), (&first.result.section_control_points, &first.mix), "{left} left");
+        assert_eq!((h.state().mix.chosen.len(), h.state().mix.missing.len()), (left, 3 - left));
+        assert_eq!(h.state().projects.run(number), Some(&first));
+    }
+}
+
 /// The legend strip in Mixing is Fitting's without Deviation (the mix has
 /// no data to deviate from); its toggles are Fitting's choices too.
 #[test]
