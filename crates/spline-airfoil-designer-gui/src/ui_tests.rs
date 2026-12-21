@@ -6579,6 +6579,90 @@ fn a_run_deleted_while_measured_is_restored_with_its_measures() {
     assert!(matches!(cell, crate::runs::Cell::Float(_)), "{cell:?}");
 }
 
+/// Two windows with one project: a save over the file asks first where
+/// the other window wrote it since this one opened it or last saved it.
+/// Cancel, the default, saves nothing, and the file keeps the other
+/// window's run; Replace saves over it. A file that only this window wrote
+/// since is saved over at once, also by the window that made it. Asked
+/// between Save and the action that asked to save first, the action goes
+/// on once the file is replaced (review finding 173).
+#[test]
+fn saving_over_a_file_changed_elsewhere_asks_first() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    const ASKED: &str =
+        "a.splineairfoil was changed by another window or program since it was opened or last saved here. Replacing it loses what was saved there.";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.splineairfoil");
+    let fitted = |h: &mut Harness<'static, App>, points: usize| {
+        h.state_mut().settings.control_points.value.set(points);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(h);
+        h.run_steps(2);
+    };
+    let save = |h: &mut Harness<'static, App>| {
+        h.state_mut().on_save_project();
+        h.run_steps(3);
+    };
+    let in_file = || read_project(&path).runs.iter().map(|r| r.result.section_control_points[0].len()).collect::<Vec<_>>();
+    let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == ASKED);
+    let saved = |h: &Harness<'static, App>| h.state().dialog.is_none() && !h.state().projects.modified;
+    // The first window makes the file, the second opens it.
+    let mut a = harness();
+    a.state_mut().new_naca_airfoil("2412", 41, true);
+    a.run_steps(2);
+    a.state_mut().projects.path = Some(path.clone());
+    save(&mut a);
+    assert!(saved(&a));
+    let mut b = harness();
+    assert!(b.state_mut().open_project(&path));
+    b.run_steps(2);
+    // The first saves its fit at once: no one else wrote the file.
+    fitted(&mut a, 10);
+    save(&mut a);
+    assert!(saved(&a));
+    assert_eq!(in_file(), [10]);
+    // The second is asked; Cancel leaves the first window's run.
+    fitted(&mut b, 14);
+    save(&mut b);
+    assert!(asked(&b), "{}", b.state().status);
+    assert!(b.query_by_label(ASKED).is_some() && b.query_by_label("Save as...").is_some());
+    shot(&mut b, "q_changed_elsewhere");
+    b.get_by_label("Cancel").click();
+    b.run_steps(3);
+    assert!(b.state().dialog.is_none());
+    assert_eq!(b.state().status, "Save cancelled");
+    assert!(b.state().projects.modified);
+    assert_eq!(in_file(), [10]);
+    // Replace: the file is the second window's, and its next save asks
+    // nothing.
+    save(&mut b);
+    b.get_by_label("Replace a.splineairfoil").click();
+    b.run_steps(3);
+    assert!(saved(&b));
+    assert_eq!(in_file(), [14]);
+    fitted(&mut b, 12);
+    save(&mut b);
+    assert!(saved(&b), "written by this window alone since");
+    assert_eq!(in_file(), [14, 12]);
+    // The first window is asked now, also where Save answers the question
+    // about unsaved changes before a new project, which follows once the
+    // file is replaced.
+    fitted(&mut a, 8);
+    a.state_mut().on_new_project();
+    a.run_steps(3);
+    a.get_by_label("Save a.splineairfoil").click();
+    a.run_steps(3);
+    assert!(asked(&a));
+    assert!(a.state().projects.file.is_some(), "nothing went on yet");
+    a.get_by_label("Replace a.splineairfoil").click();
+    a.run_steps(3);
+    assert!(a.state().dialog.is_none());
+    assert!(a.state().projects.file.is_none(), "the new project");
+    assert_eq!(in_file(), [10, 8]);
+}
+
 /// Saving over a file of an older format asks first: format 4 is what
 /// versions before 0.4 cannot open. Cancel leaves the file as it was;
 /// Convert saves the project to it, and a later Save does not ask again.

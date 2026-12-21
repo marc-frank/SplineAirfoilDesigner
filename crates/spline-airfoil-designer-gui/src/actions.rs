@@ -233,6 +233,9 @@ pub struct Opening {
     path: PathBuf,
     /// The file is one to list among the recent files.
     recent: bool,
+    /// The file as it was when it was read; none in the browser, whose
+    /// web/fs.js keeps its own.
+    seen: Option<project::FileMark>,
 }
 
 impl Opening {
@@ -1844,11 +1847,19 @@ impl App {
             self.set_status(fit_runs_open());
             return false;
         }
-        let (bytes, path, recent) = match source {
-            ProjectSource::Path(path) => (std::fs::read(&path).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())), path, true),
+        let (bytes, path, recent, seen) = match source {
+            // Its mark before its bytes: a file written between the two
+            // reads as changed when it is saved over, not as unchanged.
+            #[cfg(not(target_arch = "wasm32"))]
+            ProjectSource::Path(path) => {
+                let seen = project::FileMark::of(&path);
+                (std::fs::read(&path).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())), path, true, seen)
+            }
+            #[cfg(target_arch = "wasm32")]
+            ProjectSource::Path(path) => (std::fs::read(&path).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())), path, true, None),
             ProjectSource::Bytes { name, bytes, path } => {
                 let recent = path.is_some();
-                (Ok(bytes), PathBuf::from(path.unwrap_or(name)), recent)
+                (Ok(bytes), PathBuf::from(path.unwrap_or(name)), recent, None)
             }
         };
         // The reader of the file's format, which checks what it reads.
@@ -1859,7 +1870,7 @@ impl App {
                 return false;
             }
         };
-        let mut opening = Opening { opened, path, recent };
+        let mut opening = Opening { opened, path, recent, seen };
         if behind_bar(opening.read(self.file_slice), opening.progress()) {
             self.show_progress(tf("actions-opening", &[("name", opening.name().into())]));
             self.dialog = Some(Dialog::Opening(opening));
@@ -1877,9 +1888,9 @@ impl App {
             self.set_status(fit_runs_open());
             return false;
         }
-        let Opening { opened, path, recent } = opening;
+        let Opening { opened, path, recent, seen } = opening;
         match opened.finish() {
-            Ok(loaded) => self.open_loaded(loaded, path, recent),
+            Ok(loaded) => self.open_loaded(loaded, path, recent, seen),
             Err(e) => {
                 self.fail(cannot_open(&file_name(&path), &e.0));
                 false
@@ -1889,17 +1900,17 @@ impl App {
 
     /// Makes the project read the open one, after asking about unsaved runs
     /// (the project read waits for the answer).
-    fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool) -> bool {
-        let held = Rc::new(RefCell::new(Some((loaded, path, recent))));
+    fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
+        let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));
         let again = held.clone();
         if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
-            if let Some((loaded, path, recent)) = again.borrow_mut().take() {
-                app.open_loaded(loaded, path, recent);
+            if let Some((loaded, path, recent, seen)) = again.borrow_mut().take() {
+                app.open_loaded(loaded, path, recent, seen);
             }
         }) {
             return false;
         }
-        let Some((loaded, path, recent)) = held.take() else { return false };
+        let Some((loaded, path, recent, seen)) = held.take() else { return false };
         let path = path.as_path();
         let LoadedProject { project, warnings } = loaded;
         let (airfoil_count, run_count) = (project.airfoils.len(), project.runs.len());
@@ -1913,6 +1924,7 @@ impl App {
         self.explorer.forget_open_rows();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
+        self.projects.seen = seen;
         self.projects.touch();
         // What its runs lack is measured in the background.
         self.start_measuring();
@@ -1973,17 +1985,63 @@ impl App {
     /// over it only when the user says so: format 4 is what versions before
     /// 0.4 cannot open. Saved once, it is of format 4, and is not asked
     /// about again.
+    ///
+    /// A file that something else wrote since this window read it or last
+    /// wrote it (another window, another program, a synchronised folder)
+    /// is saved over only when the user says so: the desktop asks before it
+    /// writes, the browser once the bytes are written and before they take
+    /// the file's place ([`Self::ask_to_replace_changed`]).
     pub fn save_project_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(path) = self.projects.path.clone().filter(|_| self.projects.file.is_some()) else {
             self.on_save_project_as();
             return self.go_on_when_saved(then);
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.projects.seen.is_some_and(|seen| project::FileMark::of(&path).is_some_and(|now| now != seen)) {
+            return self.ask_to_replace_changed(path, then);
+        }
+        self.save_over(path, then, false);
+    }
+
+    /// Saves the project over its file `path`, a file of an older format
+    /// once the user says so; `replace`: over a file something else wrote
+    /// since, the user having said so, in the current format without
+    /// asking about it.
+    fn save_over(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>, replace: bool) {
         let older = self.projects.file.as_ref().and_then(|f| f.read_version.as_deref()).is_some_and(|v| major_version(v) < major_version(v3::FORMAT_VERSION));
-        if older {
+        if older && !replace {
             return self.ask_to_convert(path, then);
         }
-        self.begin_saving(path, false);
+        self.begin_saving(path, false, replace);
         self.go_on_when_saved(then);
+    }
+
+    /// Before the project's file is saved over where something else wrote
+    /// it since this window read it or last wrote it: Replace saves the
+    /// project over it, Save as... asks for another file (the changed one
+    /// stays as it is), Cancel, the default, saves nothing. Either save
+    /// goes on with `then`.
+    pub(crate) fn ask_to_replace_changed(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
+        let name = file_name(&path);
+        let then = Rc::new(RefCell::new(then));
+        let elsewhere = then.clone();
+        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
+            title: i18n::t("actions-save-project-title"),
+            message: tf("actions-changed-question", &[("name", name.as_str().into())]),
+            accept: named_button(&name, "actions-replace-named", "actions-replace-file"),
+            named: Some((name.clone(), i18n::s("actions-noun-file"))),
+            destructive: true,
+            other: Some(i18n::t("actions-save-as")),
+            other_destructive: false,
+            otherwise: Some(Box::new(move |app: &mut App| {
+                app.on_save_project_as();
+                app.go_on_when_saved(elsewhere.borrow_mut().take());
+            })),
+            save_first: false,
+            default: crate::dialogs::Choice::Cancel,
+            cancelled: i18n::t("actions-save-cancelled"),
+            then: Box::new(move |app: &mut App| app.save_over(path, then.borrow_mut().take(), true)),
+        }));
     }
 
     /// Before a file of an older format is saved over: Convert saves the
@@ -2009,7 +2067,7 @@ impl App {
             default: crate::dialogs::Choice::Accept,
             cancelled: i18n::t("actions-save-cancelled"),
             then: Box::new(move |app: &mut App| {
-                app.begin_saving(path, false);
+                app.begin_saving(path, false, false);
                 app.go_on_when_saved(then.borrow_mut().take());
             }),
         }));
@@ -2109,14 +2167,16 @@ impl App {
 
     /// Saves the project to `path`, which becomes its file.
     fn save_project_to(&mut self, path: PathBuf) {
-        self.begin_saving(path, true);
+        self.begin_saving(path, true, false);
     }
 
     /// Saves the project to `path`: at once when it is written within a
     /// second, else in a dialog that shows how far the writing is and can
     /// cancel it. The file is of the project as it is now. `becomes`: the
-    /// path becomes the project's file.
-    fn begin_saving(&mut self, path: PathBuf, becomes: bool) {
+    /// path becomes the project's file. `replace`: the browser writes over
+    /// the file also where something else wrote it since this window read
+    /// it or last wrote it (the desktop asks before it begins).
+    fn begin_saving(&mut self, path: PathBuf, becomes: bool, replace: bool) {
         if self.projects.file.is_none() {
             return;
         }
@@ -2124,7 +2184,7 @@ impl App {
         // The file is opened first: one that cannot be written says so
         // before anything is written, and the browser asks where to save
         // while the click that asked still lets it.
-        let sink = match open_sink(&path) {
+        let sink = match open_sink(&path, replace) {
             Ok(sink) => sink,
             Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
@@ -2162,6 +2222,12 @@ impl App {
                 if becomes {
                     self.projects.path = Some(path.clone());
                     self.store.add_recent(&path);
+                }
+                // The file as this window wrote it: the next save over it
+                // asks only where something else wrote it since.
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.projects.seen = project::FileMark::of(&path);
                 }
                 self.saved_in_current_format();
                 // A project that changed while it was written (a fit
@@ -2320,13 +2386,19 @@ pub(crate) fn with_project_extension(path: &Path) -> PathBuf {
 
 /// Opens the file a project is saved to. The desktop writes a temporary
 /// file beside `path`, refusing a read-only `path`. The browser writes over
-/// a file it was given (Chrome, Edge), asks where to save a new one there,
-/// and elsewhere gathers a download under the name of `path`.
-fn open_sink(path: &Path) -> Result<ProjectSink> {
+/// a file it was given (Chrome, Edge), where something else wrote it since
+/// the page read it or last wrote it only with `replace`, asks where to
+/// save a new one there, and elsewhere gathers a download under the name
+/// of `path`.
+fn open_sink(path: &Path, replace: bool) -> Result<ProjectSink> {
     #[cfg(not(target_arch = "wasm32"))]
-    return spline_airfoil_designer::project::FileSink::create(path);
+    {
+        let _ = replace;
+        spline_airfoil_designer::project::FileSink::create(path)
+    }
     #[cfg(target_arch = "wasm32")]
-    crate::web::SaveSink::begin(&path.to_string_lossy(), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS).map_err(spline_airfoil_designer::Error::new)
+    crate::web::SaveSink::begin(&path.to_string_lossy(), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS, replace)
+        .map_err(spline_airfoil_designer::Error::new)
 }
 
 /// Puts the written file in place; false when the browser finishes it

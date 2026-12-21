@@ -1051,6 +1051,12 @@ impl App {
                     self.project_saved(std::path::PathBuf::from(&path));
                 }
             }
+            // Not saved over a file something else wrote since: what
+            // waited for the save waits for the answer.
+            Incoming::Changed { path } => {
+                let then = self.saved_later.take().and_then(|l| l.then);
+                self.ask_to_replace_changed(std::path::PathBuf::from(path), then);
+            }
             Incoming::Cancelled { project } => {
                 // Nothing waits for a save of the project that did not happen.
                 if project {
@@ -2117,8 +2123,10 @@ impl eframe::App for App {
             // Files that arrive while a dialog is open (picked before it
             // opened: the browser reads them in its own time) wait until it
             // closes, as one being read or written, or a question, is not
-            // to be replaced by them.
-            if self.modal_open() && matches!(item, crate::web::Incoming::File { .. } | crate::web::Incoming::Files { .. }) {
+            // to be replaced by them; so does the question about a file
+            // changed since it was read.
+            use crate::web::Incoming;
+            if self.modal_open() && matches!(item, Incoming::File { .. } | Incoming::Files { .. } | Incoming::Changed { .. }) {
                 crate::web::put_back(item);
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 continue;
