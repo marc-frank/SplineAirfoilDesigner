@@ -1424,8 +1424,11 @@ impl App {
     }
 
     /// Marks the selected runs' points (a selected search's, its fits') and
-    /// the shown run's: as many lookups as runs selected.
+    /// the shown run's: as many lookups as runs selected. Called wherever
+    /// the selection or the shown run changes, so the convergence chart
+    /// follows them here too ([`Self::chart_follows_selection`]).
     pub(crate) fn mark_selection(&mut self) {
+        self.chart_follows_selection();
         if self.explorer.points.is_none() {
             return self.refresh_comparison();
         }
@@ -1480,7 +1483,6 @@ impl App {
                 (None, _) => {}
             }
         }
-        self.chart_follows_selection();
         self.mark_selection();
     }
 
