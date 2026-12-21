@@ -750,8 +750,8 @@ mod tests {
         assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::Missing]);
 
         // Updated in place: the airfoil keeps its key, the run its number.
-        assert_eq!(project.mix_update_refusal(4, &sources), None);
         let (new_outline, new_run) = store([0.3, 0.7], &sources);
+        assert_eq!(project.mix_update_refusal(4, &new_outline, &sources), None);
         let before = project.clone();
         assert_eq!(project.replace_mix(4, new_outline.clone(), new_run.clone()).unwrap(), key);
         assert_eq!((project.runs.len(), project.airfoils.len(), project.next_run), (before.runs.len(), before.airfoils.len(), before.next_run));
@@ -761,13 +761,13 @@ mod tests {
         // Refused: of itself, of no mix, of a run not there, of an airfoil
         // with another run; the project unchanged.
         let own = vec![MixSource { run: Some(4), name: "Mix".into(), weight: 1.0, locked: false }];
-        assert_eq!(project.mix_update_refusal(4, &own).as_deref(), Some("A mix cannot be one of its own sources."));
-        assert_eq!(project.mix_update_refusal(2, &sources).as_deref(), Some("Run 2 is not a mix."));
-        assert_eq!(project.mix_update_refusal(9, &sources).as_deref(), Some("Run 9 is no longer in the project."));
+        assert_eq!(project.mix_update_refusal(4, &outline, &own).as_deref(), Some("A mix cannot be one of its own sources."));
+        assert_eq!(project.mix_update_refusal(2, &outline, &sources).as_deref(), Some("Run 2 is not a mix."));
+        assert_eq!(project.mix_update_refusal(9, &outline, &sources).as_deref(), Some("Run 9 is no longer in the project."));
         project.runs.push(Arc::new(fitted(5, key, &a, "2026-12-07T13:00:00.000000+01:00")));
         project.next_run = 6;
         let reason = "Mix of naca2412 and naca0012 has runs besides its mix, fitted to the outline that updating the mix would replace.";
-        assert_eq!(project.mix_update_refusal(4, &sources).as_deref(), Some(reason));
+        assert_eq!(project.mix_update_refusal(4, &outline, &sources).as_deref(), Some(reason));
         let kept = project.clone();
         assert_eq!(project.replace_mix(4, outline, run).unwrap_err().0, reason);
         assert_eq!(project, kept);
@@ -868,6 +868,40 @@ mod tests {
         add.take(&mut project, true).unwrap();
         project.add_airfoil(Outline { name: String::new(), filename: "Mix".into(), ..named("naca4415") });
         refused(&mut add, &mut project, false, "Another airfoil is called Mix now.");
+    }
+
+    /// An update that keeps the outline's points (a new name, a lock) is
+    /// stored in place also beside another run of the mix's airfoil, which
+    /// was fitted to those points, and is taken back and again there; one
+    /// of other points is refused.
+    #[test]
+    fn a_new_name_or_lock_is_stored_beside_other_runs() {
+        use crate::project::StoreStep;
+        let (mut project, store) = two_fitted();
+        let (outline, run) = store([0.6, 0.4], "Mix");
+        let (key, number) = project.add_mix(outline.clone(), run.clone()).unwrap();
+        project.runs.push(Arc::new(fitted(4, key, &naca_fit("2412", 8, KnotPlacement::Uniform), "2026-12-07T13:00:00.000000+01:00")));
+        project.next_run = 5;
+        let renamed = Outline { name: "Root".into(), ..outline.clone() };
+        let mut relocked = run.clone();
+        relocked.mix.as_mut().unwrap()[0].locked = true;
+        assert_eq!(project.mix_update_refusal(number, &renamed, relocked.mix.as_deref().unwrap()), None);
+        let mut step = StoreStep::update(&mut project, number, renamed.clone(), relocked.clone()).unwrap();
+        assert!(step.changes_airfoil() && !step.replaces_points());
+        let (airfoil, mixed) = (project.airfoil(key).unwrap(), project.run(number).unwrap());
+        assert_eq!((&airfoil.outline, &mixed.mix, &mixed.result), (&renamed, &relocked.mix, &run.result));
+        assert!(project.run(4).is_some_and(|r| r.airfoil == key));
+        let updated = project.clone();
+        step.take(&mut project, true).unwrap();
+        assert_eq!((&project.airfoil(key).unwrap().outline, &project.run(number).unwrap().mix), (&outline, &run.mix));
+        step.take(&mut project, false).unwrap();
+        assert_eq!(project, updated);
+        // Other points: refused, the project unchanged.
+        let (other, other_run) = store([0.3, 0.7], "Root");
+        let kept = project.clone();
+        let reason = "Root has runs besides its mix, fitted to the outline that updating the mix would replace.";
+        assert_eq!(project.replace_mix(number, other, other_run).unwrap_err().0, reason);
+        assert_eq!(project, kept);
     }
 
     /// A mix deleted takes its airfoil along, taken back both are as they

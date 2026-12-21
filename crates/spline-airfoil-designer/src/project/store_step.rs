@@ -133,6 +133,15 @@ impl StoreStep {
         self.before.outline() != self.after.outline()
     }
 
+    /// Whether taking it puts other points in the airfoil's place: the
+    /// airfoil comes, goes, or has an outline of other points. What was
+    /// fitted to the points stays theirs where it does not (a new name, a
+    /// lock).
+    pub fn replaces_points(&self) -> bool {
+        let points = |held: &Held| held.outline().map(|o| o.coordinates.clone());
+        points(&self.before) != points(&self.after)
+    }
+
     /// What the project holds where the step is to be taken, and what it
     /// holds then.
     fn ways(&self, back: bool) -> (&Held, &Held) {
@@ -147,7 +156,7 @@ impl StoreStep {
     /// the active language; None where it can. It cannot where the project
     /// no longer holds the run or the airfoil as the step left them
     /// (deleted, updated since); where the airfoil, which would go or get
-    /// another outline, has other runs or searches; where the run, which
+    /// other points, has other runs or searches; where the run, which
     /// would go, is a source of another mix (a mix deleted is deleted again
     /// all the same, as it was); or where another airfoil took
     /// the name the airfoil would have.
@@ -171,7 +180,7 @@ impl StoreStep {
         }
         if self.changes_airfoil() {
             let others = project.runs_of(self.key).any(|r| r.number != self.number) || project.searches.iter().any(|s| s.airfoil == self.key);
-            if others {
+            if others && self.replaces_points() {
                 return Some(crate::i18n::tf("core-mix-step-other-runs", &[airfoil(&now)]));
             }
             if let Some(to) = to.outline() {

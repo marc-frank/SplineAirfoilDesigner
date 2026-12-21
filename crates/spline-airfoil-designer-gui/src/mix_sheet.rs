@@ -318,7 +318,7 @@ impl App {
             }
         }
         if r.drag_stopped || keyed {
-            self.store_changed();
+            self.store_changed(crate::mixing::Changed::Mix);
             self.mix_step_taken();
         }
         self.mix.dragging = r.dragging;

@@ -1997,15 +1997,22 @@ fn a_mix_that_stays_is_changed_as_a_new_one() {
     assert_eq!(h.state().projects.run(number), Some(&run));
 }
 
-/// Another group looked at, which leaves airfoils out, changes no weight
-/// or lock the user set: back in the first group the mix is as it was.
+/// Another group looked at, which leaves airfoils out, changes no weight,
+/// lock or fit the user set, and stores nothing: the run stays as it was
+/// and the column offers Update mix. Back in the first group, at once or by
+/// way of another mix, the mix is as it was, and in the project as it is.
 #[test]
 fn another_group_looked_at_keeps_the_weights() {
     let mut h = three_mixed();
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     assert!(h.state_mut().set_mix_weight(0, 0.5));
     assert!(h.state_mut().set_mix_locked(0, true));
-    h.run_steps(2);
+    // naca2412's older fit, picked by hand.
+    let older = *h.state().mix_fits_of(keys[0]).last().unwrap();
+    assert_ne!(h.state().mix_fit(0), Some(older));
+    h.state_mut().set_mix_runs(&[(0, older)]);
+    let (number, _) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
     let first = h.state().mix_group().unwrap();
     let before = weights(h.state());
     let mixed = h.state().mix_weights();
@@ -2019,6 +2026,7 @@ fn another_group_looked_at_keeps_the_weights() {
     }
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(2);
+    assert_eq!(stored(&mut h).0, number);
     let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
     h.state_mut().set_mix_group(other);
     h.run_steps(2);
@@ -2027,10 +2035,91 @@ fn another_group_looked_at_keeps_the_weights() {
     assert_eq!(two.len(), 2);
     assert!(two.iter().all(|m| !m.3) && (two[0].2 + two[1].2 - 1.0).abs() < 1e-12, "{two:?}");
     assert_eq!(weights(h.state()), before, "what the user set stays");
+    assert_eq!(h.state().projects.run(number), Some(&run), "nothing stored");
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some(), "the column offers to store the mix of this group");
+    assert_eq!(h.state().mix_undo_text(), "&Undo spline group");
+    // Straight back: the fit picked is mixed again.
     h.state_mut().set_mix_group(first);
     h.run_steps(2);
     assert_eq!(weights(h.state()), before);
     assert_eq!(h.state().mix_weights(), mixed, "the mix as it was");
+    assert_eq!(h.state().mix_fit(0), Some(older));
+    assert_eq!(stored(&mut h).0, number);
+    // Again, and another mix opened in between: 4415, its weight and the
+    // lock are still in the mix.
+    h.state_mut().set_mix_group(other);
+    h.run_steps(2);
+    another(&mut h, &keys[..2]);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert_eq!(h.state().mix_group(), Some(first));
+    assert_eq!((weights(h.state()), h.state().mix_fit(0)), (before, Some(older)));
+    assert_eq!(h.state().projects.run(number), Some(&run));
+    assert_eq!(stored(&mut h).0, number);
+}
+
+/// A stored mix changes its curve only by a change of what it mixes or by
+/// Update mix. Where a source was removed or deleted since, a new name and a
+/// lock are written into the run as it is stored: its curve, outline,
+/// weights, the fits it names and its date stay, and Update mix stays
+/// offered until it is clicked.
+#[test]
+fn a_name_or_a_lock_keeps_the_stored_curve() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    let (number, key) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    let points = h.state().projects.airfoil_arc(key).unwrap().outline.coordinates.clone();
+    let kept = |h: &Harness<'static, App>, run: &spline_airfoil_designer::project::Run| {
+        let now = h.state().projects.run(number).unwrap();
+        assert_eq!((&now.result, &now.cut, &now.timestamp), (&run.result, &run.cut, &run.timestamp), "the curve as stored");
+        assert_eq!(h.state().projects.airfoil_arc(key).unwrap().outline.coordinates, points);
+    };
+    // naca0012 removed from the project: a new name.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[1])].into_iter().collect(), true);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Root".into()));
+    h.run_steps(2);
+    key_enter(&mut h);
+    assert_eq!(name_of(&h, number), "Root");
+    kept(&h, &run);
+    assert_eq!(h.state().projects.run(number).unwrap().mix, run.mix, "its three sources");
+    assert_eq!(h.state().mix_undo_text(), "&Undo name");
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
+    // Restored, the mix is the stored one under its new name.
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(stored(&mut h), (number, key));
+    // naca2412's fit deleted, its older one standing in: a lock.
+    let source = h.state().mix_active()[0].1;
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&[Row::Run(source)].into_iter().collect(), false);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert!(h.state_mut().set_mix_locked(2, true));
+    h.run_steps(2);
+    kept(&h, &run);
+    let mut sources = run.mix.clone().unwrap();
+    sources[2].locked = true;
+    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources), "the lock alone");
+    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].gone), (None, Some(source)), "the notice stays");
+    assert_eq!(h.state_mut().mix_in_project(), None);
+    // Update mix stores the mix as it is now.
+    h.get_by_role_and_label(Role::Button, "Update mix").click();
+    h.run_steps(3);
+    assert_eq!(stored(&mut h), (number, key));
+    let updated = h.state().projects.run(number).unwrap().clone();
+    assert_ne!(updated.result, run.result);
+    assert_eq!(updated.mix.as_ref().unwrap()[0].run, h.state().mix_fit(0));
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    kept(&h, &run);
+    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources));
 }
 
 /// A mix whose source airfoil is removed in Fitting stays as it was: the

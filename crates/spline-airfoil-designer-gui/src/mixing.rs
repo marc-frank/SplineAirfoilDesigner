@@ -130,6 +130,22 @@ pub struct Entry {
     pub airfoil: AirfoilKey,
 }
 
+/// What a step of the user's changed of a mix, which decides what of a
+/// stored mix is stored with it ([`App::store_mix`]). A draft that mixes is
+/// stored whole after any of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Changed {
+    /// What it mixes or how: an airfoil, a weight, a fit; and Update mix.
+    /// The mix is stored as it is now.
+    Mix,
+    /// Its name or a lock, which say what it is called and how it is
+    /// adjusted, not what it is: they are written into the run as stored,
+    /// whose curve stays.
+    Labels,
+    /// The group looked at: nothing of a stored mix is stored.
+    Group,
+}
+
 /// What a step of the mix's undo history keeps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
@@ -1093,64 +1109,115 @@ impl App {
         }
     }
 
-    /// Why the stored mix cannot be updated in place: its airfoil is being
-    /// fitted, or the core's reason (it has other runs, 13.7).
-    fn entry_refusal(&self, entry: Entry) -> Option<String> {
+    /// Why stored mix `entry` cannot be updated in place to `outline` and
+    /// `run`: its airfoil is being fitted, or the core's reason (it has
+    /// other runs, fitted to the points `outline` would replace, 13.7).
+    fn entry_refusal(&self, entry: Entry, outline: &Outline, run: &Run) -> Option<String> {
         if let Some(why) = self.delete_mix_why_not(entry.run) {
             return Some(why);
         }
-        self.projects.file.as_ref().and_then(|f| f.mix_update_refusal(entry.run, &self.mix_sources()))
+        let sources = run.mix.as_deref().unwrap_or_default();
+        self.projects.file.as_ref().and_then(|f| f.mix_update_refusal(entry.run, outline, sources))
+    }
+
+    /// Stored mix `entry` as the project holds it, with the name and the
+    /// locks the step being taken changed: its curve, outline points,
+    /// weights, other locks, the fits it names and its date as they are.
+    /// None where that is what the project holds (a lock of an airfoil the
+    /// run does not name).
+    fn labelled_entry(&self, entry: Entry) -> Option<(Outline, Run)> {
+        let file = self.projects.file.as_ref()?;
+        let (held, mut run) = (file.airfoil(entry.airfoil)?, file.run(entry.run)?.clone());
+        let mut outline = held.outline.clone();
+        let before = self.mix.history.0.current();
+        let sources = run.mix.as_mut()?;
+        for c in &self.mix.chosen {
+            if before.chosen.iter().any(|b| b.airfoil == c.airfoil && b.locked != c.locked) {
+                sources.iter_mut().filter(|s| s.name == c.name).for_each(|s| s.locked = c.locked);
+            }
+        }
+        if before.name != self.mix.name.trim() {
+            outline.name = self.mix_entry_name(entry.airfoil);
+        }
+        let same = outline == held.outline && file.run(entry.run).is_some_and(|r| *r == run);
+        (!same).then_some((outline, run))
     }
 
     /// Stores the mix in the project where there is one and the project has
-    /// not got it as it is: over its entry, its airfoil and run keeping
-    /// their numbers, or as a new entry, for a draft and where the entry
-    /// cannot be updated in place. What it did; none, nothing. Part of the
-    /// step of the history it is called in ([`Self::mix_change`]).
-    fn store_mix(&mut self) -> Option<StoreKind> {
+    /// not got it as it is, after a step that `changed` it: over its entry,
+    /// its airfoil and run keeping their numbers, or as a new entry, for a
+    /// draft and where the entry cannot be updated in place. Of an entry, a
+    /// group looked at stores nothing, and a name or a lock is written into
+    /// the run as stored ([`Self::labelled_entry`]): a stored mix changes
+    /// its curve only by a change of what it mixes or how, and by Update
+    /// mix. What it did; none, nothing. Part of the step of the history it
+    /// is called in ([`Self::mix_change`]).
+    fn store_mix(&mut self, changed: Changed) -> Option<StoreKind> {
         if self.no_mix_why().is_some() || self.mix.entry.is_some_and(|e| self.mix_unchanged(e)) {
             return None;
         }
-        let refused = self.mix.entry.and_then(|e| self.entry_refusal(e).map(|why| (e.run, why)));
-        let over = self.mix.entry.filter(|_| refused.is_none());
-        let name = match over {
-            Some(entry) => self.mix_entry_name(entry.airfoil),
-            None => self.free_mix_name(None),
+        let entry = self.mix.entry;
+        let labelled = match (entry, changed) {
+            (Some(_), Changed::Group) => return None,
+            (Some(e), Changed::Labels) => Some(self.labelled_entry(e)?),
+            _ => None,
         };
-        let stored = self.stored_mix(&name).and_then(|(outline, run)| {
-            let file = self.projects.file.as_mut().ok_or_else(|| i18n::t("mixing-why-no-project"))?;
-            match over {
-                Some(entry) => StoreStep::update(file, entry.run, outline, run),
-                None => StoreStep::add(file, outline, run),
+        let kept = labelled.is_some();
+        let made = match labelled {
+            Some(made) => Ok(made),
+            None => {
+                let name = entry.map_or_else(|| self.free_mix_name(None), |e| self.mix_entry_name(e.airfoil));
+                self.stored_mix(&name)
             }
-            .map_err(|e| e.to_string())
-        });
-        let step = match stored {
-            Ok(step) => step,
+        };
+        let (mut outline, run) = match made {
+            Ok(made) => made,
             Err(e) => {
-                let id = if over.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
+                let id = if entry.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
                 self.fail(i18n::tf(id, &[("error", e.into())]));
                 return None;
             }
         };
-        let ((key, number), kind) = (step.place(), step.kind());
-        // The mix names the fits it was stored of: a newer one made since
-        // is no change of it.
-        for (i, n) in self.mix_active() {
-            self.mix.chosen[i].run = Some(n);
+        let refused = entry.and_then(|e| self.entry_refusal(e, &outline, &run).map(|why| (e.run, why)));
+        let over = entry.filter(|_| refused.is_none());
+        if entry.is_some() && over.is_none() {
+            outline.name = self.free_mix_name(None);
         }
-        self.mix.group = self.mix_group();
+        let name = outline.name.clone();
+        let file = self.projects.file.as_mut()?;
+        let stored = match over {
+            Some(entry) => StoreStep::update(file, entry.run, outline, run),
+            None => StoreStep::add(file, outline, run),
+        };
+        let step = match stored {
+            Ok(step) => step,
+            Err(e) => {
+                let id = if over.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
+                self.fail(i18n::tf(id, &[("error", e.to_string().into())]));
+                return None;
+            }
+        };
+        let ((key, number), kind, replaced) = (step.place(), step.kind(), step.replaces_points());
+        if !kept {
+            // The mix names the fits it was stored of: a newer one made
+            // since is no change of it.
+            for (i, n) in self.mix_active() {
+                self.mix.chosen[i].run = Some(n);
+            }
+            self.mix.group = self.mix_group();
+            let m = &mut self.mix;
+            m.chosen.iter_mut().for_each(|c| c.gone = None);
+            m.missing.clear();
+        }
         let m = &mut self.mix;
-        m.chosen.iter_mut().for_each(|c| c.gone = None);
-        m.missing.clear();
         if !m.name.trim().is_empty() {
             m.name = name.clone();
         }
         m.entry = Some(Entry { run: number, airfoil: key });
         self.store_taken(step);
-        if over.is_some() {
-            // What was deleted of the airfoil was fitted to the outline
-            // replaced: restored, it would claim the new one.
+        if over.is_some() && replaced {
+            // What was deleted of the airfoil was fitted to the points
+            // replaced: restored, it would claim the new ones.
             self.forget_deleted_of(key);
         }
         self.mix_run_put(key, number);
@@ -1191,7 +1258,7 @@ impl App {
         }
         self.take_name();
         self.mix_quietly();
-        let kind = self.store_mix();
+        let kind = self.store_mix(Changed::Mix);
         self.mix_step_taken();
         if let (Some(StoreKind::Updated), Some(entry)) = (kind, self.mix.entry) {
             let name = self.projects.airfoil_name(entry.airfoil).to_string();
@@ -1209,7 +1276,7 @@ impl App {
         let waits = draft && self.no_mix_why().is_some();
         let waited = std::mem::replace(&mut self.mix.waits, waits);
         if draft && waited && !waits && !self.mix.history.0.can_redo() {
-            self.store_mix();
+            self.store_mix(Changed::Mix);
             self.mix_quietly();
         }
     }
@@ -1514,7 +1581,7 @@ impl App {
             app.mix.chosen = chosen;
             app.mix.group = group;
             app.refresh_mix();
-            app.store_mix();
+            app.store_mix(Changed::Mix);
         });
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
@@ -1624,19 +1691,20 @@ impl App {
     }
 
     /// Makes `change` of the mix one step of its history, stored in the
-    /// project with it ([`Self::store_mix`]).
-    pub(crate) fn mix_change<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
+    /// project with it as what it `changed` says ([`Self::store_mix`]).
+    pub(crate) fn mix_change<R>(&mut self, changed: Changed, change: impl FnOnce(&mut Self) -> R) -> R {
         self.mix_step(|app| {
             let r = change(app);
-            app.store_changed();
+            app.store_changed(changed);
             r
         })
     }
 
-    /// Stores the mix where it is another than the history's last step.
-    pub(crate) fn store_changed(&mut self) {
+    /// Stores the mix where it is another than the history's last step, as
+    /// what the step `changed` says.
+    pub(crate) fn store_changed(&mut self, changed: Changed) {
         if self.mix_snapshot() != *self.mix.history.0.current() {
-            self.store_mix();
+            self.store_mix(changed);
         }
     }
 
@@ -1656,7 +1724,7 @@ impl App {
         let typed = std::mem::replace(&mut self.mix.name, before);
         self.mix_quietly();
         self.mix.name = typed;
-        self.store_changed();
+        self.store_changed(Changed::Labels);
         self.mix_step_taken();
     }
 
@@ -1669,7 +1737,7 @@ impl App {
             return;
         }
         self.mix.let_go = true;
-        self.store_changed();
+        self.store_changed(Changed::Mix);
         self.mix_step_taken();
     }
 
@@ -1775,13 +1843,14 @@ impl App {
     /// (`back`) or again: what it was and where the mix went, in words, of
     /// one added or deleted. Where the project changed so that it cannot
     /// ([`StoreStep::refusal`]), or runs deleted from the mix's airfoil
-    /// can still be restored to it, the project stays as it is, and why:
+    /// can still be restored to it and the step would put other points
+    /// under them, the project stays as it is, and why:
     /// the step is passed, so the steps before it stay within reach.
     fn take_stored(&mut self, i: usize, back: bool) -> Result<Option<(StoreKind, String)>, String> {
         let (Some(Some(step)), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return Ok(None) };
         let (key, number) = step.place();
         let deleted = || {
-            let airfoil = step.changes_airfoil().then_some(key);
+            let airfoil = step.replaces_points().then_some(key);
             let held = self.projects.deleted.iter().any(|d| d.holds(airfoil, number));
             held.then(|| i18n::tf("mixing-step-deleted", &[("name", step.name().into())]))
         };
@@ -1896,7 +1965,7 @@ impl App {
         }
         let Some(a) = self.projects.airfoil_arc(airfoil) else { return false };
         let name = a.outline.display_name().to_string();
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(i, _)| i).collect();
             let fitted = !app.mix_fits_of(airfoil).is_empty();
             let (mut w, mut l) = weights_of(&app.mix.chosen, &active);
@@ -1920,7 +1989,7 @@ impl App {
         if i >= self.mix.chosen.len() {
             return;
         }
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(k, _)| k).collect();
             if let Some(k) = active.iter().position(|&a| a == i) {
                 let (mut w, mut l) = weights_of(&app.mix.chosen, &active);
@@ -1940,7 +2009,7 @@ impl App {
     /// list.
     pub fn remove_missing(&mut self, k: usize) {
         if k < self.mix.missing.len() {
-            self.mix_change(|app| {
+            self.mix_change(Changed::Mix, |app| {
                 app.mix.missing.remove(k);
                 app.mix.changed = true;
                 app.end_emptied_mix();
@@ -1955,7 +2024,7 @@ impl App {
         if unfitted.is_empty() && self.mix.missing.is_empty() {
             return;
         }
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             let mut k = 0;
             app.mix.chosen.retain(|_| {
                 k += 1;
@@ -1981,7 +2050,7 @@ impl App {
     /// Equal weights: the unlocked airfoils mixed get equal shares of what
     /// the locked leave ([`radar::equalize`]).
     pub fn equal_mix_weights(&mut self) -> bool {
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(i, _)| i).collect();
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::equalize(&mut w, &l);
@@ -2006,7 +2075,7 @@ impl App {
     pub fn set_mix_weight(&mut self, i: usize, value: f64) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_weight(&mut w, &l, k, value);
             write_back(&mut app.mix.chosen, &active, &w, &l);
@@ -2020,7 +2089,7 @@ impl App {
     pub fn set_mix_locked(&mut self, i: usize, on: bool) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
-        self.mix_change(|app| {
+        self.mix_change(Changed::Labels, |app| {
             let (w, mut l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_locked(&mut l, k, on);
             write_back(&mut app.mix.chosen, &active, &w, &l);
@@ -2032,7 +2101,7 @@ impl App {
     /// Mixes fit `run` of each chosen airfoil `i` of `fits`. The notice of a
     /// run gone is let go for it: the fit is chosen.
     pub fn set_mix_runs(&mut self, fits: &[(usize, u32)]) {
-        self.mix_change(|app| {
+        self.mix_change(Changed::Mix, |app| {
             for &(i, run) in fits {
                 if let Some(c) = app.mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
                     (c.run, c.gone) = (Some(run), None);
@@ -2042,9 +2111,12 @@ impl App {
         });
     }
 
-    /// Mixes the fits of `group`, remembered for the session.
+    /// Mixes the fits of `group`, remembered for the session. A step of the
+    /// mix's history that stores nothing of a stored mix: its run stays as
+    /// it was, the column offers Update mix where the mix of `group` differs
+    /// from it, and the fits picked stay picked for when its group is back.
     pub fn set_mix_group(&mut self, group: MixGroup) {
-        self.mix_change(|app| {
+        self.mix_change(Changed::Group, |app| {
             if app.mix_group() != Some(group) {
                 app.mix.changed = true;
             }
@@ -2358,8 +2430,9 @@ impl App {
     /// The column's bottom area: where the project holds the mix, after a
     /// check, and Show in project; of a draft, what it lacks to be a mix.
     /// Where the mix is another than its entry by what changed in the
-    /// project (a source fitted again, or gone), or has none, a button
-    /// stores it as it is now. What a button clicked asks for.
+    /// project (a source fitted again, or gone) or by another group looked
+    /// at, or has none, a button stores it as it is now. What a button
+    /// clicked asks for.
     fn mix_area(&mut self, ui: &mut Ui) -> Option<AreaAction> {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = 0.0;
