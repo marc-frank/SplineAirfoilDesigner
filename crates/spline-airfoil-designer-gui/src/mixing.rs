@@ -2005,17 +2005,18 @@ impl App {
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
             let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
             let area = egui::Panel::bottom("mix_area").frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
-                self.mix_area(ui);
-                ui.min_rect().height()
+                let asked = self.mix_area(ui);
+                (ui.min_rect().height(), asked)
             });
+            let (height, asked) = area.inner;
             // The area takes the height of its content (a reason of two
             // lines) on the frame it changes, as the Fit area does.
             let content = egui::Id::unique("mix_area_content");
             let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
-            if last.is_some_and(|h| (h - area.inner).abs() > 0.5) {
+            if last.is_some_and(|h| (h - height).abs() > 0.5) {
                 ui.ctx().request_discard("the mix area's height changed");
             }
-            ui.ctx().data_mut(|d| d.insert_temp(content, area.inner));
+            ui.ctx().data_mut(|d| d.insert_temp(content, height));
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
             // The chart takes what the other groups leave of the column's
@@ -2041,6 +2042,16 @@ impl App {
             // equal weights (the frame drawn next, at once, shows them).
             if scrolled.inner {
                 self.equal_mix_weights();
+                ui.ctx().request_repaint();
+            }
+            // A button of the area below, drawn before the fields, alike:
+            // the mix stored or shown has the weight typed.
+            match asked {
+                Some(AreaAction::Store) => self.update_mix(),
+                Some(AreaAction::Show(run)) => self.show_in_project(run),
+                None => {}
+            }
+            if asked.is_some() {
                 ui.ctx().request_repaint();
             }
             let room = free - (scrolled.content_size.y - chart);
@@ -2262,8 +2273,8 @@ impl App {
     /// check, and Show in project; of a draft, what it lacks to be a mix.
     /// Where the mix is another than its entry by what changed in the
     /// project (a source fitted again, or gone), or has none, a button
-    /// stores it as it is now.
-    fn mix_area(&mut self, ui: &mut Ui) {
+    /// stores it as it is now. What a button clicked asks for.
+    fn mix_area(&mut self, ui: &mut Ui) -> Option<AreaAction> {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
@@ -2293,13 +2304,14 @@ impl App {
             ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
         }
         ui.add_space(size::CELL_PADDING);
+        let mut asked = None;
         if held.is_none() && why.is_none() {
             let (label, tip) = match entry {
                 Some(e) => (i18n::s("mixing-update"), i18n::tf("mixing-update-tip", &[("run", e.run.into())])),
                 None => (i18n::s("mixing-add-to-project"), i18n::t("mixing-add-to-project-tip")),
             };
             if widgets::push_button_sized(ui, &p, true, label, reach).on_hover_text(tip).clicked() {
-                self.update_mix();
+                asked = Some(AreaAction::Store);
             }
             if entry.is_some() {
                 ui.add_space(size::CONTROL_GAP);
@@ -2308,10 +2320,21 @@ impl App {
         if let Some(e) = entry {
             let show = widgets::push_button_sized(ui, &p, true, i18n::s("mixing-show-in-project"), reach);
             if show.on_hover_text(i18n::tf("mixing-show-in-project-tip", &[("run", e.run.into())])).clicked() {
-                self.show_in_project(e.run);
+                asked = Some(AreaAction::Show(e.run));
             }
         }
+        asked
     }
+}
+
+/// What a button of the mix column's bottom area asks for: the mix stored
+/// as it is now (Add to project, Update mix), or the run that holds it
+/// shown (Show in project). Done after the column's weight fields are
+/// drawn, so the mix has the weight typed into one.
+#[derive(Debug, Clone, Copy)]
+enum AreaAction {
+    Store,
+    Show(u32),
 }
 
 #[cfg(test)]

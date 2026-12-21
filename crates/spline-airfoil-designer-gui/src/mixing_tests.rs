@@ -652,6 +652,72 @@ fn a_weight_typed_before_ctrl_1_stays_in_its_mix() {
     assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-9, "{:?}", chosen_weights(&h));
 }
 
+/// Esc in a weight field drops the weight typed: the mix and its history
+/// stay as they were (review finding 69). A lock clicked in a row above a
+/// weight typed and not entered acts once the weight is taken: 0.5 typed
+/// for naca0012, then naca2412 locked, leaves naca2412 locked at the 0.25
+/// the typed weight left it (review finding 798).
+#[test]
+fn a_lock_acts_after_the_weight_typed_below_it() {
+    let mut h = three_mixed();
+    let (before, undo) = (chosen_weights(&h), h.state().mix_undo_text());
+    type_weight(&mut h, "naca0012", "0.5");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!((chosen_weights(&h), h.state().mix_undo_text()), (before.clone(), undo), "Esc took nothing");
+    type_weight(&mut h, "naca0012", "0.5");
+    let lock = rect_of(&h, "Lock the weight of naca2412");
+    click_at(&mut h, lock.center().x, lock.center().y);
+    h.run_steps(2);
+    let w = chosen_weights(&h);
+    assert!(h.state().mix.chosen[0].locked, "naca2412 locked");
+    assert!((w[0] - 0.25).abs() < 1e-12 && (w[1] - 0.5).abs() < 1e-12 && (w[2] - 0.25).abs() < 1e-12, "the weight typed first, then the lock: {w:?}");
+}
+
+/// Update mix clicked while a weight typed into a row is not entered: the
+/// weight is taken first, and the click stores the mix once, so one undo
+/// takes the stored run back to what it was before the click (review
+/// finding 799). Show in project likewise shows the run as stored with the
+/// weight typed.
+#[test]
+fn the_mix_area_s_buttons_act_after_the_weight_typed() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[1])].into(), true);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let before = h.state().projects.run(number).unwrap().clone();
+    type_weight(&mut h, "naca2412", "0.7");
+    let button = rect_of(&h, "Update mix");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    let weight_of = |h: &Harness<'static, App>, name: &str| {
+        let sources = h.state().projects.run(number).and_then(|r| r.mix.clone()).unwrap_or_default();
+        sources.iter().find(|s| s.name == name).map(|s| s.weight)
+    };
+    assert_eq!(stored(&mut h).0, number, "updated in place");
+    assert!(weight_of(&h, "naca2412").is_some_and(|w| (w - 0.7).abs() < 1e-9), "stored with the weight typed: {:?}", weight_of(&h, "naca2412"));
+    assert!(weight_of(&h, "naca0012").is_none(), "without the airfoil deleted");
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    assert_eq!(h.state().projects.run(number), Some(&before), "one click, one step: undone, the run is as it was");
+    // Show in project with 0.6 typed: Fitting shows the run stored with it.
+    h.state_mut().mix_redo();
+    h.run_steps(3);
+    type_weight(&mut h, "naca2412", "0.6");
+    let button = rect_of(&h, "Show in project");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(3);
+    assert_eq!(h.state().mode, Mode::Fitting);
+    assert!(weight_of(&h, "naca2412").is_some_and(|w| (w - 0.6).abs() < 1e-9), "{:?}", weight_of(&h, "naca2412"));
+    let app = h.state();
+    assert_eq!(app.shown_run(), Some(number));
+    let run = app.projects.run(number).unwrap();
+    assert_eq!(app.fit().map(|f| &f.section_control_points), Some(&run.result.section_control_points), "the curve drawn is the run's as stored");
+}
+
 /// The choice in the Weights head puts the chart on a linear scale and back
 /// (kept between sessions): the weights stay as they are and the disc where
 /// it is, and a handle dragged there takes the weight it is at. Two
