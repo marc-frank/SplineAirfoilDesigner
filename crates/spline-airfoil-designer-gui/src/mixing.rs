@@ -951,12 +951,21 @@ impl App {
     }
 
     /// Why the mix cannot be exported: a fit running, no project, fewer
-    /// than two airfoils with a fit of the group, or a mix that failed.
+    /// than two airfoils with a fit of the group, a mix that failed, or an
+    /// entry the mix is another than (the exports write the run, which
+    /// Update mix makes the mix again).
     pub fn mix_why_not(&mut self) -> Option<String> {
         if self.fitting() {
             return Some(crate::app::busy().to_string());
         }
-        self.no_mix_why()
+        if let Some(why) = self.no_mix_why() {
+            return Some(why);
+        }
+        // (What a drag changes is stored when it ends, and a name typed
+        // when the field lets go of the keys, or by the export first.)
+        let entry = self.mix.entry.filter(|_| !self.mix.dragging)?;
+        let held = if self.name_pending() { self.mix_unchanged_but_name(entry) } else { self.mix_unchanged(entry) };
+        (!held).then(|| i18n::tf("mixing-export-update", &[("run", entry.run.into())]))
     }
 
     /// Why there is no mix to store ([`Self::mix_why_not`]), a running fit
@@ -1032,9 +1041,15 @@ impl App {
     /// weights and locks, its name, and its curve (a source fitted again
     /// under its number, or aligned, mixes into another).
     fn mix_unchanged(&mut self, entry: Entry) -> bool {
+        self.mix_entry_name(entry.airfoil) == self.projects.airfoil_name(entry.airfoil) && self.mix_unchanged_but_name(entry)
+    }
+
+    /// [`Self::mix_unchanged`] but for the name: its sources, weights and
+    /// locks, and its curve.
+    fn mix_unchanged_but_name(&mut self, entry: Entry) -> bool {
         let sources = self.mix_sources();
         let Some(run) = self.projects.run_arc(entry.run).cloned() else { return false };
-        if run.mix.as_ref() != Some(&sources) || self.mix_entry_name(entry.airfoil) != self.projects.airfoil_name(entry.airfoil) {
+        if run.mix.as_ref() != Some(&sources) {
             return false;
         }
         matches!(self.current_mix(), Some(Ok(mix)) if mix.fit.section_control_points == run.result.section_control_points && mix.fit.section_knots == run.result.section_knots)
@@ -1516,13 +1531,21 @@ impl App {
         m.named = m.mixes;
     }
 
-    /// The mix as the File menu's exports write it in Mixing: the stored
-    /// mix's fit and outline (as the project stores them, named by the
-    /// mix) and its junctions' continuity; why not, where there is
-    /// no mix to write.
+    /// The mix as the File menu's exports write it in Mixing, a name typed
+    /// taken first: of an entry its run, as the project stores it and
+    /// Fitting writes it (aligned where it is aligned); of a draft the fit
+    /// and outline the project would store, named by the mix; with its
+    /// junctions' continuity. Why not, where there is no mix to write or
+    /// the entry is another.
     pub(crate) fn mix_export(&mut self) -> Result<(FitResult, AirfoilData, Option<Vec<String>>), String> {
+        self.take_name();
         if let Some(why) = self.mix_why_not() {
             return Err(why);
+        }
+        let file = self.projects.file.as_ref();
+        if let Some((file, run)) = file.zip(self.mix.entry).and_then(|(f, e)| f.run(e.run).map(|r| (f, r))) {
+            let airfoil = file.sections_of(run).map_err(|e| e.to_string())?;
+            return Ok((run.shown_result().into_owned(), airfoil, run.curve_continuity()));
         }
         let name = self.mix_name();
         let (outline, run) = self.stored_mix(&name)?;

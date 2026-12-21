@@ -1308,9 +1308,8 @@ impl App {
     }
 
     /// The fit File's exports write and its airfoil: in Fitting the fit
-    /// on screen; in Mixing the mix, on the outline the project would
-    /// store, named by the mix ([`App::mix_export`]). Why not, where
-    /// there is none.
+    /// on screen; in Mixing the mix as the project stores it, or of a
+    /// draft would ([`App::mix_export`]). Why not, where there is none.
     fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
         match self.mode {
             crate::mixing::Mode::Mixing => self.mix_export().map(|(fit, airfoil, _)| (fit, airfoil)),

@@ -2236,6 +2236,91 @@ fn the_mix_is_exported() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
+/// In Mixing the exports of a stored mix write its run as the project
+/// stores it, as Fitting writes that run: aligned in the project, aligned.
+/// Where the mix on the sheet is not its run (an airfoil it mixed is gone),
+/// they wait for Update mix and say so; updated, they write the run
+/// (review finding 185).
+#[test]
+fn the_exports_of_mixing_write_the_stored_run() {
+    use spline_airfoil_designer::project::AlignTo;
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let mut h = three_mixed();
+    let keys: Vec<AirfoilKey> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    {
+        let app = h.state_mut();
+        app.projects.file.as_mut().unwrap().align(&Default::default(), &[number].into(), Some(AlignTo::Curve));
+        app.projects.touch();
+    }
+    h.run_steps(2);
+    assert!(h.state().projects.run(number).unwrap().transform.is_some(), "the run aligned to its curve");
+    assert_eq!(h.state_mut().mix_in_project(), Some(number), "aligned, the run is the mix still");
+    let saved = |h: &Harness<'static, App>| {
+        let status = h.state().status.clone();
+        std::fs::read_to_string(status.strip_prefix("Saved ").unwrap_or_else(|| panic!("{status}"))).unwrap()
+    };
+    let write = |h: &mut Harness<'static, App>| {
+        h.state_mut().save_airfoil(41);
+        let dat = saved(h);
+        h.state_mut().on_save_spline();
+        (dat, saved(h))
+    };
+    let mixing = write(&mut h);
+    h.state_mut().show_in_project(number);
+    h.run_steps(3);
+    assert_eq!(h.state().shown_run(), Some(number));
+    assert_eq!(write(&mut h), mixing, "the same files from Fitting");
+    // An airfoil of the mix gone: the mix on the sheet is not its run.
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[1])].into(), true);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let why = format!("Update mix first: the exports write run {number} as the project holds it");
+    assert_eq!(h.state_mut().mix_why_not(), Some(why.clone()));
+    h.state_mut().on_save_spline();
+    assert_eq!(h.state().status, why);
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    assert!(h.get_by_role_and_label(Role::Button, "Save spline (.spline.dat)...").accesskit_node().is_disabled());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    // Updated, they write the run as it is now.
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    let (fit, airfoil, _) = h.state_mut().mix_export().unwrap();
+    let file = h.state().projects.file.as_ref().unwrap();
+    let run = file.run(number).unwrap();
+    assert_eq!(run.mix.as_ref().map(Vec::len), Some(2), "updated");
+    assert_eq!((fit.section_control_points, airfoil.coordinates), (run.shown_result().section_control_points.clone(), file.sections_of(run).unwrap().coordinates));
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
+/// A name typed into the Name field, not taken yet, holds no export back:
+/// Export stays available while it is typed, and an export takes the name
+/// first, as the field letting go of the keys would, and writes the run
+/// under it.
+#[test]
+fn an_export_takes_the_name_typed_first() {
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Wing root".into()));
+    h.run_steps(2);
+    assert_ne!(name_of(&h, number), "Wing root", "while it is typed");
+    assert_eq!(h.state_mut().mix_why_not(), None);
+    assert!(!h.get_by_role_and_label(Role::Button, "Export").accesskit_node().is_disabled());
+    h.state_mut().on_save_spline();
+    let status = h.state().status.clone();
+    let path = status.strip_prefix("Saved ").unwrap_or_else(|| panic!("{status}"));
+    let read = spline_airfoil_designer::io::parse_spline_data(std::path::Path::new(path)).unwrap();
+    assert_eq!((read.name.as_str(), name_of(&h, number).as_str()), ("Wing root", "Wing root"));
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// Edit > Undo and Redo (and Ctrl+Z, Ctrl+Y) step through the mix in
 /// Mixing: a drag of the chart is one step, a removal another, each
 /// named in the menu.

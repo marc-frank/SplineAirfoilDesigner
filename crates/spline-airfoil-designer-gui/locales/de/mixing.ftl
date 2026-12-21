@@ -91,6 +91,8 @@ mixing-new-tip = Eine weitere Mischung beginnen: Diese bleibt in der Liste
 mixing-new-why = Die Mischung auf dem Blatt ist schon eine neue: Profile hinzufügen
 mixing-status-new = Neue Mischung
 mixing-export-tip = Die Mischung exportieren
+# Warum die Exporte warten: Die Mischung auf dem Blatt ist eine andere als ihr Lauf.
+mixing-export-update = Zuerst „Mischung aktualisieren“: Die Exporte schreiben Lauf { $run }, wie das Projekt ihn enthält
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
