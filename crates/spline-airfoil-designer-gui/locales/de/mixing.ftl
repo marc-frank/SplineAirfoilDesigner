@@ -176,12 +176,16 @@ mixing-scale-two = Bei zwei Profilen ist die Skala immer linear
 mixing-needs-two = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
-mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen
+mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen, eine abgebrochene nur, wenn es keine andere gibt
 mixing-fit-item =
     Lauf { $run }, { $points } { $count ->
         [one] Kontrollpunkt
        *[other] Kontrollpunkte
     }
+# Ein Eintrag einer abgebrochenen Anpassung und einer Anpassung einer
+# abgebrochenen Suche ($item: mixing-fit-item).
+mixing-fit-item-cancelled = { $item }, abgebrochen
+mixing-fit-item-search-cancelled = { $item }, aus einer abgebrochenen Suche
 # Das Gewichtsfeld einer Zeile, für Bildschirmleser benannt.
 mixing-weight-name = Gewicht von { $name }
 mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: Die anderen nicht gesperrten Gewichte machen Platz
