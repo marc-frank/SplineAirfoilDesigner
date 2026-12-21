@@ -744,8 +744,11 @@ impl Settings {
         self.apply_configs(&run.spline_config, &run.optimization_config);
     }
 
-    /// Sets the sidebar to the settings `c` and `o` (a run's or a search's).
+    /// Sets the sidebar to the settings `c` and `o` (a run's or a search's),
+    /// every sweep off: they are one fit's, and the next fit is that fit
+    /// again. A sweep turned off keeps its range for its next turn on.
     pub fn apply_configs(&mut self, c: &SplineConfig, o: &OptimizationConfig) {
+        self.stop_sweeps();
         self.optimizer = o.optimizer;
         self.tolerance_goal = o.tolerance.is_some();
         if let Some(t) = o.tolerance {
