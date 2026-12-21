@@ -125,6 +125,26 @@ pub fn check_writable(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What a project's file is like on the disk: the time it last changed
+/// and its length. Taken when a window reads the file and after it writes
+/// it, it tells whether something else wrote the file since: another
+/// window of the app, another program, a synchronised folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileMark {
+    modified: std::time::SystemTime,
+    len: u64,
+}
+
+impl FileMark {
+    /// The file at `path` as it is now; none where there is no file or
+    /// the file system keeps no time of its last change.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn of(path: &Path) -> Option<FileMark> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(FileMark { modified: meta.modified().ok()?, len: meta.len() })
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn io_error(e: std::io::Error) -> Error {
     Error::new(e.to_string())
@@ -209,6 +229,25 @@ mod tests {
         }
         assert_eq!(project_file_name("library"), "library.splineairfoil");
         assert!(is_project_file(Path::new(&project_file_name("e387"))));
+    }
+
+    /// A file's mark changes where something writes it, in its length or
+    /// in its time; it stays as long as nothing does, and a file that is
+    /// not there has none.
+    #[test]
+    fn a_file_written_again_has_another_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wing.splineairfoil");
+        assert_eq!(FileMark::of(&path), None);
+        std::fs::write(&path, "one").unwrap();
+        let first = FileMark::of(&path).unwrap();
+        assert_eq!(FileMark::of(&path), Some(first));
+        std::fs::write(&path, "three").unwrap();
+        assert_ne!(FileMark::of(&path), Some(first), "longer");
+        let second = FileMark::of(&path).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400)).unwrap();
+        assert_ne!(FileMark::of(&path), Some(second), "as long, written at another time");
     }
 
     /// A failed save's reason loses its lead in every language, whichever

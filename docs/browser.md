@@ -37,7 +37,10 @@ In the browser:
   still lets the page show the picker. Chrome and Edge empty the chosen file
   as soon as it is chosen, so a Save as that is then cancelled or fails
   leaves that file empty, and the status line says so. Save over the opened
-  project leaves it as it was when cancelled, as on the desktop.
+  project leaves it as it was when cancelled, as on the desktop. Where
+  something else wrote the file since the page read it or last saved it
+  (another tab, another program), Save leaves it as it was and asks first,
+  once the project is written: Replace saves over it, Save as... elsewhere.
 - File > Export runs as Parquet is not in the browser version's menu: the
   page leaves the Parquet writer out (it is desktop code, as is the Python
   module's `runs_table`).

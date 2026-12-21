@@ -294,6 +294,7 @@ actions-save-project-title = Projekt speichern
 actions-convert-question = { $name } wurde mit einer älteren Version gespeichert. Beim Speichern wird es in Format 4 umgewandelt, das Versionen vor 0.4 nicht öffnen können.
 actions-convert-named = { $name } umwandeln
 actions-convert-project = Projekt umwandeln
+actions-changed-question = { $name } wurde von einem anderen Fenster oder Programm geändert, seit es hier geöffnet oder zuletzt gespeichert wurde. Beim Ersetzen geht verloren, was dort gespeichert wurde.
 actions-save-as = Speichern unter...
 actions-file-exists = { $name } ist bereits vorhanden. Ersetzen?
 actions-saving = { $name } wird gespeichert

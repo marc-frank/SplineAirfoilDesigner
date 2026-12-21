@@ -81,8 +81,23 @@
     return [{ description, accept: { "application/octet-stream": extensions.map((e) => "." + e) } }];
   }
 
+  // Each file the page read or wrote, by id, as it was then: the time it
+  // last changed and its size. A save over a file that something else wrote
+  // since (another tab, another program) leaves it as it is unless it
+  // replaces it (beginSave, endSave).
+  const seen = new Map();
+  const note = (id, file) => seen.set(id, { modified: file.lastModified, size: file.size });
+
+  async function changedSince(id, h) {
+    const was = seen.get(id);
+    if (!was) return false;
+    const file = await h.getFile();
+    return file.lastModified !== was.modified || file.size !== was.size;
+  }
+
   async function read(id, h) {
     const file = await h.getFile();
+    note(id, file);
     return { id, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
   }
 
@@ -206,13 +221,16 @@
 
     // Begins a save: over the file `id` (picked before), else to the place
     // the picker asks for now, else, where there is no picker, as the
-    // download `name`. Answers its token at once.
-    beginSave: (id, name, description, extensions) => {
-      const save = { state: "", id: null, name, parts: null, chain: null, waiting: 0, emptied: "" };
+    // download `name`. Answers its token at once. `replace`: over the file
+    // `id` also where something else wrote it since the page read it or
+    // last wrote it.
+    beginSave: (id, name, description, extensions, replace) => {
+      const save = { state: "", id: null, handle: null, name, parts: null, chain: null, waiting: 0, emptied: "", replace };
       if (id) {
         save.chain = handle(id).then(async (h) => {
           if (!h || !(await permitted(h, "readwrite"))) throw "the browser did not allow writing " + name;
           save.id = id;
+          save.handle = h;
           save.name = h.name;
           return h.createWritable();
         });
@@ -225,6 +243,7 @@
             save.emptied = h.name;
             if (save.state) return null;
             save.id = await keep(h);
+            save.handle = h;
             save.name = h.name;
             return h.createWritable();
           });
@@ -272,8 +291,10 @@
     },
 
     // Ends a save: { id, name } once the file is written (at once for a
-    // download, with an empty id), null when the picker was cancelled; a
-    // failure rejects with its message.
+    // download, with an empty id), null when the picker was cancelled,
+    // { changed: true } when the file was not saved over as something else
+    // wrote it since the page read it or last wrote it (the file is as it
+    // was); a failure rejects with its message.
     endSave: (token) => {
       const save = saves.get(token);
       saves.delete(token);
@@ -293,11 +314,18 @@
           if (save.state === "cancelled") return null;
           throw failed(save.state);
         }
+        // Before the bytes take the file's place, which leaves the file as
+        // it was where they do not.
+        if (!save.replace && (await changedSince(save.id, save.handle).catch(() => false))) {
+          await w.abort().catch(() => {});
+          return { changed: true };
+        }
         try {
           await w.close();
         } catch (e) {
           throw failed(String((e && e.message) || e));
         }
+        await save.handle.getFile().then((file) => note(save.id, file), () => seen.delete(save.id));
         return { id: save.id, name: save.name };
       });
     },

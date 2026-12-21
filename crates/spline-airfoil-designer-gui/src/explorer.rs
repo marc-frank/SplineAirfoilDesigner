@@ -23,6 +23,11 @@ use crate::widgets::{self};
 pub struct Projects {
     pub file: Option<ProjectFile>,
     pub path: Option<PathBuf>,
+    /// The project's file as this window read it or last wrote it: a save
+    /// over it asks first where something else wrote it since
+    /// ([`App::save_project_then`]). The browser's web/fs.js keeps its own.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub seen: Option<spline_airfoil_designer::project::FileMark>,
     pub modified: bool,
     /// What each deletion took away, latest last.
     pub deleted: Vec<Deleted>,
