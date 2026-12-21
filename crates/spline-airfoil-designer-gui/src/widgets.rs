@@ -1283,23 +1283,39 @@ pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> 
 }
 
 /// What was typed into a numeric field and not yet taken: the text, the
-/// value it was typed over, the pass the field was last drawn in, and
-/// whether Enter found the text unreadable (until it is edited). It is
-/// the field's only while that value stays and the field is drawn pass
-/// after pass ([`number_body`]).
+/// value it was typed over, the pass the field was last drawn in, whether
+/// it had the keys then, and whether the field found the text unreadable
+/// when it was to take it (until it is edited). It is the field's only
+/// while that value stays and the field is drawn pass after pass
+/// ([`number_body`]).
 #[derive(Clone)]
 struct EditBuffer {
     text: String,
     over: f64,
     pass: u64,
+    keys: bool,
     refused: bool,
+}
+
+/// The number fields that keep a text they cannot read (Enter, Tab or a
+/// click elsewhere met it), by id: the window, the layer and the pass each
+/// was last drawn in.
+#[derive(Clone, Default)]
+struct Unreadable(std::collections::HashMap<egui::Id, (egui::ViewportId, egui::LayerId, u64)>);
+
+/// Where [`Unreadable`] is kept.
+fn unreadable_id() -> egui::Id {
+    egui::Id::unique("number_unreadable")
 }
 
 /// Drops what is being typed into numeric fields, so they show their
 /// values again (after an undo or redo changed them, or with the mix of a
 /// project let go).
 pub fn forget_edits(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove_by_type::<EditBuffer>());
+    ctx.data_mut(|d| {
+        d.remove_by_type::<EditBuffer>();
+        d.remove::<Unreadable>(unreadable_id());
+    });
 }
 
 /// Whether the field that has the keys holds a number typed and not yet
@@ -1323,12 +1339,64 @@ pub fn refused(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(refused_id())) == Some((ctx.viewport_id(), ctx.cumulative_pass_nr()))
 }
 
+/// Whether a number field drawn on `layer` of this window, in this pass or
+/// the one before, keeps a text it cannot read ([`Unreadable`]): what acts
+/// on what the fields of that layer hold (Fit spline on the main window's,
+/// a dialog's default button on its dialog's) does not act then.
+pub fn holds_unreadable(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+    ctx.data(|d| d.get_temp::<Unreadable>(unreadable_id())).is_some_and(|u| u.0.values().any(|&(v, l, drawn)| v == viewport && l == layer && drawn + 1 >= pass))
+}
+
+/// A text that a field could read two ways, with a separator of thousands
+/// or with a decimal sign: one sign, a point or a comma, with exactly
+/// three digits after it, after a first group of one to three digits that
+/// does not begin with 0 (`1,000`, `2.500`, `-12,345`, `1.000e3`, and in
+/// `1,000 ms`). Its two numbers as they are written to read one way:
+/// without the sign (`1000`), and with the decimal sign the app writes,
+/// the zeros at its end dropped, or a zero added where three decimals
+/// would still read two ways (`1`, `2.5`, `12.3450`). An exponent stays
+/// with both.
+pub fn thousands_or_ones(text: &str) -> Option<(String, String)> {
+    let t = text.trim();
+    let minus = if t.starts_with('-') { "-" } else { "" };
+    let t = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let first = &t[..digits(t)];
+    if !(1..=3).contains(&first.len()) || first.starts_with('0') {
+        return None;
+    }
+    let t = t[first.len()..].strip_prefix(['.', ','])?;
+    let three = &t[..digits(t)];
+    let after = &t[three.len()..];
+    if three.len() != 3 || after.starts_with(['.', ',']) {
+        return None;
+    }
+    // An exponent written whole stays with both numbers.
+    let exponent = after
+        .strip_prefix(['e', 'E'])
+        .map(|e| e.strip_prefix(['+', '-']).unwrap_or(e))
+        .filter(|e| digits(e) > 0)
+        .map_or("", |e| &after[..after.len() - e.len() + digits(e)]);
+    let decimals = three.trim_end_matches('0');
+    let point = decimal_point();
+    let ones = match decimals.len() {
+        0 => format!("{minus}{first}{exponent}"),
+        3 => format!("{minus}{first}{point}{decimals}0{exponent}"),
+        _ => format!("{minus}{first}{point}{decimals}{exponent}"),
+    };
+    Some((format!("{minus}{first}{three}{exponent}"), ones))
+}
+
 /// A spin box: a text field holding a number, with step arrows inside its
 /// frame (hidden while disabled). What is typed is taken on Enter or when
 /// the field lets go of the keys, and Esc drops it; until then the value
-/// stays. Enter on a text the field cannot read keeps the text and the
-/// keys, with the border in alert and the reason under the field. Returns
-/// true when the value changed.
+/// stays. A point and a comma are both decimal signs. A text the field
+/// cannot read ([`thousands_or_ones`] among them) is kept where Enter,
+/// Tab or a click elsewhere meets it, with the border in alert and the
+/// reason under the field (on hover while another control has the keys),
+/// and the field keeps the keys where no other control took them.
+/// Returns true when the value changed.
 pub fn number_field(
     ui: &mut Ui,
     p: &Palette,
@@ -1396,65 +1464,91 @@ fn number_body(
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
     }
     let mut response = response;
-    // The text the value reads as was not typed: no change, however many
-    // more digits the value has than it shows.
-    let unchanged = |text: &str, value: f64| text == (fmt.format)(value);
-    let commit = |text: &str, value: &mut f64| {
-        if unchanged(text, *value) {
-            return false;
+    // What a text typed reads as: the value's own text reads as nothing
+    // typed, however many more digits the value has than it shows; a text
+    // that reads two ways, or none, is no number (its two numbers, or
+    // none).
+    let read = |text: &str, value: f64| -> Result<Option<f64>, Option<(String, String)>> {
+        if text == (fmt.format)(value) {
+            return Ok(None);
         }
-        if let Some(v) = (fmt.parse)(text) {
-            let v = v.clamp(range.0, range.1);
-            if v != *value {
-                *value = v;
-                return true;
-            }
+        if let Some(two) = thousands_or_ones(text) {
+            return Err(Some(two));
         }
-        false
+        (fmt.parse)(text).map(|v| Some(v.clamp(range.0, range.1))).ok_or(None)
     };
     // Only an edit of the text is typed text: the keys entering or leaving
-    // the field, and the arrows, type nothing.
+    // the field, and the arrows, type nothing. An edit is taken where the
+    // field lets go of the keys, as if it had them (a screen reader may set
+    // the text of a field without them).
     if response.changed() {
-        typed = Some(EditBuffer { text: text.clone(), over: *value, pass, refused: false });
+        typed = Some(EditBuffer { text: text.clone(), over: *value, pass, keys: true, refused: false });
     }
     if response.has_focus() {
-        let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+        let (up, down, tab) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Tab)));
         if up || down {
             let v = (fmt.step)(*value, if up { 1 } else { -1 }).clamp(range.0, range.1);
             changed |= v != *value;
             *value = v;
             typed = None;
+        } else if let Some(b) = typed.as_mut() {
+            // While the text cannot be read, Tab is the field's: the keys
+            // stay (the filter set here in the pass before kept them), and
+            // the text stays in alert, as Enter keeps it.
+            let unreadable = read(&b.text, *value).is_err();
+            b.refused |= tab && unreadable;
+            let filter = egui::EventFilter { tab: unreadable, horizontal_arrows: true, vertical_arrows: true, escape: false };
+            ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
         }
     } else if let Some(b) = typed.take() {
-        // The field let go of the keys. Esc and Enter as they were pressed
-        // (`raw`): a window that takes Esc for itself takes it before its
-        // fields are drawn.
-        let (esc, enter) = ui.input(|i| {
-            let pressed = |k: Key| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, .. } if *key == k));
-            (pressed(Key::Escape), pressed(Key::Enter))
-        });
-        if esc {
-            // Esc: what was typed is dropped, the value stays.
-        } else if enter && !unchanged(&b.text, *value) && (fmt.parse)(&b.text).is_none() {
-            // Enter on a text the field cannot read: the text stays, with
-            // the keys. The Enter is the field's: taken from the input, the
-            // pass marked ([`refused`]), so nothing else acts on it (a
-            // dialog's default button, the fit of Ctrl+Enter).
-            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, .. })));
-            response.request_focus();
-            let viewport = ui.ctx().viewport_id();
-            ui.data_mut(|d| d.insert_temp(refused_id(), (viewport, pass)));
-            typed = Some(EditBuffer { refused: true, ..b });
+        if !b.keys {
+            // Without the keys since it kept a text it cannot read: the text
+            // stays as it is, and keys pressed elsewhere are not its own.
+            typed = Some(b);
         } else {
-            // Enter, Tab, a click elsewhere, a key that gives them up:
-            // what was typed is taken.
-            changed |= commit(&b.text, value);
+            // The field let go of the keys. Esc and Enter as they were
+            // pressed (`raw`): a window that takes Esc for itself takes it
+            // before its fields are drawn.
+            let (esc, enter) = ui.input(|i| {
+                let pressed = |k: Key| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, .. } if *key == k));
+                (pressed(Key::Escape), pressed(Key::Enter))
+            });
+            match read(&b.text, *value) {
+                // Esc: what was typed is dropped, the value stays.
+                _ if esc => {}
+                // Enter, Tab, a click elsewhere, a key that gives them up:
+                // what was typed is taken.
+                Ok(v) => {
+                    if let Some(v) = v.filter(|v| *v != *value) {
+                        *value = v;
+                        changed = true;
+                    }
+                }
+                // A text the field cannot read: it stays, and the field
+                // takes the keys back where no other control took them (a
+                // click on a button or a label). The Enter is the
+                // field's: taken from the input, the pass marked
+                // ([`refused`]), so nothing else acts on it (a dialog's
+                // default button, the fit of Ctrl+Enter).
+                Err(_) => {
+                    if enter {
+                        ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, .. })));
+                        let viewport = ui.ctx().viewport_id();
+                        ui.data_mut(|d| d.insert_temp(refused_id(), (viewport, pass)));
+                    }
+                    if ui.memory(|m| m.focused().is_none()) {
+                        response.request_focus();
+                    }
+                    typed = Some(EditBuffer { refused: true, ..b });
+                }
+            }
         }
     }
     let mut refused = typed.as_ref().is_some_and(|b| b.refused);
-    ui.data_mut(|d| match typed {
+    let keys = response.has_focus();
+    ui.data_mut(|d| match &typed {
         Some(b) => {
-            d.insert_temp(buffer_id, EditBuffer { pass, ..b });
+            d.insert_temp(buffer_id, EditBuffer { pass, keys, ..b.clone() });
         }
         None => d.remove::<EditBuffer>(buffer_id),
     });
@@ -1512,16 +1606,36 @@ fn number_body(
         }
     }
     ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus(), refused));
-    // Why the text stays, under the field until the text is edited or
-    // dropped, in the place of the field's tooltip.
-    if refused {
-        let reason = if whole {
-            crate::i18n::t("window-whole-number-unreadable")
+    // Whether the field holds a text it cannot read, for what acts on the
+    // fields of its layer ([`holds_unreadable`]).
+    let (layer, viewport) = (ui.layer_id(), ui.ctx().viewport_id());
+    ui.data_mut(|d| {
+        let unreadable = &mut d.get_temp_mut_or_default::<Unreadable>(unreadable_id()).0;
+        if refused {
+            unreadable.insert(id, (viewport, layer, pass));
         } else {
-            let half = spline_airfoil_designer::formatting::number(0.5, "g");
-            crate::i18n::tf("window-number-unreadable", &[("half", half.into())])
+            unreadable.remove(&id);
+        }
+    });
+    // Why the text stays, until it is edited or dropped, in the place of the
+    // field's tooltip: under the field while it has the keys, on hover while
+    // another control has them. Its two numbers where the field reads both
+    // (a field of whole numbers reads 2500, not 2.5).
+    if refused {
+        let two = typed.as_ref().and_then(|b| thousands_or_ones(&b.text)).filter(|(_, ones)| (fmt.parse)(ones).is_some());
+        let reason = match two {
+            Some((thousands, ones)) => crate::i18n::tf("window-number-thousands-or-ones", &[("thousands", thousands.into()), ("ones", ones.into())]),
+            None if whole => crate::i18n::t("window-whole-number-unreadable"),
+            None => {
+                let half = spline_airfoil_designer::formatting::number(0.5, "g");
+                crate::i18n::tf("window-number-unreadable", &[("half", half.into())])
+            }
         };
-        egui::Tooltip::for_widget(&response).show(|ui| ui.label(reason));
+        if response.has_focus() {
+            egui::Tooltip::for_widget(&response).show(|ui| ui.label(reason));
+        } else {
+            response = response.on_hover_text(reason);
+        }
     } else if !tooltip.is_empty() {
         response = response.on_hover_text(tooltip);
     }
@@ -1575,14 +1689,15 @@ pub fn int_field(
     changed
 }
 
-/// Parses a number written with the display decimal point.
+/// Parses a number written with a point or a comma as its decimal sign,
+/// whichever sign the app writes (`2.5`, `2,5`, `1e-5`); a text with two
+/// of them (`1,000.5`) is no number.
 pub fn parse_scientific(text: &str) -> Option<f64> {
-    let point = decimal_point();
     let t = text.trim();
-    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || "eE+-.".contains(c) || c == point) {
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || "eE+-.,".contains(c)) {
         return None;
     }
-    t.replace(point, ".").parse::<f64>().ok().filter(|v| v.is_finite())
+    t.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// One ladder step (1, 2, 5 per decade) up or down from `v`.
@@ -2651,5 +2766,28 @@ mod tests {
         assert_eq!(parse_scientific("1e-5"), Some(1e-5));
         assert_eq!(parse_scientific("abc"), None);
         assert_eq!(parse_scientific("inf"), None);
+        // A point and a comma are both decimal signs, one of them once.
+        assert_eq!(parse_scientific("2.5"), Some(2.5));
+        assert_eq!(parse_scientific("2,5"), Some(2.5));
+        assert_eq!(parse_scientific(" 0,001 "), Some(0.001));
+        assert_eq!(parse_scientific("1,5e-3"), Some(1.5e-3));
+        assert_eq!(parse_scientific("1.000,5"), None);
+        assert_eq!(parse_scientific("1,000,000"), None);
+    }
+
+    #[test]
+    fn reads_a_thousand_or_one() {
+        let two = |thousands: &str, ones: &str| Some((thousands.to_string(), ones.to_string()));
+        // The app writes a point under test.
+        assert_eq!(thousands_or_ones("1,000"), two("1000", "1"));
+        assert_eq!(thousands_or_ones("1.000"), two("1000", "1"));
+        assert_eq!(thousands_or_ones("2.500"), two("2500", "2.5"));
+        assert_eq!(thousands_or_ones(" -12,345 "), two("-12345", "-12.3450"));
+        assert_eq!(thousands_or_ones("+1,000"), two("1000", "1"));
+        assert_eq!(thousands_or_ones("1,000e-3"), two("1000e-3", "1e-3"));
+        assert_eq!(thousands_or_ones("1,000 ms"), two("1000", "1"));
+        for one_way in ["1000", "0,500", ",500", "0.001", "1234,567", "1,0000", "1,00", "2,5", "1,000,000", "1.000,5", "abc", ""] {
+            assert_eq!(thousands_or_ones(one_way), None, "{one_way:?}");
+        }
     }
 }

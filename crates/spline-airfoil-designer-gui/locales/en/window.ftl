@@ -357,6 +357,7 @@ window-copied = Copied
 window-sweep-tip = Sweep a range of values: one fit per value, or per combination with the other swept settings
 window-number-unreadable = Type a number, such as 1000, 1e-5 or { $half }
 window-whole-number-unreadable = Type a whole number, such as 1000
+window-number-thousands-or-ones = Thousands or ones? Write { $thousands } or { $ones }
 window-cancel = Cancel
 window-cancelling = Cancelling...
 window-remove-token = Remove { $token }

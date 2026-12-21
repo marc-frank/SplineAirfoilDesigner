@@ -1073,7 +1073,9 @@ fn button_width(ui: &Ui, label: &str) -> f32 {
 /// icon or a field's chevron takes it as a click; a check box leaves it
 /// to the default). A window that leaves the main window live takes
 /// Enter only while one of its own widgets has the keys: elsewhere Enter
-/// is the main window's (or a dialog's over it).
+/// is the main window's (or a dialog's over it). The default does not act
+/// while a number field of the dialog holds a text it cannot read
+/// ([`widgets::holds_unreadable`]): the field keeps it, with its reason.
 fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bool {
     let enabled = button.enabled && ui.is_enabled();
     let width = button.width(ui);
@@ -1108,7 +1110,8 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
     let response = if enabled || button.tooltip.is_empty() { response } else { response.on_disabled_hover_text(button.tooltip) };
     let enter_ours = ui.ctx().data(|d| d.get_temp::<bool>(enter_ours_id())).unwrap_or(true);
-    enabled && (response.clicked() || (is_default && !focused && enter_ours && ui.input(|i| i.key_pressed(egui::Key::Enter))))
+    let held = default && widgets::holds_unreadable(ui.ctx(), ui.layer_id());
+    enabled && !held && (response.clicked() || (is_default && !focused && enter_ours && ui.input(|i| i.key_pressed(egui::Key::Enter))))
 }
 
 /// The buttons of a dialog, right-aligned in Windows order (the action
