@@ -221,7 +221,8 @@ mod tests {
     use super::*;
 
     /// Every key a menu shows is listed in the window, so the two say the
-    /// same: the menus' entries are pairs of a text and its key in app.rs.
+    /// same: the menus' entries are pairs of a text and its key in app.rs,
+    /// the items of File and Edit and Fit spline their commands' keys.
     #[test]
     fn every_menu_key_is_listed() {
         let menus = include_str!("app.rs");
@@ -247,6 +248,16 @@ mod tests {
             let key = &rest[..rest.find('"').unwrap()];
             seen += 1;
             assert!(is_listed(key), "{key}");
+        }
+        // The File and Edit menus', and Fit spline's, from their commands.
+        for &command in crate::app::Command::ALL {
+            for mode in [crate::mixing::Mode::Fitting, crate::mixing::Mode::Mixing] {
+                let key = command.key(mode);
+                if !key.is_empty() {
+                    seen += 1;
+                    assert!(is_listed(key), "{command:?}'s key {key:?} is not in the Keyboard shortcuts window");
+                }
+            }
         }
         assert!(seen >= 15, "the menus' keys were found ({seen})");
     }

@@ -21,7 +21,7 @@ use spline_airfoil_designer::naming::{numbered, output_name, run_output_name};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
 use spline_airfoil_designer::Result;
 
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
 use crate::explorer::Row;
 use crate::i18n::{self, clause, count, FluentValue};
@@ -715,12 +715,6 @@ fn saved(path: &Path) -> String {
     tf(id, &[("path", path.display().to_string().into())])
 }
 
-/// Why a save of the fit waits while a fit runs: the fit kept is the one
-/// before, no longer the one on screen (the menu items are disabled).
-fn fit_runs_save() -> &'static str {
-    i18n::s("actions-fit-runs-save")
-}
-
 /// Why a file is not opened while a fit runs.
 fn fit_runs_open() -> &'static str {
     i18n::s("actions-fit-runs-open")
@@ -769,7 +763,7 @@ impl App {
     /// several airfoils wait in the load window together, a project opens
     /// alone.
     pub fn on_open(&mut self) {
-        if self.fitting() {
+        if self.refused(Command::Open) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -792,7 +786,7 @@ impl App {
     /// its subfolders), sorted by name. In the browser where it can open
     /// folders (Chrome, Edge); the folder arrives later.
     pub fn on_open_folder(&mut self) {
-        if self.fitting() {
+        if self.refused(Command::OpenFolder) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -810,8 +804,8 @@ impl App {
     /// listed as one that could not be read.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
-        if self.fitting() {
-            return self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
+            return;
         }
         if let Some(project) = paths.iter().find(|p| !p.is_dir() && is_project(p)) {
             return self.open_path(project);
@@ -846,8 +840,8 @@ impl App {
     /// the folders chosen or dropped, which say so when they hold none.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_read_files(&mut self, mut files: Vec<ReadFile>, folders: &[String]) {
-        if self.fitting() {
-            return self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
+            return;
         }
         if let Some(k) = files.iter().position(|f| is_project(Path::new(&f.name))) {
             let f = files.swap_remove(k);
@@ -966,8 +960,7 @@ impl App {
     /// Opens a file the browser read: an airfoil or a project.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<&str>) {
-        if self.fitting() {
-            self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
             return;
         }
         let ext = extension(Path::new(name));
@@ -984,8 +977,7 @@ impl App {
 
     /// Opens an airfoil or project file (recent files, drag and drop).
     pub fn open_path(&mut self, path: &Path) {
-        if self.fitting() {
-            self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
             return;
         }
         // The browser reopens a file it was allowed to keep; it answers later.
@@ -1127,8 +1119,8 @@ impl App {
     /// Puts another airfoil of the project on screen, with its latest fit
     /// (the one that takes the place of a removed airfoil, a restored one).
     pub fn switch_airfoil(&mut self, key: AirfoilKey) {
-        if self.fitting() {
-            return self.set_status(i18n::s("actions-fit-runs-switch"));
+        if self.refused_while_fitting(i18n::s("actions-fit-runs-switch")) {
+            return;
         }
         if !self.show_airfoil(key) {
             return;
@@ -1154,7 +1146,7 @@ impl App {
 
     /// File > New project: an empty project.
     pub fn on_new_project(&mut self) {
-        if self.fitting() {
+        if self.refused(Command::NewProject) {
             return;
         }
         if !self.confirm_discard(i18n::s("actions-new-project-cancelled"), |app| app.on_new_project()) {
@@ -1171,7 +1163,10 @@ impl App {
     /// the text saying what goes with the airfoil, so the question keeps
     /// the width of every question.
     pub fn confirm_remove_airfoil(&mut self) {
-        let Some(key) = self.projects.current.filter(|_| !self.fitting()) else { return };
+        if self.refused(Command::RemoveAirfoil) {
+            return;
+        }
+        let Some(key) = self.projects.current else { return };
         let k = self.projects.runs().iter().filter(|r| r.airfoil == key).count();
         if k == 0 {
             return self.remove_current_airfoil();
@@ -1214,7 +1209,7 @@ impl App {
 
     /// Edit > Paste airfoil: a file on the clipboard, or coordinates as text.
     pub fn on_paste(&mut self) {
-        if self.fitting() {
+        if self.refused(Command::Paste) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1226,7 +1221,7 @@ impl App {
 
     /// Pastes `text`: a file path, or coordinates.
     pub fn paste_text(&mut self, text: &str) {
-        if self.fitting() {
+        if self.refused(Command::Paste) {
             return;
         }
         let as_path = PathBuf::from(text.trim().trim_matches('"'));
@@ -1245,13 +1240,15 @@ impl App {
 
     /// File > New NACA airfoil.
     pub fn on_new_naca(&mut self) {
-        if !self.fitting() {
+        if !self.refused(Command::NewNaca) {
             self.dialog = Some(Dialog::naca(&self.store));
         }
     }
 
+    /// The NACA airfoil `code` with `per_side` points a side made and
+    /// offered as an airfoil read is (New NACA airfoil's Create).
     pub fn new_naca_airfoil(&mut self, code: &str, per_side: usize, closed: bool) {
-        if self.fitting() {
+        if self.refused(Command::NewNaca) {
             return;
         }
         let points = match Naca4::new(code, closed) {
@@ -1322,8 +1319,8 @@ impl App {
 
     /// File > Save fitted airfoil: asks for the points per side first.
     pub fn on_save_airfoil(&mut self) {
-        if self.fitting() {
-            return self.set_status(fit_runs_save());
+        if self.refused(Command::SaveAirfoil) {
+            return;
         }
         let airfoil = match self.exported() {
             Ok((_, airfoil)) => airfoil,
@@ -1347,8 +1344,8 @@ impl App {
 
     /// File > Save spline.
     pub fn on_save_spline(&mut self) {
-        if self.fitting() {
-            return self.set_status(fit_runs_save());
+        if self.refused(Command::SaveSpline) {
+            return;
         }
         if self.mode == crate::mixing::Mode::Mixing {
             return self.save_mix_spline();
@@ -1410,6 +1407,9 @@ impl App {
     /// desktop the native folder picker; in the browser (Chrome, Edge)
     /// its picker, which answers later.
     pub fn on_save_selected_splines(&mut self) {
+        if self.refused(Command::SaveSplines) {
+            return;
+        }
         let plan = self.spline_plan();
         if plan.files.is_empty() {
             return self.set_status(i18n::s("actions-select-runs-first"));
@@ -1424,9 +1424,6 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            if !crate::web::files_supported() {
-                return self.set_status(crate::app::no_files());
-            }
             self.splines_waiting = Some(plan);
             crate::web::pick_save_folder();
         }
@@ -1618,17 +1615,15 @@ impl App {
 
     /// File > Export CAD (in Mixing: of the mix).
     pub fn on_export_cad(&mut self) {
+        // While a fit runs the fit kept is the one before it, no longer the
+        // one on screen.
+        if self.refused(Command::ExportCad) {
+            return;
+        }
         if self.mode == crate::mixing::Mode::Mixing {
             if let Err(why) = self.mix_export() {
                 return self.set_status(why);
             }
-        } else if self.fit().is_none() {
-            return self.set_status(i18n::s("actions-no-fit-to-export"));
-        }
-        // The fit kept is the one before the fit that runs, no longer the
-        // one on screen (the menu item and the Export icon are disabled).
-        if self.fitting() {
-            return self.set_status(i18n::s("actions-fit-runs-export"));
         }
         self.dialog = Some(Dialog::cad(&self.store));
     }
@@ -1656,8 +1651,8 @@ impl App {
     /// real types ([`spline_airfoil_designer::runs_parquet`]).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn on_export_runs(&mut self) {
-        if self.projects.runs().is_empty() {
-            return self.set_status(i18n::s("actions-no-runs-to-export"));
+        if self.refused(Command::ExportRuns) {
+            return;
         }
         // Named after the project's file, else as Save project as names it.
         let base = match (&self.projects.path, self.projects.airfoils()) {
@@ -1869,7 +1864,7 @@ impl App {
 
     /// Ctrl+Shift+O: a project only (File > Open takes either kind).
     pub fn on_open_project(&mut self) {
-        if self.fitting() {
+        if self.refused(Command::OpenProject) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1896,8 +1891,7 @@ impl App {
     /// second, else in a dialog that shows how far the reading is and can
     /// cancel it. False when the project was not opened and will not be.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
-        if self.fitting() {
-            self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
             return false;
         }
         let (bytes, path, recent, seen) = match source {
@@ -1937,8 +1931,7 @@ impl App {
         // A fit started while the project was read (the Fit button behind
         // the dialog, where the dialog is inside the window): its run
         // belongs to the project that is open, which stays.
-        if self.fitting() {
-            self.set_status(fit_runs_open());
+        if self.refused_while_fitting(fit_runs_open()) {
             return false;
         }
         let Opening { opened, path, recent, seen } = opening;
@@ -2078,7 +2071,9 @@ impl App {
 
     /// File > Save project.
     pub fn on_save_project(&mut self) {
-        self.save_project_then(None);
+        if !self.refused(Command::SaveProject) {
+            self.save_project_then(None);
+        }
     }
 
     /// Saves the project to its file (asks where, for a project without
@@ -2173,11 +2168,13 @@ impl App {
     }
 
     /// Save project as, then goes on with `then` once the file is written,
-    /// as [`Self::save_project_then`] does.
+    /// as [`Self::save_project_then`] does. Where it is not available
+    /// (no project), it changes nothing and says why ([`App::refused`]).
     fn save_project_as_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        let Some((folder, default)) = self.save_as_proposal() else {
-            return self.set_status(i18n::s("actions-nothing-to-save"));
-        };
+        if self.refused(Command::SaveProjectAs) {
+            return;
+        }
+        let Some((folder, default)) = self.save_as_proposal() else { return };
         // The browser asks where (Chrome, Edge) or downloads the file under
         // its default name.
         #[cfg(target_arch = "wasm32")]
@@ -2423,9 +2420,8 @@ impl App {
     /// rows are selected, one question for all of them: delete their runs
     /// and keep them (the default), or remove them with their runs.
     pub fn confirm_delete_runs(&mut self) {
-        let k = self.projects.selected.len();
-        if k == 0 || self.fitting() {
-            return;
+        if let Some(why) = self.delete_runs_why_not() {
+            return self.set_status(why);
         }
         let removal = self.removal();
         let delete = |app: &mut App| app.delete_selected_runs();
@@ -2484,6 +2480,18 @@ impl App {
         let message = removal.delete_prompt(&name);
         let delete_runs = tf("actions-delete-runs-button", &[("count", plain(r))]);
         self.ask_to_delete(title, message, delete_runs, Box::new(delete), Some((remove, remove_them)), Choice::Accept, named);
+    }
+
+    /// Why the selected runs cannot be deleted now (Edit > Delete selected
+    /// runs, Delete in the log): a fit runs, or none is selected.
+    pub(crate) fn delete_runs_why_not(&self) -> Option<&'static str> {
+        if self.fitting() {
+            Some(crate::app::busy())
+        } else if self.projects.selected.is_empty() {
+            Some(i18n::s("window-select-runs-first"))
+        } else {
+            None
+        }
     }
 
     /// The question before rows are deleted: `accept` does `then`; the

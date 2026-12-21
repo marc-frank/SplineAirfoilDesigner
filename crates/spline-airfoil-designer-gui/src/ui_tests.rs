@@ -15345,8 +15345,70 @@ fn a_run_with_a_point_that_is_not_a_number_is_shown() {
     }
 }
 
+/// A key of the File and Edit menus does what the item that names it does:
+/// where the item is not available, the key changes nothing and says the
+/// item's reason (its tooltip) on the status line. Without a project, with
+/// an airfoil not fitted, with nothing to undo, and while a fit runs; so
+/// does Ctrl+Enter, Fit spline's key. While the fit runs the side bar's
+/// Open says why in its tooltip.
+#[test]
+fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
+    use egui::Key;
+    use egui_kittest::kittest::Queryable;
+    let (ctrl, shift, none) = (egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Modifiers::NONE);
+    let said = |h: &mut Harness<'static, App>, k: Key, modifiers: egui::Modifiers| {
+        h.state_mut().status.clear();
+        key(h, k, modifiers);
+        h.state().status.clone()
+    };
+    let mut h = harness();
+    h.run_steps(2);
+    assert_eq!(said(&mut h, Key::S, ctrl), crate::app::NO_PROJECT);
+    assert_eq!(said(&mut h, Key::S, shift), crate::app::NO_PROJECT);
+    assert_eq!(said(&mut h, Key::N, shift), "Project is already empty");
+    assert_eq!(said(&mut h, Key::Z, ctrl), "Nothing to undo");
+    assert_eq!(said(&mut h, Key::Y, ctrl), "Nothing to redo");
+    assert_eq!(said(&mut h, Key::Delete, none), "Select runs in the log first");
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    assert_eq!(said(&mut h, Key::E, ctrl), "Fit a spline first (Ctrl+Enter)");
+    assert!(h.state().dialog.is_none(), "no Export CAD dialog without a fit");
+
+    // A run, selected, and a fit that runs.
+    h.state_mut().settings.control_points.value.set(12);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    {
+        let s = &mut h.state_mut().settings;
+        s.stop_sweeps();
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-12);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    assert!(h.state().fitting());
+    h.get_by_label("Open...").hover();
+    h.run_steps(40);
+    assert!(h.query_by_label(crate::app::BUSY).is_some(), "the busy reason in the Open icon's tooltip");
+    for (k, modifiers) in [(Key::O, ctrl), (Key::O, shift), (Key::N, ctrl), (Key::N, shift), (Key::E, ctrl), (Key::Z, ctrl), (Key::Y, ctrl), (Key::Delete, none), (Key::Enter, ctrl)] {
+        assert_eq!(said(&mut h, k, modifiers), crate::app::BUSY, "{modifiers:?} {k:?}");
+        assert!(h.state().dialog.is_none() && h.state().fitting(), "{modifiers:?} {k:?} changes nothing");
+    }
+    h.state_mut().status.clear();
+    h.input_mut().events.push(egui::Event::Paste("0 0\n1 0\n0.5 0.1\n0.2 0.05\n0.7 0.02\n".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().status, crate::app::BUSY, "Ctrl+V");
+    assert!(h.state().dialog.is_none());
+    h.state_mut().on_cancel();
+    finish(&mut h);
+}
+
 /// Ctrl+E does what File > Export CAD does: while a fit runs it opens no
-/// dialog for the fit before, and the status line says why.
+/// dialog for the fit before, and the status line says why, as the item's
+/// tooltip does.
 #[test]
 fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
     let mut h = harness();
@@ -15363,7 +15425,7 @@ fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
     assert!(h.state().fitting());
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
     assert!(h.state().dialog.is_none(), "no Export CAD dialog while fitting");
-    assert_eq!(h.state().status, "Cancel the fit first (Esc) to export the fit");
+    assert_eq!(h.state().status, crate::app::BUSY);
     h.state_mut().on_cancel();
     finish(&mut h);
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);

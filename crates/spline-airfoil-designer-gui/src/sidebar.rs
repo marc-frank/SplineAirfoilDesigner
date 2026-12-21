@@ -16,7 +16,7 @@ use spline_airfoil_designer::geometry::{corners, cut_into_sections, leading_edge
 use spline_airfoil_designer::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::Vec2 as Point;
 
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::chain::{self, Junction};
 use crate::explorer::Row;
 use crate::fitting::Progress;
@@ -815,10 +815,11 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0)));
         ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-airfoil"), crate::fonts::bold_id(typeface::BASE), p.ink);
-        let fitting = self.fitting();
-        let (open_name, open_tip) = (i18n::s("window-open-button"), i18n::s(OPEN_TIP));
-        if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, !fitting, open_name, open_tip)).clicked() {
-            self.on_open();
+        // File > Open's: where it is not available, its reason the tooltip.
+        let why = Command::Open.why_not(self);
+        let (open_name, open_tip) = (i18n::s("window-open-button"), why.as_deref().unwrap_or(i18n::s(OPEN_TIP)));
+        if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, why.is_none(), open_name, open_tip)).clicked() {
+            Command::Open.run(self, ui.ctx());
         }
         let (name, said, detail) = match &self.airfoil {
             Some(a) => (

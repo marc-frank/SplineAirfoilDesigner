@@ -214,7 +214,6 @@ sidebar-fit-batch-tip = Alle Profile oder die ausgewählten Profile im Projekt a
 ## Hauptbereich, Profildiagramm & Einblendungen
 
 sheet-export-tip = Angezeigte Kurve exportieren
-sheet-export-disabled-tip = Zum Exportieren zuerst das Profil anpassen
 sheet-control-polygon-tip = Kontrollpunkte und Kontrollpolygon jedes Abschnitts einblenden
 sheet-knots-tip = Knotenpositionen entlang jedes Abschnitts markieren
 sheet-sources-tip = Die gemischten Profile unter der Mischung einblenden

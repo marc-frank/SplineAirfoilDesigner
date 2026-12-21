@@ -196,9 +196,7 @@ impl App {
         row.spacing_mut().item_spacing.x = size::LABEL_GAP;
         let right = row.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            let why = self.mix_why_not();
-            let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-export-tip"));
-            self.export_menu(ui, why.is_none(), &tip);
+            self.export_menu(ui, i18n::s("mixing-export-tip"));
             ui.min_rect().width()
         });
         let room = (rect.width() - 2.0 * size::INSET - right.inner - size::LABEL_GAP).max(0.0);
