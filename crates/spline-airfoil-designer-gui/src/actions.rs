@@ -1714,6 +1714,18 @@ impl App {
         self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && self.name_pending()))
     }
 
+    /// Whether leaving the app now would lose work, for the ways out that
+    /// do not ask as the window's close does ([`crate::leaving`]): changes
+    /// not saved ([`Self::has_unsaved`]), a fit running, or on the desktop
+    /// runs being exported, whose file would be left unfinished.
+    pub fn leaving_loses_work(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.exporting.is_some() {
+            return true;
+        }
+        self.fitting() || self.has_unsaved()
+    }
+
     /// True when nothing unsaved is lost (or the user already said so).
     /// Otherwise asks, in the app's own dialog: Save (then goes on if it
     /// saved), Don't save (goes on) or Cancel (status `cancelled`); going

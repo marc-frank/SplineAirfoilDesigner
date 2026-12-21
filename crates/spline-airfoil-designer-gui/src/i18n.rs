@@ -157,6 +157,7 @@ fn key_name(key: &str) -> String {
         "Ctrl" => "i18n-key-ctrl",
         "Shift" => "i18n-key-shift",
         "Alt" => "i18n-key-alt",
+        "Cmd" => "i18n-key-cmd",
         "Enter" => "i18n-key-enter",
         "Esc" => "i18n-key-esc",
         "Delete" => "i18n-key-delete",
@@ -424,6 +425,7 @@ mod tests {
             "Ctrl",
             "Shift",
             "Alt",
+            "Cmd",
             "Enter",
             "Esc",
             "Delete",
@@ -450,6 +452,7 @@ mod tests {
         assert_eq!(shortcut("Ctrl+Home, Ctrl+End"), "Strg+Pos1, Strg+Ende");
         assert_eq!(shortcut("Delete"), "Entf");
         assert_eq!(shortcut("Alt+F4"), "Alt+F4");
+        assert_eq!(shortcut("Cmd+Q"), "Befehl+Q");
         // The glossary's names of the arrow keys.
         let arrows = ["Up", "Down", "Left", "Right", "Arrows"].map(shortcut);
         assert_eq!(arrows, ["Pfeil auf", "Pfeil ab", "Pfeil links", "Pfeil rechts", "Pfeiltasten"]);
