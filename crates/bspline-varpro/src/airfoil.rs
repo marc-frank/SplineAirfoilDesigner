@@ -90,10 +90,13 @@ pub fn decimal_places(points: &[Vec2]) -> Option<i32> {
     })
 }
 
-/// Robust estimate of the normal noise of ordered points: a degree-6
+/// Robust measure of the normal noise of ordered points: a degree-6
 /// polynomial is fitted in a local frame to every window of 9 points and the
 /// leverage-corrected residual at the window centre kept; the median
 /// absolute residual ignores the few windows the polynomial cannot follow.
+/// Where it does not quite follow the curve in most windows, as with few
+/// points, the measure holds its remainder besides the noise, which
+/// [`noise_share`] tells apart.
 pub fn noise_level(points: &[Vec2]) -> f64 {
     let mut residuals = window_residuals(points);
     robust_sigma(&mut residuals)
