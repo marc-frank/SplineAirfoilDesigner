@@ -3762,7 +3762,7 @@ fn type_in_field(h: &mut Harness<'static, App>, text: &str) {
 /// 1,000 (or 1.000), which reads as a thousand and as one.
 const NOT_A_NUMBER: &str = "Type a number, such as 1000, 1e-5 or 0.5";
 const NOT_A_WHOLE_NUMBER: &str = "Type a whole number, such as 1000";
-const THOUSANDS_OR_ONES: &str = "Thousands or ones? Write 1000 or 1";
+const THOUSANDS_OR_ONES: &str = "A thousand or one? Write 1000 or 1";
 
 /// Enter on a number that Export CAD's Scale cannot read presses no
 /// button: the text stays in the field with the keys, its reason under
