@@ -1066,11 +1066,11 @@ fn a_row_s_chevron_chooses_its_fit() {
 
 /// An airfoil added to a mix brings its newest finished fit: a fit
 /// cancelled after its first steps, newer though it is, is mixed only where
-/// the airfoil has no other fit of the group or it is chosen; its menu
-/// lists it after the finished one and says that it was cancelled, as the
-/// row's tooltip does (review finding 148).
+/// every fit the airfoil has of the group counts as cancelled, or where it
+/// is chosen; its menu lists it after the finished one and says that it
+/// was cancelled, as the row's tooltip does (review finding 148).
 #[test]
-fn a_cancelled_fit_is_mixed_only_where_there_is_no_other() {
+fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
     let mut h = harness();
     for code in ["0012", "2412"] {
         h.state_mut().new_naca_airfoil(code, 201, true);

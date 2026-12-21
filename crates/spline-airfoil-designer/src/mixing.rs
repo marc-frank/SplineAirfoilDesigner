@@ -51,8 +51,8 @@ impl MixGroup {
 pub type Age = (bool, Option<i64>, bool, u32);
 
 /// How new a run of `project` is, to compare: a cancelled fit
-/// ([`is_cancelled`]) is older than any other; then the instant of its
-/// date ([`date_instant`]; a date that is none, older than any), then
+/// ([`is_cancelled`]) is older than any that is not; then the instant of
+/// its date ([`date_instant`]; a date that is none, older than any), then
 /// whether it is a search's result ([`is_result`]), then its number. The
 /// fits of one search share their search's date, and whether it was
 /// cancelled: of them the one it ended on is the newest, not the trial it
@@ -663,13 +663,13 @@ mod tests {
         assert_eq!(newest_fit(&trials, group, &project).map(|r| r.number), Some(3));
     }
 
-    /// A cancelled fit is the newest only where the airfoil has no other of
-    /// the group: an older finished fit comes first. The fits of a
+    /// A cancelled fit is the newest only where every fit of the group
+    /// counts as cancelled: an older finished fit comes first. The fits of a
     /// cancelled search count as cancelled, as they share its date, so of
     /// them the one it ended on, which alone carries the mark, still comes
     /// first, not a trial it ran (review finding 148).
     #[test]
-    fn a_cancelled_fit_is_the_newest_only_where_there_is_no_other() {
+    fn a_cancelled_fit_is_the_newest_only_where_all_are_cancelled() {
         let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
         let stopped = FitResult { cancelled: true, ..fit.clone() };
         let key = AirfoilKey(1);

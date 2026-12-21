@@ -178,7 +178,7 @@ mixing-scale-two = Bei zwei Profilen ist die Skala immer linear
 mixing-needs-two = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
-mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen, eine abgebrochene nur, wenn es keine andere gibt
+mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen, eine abgebrochene nur, wenn alle abgebrochen sind
 mixing-fit-item =
     Lauf { $run }, { $points } { $count ->
         [one] Kontrollpunkt
