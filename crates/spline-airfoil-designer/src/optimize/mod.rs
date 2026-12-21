@@ -942,6 +942,26 @@ pub(crate) mod tests {
         }
     }
 
+    /// A wedge with a flat bottom and a straight upper face, fitted with the
+    /// default settings, has a straight section whose `dκ/ds` is rounding
+    /// alone. Its report is measured in milliseconds: while the roughness
+    /// halved its pieces towards an accuracy that rounding never reaches,
+    /// to 10,000 halvings, it took about a second.
+    #[test]
+    fn the_report_of_a_straight_section_is_measured_in_milliseconds() {
+        let r6 = |v: f64| (v * 1e6).round() / 1e6;
+        let mut points: Vec<Vec2> = (0..=20).map(|i| 1.0 - i as f64 / 20.0).map(|x| Vec2::new(r6(x), r6(0.1 * x))).collect();
+        points.extend((1..=20).map(|i| Vec2::new(r6(i as f64 / 20.0), 0.0)));
+        let config = SplineConfig::default();
+        let airfoil = cut(points, &config);
+        let fit = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+        let started = web_time::Instant::now();
+        let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
+        let took = started.elapsed().as_secs_f64();
+        let roughness = report.fairness.as_ref().unwrap().roughness;
+        assert!(took < 0.25 && roughness < 1e-15, "{took} s, roughness {roughness:e}");
+    }
+
     /// A default fit of e472 (two sections of 10 control points, degree 5,
     /// C3) folds a stretch of its lower side between two points and still
     /// converges within 1.4e-3 of every point: its curve runs back on
