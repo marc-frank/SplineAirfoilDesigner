@@ -302,7 +302,7 @@ impl FitJob {
         match handle.join() {
             Ok(result) => result,
             Err(panic) => {
-                let message = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+                let message = Some(spline_airfoil_designer::batch::panic_message(&*panic)).filter(|m| !m.is_empty());
                 Err(spline_airfoil_designer::Error::new(message.unwrap_or_else(|| crate::i18n::t("actions-fit-stopped"))))
             }
         }

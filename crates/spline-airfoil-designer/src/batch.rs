@@ -7,8 +7,9 @@
 //! and show how far they are ([`Batch::progress`]); on the desktop threads
 //! of the batch's own can do them instead ([`Batch::spawn`]), and the
 //! caller then only waits for them a slice at a time. [`Batch::finish`]
-//! does what is left and gives every task's result; dropping the batch
-//! gives the work up: the threads stop after the task they are doing.
+//! does what is left and gives every task's result, or the message of its
+//! panic; dropping the batch gives the work up: the threads stop after the
+//! task they are doing.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,16 +21,14 @@ use web_time::Instant;
 struct Shared<T, R> {
     /// The tasks not yet taken.
     tasks: Vec<Mutex<Option<T>>>,
-    /// What each task gave.
-    results: Vec<Mutex<Option<R>>>,
+    /// What each task gave, or the message of its panic.
+    results: Vec<Mutex<Option<Result<R, String>>>>,
     /// Does a task.
     work: Box<dyn Fn(T) -> R + Send + Sync>,
     /// The next task to take.
     next: AtomicUsize,
     /// The tasks done.
     done: AtomicUsize,
-    /// A task panicked: its result is missing.
-    panicked: AtomicBool,
     /// The work was given up.
     stop: AtomicBool,
 }
@@ -42,10 +41,8 @@ impl<T, R> Shared<T, R> {
         }
         let i = self.next.fetch_add(1, Ordering::Relaxed);
         let Some(task) = self.tasks.get(i).and_then(|t| t.lock().unwrap().take()) else { return false };
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.work)(task))) {
-            Ok(result) => *self.results[i].lock().unwrap() = Some(result),
-            Err(_) => self.panicked.store(true, Ordering::Relaxed),
-        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.work)(task))).map_err(|panic| panic_message(&*panic));
+        *self.results[i].lock().unwrap() = Some(result);
         self.done.fetch_add(1, Ordering::Release);
         true
     }
@@ -72,7 +69,6 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
             work: Box::new(work),
             next: AtomicUsize::new(0),
             done: AtomicUsize::new(0),
-            panicked: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         };
         Batch { shared: Arc::new(shared), threaded: false }
@@ -147,25 +143,23 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
     }
 
     /// Does what is left (on this thread, beside the batch's threads) and
-    /// gives each task's result, in the tasks' order.
-    ///
-    /// # Panics
-    ///
-    /// Where a task panicked, as it would have done on this thread.
-    pub fn finish(self) -> Vec<R> {
+    /// gives each task's result, in the tasks' order: the message of its
+    /// panic for a task that panicked, which ends neither the other tasks
+    /// nor the caller.
+    pub fn finish(self) -> Vec<Result<R, String>> {
         while self.step() {}
         // Tasks other threads are still doing.
         while !self.shared.all_done() {
             #[cfg(not(target_arch = "wasm32"))]
             std::thread::sleep(Duration::from_micros(200));
         }
-        assert!(!self.shared.panicked.load(Ordering::Relaxed), "a task of the batch panicked");
         self.shared.results.iter().map(|r| r.lock().unwrap().take().expect("every task is done")).collect()
     }
 
     /// Gives up what is not done, and gives the results of the tasks done,
     /// with their places among the tasks: the threads stop after the task
-    /// they are doing, which is waited for.
+    /// they are doing, which is waited for. A task that panicked gave
+    /// nothing.
     pub fn stop(self) -> Vec<(usize, R)> {
         self.shared.stop.store(true, Ordering::Relaxed);
         // A task is taken before it is done: those taken are waited for.
@@ -175,8 +169,13 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
             #[cfg(not(target_arch = "wasm32"))]
             std::thread::sleep(Duration::from_micros(200));
         }
-        self.shared.results.iter().enumerate().filter_map(|(i, r)| r.lock().unwrap().take().map(|r| (i, r))).collect()
+        self.shared.results.iter().enumerate().filter_map(|(i, r)| r.lock().unwrap().take().and_then(Result::ok).map(|r| (i, r))).collect()
     }
+}
+
+/// What a panic says: its message, where it has one as text.
+pub fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+    panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
 }
 
 impl<T, R> Drop for Batch<T, R> {
@@ -202,7 +201,7 @@ mod tests {
         // A slice of no time does one task.
         assert!(batch.run_for(Duration::ZERO));
         assert_eq!(batch.done(), 3);
-        assert_eq!(batch.finish(), [0, 1, 4, 9, 16]);
+        assert_eq!(batch.finish(), [Ok(0), Ok(1), Ok(4), Ok(9), Ok(16)]);
         let empty = Batch::new(Vec::<i32>::new(), |i| i);
         assert_eq!(empty.progress(), 1.0);
         assert!(!empty.run_for(Duration::ZERO));
@@ -225,11 +224,11 @@ mod tests {
             assert!(slices < 10_000, "the threads end");
         }
         assert_eq!(batch.progress(), 1.0);
-        assert_eq!(batch.finish(), tasks.iter().map(|i| i * 3).collect::<Vec<_>>());
+        assert_eq!(batch.finish(), tasks.iter().map(|i| Ok(i * 3)).collect::<Vec<_>>());
         // Finished early, the caller does what is left beside them.
         let mut batch = Batch::new(tasks.clone(), |i: u64| i + 1);
         batch.spawn(2);
-        assert_eq!(batch.finish(), tasks.iter().map(|i| i + 1).collect::<Vec<_>>());
+        assert_eq!(batch.finish(), tasks.iter().map(|i| Ok(i + 1)).collect::<Vec<_>>());
     }
 
     /// Stopped, it gives what was done, with each task's place, and the
@@ -265,14 +264,19 @@ mod tests {
         assert_eq!(count.load(Ordering::Relaxed), done, "nothing is done after it stopped");
     }
 
-    /// A task that panics makes the finish panic, as on one thread.
+    /// A task that panics gives the message of its panic in its place,
+    /// on the caller's thread and on the batch's own; the other tasks are
+    /// done, and the caller goes on.
     #[test]
-    #[should_panic(expected = "a task of the batch panicked")]
     fn a_panic_is_not_lost() {
-        let batch = Batch::new(vec![1, 0, 2], |i: i32| {
-            assert!(i != 0, "zero");
-            i
-        });
-        batch.finish();
+        for threads in [0, 2] {
+            let mut batch = Batch::new(vec![1, 0, 2], |i: i32| {
+                assert!(i != 0, "zero");
+                i
+            });
+            batch.spawn(threads);
+            assert_eq!(batch.finish(), [Ok(1), Err("zero".to_string()), Ok(2)]);
+        }
+        assert_eq!(panic_message(&*std::panic::catch_unwind(|| panic!("{} of {}", 1, 2)).unwrap_err()), "1 of 2");
     }
 }
