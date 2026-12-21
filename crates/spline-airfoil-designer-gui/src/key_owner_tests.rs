@@ -114,6 +114,23 @@ fn alt(h: &mut Harness<'static, App>, k: egui::Key) -> bool {
     closed | closes(h)
 }
 
+/// A key pressed and released with Alt in one frame, Alt let go before
+/// the frame is drawn (a quick roll of the keys, or a slow frame): the
+/// frame's last modifiers are without Alt, the press's own with it.
+/// Whether the window was told to close meanwhile.
+fn alt_in_one_frame(h: &mut Harness<'static, App>, k: egui::Key) -> bool {
+    let closes = |h: &Harness<'static, App>| h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Close));
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::ALT });
+    }
+    h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
+    h.run_steps(1);
+    let closed = closes(h);
+    h.run_steps(1);
+    closed | closes(h)
+}
+
 /// A right-click at `pos`.
 fn right_click(h: &mut Harness<'static, App>, pos: egui::Pos2) {
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
@@ -232,6 +249,25 @@ fn alt_r_opens_the_runs_menu_with_the_log_hidden() {
     assert!(shows(&h, "Shown columns"), "the Runs menu is open");
 }
 
+/// Alt+R with Alt let go in the frame of the press opens Runs as well:
+/// whether a key came with Alt is the press's own, not the frame's last
+/// state, and the log stays hidden. Review finding 73.
+#[test]
+fn alt_let_go_in_the_frame_of_the_press_still_opens_the_menu() {
+    let mut h = three_fits();
+    h.state_mut().set_explorer_visible(false);
+    h.ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    h.run_steps(3);
+    alt_in_one_frame(&mut h, egui::Key::R);
+    h.run_steps(3);
+    assert!(!h.state().explorer_visible, "the log stays hidden");
+    assert!(shows(&h, "Shown columns"), "the Runs menu is open");
+}
+
 /// Z zooms the profile to the worst point and back; in German, Z in the
 /// open Datei menu is the menu's (Zuletzt geöffnet), and the profile does
 /// not zoom. Review finding 73.
@@ -286,6 +322,26 @@ fn alt_and_another_menu_s_letter_opens_that_menu() {
     h.run_steps(3);
     assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "Alt+F started no fit");
     assert!(shows(&h, "Open folder of airfoils...") && !shows(&h, "Fit all airfoils"), "Alt+F opened File in place of Fit");
+}
+
+/// In German, with Datei open, Alt+B whose Alt is let go in the frame of
+/// the press opens Bearbeiten too and chooses no item: Beenden does not
+/// quit. Review finding 77.
+#[test]
+fn alt_let_go_in_the_frame_of_another_menu_s_letter_chooses_no_item() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_language(crate::i18n::Language::German);
+    h.run_steps(3);
+    alt(&mut h, egui::Key::D);
+    h.run_steps(2);
+    assert!(shows(&h, "Beenden"), "Alt+D opened Datei");
+    let closed = alt_in_one_frame(&mut h, egui::Key::B);
+    h.run_steps(2);
+    let (beenden, optionen) = (shows(&h, "Beenden"), shows(&h, "Optionen..."));
+    h.state_mut().set_language(crate::i18n::Language::English);
+    h.run_steps(3);
+    assert!(!closed, "Alt+B chose no item: the window was not told to close");
+    assert!(optionen && !beenden, "Alt+B opened Bearbeiten in place of Datei");
 }
 
 /// Down in a menu opened with Alt and its letter moves in the menu, not
