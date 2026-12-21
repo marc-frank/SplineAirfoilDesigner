@@ -468,13 +468,21 @@ fn a_drag_is_stored_when_it_ends() {
 /// Presses on the handle named `name` and drags it a little, the button
 /// still down: where it was pressed.
 fn hold_handle(h: &mut Harness<'static, App>, name: &str) -> egui::Pos2 {
-    let at = rect_of(h, &format!("Weight of {name} on the chart")).center();
-    h.input_mut().events.extend([egui::Event::PointerMoved(at), pointer(at, true)]);
-    h.run_steps(2);
+    let at = press_handle(h, name);
     for k in 1..=4 {
         h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(3.0 * k as f32, 2.0 * k as f32)));
         h.run_steps(1);
     }
+    assert!(h.state().mix.dragging, "{name}'s handle is held");
+    at
+}
+
+/// Presses on the handle named `name` without moving it, the button still
+/// down: where it was pressed. The chart holds the handle from the press.
+fn press_handle(h: &mut Harness<'static, App>, name: &str) -> egui::Pos2 {
+    let at = rect_of(h, &format!("Weight of {name} on the chart")).center();
+    h.input_mut().events.extend([egui::Event::PointerMoved(at), pointer(at, true)]);
+    h.run_steps(2);
     assert!(h.state().mix.dragging, "{name}'s handle is held");
     at
 }
@@ -542,6 +550,45 @@ fn undo_while_a_handle_is_held_takes_back_the_drag() {
     h.state_mut().mix_undo();
     h.run_steps(2);
     assert_eq!(chosen_weights(&h), dragged, "Undo takes the drag back");
+}
+
+/// A press on a handle of the chart that has moved no weight is no step:
+/// Ctrl+Z with the button still down takes back the step before the press
+/// (the airfoil added last) and the chart lets go of the handle, and Ctrl+Y
+/// with a handle held the same way takes that step again, as the press left
+/// it to redo (review finding 138).
+#[test]
+fn a_press_on_a_handle_that_moved_no_weight_is_no_step() {
+    let mut h = three_mixed();
+    let before = chosen_weights(&h);
+    let at = press_handle(&mut h, "naca4415");
+    assert_eq!(chosen_weights(&h), before, "the press moved no weight");
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.chosen.len(), 2, "the airfoil added before the press was taken back");
+    assert!(!h.state().mix.dragging, "the handle was let go");
+    let two = chosen_weights(&h);
+    let away = at + egui::vec2(30.0, 20.0);
+    h.input_mut().events.push(egui::Event::PointerMoved(away));
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), two, "the rest of the press moves nothing");
+    h.input_mut().events.push(pointer(away, false));
+    h.run_steps(2);
+    assert!(h.state().mix_can_redo(), "the press left the step to redo");
+
+    let away = press_handle(&mut h, "naca2412") + egui::vec2(30.0, 20.0);
+    assert_eq!(chosen_weights(&h), two, "the press moved no weight");
+    key(&mut h, egui::Key::Y, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), before, "the airfoil added again");
+    assert!(!h.state().mix.dragging, "the handle was let go");
+    h.input_mut().events.push(egui::Event::PointerMoved(away));
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), before, "the rest of the press moves nothing");
+    h.input_mut().events.push(pointer(away, false));
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), before);
+    assert!(!h.state().mix_can_redo());
 }
 
 /// The weights as the user set them, in the order chosen.
