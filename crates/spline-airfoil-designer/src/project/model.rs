@@ -721,7 +721,8 @@ struct Fitted<'a> {
 /// The rule by which a new run or search replaces an earlier one: the same
 /// airfoil and cut, and the same settings as far as they can change the
 /// fit on that cut ([`same_fit_settings`]: as the optimizer reads them, the
-/// continuity by the junctions as fitted).
+/// junction positions only where the cut has a junction, the continuity by
+/// the junctions as fitted).
 fn same_fit(a: Fitted, b: Fitted) -> bool {
     a.airfoil == b.airfoil
         && a.cut == b.cut
@@ -991,6 +992,12 @@ pub(crate) mod tests {
         let mut c1 = one.clone();
         (c1.spline_config.continuity, c1.spline_config.geometric_continuity) = (ContinuityMode::G1, false);
         assert!(one.same_fit(&c1));
+        // Nor whether the junction positions were to be fitted, which
+        // count where the cut has a junction.
+        let mut free = one.clone();
+        free.optimization_config.optimize_le_position = true;
+        assert!(one.same_fit(&free));
+        assert!(!same(&|b| b.optimization_config.optimize_le_position = true));
         // Nor does a setting the optimizer does not read: VarPro LM's
         // parameterization, ...
         assert!(same(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));

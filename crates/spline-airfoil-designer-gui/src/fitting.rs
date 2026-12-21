@@ -1078,11 +1078,11 @@ impl App {
     /// is made of them ([`combination_configs`]: with Bézier the count
     /// follows the degree), are the run's by the rule by which a fit takes
     /// an earlier one's place ([`same_fit_settings`]: as the optimizer reads
-    /// them, the continuity as fitted on the run's own cut). A tolerance
-    /// sweep compares searches (each as its settings and the fit it ended
-    /// on), so a search within another tolerance or metric is none of its
-    /// points. A mix was not fitted with any settings, so it is no point of
-    /// a sweep.
+    /// them; on the run's own cut, the junction positions only where it has
+    /// a junction, the continuity as fitted). A tolerance sweep compares
+    /// searches (each as its settings and the fit it ended on), so a search
+    /// within another tolerance or metric is none of its points. A mix was
+    /// not fitted with any settings, so it is no point of a sweep.
     pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<[f64; 2]> {
         let setting = |run: &Run, a: Axis| match a {
             Axis::ControlPoints => AxisValue::Int(run.spline_config.num_control_points),

@@ -455,7 +455,10 @@ impl OptimizationConfig {
     /// fairing weight of its own, so it reads no smoothing weight
     /// ([`OptimizerType::reads_smoothing`]), and its knots are uniform
     /// whatever Knots says. The knot spacing has a say only with free
-    /// knots, the tolerance's metric only with a tolerance. Fits are told
+    /// knots, the tolerance's metric only with a tolerance. Whether the
+    /// junction positions are fitted has a say only where the cut has a
+    /// junction, which these settings do not tell: it stays as set, and
+    /// [`same_fit_settings`] compares it only there. Fits are told
     /// apart ([`same_fit_settings`]) and their files named
     /// ([`crate::naming::output_name`]) by these; a run stores its settings
     /// as they were set.
@@ -491,15 +494,17 @@ impl OptimizerType {
 /// cut at `seams` (None: a cut not known, whose junctions are the layout's,
 /// none on a corner), are the same as far as the settings can change them.
 /// The fit settings count as their optimizer reads them
-/// ([`OptimizationConfig::as_used`]); the continuity by the junctions as
-/// fitted ([`crate::optimize::fitted_junctions`]): a G3 and a G2 set for two
-/// sections at a sharp nose are both G0 there, and one section has none;
-/// Bézier only with a tolerance, since a fixed count of one more than the
-/// degree is the same fit with it or without. The rule by which a fit
-/// takes an earlier one's place ([`crate::project::Run::same_fit`]) and a
-/// run is a point of a sweep.
+/// ([`OptimizationConfig::as_used`]), and whether the junction positions
+/// are fitted only where the cut has a junction; the continuity by the
+/// junctions as fitted ([`crate::optimize::fitted_junctions`]): a G3 and a
+/// G2 set for two sections at a sharp nose are both G0 there. A cut of one
+/// section has no junction, unless an earlier version cut it at a corner,
+/// so for it neither counts. Bézier only with a tolerance, since a fixed
+/// count of one more than the degree is the same fit with it or without.
+/// The rule by which a fit takes an earlier one's place
+/// ([`crate::project::Run::same_fit`]) and a run is a point of a sweep.
 pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig), seams: Option<&[Seam]>) -> bool {
-    let ((c, o), (d, p)) = ((a.0, a.1.as_used()), (b.0, b.1.as_used()));
+    let ((c, o), (d, p)) = (a, b);
     let layout: Vec<Seam>;
     let seams = match seams {
         Some(seams) => seams,
@@ -508,6 +513,8 @@ pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineCon
             &layout
         }
     };
+    let used = |o: &OptimizationConfig| OptimizationConfig { optimize_le_position: o.optimize_le_position && !seams.is_empty(), ..o.as_used() };
+    let (o, p) = (used(o), used(p));
     let junctions = |config: &SplineConfig, options: &OptimizationConfig| crate::optimize::fitted_junctions(config, options, seams);
     c.degree == d.degree
         && c.num_control_points == d.num_control_points
@@ -747,6 +754,16 @@ mod tests {
         assert!(same((&one(&set), &varpro), (&one(&c3), &varpro), Some(&[])));
         assert!(same((&one(&set), &varpro), (&one(&g2), &varpro), None));
         assert!(!same((&set, &varpro), (&one(&set), &varpro), None));
+        // The junction positions only where the cut has a junction: one
+        // section has none, and a cut of an older file may have a corner
+        // beside the layout, whose position they free.
+        for options in [&varpro, &lsq] {
+            let free = OptimizationConfig { optimize_le_position: true, ..options.clone() };
+            assert!(same((&one(&set), options), (&one(&set), &free), None), "{options:?}");
+            assert!(same((&one(&set), options), (&one(&set), &free), Some(&[])), "{options:?}");
+            assert!(!same((&one(&set), options), (&one(&set), &free), Some(&[corner(None)])), "{options:?}");
+            assert!(!same((&set, options), (&set, &free), None), "{options:?}");
+        }
     }
 
     #[test]
