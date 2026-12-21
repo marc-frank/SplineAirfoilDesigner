@@ -109,6 +109,18 @@ fn chord_share(a: Vec2, b: Vec2, q: Vec2) -> f64 {
     }
 }
 
+/// The largest number below `u`, a finite number: `f64::next_down`, which
+/// needs Rust 1.86, the workspace 1.85.
+fn below(u: f64) -> f64 {
+    if u > 0.0 {
+        f64::from_bits(u.to_bits() - 1)
+    } else if u < 0.0 {
+        f64::from_bits(u.to_bits() + 1)
+    } else {
+        -f64::from_bits(1)
+    }
+}
+
 /// An end of a piece of [`project`]'s search: its parameter, the curve's
 /// point there and the first and second derivatives of the span the piece
 /// lies in (from the left at the end of a span).
@@ -240,13 +252,17 @@ fn convex(q: Vec2, a: &Node, b: &Node, m: &[f64; 4]) -> bool {
 /// nearest point of the whole curve, its ends included, to within the
 /// rounding of the coordinates.
 ///
-/// The curve is sampled at 32 steps of every knot span, the samples, both
-/// ends among them, are candidates, and the pieces of curve between
-/// neighbouring samples are searched in the order of a lower bound of
-/// their distance from the point, the larger of [`chord_bound`] and
-/// [`cubic_bound`]. Where the squared distance is convex on a piece
-/// ([`convex`]) it has one minimum there at most, inside the piece only
-/// where it falls from the piece's start and rises to its end, and a
+/// The curve is sampled at 32 steps of every knot span. The samples, both
+/// ends among them, are candidates, and so is the end of every span but
+/// the last as the curve runs into it, at the largest parameter below its
+/// knot: where the curve jumps at the knot (one of multiplicity p + 1)
+/// that point is no sample. The pieces of curve between neighbouring
+/// samples, the last of a span ending at its end so reached, are searched
+/// in the order of a lower bound of their distance from the point, the
+/// larger of [`chord_bound`] and [`cubic_bound`]. Where the squared
+/// distance is convex on a piece ([`convex`]) it has one minimum there at
+/// most, inside the piece only where it falls from the piece's start and
+/// rises to its end (else the least is at an end, a candidate), and a
 /// bracketed, safeguarded Newton iteration finds it ([`refine_foot`]);
 /// any other piece, and one where the iteration runs out of steps, is
 /// halved, its middle a candidate and its halves pieces of the search.
@@ -273,16 +289,30 @@ pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
             Piece { bound: 0.0, span: j / PER_SPAN, a: Node::new(grid[j], &at[j]), b }
         })
         .collect();
+    // The end of every span but the last as the curve runs into it, where
+    // the span's last piece ends. At the knot itself the curve is where the
+    // next span starts, another point where it jumps there; at the largest
+    // parameter below the knot it is that end to within the rounding of the
+    // parameter.
+    let ends: Vec<(f64, Vec2)> = (PER_SPAN..grid.len() - 1)
+        .step_by(PER_SPAN)
+        .map(|j| {
+            let u = below(grid[j]);
+            (u, curve.point(u))
+        })
+        .collect();
     let longest = curve.control_points.iter().map(|p| p.norm()).fold(0.0, f64::max);
     let mut queue = BinaryHeap::new();
     points
         .iter()
         .map(|q| {
             // The nearest sample, the first of equal ones (a point that is
-            // no number is at no distance that is one).
+            // no number is at no distance that is one), or the end of a
+            // span where it is nearer still.
             let mut best = (grid[0], (at[0][0] - q).norm_squared());
-            for (&u, d) in grid.iter().zip(&at).skip(1) {
-                let d2 = (d[0] - q).norm_squared();
+            let samples = grid.iter().zip(&at).map(|(&u, d)| (u, d[0]));
+            for (u, point) in samples.skip(1).chain(ends.iter().copied()) {
+                let d2 = (point - q).norm_squared();
                 if d2 < best.1 {
                     best = (u, d2);
                 }
@@ -308,6 +338,7 @@ pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
                 }
                 let m = &bounds[span];
                 if convex(*q, &a, &b, m) {
+                    // The least at an end, which is a candidate.
                     if (a.at - q).dot(&a.tangent) >= 0.0 || (b.at - q).dot(&b.tangent) <= 0.0 {
                         continue;
                     }
@@ -1435,6 +1466,34 @@ mod tests {
         assert!((distance - 0.004).abs() < 1e-15, "{distance}");
         let (u, distance) = project(&[Vec2::new(1.003, -0.004)], &corner)[0];
         assert!((distance - 0.005).abs() < 1e-15 && u == 0.5, "{u} {distance}");
+    }
+
+    /// Where a curve jumps at a knot (one of multiplicity p + 1) the
+    /// nearest point may be the end of the span before it, which the curve
+    /// runs into and no sample is. The search closed the piece that ends
+    /// there as if that end were a candidate: beside the end (1, 0) of
+    /// these curves' first span the point (1.001, 0) was at the distance
+    /// of the last sample before the jump, 3.2e-2 at degree 1 and 3.1e-2
+    /// at degree 3, where 1e-3 is true. Reversed, the end is the sample at
+    /// the knot.
+    #[test]
+    fn the_nearest_point_beside_a_jump_is_found() {
+        let points = |p: &[(f64, f64)]| p.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>();
+        let polyline = BSpline::new(1, vec![0.0, 0.0, 0.5, 0.5, 1.0, 1.0], points(&[(0.0, 0.0), (1.0, 0.0), (5.0, 5.0), (6.0, 5.0)])).unwrap();
+        let knots = [0.0, 0.5, 1.0].iter().flat_map(|&t| [t; 4]).collect();
+        let cubic = BSpline::new(3, knots, points(&[(0.0, 0.0), (0.3, 0.1), (0.7, 0.1), (1.0, 0.0), (5.0, 5.0), (5.3, 5.1), (5.7, 5.1), (6.0, 5.0)])).unwrap();
+        let q = Vec2::new(1.001, 0.0);
+        let mut found = Vec::new();
+        for curve in [polyline, cubic] {
+            assert_eq!(curve.point(0.5), Vec2::new(5.0, 5.0));
+            for c in [curve.clone(), curve.reversed()] {
+                let (u, distance) = project(&[q], &c)[0];
+                found.push((c.degree, u, distance, (c.point(u) - q).norm()));
+            }
+        }
+        // Each the distance of the point at the parameter found.
+        let right = |&(_, _, distance, at): &(usize, f64, f64, f64)| (distance - 0.001).abs() < 1e-15 && (at - distance).abs() <= 1e-15;
+        assert!(found.iter().all(right), "{found:?}");
     }
 
     /// Beside a sharp nose between two samples the distance has a minimum
