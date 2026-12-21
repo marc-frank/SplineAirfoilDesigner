@@ -36,10 +36,13 @@ airfoil holds its points, its runs and its searches, a search its fits),
 one compact record per line. The app writes format 4
 (`"format_version":4`, the first member), reads format 3 (release 0.3)
 as well, and imports files of formats 1 and 2 (the Python version's and
-releases 0.1 and 0.2) once on opening. Format 4 is format 3 with one
-addition: a mix stored as an airfoil names the runs it was mixed of by
+releases 0.1 and 0.2) once on opening. Format 4 is format 3 with two
+additions. A mix stored as an airfoil names the runs it was mixed of by
 their numbers, with their weights and locks, so it can be adjusted later;
-a run that was deleted since is simply gone. Every float reopens bit for
+a run that was deleted since is simply gone. And a run's curvature
+measures say which way of measuring took them (`fairness.version`,
+absent for the first), so that those of an older way are measured again
+once the project is open. Every float reopens bit for
 bit; a reader ignores keys it does not know, and anything an older reader
 would misread needs a new format version.
 
