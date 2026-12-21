@@ -1205,7 +1205,8 @@ impl App {
     }
 
     /// Brings back what the latest deletion took away, each item to its
-    /// place by its number, and selects it.
+    /// place by its number, and selects what the log lists of it, the
+    /// folders that hold it opened.
     pub fn restore_deleted_runs(&mut self) {
         let (Some(batch), Some(file)) = (self.projects.deleted.pop(), self.projects.file.as_mut()) else { return };
         let k = batch.runs.len();
@@ -1233,6 +1234,13 @@ impl App {
         }
         self.projects.modified = true;
         self.projects.touch();
+        // The folders that hold what came back open, so that the log lists
+        // it; a row the filters hide leaves the selection (19.17.3).
+        let rows: Vec<Row> = self.projects.selected.iter().copied().collect();
+        for row in rows {
+            self.open_to(row);
+        }
+        self.drop_unlisted();
         self.explorer.forget_points();
         self.refresh_comparison();
         match airfoil {
@@ -1248,15 +1256,14 @@ impl App {
         }
     }
 
-    /// Restored rows, selected, are shown as rows selected by a click are:
-    /// the first of them in the log's order is its current row, in view,
-    /// with the folders that hold it open; one run is shown, and of
-    /// several the first where no run is.
+    /// Restored rows, selected where the log lists them, are shown as rows
+    /// selected by a click are: the first of them in the log's order is its
+    /// current row, in view; one run is shown, and of several the first
+    /// where no run is.
     fn show_restored(&mut self) {
         let table = self.table();
-        let first = table.order.iter().copied().find(|row| self.projects.selected.contains(row)).or_else(|| self.projects.selected.first().copied());
+        let first = table.order.iter().copied().find(|row| self.projects.selected.contains(row));
         if let Some(row) = first {
-            self.open_to(row);
             self.explorer.grid.current = Some(row);
             self.explorer.grid.anchor = Some(row);
             self.explorer.grid.reveal = true;

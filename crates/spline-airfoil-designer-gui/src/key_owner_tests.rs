@@ -470,6 +470,46 @@ fn runs_the_log_does_not_list_drop_out_of_the_selection() {
     assert!(h.state().projects.selected.iter().all(|r| !all.contains(r)), "the closed folder's runs left the selection: {:?}", h.state().projects.selected);
 }
 
+/// A run that Edit > Restore deleted runs brings back where the filter
+/// hides it is not selected, so Delete, Copy and Save splines agree that
+/// there is nothing to act on; and a selected run that the filter hides
+/// once the project has changed (its airfoil given another name) leaves
+/// the selection too. Review finding 84 (the owner's decision).
+#[test]
+fn runs_a_restore_or_a_project_change_hides_are_not_selected() {
+    let mut h = three_fits();
+    h.state_mut().projects.selected = [Row::Run(3)].into_iter().collect();
+    h.run_steps(2);
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    assert_eq!(h.state().projects.runs().len(), 2, "run 3 deleted");
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    type_text(&mut h, "nothing-matches-this");
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(h.state().projects.runs().len(), 3, "run 3 is back");
+    assert!(h.state().projects.selected.is_empty(), "the restored run the filter hides is not selected: {:?}", h.state().projects.selected);
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none(), "Delete has nothing to delete");
+    assert!(h.state_mut().spline_plan().files.is_empty(), "Save splines has nothing to save");
+    let (table, ctx) = (h.state_mut().table(), h.ctx.clone());
+    assert!(!h.state_mut().copy_selected_runs(&ctx, &table), "Copy has nothing to copy");
+    // The filter set to the airfoil's name lists run 2, selected; the
+    // airfoil given another name, the filter hides it.
+    h.state_mut().explorer.grid.filters.text = "2412".into();
+    h.state_mut().filters_changed();
+    h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
+    h.run_steps(2);
+    assert!(h.state_mut().table().places.contains_key(&Row::Run(2)), "the filter lists run 2");
+    let file = h.state_mut().projects.file.as_mut().expect("a project");
+    let airfoil = std::sync::Arc::make_mut(&mut file.airfoils[0]);
+    (airfoil.outline.name, airfoil.outline.filename) = ("renamed".into(), "renamed".into());
+    h.state_mut().projects.touch();
+    h.run_steps(3);
+    assert!(h.state().projects.selected.is_empty(), "the run the filter hides now left the selection: {:?}", h.state().projects.selected);
+}
+
 /// Whether the item `label` of the open menu is available.
 pub(crate) fn available(h: &Harness<'static, App>, label: &str) -> bool {
     let node = h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap_or_else(|| panic!("no item {label:?}"));

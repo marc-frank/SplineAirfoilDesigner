@@ -3433,6 +3433,9 @@ fn a_stored_mix_says_where_it_lies_without_a_notice() {
         let number = another(&mut h, &sources);
         let key = h.state().mix.entry.unwrap().airfoil;
         h.state_mut().set_mode(Mode::Fitting);
+        // Its airfoil's folder open, so that the log lists the run selected
+        // (19.17.3).
+        h.state_mut().open_to(Row::Run(number));
         h.state_mut().select_run(Row::Run(number));
         h.run_steps(3);
         let run = h.state().projects.run(number).unwrap().clone();
@@ -3604,6 +3607,9 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         h.state_mut().store.set_bool(&format!("report/open/{group}"), false);
     }
     for (run, mix) in [(number, true), (fit, false)] {
+        // Its airfoil's folder open, so that the log lists the run selected
+        // (19.17.3).
+        h.state_mut().open_to(Row::Run(run));
         h.state_mut().select_run(Row::Run(run));
         h.state_mut().align(crate::align::Scope::Selected, Some(AlignTo::Curve));
         h.state_mut().store.set_bool("report/open/Junctions", false);
@@ -4285,6 +4291,8 @@ fn a_short_sheet_has_the_trace_as_a_tab() {
 fn mixing_s_menu_items_act_on_what_mixing_shows() {
     let (mut h, numbers) = three_mixes();
     let fits: Vec<u32> = h.state().projects.runs().iter().filter(|r| !r.is_mix()).map(|r| r.number).collect();
+    // The fits selected in the log, which lists them: their airfoils open.
+    h.state_mut().fold_all(crate::explorer::Folders::Airfoils, true);
     h.state_mut().projects.selected = fits.iter().map(|&n| Row::Run(n)).collect();
     h.state_mut().mix.selected = [MixRow::Stored(numbers[1])].into_iter().collect();
     h.state_mut().set_report_column(false);

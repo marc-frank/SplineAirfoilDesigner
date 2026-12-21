@@ -1437,11 +1437,7 @@ impl App {
     /// run that is aligned is written on its unit chord, which its name
     /// says ("normalized.aligned"). Names taken twice are numbered.
     pub(crate) fn spline_plan(&mut self) -> SplinePlan {
-        // The view's rows as it lists them now.
-        match self.mode {
-            crate::mixing::Mode::Fitting => drop(self.table()),
-            crate::mixing::Mode::Mixing => drop(self.picked_mixes()),
-        }
+        self.refresh_on_screen();
         let rows = self.selected_on_screen();
         let mut seen = std::collections::HashSet::new();
         let (mut names, mut files) = (Vec::new(), Vec::new());
