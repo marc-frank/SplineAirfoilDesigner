@@ -174,8 +174,9 @@ fn esc_closes_a_legend_popover_and_leaves_the_fit_running() {
 
 /// A settings popover of the legend strip stays open while the window is
 /// used, so the window's other keys work beside it: Z zooms to the worst
-/// point and Delete asks before the selected run is deleted; only Esc is
-/// the popover's. Review findings 72, 73, 85.
+/// point, and Delete asks before the selected run is deleted, also where
+/// the log does not have the keys; only Esc is the popover's. Review
+/// findings 72, 73, 85.
 #[test]
 fn a_legend_popover_leaves_the_window_s_other_keys() {
     let mut h = three_fits();
@@ -187,6 +188,7 @@ fn a_legend_popover_leaves_the_window_s_other_keys() {
     key(&mut h, egui::Key::Z, NONE);
     h.run_steps(2);
     assert!(h.state().worst_zoom.is_some(), "Z zoomed to the worst point");
+    assert!(!h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the log does not have the keys: the click on the arrow left them there");
     key(&mut h, egui::Key::Delete, NONE);
     h.run_steps(2);
     match &h.state().dialog {
