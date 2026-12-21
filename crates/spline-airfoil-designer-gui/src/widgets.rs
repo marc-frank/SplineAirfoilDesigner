@@ -1302,6 +1302,14 @@ pub fn forget_edits(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove_by_type::<EditBuffer>());
 }
 
+/// Whether the field that has the keys holds a number typed and not yet
+/// taken, as it was drawn in the pass before.
+pub fn number_typed(ctx: &egui::Context) -> bool {
+    let Some(id) = ctx.memory(|m| m.focused()) else { return false };
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<EditBuffer>(id.with("buffer"))).is_some_and(|b| b.pass + 1 >= pass)
+}
+
 /// Where the window and the pass are kept in which Enter met a number a
 /// field cannot read.
 fn refused_id() -> egui::Id {

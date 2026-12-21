@@ -15432,6 +15432,35 @@ fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
     assert!(h.state().dialog.is_some(), "Export CAD once the fit is over");
 }
 
+/// Ctrl+Z from a settings field takes back a number typed there and not
+/// entered, the field showing its value again, also where the settings'
+/// history holds no step yet; nothing typed is taken later. Ctrl+Y, with
+/// nothing to redo, leaves the number typed and says why.
+#[test]
+fn undo_from_a_settings_field_takes_back_the_number_typed() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    assert!(!h.state().history.can_undo(), "no step yet");
+    let field = settings_control(&h, "Control points");
+    let at = egui::pos2(field.left() + 30.0, field.center().y);
+    type_over(&mut h, "Control points", "17");
+    assert_eq!(field_text(&h, at), ("17".to_string(), true));
+    h.state_mut().status.clear();
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, at).0, "10", "the number typed was taken back");
+    assert_eq!(h.state().status, "", "Undo had something to take back");
+    let sheet = h.state().regions.sheet.center();
+    click_at(&mut h, sheet.x, sheet.y);
+    assert_eq!(h.state().settings.control_points.value.value, 10, "nothing typed is taken later");
+    type_over(&mut h, "Control points", "17");
+    key(&mut h, egui::Key::Y, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().status, "Nothing to redo");
+    assert_eq!(field_text(&h, at), ("17".to_string(), true), "the number typed stays");
+}
+
 /// The log's keys work while the log is hidden, as the menu items that
 /// name them do: R, P and C and Ctrl+F show it and act, Delete asks to
 /// delete the selected runs.

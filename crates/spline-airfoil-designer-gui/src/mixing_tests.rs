@@ -654,6 +654,57 @@ fn a_handle_dragged_to_the_rim_and_back_keeps_the_others_proportions() {
     assert!(before.iter().zip(&after).all(|(a, b)| (a - b).abs() < 1e-4), "{before:?} to the rim and back: {after:?}");
 }
 
+/// Ctrl+Y while a handle of the chart is held and nothing is left to redo
+/// (the usual case) ends the drag first, as its end would: the drag is a
+/// step of its own that Undo names, the chart lets go of the handle, so
+/// the rest of the press moves no weight, and Redo then finds nothing to
+/// take again, which the status line says.
+#[test]
+fn redo_with_nothing_to_redo_ends_a_held_drag_first() {
+    let mut h = three_mixed();
+    assert!(!h.state().mix_can_redo());
+    let at = hold_handle(&mut h, "naca4415");
+    let held = chosen_weights(&h);
+    h.state_mut().status.clear();
+    undo_key(&mut h, false);
+    assert!(!h.state().mix.dragging, "the handle was let go");
+    assert_eq!(h.state().mix_undo_text(), "&Undo weights", "the drag is a step of its own");
+    assert_eq!(h.state().status, "Nothing to redo");
+    assert_eq!(chosen_weights(&h), held);
+    let away = at + egui::vec2(30.0, 20.0);
+    h.input_mut().events.push(egui::Event::PointerMoved(away));
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), held, "the rest of the press moves no weight");
+    h.input_mut().events.push(pointer(away, false));
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), held);
+    assert_eq!(h.state().mix_undo_text(), "&Undo weights");
+}
+
+/// Ctrl+Z from the Name field takes the name typed first, as the field
+/// letting go of the keys would, and then takes it back: also where the
+/// name is the first step of the mix's history. Ctrl+Y takes it again.
+#[test]
+fn undo_from_the_name_field_takes_back_the_name_typed() {
+    let (mut h, _) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert!(!h.state().mix_can_undo(), "nothing to undo before the name");
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Wing root".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().mix.name, "Wing root");
+    h.state_mut().status.clear();
+    undo_key(&mut h, true);
+    assert_ne!(h.state().status, "Nothing to undo");
+    assert_eq!(h.state().mix.name, "", "the name typed was taken back");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref().unwrap_or_default(), "");
+    assert_eq!(h.state().mix_redo_text(), "&Redo name");
+    undo_key(&mut h, false);
+    assert_eq!(h.state().mix.name, "Wing root", "taken again");
+}
+
 /// The weights as the user set them, in the order chosen.
 fn chosen_weights(h: &Harness<'static, App>) -> Vec<f64> {
     h.state().mix.chosen.iter().map(|c| c.weight).collect()
