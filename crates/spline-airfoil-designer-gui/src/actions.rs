@@ -1752,9 +1752,12 @@ impl App {
             Ok(Ok(rows)) => {
                 self.set_status(tf("actions-exported-runs", &[("count", count(rows)), ("path", path.display().to_string().into())]));
                 // The window waited to close: it is told to close again, as
-                // by its close button. It closes on what the user agreed to
-                // leave; work done meanwhile, or a dialog opened, is
-                // answered first ([`Self::confirm_close`]).
+                // by its close button. A dialog open then keeps the window,
+                // whose next close asks as any close does (`answer_close`).
+                // Otherwise it closes without a question while nothing that
+                // would be lost changed since the close was accepted; after
+                // a change, unsaved changes are asked about first, as at any
+                // close ([`Self::confirm_close`]).
                 if closing {
                     ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
                 }
