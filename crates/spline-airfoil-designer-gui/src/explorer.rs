@@ -836,28 +836,33 @@ impl App {
         rows
     }
 
-    /// Opens or closes a search's row.
+    /// Opens or closes a search's row; closed, its fits leave the
+    /// selection.
     pub fn toggle_search(&mut self, search: u32, open: bool) {
         if open {
             self.explorer.expanded.insert(search);
         } else {
             self.explorer.expanded.remove(&search);
+            self.drop_unlisted();
         }
     }
 
-    /// Opens or closes an airfoil's row.
+    /// Opens or closes an airfoil's row; closed, its runs and searches
+    /// leave the selection.
     pub fn toggle_airfoil(&mut self, airfoil: AirfoilKey, open: bool) {
         if open {
             self.explorer.open_airfoils.insert(airfoil);
         } else {
             self.explorer.open_airfoils.remove(&airfoil);
+            self.drop_unlisted();
         }
     }
 
     /// Opens or closes every airfoil's row, or every search's, of the
     /// project. Searches opened, the airfoils that hold them open too, so
     /// the log lists them; a current row no longer listed, the one that
-    /// holds it is current.
+    /// holds it is current, and the selected rows no longer listed leave
+    /// the selection.
     pub(crate) fn fold_all(&mut self, folders: Folders, open: bool) {
         match (folders, open) {
             (Folders::Airfoils, true) => self.explorer.open_airfoils = self.projects.airfoils().iter().map(|a| a.key).collect(),
@@ -881,6 +886,7 @@ impl App {
         } else if let Some(search) = search.filter(|s| !self.explorer.expanded.contains(s)) {
             self.explorer.grid.current = Some(Row::Search(search));
         }
+        self.drop_unlisted();
     }
 
     /// Whether an airfoil with runs, or a search, is open; None where the

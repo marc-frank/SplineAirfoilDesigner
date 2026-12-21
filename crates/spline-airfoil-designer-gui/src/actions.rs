@@ -1432,17 +1432,17 @@ impl App {
 
     /// The spline files of the selected rows: the run each shows (a
     /// search's row the fit it ended on, an airfoil's its best run), each
-    /// run once, in the log's order (rows its filters hide, or a closed
-    /// folder holds, after it), named by spec 16 after the airfoil's file
+    /// run once, in the log's order, named by spec 16 after the airfoil's file
     /// and the run's settings ([`spline_airfoil_designer::naming::run_output_name`]). A
     /// run that is aligned is written on its unit chord, which its name
     /// says ("normalized.aligned"). Names taken twice are numbered.
     pub(crate) fn spline_plan(&mut self) -> SplinePlan {
-        let table = self.table();
-        let selected = &self.projects.selected;
-        let mut rows: Vec<Row> = table.order.iter().copied().filter(|r| selected.contains(r)).collect();
-        let listed: std::collections::HashSet<Row> = rows.iter().copied().collect();
-        rows.extend(selected.iter().copied().filter(|r| !listed.contains(r)));
+        // The view's rows as it lists them now.
+        match self.mode {
+            crate::mixing::Mode::Fitting => drop(self.table()),
+            crate::mixing::Mode::Mixing => drop(self.picked_mixes()),
+        }
+        let rows = self.selected_on_screen();
         let mut seen = std::collections::HashSet::new();
         let (mut names, mut files) = (Vec::new(), Vec::new());
         for row in rows {
@@ -1727,8 +1727,11 @@ impl App {
     /// View > Fit report: the report of the shown fit, in the report
     /// column (shown again if it was hidden), or the sheet's Report tab
     /// where the column is folded. Without a fit the report says how to
-    /// make one.
+    /// make one. Fitting's alone: Mixing has no report.
     pub fn on_report(&mut self) {
+        if self.mode == crate::mixing::Mode::Mixing {
+            return;
+        }
         self.set_report_column(true);
         self.set_report_tab(0);
         // Where the column stands beside the profile the folded sheet keeps

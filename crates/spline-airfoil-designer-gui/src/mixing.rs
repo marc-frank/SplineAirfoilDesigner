@@ -1235,8 +1235,15 @@ impl App {
     }
 
     /// The run Runs > Adjust mix opens: the selected row's (one row
-    /// selected) where it is a mix, else the shown run where it is one.
+    /// selected) where it is a mix, else the shown run where it is one. In
+    /// Mixing the one stored mix selected in the list of the mixes.
     pub fn mix_run_target(&self) -> Option<u32> {
+        if self.mode == Mode::Mixing {
+            return match self.selected_on_screen()[..] {
+                [Row::Run(number)] => Some(number),
+                _ => None,
+            };
+        }
         let mut selected = self.projects.selected.iter();
         let row = match (selected.next(), selected.next()) {
             (Some(&row), None) => Some(row),
@@ -1426,9 +1433,13 @@ impl App {
         }
     }
 
-    /// Why Mix selected airfoils is not available: nothing selected, or
+    /// Why Mix selected airfoils is not available: in Mixing, which does
+    /// not show the log whose selection it takes; nothing selected; or
     /// none of the selected airfoils has a fit.
     pub fn mix_selected_why_not(&mut self) -> Option<String> {
+        if self.mode == Mode::Mixing {
+            return Some(i18n::t("menu-fitting-only"));
+        }
         if self.projects.selected.is_empty() {
             return Some(i18n::t("mixing-select-first"));
         }

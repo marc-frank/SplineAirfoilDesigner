@@ -1410,9 +1410,11 @@ fn the_mix_s_name_is_blended_until_typed() {
     h.run_steps(2);
     assert_eq!(h.state().mix.name, "Wing root", "adjusting starts from the stored name");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref(), Some("Wing root"));
-    // Mix selected airfoils: a new mix, its name blended again.
+    // Mix selected airfoils, from Fitting's log: a new mix, its name
+    // blended again.
     h.state_mut().mix.name = "Typed".into();
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
     h.state_mut().mix_selected_airfoils();
     h.run_steps(2);
@@ -1447,7 +1449,8 @@ fn undo_brings_back_the_name_of_its_mix() {
     h.state_mut().mix_redo();
     assert_eq!(h.state().mix.name, "Tip blend");
     h.state_mut().mix_undo();
-    // Mix selected airfoils, undone: the stored name.
+    // Mix selected airfoils (from Fitting's log), undone: the stored name.
+    h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
     h.state_mut().mix_selected_airfoils();
     assert_eq!(h.state().mix.name, "");
@@ -2269,7 +2272,8 @@ fn adjusting_notes_what_is_gone() {
 
 /// Runs > Mix selected airfoils: the selected airfoils (a selected run's
 /// airfoil mixing that run) in Mixing, with equal weights, in the group
-/// most of them have a fit of; not available with nothing selected.
+/// most of them have a fit of; not available with nothing selected, nor
+/// in Mixing, which does not show the log.
 #[test]
 fn mix_selected_airfoils_from_the_log() {
     let (mut h, keys) = three_airfoils();
@@ -2289,7 +2293,9 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
     assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
     assert_eq!(app.status, "Mixing 3 airfoils");
+    assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("Only available in Fitting"));
     // Only an unfitted airfoil selected: nothing to mix.
+    h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();
     assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("The selected airfoils have no fits to mix yet: fit them first"));
 }
@@ -4268,4 +4274,43 @@ fn a_short_sheet_has_the_trace_as_a_tab() {
     h.get_by_label("Profile").click();
     h.run_steps(3);
     assert!(h.state().regions.trace.is_none() && h.state().regions.profile.height() > 1.0);
+}
+
+/// In Mixing the menu items of what only Fitting shows (its airfoil, the
+/// log's selection, the settings column, the report) are not available,
+/// also with runs selected in the log, and Ctrl+R does what Fit report
+/// does there: nothing. Save splines of the selected runs and Adjust mix
+/// act on the mix selected in the list of the mixes. Review finding 140.
+#[test]
+fn mixing_s_menu_items_act_on_what_mixing_shows() {
+    let (mut h, numbers) = three_mixes();
+    let fits: Vec<u32> = h.state().projects.runs().iter().filter(|r| !r.is_mix()).map(|r| r.number).collect();
+    h.state_mut().projects.selected = fits.iter().map(|&n| Row::Run(n)).collect();
+    h.state_mut().mix.selected = [MixRow::Stored(numbers[1])].into_iter().collect();
+    h.state_mut().set_report_column(false);
+    h.run_steps(3);
+    assert_eq!(h.state().mode, Mode::Mixing);
+    let fit_selected = h.state().fit_selected_label().replace('&', "");
+    let items = [
+        (egui::Key::E, "Remove airfoil from project"),
+        (egui::Key::I, "Load settings"),
+        (egui::Key::I, "Restore default settings"),
+        (egui::Key::I, fit_selected.as_str()),
+        (egui::Key::R, "Mix selected airfoils"),
+        (egui::Key::V, "Fit report"),
+    ];
+    for (menu, item) in items {
+        key(&mut h, menu, egui::Modifiers::ALT);
+        h.run_steps(2);
+        assert!(!crate::key_owner_tests::available(&h, item), "{item} is Fitting's");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+    key(&mut h, egui::Key::R, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!h.state().report_column, "Ctrl+R showed no report column");
+    let plan: Vec<String> = h.state_mut().spline_plan().names().map(String::from).collect();
+    assert!(plan.len() == 1 && plan[0].contains(".mix."), "Save splines writes the mix selected in the list, not the log's runs: {plan:?}");
+    assert_eq!(h.state().mix_run_target(), Some(numbers[1]), "Adjust mix opens the mix selected");
+    assert!(h.state().projects.runs().len() > fits.len(), "nothing was removed");
 }
