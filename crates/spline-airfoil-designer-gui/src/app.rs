@@ -892,10 +892,10 @@ impl App {
     /// Whether the window's own key `key` (Z, F8, the letters of the log
     /// and of the list of the mixes) was pressed with `modifiers`; the
     /// press is used up. Not with Alt, as Alt and a letter opens a menu of
-    /// the bar, and not while a menu or popover is open, whose letters
-    /// choose its items.
+    /// the bar (`pressed_without_alt`), and not while a menu or popover is
+    /// open, whose letters choose its items.
     pub(crate) fn window_key(&self, ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
-        !self.popover_open(ctx) && ctx.input_mut(|i| !i.modifiers.alt && i.consume_key(modifiers, key))
+        !self.popover_open(ctx) && ctx.input_mut(|i| pressed_without_alt(i, modifiers, key))
     }
 
     /// Whether the keys of a table, the log's or the list of the mixes',
@@ -2019,7 +2019,20 @@ fn underline_button(ui: &Ui, response: &egui::Response, text: &str, centered: bo
 /// opens in place of this one (`menu_bar`).
 fn access_key_pressed(ui: &Ui, text: &str) -> bool {
     let Some(key) = access_key_code(text) else { return false };
-    ui.input_mut(|i| !i.modifiers.alt && i.consume_key(Modifiers::NONE, key))
+    ui.input_mut(|i| pressed_without_alt(i, Modifiers::NONE, key))
+}
+
+/// Whether `key` was pressed with `modifiers` and without Alt; the presses
+/// are used up, one with Alt is left (Alt and a letter is the menu bar's).
+/// Alt is the press's own: a key event carries the modifiers held as it
+/// went down, on the desktop and in the browser, where the frame's
+/// (`InputState::modifiers`) are those after its last change, without Alt
+/// where Alt was let go in the frame of the press. `consume_key` alone
+/// would take a press with Alt too, as it lets an extra Alt pass.
+fn pressed_without_alt(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let before = i.events.len();
+    i.events.retain(|event| !matches!(event, egui::Event::Key { key: k, pressed: true, modifiers: held, .. } if *k == key && !held.alt && held.matches_logically(modifiers)));
+    i.events.len() != before
 }
 
 /// A menu of the menu bar: its title (the access key marked) as wide as Qt
