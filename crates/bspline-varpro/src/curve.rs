@@ -98,6 +98,14 @@ impl BSpline {
         curvature_and_slope(d[1], d[2], d[3])
     }
 
+    /// `[κ, dκ/ds, d²κ/ds², d³κ/ds³]` at `u` (no guard), exact from the
+    /// derivatives up to the fifth ([`curvature_and_derivatives`]). At an
+    /// interior knot where one of them jumps, it is the value of the span
+    /// that starts there, as [`derivatives`](Self::derivatives) takes it.
+    pub fn curvature_and_derivatives(&self, u: f64) -> [f64; 4] {
+        curvature_and_derivatives(&self.derivatives(u, 5))
+    }
+
     /// The same curve run the other way, on the same domain `[a, b]`:
     /// `C'(u) = C(a + b - u)`, its control points in reverse order and its
     /// knots `a + b - t` in reverse order (the ends exactly `a` and `b`).
@@ -194,6 +202,33 @@ pub fn curvature_and_slope(d1: Vec2, d2: Vec2, d3: Vec2) -> (f64, f64) {
     (a / v2.powf(1.5), (b * v2 - 3.0 * a * c) / (v2 * v2 * v2))
 }
 
+/// Signed curvature and its first three derivatives along the arc,
+/// `[κ, dκ/ds, d²κ/ds², d³κ/ds³]` (no guard), from `d = [C, C', ..., C⁽⁵⁾]`
+/// at one parameter, as [`BSpline::derivatives`] gives them to order 5
+/// (`C` itself is not read).
+///
+/// With `w = |C'|²`, `c = C'·C''` and `'` the derivative by the parameter,
+/// `κ = N₀ / w^(3/2)` for `N₀ = C' × C''`. As `d/ds = w^(-1/2) d/du` and
+/// `w' = 2c`, the `n`-th derivative along the arc is `N_n / w^(3(n+1)/2)`
+/// with `N_(n+1) = N_n' w - 3(n+1) c N_n`; `N₁ = (C' × C''') w - 3 c N₀`
+/// is the numerator of [`curvature_and_slope`].
+pub fn curvature_and_derivatives(d: &[Vec2]) -> [f64; 4] {
+    let (d1, d2, d3, d4, d5) = (d[1], d[2], d[3], d[4], d[5]);
+    let w = d1.norm_squared();
+    // N₀ and c with their derivatives by the parameter.
+    let n0 = [cross(d1, d2), cross(d1, d3), cross(d2, d3) + cross(d1, d4), 2.0 * cross(d2, d4) + cross(d1, d5)];
+    let c = [d1.dot(&d2), d2.dot(&d2) + d1.dot(&d3), 3.0 * d2.dot(&d3) + d1.dot(&d4)];
+    // N₁ and its first two derivatives, N₂ and its first, then N₃.
+    let n1 = [
+        n0[1] * w - 3.0 * c[0] * n0[0],
+        n0[2] * w - c[0] * n0[1] - 3.0 * c[1] * n0[0],
+        n0[3] * w + c[0] * n0[2] - 4.0 * c[1] * n0[1] - 3.0 * c[2] * n0[0],
+    ];
+    let n2 = [n1[1] * w - 6.0 * c[0] * n1[0], n1[2] * w - 4.0 * c[0] * n1[1] - 6.0 * c[1] * n1[0]];
+    let n3 = n2[1] * w - 9.0 * c[0] * n2[0];
+    [n0[0] / w.powf(1.5), n1[0] / w.powi(3), n2[0] / w.powf(4.5), n3 / w.powi(6)]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +262,90 @@ mod tests {
         }
         for u in [0.0, 0.3, 1.0] {
             assert_eq!(c.left_derivatives(u, 2), c.derivatives(u, 2));
+        }
+    }
+
+    /// The parabola y = x²/2 has `κ = (1+x²)^(-3/2)`, `dκ/ds = -3x/(1+x²)³`,
+    /// `d²κ/ds² = (15x² - 3)/(1+x²)^(9/2)` and `d³κ/ds³ = (57x - 105x³)/(1+x²)⁶`.
+    /// So do its curves: a quadratic, `x = 2u - 1`, without a derivative
+    /// above the second, and one of degree 6 that runs along it at an
+    /// uneven pace, `x = -1 + 2u + u²/2 - u³/2`, whose derivatives up to
+    /// the fifth all count.
+    #[test]
+    fn curvature_and_its_derivatives_on_a_parabola() {
+        // The Bernstein coefficients of degree n of a polynomial given by
+        // its coefficients of 1, u, u², ...
+        let choose = |n: usize, k: usize| (0..k).fold(1.0, |acc, i| acc * (n - i) as f64 / (i + 1) as f64);
+        let bernstein = |power: &[f64], n: usize| -> Vec<f64> {
+            (0..=n).map(|j| (0..=j.min(power.len() - 1)).map(|k| choose(j, k) / choose(n, k) * power[k]).sum()).collect()
+        };
+        let polynomial = |a: &[f64], u: f64| a.iter().rev().fold(0.0, |acc, c| acc * u + c);
+        let x = [-1.0, 2.0, 0.5, -0.5];
+        let mut y = [0.0; 7];
+        for (i, a) in x.iter().enumerate() {
+            for (j, b) in x.iter().enumerate() {
+                y[i + j] += 0.5 * a * b;
+            }
+        }
+        let points = bernstein(&x, 6).into_iter().zip(bernstein(&y, 6)).map(|(x, y)| Vec2::new(x, y)).collect();
+        let sextic = BSpline::uniform(6, points).unwrap();
+        let quadratic = BSpline::uniform(2, vec![Vec2::new(-1.0, 0.5), Vec2::new(0.0, -0.5), Vec2::new(1.0, 0.5)]).unwrap();
+        let check = |curve: &BSpline, x_at: &dyn Fn(f64) -> f64| {
+            for i in 0..=20 {
+                let u = i as f64 / 20.0;
+                let x = x_at(u);
+                assert!((curve.point(u) - Vec2::new(x, 0.5 * x * x)).norm() < 1e-12, "on the parabola");
+                let q = 1.0 + x * x;
+                let want =
+                    [q.powf(-1.5), -3.0 * x / q.powi(3), (15.0 * x * x - 3.0) / q.powf(4.5), (57.0 * x - 105.0 * x.powi(3)) / q.powi(6)];
+                for (k, (got, want)) in curve.curvature_and_derivatives(u).into_iter().zip(want).enumerate() {
+                    assert!((got - want).abs() < 1e-10, "degree {}, order {k} at x {x}: {got} against {want}", curve.degree);
+                }
+            }
+        };
+        check(&quadratic, &|u| 2.0 * u - 1.0);
+        check(&sextic, &|u| polynomial(&x, u));
+    }
+
+    /// Each derivative along the arc is that of the one before, and the
+    /// first two are [`curvature_and_slope`]'s: on the quintic on uneven
+    /// knots, inside its spans, the central difference of each by the
+    /// parameter, over the speed, is the next.
+    #[test]
+    fn each_derivative_along_the_arc_is_that_of_the_one_before() {
+        let curve = uneven();
+        let h = 1e-5;
+        for u in [0.05, 0.22, 0.47, 0.61, 0.76, 0.95] {
+            let here = curve.curvature_and_derivatives(u);
+            let (before, after) = (curve.curvature_and_derivatives(u - h), curve.curvature_and_derivatives(u + h));
+            let speed = curve.derivative(u, 1).norm();
+            let (kappa, slope) = curve.curvature_and_slope(u);
+            assert!((kappa - here[0]).abs() <= 1e-12 * kappa.abs().max(1.0) && (slope - here[1]).abs() <= 1e-12 * slope.abs().max(1.0));
+            for n in 0..3 {
+                let (difference, next) = ((after[n] - before[n]) / (2.0 * h * speed), here[n + 1]);
+                assert!((difference - next).abs() <= 1e-6 * next.abs().max(1.0), "order {} at {u}: {difference} against {next}", n + 1);
+            }
+        }
+    }
+
+    /// At an interior knot the derivatives along the arc that jump there
+    /// are those of the span that starts there: on a cubic, whose third
+    /// derivative jumps at each knot, dκ/ds to d³κ/ds³ at a knot are their
+    /// limits from the right, not those from the left; κ is the same from
+    /// both.
+    #[test]
+    fn at_a_knot_the_derivatives_along_the_arc_are_those_after_it() {
+        let points = (0..7).map(|i| Vec2::new(i as f64 / 6.0, 0.1 * (2.5 * i as f64).sin())).collect();
+        let curve = BSpline::uniform(3, points).unwrap();
+        assert_eq!(curve.knots[5], 0.5);
+        let at = curve.curvature_and_derivatives(0.5);
+        let right = curve.curvature_and_derivatives(0.5 + 1e-9);
+        let left = curvature_and_derivatives(&curve.left_derivatives(0.5, 5));
+        assert!((at[0] - left[0]).abs() < 1e-12 * at[0].abs().max(1.0));
+        for n in 1..4 {
+            let size = at[n].abs().max(left[n].abs());
+            assert!((at[n] - right[n]).abs() < 1e-6 * size, "order {n}: {} against {} from the right", at[n], right[n]);
+            assert!((at[n] - left[n]).abs() > 1e-2 * size, "order {n}: {} against {} from the left", at[n], left[n]);
         }
     }
 

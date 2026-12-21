@@ -2850,6 +2850,88 @@ fn the_curvature_points_are_marked() {
     shot(&mut h, "x_curvature_points");
 }
 
+/// Acceleration and Jerk are the fitted curve's own beside its knots too,
+/// at any number of places: NACA 2412 fitted with G2 at degree 3, 4 and 5
+/// (12, 12 and 10 control points a side). The comb's values, which its
+/// teeth, the trace's line and the trace's readout show, at 400, 786 and
+/// 1572 parameters of each side are the exact ones: d²κ/ds² as a formula
+/// of its own gives it, d³κ/ds³ as the library's does. So are the teeth of
+/// the comb drawn with each.
+#[test]
+fn acceleration_and_jerk_are_exact_beside_the_knots() {
+    use crate::overlays::{chain_orientation, comb_parameters, comb_values, shown_sign, unit_chord_factor};
+    use spline_airfoil_designer::bspline_varpro::basis::linspace;
+    use spline_airfoil_designer::Vec2;
+    let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
+    // d²κ/ds² = (n' w - 6 c n) / w^(9/2) of dκ/ds = n / w³, w = |C'|²,
+    // c = C'·C'', from the derivatives by the parameter.
+    let acceleration = |d: &[Vec2]| {
+        let (w, c, c1) = (d[1].dot(&d[1]), d[1].dot(&d[2]), d[2].dot(&d[2]) + d[1].dot(&d[3]));
+        let (a, a1, a2) = (cross(d[1], d[2]), cross(d[1], d[3]), cross(d[2], d[3]) + cross(d[1], d[4]));
+        let n = a1 * w - 3.0 * a * c;
+        let n1 = a2 * w + 2.0 * a1 * c - 3.0 * a1 * c - 3.0 * a * c1;
+        (n1 * w - 6.0 * c * n) / w.powf(4.5)
+    };
+    for (degree, points) in [(3usize, 12usize), (4, 12), (5, 10)] {
+        let mut h = harness();
+        h.state_mut().new_naca_airfoil("2412", 81, true);
+        h.run_steps(2);
+        {
+            let s = &mut h.state_mut().settings;
+            s.geometric = true;
+            s.continuity = 2;
+            s.degree.value.set(degree);
+            s.control_points.value.set(points);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        let curves = h.state().fit().unwrap().curves();
+        assert_eq!((curves.len(), curves[0].degree, curves[0].control_points.len()), (2, degree, points));
+        let exact = |curve: &spline_airfoil_designer::BSpline, u: f64, quantity: usize| match quantity {
+            2 => acceleration(&curve.derivatives(u, 4)),
+            _ => curve.curvature_and_derivatives(u)[quantity],
+        };
+        for (k, curve) in curves.iter().enumerate() {
+            for n in [400, 786, 1572] {
+                let t = linspace(0.0, 1.0, n);
+                for quantity in [2, 3] {
+                    let shown = comb_values(curve, &t, quantity);
+                    let right: Vec<f64> = t.iter().map(|&u| exact(curve, u, quantity)).collect();
+                    let largest = right.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+                    let off = |i: usize| (shown[i] - right[i]).abs();
+                    let i = (0..n).max_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap();
+                    assert!(
+                        off(i) <= 1e-9 * largest,
+                        "degree {degree}, side {k}, quantity {quantity}, {n} places: at {} {} against {} (largest {largest})",
+                        t[i],
+                        shown[i],
+                        right[i]
+                    );
+                }
+            }
+        }
+        for quantity in [2, 3] {
+            let plot = &mut h.state_mut().main_plot;
+            (plot.comb_on, plot.comb.quantity) = (true, quantity);
+            plot.refresh_comb();
+            h.run_steps(3);
+            let plot = &h.state().main_plot;
+            let teeth = plot.comb_teeth.clone().unwrap();
+            let unit = shown_sign(chain_orientation(&curves), quantity) * unit_chord_factor(teeth.chord, quantity);
+            for (k, section) in teeth.sections.iter().enumerate() {
+                let places = comb_parameters(&curves[k], plot.comb.density);
+                let largest = places.iter().fold(0.0, |m: f64, &u| m.max((exact(&curves[k], u, quantity) * unit).abs()));
+                for (&u, tooth) in places.iter().zip(section) {
+                    let e = exact(&curves[k], u, quantity) * unit;
+                    let v = tooth.value;
+                    assert!((v - e).abs() <= 1e-9 * largest, "degree {degree}, side {k}, quantity {quantity}: at {u} {v} against {e}");
+                }
+            }
+        }
+    }
+}
+
 /// A file listed clockwise looks as the same airfoil listed
 /// counterclockwise in every curvature quantity: the data's own curvature
 /// in the trace before a fit, then the comb of each quantity (each tooth on
