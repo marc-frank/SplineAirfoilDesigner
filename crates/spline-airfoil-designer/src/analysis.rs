@@ -565,9 +565,13 @@ impl Report {
         }
     }
 
-    /// The rows of the report window.
-    pub fn rows(&self) -> Vec<ReportRow> {
+    /// The report's rows, as [`Self::text`] gives them: what is measured
+    /// against the points fitted, then `measured`, rows of what is measured
+    /// against them and not kept in the report, then what is measured of
+    /// the curve itself.
+    pub fn rows(&self, measured: &[ReportRow]) -> Vec<ReportRow> {
         let mut rows = self.deviation_rows();
+        rows.extend(measured.iter().cloned());
         rows.extend(self.curve_rows());
         rows
     }
@@ -659,15 +663,7 @@ impl Report {
     /// deviations and those.
     pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool, measured: &[ReportRow]) -> String {
         let mut lines = vec![title.to_string()];
-        let rows = if of_mix {
-            self.curve_rows()
-        } else {
-            let mut rows = self.deviation_rows();
-            rows.extend(measured.iter().cloned());
-            rows.extend(self.curve_rows());
-            rows
-        };
-        for row in rows {
+        for row in if of_mix { self.curve_rows() } else { self.rows(measured) } {
             let note = match row.note {
                 Some(Note::Ok(t) | Note::Warn(t)) => format!(" ({t})"),
                 None => String::new(),
@@ -1458,7 +1454,7 @@ mod tests {
             shape: None,
             shape_measured: true,
         };
-        let row = |radius: Option<f64>| report(radius).rows().into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
+        let row = |radius: Option<f64>| report(radius).rows(&[]).into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
         assert_eq!(row(Some(0.0)).as_deref(), Some("sharp"));
         assert_eq!(row(Some(0.0157)).as_deref(), Some("0.0157"));
         assert_eq!(row(Some(f64::INFINITY)).as_deref(), Some("inf"));

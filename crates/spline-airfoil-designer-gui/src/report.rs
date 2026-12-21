@@ -340,8 +340,9 @@ struct Fact {
     alert: bool,
     tip: &'static str,
     head: bool,
-    /// A head's caution: the hollow-triangle lamp before it, and this
-    /// sentence on hover.
+    /// A caution, said on hover: a head begins with the hollow-triangle
+    /// lamp in alert; another fact says it over its label and its value,
+    /// which needs attention (`alert`).
     caution: Option<String>,
 }
 
@@ -1232,6 +1233,7 @@ impl App {
         if let (Some(((point, distance), airfoil)), Some(caution)) = (back, &caution) {
             deviation.push(Fact {
                 note: (point < airfoil.coordinates.len()).then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())])),
+                alert: true,
                 caution: Some(caution.clone()),
                 ..fact(t("plots-fact-runs-back"), format_error(distance))
             });
@@ -1695,7 +1697,7 @@ fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f
 /// A fact: its label in pencil in the label column, its value in ink
 /// (selectable), and a note under the value. A label longer than its
 /// column wraps there (never into the value, never cut short), clear of
-/// the alert bar.
+/// the alert bar. A caution is said on hover of the label and the value.
 fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
     let line = typeface::BASE_LINE + 7.0;
     if f.head {
@@ -1730,7 +1732,9 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
         let (r, response) = ui.allocate_exact_size(egui::vec2(LABEL_WIDTH, line.max(label.size().y + 2.0 * pad)), Sense::hover());
         // Its first line level with the value's.
         ui.painter().galley(r.min + egui::vec2(0.0, pad), label, p.pencil);
-        if !f.tip.is_empty() {
+        if let Some(caution) = &f.caution {
+            response.on_hover_text(caution);
+        } else if !f.tip.is_empty() {
             response.on_hover_text(f.tip);
         }
         ui.vertical(|ui| {
@@ -1738,7 +1742,10 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space((line - typeface::BASE_LINE) / 2.0);
             let color = if f.alert { p.alert } else { p.ink };
-            ui.add(egui::Label::new(RichText::new(&f.value).color(color)).selectable(true).wrap());
+            let value = ui.add(egui::Label::new(RichText::new(&f.value).color(color)).selectable(true).wrap());
+            if let Some(caution) = &f.caution {
+                value.on_hover_text(caution);
+            }
             if let Some(note) = &f.note {
                 ui.add(egui::Label::new(RichText::new(note).size(typeface::MICRO).color(p.pencil)).wrap());
             }

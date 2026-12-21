@@ -131,7 +131,7 @@ fn search_messages_are_stored_in_english_and_read_back() {
 fn the_texts_come_from_the_catalog() {
     with_locale(Locale::Pseudo, || {
         let r = report();
-        for row in r.rows() {
+        for row in r.rows(&[]) {
             assert!(outside_markers(row.label).is_empty(), "{}", row.label);
         }
         let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic() && *c != 'e').collect::<String>();

@@ -11152,6 +11152,25 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
     assert!((said - expected).abs() <= 5e-3 * expected && said <= 1.01 * largest, "{hover}: {expected:e} per chord, largest {largest:e}");
 }
 
+/// The texts the last frame painted with the colour of their first part.
+fn painted_text_colors(h: &Harness<'static, App>) -> Vec<(String, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => {
+                let color = t.galley.job.sections.first().map_or(t.fallback_color, |s| s.format.color);
+                out.push((t.galley.text().to_string(), color));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
 /// The texts the last frame painted (those that are no widget's label).
 fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
     fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -20034,9 +20053,10 @@ fn an_opened_project_has_its_curvature_measured_again() {
 
 /// A default fit of e472 (two sections of 10 control points, degree 5, C3)
 /// folds a stretch of its lower side between two points and converges
-/// close to every point all the same. The report's Deviation group says
-/// that the curve runs back, how far and after which point, with the
-/// remedies. With a tolerance its points keep within, the verdict and the
+/// close to every point all the same. The report's Deviation group, open,
+/// says that the curve runs back, how far, in alert with its bar, and
+/// after which point, and over the label or the distance the caution with
+/// the remedies. With a tolerance its points keep within, the verdict and the
 /// Tolerance fact judge the deviation, so they say that the fit meets it,
 /// as the run table's lamp does: a fixed-count fit refuses nothing. The
 /// report copied says what the panel says, the run-back too. A fit that
@@ -20079,6 +20099,19 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     assert!(distance > 1e-2 && point > h.state().airfoil.as_ref().unwrap().coordinates.len() / 2, "{point} {distance}");
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
+    // In alert, and the caution over it.
+    let value = spline_airfoil_designer::formatting::format_error(distance);
+    let alert = h.state().palette.alert;
+    let colored = painted_text_colors(&h);
+    assert!(colored.iter().any(|(t, c)| *t == value && *c == alert), "{value} in alert: {colored:?}");
+    let at = rects_of(&h, &value).first().copied().expect("the distance");
+    h.input_mut().events.push(egui::Event::PointerMoved(at.center()));
+    h.run_steps(40);
+    shot(&mut h, "runs_back_e472_caution");
+    let caution = painted_texts(&h).into_iter().find(|t| t.starts_with("Between two neighbouring points the curve runs back on itself")).expect("the caution");
+    assert!(caution.contains("Fewer control points or more smoothing"), "{caution}");
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(1.0, 1.0)));
+    h.run_steps(4);
     // With a tolerance every point keeps within: met, by the deviation, in
     // the verdict, the Tolerance fact and the copy, and the run-back shown.
     let mut report = h.state().fit().unwrap().report.clone().unwrap();

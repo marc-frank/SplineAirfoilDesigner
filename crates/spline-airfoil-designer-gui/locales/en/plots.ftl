@@ -292,7 +292,7 @@ plots-tolerance-not-met = { $tolerance }, not met
 plots-fact-rounding = Rounding of the data
 plots-fact-runs-back = Runs back
 plots-runs-back-after = after the point { $place }
-plots-caution-runs-back = Between two neighbouring points the curve runs back on itself, by { $distance } of the chord, though it passes close to every point. Fewer control points or more smoothing keep it on the course of its points.
+plots-caution-runs-back = Between two neighbouring points the curve runs back on itself, by { $distance } of the chord, which the deviation at the points does not show. Fewer control points or more smoothing keep it on the course of its points.
 plots-fact-rounding-tip = The largest error the rounding of the points alone causes
 plots-rounding-decimals =
     { $rounding }, { $decimals ->
