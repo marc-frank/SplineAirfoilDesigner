@@ -1002,7 +1002,8 @@ pub(crate) mod tests {
         // parameterization, ...
         assert!(same(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
         // ... Direct LSQ's smoothing weight, knots and type of continuity
-        // (it joins with C of the order set); its parameterization counts.
+        // (it joins with C of the order set, C0 on a corner); its
+        // parameterization counts.
         let mut lsq = a.clone();
         lsq.optimization_config.optimizer = OptimizerType::DirectLsq;
         let same_lsq = |change: &dyn Fn(&mut Run)| {

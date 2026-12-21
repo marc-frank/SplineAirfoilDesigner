@@ -497,9 +497,11 @@ impl OptimizerType {
 /// ([`OptimizationConfig::as_used`]), and whether the junction positions
 /// are fitted only where the cut has a junction; the continuity by the
 /// junctions as fitted ([`crate::optimize::fitted_junctions`]): a G3 and a
-/// G2 set for two sections at a sharp nose are both G0 there. A cut of one
-/// section has no junction, unless an earlier version cut it at a corner,
-/// so for it neither counts. Bézier only with a tolerance, since a fixed
+/// G2 set for two sections at a sharp nose are both G0 there, or C0 under
+/// Direct LSQ, which joins the other junctions with C of the order set,
+/// whatever Type and Per junction say. A cut of one section has no
+/// junction, unless an earlier version cut it at a corner, so for it
+/// neither counts. Bézier only with a tolerance, since a fixed
 /// count of one more than the degree is the same fit with it or without.
 /// The rule by which a fit takes an earlier one's place
 /// ([`crate::project::Run::same_fit`]) and a run is a point of a sweep.
@@ -746,10 +748,13 @@ mod tests {
         assert!(!same((&set, &lsq), (&set, &OptimizationConfig { parameterization: arc, ..lsq.clone() }), None));
         assert!(!same((&set, &lsq), (&SplineConfig { continuity: ContinuityMode::G2, ..set.clone() }, &lsq), None));
         // The junctions as fitted: G0 at a sharp nose whatever was set
-        // there; one section has none.
+        // there, C0 under Direct LSQ, which joins the other junctions with
+        // C of the order set; one section has none.
         let g2 = SplineConfig { continuity: ContinuityMode::G2, ..set.clone() };
         assert!(same((&set, &varpro), (&g2, &varpro), Some(&[corner(Some(0))])));
         assert!(!same((&set, &varpro), (&g2, &varpro), Some(&[layout(0)])));
+        assert!(same((&set, &lsq), (&g2, &lsq), Some(&[corner(Some(0))])));
+        assert!(!same((&set, &lsq), (&g2, &lsq), Some(&[layout(0)])));
         let one = |config: &SplineConfig| SplineConfig { num_sections: 1, ..config.clone() };
         assert!(same((&one(&set), &varpro), (&one(&c3), &varpro), Some(&[])));
         assert!(same((&one(&set), &varpro), (&one(&g2), &varpro), None));
