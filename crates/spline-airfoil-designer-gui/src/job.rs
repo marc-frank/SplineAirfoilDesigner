@@ -9,9 +9,10 @@
 //! messages, which the window feeds through the same monitor each frame.
 //! One worker is kept between fits (starting one takes 30 to 300 ms, as
 //! long as a fit), started with the page. A web worker cannot be asked to
-//! stop, so Cancel ends it, keeps the last step it reported and starts the
-//! next one. The Detailed mode cannot hold the worker at each
-//! step there and draws as often as it can.
+//! stop, so Cancel ends it, keeps what it reported as a fit stopped on the
+//! desktop keeps it ([`cut_short`]) and starts the next one. The Detailed
+//! mode cannot hold the worker at each step there and draws as often as it
+//! can.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,10 +23,11 @@ use web_time::Instant;
 
 use spline_airfoil_designer::analysis::{fit_report_for, Report};
 use spline_airfoil_designer::geometry::{AirfoilData, Cut};
-use spline_airfoil_designer::models::{FitResult, OptimizationConfig, SplineConfig};
+use spline_airfoil_designer::models::{FitResult, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
 #[cfg(not(target_arch = "wasm32"))]
 use spline_airfoil_designer::optimize::run_optimization;
-use spline_airfoil_designer::optimize::{Monitor, RawResult, Update, UpdateKind};
+use spline_airfoil_designer::optimize::{stopped_search, Monitor, RawResult, SearchFit, Update, UpdateKind};
+use spline_airfoil_designer::project::wire;
 use spline_airfoil_designer::run_log::ErrorLog;
 use spline_airfoil_designer::{Result, Vec2};
 
@@ -247,6 +249,33 @@ impl FitJob {
         FitJob { live, config, options, cut, name, counts, handle: Some(handle), last_draw: None, shown_refits: 0 }
     }
 
+    /// A job of `config` and `options` on `airfoil` that has ended with
+    /// `outcome`, as a test hands it to the window.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub fn ended(config: SplineConfig, options: OptimizationConfig, airfoil: &AirfoilData, live: Arc<Live>, outcome: Result<Outcome>) -> Self {
+        let handle = std::thread::spawn(move || outcome);
+        let (cut, name) = (airfoil.cut(), airfoil.display_name().to_string());
+        FitJob { live, config, options, cut, name, counts: None, handle: Some(handle), last_draw: None, shown_refits: 0 }
+    }
+
+    /// The browser's job of `config` and `options` on `airfoil`, ended by
+    /// Cancel once its worker had sent `sent`: each message taken as the
+    /// browser's window takes it, then what Cancel keeps ([`cut_short`]).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub fn cancelled_in_browser(config: SplineConfig, options: OptimizationConfig, airfoil: &AirfoilData, live: Arc<Live>, sent: &[String]) -> Self {
+        let mut monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let mut arrived = wire::Arrived::default();
+        for text in sent {
+            if let Ok(wire::Message::Update(u)) = wire::parse(text) {
+                let u = arrived.take(u);
+                monitor.update(&u.as_update());
+            }
+        }
+        live.cancel.store(true, Ordering::Relaxed);
+        let outcome = cut_short(&options, airfoil, &arrived, monitor.iteration, monitor.start.elapsed().as_secs_f64());
+        Self::ended(config, options, airfoil, live, outcome)
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub fn finished(&self) -> bool {
         self.handle.as_ref().is_none_or(|h| h.is_finished())
@@ -329,13 +358,62 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
     Ok(Outcome { raw, fit, earlier, cancelled, elapsed })
 }
 
+/// What a fit the browser's window ended mid-way keeps of what its worker
+/// reported (`arrived`), as a fit stopped on the desktop keeps it, cut
+/// short after `elapsed` seconds: of a tolerance search the fits it
+/// finished, whole ([`stopped_search`]: the fewest control points within
+/// the tolerance, else the closest, as its result, the others as its
+/// earlier fits); where it finished none, the fit it was in, as the search's
+/// only fit. That fit, and a fit of a fixed count, is the last step that
+/// came whole, after `iterations` iterations; as a search's fit, its count
+/// is the most control points of a section and its deviations are those
+/// its report measures. An error before the first step.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arrived: &wire::Arrived, iterations: usize, elapsed: f64) -> Result<Outcome> {
+    let before_first_step = || spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"));
+    // The last step that came whole: its curves with their own numbers.
+    let step = arrived.last_step().map(|u| RawResult {
+        section_control_points: u.control_points.clone(),
+        degree: u.degree,
+        section_knots: Some(u.knots.clone()),
+        error: u.error,
+        rms_error: u.error,
+        iterations,
+        evaluations: u.evaluations,
+        success: false,
+        // What the library says of a fit stopped on the desktop, so a
+        // cancelled run holds the same on either.
+        message: spline_airfoil_designer::bspline_varpro::STOPPED.into(),
+        seconds: None,
+        earlier: vec![],
+        search: None,
+    });
+    let Some(tolerance) = options.tolerance.filter(|_| options.optimizer == OptimizerType::VarPro) else {
+        return outcome(options, airfoil, step.ok_or_else(before_first_step)?, None, elapsed, true);
+    };
+    let partial = match step {
+        Some(raw) if arrived.finished().is_empty() => {
+            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed, true)?, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
+            let deviation = match options.tolerance_metric {
+                ToleranceMetric::MaxDeviation => report.max_deviation,
+                ToleranceMetric::RmsDeviation => report.rms_deviation,
+            };
+            let count = raw.section_control_points.iter().map(Vec::len).max().unwrap_or(0);
+            Some(SearchFit { raw: RawResult { seconds: Some(elapsed), ..raw }, count, deviation, max_deviation: report.max_deviation })
+        }
+        _ => None,
+    };
+    let raw = stopped_search(arrived.finished().to_vec(), partial, tolerance, arrived.evaluations(), elapsed).ok_or_else(before_first_step)?;
+    outcome(options, airfoil, raw, None, elapsed, true)
+}
+
 /// The browser's fit: a web worker and what it sent so far.
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use spline_airfoil_designer::project::wire::{self, Message};
+    use spline_airfoil_designer::project::wire::Message;
     use wasm_bindgen::prelude::*;
 
     use super::*;
@@ -510,34 +588,11 @@ mod browser {
                 self.end();
             }
             if s.done.is_none() && s.monitor.live.cancelled() {
-                // Cancel: end the worker and keep its last step, the last
-                // that came whole: its curves with their own numbers.
+                // Cancel: end the worker and keep what it reported, as a
+                // fit stopped on the desktop keeps it.
                 self.end();
                 let elapsed = s.monitor.start.elapsed().as_secs_f64();
-                let done = match s.arrived.last_step() {
-                    None => Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"))),
-                    Some(u) => {
-                        let raw = RawResult {
-                            section_control_points: u.control_points.clone(),
-                            degree: u.degree,
-                            section_knots: Some(u.knots.clone()),
-                            error: u.error,
-                            rms_error: u.error,
-                            iterations: s.monitor.iteration,
-                            evaluations: u.evaluations,
-                            success: false,
-                            // What the library says of a fit stopped on
-                            // the desktop, so a cancelled run holds the same
-                            // on either.
-                            message: spline_airfoil_designer::bspline_varpro::STOPPED.into(),
-                            seconds: None,
-                            earlier: vec![],
-                            search: None,
-                        };
-                        outcome(&s.options, &s.airfoil, raw, None, elapsed, true)
-                    }
-                };
-                s.done = Some(done);
+                s.done = Some(cut_short(&s.options, &s.airfoil, &s.arrived, s.monitor.iteration, elapsed));
             }
             s.done.is_some()
         }
@@ -568,7 +623,7 @@ mod tests {
         let mut progress = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
         let points = |n| vec![Vec2::new(0.0, 0.0); n];
         let mut update = |sections: Vec<Vec<Vec2>>, kind| {
-            let u = Update { kind, control_points: &sections, knots: &[], degree: 5, error: 1e-4, evaluations: 3 };
+            let u = Update { kind, control_points: &sections, knots: &[], degree: 5, error: 1e-4, evaluations: 3, fit: None };
             assert!(!progress.update(&u));
             live.take().flatten().map(|p| p.control_points.iter().map(Vec::len).collect::<Vec<_>>())
         };

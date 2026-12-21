@@ -37,6 +37,8 @@ pub struct Update<'a> {
     pub error: f64,
     /// Evaluations (residual evaluations, or linear solves) so far.
     pub evaluations: usize,
+    /// Of a refit: the finished fit whole, as the search keeps it.
+    pub fit: Option<&'a SearchFit>,
 }
 
 /// Watches a fit; returning `true` asks it to stop (Direct LSQ cannot stop).
@@ -127,6 +129,69 @@ impl RawResult {
             })
             .collect()
     }
+}
+
+/// A finished fit of a tolerance search, as the search keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchFit {
+    /// The fit as a run keeps it, with its seconds from the search's start.
+    pub raw: RawResult,
+    /// The control points a section it was fitted with (a section at a
+    /// corner takes of them what its points determine).
+    pub count: usize,
+    /// Its value of the tolerance's metric, in chords.
+    pub deviation: f64,
+    /// Its largest orthogonal deviation, in chords.
+    pub max_deviation: f64,
+}
+
+/// The result of a tolerance search that was stopped part way: of the fits
+/// it finished (`finished`, in the order they ran), the one with the fewest
+/// control points within `tolerance`, else the closest (the first of
+/// equals); the fit it was in when stopped (`partial`) only where it
+/// finished none. The other fits it keeps are its earlier fits, and its
+/// outcome says that it was stopped, after `evaluations` evaluations and
+/// `seconds` of the whole search. `None` without a fit to keep.
+///
+/// This is the result of the desktop's search when it is stopped, and what
+/// the browser keeps of the fits its worker reported when it ends the
+/// worker mid-search.
+pub fn stopped_search(finished: Vec<SearchFit>, partial: Option<SearchFit>, tolerance: f64, evaluations: usize, seconds: f64) -> Option<RawResult> {
+    let stopped = SearchEnd::Stopped.stored();
+    if finished.is_empty() {
+        // Stopped in its first fit: that fit alone, which met nothing.
+        return Some(ended_search(vec![partial?], 0, false, stopped, evaluations, seconds));
+    }
+    // A search going down from a count within the tolerance finishes only
+    // fits within it, each with fewer control points; one going up ends at
+    // the first fit within it.
+    let within = |f: &SearchFit| f.deviation <= tolerance;
+    let fewest = (0..finished.len()).filter(|&i| within(&finished[i])).min_by_key(|&i| finished[i].count);
+    let closest = (0..finished.len()).fold(0, |c, i| if finished[i].deviation < finished[c].deviation { i } else { c });
+    let chosen = fewest.unwrap_or(closest);
+    let met = within(&finished[chosen]);
+    Some(ended_search(finished, chosen, met, stopped, evaluations, seconds))
+}
+
+/// The result of a search that ended on `fits[chosen]`, with the other
+/// fits as its earlier ones in the order they ran, and its outcome: whether
+/// that fit met the tolerance (`met`), why the search ended (`message`, as
+/// stored), its fits, `evaluations` and `seconds`.
+pub(crate) fn ended_search(mut fits: Vec<SearchFit>, chosen: usize, met: bool, message: String, evaluations: usize, seconds: f64) -> RawResult {
+    let found = fits.remove(chosen);
+    let mut result = found.raw;
+    result.search = Some(SearchOutcome {
+        count: found.count,
+        deviation: found.deviation,
+        max_deviation: found.max_deviation,
+        met,
+        message,
+        fits: fits.len() + 1,
+        evaluations,
+        seconds,
+    });
+    result.earlier = fits.into_iter().map(|f| f.raw).collect();
+    result
 }
 
 /// How a tolerance search ended.
