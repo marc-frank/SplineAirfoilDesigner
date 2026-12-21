@@ -948,7 +948,8 @@ impl App {
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
-        // and the fit starts after that.
+        // and the fit starts after that; not when the field cannot read
+        // the text (it keeps the text and the keys).
         if fitting_view && pressed(ctrl(Key::Enter)) && !self.fitting() {
             give_up_keys(ctx);
             self.fit_requested = true;
@@ -2192,7 +2193,7 @@ impl eframe::App for App {
             self.set_mode(mode);
             ctx.request_repaint();
         }
-        if std::mem::take(&mut self.fit_requested) {
+        if std::mem::take(&mut self.fit_requested) && !widgets::refused(&ctx) {
             self.on_fit();
         }
         match self.save_requested.take() {
