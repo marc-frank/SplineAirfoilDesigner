@@ -6926,6 +6926,105 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     assert_eq!(in_file(), [10, 8]);
 }
 
+/// The project that is open, opened again (Open recent) with changes not
+/// saved: Save writes them to its file, which then holds the project as it
+/// is, not what was read before the question. So the project stays open
+/// as it is, saved, and its next save writes at once and keeps every
+/// airfoil and run; also where the file is opened by another spelling of
+/// its path. Don't save goes back to the file as it was read. A project
+/// without a file that Save as writes over the file being opened stays
+/// open too, as that file holds it now (review finding 172).
+#[test]
+fn opening_the_open_project_again_keeps_the_work() {
+    use crate::actions::SavedLater;
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    const KEPT: &str = "Saved a.splineairfoil; it is the project that is open";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.splineairfoil");
+    let names = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
+    let in_file = || {
+        let project = read_project(&path);
+        (project.airfoils.iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>(), project.runs.len())
+    };
+    let added = |h: &mut Harness<'static, App>, code: &str| {
+        h.state_mut().new_naca_airfoil(code, 41, true);
+        h.run_steps(2);
+    };
+    let mut h = harness();
+    added(&mut h, "2412");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    assert!(!h.state().projects.modified);
+    // A second airfoil, fitted, not saved; then its file from Open recent.
+    added(&mut h, "0012");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(2);
+    h.state_mut().open_path(&path);
+    h.run_steps(3);
+    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(_))));
+    assert!(h.query_by_label("Save the changes to a.splineairfoil? Changes that are not saved are lost.").is_some());
+    // Save, the default.
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(in_file(), (vec!["NACA 2412".to_string(), "NACA 0012".into()], 1));
+    assert_eq!(names(&h), ["NACA 2412", "NACA 0012"], "the project as it is, as its file holds it");
+    assert_eq!(h.state().projects.runs().len(), 1);
+    assert!(!h.state().projects.modified);
+    assert_eq!(h.state().status, KEPT);
+    // This window wrote the file last: its next save asks nothing.
+    added(&mut h, "4415");
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && !h.state().projects.modified, "{}", h.state().status);
+    assert_eq!(in_file(), (vec!["NACA 2412".to_string(), "NACA 0012".into(), "NACA 4415".into()], 1));
+    // The same file by another spelling of its path (`sub/..`): the same.
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    added(&mut h, "6409");
+    h.state_mut().open_path(&dir.path().join("sub").join("..").join("a.splineairfoil"));
+    h.run_steps(3);
+    h.get_by_label("Save a.splineairfoil").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    let four = vec!["NACA 2412".to_string(), "NACA 0012".into(), "NACA 4415".into(), "NACA 6409".into()];
+    assert_eq!(in_file(), (four.clone(), 1));
+    assert_eq!(names(&h), four);
+    assert_eq!(h.state().projects.path.as_deref(), Some(path.as_path()));
+    assert_eq!(h.state().status, KEPT);
+    // Don't save goes back to the file.
+    added(&mut h, "0009");
+    h.state_mut().open_path(&path);
+    h.run_steps(3);
+    h.get_by_label("Don't save").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(names(&h), four);
+    assert!(!h.state().projects.modified);
+    assert_eq!(h.state().status, "Opened a.splineairfoil with 4 airfoils and 1 run");
+    // A project without a file, saved over the file being opened: Save
+    // goes on once Save as has written it, here as the browser ends a
+    // save (the desktop's file picker cannot be driven in a test).
+    let mut unnamed = harness();
+    added(&mut unnamed, "4412");
+    unnamed.state_mut().open_path(&path);
+    unnamed.run_steps(3);
+    let Some(Dialog::Confirm(question)) = unnamed.state_mut().dialog.take() else { panic!("asked first") };
+    assert!(question.save_first);
+    save_project(unnamed.state().projects.file.as_ref().unwrap(), &path);
+    let stamp = unnamed.state().projects.stamp;
+    unnamed.state_mut().saved_later = Some(SavedLater { stamp, then: Some(question.then) });
+    unnamed.state_mut().project_saved(path.clone());
+    unnamed.run_steps(3);
+    assert_eq!(in_file(), (vec!["NACA 4412".to_string()], 0));
+    assert_eq!(names(&unnamed), ["NACA 4412"]);
+    assert_eq!(unnamed.state().projects.path.as_deref(), Some(path.as_path()));
+    assert!(!unnamed.state().projects.modified);
+    assert_eq!(unnamed.state().status, KEPT);
+}
+
 /// Leaving the app would lose work while changes are not saved or a fit
 /// runs: what the ways out that do not pass the window's close go by
 /// (Cmd+Q on macOS, the browser's question before the page is left), as

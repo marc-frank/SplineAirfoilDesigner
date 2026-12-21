@@ -367,6 +367,18 @@ enum ProjectSource {
     },
 }
 
+/// Whether `a` and `b` are one file: on the desktop the same file however
+/// the two paths spell it, as the system resolves them (`..`, a symbolic
+/// link, on Windows a letter's case); in the browser the same path of a
+/// file it keeps (`fsa/<id>/<name>`, crate::web), never a bare name,
+/// which is all a download or a file read without a handle has.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return a == b || std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b));
+    #[cfg(target_arch = "wasm32")]
+    return a == b && crate::web::fsa_id(&a.to_string_lossy()).is_some();
+}
+
 /// A file name as messages say it: "library.splineairfoil".
 pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
@@ -1911,13 +1923,17 @@ impl App {
     }
 
     /// Makes the project read the open one, after asking about unsaved runs
-    /// (the project read waits for the answer).
+    /// (the project read waits for the answer). Where the answer saved the
+    /// project over the file being opened, that file holds the project as
+    /// it is, which stays open ([`Self::saved_over_opened`]).
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
         let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));
         let again = held.clone();
         if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
             if let Some((loaded, path, recent, seen)) = again.borrow_mut().take() {
-                app.open_loaded(loaded, path, recent, seen);
+                if !app.saved_over_opened(&path, recent) {
+                    app.open_loaded(loaded, path, recent, seen);
+                }
             }
         }) {
             return false;
@@ -1980,6 +1996,25 @@ impl App {
         if recent {
             self.store.add_recent(path);
         }
+        true
+    }
+
+    /// Whether the answer to the question about unsaved changes, asked
+    /// before `path` opens, saved the project there: its file is `path`
+    /// (its own, or the one Save as chose) and nothing is left unsaved.
+    /// That file then holds the project as it is, not what was read before
+    /// the question, so the project stays open as it is: the file tops the
+    /// recent files where opening it would put it there, and the status
+    /// says so. Where changes are left unsaved (Don't save), the project
+    /// read opens, as the file has it.
+    fn saved_over_opened(&mut self, path: &Path, recent: bool) -> bool {
+        let Some(own) = self.projects.path.clone().filter(|own| !self.has_unsaved() && same_file(own, path)) else {
+            return false;
+        };
+        if recent {
+            self.store.add_recent(&own);
+        }
+        self.set_status(tf("actions-saved-open", &[("name", file_name(&own).into())]));
         true
     }
 
