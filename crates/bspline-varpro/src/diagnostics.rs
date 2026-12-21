@@ -8,6 +8,7 @@ use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
 use crate::Vec2;
+use std::collections::BinaryHeap;
 
 /// Samples on every knot span of the domain (`per_span` each) and the end.
 fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
@@ -108,63 +109,230 @@ fn chord_share(a: Vec2, b: Vec2, q: Vec2) -> f64 {
     }
 }
 
+/// An end of a piece of [`project`]'s search: its parameter, the curve's
+/// point there and the first and second derivatives of the span the piece
+/// lies in (from the left at the end of a span).
+#[derive(Clone, Copy)]
+struct Node {
+    u: f64,
+    at: Vec2,
+    tangent: Vec2,
+    second: Vec2,
+}
+
+impl Node {
+    fn new(u: f64, d: &[Vec2]) -> Self {
+        Node { u, at: d[0], tangent: d[1], second: d[2] }
+    }
+}
+
+/// A piece of curve between two nodes inside the knot span `span` (in the
+/// order of [`derivative_bounds`]), with a lower bound of its distance from
+/// the point searched for. The queue of [`project`] takes the least first.
+#[derive(Clone, Copy)]
+struct Piece {
+    bound: f64,
+    span: usize,
+    a: Node,
+    b: Node,
+}
+
+impl PartialEq for Piece {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Piece {}
+
+impl PartialOrd for Piece {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Piece {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other.bound.total_cmp(&self.bound)
+    }
+}
+
+/// A lower bound of the distance of `q` from the piece of curve from `a`
+/// to `b`, `h` long in the parameter, by its chord: the curve stays within
+/// `h²/8 · M₂` of the chord (`m` the bounds of the first four derivatives
+/// on the span, [`derivative_bounds`]), so no point of the piece is nearer
+/// than the chord less that.
+fn chord_bound(q: Vec2, a: &Node, b: &Node, m: &[f64; 4]) -> f64 {
+    let h = b.u - a.u;
+    let share = chord_share(a.at, b.at, q);
+    ((a.at + (b.at - a.at) * share - q).norm() - m[1] * h * h / 8.0).max(0.0)
+}
+
+/// A lower bound of the distance of `q` from the piece of curve from `a`
+/// to `b`, `h` long in the parameter, by the cubic that has the squared
+/// distance `f = |C - q|²` and its slope at both ends: `f` stays within
+/// `h⁴/384 · max |f''''|` of it, with `f'''' = 2 (3 |C''|² + 4 C'·C''' +
+/// (C - q)·C'''')`, the derivatives bounded by `m` and `|C - q|` at most
+/// the larger end's distance plus `h²/8 · M₂`. Its error falls with `h⁴`,
+/// the chord's with `h²`: it tells apart the pieces of a point about as
+/// far from much of the curve as from its nearest point (near a centre of
+/// its curvature), which the chord's bound alone tells apart only once
+/// they are far shorter.
+fn cubic_bound(q: Vec2, a: &Node, b: &Node, m: &[f64; 4]) -> f64 {
+    let h = b.u - a.u;
+    let (da, db) = (a.at - q, b.at - q);
+    let reach = da.norm().max(db.norm()) + m[1] * h * h / 8.0;
+    let fourth = 2.0 * (3.0 * m[1] * m[1] + 4.0 * m[0] * m[2] + reach * m[3]);
+    let least = least_of_cubic(da.norm_squared(), 2.0 * h * da.dot(&a.tangent), db.norm_squared(), 2.0 * h * db.dot(&b.tangent));
+    (least - fourth * h.powi(4) / 384.0).max(0.0).sqrt()
+}
+
+/// The least value on `[0, 1]` of the cubic with the values `f0`, `f1` and
+/// the slopes `g0`, `g1` at 0 and 1: at an end, or where its slope
+/// `g0 + 2 c2 t + 3 c3 t²` is 0 between them.
+fn least_of_cubic(f0: f64, g0: f64, f1: f64, g1: f64) -> f64 {
+    let c2 = 3.0 * (f1 - f0) - 2.0 * g0 - g1;
+    let c3 = 2.0 * (f0 - f1) + g0 + g1;
+    let mut least = f0.min(f1);
+    let mut at = |t: f64| {
+        if t > 0.0 && t < 1.0 {
+            least = least.min(f0 + t * (g0 + t * (c2 + t * c3)));
+        }
+    };
+    let (a, b, c) = (3.0 * c3, 2.0 * c2, g0);
+    if a == 0.0 {
+        if b != 0.0 {
+            at(-c / b);
+        }
+    } else {
+        let discriminant = b * b - 4.0 * a * c;
+        if discriminant >= 0.0 {
+            // The two roots without cancellation, s / a and c / s.
+            let s = -0.5 * (b + discriminant.sqrt().copysign(b));
+            at(s / a);
+            if s != 0.0 {
+                at(c / s);
+            }
+        }
+    }
+    least
+}
+
+/// Whether the squared distance `f` of `q` is convex on the piece from `a`
+/// to `b`, so that it has one minimum there at most and its slope says on
+/// which side. `f''/2 = |C'|² + (C - q)·C''` is positive on the whole
+/// piece where the least speed `|C'|`, the chord's length over `h` less
+/// `h/2 · M₂`, squared exceeds `M₂` times the largest `|C - q|`, the larger
+/// end's distance plus `h²/8 · M₂`; or where it is positive at both ends
+/// and their mean exceeds `h/2` times the bound `3 M₁ M₂ + M₃ |C - q|` of
+/// its slope, as near every minimum that is not flat once the piece is
+/// short enough.
+fn convex(q: Vec2, a: &Node, b: &Node, m: &[f64; 4]) -> bool {
+    let h = b.u - a.u;
+    let speed = (b.at - a.at).norm() / h - m[1] * h / 2.0;
+    let reach = (a.at - q).norm().max((b.at - q).norm()) + m[1] * h * h / 8.0;
+    let half_second = |n: &Node| n.tangent.norm_squared() + (n.at - q).dot(&n.second);
+    let (at_a, at_b) = (half_second(a), half_second(b));
+    (speed > 0.0 && speed * speed > reach * m[1]) || (at_a > 0.0 && at_b > 0.0 && at_a + at_b > (3.0 * m[0] * m[1] + m[2] * reach) * h)
+}
+
 /// Closest curve parameter and orthogonal distance of every point: the
-/// nearest point of the whole curve, its ends included.
+/// nearest point of the whole curve, its ends included, to within the
+/// rounding of the coordinates.
 ///
-/// The curve is sampled at 32 steps of every knot span. Between two
-/// neighbouring samples, `h` apart, it stays within `h²/8 · M₂` of their
-/// chord, `M₂` the bound of its second derivative on the span
-/// ([`derivative_bounds`]), so no point of that piece is nearer to a point
-/// than the chord is, less that bound. The pieces are taken in the order
-/// of that bound, each refined from the foot of the point on its chord by
-/// a bracketed, safeguarded Newton iteration inside the piece
-/// ([`refine_foot`]), and the first piece whose bound is no nearer than
-/// the nearest point found so far ends the search: no piece after it can
-/// hold a nearer one. The samples, both ends among them, are candidates
-/// themselves. On a curve of degree 1 a piece is its chord, `M₂` is 0,
-/// and the foot on the chord is the nearest point. A curve sampled
+/// The curve is sampled at 32 steps of every knot span, the samples, both
+/// ends among them, are candidates, and the pieces of curve between
+/// neighbouring samples are searched in the order of a lower bound of
+/// their distance from the point, the larger of [`chord_bound`] and
+/// [`cubic_bound`]. Where the squared distance is convex on a piece
+/// ([`convex`]) it has one minimum there at most, inside the piece only
+/// where it falls from the piece's start and rises to its end, and a
+/// bracketed, safeguarded Newton iteration finds it ([`refine_foot`]);
+/// any other piece, and one where the iteration runs out of steps, is
+/// halved, its middle a candidate and its halves pieces of the search.
+/// The search ends at the first piece whose bound is not below the
+/// distance found less the rounding `(p + 2) ε (|q| + the longest control
+/// point)`: none after it holds a point nearer than that. A curve sampled
 /// anywhere as no number (a diverged fit) is at no distance that is a
 /// number, and so is a point that is no number.
 pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
     const PER_SPAN: usize = 32;
     let grid = span_grid(curve, PER_SPAN);
-    let samples = curve.points(&grid);
-    if samples.iter().any(|s| s.x.is_nan() || s.y.is_nan()) {
+    let at: Vec<Vec<Vec2>> = grid.iter().map(|&u| curve.derivatives(u, 2)).collect();
+    if at.iter().any(|d| d[0].x.is_nan() || d[0].y.is_nan()) {
         return vec![(grid[0], f64::NAN); points.len()];
     }
-    let second = derivative_bounds(curve, 2);
-    // Each piece's bound per squared step, and the bound itself.
-    let bend = |j: usize| second[j / PER_SPAN] / 8.0;
-    let bends: Vec<f64> = grid.windows(2).enumerate().map(|(j, w)| (w[1] - w[0]).powi(2) * bend(j)).collect();
-    let mut pieces: Vec<(f64, usize, f64)> = Vec::with_capacity(bends.len());
+    let each: Vec<Vec<f64>> = (1..=4).map(|order| derivative_bounds(curve, order)).collect();
+    let bounds: Vec<[f64; 4]> = (0..each[0].len()).map(|k| [each[0][k], each[1][k], each[2][k], each[3][k]]).collect();
+    // The pieces between neighbouring samples, PER_SPAN to a span; the
+    // last of a span ends with the derivatives from the left.
+    let pieces: Vec<Piece> = (0..grid.len() - 1)
+        .map(|j| {
+            let end = grid[j + 1];
+            let b = if (j + 1) % PER_SPAN == 0 { Node::new(end, &curve.left_derivatives(end, 2)) } else { Node::new(end, &at[j + 1]) };
+            Piece { bound: 0.0, span: j / PER_SPAN, a: Node::new(grid[j], &at[j]), b }
+        })
+        .collect();
+    let longest = curve.control_points.iter().map(|p| p.norm()).fold(0.0, f64::max);
+    let mut queue = BinaryHeap::new();
     points
         .iter()
         .map(|q| {
             // The nearest sample, the first of equal ones (a point that is
             // no number is at no distance that is one).
-            let mut best = (grid[0], (samples[0] - q).norm_squared());
-            for (&u, s) in grid.iter().zip(&samples).skip(1) {
-                let d2 = (s - q).norm_squared();
+            let mut best = (grid[0], (at[0][0] - q).norm_squared());
+            for (&u, d) in grid.iter().zip(&at).skip(1) {
+                let d2 = (d[0] - q).norm_squared();
                 if d2 < best.1 {
                     best = (u, d2);
                 }
             }
-            // The pieces that may hold a nearer point: (bound, piece, share).
-            pieces.clear();
-            for (j, w) in samples.windows(2).enumerate() {
-                let share = chord_share(w[0], w[1], *q);
-                let bound = ((w[0] + (w[1] - w[0]) * share - q).norm() - bends[j]).max(0.0);
-                if bound * bound < best.1 {
-                    pieces.push((bound, j, share));
+            // Whether a piece of a bound may hold a point nearer than the
+            // nearest found, `(u, squared distance)`.
+            let rounding = (curve.degree + 2) as f64 * f64::EPSILON * (q.norm() + longest);
+            let open = |bound: f64, best: (f64, f64)| bound < best.1.sqrt() - rounding;
+            queue.clear();
+            for piece in &pieces {
+                let m = &bounds[piece.span];
+                let bound = chord_bound(*q, &piece.a, &piece.b, m);
+                if open(bound, best) {
+                    let bound = bound.max(cubic_bound(*q, &piece.a, &piece.b, m));
+                    if open(bound, best) {
+                        queue.push(Piece { bound, ..*piece });
+                    }
                 }
             }
-            pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for &(bound, j, share) in pieces.iter() {
-                if bound * bound >= best.1 {
+            while let Some(Piece { bound, span, a, b }) = queue.pop() {
+                if !open(bound, best) {
                     break;
                 }
-                let (lo, hi) = ((grid[j], samples[j]), (grid[j + 1], samples[j + 1]));
-                refine_foot(curve, *q, lo, hi, lo.0 + (hi.0 - lo.0) * share, bend(j), &mut best);
+                let m = &bounds[span];
+                if convex(*q, &a, &b, m) {
+                    if (a.at - q).dot(&a.tangent) >= 0.0 || (b.at - q).dot(&b.tangent) <= 0.0 {
+                        continue;
+                    }
+                    let start = a.u + (b.u - a.u) * chord_share(a.at, b.at, *q);
+                    let start = if start > a.u && start < b.u { start } else { 0.5 * (a.u + b.u) };
+                    if refine_foot(curve, *q, (a.u, a.at), (b.u, b.at), start, m[1] / 8.0, &mut best) {
+                        continue;
+                    }
+                }
+                // Halved: its middle a candidate, its halves pieces.
+                let u = 0.5 * (a.u + b.u);
+                if !(u > a.u && u < b.u) {
+                    continue;
+                }
+                let middle = Node::new(u, &curve.derivatives(u, 2));
+                let d2 = (middle.at - q).norm_squared();
+                if d2 < best.1 {
+                    best = (u, d2);
+                }
+                for (a, b) in [(a, middle), (middle, b)] {
+                    let bound = chord_bound(*q, &a, &b, m).max(cubic_bound(*q, &a, &b, m));
+                    if open(bound, best) {
+                        queue.push(Piece { bound, span, a, b });
+                    }
+                }
             }
             (best.0, best.1.sqrt())
         })
@@ -174,11 +342,14 @@ pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
 /// Bracketed Newton on the squared distance of `q` from `u` within the
 /// bracket `[lo, hi]`, given with the curve's points there, inside a span
 /// whose curve stays within `bend · h²` of the chord between any two of
-/// its points `h` apart ([`project`]): every point it evaluates that is
-/// nearer than `best`, `(u, squared distance)`, becomes it. It stops once
-/// the bracket left can hold no point nearer than `best`, or the step
-/// falls below the rounding of `u`.
-fn refine_foot(curve: &BSpline, q: Vec2, (mut lo, mut at_lo): (f64, Vec2), (mut hi, mut at_hi): (f64, Vec2), mut u: f64, bend: f64, best: &mut (f64, f64)) {
+/// its points `h` apart ([`chord_bound`]): every point it evaluates that
+/// is nearer than `best`, `(u, squared distance)`, becomes it. Where the
+/// squared distance is convex on the bracket ([`convex`]) the bracket
+/// keeps its minimum, and true says that no point of the bracket is
+/// nearer than `best`: what is left of it can hold none, or the step fell
+/// below the rounding of `u` at the minimum. False: the steps ran out
+/// first.
+fn refine_foot(curve: &BSpline, q: Vec2, (mut lo, mut at_lo): (f64, Vec2), (mut hi, mut at_hi): (f64, Vec2), mut u: f64, bend: f64, best: &mut (f64, f64)) -> bool {
     for _ in 0..40 {
         let d = curve.derivatives(u, 2);
         let diff = d[0] - q;
@@ -196,20 +367,21 @@ fn refine_foot(curve: &BSpline, q: Vec2, (mut lo, mut at_lo): (f64, Vec2), (mut 
         let share = chord_share(at_lo, at_hi, q);
         let bound = ((at_lo + (at_hi - at_lo) * share - q).norm() - bend * (hi - lo).powi(2)).max(0.0);
         if bound * bound >= best.1 {
-            return;
+            return true;
         }
         let newton = u - g / h;
         let next = if h > 0.0 && newton > lo && newton < hi { newton } else { 0.5 * (lo + hi) };
         let done = (next - u).abs() <= 1e-15 * (1.0 + u.abs());
         u = next;
         if done {
-            break;
+            let d2 = (curve.point(u) - q).norm_squared();
+            if d2 < best.1 {
+                *best = (u, d2);
+            }
+            return true;
         }
     }
-    let d2 = (curve.point(u) - q).norm_squared();
-    if d2 < best.1 {
-        *best = (u, d2);
-    }
+    false
 }
 
 /// Distance of every point to the nearest of several curves.
@@ -1265,10 +1437,63 @@ mod tests {
         assert!((distance - 0.005).abs() < 1e-15 && u == 0.5, "{u} {distance}");
     }
 
-    /// The distance found is the true one, never more than that of the
-    /// nearest of a dense sampling of the curve, for curves of every
-    /// degree, fast and slow ones, points on the curve, near it and far
-    /// from it, and points as near to two places of it as to one.
+    /// Beside a sharp nose between two samples the distance has a minimum
+    /// on either side of the nose within one piece, and a search that
+    /// followed the slope from one start found one of them: for 56 to 60
+    /// of the 155 points here, each way along each nose, the farther, up
+    /// to 19 times as far. Points in and around the loop of a nose that
+    /// turns back on itself, and in and around a nose that does not, both
+    /// ways along the curve, against a sampling of the nose 1e-7 apart in
+    /// the parameter.
+    #[test]
+    fn the_nearest_point_beside_a_sharp_nose_is_found() {
+        let u0 = 0.5 + 0.3 / 32.0;
+        for epsilon in [1e-4, -1e-4] {
+            let curve = sharp_nose(epsilon, u0);
+            let mut points = Vec::new();
+            // Between the nose's two sides at a height and beyond them:
+            // the sides are (±(εd - d³), d²).
+            for i in 1..=15 {
+                let side = curve.point(u0 + 0.01 * i as f64 / 16.0);
+                for share in [-2.0, -1.2, -0.95, -0.7, -0.3, 0.0, 0.1, 0.5, 0.9, 1.5] {
+                    points.push(Vec2::new(share * side.x, side.y));
+                }
+            }
+            // Below and beside its tip.
+            points.extend([(0.0, -1e-6), (0.0, -1e-4), (1e-6, -1e-5), (-1e-6, 2e-8), (3e-7, 1e-9)].map(|(x, y)| Vec2::new(x, y)));
+            let fine = (0..=400_000).map(|i| u0 + (i as f64 / 400_000.0 - 0.5) * 0.04);
+            let grid: Vec<f64> = (0..=64_000).map(|i| i as f64 / 64_000.0).chain(fine).collect();
+            let on = curve.points(&grid);
+            for c in [curve.clone(), curve.reversed()] {
+                for (q, (u, distance)) in points.iter().zip(project(&points, &c)) {
+                    let sampled = on.iter().map(|p| (p - q).norm()).fold(f64::INFINITY, f64::min);
+                    assert!(distance <= sampled + 1e-15, "{epsilon:e} {q:?}: {distance:e} {sampled:e}");
+                    assert!(((c.point(u) - q).norm() - distance).abs() <= 1e-15, "{q:?}");
+                }
+            }
+        }
+    }
+
+    /// A point about as far from much of a curve as from its nearest
+    /// point, at the centre of a circle of 64 cubic spans, is measured, and
+    /// the search ends.
+    #[test]
+    fn a_point_at_a_centre_of_the_curvature_is_measured() {
+        let circle: Vec<Vec2> = (0..67).map(|i| i as f64 * std::f64::consts::TAU / 64.0).map(|t| Vec2::new(t.cos(), t.sin())).collect();
+        let curve = BSpline::uniform(3, circle).unwrap();
+        let points = [(0.0, 0.0), (1e-9, 0.0), (1e-3, -2e-3)].map(|(x, y)| Vec2::new(x, y));
+        for (q, (u, distance)) in points.iter().zip(project(&points, &curve)) {
+            let sampled = sampled_distance(&curve, *q, 20_000);
+            assert!(distance <= sampled + 1e-15, "{q:?}: {distance:e} {sampled:e}");
+            assert!(((curve.point(u) - q).norm() - distance).abs() <= 1e-15, "{q:?}");
+        }
+    }
+
+    /// The distance found is the true one to within the rounding, never
+    /// more than that of the nearest of a dense sampling of the curve, for
+    /// curves of every degree, fast and slow ones, points on the curve,
+    /// near it and far from it, and points as near to two places of it as
+    /// to one.
     #[test]
     fn the_nearest_point_is_never_farther_than_a_dense_sampling() {
         let nose: Vec<Vec2> = [(1.0, 0.0), (0.6, 0.08), (0.2, 0.07), (0.01, 0.02), (0.0, 0.0), (0.01, -0.02), (0.3, -0.05), (0.7, -0.03), (1.0, 0.0)]
