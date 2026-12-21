@@ -1754,10 +1754,11 @@ impl App {
     }
 
     /// Whether leaving the app now would lose work, for the ways out that
-    /// do not ask as the window's close does ([`crate::leaving`]): changes
-    /// not saved ([`Self::has_unsaved`]), a fit running, on the desktop
-    /// runs being exported, whose file would be left unfinished, and in
-    /// the browser a save of the project it has yet to answer
+    /// do not ask as the window's close does ([`crate::leaving`]: the
+    /// browser's page, Cmd+Q on macOS, the end of a Windows session):
+    /// changes not saved ([`Self::has_unsaved`]), a fit running, on the
+    /// desktop runs being exported, whose file would be left unfinished,
+    /// and in the browser a save of the project it has yet to answer
     /// ([`SavedLater`]): leaving the page gives it up, and a file the save
     /// picker chose, which the browser emptied when it was chosen, stays
     /// empty.

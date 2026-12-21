@@ -67,6 +67,8 @@ mod update;
 mod web;
 mod widgets;
 #[cfg(windows)]
+mod windows_session;
+#[cfg(windows)]
 mod windows_wheel;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -116,6 +118,11 @@ fn main() -> eframe::Result {
             // which asks, where leaving would lose work.
             #[cfg(target_os = "macos")]
             macos::hold_quit(&cc.egui_ctx);
+            // So does the end of a Windows session (signing out, restarting).
+            #[cfg(windows)]
+            if let Some(window) = parent::window_of(cc) {
+                windows_session::install(window, leaving::loses_work);
+            }
             let mut app = app::App::new(cc);
             // As files dropped together open: a project among them alone,
             // else the airfoils, one alone or several in the load window.

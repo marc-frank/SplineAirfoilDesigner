@@ -7361,12 +7361,13 @@ fn opening_the_open_project_again_keeps_the_work() {
     assert_eq!(unnamed.state().status, KEPT);
 }
 
-/// Leaving the app would lose work while changes are not saved or a fit
-/// runs: what the ways out that do not pass the window's close go by
-/// (Cmd+Q on macOS, the browser's question before the page is left), as
-/// the project is changed, fitted and saved (review finding 174).
+/// Leaving the app would lose work while changes are not saved, a fit runs
+/// or the runs are being exported: what the ways out that do not pass the
+/// window's close go by (Cmd+Q on macOS, the end of a Windows session, the
+/// browser's question before the page is left), as the project is changed,
+/// fitted, saved and exported (review findings 174, 175).
 #[test]
-fn leaving_would_lose_work_while_changes_are_unsaved_or_a_fit_runs() {
+fn leaving_would_lose_work_while_changes_are_unsaved_a_fit_runs_or_the_runs_are_exported() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness();
     h.run_steps(2);
@@ -7387,6 +7388,15 @@ fn leaving_would_lose_work_while_changes_are_unsaved_or_a_fit_runs() {
     h.state_mut().on_save_project();
     h.run_steps(3);
     assert!(!h.state().leaving_loses_work(), "saved again");
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
+    h.state_mut().exporting = Some(crate::actions::Exporting { path: dir.path().join("runs.parquet"), thread });
+    assert!(h.state().leaving_loses_work(), "the runs being exported");
+    go.send(()).unwrap();
+    while h.state().exporting.is_some() {
+        h.step();
+    }
+    assert!(!h.state().leaving_loses_work(), "exported");
 }
 
 /// Saving over a file of an older format asks first: format 4 is what
