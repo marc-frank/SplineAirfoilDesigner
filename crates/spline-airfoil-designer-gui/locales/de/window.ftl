@@ -323,6 +323,7 @@ window-copied = Kopiert
 window-sweep-tip = Wertebereich variieren: eine Anpassung je Wert oder je Kombination mit den anderen variierten Einstellungen
 window-number-unreadable = Eine Zahl eingeben, etwa 1000, 1e-5 oder { $half }
 window-whole-number-unreadable = Eine ganze Zahl eingeben, etwa 1000
+window-number-thousands-or-ones = Tausender oder Einer? { $thousands } oder { $ones } schreiben
 window-cancel = Abbrechen
 window-cancelling = Wird abgebrochen...
 window-remove-token = { $token } entfernen

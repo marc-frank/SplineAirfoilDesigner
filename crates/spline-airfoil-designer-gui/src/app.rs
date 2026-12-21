@@ -2199,7 +2199,10 @@ impl eframe::App for App {
             self.set_mode(mode);
             ctx.request_repaint();
         }
-        if std::mem::take(&mut self.fit_requested) && !widgets::refused(&ctx) {
+        // No fit where Enter was a field's that cannot read its text, nor
+        // while a field of the window's panels (the settings column) keeps
+        // such a text: it stays there, with its reason.
+        if std::mem::take(&mut self.fit_requested) && !widgets::refused(&ctx) && !widgets::holds_unreadable(&ctx, egui::LayerId::background()) {
             self.on_fit();
         }
         match self.save_requested.take() {

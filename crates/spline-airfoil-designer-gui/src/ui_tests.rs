@@ -3758,16 +3758,19 @@ fn type_in_field(h: &mut Harness<'static, App>, text: &str) {
 }
 
 /// What a number field says under it when Enter meets a text it cannot
-/// read: a decimal field, a field of whole numbers.
+/// read: a decimal field, a field of whole numbers, and any field for
+/// 1,000 (or 1.000), which reads as a thousand and as one.
 const NOT_A_NUMBER: &str = "Type a number, such as 1000, 1e-5 or 0.5";
 const NOT_A_WHOLE_NUMBER: &str = "Type a whole number, such as 1000";
+const THOUSANDS_OR_ONES: &str = "Thousands or ones? Write 1000 or 1";
 
 /// Enter on a number that Export CAD's Scale cannot read presses no
 /// button: the text stays in the field with the keys, its reason under
-/// it, and nothing is exported. So for 1,000, the decimal sign being the
-/// point under test, and for 250 mm, which no language reads. Corrected,
-/// the reason goes, and Enter exports the number. Points per side of
-/// Save fitted airfoil alike (review finding 64).
+/// it, and nothing is exported. So for 1,000, which reads as a thousand
+/// with a separator of thousands and as one with a decimal comma, and for
+/// 250 mm, which no language reads. Corrected, the reason goes, and Enter
+/// exports the number. Points per side of Save fitted airfoil alike
+/// (review finding 64).
 #[test]
 fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     use egui_kittest::kittest::Queryable;
@@ -3789,7 +3792,7 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     h.run_steps(4);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "the dialog stays open: {}", h.state().status);
     assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the text stays, with the keys");
-    assert!(h.query_by_label(NOT_A_NUMBER).is_some(), "the reason under the field");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "the reason under the field");
     shot(&mut h, "export_cad_scale_cannot_be_read");
     assert!(written().is_empty(), "nothing exported: {:?}", written());
     assert_eq!(h.state().store.float("cad_scale", 1.0), scale);
@@ -3822,8 +3825,18 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     h.run_steps(4);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::PointsPerSide { .. })), "{}", h.state().status);
     assert_eq!(field_text(&h, field), ("1,000".to_string(), true));
-    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_some());
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some());
     assert_eq!(written().len(), 1, "nothing saved");
+    // 2.5 is no whole number, nor 2,500 where it reads as 2.5: the reason
+    // of a field of whole numbers.
+    for text in ["2.5", "2,500"] {
+        type_in_field(&mut h, text);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(4);
+        assert_eq!(field_text(&h, field), (text.to_string(), true));
+        assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_some(), "{text}");
+        assert_eq!(written().len(), 1, "nothing saved");
+    }
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
     h.input_mut().events.push(egui::Event::Text("1000".into()));
     h.run_steps(2);
@@ -4029,7 +4042,7 @@ fn a_number_that_cannot_be_read_stays_and_esc_drops_what_was_typed() {
     h.run_steps(2);
     let field = settings_control(&h, "Control points").left_center() + egui::vec2(30.0, 0.0);
     assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the text stays, with the keys");
-    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_some(), "the reason under the field");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "the reason under the field");
     shot(&mut h, "control_points_cannot_be_read");
     key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -4038,7 +4051,7 @@ fn a_number_that_cannot_be_read_stays_and_esc_drops_what_was_typed() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(field_text(&h, field).0, count.to_string(), "Esc dropped the text");
-    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_none());
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_none());
     assert_eq!(h.state().settings.control_points.value.value, count);
     // 4 typed, then Esc: nothing is taken, the rules change nothing.
     type_over(&mut h, "Control points", "4");
@@ -4064,6 +4077,121 @@ fn a_number_that_cannot_be_read_stays_and_esc_drops_what_was_typed() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
     assert_eq!(h.state().scroll_ms, scroll, "Esc took nothing");
+}
+
+/// A text a number field cannot read stays, in alert with its reason,
+/// wherever the keys are to go, as Enter keeps it: Tab and a click on the
+/// field's label leave the keys in the field, a click in the profile
+/// gives them to the profile and leaves the text, and Fit spline clicked
+/// fits nothing; Esc in the field drops it. A point and a comma are both
+/// decimal signs: 0,005 typed into Max deviation is 0.005 where the app
+/// writes a point (review findings 58, 64).
+#[test]
+fn a_number_that_cannot_be_read_stays_where_the_keys_go() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let count = h.state().settings.control_points.value.value;
+    let field = settings_control(&h, "Control points").left_center() + egui::vec2(30.0, 0.0);
+    type_over(&mut h, "Control points", "1,000");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "Tab leaves the text and the keys");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "the reason under the field");
+    // A click on its label, which takes no keys: the keys stay in the field.
+    let label = h.state().settings_rows.iter().find(|(l, _)| l == "Control points").map(|(_, r)| r.label.center()).unwrap();
+    click_at(&mut h, label.x, label.y);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "a click elsewhere leaves the text and the keys");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some());
+    // Fit spline clicked: no fit, the text stays.
+    click_in_column(&mut h, "Fit spline");
+    h.run_steps(3);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "Fit spline fits nothing: {}", h.state().status);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true));
+    assert_eq!(h.state().settings.control_points.value.value, count);
+    // A click in the profile, which takes the keys: the text stays, and
+    // Fit spline still fits nothing.
+    let profile = h.state().regions.profile.center();
+    click_at(&mut h, profile.x, profile.y);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), false), "the profile has the keys, the field its text");
+    click_in_column(&mut h, "Fit spline");
+    h.run_steps(3);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "Fit spline fits nothing: {}", h.state().status);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), false));
+    // Esc in the field drops it; Fit spline then fits the value.
+    click_at(&mut h, field.x, field.y);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "a click in the field gives it the keys and keeps the text");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field).0, count.to_string(), "Esc dropped the text");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_none());
+    // A comma is a decimal sign as well as the point the app writes.
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-4;
+    }
+    h.run_steps(2);
+    type_over(&mut h, "Max deviation", "0,005");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.tolerance, 0.005, "0,005 is five thousandths");
+    click_in_column(&mut h, "Fit spline");
+    finish(&mut h);
+    assert!(!h.state().projects.runs().is_empty() && h.state().status.starts_with("Fitted "), "{}", h.state().status);
+}
+
+/// In a dialog, Tab and a click on the default button treat a text a
+/// number field cannot read as Enter does: Export CAD's Scale keeps
+/// 250 mm with the keys and its reason, Export... clicked exports nothing,
+/// and Cancel still cancels. 2,5 is two and a half where the app writes a
+/// point: Export... clicked exports it (review findings 58, 64).
+#[test]
+fn tab_and_the_default_button_keep_a_number_that_cannot_be_read() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let written = || std::fs::read_dir(dir.path()).unwrap().count();
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let scale = h.state().store.float("cad_scale", 1.0);
+    let click = |h: &mut Harness<'static, App>, label: &str| {
+        let at = rects_of(h, label).into_iter().next().unwrap_or_else(|| panic!("no {label:?}"));
+        click_at(h, at.center().x, at.center().y);
+    };
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    let field = tab_to_field(&mut h).center();
+    type_in_field(&mut h, "250 mm");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("250 mm".to_string(), true), "Tab leaves the text and the keys");
+    assert!(h.query_by_label(NOT_A_NUMBER).is_some(), "the reason under the field");
+    click(&mut h, "Export...");
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "Export... exports nothing: {}", h.state().status);
+    assert_eq!(field_text(&h, field), ("250 mm".to_string(), true));
+    assert!(h.query_by_label(NOT_A_NUMBER).is_some());
+    assert_eq!(written(), 0);
+    click(&mut h, "Cancel");
+    assert!(h.state().dialog.is_none(), "Cancel cancels");
+    assert_eq!((written(), h.state().store.float("cad_scale", 1.0)), (0, scale));
+    // Opened again: the scale it had, and 2,5 typed is exported.
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    let field = tab_to_field(&mut h).center();
+    assert_eq!(field_text(&h, field).0, spline_airfoil_designer::formatting::number(scale, ".6g"), "the scale it had");
+    type_in_field(&mut h, "2,5");
+    click(&mut h, "Export...");
+    h.run_steps(4);
+    assert!(h.state().dialog.is_none() && h.state().status.starts_with("Exported "), "{}", h.state().status);
+    assert_eq!(h.state().store.float("cad_scale", 1.0), 2.5);
+    assert_eq!(written(), 1);
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
 /// What a dialog shown in a window of its own (the desktop's) is sent and
@@ -4123,6 +4251,15 @@ fn own_window_key(h: &mut Harness<'static, App>, key: egui::Key) {
     h.run_steps(2);
 }
 
+/// The text of the text input of the dialog's own window, as last drawn.
+fn own_window_field_text() -> Option<String> {
+    OWN_WINDOW.with(|w| {
+        let w = w.borrow();
+        let input = w.drawn.as_ref()?.nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::TextInput)?;
+        input.1.value().map(str::to_string)
+    })
+}
+
 /// Whether a text input has the keys in the dialog's own window, as last
 /// drawn.
 fn own_window_field_has_keys() -> bool {
@@ -4133,7 +4270,8 @@ fn own_window_field_has_keys() -> bool {
 /// desktop) closes as by its Close or Cancel button: a number field takes
 /// what was typed into it first. Preferences applies 0 typed into
 /// Scrolling; Export CAD drops a scale typed with itself, and shows the
-/// scale it had when it opens again (review finding 57).
+/// scale it had when it opens again (review finding 57), also after a
+/// text it could not read and kept (review finding 64).
 #[test]
 fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     let mut h = harness();
@@ -4186,6 +4324,32 @@ fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     h.state_mut().on_export_cad();
     h.run_steps(6);
     assert_eq!(cad(&h), Some(scale), "nothing typed comes back");
+    // 250 mm, kept with its reason, goes with the dialog too.
+    let shown = spline_airfoil_designer::formatting::number(scale, ".6g");
+    for _ in 0..12 {
+        if own_window_field_has_keys() {
+            break;
+        }
+        own_window_key(&mut h, egui::Key::Tab);
+    }
+    OWN_WINDOW.with(|w| {
+        let events = &mut w.borrow_mut().events;
+        for pressed in [true, false] {
+            events.push(egui::Event::Key { key: egui::Key::A, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        }
+        events.push(egui::Event::Text("250 mm".into()));
+    });
+    h.run_steps(2);
+    own_window_key(&mut h, egui::Key::Tab);
+    assert_eq!(own_window_field_text().as_deref(), Some("250 mm"), "the text kept");
+    assert!(own_window_field_has_keys(), "with the keys");
+    OWN_WINDOW.with(|w| w.borrow_mut().close = true);
+    h.run_steps(3);
+    assert_eq!(cad(&h), None, "the X closed Export CAD: {}", h.state().status);
+    assert_eq!(h.state().store.float("cad_scale", 1.0), scale);
+    h.state_mut().on_export_cad();
+    h.run_steps(6);
+    assert_eq!((cad(&h), own_window_field_text()), (Some(scale), Some(shown)), "nothing typed comes back");
 }
 
 /// The wheel over a number field steps its value as the arrows do, without
