@@ -16374,8 +16374,8 @@ fn the_runs_export_as_parquet() {
 /// (also when told to close again, and after the unsaved-changes question
 /// is answered Don't save) and closes once the file is written; an export
 /// that fails keeps the window, with the error. Work done while it waits
-/// is asked about when the file is written: a run fitted meanwhile is not
-/// lost without a question.
+/// and not saved is asked about when the file is written: a run fitted
+/// meanwhile is not lost without a question.
 #[test]
 fn closing_while_exporting_waits_for_the_file() {
     use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
@@ -16618,6 +16618,94 @@ fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
     assert!(told, "once the file is written the window is told to close again");
     assert!(!close(&mut h), "and it closes without a second question");
     assert!(h.state().dialog.is_none());
+}
+
+/// A window that waits for the runs' export to close, told to close again
+/// behind a dialog meanwhile, brings the dialog to the front and keeps the
+/// close it accepted: once the file is written it closes without asking a
+/// second time about the changes Don't save left. A dialog still open when
+/// the file is written keeps the window, and its next close asks again, as
+/// any close does.
+#[test]
+fn a_close_behind_a_dialog_while_the_window_waits_for_the_export_asks_nothing_again() {
+    use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
+    let close = |h: &mut Harness<'static, App>| {
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        let cancelled = has(h, &egui::ViewportCommand::CancelClose);
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        cancelled
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // An airfoil added, not saved; the runs' export held until the sender
+    // says; the close asked about and answered Don't save, so that the
+    // window waits for the file.
+    let waiting = |h: &mut Harness<'static, App>| {
+        h.run_steps(2);
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        assert!(h.state().has_unsaved(), "an airfoil added, not saved");
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
+        h.state_mut().exporting = Some(Exporting { path: dir.path().join("runs.parquet"), thread });
+        assert!(close(h), "the window stays for the question");
+        assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes"));
+        h.run_steps(2);
+        h.get_by_label("Don't save").click();
+        for _ in 0..10 {
+            h.step();
+            if h.state().close_after_export {
+                break;
+            }
+        }
+        assert!(h.state().close_after_export && h.state().dialog.is_none(), "Don't save: the window waits for the file");
+        assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+        go
+    };
+    // The file written: whether the window was told to close then.
+    let written = |h: &mut Harness<'static, App>, go: std::sync::mpsc::Sender<()>| {
+        go.send(()).unwrap();
+        let mut told = false;
+        for _ in 0..1000 {
+            h.step();
+            told |= has(h, &egui::ViewportCommand::Close);
+            if told && h.state().exporting.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        told
+    };
+
+    let mut h = harness();
+    let go = waiting(&mut h);
+    // A dialog opened while the window waits, and a close behind it.
+    h.state_mut().dialog = Some(Dialog::About { licence: false });
+    h.run_steps(2);
+    assert!(close(&mut h), "the dialog keeps the window");
+    assert!(matches!(h.state().dialog, Some(Dialog::About { .. })), "and comes to the front");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    assert!(h.state().has_unsaved(), "as unsaved as when Don't save was pressed");
+    assert!(written(&mut h, go), "once the file is written the window is told to close again");
+    assert!(!close(&mut h), "and it closes without a second question");
+    assert!(h.state().dialog.is_none());
+
+    // A dialog still open when the file is written keeps the window.
+    let mut h = harness();
+    let go = waiting(&mut h);
+    h.state_mut().dialog = Some(Dialog::About { licence: false });
+    h.run_steps(2);
+    assert!(written(&mut h, go), "once the file is written the window is told to close again");
+    assert!(close(&mut h), "the dialog keeps the window");
+    assert!(matches!(h.state().dialog, Some(Dialog::About { .. })), "and comes to the front");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    assert!(close(&mut h), "its next close asks again");
+    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes"));
 }
 
 /// Cancel in the browser ends the worker mid-search and keeps what it

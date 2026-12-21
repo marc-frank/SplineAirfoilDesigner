@@ -2341,7 +2341,8 @@ impl App {
     /// Close window, Alt+F4). Behind a modal dialog the dialog answers
     /// first: the window stays and the dialog comes to the front, so what
     /// it is doing (a project being read or saved, a question) is neither
-    /// dropped nor replaced. Otherwise unsaved changes are asked about. A
+    /// dropped nor replaced. Otherwise unsaved changes are asked about,
+    /// unless a close the user accepted stands ([`Self::confirm_close`]). A
     /// window minimized or covered is shown again (`shown_again`) for the
     /// dialog or the question.
     fn answer_close(&mut self, ctx: &egui::Context, shown_again: bool) {
@@ -2350,8 +2351,16 @@ impl App {
         }
         let stays = if self.modal_open() {
             crate::dialogs::raise_modal(ctx);
-            // A close accepted before the dialog opened is not this one.
-            self.close_accepted = None;
+            // A close accepted before the dialog opened is not this one: it
+            // is dropped, unless the window still waits to make it once the
+            // runs are exported.
+            #[cfg(not(target_arch = "wasm32"))]
+            let waits = self.close_after_export;
+            #[cfg(target_arch = "wasm32")]
+            let waits = false;
+            if !waits {
+                self.close_accepted = None;
+            }
             true
         } else {
             !self.confirm_close()
