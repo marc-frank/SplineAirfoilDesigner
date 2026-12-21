@@ -730,15 +730,11 @@ fn values_of(run: &crate::plots::ComparedRun, order: &[usize], quantity: usize) 
             None => places.push((k, 0.0, c, u)),
         }
     }
-    // A section's values in one go: the higher quantities are measured on
-    // a grid of the whole section each time.
-    let mut out = vec![];
-    for section in places.chunk_by(|a, b| a.2 == b.2) {
-        let Some(curve) = run.curves.get(section[0].2) else { continue };
-        let values = comb_values(curve, &section.iter().map(|p| p.3).collect::<Vec<_>>(), quantity);
-        out.extend(section.iter().zip(values).map(|(p, v)| (p.0, p.1, v)).filter(|p| p.2.is_finite()));
-    }
-    out
+    places
+        .into_iter()
+        .filter_map(|(k, f, c, u)| Some((k, f, comb_values(run.curves.get(c)?, &[u], quantity)[0])))
+        .filter(|p| p.2.is_finite())
+        .collect()
 }
 
 /// The compared runs' values ([`values_of`]), and what they were measured
@@ -2265,6 +2261,42 @@ mod tests {
             assert!(nose > 0.0 && b.value_at(1.0 - junction + 0.02, 0).unwrap() > 0.0, "{nose}");
             let data_nose = f.data_kappa.iter().find(|(i, _)| *i == 29).map(|(_, k)| *k).unwrap();
             assert!(data_nose > 0.0, "{data_nose}");
+        }
+    }
+
+    /// The curvature line and the readout hold the curve's own values at
+    /// any width and zoom: on an airfoil of two cubics with interior knots,
+    /// where dκ/ds jumps and d²κ/ds² and d³κ/ds³ with it, each quantity at
+    /// each place the line is drawn through, 300 and 1200 pixels wide over
+    /// the whole outline and over a tenth of it, and the readout there, are
+    /// the exact values on a unit chord.
+    #[test]
+    fn the_curvature_line_is_exact_at_any_width_and_zoom() {
+        let cubic = |points: &[(f64, f64)]| BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        let chain = vec![
+            cubic(&[(1.0, 0.0), (0.8, 0.05), (0.6, 0.1), (0.4, 0.13), (0.2, 0.12), (0.05, 0.07), (0.0, 0.03), (0.0, 0.0)]),
+            cubic(&[(0.0, 0.0), (0.0, -0.02), (0.05, -0.04), (0.2, -0.05), (0.4, -0.04), (0.6, -0.02), (0.8, -0.01), (1.0, 0.0)]),
+        ];
+        for quantity in 0..4 {
+            let m = Measured::shape_of_curves(chain.clone(), &[], None, (0, quantity, false, true), vec![]);
+            let stations = m.stations.as_ref().unwrap();
+            for (stretch, width) in [((0.0, 1.0), 300.0), ((0.0, 1.0), 1200.0), ((0.2, 0.3), 300.0), ((0.2, 0.3), 1200.0)] {
+                // (station, drawn, exact) of the line, then of the readout.
+                let mut places = vec![];
+                for (k, line) in m.line(quantity, stretch, width) {
+                    for (s, v) in line {
+                        places.push((s, v, chain[k].curvature_and_derivatives(stations.parameter_in(k, s))[quantity] * m.unit));
+                        let (j, u) = stations.parameter(s).unwrap();
+                        places.push((s, m.value_at(s, quantity).unwrap(), chain[j].curvature_and_derivatives(u)[quantity] * m.unit));
+                    }
+                }
+                let largest = places.iter().fold(0.0, |a: f64, p| a.max(p.2.abs()));
+                let (s, v, e) = places.into_iter().max_by(|a, b| (a.1 - a.2).abs().total_cmp(&(b.1 - b.2).abs())).unwrap();
+                assert!(
+                    (v - e).abs() <= 1e-12 * largest,
+                    "quantity {quantity}, {stretch:?} at {width}: at {s} {v} against {e} (largest {largest})"
+                );
+            }
         }
     }
 

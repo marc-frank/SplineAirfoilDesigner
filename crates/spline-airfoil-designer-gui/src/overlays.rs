@@ -6,7 +6,7 @@ use spline_airfoil_designer::geometry::ChordFrame;
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::{BSpline, Vec2};
 
-/// Teeth per section of the fine grid the comb measures on, at least.
+/// Places per section of the fine grid the teeth are spaced on, at least.
 const COMB_FINE_SAMPLES: usize = 4000;
 /// Share of the turning angle in the tooth spacing.
 const COMB_TURNING_SHARE: f64 = 0.5;
@@ -61,16 +61,6 @@ fn fine_grid(n: usize) -> Vec<f64> {
     linspace(0.0, 1.0, COMB_FINE_SAMPLES.max(20 * n))
 }
 
-/// `κ` and `dκ/ds`, 0 where the curve does not move.
-fn curvature_and_slope(curve: &BSpline, u: f64) -> (f64, f64) {
-    let d = curve.derivatives(u, 3);
-    let v = d[1].norm_squared();
-    if v <= 0.0 {
-        return (0.0, 0.0);
-    }
-    spline_airfoil_designer::bspline_varpro::curve::curvature_and_slope(d[1], d[2], d[3])
-}
-
 /// Parameters of `n` teeth, evenly spaced in a blend of arc length and
 /// turning angle, so a leading edge that turns through most of the angle in
 /// a short distance gets a matching share of the teeth.
@@ -107,52 +97,23 @@ pub fn comb_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
     linspace(0.0, 1.0, n).into_iter().map(|v| interp(v, &measure, &t)).collect()
 }
 
-/// NumPy's `gradient(values, x, edge_order=2)`.
-fn gradient(f: &[f64], x: &[f64]) -> Vec<f64> {
-    let n = f.len();
-    if n < 3 {
-        return vec![0.0; n];
-    }
-    let mut g = vec![0.0; n];
-    for i in 1..n - 1 {
-        let (hs, hd) = (x[i] - x[i - 1], x[i + 1] - x[i]);
-        g[i] = (hs * hs * f[i + 1] + (hd * hd - hs * hs) * f[i] - hd * hd * f[i - 1]) / (hs * hd * (hd + hs));
-    }
-    let (d1, d2) = (x[1] - x[0], x[2] - x[1]);
-    g[0] = -(2.0 * d1 + d2) / (d1 * (d1 + d2)) * f[0] + (d1 + d2) / (d1 * d2) * f[1] - d1 / (d2 * (d1 + d2)) * f[2];
-    let (d1, d2) = (x[n - 2] - x[n - 3], x[n - 1] - x[n - 2]);
-    g[n - 1] = d2 / (d1 * (d1 + d2)) * f[n - 3] - (d2 + d1) / (d1 * d2) * f[n - 2] + (2.0 * d2 + d1) / (d2 * (d1 + d2)) * f[n - 1];
-    g
-}
-
-/// The comb quantity (κ, dκ/ds, d²κ/ds² or d³κ/ds³) at `t`. Orders above
-/// the first are differentiated numerically on a dense grid.
+/// The comb quantity at each of `t`: κ, dκ/ds, d²κ/ds² or d³κ/ds³ for
+/// `quantity` 0 to 3 ([`QUANTITIES`]), exact from the curve's derivatives
+/// up to the fifth (`curvature_and_derivatives` of the fitting library),
+/// each where it is asked for, so it is the same whatever else is asked
+/// with it. At a knot where it jumps it is the value of the span after the
+/// knot; 0 where the curve does not move.
 pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
-    if quantity <= 1 {
-        return t
-            .iter()
-            .map(|&u| {
-                let (k, s) = curvature_and_slope(curve, u);
-                if quantity == 0 {
-                    k
-                } else {
-                    s
-                }
-            })
-            .collect();
-    }
-    let fine = fine_grid(t.len());
-    let speed: Vec<f64> = fine.iter().map(|&u| curve.derivative(u, 1).norm()).collect();
-    let slope: Vec<f64> = fine.iter().map(|&u| curvature_and_slope(curve, u).1).collect();
-    let s = cumulative_trapezoid(&speed, &fine);
-    let keep: Vec<usize> = (0..fine.len()).filter(|&i| i == 0 || s[i] > s[i - 1]).collect();
-    let grid: Vec<f64> = keep.iter().map(|&i| fine[i]).collect();
-    let s: Vec<f64> = keep.iter().map(|&i| s[i]).collect();
-    let mut values: Vec<f64> = keep.iter().map(|&i| slope[i]).collect();
-    for _ in 0..quantity - 1 {
-        values = gradient(&values, &s);
-    }
-    t.iter().map(|&u| interp(u, &grid, &values)).collect()
+    t.iter()
+        .map(|&u| {
+            let d = curve.derivatives(u, 5);
+            if d[1].norm_squared() <= 0.0 {
+                0.0
+            } else {
+                spline_airfoil_designer::bspline_varpro::curve::curvature_and_derivatives(&d)[quantity]
+            }
+        })
+        .collect()
 }
 
 /// Points of the curves at 200 parameters each, in chain order.
@@ -272,7 +233,9 @@ pub fn chain_orientation(curves: &[BSpline]) -> f64 {
 /// d²κ/ds², +1 for dκ/ds and d³κ/ds³ (which a reversal leaves as they are:
 /// κ and the direction of the arc turn round together). Every value is the
 /// same at the same place of the outline whichever end its points are
-/// listed from, and as before for points listed counterclockwise.
+/// listed from (at a knot where it jumps, each listing has the value after
+/// the knot as its points run: [`comb_values`]), and as before for points
+/// listed counterclockwise.
 pub fn shown_sign(orientation: f64, quantity: usize) -> f64 {
     if quantity % 2 == 0 {
         orientation
@@ -562,15 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn gradient_matches_numpy_on_a_quadratic() {
-        let x = [0.0, 0.1, 0.3, 0.6, 1.0];
-        let f: Vec<f64> = x.iter().map(|v| v * v).collect();
-        for (g, v) in gradient(&f, &x).iter().zip(x) {
-            assert!((g - 2.0 * v).abs() < 1e-12);
-        }
-    }
-
-    #[test]
     fn comb_teeth_point_inward_on_a_counterclockwise_arc() {
         let c = arc();
         let comb = comb_teeth(&[c], 0, 20);
@@ -740,6 +694,44 @@ mod tests {
                 for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
                     assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{points:?} {quantity}: {fb} {ft} against {rb} {rt}");
                 }
+            }
+        }
+    }
+
+    /// The comb's values are the curve's own at any density: on a cubic
+    /// with 8 interior knots, where dκ/ds jumps and d²κ/ds² and d³κ/ds³
+    /// with it, each quantity at 91 parameters and at 901, the knots among
+    /// them, is the exact value there (at a knot, the value of the span
+    /// after it).
+    #[test]
+    fn the_combs_values_are_exact_at_any_density() {
+        let points = (0..12).map(|i| Vec2::new(i as f64 / 11.0, 0.1 * (2.5 * i as f64).sin() + 0.02 * (i * i) as f64 / 11.0)).collect();
+        let cubic = BSpline::uniform(3, points).unwrap();
+        let knots = spline_airfoil_designer::bspline_varpro::basis::interior_knots(&cubic.knots, 3);
+        assert_eq!(knots.len(), 8);
+        for &k in knots {
+            use spline_airfoil_designer::bspline_varpro::curve::curvature_and_derivatives;
+            let (left, right) = (curvature_and_derivatives(&cubic.left_derivatives(k, 5)), cubic.curvature_and_derivatives(k));
+            let jumps = (1..4).all(|q| (left[q] - right[q]).abs() > 1e-3 * left[q].abs().max(right[q].abs()));
+            assert!(jumps, "at {k}: {left:?} from the left, {right:?} from the right");
+        }
+        for n in [91, 901] {
+            let mut t = linspace(0.0, 1.0, n - knots.len());
+            t.extend_from_slice(knots);
+            t.sort_by(f64::total_cmp);
+            for quantity in 0..4 {
+                let exact: Vec<f64> = t.iter().map(|&u| cubic.curvature_and_derivatives(u)[quantity]).collect();
+                let largest = exact.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+                let values = comb_values(&cubic, &t, quantity);
+                let off = |i: usize| (values[i] - exact[i]).abs();
+                let i = (0..n).max_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap();
+                assert!(
+                    off(i) <= 1e-12 * largest,
+                    "quantity {quantity}, {n} values, farthest off at {}: {} against {} (largest {largest})",
+                    t[i],
+                    values[i],
+                    exact[i]
+                );
             }
         }
     }
