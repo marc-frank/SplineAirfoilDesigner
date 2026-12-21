@@ -496,7 +496,8 @@ impl OptimizerType {
 /// sections at a sharp nose are both G0 there, and one section has none;
 /// Bézier only with a tolerance, since a fixed count of one more than the
 /// degree is the same fit with it or without. The rule by which a fit
-/// takes an earlier one's place ([`crate::project::Run::same_fit`]).
+/// takes an earlier one's place ([`crate::project::Run::same_fit`]) and a
+/// run is a point of a sweep.
 pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig), seams: Option<&[Seam]>) -> bool {
     let ((c, o), (d, p)) = ((a.0, a.1.as_used()), (b.0, b.1.as_used()));
     let layout: Vec<Seam>;

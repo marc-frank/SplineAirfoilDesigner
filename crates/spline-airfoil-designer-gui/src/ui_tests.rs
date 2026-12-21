@@ -18207,3 +18207,80 @@ fn fit_again_after_a_cancelled_sweep_fits_once() {
     let runs: Vec<(u32, bool)> = h.state().projects.runs().iter().map(|r| (r.number, r.result.cancelled)).collect();
     assert_eq!(runs, [(cancelled, false)], "one fit, in the cancelled run's place");
 }
+
+/// The chart of a Bézier sweep of the degree has a point for each degree
+/// fitted: each fit's control points follow its degree, as the sweep made
+/// them (review finding 285).
+#[test]
+fn the_chart_of_a_bezier_sweep_shows_every_degree() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.state_mut().set_log_view(2);
+    h.run_steps(2);
+    h.state_mut().settings.bezier = true;
+    h.run_steps(2);
+    let sweep = |h: &mut Harness<'static, App>| {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(5);
+        s.degree.toggle(true);
+        s.degree.end.set(8);
+        h.run_steps(4);
+    };
+    sweep(&mut h);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let mut fitted: Vec<[f64; 2]> = h.state().projects.runs().iter().map(|r| [r.spline_config.degree as f64, r.result.rms_deviation()]).collect();
+    fitted.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(fitted.iter().map(|p| p[0]).collect::<Vec<_>>(), [5.0, 6.0, 7.0, 8.0]);
+    // The same sweep switched on again: its chart holds every run it made.
+    sweep(&mut h);
+    assert_eq!(h.state().comparison.points, fitted);
+}
+
+/// The chart of a sweep of tolerance searches joins only the searches of
+/// its settings: those of another tolerance are no points of it, nor does
+/// the later of two at one degree hide the sweep's own (review finding
+/// 286).
+#[test]
+fn a_sweep_of_searches_charts_only_its_own_tolerance() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_log_view(2);
+    h.run_steps(2);
+    let sweep = |h: &mut Harness<'static, App>, tolerance: f64, from: usize, to: usize| {
+        {
+            let s = &mut h.state_mut().settings;
+            (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, tolerance);
+            s.degree.value.set(from);
+        }
+        h.run_steps(2);
+        {
+            let s = &mut h.state_mut().settings;
+            s.degree.toggle(true);
+            s.degree.end.set(to);
+        }
+        h.run_steps(4);
+    };
+    sweep(&mut h, 1e-3, 4, 5);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    sweep(&mut h, 1e-4, 5, 6);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let of = |h: &Harness<'static, App>, tolerance: f64| {
+        let p = &h.state().projects;
+        let mut points: Vec<[f64; 2]> = p
+            .searches()
+            .iter()
+            .filter(|s| s.tolerance() == tolerance)
+            .map(|s| [s.spline_config.degree as f64, p.search_result(s).unwrap().result.rms_deviation()])
+            .collect();
+        points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        points
+    };
+    assert_eq!((of(&h, 1e-3).len(), of(&h, 1e-4).len()), (2, 2));
+    // The first sweep switched on again: its own two searches.
+    sweep(&mut h, 1e-3, 4, 5);
+    assert_eq!(h.state().comparison.points, of(&h, 1e-3));
+    sweep(&mut h, 1e-4, 5, 6);
+    assert_eq!(h.state().comparison.points, of(&h, 1e-4));
+}

@@ -6,10 +6,9 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use web_time::Instant;
 
-use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
-use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
+use spline_airfoil_designer::models::{same_fit_settings, FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::fitted_junctions;
 use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
 use spline_airfoil_designer::BSpline;
@@ -1073,21 +1072,29 @@ impl App {
     }
 
     /// `(axis value, comparison error)` of the runs of the airfoil on screen
-    /// that match the configuration in everything but the swept settings,
-    /// sorted; of runs at the same swept values the latest counts. A mix
-    /// was not fitted with any settings, so it is no point of a sweep.
+    /// that a step of this sweep would fit again, sorted; of runs at the same
+    /// swept values the latest counts. A run is a point where the sweep's
+    /// settings with the run's own values of the swept settings, as a step
+    /// is made of them ([`combination_configs`]: with Bézier the count
+    /// follows the degree), are the run's by the rule by which a fit takes
+    /// an earlier one's place ([`same_fit_settings`]: as the optimizer reads
+    /// them, the continuity as fitted on the run's own cut). A tolerance
+    /// sweep compares searches (each as its settings and the fit it ended
+    /// on), so a search within another tolerance or metric is none of its
+    /// points. A mix was not fitted with any settings, so it is no point of
+    /// a sweep.
     pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<[f64; 2]> {
-        let fixed = |c: &SplineConfig, o: &OptimizationConfig, a: Axis| match a {
-            Axis::ControlPoints => c.num_control_points as f64,
-            Axis::Degree => c.degree as f64,
-            Axis::Sections => c.num_sections as f64,
-            Axis::Smoothing => o.smoothing_weight,
+        let setting = |run: &Run, a: Axis| match a {
+            Axis::ControlPoints => AxisValue::Int(run.spline_config.num_control_points),
+            Axis::Degree => AxisValue::Int(run.spline_config.degree),
+            Axis::Sections => AxisValue::Int(run.spline_config.num_sections),
+            Axis::Smoothing => AxisValue::Float(run.optimization_config.smoothing_weight),
         };
         let value_of = |run: &Run, a: Axis| match a {
             // A search's: per section, of the fit it ended on, as the runs
             // plot has it.
             Axis::ControlPoints if run.optimization_config.tolerance.is_some() => run.control_points_per_section() as f64,
-            _ => fixed(&run.spline_config, &run.optimization_config, a),
+            _ => setting(run, a).as_f64(),
         };
         let mut by_values: Vec<(Vec<f64>, [f64; 2])> = Vec::new();
         // A tolerance sweep compares searches (each as its settings and the
@@ -1100,41 +1107,10 @@ impl App {
             self.projects.runs().iter().map(|r| &**r).collect()
         };
         for run in candidates.into_iter().filter(|r| self.projects.of_current(r.airfoil) && !r.is_mix()) {
-            let (c, o) = (&run.spline_config, &run.optimization_config);
-            // The continuity as fitted on the run's own cut, as a refit
-            // compares it ([`Run::same_fit`]): a run whose settings say G2 at
-            // a sharp nose of two sections is G0 there, as a fit of the
-            // sweep's G3 is, and a run of an older file kept the G0 it was
-            // fitted with. The sweep's settings at the run's section count
-            // (a list per junction is of one section count); without a cut,
-            // both as they are.
-            let at = SplineConfig {
-                num_sections: c.num_sections,
-                junction_continuity: if c.num_sections == base.num_sections { base.junction_continuity.clone() } else { Vec::new() },
-                ..base.clone()
-            };
-            let as_fitted = |config: &SplineConfig| run.cut.as_ref().map_or_else(|| config.clone(), |cut| config.as_fitted(&cut.seams));
-            let (fitted, wanted) = (as_fitted(c), as_fitted(&at));
-            // Along the sections axis the junction count changes: compare the
-            // continuity setting instead of the junctions themselves.
-            let same_junctions = c.split_at_corners == base.split_at_corners
-                && if swept.contains(&Axis::Sections) {
-                    fitted.continuity == wanted.continuity && fitted.geometric_continuity == wanted.geometric_continuity
-                } else {
-                    fitted.junction_specs() == wanted.junction_specs()
-                };
-            let others_equal = [Axis::ControlPoints, Axis::Degree, Axis::Sections, Axis::Smoothing]
-                .into_iter()
-                .filter(|a| !swept.contains(a))
-                .all(|a| fixed(c, o, a) == fixed(base, opt, a));
-            let belongs = o.optimizer == opt.optimizer
-                && same_junctions
-                && o.tolerance.is_some() == opt.tolerance.is_some()
-                && o.knot_placement == opt.knot_placement
-                && (o.knot_placement != KnotPlacement::Free || o.min_knot_gap == opt.min_knot_gap)
-                && o.parameterization == opt.parameterization
-                && others_equal;
-            if !belongs {
+            let combo: Combination = swept.iter().map(|&a| (a, setting(run, a))).collect();
+            let (step, step_opt) = combination_configs(base, opt, &combo);
+            let seams = run.cut.as_ref().map(|cut| cut.seams.as_slice());
+            if !same_fit_settings((&step, &step_opt), (&run.spline_config, &run.optimization_config), seams) {
                 continue;
             }
             let key: Vec<f64> = swept.iter().map(|a| value_of(run, *a)).collect();
