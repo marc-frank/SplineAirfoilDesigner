@@ -310,6 +310,11 @@ actions-fit-stopped = the fit stopped unexpectedly
 actions-cancelled-before-first-step = cancelled before the first step
 actions-worker-did-not-start = the fitting worker did not start: { $error }
 actions-could-not-start = The app could not start: { $error }
+# The message box after an error ended the app on the desktop (crash.rs):
+# its title, and its text with and without the file it is written to.
+actions-crashed-title = The app stopped
+actions-crashed = An error stopped the app, and changes that were not saved are lost. What happened is written in { $path }.
+actions-crashed-unwritten = An error stopped the app, and changes that were not saved are lost.
 
 ## Comparing runs (compare.rs)
 

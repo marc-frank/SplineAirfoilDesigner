@@ -12,6 +12,8 @@ mod axes;
 mod chain;
 mod chime;
 mod compare;
+#[cfg(not(target_arch = "wasm32"))]
+mod crash;
 mod dialogs;
 mod explorer;
 mod fitting;
@@ -97,6 +99,8 @@ fn files_to_open(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<std:
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    // Every panic is written down, from the start.
+    crash::record_panics(crash::file());
     // Before eframe opens its own state and the app its settings.
     migrate::carry_over(&migrate::files());
     let files = files_to_open(std::env::args_os().skip(1));
@@ -110,28 +114,36 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
-    eframe::run_native(
-        spline_airfoil_designer::APP_NAME,
-        options,
-        Box::new(move |cc| {
-            // Cmd+Q, Quit in the Dock and logging out close the window,
-            // which asks, where leaving would lose work.
-            #[cfg(target_os = "macos")]
-            macos::hold_quit(&cc.egui_ctx);
-            // So does the end of a Windows session (signing out, restarting).
-            #[cfg(windows)]
-            if let Some(window) = parent::window_of(cc) {
-                windows_session::install(window, leaving::loses_work);
-            }
-            let mut app = app::App::new(cc);
-            // As files dropped together open: a project among them alone,
-            // else the airfoils, one alone or several in the load window.
-            if !files.is_empty() {
-                app.open_airfoil_paths(&files);
-            }
-            Ok(Box::new(app))
-        }),
-    )
+    let run = move || {
+        eframe::run_native(
+            spline_airfoil_designer::APP_NAME,
+            options,
+            Box::new(move |cc| {
+                // Cmd+Q, Quit in the Dock and logging out close the window,
+                // which asks, where leaving would lose work.
+                #[cfg(target_os = "macos")]
+                macos::hold_quit(&cc.egui_ctx);
+                // So does the end of a Windows session (signing out, restarting).
+                #[cfg(windows)]
+                if let Some(window) = parent::window_of(cc) {
+                    windows_session::install(window, leaving::loses_work);
+                }
+                let mut app = app::App::new(cc);
+                // As files dropped together open: a project among them alone,
+                // else the airfoils, one alone or several in the load window.
+                if !files.is_empty() {
+                    app.open_airfoil_paths(&files);
+                }
+                Ok(Box::new(app))
+            }),
+        )
+    };
+    // A panic on the window's thread ends the app: it is told once the
+    // window is gone, and the app ends as it would have.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|panic| {
+        crash::tell(&*panic);
+        std::panic::resume_unwind(panic)
+    })
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

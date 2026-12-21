@@ -506,6 +506,15 @@ pub(crate) enum ToRead {
 }
 
 impl ToRead {
+    /// The file's name, as the load window lists it.
+    fn name(&self) -> String {
+        match self {
+            ToRead::Path(path) => file_name(path),
+            ToRead::Read(f) => f.name.clone(),
+            ToRead::Unread(unread) => unread.source.clone(),
+        }
+    }
+
     /// The file read, to load aligned to its data or not, for the load
     /// window; why not.
     fn read(self, align: bool) -> std::result::Result<ReadReport, Unread> {
@@ -543,6 +552,8 @@ impl ToRead {
 /// nothing is loaded, as the load window's Cancel loads nothing.
 pub struct ReadingAirfoils {
     batch: Batch<ToRead, std::result::Result<ReadReport, Unread>>,
+    /// The files' names, in the batch's order.
+    names: Vec<String>,
     align: bool,
 }
 
@@ -634,6 +645,8 @@ pub struct Exporting {
 /// written (the browser has written none yet).
 pub struct SavingSplines {
     batch: Batch<SplineTask, SplineWritten>,
+    /// The files' names, in the batch's order.
+    names: Vec<String>,
     folder: SplineFolder,
     /// Files there already that were skipped.
     skipped: usize,
@@ -877,9 +890,10 @@ impl App {
     /// reads them between its frames.
     fn begin_reading(&mut self, files: Vec<ToRead>) {
         let align = self.load_align();
+        let names = files.iter().map(ToRead::name).collect();
         let mut batch = Batch::new(files, move |file: ToRead| file.read(align));
         batch.spawn(self.work_threads);
-        let mut reading = ReadingAirfoils { batch, align };
+        let mut reading = ReadingAirfoils { batch, names, align };
         if behind_bar(reading.read(self.file_slice), reading.progress()) {
             self.show_progress(tf("actions-opening-files", &[("count", count(reading.count()))]));
             self.dialog = Some(Dialog::ReadingAirfoils(reading));
@@ -889,9 +903,14 @@ impl App {
     }
 
     /// The load window for the files read (what is left of them is read now).
+    /// A file whose reading failed with a panic is listed as not read, with
+    /// what the panic says.
     pub fn finish_reading(&mut self, reading: ReadingAirfoils) {
-        let ReadingAirfoils { batch, align } = reading;
-        self.dialog = Some(Dialog::LoadMany(crate::dialogs::LoadMany::new(batch.finish(), align)));
+        let ReadingAirfoils { batch, names, align } = reading;
+        let read = batch.finish().into_iter().zip(names).map(|(read, source)| {
+            read.unwrap_or_else(|panic| Err(Unread { reason: cannot_open(&source, &panic), source }))
+        });
+        self.dialog = Some(Dialog::LoadMany(crate::dialogs::LoadMany::new(read.collect(), align)));
     }
 
     /// Whether the load window aligns airfoils at first: the user's last
@@ -1540,9 +1559,10 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             tasks.push(SplineTask { file });
         }
+        let names = tasks.iter().map(|t| t.file.name.clone()).collect();
         let mut batch = Batch::new(tasks, SplineTask::write);
         batch.spawn(self.work_threads);
-        let mut saving = SavingSplines { batch, folder, skipped };
+        let mut saving = SavingSplines { batch, names, folder, skipped };
         if behind_bar(saving.write(self.file_slice), saving.progress()) {
             self.show_progress(tf("actions-saving-splines", &[("count", count(saving.count())), ("folder", saving.folder().into())]));
             self.dialog = Some(Dialog::SavingSplines(saving));
@@ -1554,10 +1574,11 @@ impl App {
     /// Writes what is left of the splines being saved and says what was
     /// saved (the browser writes them now, and says so later).
     pub fn finish_saving_splines(&mut self, saving: SavingSplines) {
-        let SavingSplines { batch, folder, skipped } = saving;
+        let SavingSplines { batch, names, folder, skipped } = saving;
         let (mut done, mut failed) = (Vec::new(), Vec::new());
-        for written in batch.finish() {
-            match written {
+        for (written, name) in batch.finish().into_iter().zip(names) {
+            // A writing that failed with a panic failed, with what it says.
+            match written.unwrap_or_else(|panic| Err((name, panic))) {
                 Ok(file) => done.push(file),
                 Err(failure) => failed.push(failure),
             }
@@ -1573,7 +1594,7 @@ impl App {
     /// writes them all together at the end, so none is.
     pub fn cancel_saving_splines(&mut self, saving: SavingSplines) {
         let count = saving.count();
-        let SavingSplines { batch, folder, skipped } = saving;
+        let SavingSplines { batch, folder, skipped, .. } = saving;
         let written = batch.stop();
         if cfg!(target_arch = "wasm32") {
             return self.set_status(i18n::s("actions-save-cancelled"));
@@ -2635,6 +2656,35 @@ fn chord_decimals(chord: f64) -> i32 {
     } else {
         6
     }
+}
+
+/// A file whose reading ends in a panic is listed in the load window as
+/// not read, with what the panic says, beside the files read; the window,
+/// and the reading of the others, go on.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn a_file_whose_reader_panics_is_listed_as_not_read() {
+    let mut h = crate::ui_tests::harness();
+    h.run_steps(2);
+    let naca = Naca4::new("2412", true).unwrap().points(41);
+    let text = format!("naca2412\n{}", naca.iter().map(|p| format!("{} {}", p.x, p.y)).collect::<Vec<_>>().join("\n"));
+    let file = |name: &str| ToRead::Read(ReadFile { name: name.into(), bytes: Ok(text.clone().into_bytes()), path: None, folder: false });
+    let files = vec![file("good.dat"), file("trips.dat"), file("fine.dat")];
+    let names = files.iter().map(ToRead::name).collect();
+    let mut batch = Batch::new(files, |file: ToRead| {
+        if file.name() == "trips.dat" {
+            panic!("the reader tripped");
+        }
+        file.read(false)
+    });
+    batch.spawn(2);
+    h.state_mut().finish_reading(ReadingAirfoils { batch, names, align: false });
+    let Some(Dialog::LoadMany(window)) = &h.state().dialog else { panic!("the load window") };
+    let listed: Vec<_> = window.files.iter().map(|f| f.as_ref().map(|r| r.source.clone()).map_err(|u| (u.source.clone(), u.reason.clone()))).collect();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed[1], Err(("trips.dat".to_string(), "Cannot open trips.dat: the reader tripped".to_string())));
+    assert!(listed[0].is_ok() && listed[2].is_ok(), "{listed:?}");
+    h.run_steps(2);
 }
 
 #[cfg(test)]
