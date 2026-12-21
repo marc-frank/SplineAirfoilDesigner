@@ -4321,4 +4321,7 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     assert!(plan.len() == 1 && plan[0].contains(".mix."), "Save splines writes the mix selected in the list, not the log's runs: {plan:?}");
     assert_eq!(h.state().mix_run_target(), Some(numbers[1]), "Adjust mix opens the mix selected");
     assert!(h.state().projects.runs().len() > fits.len(), "nothing was removed");
+    // With no mix selected in the list, Adjust mix says what it takes there.
+    h.state_mut().mix.selected.clear();
+    assert_eq!(h.state().adjust_why_not().as_deref(), Some("Select one mix in the list first: Adjust mix opens a stored mix"));
 }
