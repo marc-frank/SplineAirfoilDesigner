@@ -6,9 +6,13 @@
 //! procedure answers here instead: while leaving would lose work
 //! ([`crate::leaving`]) it refuses, names the reason Windows shows beside
 //! the app ("Unsaved changes"), and tells the window to close, as its close
-//! button does, so that the app asks about changes not saved as it does
-//! there. Once the window has closed, the session goes on ending. A session
-//! that is ended by force (ENDSESSION_CRITICAL) cannot be held.
+//! button does. In signing out, restarting or shutting down, Windows
+//! meanwhile lists the app with that reason over the whole screen. A window
+//! that closes while Windows still waits (a fit cancelled, the export's
+//! file written) lets the session go on ending; the app's question about
+//! changes not saved is answered after Cancel in that list, which calls the
+//! end of the session off. A session that is ended by force
+//! (ENDSESSION_CRITICAL) cannot be held.
 
 const WM_CLOSE: u32 = 0x0010;
 const WM_QUERYENDSESSION: u32 = 0x0011;
