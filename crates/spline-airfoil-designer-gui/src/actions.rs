@@ -1245,8 +1245,9 @@ impl App {
         }
     }
 
-    /// The NACA airfoil `code` with `per_side` points a side made and
-    /// offered as an airfoil read is (New NACA airfoil's Create).
+    /// Makes the NACA airfoil `code` with `per_side` points a side and
+    /// puts it on screen as an airfoil of the project (New NACA airfoil's
+    /// Create).
     pub fn new_naca_airfoil(&mut self, code: &str, per_side: usize, closed: bool) {
         if self.refused(Command::NewNaca) {
             return;

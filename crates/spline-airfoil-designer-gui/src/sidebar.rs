@@ -1247,17 +1247,18 @@ impl App {
                 self.on_cancel();
             }
         } else {
-            // Without an airfoil there is nothing to fit: the plan line
-            // says how to start.
-            let ready = self.airfoil.is_some();
-            let tip = crate::i18n::s(if ready { "sidebar-fit-tip" } else { "window-open-airfoil-to-fit" });
+            // Fit spline's command says whether it is available, its reason
+            // the tooltip (without an airfoil there is nothing to fit, and
+            // the plan line says how to start), its key and what it does.
+            let why = Command::FitSpline.why_not(self);
+            let tip = why.as_deref().unwrap_or(crate::i18n::s("sidebar-fit-tip"));
             // The chevron opens the fits of several airfoils, each item
             // with why it is not available; with no project there are none.
             let more_ready = !self.projects.airfoils().is_empty();
             let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
             let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
             let entries = [(all.as_str(), ""), (selected.as_str(), "")];
-            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), "Ctrl+Enter", reach, ready, fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
+            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), Command::FitSpline.key(self.mode), reach, why.is_none(), fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
                 widgets::alt_down_opens(ui, more);
                 egui::Popup::menu(more)
                     .style(crate::app::menu_items_style(&p))
@@ -1272,7 +1273,7 @@ impl App {
             // the fields, drawn after this area, take what was typed into
             // them first.
             if fit.on_hover_text(tip).clicked() {
-                self.fit_requested = true;
+                Command::FitSpline.run(self, ui.ctx());
             }
             more.on_hover_text(more_tip);
         }
