@@ -93,6 +93,10 @@ actions-opened-project =
        *[other] geöffnet. Das Meldungsprotokoll führt die beim Import vorgenommenen Änderungen auf.
     }
 
+# Erneut geöffnet, nachdem seine Änderungen in die Datei gespeichert wurden:
+# Sie enthält das Projekt, wie es ist, und es bleibt geöffnet.
+actions-saved-open = { $name } gespeichert; es ist das geöffnete Projekt
+
 ## Profile des Projekts
 
 actions-fit-runs-switch = Zuerst die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen

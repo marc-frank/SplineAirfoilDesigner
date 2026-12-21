@@ -94,6 +94,10 @@ actions-opened-project =
        *[other] . The message log lists the changes its import made.
     }
 
+# Opened again after its changes were saved to the file: the file holds the
+# project as it is, which stays open.
+actions-saved-open = Saved { $name }; it is the project that is open
+
 ## Airfoils of the project
 
 actions-fit-runs-switch = Cancel the fit first (Esc) to show another airfoil
