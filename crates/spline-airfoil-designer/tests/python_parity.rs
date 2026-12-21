@@ -29,7 +29,19 @@ fn airfoil_reader_matches_python() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("fixtures/airfoil_texts.json")).unwrap();
     let mut placed_otherwise = 0;
     for (i, case) in cases.iter().enumerate() {
-        let text = case["text"].as_str().unwrap();
+        let mut text = case["text"].as_str().unwrap();
+        // Python made every comma a dot in a line with no dot and two fields
+        // or more, so it lost the lines in which a comma separates the
+        // numbers there (`1D+00, -2d-17`, `(1,00000000, -0,00000000)`);
+        // Rust makes a comma a dot only between two digits and reads them.
+        // These files with Python's dots read as Python read them.
+        let commas_made_dots;
+        if [58, 305, 419, 474].contains(&i) {
+            commas_made_dots = with_python_commas(text);
+            let python = parse_airfoil_text(&commas_made_dots, Some("file")).map_or(0, |p| p.read_points.len());
+            assert!(parse_airfoil_text(text, Some("file")).unwrap().read_points.len() > python, "case {i}\n{text}");
+            text = &commas_made_dots;
+        }
         let parsed = parse_airfoil_text(text, Some("file"));
         match (&case["coords"], parsed) {
             (Value::Null, None) => {}
@@ -93,6 +105,20 @@ fn airfoil_reader_matches_python() {
     // Normalize places every file exactly by the farthest-point rule, one
     // within 5e-3 of a unit chord too (Python kept those as written).
     assert_eq!(placed_otherwise, 81);
+}
+
+/// `text` with Python's commas: in a line whose numbers have no dot and
+/// are two fields or more, every comma a dot.
+fn with_python_commas(text: &str) -> String {
+    let lines = text.lines().map(|line| {
+        let content = line.split('#').next().unwrap();
+        if content.contains(',') && !content.contains('.') && content.replace(';', " ").split_whitespace().count() >= 2 {
+            format!("{}{}", content.replace(',', "."), &line[content.len()..])
+        } else {
+            line.to_string()
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// The same points to within rounding.
