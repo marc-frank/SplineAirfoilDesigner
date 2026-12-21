@@ -23,10 +23,13 @@ mod job;
 mod keys;
 #[cfg(test)]
 mod language_sweep;
+mod leaving;
 mod locale;
 mod log;
 #[cfg(windows)]
 mod logitech;
+#[cfg(target_os = "macos")]
+mod macos;
 mod measuring;
 mod messages;
 mod mix_list;
@@ -107,6 +110,10 @@ fn main() -> eframe::Result {
         spline_airfoil_designer::APP_NAME,
         options,
         Box::new(move |cc| {
+            // Cmd+Q, Quit in the Dock and logging out close the window,
+            // which asks, where leaving would lose work.
+            #[cfg(target_os = "macos")]
+            macos::hold_quit(&cc.egui_ctx);
             let mut app = app::App::new(cc);
             // As files dropped together open: a project among them alone,
             // else the airfoils, one alone or several in the load window.

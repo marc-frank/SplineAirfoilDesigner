@@ -7,6 +7,7 @@
 i18n-key-ctrl = Ctrl
 i18n-key-shift = Shift
 i18n-key-alt = Alt
+i18n-key-cmd = Cmd
 i18n-key-enter = Enter
 i18n-key-esc = Esc
 i18n-key-delete = Delete

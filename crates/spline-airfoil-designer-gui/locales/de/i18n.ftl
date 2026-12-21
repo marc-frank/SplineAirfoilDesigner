@@ -7,6 +7,7 @@
 i18n-key-ctrl = Strg
 i18n-key-shift = Umschalt
 i18n-key-alt = Alt
+i18n-key-cmd = Befehl
 i18n-key-enter = Eingabe
 i18n-key-esc = Esc
 i18n-key-delete = Entf

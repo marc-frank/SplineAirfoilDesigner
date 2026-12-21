@@ -6663,6 +6663,34 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     assert_eq!(in_file(), [10, 8]);
 }
 
+/// Leaving the app would lose work while changes are not saved or a fit
+/// runs: what the ways out that do not pass the window's close go by
+/// (Cmd+Q on macOS, the browser's question before the page is left), as
+/// the project is changed, fitted and saved (review finding 174).
+#[test]
+fn leaving_would_lose_work_while_changes_are_unsaved_or_a_fit_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness();
+    h.run_steps(2);
+    assert!(!h.state().leaving_loses_work(), "nothing to lose");
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert!(h.state().leaving_loses_work(), "an airfoil added");
+    h.state_mut().projects.path = Some(dir.path().join("a.splineairfoil"));
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    assert!(!h.state().projects.modified);
+    assert!(!h.state().leaving_loses_work(), "saved");
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    assert!(h.state().leaving_loses_work(), "a fit runs");
+    finish(&mut h);
+    assert!(h.state().leaving_loses_work(), "its run is not saved");
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    assert!(!h.state().leaving_loses_work(), "saved again");
+}
+
 /// Saving over a file of an older format asks first: format 4 is what
 /// versions before 0.4 cannot open. Cancel leaves the file as it was;
 /// Convert saves the project to it, and a later Save does not ask again.

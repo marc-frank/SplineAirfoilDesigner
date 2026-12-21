@@ -16,6 +16,11 @@ pub struct Group {
 /// them, goes to a tab, or closes the page): not the page's.
 const BROWSERS_OWN: [&str; 5] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+1", "Ctrl+2", "Alt+F4"];
 
+/// The key that ends the app: Alt+F4 closes the window on Windows and
+/// Linux; on macOS Cmd+Q is the application menu's Quit, which asks as the
+/// window's close does (`macos.rs`).
+pub const EXIT: &str = if cfg!(target_os = "macos") { "Cmd+Q" } else { "Alt+F4" };
+
 /// The groups, in the order the window lists them.
 pub const GROUPS: [Group; 13] = [
     Group {
@@ -44,7 +49,7 @@ pub const GROUPS: [Group; 13] = [
             ("keys-preferences", "Ctrl+,"),
             ("keys-shortcuts", "F1"),
             ("keys-open-menu", "Alt and its underlined letter"),
-            ("keys-exit", "Alt+F4"),
+            ("keys-exit", EXIT),
         ],
     },
     Group {

@@ -1300,7 +1300,7 @@ impl App {
             (crate::i18n::s("menu-save-splines"), ""),
             (crate::i18n::s("menu-export-cad"), "Ctrl+E"),
             (crate::i18n::s("menu-export-parquet"), ""),
-            (crate::i18n::s("menu-exit"), "Alt+F4"),
+            (crate::i18n::s("menu-exit"), crate::keys::EXIT),
         ];
         // The browser has no Export runs as Parquet: it leaves the entry out.
         let export_parquet = crate::i18n::s("menu-export-parquet");
@@ -2218,8 +2218,7 @@ impl eframe::App for App {
         if self.fitting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        #[cfg(target_arch = "wasm32")]
-        crate::web::set_unsaved(self.fitting() || self.has_unsaved());
+        crate::leaving::set(self.leaving_loses_work());
         if std::mem::take(&mut self.close_now) {
             self.close_window(&ctx);
         } else if !main_hidden(&ctx) {
@@ -2249,6 +2248,9 @@ impl eframe::App for App {
             self.wheel.lock().unwrap().stop();
             self.answer_close(ctx, true);
         }
+        // Also while the window is hidden, when `ui` is not called: a sweep
+        // that goes on there adds runs to save.
+        crate::leaving::set(self.leaving_loses_work());
     }
 }
 
