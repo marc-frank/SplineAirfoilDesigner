@@ -246,8 +246,8 @@ window-sweep-searches = { $count ->
        *[other] { $count } Toleranzsuchen
     }: { $parts }.
 window-sweep-left-out = { $count ->
-        [one] 1 Kombination entfällt: zu wenige Kontrollpunkte für ihren Grad und ihre Übergänge.
-       *[other] { $count } Kombinationen entfallen: zu wenige Kontrollpunkte für ihren Grad und ihre Übergänge.
+        [one] 1 Kombination entfällt: zu wenige Kontrollpunkte für ihren Grad und ihre Übergänge oder ein zu niedriger Grad für ihre Stetigkeit.
+       *[other] { $count } Kombinationen entfallen: zu wenige Kontrollpunkte für ihren Grad und ihre Übergänge oder ein zu niedriger Grad für ihre Stetigkeit.
     }
 window-fit-words = { $count } Kontrollpunkte, Grad { $degree }
 window-fit-words-joined = { $count } Kontrollpunkte, Grad { $degree }, { $continuity }

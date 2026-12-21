@@ -1381,6 +1381,65 @@ fn a_sweep_ends_on_its_best_run() {
     assert_eq!(shown.optimization_config.smoothing_weight, 5e-12);
 }
 
+/// A sweep fits only settings that a fit and the project file take, so
+/// that every run it stores can be saved. Sections swept from 1 to 2 with
+/// the control points, at degree 2 and C3: the open sweep's rule looks at
+/// its fewest sections, one, which have no junction; two sections at C3
+/// need degree 3, and those combinations are left out, as those with too
+/// few control points are, and the plan and the status line say so.
+/// (Before, they were fitted: at a sharp nose the junction is joined with
+/// G0, the fits succeeded, and the project file refused their runs, so no
+/// save worked until they were deleted.)
+#[test]
+fn a_sweep_leaves_out_settings_a_fit_refuses() {
+    let mut h = harness();
+    // A wedge: a sharp nose and a blunt end.
+    let upper = (0..=30).map(|k| 1.0 - k as f64 / 30.0).map(|x| format!("{x:.6} {:.6}\n", 0.05 * x));
+    let lower = (1..=30).map(|k| k as f64 / 30.0).map(|x| format!("{x:.6} {:.6}\n", -0.05 * x));
+    h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
+    load_offered(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(1);
+        s.degree.value.set(2);
+    }
+    h.run_steps(2);
+    sweep_counts(&mut h, 10, 11);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(2);
+    }
+    h.run_steps(3);
+    let s = &h.state().settings;
+    assert_eq!((s.degree.value.value, s.continuity_spec(), s.sections.values()), (2, "C3".to_string(), vec![1, 2]));
+    let plan = h.state().plan_line();
+    assert!(
+        plan.starts_with("2 fits: ") && plan.ends_with(" 2 are left out, with too few control points for their degree and junctions or too low a degree for their continuity."),
+        "{plan}"
+    );
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let app = h.state();
+    let runs: Vec<(usize, usize)> = app.projects.runs().iter().map(|r| (r.spline_config.num_control_points, r.spline_config.num_sections)).collect();
+    assert_eq!(runs, [(10, 1), (11, 1)], "one section alone is fitted");
+    assert!(app.projects.runs().iter().all(|r| r.spline_config.clone().validated().is_ok()));
+    assert!(
+        app.status.starts_with("Fitted 2 runs in ")
+            && app.status.ends_with(" Left out 2 combinations with too few control points for their degree and junctions, or too low a degree for their continuity."),
+        "{}",
+        app.status
+    );
+    // Saved, and opened again with its runs.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wedge.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    assert!(!h.state().projects.modified, "{}", h.state().status);
+    assert_eq!(read_project(&path).runs.len(), 2);
+}
+
 /// Kept comb settings outside what their fields take (a settings file of
 /// another version, or edited) are brought inside when they are read.
 #[test]

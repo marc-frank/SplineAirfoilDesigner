@@ -1011,11 +1011,16 @@ pub type Combination = Vec<(Axis, AxisValue)>;
 
 /// The fits a sweep of `base` and `opt` makes, in order, and the
 /// combinations it leaves out: those with too few control points for
-/// their degree and junctions.
+/// their degree and junctions, and those whose settings a fit and the
+/// project file refuse ([`SplineConfig::validated`],
+/// [`OptimizationConfig::validated`]), such as a degree too low for the
+/// continuity of their junctions: the rules of an open sweep compare the
+/// degree with the junctions of its fewest sections alone
+/// ([`Settings::keep_curve_valid`]).
 pub fn sweep_fits(base: &SplineConfig, opt: &OptimizationConfig, axes: &[(Axis, Vec<AxisValue>)]) -> (Vec<Combination>, Vec<Combination>) {
     combinations(axes).into_iter().partition(|combo| {
-        let (c, _) = combination_configs(base, opt, combo);
-        c.num_control_points >= c.minimum_control_points()
+        let (c, o) = combination_configs(base, opt, combo);
+        c.num_control_points >= c.minimum_control_points() && c.validated().is_ok() && o.validated().is_ok()
     })
 }
 

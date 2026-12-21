@@ -466,13 +466,19 @@ impl Chain {
 
 /// Fits the airfoil's sections with the configured method. An error is
 /// said in the active language, the fitting library's too
-/// ([`crate::said::library`]).
+/// ([`crate::said::library`]). Settings the project file refuses
+/// ([`SplineConfig::validated`], [`OptimizationConfig::validated`]) are
+/// not fitted, also where the airfoil would let them be (a junction on a
+/// corner is joined with G0 whatever its continuity): no run is made that
+/// no save could write.
 pub fn run_optimization(
     config: &SplineConfig,
     options: &OptimizationConfig,
     airfoil: &AirfoilData,
     monitor: &mut dyn Monitor,
 ) -> Result<RawResult> {
+    config.clone().validated()?;
+    options.clone().validated()?;
     // A tolerance search for Bezier sections has a chain for every degree.
     if config.bezier && options.optimizer == OptimizerType::VarPro && options.tolerance.is_some() {
         return varpro::bezier_search(config, options, airfoil, monitor).map_err(crate::said::library_error);
@@ -592,6 +598,29 @@ pub(crate) mod tests {
         // An airfoil cut for other settings is not fitted as if it were.
         let three = SplineConfig { num_sections: 3, ..config.clone() };
         assert_eq!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).unwrap_err().0, "Expected 1 continuity entries, got 2.");
+    }
+
+    /// Settings the project file refuses are not fitted, also where the
+    /// airfoil would let them be: two sections at C3 need degree 3, and at
+    /// a sharp nose, which is joined with G0, degree 2 is refused all the
+    /// same, by either method. Fit settings it refuses are not fitted
+    /// either. No run is made that no save could write.
+    #[test]
+    fn settings_the_project_file_refuses_are_not_fitted() {
+        use crate::geometry::tests::wedge;
+        let config = SplineConfig { degree: 2, num_control_points: 10, ..SplineConfig::default() };
+        let airfoil = AirfoilData::new(wedge(0.005, None), config.split(), "", "", 5).unwrap();
+        assert!(airfoil.seams[0].corner, "the nose is a corner, joined with G0");
+        let three = SplineConfig { degree: 3, ..config.clone() };
+        let lsq = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..Default::default() };
+        for options in [OptimizationConfig::default(), lsq] {
+            let refused = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap_err().0;
+            assert_eq!(refused, "C3 continuity requires degree >= 3, got 2", "{}", options.optimizer);
+            assert!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).is_ok(), "{}", options.optimizer);
+        }
+        let wide = OptimizationConfig { min_knot_gap: 0.6, ..Default::default() };
+        let refused = run_optimization(&three, &wide, &airfoil, &mut Unmonitored).unwrap_err().0;
+        assert_eq!(refused, OptimizationConfig { min_knot_gap: 0.6, ..Default::default() }.validated().unwrap_err().0);
     }
 
     /// The continuity a run is labelled with is the one its chain joins its

@@ -255,8 +255,8 @@ window-sweep-searches = { $count ->
        *[other] { $count } tolerance searches
     }: { $parts }.
 window-sweep-left-out = { $count ->
-        [one] 1 is left out, with too few control points for its degree and junctions.
-       *[other] { $count } are left out, with too few control points for their degree and junctions.
+        [one] 1 is left out, with too few control points for its degree and junctions or too low a degree for its continuity.
+       *[other] { $count } are left out, with too few control points for their degree and junctions or too low a degree for their continuity.
     }
 # What the running job does ($nth is the English ordinal suffix's
 # category of $n: one, two, few or other).
