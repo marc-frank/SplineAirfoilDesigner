@@ -2,10 +2,11 @@
 //! ends the app is told. The Windows release has no console, so the window
 //! vanished without a word before. Every panic, of any thread, is added to
 //! `crash.txt` in the settings folder (beside `settings.json`) with its
-//! thread and backtrace; the panics of a fit, of a file read or written and
-//! of the export are caught where they run and said in the window. One on
-//! the window's thread ends the app: `main` catches it once the window is
-//! gone and says so in a message box of the system that names the file.
+//! thread and backtrace; the panics of a fit, of the airfoil reader, of
+//! Save splines of the selected runs and of the export are caught where
+//! they run and said in the window. Any other on the window's thread ends
+//! the app: `main` catches it once the window is gone and says so in a
+//! message box of the system, which names the file where it was written.
 
 use std::any::Any;
 use std::backtrace::Backtrace;
