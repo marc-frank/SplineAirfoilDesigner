@@ -4297,11 +4297,14 @@ fn own_window_key(h: &mut Harness<'static, App>, key: egui::Key) {
     h.run_steps(2);
 }
 
-/// The text of the text input of the dialog's own window, as last drawn.
+/// The text of the text input of the dialog's own window that has the
+/// keys, else of its first, as last drawn.
 fn own_window_field_text() -> Option<String> {
     OWN_WINDOW.with(|w| {
         let w = w.borrow();
-        let input = w.drawn.as_ref()?.nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::TextInput)?;
+        let drawn = w.drawn.as_ref()?;
+        let inputs = || drawn.nodes.iter().filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput);
+        let input = inputs().find(|(id, _)| *id == drawn.focus).or_else(|| inputs().next())?;
         input.1.value().map(str::to_string)
     })
 }
@@ -4315,9 +4318,11 @@ fn own_window_field_has_keys() -> bool {
 /// Closed by its window's X, a dialog shown in a window of its own (the
 /// desktop) closes as by its Close or Cancel button: a number field takes
 /// what was typed into it first. Preferences applies 0 typed into
-/// Scrolling; Export CAD drops a scale typed with itself, and shows the
-/// scale it had when it opens again (review finding 57), also after a
-/// text it could not read and kept (review finding 64).
+/// Scrolling, and the X closes it also while Scrolling keeps a text it
+/// cannot read, which holds back Close; Export CAD drops a scale typed
+/// with itself, and shows the scale it had when it opens again (review
+/// finding 57), also after a text it could not read and kept (review
+/// finding 64).
 #[test]
 fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     let mut h = harness();
@@ -4341,6 +4346,30 @@ fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     h.run_steps(3);
     assert!(h.state().preferences.is_none(), "the X closed Preferences");
     assert_eq!(h.state().scroll_ms, 0, "and it took the 0 typed");
+    // A text Scrolling cannot read holds back Close, its default button,
+    // not the X: Preferences closes, and the text goes with it.
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    for _ in 0..12 {
+        if own_window_field_has_keys() {
+            break;
+        }
+        own_window_key(&mut h, egui::Key::Tab);
+    }
+    OWN_WINDOW.with(|w| {
+        let events = &mut w.borrow_mut().events;
+        for pressed in [true, false] {
+            events.push(egui::Event::Key { key: egui::Key::A, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        }
+        events.push(egui::Event::Text("abc".into()));
+    });
+    h.run_steps(2);
+    own_window_key(&mut h, egui::Key::Tab);
+    assert_eq!((own_window_field_text().as_deref(), own_window_field_has_keys()), (Some("abc"), true), "the text kept, with the keys");
+    OWN_WINDOW.with(|w| w.borrow_mut().close = true);
+    h.run_steps(3);
+    assert!(h.state().preferences.is_none(), "the X closed Preferences");
+    assert_eq!(h.state().scroll_ms, 0);
     // Export CAD: a scale typed, then the X, exports nothing and keeps
     // nothing for the next opening.
     h.state_mut().new_naca_airfoil("2412", 81, true);
