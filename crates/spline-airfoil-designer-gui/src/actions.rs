@@ -371,8 +371,9 @@ pub enum SaveAnswer {
     Changed(PathBuf),
     /// The picker that asked where to save was cancelled.
     Cancelled,
-    /// It failed: why, as the status line says it.
-    Failed(String),
+    /// It failed: why, as the status line says it; `emptied` when a file
+    /// the picker chose is left empty.
+    Failed { why: String, emptied: bool },
     /// Given up before it ended (Cancel, or a failure the status line
     /// already says): what to say of a file the picker chose, which is
     /// left empty, if there is one.
@@ -1753,14 +1754,18 @@ impl App {
 
     /// Whether leaving the app now would lose work, for the ways out that
     /// do not ask as the window's close does ([`crate::leaving`]): changes
-    /// not saved ([`Self::has_unsaved`]), a fit running, or on the desktop
-    /// runs being exported, whose file would be left unfinished.
+    /// not saved ([`Self::has_unsaved`]), a fit running, on the desktop
+    /// runs being exported, whose file would be left unfinished, and in
+    /// the browser a save of the project it has yet to answer
+    /// ([`SavedLater`]): leaving the page gives it up, and a file the save
+    /// picker chose, which the browser emptied when it was chosen, stays
+    /// empty.
     pub fn leaving_loses_work(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
             return true;
         }
-        self.fitting() || self.has_unsaved()
+        self.fitting() || self.has_unsaved() || !self.saved_later.is_empty()
     }
 
     /// True when nothing unsaved is lost (or the user already said so).
@@ -2348,7 +2353,9 @@ impl App {
     /// it, a change made since is not in the file, and what waited for
     /// the save goes on only where the project it was of is open and holds
     /// nothing the file does not. Written, the file is the project's file
-    /// from now on, unless a later save of it was written first.
+    /// from now on, unless a later save of it was written first. A save
+    /// that left a file empty leaves the project unsaved: that file may be
+    /// the one that held it.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn save_answered(&mut self, number: u64, answer: SaveAnswer) {
         let later = self.saved_later.iter().position(|l| l.number == number).map(|i| self.saved_later.remove(i));
@@ -2381,9 +2388,17 @@ impl App {
                 None => self.fail(tf("actions-not-saved-changed", &[("name", file_name(&path).into())])),
             },
             SaveAnswer::Cancelled => self.set_status(i18n::t("window-save-cancelled")),
-            SaveAnswer::Failed(why) => self.fail(why),
+            SaveAnswer::Failed { why, emptied } => {
+                if emptied && ours.is_some() {
+                    self.projects.modified = true;
+                }
+                self.fail(why);
+            }
             SaveAnswer::GivenUp { emptied: None } => {}
             SaveAnswer::GivenUp { emptied: Some(note) } => {
+                if ours.is_some() {
+                    self.projects.modified = true;
+                }
                 // Said after what the status line says of the save (it
                 // was cancelled, or why it failed), which stays.
                 let said = self.status.trim_end().to_string();

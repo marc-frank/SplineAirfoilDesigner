@@ -1615,6 +1615,62 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
     assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/6/later.asfproj")));
 }
 
+/// In the browser a save of the project that is not answered yet is work
+/// that leaving the page would lose, and one that left a file the picker
+/// chose empty leaves the project unsaved: Chrome and Edge empty such a
+/// file as soon as it is chosen, and it may be the one that held the
+/// project.
+#[test]
+fn a_save_that_left_a_file_empty_leaves_the_project_unsaved() {
+    use crate::actions::SaveAnswer;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let saved = |h: &mut Harness<'static, App>, number| {
+        browser_save(h, number, None);
+        h.state_mut().save_answered(number, SaveAnswer::Written("fsa/1/wing.asfproj".into()));
+        assert!(!h.state().projects.modified && !h.state().leaving_loses_work());
+    };
+    saved(&mut h, 1);
+    // Saved as, over its own file, until the browser answers: leaving the
+    // page would give the save up.
+    browser_save(&mut h, 2, None);
+    assert!(h.state().leaving_loses_work() && !h.state().has_unsaved());
+    // Cancelled while it was written, the file chosen: left empty.
+    let note = "wing.asfproj is left empty: the browser empties a file as soon as it is chosen to save to.";
+    h.state_mut().set_status("Save cancelled");
+    h.state_mut().save_answered(2, SaveAnswer::GivenUp { emptied: Some(note.into()) });
+    assert!(h.state().projects.modified && h.state().has_unsaved() && h.state().leaving_loses_work());
+    assert_eq!(h.state().status, format!("Save cancelled. {note}"));
+    // A save that failed and left the chosen file empty: the same.
+    saved(&mut h, 3);
+    browser_save(&mut h, 4, None);
+    let why = format!("Save failed: the disk is full. {note}");
+    h.state_mut().save_answered(4, SaveAnswer::Failed { why: why.clone(), emptied: true });
+    assert!(h.state().projects.modified && h.state().leaving_loses_work());
+    assert_eq!(h.state().status, why);
+    // Nothing emptied (the picker cancelled, a file saved over left as it
+    // was): the project stays saved, and the page can be left.
+    saved(&mut h, 5);
+    let answers = [SaveAnswer::Cancelled, SaveAnswer::Failed { why: "Save failed: the disk is full".into(), emptied: false }, SaveAnswer::GivenUp { emptied: None }];
+    for (number, answer) in (6..).zip(answers) {
+        browser_save(&mut h, number, None);
+        h.state_mut().save_answered(number, answer);
+        assert!(!h.state().projects.modified && !h.state().leaving_loses_work(), "save {number}");
+    }
+    // A file left empty by a save of a project no longer open does not
+    // make the open one unsaved.
+    browser_save(&mut h, 9, None);
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && h.state().projects.file.is_none(), "nothing unsaved to ask about");
+    h.state_mut().save_answered(9, SaveAnswer::GivenUp { emptied: Some(note.into()) });
+    assert!(!h.state().projects.modified && !h.state().leaving_loses_work());
+    assert!(h.state().status.ends_with(note), "{}", h.state().status);
+}
+
 /// What the mistakes window's preview shows for `parsed` placed in
 /// `frame`: of the whole file first, then zoomed to each mistake in turn.
 /// Checks, for every mistake, that the points it removes are in view with

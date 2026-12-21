@@ -36,17 +36,19 @@ In the browser:
 - Save project as asks where to save before it writes, while the click
   still lets the page show the picker. Chrome and Edge empty the chosen file
   as soon as it is chosen, so a Save as that is then cancelled or fails
-  leaves that file empty, and the status line says so. Save over the opened
-  project leaves it as it was when cancelled, as on the desktop. Where
-  something else wrote the file since the page read it or last saved it
-  (another tab, another program), Save leaves it as it was and asks first,
-  once the project is written: Replace saves over it, Save as... elsewhere.
-  The browser finishes a save in its own time; when it does, the save
-  counts for the project it was of, as it was when the save began, whatever
-  the page shows by then.
+  leaves that file empty, and the status line says so; as that file may be
+  the one that held the project, the project then counts as not saved.
+  Save over the opened project leaves it as it was when cancelled, as on
+  the desktop. Where something else wrote the file since the page read it
+  or last saved it (another tab, another program), Save leaves it as it was
+  and asks first, once the project is written: Replace saves over it, Save
+  as... elsewhere. The browser finishes a save in its own time; when it
+  does, the save counts for the project it was of, as it was when the save
+  began, whatever the page shows by then.
 - File > Export runs as Parquet is not in the browser version's menu: the
   page leaves the Parquet writer out (it is desktop code, as is the Python
   module's `runs_table`).
-- The page asks before it is closed with unsaved runs, works offline after
-  one visit, and can be installed as an app. It carries the same typeface as
-  the desktop app, B612 (SIL Open Font License), so it looks the same.
+- The page asks before it is closed with unsaved runs or while the browser
+  has yet to finish saving the project, works offline after one visit, and
+  can be installed as an app. It carries the same typeface as the desktop
+  app, B612 (SIL Open Font License), so it looks the same.
