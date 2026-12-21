@@ -873,6 +873,19 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
     let mut content = Some(content);
     let sheet = p.sheet;
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, _class| {
+        // Closed by its window's X, it closes as by its Close or Cancel
+        // button: the control with the keys gives them up before the
+        // content is drawn, so a number field takes what was typed into it
+        // (Preferences applies it; a dialog that cancels drops it with
+        // itself).
+        let closing = ui.input(|i| i.viewport().close_requested());
+        if closing {
+            ui.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        }
         let mut answer = Answer::Open;
         let frame = egui::Frame::new().fill(sheet).inner_margin(egui::Margin::same(size::INSET as i8));
         let used = frame
@@ -901,7 +914,7 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         if placed.is_some() && ((modal && main_focused) || raise || raised || first_shown) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if ui.input(|i| i.viewport().close_requested()) {
+        if closing {
             answer = Answer::Reject;
         }
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {

@@ -1691,7 +1691,8 @@ The design's section 7.7. Every dialog is built from one kit:
   default then does not; a number a field cannot read keeps it (Field, in
   section 6); elsewhere Enter presses the default, also on a checkbox,
   which only a click or Space checks and clears; Esc and closing the
-  window cancel.
+  window cancel, closing it as its Close or Cancel button does: a number
+  typed is taken first (Preferences keeps it).
 - **Not modal.** Preferences and Keyboard shortcuts leave the main window
   live, so the theme is judged on the window itself: no scrim. Their keys
   are theirs only while they have them: Enter presses Close and Esc

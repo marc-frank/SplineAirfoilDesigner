@@ -4066,6 +4066,128 @@ fn a_number_that_cannot_be_read_stays_and_esc_drops_what_was_typed() {
     assert_eq!(h.state().scroll_ms, scroll, "Esc took nothing");
 }
 
+/// What a dialog shown in a window of its own (the desktop's) is sent and
+/// what it drew, in a test: the events of its next frame, whether its
+/// window's X is clicked then, and its last frame as a screen reader reads
+/// it.
+#[derive(Default)]
+struct OwnWindow {
+    events: Vec<egui::Event>,
+    close: bool,
+    drawn: Option<egui::accesskit::TreeUpdate>,
+}
+
+thread_local! {
+    static OWN_WINDOW: std::cell::RefCell<OwnWindow> = std::cell::RefCell::new(OwnWindow::default());
+}
+
+/// Shows the dialogs of `h` in windows of their own, as the desktop does
+/// (the browser and the other tests show them inside the window): each
+/// draws a frame inside each of the main window's, with the events
+/// [`OWN_WINDOW`] holds for it.
+fn dialogs_in_own_windows(h: &mut Harness<'static, App>) {
+    h.ctx.set_embed_viewports(false);
+    egui::Context::set_immediate_viewport_renderer(|ctx, mut viewport| {
+        let (events, close) = OWN_WINDOW.with(|w| {
+            let mut w = w.borrow_mut();
+            (std::mem::take(&mut w.events), std::mem::take(&mut w.close))
+        });
+        let id = viewport.ids.this;
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0));
+        let info = egui::ViewportInfo {
+            parent: Some(viewport.ids.parent),
+            events: if close { vec![egui::ViewportEvent::Close] } else { Vec::new() },
+            native_pixels_per_point: Some(1.0),
+            inner_rect: Some(rect),
+            outer_rect: Some(rect),
+            focused: Some(true),
+            ..Default::default()
+        };
+        let input = egui::RawInput { viewport_id: id, viewports: std::iter::once((id, info)).collect(), screen_rect: Some(rect), events, focused: true, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+        // Nothing is painted: its textures are let go.
+        output.textures_delta.clear();
+        let drawn = output.platform_output.accesskit_update.take();
+        OWN_WINDOW.with(|w| w.borrow_mut().drawn = drawn);
+    });
+}
+
+/// A key pressed in the dialog's own window.
+fn own_window_key(h: &mut Harness<'static, App>, key: egui::Key) {
+    OWN_WINDOW.with(|w| {
+        let events = &mut w.borrow_mut().events;
+        for pressed in [true, false] {
+            events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        }
+    });
+    h.run_steps(2);
+}
+
+/// Whether a text input has the keys in the dialog's own window, as last
+/// drawn.
+fn own_window_field_has_keys() -> bool {
+    OWN_WINDOW.with(|w| w.borrow().drawn.as_ref().is_some_and(|t| t.nodes.iter().any(|(id, n)| *id == t.focus && n.role() == egui::accesskit::Role::TextInput)))
+}
+
+/// Closed by its window's X, a dialog shown in a window of its own (the
+/// desktop) closes as by its Close or Cancel button: a number field takes
+/// what was typed into it first. Preferences applies 0 typed into
+/// Scrolling; Export CAD drops a scale typed with itself, and shows the
+/// scale it had when it opens again (review finding 57).
+#[test]
+fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
+    let mut h = harness();
+    dialogs_in_own_windows(&mut h);
+    let scroll = h.state().scroll_ms;
+    assert_ne!(scroll, 0);
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    // Mode, the temperature, Language, then Scrolling.
+    for _ in 0..12 {
+        if own_window_field_has_keys() {
+            break;
+        }
+        own_window_key(&mut h, egui::Key::Tab);
+    }
+    assert!(own_window_field_has_keys(), "Tab reaches Scrolling");
+    OWN_WINDOW.with(|w| w.borrow_mut().events.push(egui::Event::Text("0".into())));
+    h.run_steps(2);
+    assert_eq!(h.state().scroll_ms, scroll, "typed, not yet taken");
+    OWN_WINDOW.with(|w| w.borrow_mut().close = true);
+    h.run_steps(3);
+    assert!(h.state().preferences.is_none(), "the X closed Preferences");
+    assert_eq!(h.state().scroll_ms, 0, "and it took the 0 typed");
+    // Export CAD: a scale typed, then the X, exports nothing and keeps
+    // nothing for the next opening.
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let scale = h.state().store.float("cad_scale", 1.0);
+    let cad = |h: &Harness<'static, App>| match &h.state().dialog {
+        Some(crate::dialogs::Dialog::Cad(c)) => Some(c.scale),
+        _ => None,
+    };
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    for _ in 0..12 {
+        if own_window_field_has_keys() {
+            break;
+        }
+        own_window_key(&mut h, egui::Key::Tab);
+    }
+    assert!(own_window_field_has_keys(), "Tab reaches Scale");
+    OWN_WINDOW.with(|w| w.borrow_mut().events.push(egui::Event::Text("250".into())));
+    h.run_steps(2);
+    OWN_WINDOW.with(|w| w.borrow_mut().close = true);
+    h.run_steps(3);
+    assert_eq!(cad(&h), None, "the X closed Export CAD: {}", h.state().status);
+    assert_eq!(h.state().store.float("cad_scale", 1.0), scale);
+    h.state_mut().on_export_cad();
+    h.run_steps(6);
+    assert_eq!(cad(&h), Some(scale), "nothing typed comes back");
+}
+
 /// The wheel over a number field steps its value as the arrows do, without
 /// focusing it first, one step per notch.
 #[test]
