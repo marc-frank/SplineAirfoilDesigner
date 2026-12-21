@@ -90,6 +90,8 @@ mixing-new-tip = Start another mix: this one stays in the list
 mixing-new-why = The mix on the sheet is a new one already: add airfoils to it
 mixing-status-new = New mix
 mixing-export-tip = Export the mix
+# Why the exports wait: the mix on the sheet is another than its run.
+mixing-export-update = Update mix first: the exports write run { $run } as the project holds it
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
