@@ -138,10 +138,13 @@ pub(crate) enum Changed {
     /// What it mixes or how: an airfoil, a weight, a fit; and Update mix.
     /// The mix is stored as it is now.
     Mix,
-    /// Its name or a lock, which say what it is called and how it is
-    /// adjusted, not what it is: they are written into the run as stored,
-    /// whose curve stays.
-    Labels,
+    /// Its name, which says what it is called, not what it is: written
+    /// into the run as stored, whose curve stays.
+    Name,
+    /// The weight of an airfoil locked (true) or unlocked, which says how
+    /// the mix is adjusted, not what it is: written into the run as stored,
+    /// whose curve stays, where the run's own weights allow it.
+    Lock(AirfoilKey, bool),
     /// The group looked at: nothing of a stored mix is stored.
     Group,
 }
@@ -935,11 +938,29 @@ impl App {
     /// its airfoils' names blend into by their weights; "New mix" without
     /// either.
     fn mix_base_name(&self) -> String {
+        self.base_name(|| self.blended_mix_name())
+    }
+
+    /// The name stored mix `run` has of itself: the one the user typed,
+    /// else the one the names of its sources blend into by their weights
+    /// as stored. Of a mix on the sheet that is its run, that is
+    /// [`Self::mix_base_name`].
+    fn run_base_name(&self, run: &Run) -> String {
+        let sources = run.mix.as_deref().unwrap_or_default();
+        self.base_name(|| {
+            let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+            let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
+            core::blend_name(&names, &weights)
+        })
+    }
+
+    /// The one the user typed, else `blended`; "New mix" without either.
+    fn base_name(&self, blended: impl FnOnce() -> String) -> String {
         let typed = self.mix.name.trim();
         if !typed.is_empty() {
             return typed.to_string();
         }
-        let blended = self.blended_mix_name();
+        let blended = blended();
         if blended.is_empty() {
             i18n::t("mixing-title-empty")
         } else {
@@ -1039,11 +1060,16 @@ impl App {
     /// name keeps the number it has, also where the name without it is free
     /// again.
     fn mix_entry_name(&self, airfoil: AirfoilKey) -> String {
+        self.entry_name(airfoil, &self.mix_base_name())
+    }
+
+    /// [`Self::mix_entry_name`] of a mix whose own name is `base`.
+    fn entry_name(&self, airfoil: AirfoilKey, base: &str) -> String {
         let now = self.projects.airfoil_name(airfoil);
-        if self.mix.name.trim().is_empty() && numbered_of(&self.mix_base_name(), now) {
+        if self.mix.name.trim().is_empty() && numbered_of(base, now) {
             return now.to_string();
         }
-        self.free_mix_name(Some(airfoil))
+        self.free_name(base, Some(airfoil))
     }
 
     /// The run of the project that is this mix as it is now; none for a
@@ -1120,24 +1146,33 @@ impl App {
         self.projects.file.as_ref().and_then(|f| f.mix_update_refusal(entry.run, outline, sources))
     }
 
-    /// Stored mix `entry` as the project holds it, with the name and the
-    /// locks the step being taken changed: its curve, outline points,
-    /// weights, other locks, the fits it names and its date as they are.
-    /// None where that is what the project holds (a lock of an airfoil the
-    /// run does not name).
-    fn labelled_entry(&self, entry: Entry) -> Option<(Outline, Run)> {
+    /// Stored mix `entry` as the project holds it, with the name or the
+    /// lock the step being taken (`changed`) set: its curve, outline
+    /// points, weights, other locks, the fits it names and its date as they
+    /// are. Both are the run's own, whatever the sheet shows (another
+    /// group, what the project changed under it): an emptied name is the
+    /// one the run's sources blend into by their weights as stored,
+    /// numbered as [`Self::mix_entry_name`] numbers it, and a weight is
+    /// locked only where at least two of the run's weights stay unlocked
+    /// ([`radar::set_locked`]). None where that is what the project holds
+    /// (a lock of an airfoil the run does not name, or that its weights
+    /// refuse).
+    fn labelled_entry(&self, entry: Entry, changed: Changed) -> Option<(Outline, Run)> {
         let file = self.projects.file.as_ref()?;
         let (held, mut run) = (file.airfoil(entry.airfoil)?, file.run(entry.run)?.clone());
         let mut outline = held.outline.clone();
-        let before = self.mix.history.0.current();
-        let sources = run.mix.as_mut()?;
-        for c in &self.mix.chosen {
-            if before.chosen.iter().any(|b| b.airfoil == c.airfoil && b.locked != c.locked) {
-                sources.iter_mut().filter(|s| s.name == c.name).for_each(|s| s.locked = c.locked);
+        match changed {
+            Changed::Name => outline.name = self.entry_name(entry.airfoil, &self.run_base_name(&run)),
+            Changed::Lock(airfoil, on) => {
+                let name = &self.mix.chosen.iter().find(|c| c.airfoil == airfoil)?.name;
+                let sources = run.mix.as_mut()?;
+                let k = sources.iter().position(|s| s.name == *name)?;
+                let mut locked: Vec<bool> = sources.iter().map(|s| s.locked).collect();
+                if radar::set_locked(&mut locked, k, on) {
+                    sources[k].locked = on;
+                }
             }
-        }
-        if before.name != self.mix.name.trim() {
-            outline.name = self.mix_entry_name(entry.airfoil);
+            Changed::Mix | Changed::Group => return None,
         }
         let same = outline == held.outline && file.run(entry.run).is_some_and(|r| *r == run);
         (!same).then_some((outline, run))
@@ -1159,7 +1194,7 @@ impl App {
         let entry = self.mix.entry;
         let labelled = match (entry, changed) {
             (Some(_), Changed::Group) => return None,
-            (Some(e), Changed::Labels) => Some(self.labelled_entry(e)?),
+            (Some(e), Changed::Name | Changed::Lock(..)) => Some(self.labelled_entry(e, changed)?),
             _ => None,
         };
         let kept = labelled.is_some();
@@ -1181,7 +1216,8 @@ impl App {
         let refused = entry.and_then(|e| self.entry_refusal(e, &outline, &run).map(|why| (e.run, why)));
         let over = entry.filter(|_| refused.is_none());
         if entry.is_some() && over.is_none() {
-            outline.name = self.free_mix_name(None);
+            // A copy: of the run as stored where it is labelled.
+            outline.name = if kept { self.free_name(&self.run_base_name(&run), None) } else { self.free_mix_name(None) };
         }
         let name = outline.name.clone();
         let file = self.projects.file.as_mut()?;
@@ -1724,7 +1760,7 @@ impl App {
         let typed = std::mem::replace(&mut self.mix.name, before);
         self.mix_quietly();
         self.mix.name = typed;
-        self.store_changed(Changed::Labels);
+        self.store_changed(Changed::Name);
         self.mix_step_taken();
     }
 
@@ -2084,16 +2120,19 @@ impl App {
         })
     }
 
-    /// Locks or unlocks the weight of chosen airfoil `i`; refused where
-    /// fewer than two weights would stay unlocked ([`radar::set_locked`]).
+    /// Locks or unlocks the weight of chosen airfoil `i`; refused, nothing
+    /// changed, where fewer than two weights would stay unlocked
+    /// ([`radar::set_locked`]).
     pub fn set_mix_locked(&mut self, i: usize, on: bool) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
-        self.mix_change(Changed::Labels, |app| {
+        self.mix_change(Changed::Lock(self.mix.chosen[i].airfoil, on), |app| {
             let (w, mut l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_locked(&mut l, k, on);
-            write_back(&mut app.mix.chosen, &active, &w, &l);
-            app.mix.changed |= changed;
+            if changed {
+                write_back(&mut app.mix.chosen, &active, &w, &l);
+                app.mix.changed = true;
+            }
             changed
         })
     }
