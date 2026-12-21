@@ -82,6 +82,23 @@ pub(crate) fn finish(h: &mut Harness<'static, App>) {
     panic!("the fit did not end");
 }
 
+/// Sets a sweep of the control points from `from` to `to`, as the settings
+/// column lets the user: the goal a fixed count first, since a sweep of the
+/// count is allowed only without a tolerance goal, from the frame that
+/// settles the goal on; then the sweep, which is on.
+pub(crate) fn sweep_counts(h: &mut Harness<'static, App>, from: usize, to: usize) {
+    h.state_mut().settings.tolerance_goal = false;
+    h.run_steps(1);
+    {
+        let s = &mut h.state_mut().settings;
+        s.control_points.value.set(from);
+        s.control_points.toggle(true);
+        s.control_points.end.set(to);
+    }
+    h.run_steps(2);
+    assert!(h.state().settings.sweeping(), "a sweep of the control points from {from} to {to}");
+}
+
 /// Writes a file of `project` as it is, as File > Save project writes it.
 fn save_project(project: &ProjectFile, path: &std::path::Path) {
     std::fs::write(path, spline_airfoil_designer::project::v3::project_bytes(project).unwrap()).unwrap();
@@ -10510,20 +10527,35 @@ fn the_trace_is_live_while_fitting() {
     }
     shot(&mut h, "t_live_search");
     finish(&mut h);
-    // A sweep of the control points.
-    {
-        let app = h.state_mut();
-        app.settings.tolerance_goal = false;
-        app.settings.control_points.value.set(20);
-        app.settings.control_points.toggle(true);
-        app.settings.control_points.end.set(22);
-    }
-    h.run_steps(2);
+    // A sweep of the control points: the steps of its second fit too.
+    sweep_counts(&mut h, 20, 22);
+    let runs = h.state().projects.runs().len();
     h.state_mut().on_fit();
-    assert!(until_a_live_step(&mut h), "a step of the sweep");
-    assert!(h.state().trace.drawn.dashed);
+    assert!(until_a_live_step_of_fit(&mut h, 1), "a step of the sweep's second fit");
+    let d = h.state().trace.drawn.clone();
+    assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
     shot(&mut h, "t_live_sweep");
     finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), runs + 3, "a run for each count of the sweep");
+}
+
+/// Runs frames until the running sweep is on its fit `fit` (counted from
+/// 0) and a step of that fit is drawn live; false where the sweep is past
+/// that fit or has ended first.
+fn until_a_live_step_of_fit(h: &mut Harness<'static, App>, fit: usize) -> bool {
+    use crate::fitting::Progress;
+    for _ in 0..4000 {
+        let app = h.state();
+        match app.running.as_ref().map(|r| (r.progress(), r.live().evaluations())) {
+            Some((Progress::Steps { done, .. }, evaluations)) if done == fit && evaluations > 0 => return until_a_live_step(h),
+            Some((Progress::Steps { done, .. }, _)) if done <= fit => {}
+            None if app.preparing.is_some() => {}
+            _ => return false,
+        }
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
 }
 
 /// The trace keeps up with a fit without slowing it: in the Detailed live
@@ -10830,20 +10862,15 @@ fn the_trace_at_the_design_sizes() {
         h.run_steps(3);
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_4_fitted"));
-        {
-            let app = h.state_mut();
-            app.settings.tolerance_goal = false;
-            app.settings.control_points.value.set(20);
-            app.settings.control_points.toggle(true);
-            app.settings.control_points.end.set(21);
-        }
-        h.run_steps(2);
+        sweep_counts(&mut h, 20, 21);
+        let runs = h.state().projects.runs().len();
         h.state_mut().on_fit();
         if until_a_live_step(&mut h) {
             tab(&mut h);
             shot(&mut h, &format!("d_{name}_5_sweep_running"));
         }
         finish(&mut h);
+        assert_eq!(h.state().projects.runs().len(), runs + 2, "a run for each count of the sweep");
         h.state_mut().settings.control_points.toggle(false);
         h.run_steps(2);
         h.state_mut().on_fit();

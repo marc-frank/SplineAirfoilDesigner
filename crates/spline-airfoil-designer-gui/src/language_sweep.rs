@@ -1064,17 +1064,14 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     // A sweep of the control points.
     h.state_mut().new_naca_airfoil("0012", 41, true);
     s.steps(h, 2);
-    {
-        let app = h.state_mut();
-        app.settings.tolerance_goal = false;
-        let n = app.settings.control_points.value.value;
-        app.settings.control_points.toggle(true);
-        app.settings.control_points.end.set(n + 2);
-    }
+    let n = h.state().settings.control_points.value.value;
+    crate::ui_tests::sweep_counts(h, n, n + 2);
     s.screen(h, "the settings of a sweep", false);
+    let before = h.state().projects.runs().len();
     h.state_mut().on_fit();
     s.at("a sweep");
     s.finish(h);
+    assert_eq!(h.state().projects.runs().len(), before + 3, "a run for each count of the sweep");
     s.screen(h, "after a sweep", false);
     chips(h, s, "after a sweep");
     let runs: Vec<u32> = h.state().projects.runs().iter().rev().take(3).map(|r| r.number).collect();
