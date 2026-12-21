@@ -23,6 +23,7 @@ core-mistake-repeated = { $count ->
 core-mistake-repeated-outline = The whole outline again, { $points } more points
 core-mistake-after-trailing-edge = A stray point after the closing trailing edge
 core-mistake-spike = Sticks out of the outline: mistyped
+core-mistake-far-off = Far off the rest of the outline
 core-export-no-coordinates = No coordinates to export.
 core-export-no-control-points = No control points to export.
 core-export-no-degree = The spline has no degree.

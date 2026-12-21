@@ -5,7 +5,7 @@
 use serde_json::Value;
 use spline_airfoil_designer::bspline_varpro::export::{merge_curves, to_dxf, to_iges, to_step, Units};
 use spline_airfoil_designer::geometry::Chord;
-use spline_airfoil_designer::io::{export_airfoil_data, export_spline_data, parse_airfoil_text, LoadFrame, SplineFile};
+use spline_airfoil_designer::io::{export_airfoil_data, export_spline_data, parse_airfoil_text, LoadFrame, Mistake, SplineFile};
 use spline_airfoil_designer::{BSpline, Vec2};
 
 fn points(v: &Value) -> Vec<Vec2> {
@@ -43,6 +43,15 @@ fn airfoil_reader_matches_python() {
             assert!(parse_airfoil_text(text, Some("file")).unwrap().read_points.len() > python, "case {i}\n{text}");
             text = &commas_made_dots;
         }
+        // Three places, their points written several times, and a mark: Rust
+        // finds no point far off among fewer than five places and keeps the
+        // mark, which Python dropped. Without the mark's line these files
+        // read as Python read them.
+        if [0, 52].contains(&i) {
+            let read = parse_airfoil_text(text, Some("file")).unwrap();
+            assert!(read.cleanup.findings.iter().all(|f| f.mistake != Mistake::FarOff), "case {i}\n{text}");
+            text = text.trim_end().strip_suffix("999 999").unwrap();
+        }
         let parsed = parse_airfoil_text(text, Some("file"));
         match (&case["coords"], parsed) {
             (Value::Null, None) => {}
@@ -50,9 +59,23 @@ fn airfoil_reader_matches_python() {
             (_, None) => panic!("case {i}: Rust found no coordinates\n{text}"),
             (expected, Some(p)) => {
                 assert_eq!(p.name.as_deref(), case["name"].as_str(), "case {i}\n{text}");
-                // Rust drops repeated and stray points, which Python keeps:
-                // the points as read are Python's.
-                let (coords, precision) = p.as_read(NORMALIZE);
+                // Rust drops repeated and stray points, which Python keeps,
+                // and lists points far off the outline as mistakes, which
+                // Python dropped unseen: the points read less those far off
+                // are Python's.
+                let far: Vec<bool> = p.cleanup.findings.iter().map(|f| f.mistake == Mistake::FarOff).collect();
+                // Python dropped the points farther from the median point
+                // than `q3 + 5·(q3 - q1)` of the distances (3.7): here 19 of
+                // the 23 points coincide, so that is 0, and it dropped the
+                // four at x = 1, the ends of this flat outline, which Rust
+                // keeps.
+                if i == 18 {
+                    let (read, _) = p.with_corrections(&far, LoadFrame::default());
+                    let other_end: Vec<Vec2> = read.into_iter().filter(|q| q.x != 1.0).collect();
+                    assert!(close(&other_end, &points(expected)), "case {i}\n{text}");
+                    continue;
+                }
+                let (coords, precision) = p.with_corrections(&far, NORMALIZE);
                 if !p.cleanup.any() {
                     assert_eq!((coords.clone(), precision), p.corrected(NORMALIZE), "case {i}\n{text}");
                 }
@@ -66,7 +89,7 @@ fn airfoil_reader_matches_python() {
                 // no chord, and Normalize leaves the points as they are
                 // (Python measured its chord along x).
                 if i == 3 {
-                    assert_eq!((coords, precision), p.as_read(LoadFrame::default()), "case {i}
+                    assert_eq!((coords, precision), p.with_corrections(&far, LoadFrame::default()), "case {i}
 {text}");
                     continue;
                 }

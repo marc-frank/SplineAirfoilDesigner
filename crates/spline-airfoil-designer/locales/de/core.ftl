@@ -26,6 +26,7 @@ core-mistake-repeated-outline = { $points ->
 }
 core-mistake-after-trailing-edge = Ein überzähliger Punkt nach der abschließenden Hinterkante
 core-mistake-spike = Ragt aus der Kontur heraus: Tippfehler
+core-mistake-far-off = Weit abseits der übrigen Kontur
 core-export-no-coordinates = Keine Koordinaten zum Exportieren.
 core-export-no-control-points = Keine Kontrollpunkte zum Exportieren.
 core-export-no-degree = Der Spline hat keinen Grad.

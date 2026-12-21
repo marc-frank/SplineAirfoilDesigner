@@ -5169,6 +5169,76 @@ fn the_load_window_names_the_lines_it_leaves_out() {
     assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates.len(), 5);
 }
 
+/// The points of a NACA 0012 written as a polyline that turns by 3
+/// degrees a step crowd at the nose, and none of them is a mistake: it
+/// loads whole, its rear to (1, 0), as few long steps as it is. A point far
+/// off the outline, an end-of-data mark read as a point, is a mistake the
+/// load window lists: Load corrected (Enter) leaves it out, with the
+/// airfoil's decimals, and Load as read keeps it. Marks after the upper and
+/// after the lower side are two such mistakes, and the lower side between
+/// them loads (review finding 176).
+#[test]
+fn far_points_are_mistakes_and_the_outline_around_them_is_not() {
+    use egui_kittest::kittest::Queryable;
+    use spline_airfoil_designer::io::Mistake;
+    let thick = |x: f64| 0.6 * (0.2969 * x.sqrt() - 0.1260 * x - 0.3516 * x * x + 0.2843 * x.powi(3) - 0.1036 * x.powi(4));
+    let slope = |x: f64| (0.6 * (0.2969 * 0.5 / x.sqrt() - 0.1260 - 2.0 * 0.3516 * x + 3.0 * 0.2843 * x * x - 4.0 * 0.1036 * x.powi(3))).atan().to_degrees();
+    let mut upper = vec![(0.0, 0.0)];
+    let (mut angle, mut x) = (90.0, 1e-9);
+    while x < 1.0 {
+        if angle - slope(x) >= 3.0 {
+            upper.push((x, thick(x)));
+            angle = slope(x);
+        }
+        x += (x * 1e-3).max(1e-8);
+    }
+    upper.push((1.0, thick(1.0)));
+    let outline: Vec<(f64, f64)> = upper.iter().rev().copied().chain(upper.iter().skip(1).map(|&(x, y)| (x, -y))).collect();
+    let polyline: String = std::iter::once("polyline\n".to_string()).chain(outline.iter().map(|(x, y)| format!("{x:.6} {y:.6}\n"))).collect();
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().paste_text(&polyline);
+    h.run_steps(3);
+    assert!(!load_window(&h).has_mistakes(), "{:?}", load_window(&h).findings().iter().map(|f| (f.mistake, f.line)).collect::<Vec<_>>());
+    assert_eq!(load_window(&h).loads().len(), outline.len());
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!(a.coordinates.len(), outline.len());
+    assert_eq!(a.coordinates.iter().map(|q| q.x).fold(f64::NEG_INFINITY, f64::max), 1.0, "the rear is loaded");
+    // A mark after its upper side and one after its lower side.
+    let nose = outline.len() / 2;
+    let line = |&(x, y): &(f64, f64)| format!("{x:.6} {y:.6}\n");
+    let marked: String = std::iter::once("polyline\n".to_string())
+        .chain(outline[..=nose].iter().map(line))
+        .chain(["999 999\n".to_string()])
+        .chain(outline[nose + 1..].iter().map(line))
+        .chain(["999 999\n".to_string()])
+        .collect();
+    h.state_mut().paste_text(&marked);
+    h.run_steps(3);
+    let found: Vec<(Mistake, Option<usize>)> = load_window(&h).findings().iter().map(|f| (f.mistake, f.line)).collect();
+    assert_eq!(found, [(Mistake::FarOff, Some(nose + 3)), (Mistake::FarOff, Some(outline.len() + 3))]);
+    load_offered(&mut h);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates.len(), outline.len());
+    // An end-of-data mark after a NACA 2412 of 6 decimals.
+    let marked = format!("{}9.99E+02 9.99E+02\n", drawn_naca(1.0, 0.0, (0.0, 0.0), 6));
+    let n = marked.lines().count() - 2;
+    h.state_mut().paste_text(&marked);
+    h.run_steps(3);
+    let found: Vec<(Mistake, Option<usize>)> = load_window(&h).findings().iter().map(|f| (f.mistake, f.line)).collect();
+    assert_eq!(found, [(Mistake::FarOff, Some(n + 2))]);
+    shot(&mut h, "r_far_off");
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!((a.coordinates.len(), a.precision), (n, 6));
+    h.state_mut().paste_text(&marked);
+    h.run_steps(3);
+    h.get_by_label("Load as read").click();
+    h.run_steps(3);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!((a.coordinates.len(), a.coordinates[n]), (n + 1, spline_airfoil_designer::Vec2::new(999.0, 999.0)));
+}
+
 /// Align to data places the airfoil in the preview as it shows once
 /// loaded: its chord from (0, 0) to (1, 0), with the decimals scaled, and
 /// the axes say x/c. The project keeps the points as read, so Original
