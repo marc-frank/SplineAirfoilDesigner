@@ -1601,10 +1601,10 @@ impl App {
         self.mix_step_taken();
     }
 
-    /// Ends a drag of the chart that runs as a step of its own, stored in
-    /// the project as its end would store it, and has the chart let go of
-    /// its handle: before undo or redo moves through the history, so that
-    /// Undo takes back the drag, not the step before it.
+    /// Ends a drag of the chart that runs as its end would (a step of its
+    /// own where it changed the weights, stored in the project) and has the
+    /// chart let go of its handle: before undo or redo moves through the
+    /// history, so that Undo takes back such a drag, not the step before it.
     pub(crate) fn end_drag(&mut self) {
         if !std::mem::take(&mut self.mix.dragging) {
             return;
