@@ -2279,7 +2279,7 @@ Palette (UI) tokens: the twelve greys of the table other than `CONSTRUCTION` (`C
 
 1. Read QSettings `theme/mode` (`system`, `light`, `dark`; anything else -> `system`), `theme/temperature` (integer, unreadable -> 0, clamped to -100..100), `motion/scroll_ms`, `motion/zoom_ms` (19.20).
 2. `platform_dark` = the application's default palette window colour has lightness `< 128`.
-3. Style `Fusion`. Locale: the system locale without group separators becomes the default; the display decimal point (18) = its decimal point.
+3. Style `Fusion`. Locale: the system locale without group separators becomes the default; the display decimal point (18) = its decimal point. [Rust: the decimal sign of the system's number format (`locale::decimal_point`), a comma where it is a comma and a point otherwise: on Windows the one of the user's regional format (`GetLocaleInfoEx` with `LOCALE_SDECIMAL`), which Windows sets apart from the display language; in the browser the one `Intl.NumberFormat` writes; on the other systems, and where Windows names none, the one of the locale's language and region (on Linux `LC_ALL`, else `LC_NUMERIC`, else `LANG`, else the system's language; on macOS the system's language), a region that writes another sign than its language going by its region (`de-CH` and `es-MX` a point, `en-ZA` a comma). Under test the point.]
 4. Application font point size 9; window icon: one `QIcon` with both `assets/app_icon.ico` and `assets/app_icon.png` added (each only if the file exists). Both files are given byte for byte, with checksums, in Appendix B (`spec-appendix-icons.md`, part of this specification).
 5. Restyle whenever the system colour scheme changes; restyle now.
 

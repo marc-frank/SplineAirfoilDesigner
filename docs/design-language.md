@@ -437,9 +437,12 @@ against 1e-08.
 - **Bold is for names only**: the airfoil, a report's run title, section
   heads. A current tab, a sorted column or a chosen segment never turns
   bold, so switching never changes widths. No italic, no letter spacing.
-- **Numbers** take the decimal point of the system locale and no group
-  separators: format with `spline_airfoil_designer::formatting::number`, never a bare
-  `format!`. Small or large values are written in e-notation (`1.23e-05`).
+- **Numbers** take the decimal sign of the system's number format (on
+  Windows the regional format's, not the display language's; in the
+  browser its locale's) and no group separators: format with
+  `spline_airfoil_designer::formatting::number`, never a bare
+  `format!`. Small or large values are written in e-notation
+  (`1.23e-05`).
   A junction's gap, angle and jumps that cannot be told from zero in double
   precision read `0` (`analysis::jump_text` of `resolved_junctions`).
   Values spanning decades use `widgets::scientific_field` (1-2-5 steps).
