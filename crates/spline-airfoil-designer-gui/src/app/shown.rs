@@ -16,7 +16,6 @@ use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::{AirfoilKey, Run};
 
 use crate::app::App;
-use crate::explorer::Row;
 
 /// A record of the convergence chart: evaluation, seconds, error.
 pub(crate) type Record = (usize, f64, f64);
@@ -32,8 +31,8 @@ pub(crate) enum Show<'a> {
     /// A run of the project, on its airfoil cut into the run's own sections
     /// and placed as the run is aligned ([`spline_airfoil_designer::project::ProjectFile::sections_of`]),
     /// its curve mapped by the run's transform ([`Run::shown_result`]), so
-    /// everything drawn, measured, exported or copied of it is; with its
-    /// own history ([`App::history_of`]).
+    /// everything drawn, measured, exported or copied of it is; with the
+    /// history its report gives ([`App::history_of`]).
     Run(&'a Run),
     /// A fit just made of the airfoil on screen, drawn as the airfoil is
     /// aligned, with the history of its job: a step of a running sweep,
@@ -186,16 +185,15 @@ impl App {
         }
     }
 
-    /// The history the convergence chart shows with `run`: its own; where
-    /// the report is of its search (the search's row alone selected, the
-    /// report then giving the search's fits, evaluations and time), the
-    /// histories of all the search's fits one after the other, as the
-    /// search ran them.
+    /// The history the convergence chart shows with `run` shown: of what
+    /// the report's Solver group, which holds the chart, gives. That is the
+    /// run's own; where the report is of a search ([`Self::reported_run`]:
+    /// its row alone selected, the group then giving the search's fits,
+    /// evaluations and time), the histories of all the search's fits one
+    /// after the other, as the search ran them.
     pub(crate) fn history_of(&self, run: &Run) -> Vec<Record> {
-        let mut selected = self.projects.selected.iter();
-        let search = match (selected.next(), selected.next()) {
-            (Some(&Row::Search(s)), None) if run.search == Some(s) => s,
-            _ => return run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect(),
+        let Some((Some(search), _)) = self.reported_run() else {
+            return run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect();
         };
         let mut joined: Vec<Record> = Vec::new();
         let mut seconds = 0.0;
@@ -209,9 +207,11 @@ impl App {
         joined
     }
 
-    /// The chart follows the selection where no run is shown anew: with a
-    /// search's row alone selected the histories of its fits, else the run
-    /// shown has its own ([`Self::history_of`]).
+    /// The chart follows the selection, as the report does, where no run
+    /// is shown anew: with a search's row alone selected the histories of
+    /// its fits, else the run shown has its own ([`Self::history_of`]); a
+    /// running job keeps its own. [`Self::mark_selection`], which follows
+    /// every change of the selection, calls it.
     pub(crate) fn chart_follows_selection(&mut self) {
         if self.fitting() {
             return;

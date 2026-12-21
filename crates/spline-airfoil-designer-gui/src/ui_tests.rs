@@ -15948,6 +15948,99 @@ fn the_chart_after_a_search_is_its_fits() {
     assert_sheet_shows_run(&h, ended_on);
 }
 
+/// naca2412 of 81 points with a tolerance search (1e-5) and then a fit of
+/// 8 control points of its own, which the sheet shows: the harness, the
+/// search's number and the fit's run.
+fn a_search_and_a_fit() -> (Harness<'static, App>, u32, u32) {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-5);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = h.state().projects.searches().last().map(|s| s.number).expect("a search");
+    h.state_mut().settings.tolerance_goal = false;
+    h.state_mut().settings.control_points.value.set(8);
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let own = h.state().shown_run().expect("the fit's run");
+    assert!(h.state().projects.run(own).is_some_and(|r| r.search.is_none()), "a fit of its own");
+    (h, search, own)
+}
+
+/// The convergence chart's records and the evaluations the report's
+/// Solver group says, which the chart stands beside: one count where the
+/// chart is of what the group reports.
+fn chart_and_solver_evaluations(h: &mut Harness<'static, App>) -> (usize, usize) {
+    let facts = h.state_mut().report_facts("Solver").expect("a Solver group");
+    let evaluations = facts.iter().find(|(label, _)| label == "Evaluations").and_then(|(_, v)| v.parse().ok()).expect("its evaluations");
+    (h.state().loss.len(), evaluations)
+}
+
+/// Esc stops comparing and leaves the shown run's row selected, its closed
+/// search's where the run is a fit of one: the report is then the
+/// search's, and the chart in its Solver group holds the search's fits, as
+/// after a click on that row (review finding 282).
+#[test]
+fn stopping_a_comparison_on_a_search_charts_its_fits() {
+    let (mut h, search, own) = a_search_and_a_fit();
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "the search's row: the chart holds its fits");
+    h.state_mut().click_run(Row::Run(own), &[Row::Run(own)], egui::Modifiers::COMMAND);
+    h.run_steps(3);
+    assert!(h.state().comparing.any(), "the fit of its own is compared");
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "two rows: the shown run's own chart");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)]);
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "the search's row again: the chart holds its fits");
+}
+
+/// The Chart view lists no airfoil's row: a selected one becomes its best
+/// run's, its closed search's where that run is a fit of one. The chart in
+/// the Solver group follows the selection, as the report does (review
+/// finding 282).
+#[test]
+fn the_chart_view_charts_the_search_it_selects() {
+    let (mut h, search, _) = a_search_and_a_fit();
+    let key = h.state().projects.current.expect("an airfoil on screen");
+    h.state_mut().select_run(Row::Airfoil(key));
+    h.run_steps(3);
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "the airfoil's row: its best run's own chart");
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)], "its best run is a fit of the search");
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "the search's row: the chart holds its fits");
+}
+
+/// A fit made while a search's row is selected alone: the chart stands
+/// beside the evaluations the Solver group gives, of what the report is
+/// of (review finding 282).
+#[test]
+fn a_fit_with_a_search_selected_charts_what_the_report_gives() {
+    let (mut h, search, _) = a_search_and_a_fit();
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)]);
+    let (chart, evaluations) = chart_and_solver_evaluations(&mut h);
+    assert_eq!(chart, evaluations, "the chart is of what the Solver group gives");
+}
+
 /// Deleting the shown run, aligned alone, shows its airfoil as the airfoil
 /// is aligned: its points as read, not as the deleted run placed them
 /// (review finding 9).
