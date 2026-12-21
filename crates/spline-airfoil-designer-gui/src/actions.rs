@@ -1707,14 +1707,19 @@ impl App {
         match thread.join() {
             Ok(Ok(rows)) => {
                 self.set_status(tf("actions-exported-runs", &[("count", count(rows)), ("path", path.display().to_string().into())]));
+                // The window waited to close: it is told to close again, as
+                // by its close button. It closes on what the user agreed to
+                // leave; work done meanwhile, or a dialog opened, is
+                // answered first ([`Self::confirm_close`]).
                 if closing {
-                    self.close_window(ctx);
+                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
                 }
                 return;
             }
             Ok(Err(e)) => self.fail(tf("actions-could-not-export-runs", &[("reason", clause(&e.0).into())])),
             Err(_) => self.fail(i18n::t("actions-export-runs-crashed")),
         }
+        self.close_accepted = None;
         // The window waited to close: it stays, shown, to say why.
         if closing {
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(false));
@@ -1810,22 +1815,33 @@ impl App {
         false
     }
 
+    /// What a close leaves behind: the project as it is (its stamp, set
+    /// anew with every change of it) and the name typed for the mix.
+    pub(crate) fn left_behind(&self) -> (u64, String) {
+        (self.projects.stamp, self.mix.name.clone())
+    }
+
     /// The window may close: unsaved runs confirmed, a running fit
-    /// cancelled. While the runs are being exported it waits for the file
-    /// (the export's thread would die with the window): the window stays
-    /// and closes once the file is written ([`Self::tick_export`]), or
-    /// stays to show the error.
+    /// cancelled. A close accepted on what is left behind as it still is
+    /// ([`Self::close_window`]) asks nothing again; after a change since,
+    /// unsaved changes are asked about as at any close. While the runs are
+    /// being exported it waits for
+    /// the file (the export's thread would die with the window): the window
+    /// stays, usable, and is told to close again once the file is written
+    /// ([`Self::tick_export`]), or stays to show the error.
     pub fn confirm_close(&mut self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.close_after_export {
             self.set_status(closing_after_export());
             return false;
         }
-        if !self.confirm_discard(i18n::s("actions-close-cancelled"), |app| app.close_now = true) {
+        let accepted = self.close_accepted.take().is_some_and(|left| left == self.left_behind());
+        if !accepted && !self.confirm_discard(i18n::s("actions-close-cancelled"), |app| app.close_now = true) {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
+            self.close_accepted = Some(self.left_behind());
             self.close_after_export = true;
             self.set_status(closing_after_export());
             return false;
@@ -1837,10 +1853,12 @@ impl App {
     }
 
     /// Closes the main window, the user having said so (the unsaved-runs
-    /// question answered): a running fit is cancelled and nothing is asked
-    /// again. While the runs are being exported it waits for the file
-    /// first, as [`Self::confirm_close`] does.
+    /// question answered): a running fit is cancelled, and the close that
+    /// follows asks nothing again while nothing changed since
+    /// ([`Self::confirm_close`]). While the runs are being exported it
+    /// waits for the file first, as [`Self::confirm_close`] does.
     pub(crate) fn close_window(&mut self, ctx: &eframe::egui::Context) {
+        self.close_accepted = Some(self.left_behind());
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
             self.close_after_export = true;
@@ -1849,8 +1867,6 @@ impl App {
         if let Some(r) = &self.running {
             r.cancel();
         }
-        self.projects.modified = false;
-        self.forget_mix();
         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
     }
 
