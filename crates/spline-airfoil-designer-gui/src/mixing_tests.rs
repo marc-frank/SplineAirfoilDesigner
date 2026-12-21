@@ -2208,7 +2208,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
 /// outline is points of the mix's curve) and counts the others, so a lock or
 /// a name stores a mix in place after it. Fitted on request, the mix's
 /// airfoil has a run besides its mix: a lock and a name, which keep its
-/// outline, still store it in place. Besides the mixes the project must
+/// points, still store it in place. Besides the mixes the project must
 /// hold two airfoils for Fit all.
 #[test]
 fn fit_all_leaves_out_the_mixes() {

@@ -67,7 +67,7 @@ Conventions:
 4. Measuring a fit: orthogonal deviation, curvature fairness, junction continuity, leading-edge radius, thickness and camber.
 5. Writing `.spline.dat`, resampled `.dat`, STEP AP214, IGES 5.3, DXF R2000 and CSV optimizer logs.
 6. Project files (`.asfproj`) [Rust: `.splineairfoil`, and `.asfproj` of the versions up to 0.2.1].
-7. Batch conversion of a folder. [Rust: not in the Rust version; Fit all airfoils fits every airfoil of the project instead (19.18).]
+7. Batch conversion of a folder. [Rust: not in the Rust version; Fit all airfoils fits the project's airfoils instead, all but those that are only a mix (19.18).]
 8. A PyQt6 desktop GUI with live preview, parameter sweeps, undo/redo of settings, a project explorer, a fit report and a themable appearance.
 
 ### 0.2 Out of scope
