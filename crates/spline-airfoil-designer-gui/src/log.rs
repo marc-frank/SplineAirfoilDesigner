@@ -1332,7 +1332,9 @@ impl App {
         if self.explorer.grid.take_keys(ui, rect, esc) == Some(true) || (esc && ui.input(|i| i.key_pressed(Key::Escape))) {
             self.explorer.points_have_keys = false;
         }
-        self.log_view_keys(ui);
+        if !self.typing(ui.ctx()) && self.dialog.is_none() && !self.explorer.grid.popup_open() {
+            self.log_view_keys(ui.ctx());
+        }
         let table = self.table();
         let top = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         ui.painter().rect_filled(top, 0.0, p.frame);
@@ -1407,19 +1409,18 @@ impl App {
         [(Key::R, 0), (Key::P, pivoted), (Key::C, 2)]
     }
 
-    /// The keys that choose the log's view and reach its filter, while no
-    /// field has the keys: R and C for Rows and Chart, P to pivot between
-    /// Rows and Columns; Ctrl+F or / for the filter field.
-    fn log_view_keys(&mut self, ui: &Ui) {
-        if self.typing(ui.ctx()) || self.dialog.is_some() || self.explorer.grid.popup.is_some() {
-            return;
-        }
+    /// The keys that choose the log's view and reach its filter: R and C
+    /// for Rows and Chart, P to pivot between Rows and Columns; Ctrl+F or /
+    /// for the filter field. Whether one was pressed.
+    pub(crate) fn log_view_keys(&mut self, ctx: &egui::Context) -> bool {
+        let mut pressed = false;
         for (key, view) in self.view_keys() {
-            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
                 self.set_log_view(view);
+                pressed = true;
             }
         }
-        self.explorer.grid.find_keys(ui.ctx());
+        self.explorer.grid.find_keys(ctx) || pressed
     }
 
     /// The log's top row: the project's name, the tokens and the filter
@@ -1942,38 +1943,6 @@ impl App {
         }
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             Command::Copy.run(self, ui.ctx());
-        }
-    }
-
-    /// The log's keys while the log is hidden (Ctrl+Shift+E), as the menu
-    /// items that name them do: R, P and C, Ctrl+F and / show the log and
-    /// act there; Delete and Ctrl+C act on the selected runs. Ctrl+A,
-    /// which selects what the log lists, waits for the log to be shown.
-    pub(crate) fn hidden_log_keys(&mut self, ctx: &egui::Context) {
-        if self.typing(ctx) || self.dialog.is_some() || self.explorer.grid.popup.is_some() || self.popover_open(ctx) {
-            return;
-        }
-        for (key, view) in self.view_keys() {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
-                self.set_explorer_visible(true);
-                self.set_log_view(view);
-            }
-        }
-        if self.explorer.grid.find_keys(ctx) {
-            self.set_explorer_visible(true);
-        }
-        if self.projects.selected.is_empty() {
-            return;
-        }
-        if ctx.input(|i| i.key_pressed(Key::Delete)) {
-            self.confirm_delete_runs();
-        }
-        // Ctrl+C is the selected runs' unless the report's Points table or
-        // a word selected there has the keys.
-        let elsewhere = self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere;
-        if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-            let table = self.table();
-            self.copy_selected_runs(ctx, &table);
         }
     }
 

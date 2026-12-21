@@ -1042,9 +1042,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Ctrl+C as before; Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
   Ctrl+A selects every row. With the log hidden (Ctrl+Shift+E) its keys
-  still do what the menu items that name them do (`log::hidden_log_keys`):
-  R, P, C, Ctrl+F and / show it and act there, Delete and Ctrl+C act on
-  the selected runs; Ctrl+A waits for the log. F8 and Shift+F8, from anywhere but a field,
+  still do what the menu items that name them do (`App::hidden_table_keys`,
+  the list of the mixes' too): R, P, C, Ctrl+F and / show it and act
+  there, Delete and Ctrl+C are Edit's Delete and Copy, of the selected
+  runs, and with none say "Select runs in the log first"; Ctrl+A waits
+  for the log. F8 and Shift+F8, from anywhere but a field,
   select and show the next or previous row with an alert lamp, wrapping,
   in the order of the rows with the fits of closed searches in their
   place (such a fit's search opens to show it); the status line says, as
@@ -1441,7 +1443,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   or a move with the keys, opens the mix; a right-click has Adjust mix,
   Duplicate mix, Show in project, Copy and Delete mix. A new mix is a row at
   once, over the others: Draft for its run, its name, what it is made of so
-  far.
+  far. Hidden, its keys act as the log's do: R, P, Ctrl+F and / show it,
+  Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
+  mixes.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of

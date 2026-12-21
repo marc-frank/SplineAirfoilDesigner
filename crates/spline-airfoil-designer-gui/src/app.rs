@@ -831,6 +831,34 @@ impl App {
         self.messages.open || self.column_popup_open() || egui::Popup::is_any_open(ctx)
     }
 
+    /// The keys of the table of the mode, the log or the list of the
+    /// mixes, while it is hidden (Ctrl+Shift+E), as the menu items that
+    /// name them do: its view keys and Ctrl+F and / show it and act there;
+    /// Delete and Ctrl+C are Edit's Delete and Copy, of its selected rows.
+    /// Ctrl+A, which selects what the table lists, waits for it to be
+    /// shown.
+    fn hidden_table_keys(&mut self, ctx: &egui::Context) {
+        if self.typing(ctx) || self.dialog.is_some() || self.popover_open(ctx) {
+            return;
+        }
+        let fitting_view = self.mode == crate::mixing::Mode::Fitting;
+        let shows = if fitting_view { self.log_view_keys(ctx) } else { self.mixes_view_keys(ctx) };
+        if shows {
+            self.set_explorer_visible(true);
+        }
+        if ctx.input(|i| i.key_pressed(Key::Delete)) {
+            Command::Delete.run(self, ctx);
+        }
+        // Ctrl+C is the table's unless the keys are elsewhere: with the
+        // report's Points table, or where a click outside the table left
+        // them before it was hidden (a word selected there is what Ctrl+C
+        // copies).
+        let elsewhere = if fitting_view { self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere } else { self.mix.grid.keys_elsewhere };
+        if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
+            Command::Copy.run(self, ctx);
+        }
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let ctrl_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
@@ -967,14 +995,10 @@ impl App {
         // shortcuts while it has the keys, takes it; only then does it
         // cancel the running job.
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
-        // The log's keys work while it is hidden too, as the menu items
-        // that name them do.
-        if fitting_view && !self.explorer_visible && !window_keys {
-            self.hidden_log_keys(ctx);
-        }
-        // R, P, Ctrl+F and / show the list of the mixes too.
-        if !fitting_view && !self.explorer_visible && !window_keys && !typing && self.dialog.is_none() && !self.popover_open(ctx) && self.mixes_view_keys(ctx) {
-            self.set_explorer_visible(true);
+        // The keys of the log, in Mixing of the list of the mixes, work
+        // while it is hidden too, as the menu items that name them do.
+        if !self.explorer_visible && !window_keys {
+            self.hidden_table_keys(ctx);
         }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
