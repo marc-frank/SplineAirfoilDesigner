@@ -877,7 +877,9 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         // button: the control with the keys gives them up before the
         // content is drawn, so a number field takes what was typed into it
         // (Preferences applies it; a dialog that cancels drops it with
-        // itself).
+        // itself). It closes also while a field holds a text it cannot
+        // read, which holds back Preferences' Close (its default button):
+        // the text goes with the dialog.
         let closing = ui.input(|i| i.viewport().close_requested());
         if closing {
             ui.memory_mut(|m| {
