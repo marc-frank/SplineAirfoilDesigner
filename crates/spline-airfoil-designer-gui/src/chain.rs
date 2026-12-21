@@ -126,6 +126,9 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
     let more_width = if rest > 0 { widgets::chip_width(ui, &more_text(rest)) } else { 0.0 };
     let stretch = ((rect.width() - taken(shown)) / (shown + 1) as f32).max(0.0);
     let micro = FontId::proportional(typeface::MICRO);
+    // The section numbers and the junctions' places, laid out in their
+    // colour: a galley keeps the colour it was laid out in.
+    let quiet = if ui.is_enabled() { p.pencil } else { p.disabled };
     let mut edit = None;
     let mut x = rect.left();
     for section in 0..=shown {
@@ -133,7 +136,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         let line = egui::Rect::from_min_max(egui::pos2(x, middle), egui::pos2(x + stretch, middle));
         let color = if live { p.section(section) } else { p.rule };
         let number = (section + 1).to_string();
-        let galley = ui.painter().layout_no_wrap(number, micro.clone(), p.pencil);
+        let galley = ui.painter().layout_no_wrap(number, micro.clone(), quiet);
         let hole = galley.size().x + 2.0 * gap;
         let centre = line.center().x;
         let stroke = egui::Stroke::new(Line::Medium.width(), color);
@@ -143,7 +146,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
             }
         }
         let at = egui::pos2(centre - galley.size().x / 2.0, middle - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, if ui.is_enabled() { p.pencil } else { p.disabled });
+        ui.painter().galley(at, galley, quiet);
         x += stretch + gap;
         if section == shown {
             break;
@@ -157,11 +160,11 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         if j.place != Place::Unknown {
             // "nose", "x 0.400": the place without its article and side.
             let short = j.place.short();
-            let galley = ui.painter().layout_no_wrap(short, micro.clone(), p.pencil);
+            let galley = ui.painter().layout_no_wrap(short, micro.clone(), quiet);
             // Only where it has the room of its chip and the lines beside it.
             if galley.size().x <= chips[section] + stretch {
                 let at = egui::pos2(chip.center().x - galley.size().x / 2.0, chip.bottom() + PLACE_GAP);
-                ui.painter().galley(at, galley, if ui.is_enabled() { p.pencil } else { p.disabled });
+                ui.painter().galley(at, galley, quiet);
             }
         }
         popover(ui, live, &response, |ui| edit = editor(ui, p, section, j, continuity));

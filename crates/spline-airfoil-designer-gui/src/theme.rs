@@ -330,6 +330,10 @@ impl Palette {
         visuals.panel_fill = self.frame;
         visuals.weak_text_color = Some(self.pencil);
         visuals.override_text_color = None;
+        // What is not available draws its own look in the palette's greys
+        // (`disabled`, `rule`), at full strength: egui fades nothing that
+        // is disabled a second time.
+        visuals.disabled_alpha = 1.0;
         visuals.striped = false;
         visuals.slider_trailing_fill = true;
         visuals

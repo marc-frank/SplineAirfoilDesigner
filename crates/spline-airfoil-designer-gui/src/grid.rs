@@ -1027,7 +1027,12 @@ impl<R: RowKey> Grid<R> {
             }
             ui.separator();
             let tip = if column == RUN_COLUMN { i18n::s("runlog-run-column-always") } else { i18n::s("runlog-shown-columns-again") };
-            if ui.add_enabled(column != RUN_COLUMN, egui::Button::new(i18n::s("runlog-hide-column"))).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+            // egui draws a button that is not available as a live one: its
+            // text in the disabled grey says so.
+            let hides = column != RUN_COLUMN;
+            let hide = RichText::new(i18n::s("runlog-hide-column"));
+            let hide = if hides { hide } else { hide.color(p.disabled) };
+            if ui.add_enabled(hides, egui::Button::new(hide)).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.set_hidden(store, column, true);
                 ui.close();
             }
