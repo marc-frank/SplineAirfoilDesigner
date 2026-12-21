@@ -490,15 +490,17 @@ impl ProjectFile {
         self.runs.iter().position(|r| r.same_fit(&run))
     }
 
-    /// Why mix run `number` cannot be updated in place to a mix of
-    /// `sources` ([`Self::replace_mix`]); None where it can. It cannot
-    /// where the project no longer holds it, where it is no mix, where
-    /// its airfoil has runs or searches besides it (they were fitted to
-    /// the outline the update replaces, which would no longer be theirs),
-    /// or where `sources` name the run itself (a mix is made of fits that
-    /// are there before it). The reason is a sentence in the active
-    /// language, for the button that would update it.
-    pub fn mix_update_refusal(&self, number: u32, sources: &[MixSource]) -> Option<String> {
+    /// Why mix run `number` cannot be updated in place to `outline` and a
+    /// mix of `sources` ([`Self::replace_mix`]); None where it can. It
+    /// cannot where the project no longer holds it, where it is no mix,
+    /// where `outline` has other points than its airfoil's and the airfoil
+    /// has runs or searches besides it (they were fitted to the points the
+    /// update replaces, which would no longer be theirs; a new name or a
+    /// lock, which keep the points, keeps them), or where `sources` name
+    /// the run itself (a mix is made of fits that are there before it).
+    /// The reason is a sentence in the active language, for the button
+    /// that would update it.
+    pub fn mix_update_refusal(&self, number: u32, outline: &Outline, sources: &[MixSource]) -> Option<String> {
         let Some(run) = self.run(number) else {
             return Some(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())]));
         };
@@ -509,7 +511,7 @@ impl ProjectFile {
             return Some(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())]));
         };
         let others = self.runs_of(run.airfoil).any(|r| r.number != number) || self.searches.iter().any(|s| s.airfoil == run.airfoil);
-        if others {
+        if others && airfoil.outline.coordinates != outline.coordinates {
             return Some(crate::i18n::tf("core-mix-update-other-runs", &[("airfoil", airfoil.outline.display_name().into())]));
         }
         if sources.iter().any(|s| s.run == Some(number)) {
@@ -529,7 +531,7 @@ impl ProjectFile {
         let Some(sources) = run.mix.as_deref() else {
             return Err(Error::new(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())])));
         };
-        if let Some(reason) = self.mix_update_refusal(number, sources) {
+        if let Some(reason) = self.mix_update_refusal(number, &outline, sources) {
             return Err(Error::new(reason));
         }
         let at = self.runs.binary_search_by_key(&number, |r| r.number).map_err(|_| Error::new(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())])))?;
