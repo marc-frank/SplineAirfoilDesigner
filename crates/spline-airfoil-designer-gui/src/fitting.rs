@@ -1233,9 +1233,33 @@ impl App {
             .collect()
     }
 
-    /// Why Fit all cannot start now: a fit runs, there is no project, or
-    /// it holds one airfoil (Fit spline fits that).
-    pub(crate) fn fit_all_why_not(&self) -> Option<&'static str> {
+    /// The airfoils that are only a stored mix: each has runs, every one a
+    /// mix, and no search. Fit all airfoils leaves them out (spec 19.18):
+    /// their outline is points of their mix's curve.
+    fn only_mixes(&self) -> HashSet<AirfoilKey> {
+        let mut fitted: HashSet<AirfoilKey> = self.projects.searches().iter().map(|s| s.airfoil).collect();
+        let mut mixes = HashSet::new();
+        for run in self.projects.runs() {
+            if run.is_mix() {
+                mixes.insert(run.airfoil);
+            } else {
+                fitted.insert(run.airfoil);
+            }
+        }
+        mixes.retain(|k| !fitted.contains(k));
+        mixes
+    }
+
+    /// How many airfoils Fit all fits: those of the project that are not
+    /// only a mix.
+    fn fit_all_count(&self) -> usize {
+        self.projects.airfoils().len().saturating_sub(self.only_mixes().len())
+    }
+
+    /// Why neither Fit all nor Fit the selected airfoils can start now: a
+    /// fit runs, there is no project, or it holds one airfoil (Fit spline
+    /// fits that).
+    fn fit_many_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
             return Some(crate::app::busy());
         }
@@ -1246,17 +1270,30 @@ impl App {
         }
     }
 
-    /// Why Fit the selected airfoils cannot start now: as Fit all, or
-    /// nothing is selected; in Mixing, which does not show the log's
-    /// selection, it is Fitting's alone.
-    pub(crate) fn fit_selected_why_not(&self) -> Option<&'static str> {
-        let mixing = (self.mode == crate::mixing::Mode::Mixing).then(|| i18n::s("menu-fitting-only"));
-        mixing.or_else(|| self.fit_all_why_not()).or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
+    /// Why Fit all cannot start now: as [`Self::fit_many_why_not`], or the
+    /// project holds one airfoil or none besides the mixes Fit all leaves
+    /// out.
+    pub(crate) fn fit_all_why_not(&self) -> Option<&'static str> {
+        self.fit_many_why_not().or_else(|| match self.fit_all_count() {
+            0 => Some(i18n::s("fitting-only-mixes")),
+            1 => Some(i18n::s("fitting-one-besides-mixes")),
+            _ => None,
+        })
     }
 
-    /// Fit all's menu item: "Fit all 3 airfoils" (the access key marked).
+    /// Why Fit the selected airfoils cannot start now: as
+    /// [`Self::fit_many_why_not`], or nothing is selected; in Mixing, which
+    /// does not show the log's selection, it is Fitting's alone. A mix's
+    /// airfoil selected is fitted, as Fit spline fits it.
+    pub(crate) fn fit_selected_why_not(&self) -> Option<&'static str> {
+        let mixing = (self.mode == crate::mixing::Mode::Mixing).then(|| i18n::s("menu-fitting-only"));
+        mixing.or_else(|| self.fit_many_why_not()).or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
+    }
+
+    /// Fit all's menu item: "Fit all 3 airfoils" (the access key marked),
+    /// counting the airfoils it fits.
     pub(crate) fn fit_all_label(&self) -> String {
-        match self.projects.airfoils().len() {
+        match self.fit_all_count() {
             n @ 2.. => i18n::tf("fitting-fit-all-count", &[("count", count(n))]),
             _ => i18n::t("fitting-fit-all"),
         }
@@ -1271,8 +1308,9 @@ impl App {
         }
     }
 
-    /// Fit all (`selected` false) or Fit the selected airfoils: one job
-    /// over the airfoils in the log's order, each fitted with the sidebar's
+    /// Fit all (`selected` false; it leaves out the airfoils that are only a
+    /// mix) or Fit the selected airfoils: one job over the airfoils in the
+    /// log's order, each fitted with the sidebar's
     /// settings as Fit spline would fit it on screen (cut by the Sections
     /// value, its automatic tolerance from its own points where Auto is
     /// checked), each result added as Fit spline adds it; with a sweep on,
@@ -1291,6 +1329,9 @@ impl App {
         if selected {
             let chosen = self.selected_airfoils();
             keys.retain(|k| chosen.contains(k));
+        } else {
+            let mixes = self.only_mixes();
+            keys.retain(|k| !mixes.contains(k));
         }
         let combos = if self.settings.sweeping() {
             let (combos, _) = crate::settings::sweep_fits(&base, &opt, &sweep_axes(&self.settings));

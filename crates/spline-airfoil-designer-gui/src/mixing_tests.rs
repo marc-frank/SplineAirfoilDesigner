@@ -2122,6 +2122,68 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
     assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources));
 }
 
+/// Fit all airfoils leaves out the airfoils that are only a mix (their
+/// outline is points of the mix's curve) and counts the others, so a lock or
+/// a name stores a mix in place after it. Fitted on request, the mix's
+/// airfoil has a run besides its mix: a lock and a name, which keep its
+/// outline, still store it in place. Besides the mixes the project must
+/// hold two airfoils for Fit all.
+#[test]
+fn fit_all_leaves_out_the_mixes() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, key) = stored(&mut h);
+    let of_mix = |h: &Harness<'static, App>| h.state().projects.runs().iter().filter(|r| r.airfoil == key).map(|r| r.number).collect::<Vec<_>>();
+    h.state_mut().set_mode(Mode::Fitting);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.airfoils().len(), 4);
+    assert_eq!(h.state().fit_all_label(), "Fit &all 3 airfoils");
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    assert!(h.state().status.starts_with("Fitted 3 airfoils in "), "{}", h.state().status);
+    assert_eq!(of_mix(&h), [number], "the mix's airfoil is not fitted");
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let listed = mixes(&h);
+    assert!(h.state_mut().set_mix_locked(0, true));
+    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
+    h.state_mut().mix.name = "Root".into();
+    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
+    assert_eq!(name_of(&h, number), "Root");
+    // Fitted on request.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().projects.selected = [Row::Airfoil(key)].into_iter().collect();
+    h.state_mut().fit_airfoils(true);
+    finish(&mut h);
+    assert_eq!(of_mix(&h).len(), 2);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert!(h.state_mut().set_mix_locked(0, false));
+    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
+    assert!(!h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].locked);
+    h.state_mut().mix.name = "Tip".into();
+    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
+    assert_eq!(name_of(&h, number), "Tip");
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    assert_eq!(name_of(&h, number), "Root", "taken back beside the fit");
+    // The airfoils mixed removed: one airfoil besides the mixes (the first
+    // mix's, fitted), then none.
+    let second = another(&mut h, &keys[..2]);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&keys.iter().map(|&k| Row::Airfoil(k)).collect(), true);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.airfoils().len(), 2);
+    assert_eq!(h.state().fit_all_why_not(), Some("The project holds one airfoil besides its mixes"));
+    assert_eq!(h.state().fit_all_label(), "Fit &all airfoils");
+    h.state_mut().projects.selected = [Row::Run(second)].into_iter().collect();
+    assert_eq!(h.state().fit_selected_why_not(), None, "on request");
+    let fit = of_mix(&h).into_iter().find(|&n| n != number).unwrap();
+    h.state_mut().delete_rows(&[Row::Run(fit)].into_iter().collect(), false);
+    h.run_steps(2);
+    assert_eq!(h.state().fit_all_why_not(), Some("The project holds only mixes"));
+}
+
 /// A mix whose source airfoil is removed in Fitting stays as it was: the
 /// view lists the source as missing, says that the mix differs and offers
 /// to store it without; restored, the source is back in its place, its fit
