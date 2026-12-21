@@ -1150,8 +1150,8 @@ impl App {
     /// lock the step being taken (`changed`) set: its curve, outline
     /// points, weights, other locks, the fits it names and its date as they
     /// are. Both are the run's own, whatever the sheet shows (another
-    /// group, what the project changed under it): an emptied name is the
-    /// one the run's sources blend into by their weights as stored,
+    /// group, what the project changed under it, no mix): an emptied name
+    /// is the one the run's sources blend into by their weights as stored,
     /// numbered as [`Self::mix_entry_name`] numbers it, and a weight is
     /// locked only where at least two of the run's weights stay unlocked
     /// ([`radar::set_locked`]). None where that is what the project holds
@@ -1183,20 +1183,21 @@ impl App {
     /// its airfoil and run keeping their numbers, or as a new entry, for a
     /// draft and where the entry cannot be updated in place. Of an entry, a
     /// group looked at stores nothing, and a name or a lock is written into
-    /// the run as stored ([`Self::labelled_entry`]): a stored mix changes
-    /// its curve only by a change of what it mixes or how, and by Update
-    /// mix. What it did; none, nothing. Part of the step of the history it
-    /// is called in ([`Self::mix_change`]).
+    /// the run as stored ([`Self::labelled_entry`]), also where the sheet
+    /// has no mix to store (fewer than two airfoils to mix, fits that do not
+    /// mix): a stored mix changes its curve only by a change of what it
+    /// mixes or how, and by Update mix. What it did; none, nothing. Part of
+    /// the step of the history it is called in ([`Self::mix_change`]).
     fn store_mix(&mut self, changed: Changed) -> Option<StoreKind> {
-        if self.no_mix_why().is_some() || self.mix.entry.is_some_and(|e| self.mix_unchanged(e)) {
-            return None;
-        }
         let entry = self.mix.entry;
         let labelled = match (entry, changed) {
             (Some(_), Changed::Group) => return None,
             (Some(e), Changed::Name | Changed::Lock(..)) => Some(self.labelled_entry(e, changed)?),
             _ => None,
         };
+        if labelled.is_none() && (self.no_mix_why().is_some() || entry.is_some_and(|e| self.mix_unchanged(e))) {
+            return None;
+        }
         let kept = labelled.is_some();
         let made = match labelled {
             Some(made) => Ok(made),
