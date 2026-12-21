@@ -99,28 +99,30 @@ fn parse_number(text: &str) -> Option<f64> {
 /// The fields of a coordinate line as number texts.
 ///
 /// Fields are separated by whitespace, commas or semicolons, or by nothing
-/// before a sign (fixed-width columns, `0.95000-0.01200`). A line without a
-/// dot whose fields hold commas uses the decimal comma (`0,5 0,01`).
+/// before a sign (fixed-width columns, `0.95000-0.01200`). In a line without
+/// a dot that has two fields or more, a comma between two digits is a
+/// decimal comma (`0,5 0,01`); every other comma separates (`1 , 0`,
+/// `1, 0`).
 /// Fortran `D` exponents become `e`; parentheses and quotes are dropped.
 pub fn number_fields(line: &str) -> Vec<String> {
     let chars: Vec<char> = line.replace(';', " ").chars().collect();
     let numeric = |c: char| c.is_ascii_digit() || c == '.';
-    let mut glued = String::with_capacity(chars.len() + 4);
+    let mut glued: Vec<char> = Vec::with_capacity(chars.len() + 4);
     for (i, &c) in chars.iter().enumerate() {
         if (c == '+' || c == '-') && i > 0 && numeric(chars[i - 1]) && chars.get(i + 1).is_some_and(|&n| numeric(n)) {
             glued.push(' ');
         }
         glued.push(c);
     }
-    let line = if glued.contains(',') {
-        if glued.split_whitespace().count() >= 2 && !glued.contains('.') {
-            glued.replace(',', ".")
-        } else {
-            glued.replace(',', " ")
-        }
-    } else {
-        glued
-    };
+    let decimal_comma = !glued.contains(&'.') && glued.split(|c| c.is_whitespace()).filter(|f| !f.is_empty()).count() >= 2;
+    let between_digits = |i: usize| i > 0 && glued[i - 1].is_ascii_digit() && glued.get(i + 1).is_some_and(|c| c.is_ascii_digit());
+    let line: String = (0..glued.len())
+        .map(|i| match glued[i] {
+            ',' if decimal_comma && between_digits(i) => '.',
+            ',' => ' ',
+            c => c,
+        })
+        .collect();
     line.split_whitespace().map(|field| fortran_exponent(field.trim_matches(['(', ')', '"', '\'']))).collect()
 }
 
@@ -1409,6 +1411,24 @@ mod tests {
         // be corners, so it is a point of the shape.
         let hollow = sides(&xs, |x| x * (1.0 - x) * (0.2 + 0.5 * x), |x| -x * (1.0 - x) * (0.1 + 0.4 * x));
         assert_eq!(spikes(hollow.clone()), (hollow, vec![]));
+    }
+
+    /// A comma between two digits of a line without a dot that has two
+    /// fields or more is a decimal comma; every other comma separates, so
+    /// whole numbers between " , " are read (review finding 189).
+    #[test]
+    fn a_comma_is_a_decimal_comma_only_between_two_digits() {
+        assert_eq!(number_fields("1 , 0"), ["1", "0"]);
+        assert_eq!(number_fields("1, 0"), ["1", "0"]);
+        assert_eq!(number_fields("0,5 0,01"), ["0.5", "0.01"]);
+        assert_eq!(number_fields("1,0, 0,5"), ["1.0", "0.5"]);
+        assert_eq!(number_fields("0.9938 , 0.0009"), ["0.9938", "0.0009"]);
+        assert_eq!(number_fields("1,0"), ["1", "0"]);
+        assert_eq!(number_fields("1 0,5"), ["1", "0.5"]);
+        // Whole numbers between " , " are points of the outline: both ends
+        // of the trailing edge and the nose.
+        let a = parse("t\n1 , 0\n0.5 , 0.06\n0 , 0\n0.5 , -0.06\n1 , 0\n");
+        assert_eq!(a.coords, vec![p(1.0, 0.0), p(0.5, 0.06), p(0.0, 0.0), p(0.5, -0.06), p(1.0, 0.0)]);
     }
 
     #[test]

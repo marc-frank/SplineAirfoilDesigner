@@ -267,7 +267,7 @@ Entry points: `parse_airfoil_data(path)` reads the file (3.1) and calls `parse_a
 
 1. Replace every `;` by a space.
 2. Insert a space at every position preceded by a digit or `.` and followed by `+` or `-` that is followed by a digit or `.` (regex lookaround `(?<=[0-9.])(?=[+-][0-9.])`). `0.95000-0.01200` becomes `0.95000 -0.01200`. An exponent sign follows `e`/`d`, a letter, and is not split.
-3. If the text contains `,`: when it has at least two whitespace-separated fields and no `.`, replace every `,` by `.` (decimal comma, `0,5 0,01`); otherwise replace every `,` by a space.
+3. If the text contains `,`: when it has at least two whitespace-separated fields and no `.`, replace every `,` by `.` (decimal comma, `0,5 0,01`); otherwise replace every `,` by a space. [Rust: there only a comma between two digits is a decimal comma (`0,5 0,01`, `1,0, 0,5`), and every other comma separates, so `1 , 0` and `1D+00, -2d-17` are rows, which Python's dots (`1 . 0`, `1D+00. -2d-17`) were not.]
 4. Split on whitespace. From each field strip leading/trailing `(`, `)`, `"`, `'` (a field that becomes empty is kept as an empty string, so `() 1` gives `["", "1"]`, which is not a row). Replace a `d` or `D` that is preceded by a digit or `.` and followed by an optional sign and a digit by `e` (Fortran exponent).
 
 ### 3.4 Rows
