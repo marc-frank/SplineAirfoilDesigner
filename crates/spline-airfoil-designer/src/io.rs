@@ -3,11 +3,11 @@
 //! Airfoil files come in Selig order (a name line, then the points from the
 //! upper trailing edge over the leading edge to the lower trailing edge) or
 //! Lednicer order (point counts, then both surfaces from the leading edge),
-//! with many number formats. The reader removes the mistakes files often
-//! hold ([`clean_outline`]; the user picks which corrections to take) and
-//! points far off the rest ([`filter_coordinate_outliers`]), names the
-//! lines with digits that give no point, and keeps the coordinates as the
-//! file has them: in its own units, where it puts them.
+//! with many number formats. The reader finds the mistakes files often
+//! hold, points far off the outline among them ([`clean_outline`]; the user
+//! picks which corrections to take), names the lines with digits that give
+//! no point, and keeps the coordinates as the file has them: in its own
+//! units, where it puts them.
 //! A [`LoadFrame`] can ask for more: turned about the leading edge so the
 //! chord is level (Align), and moved and scaled to a unit chord from (0, 0)
 //! to (1, 0) (Normalize). The leading edge is the point farthest from the
@@ -216,28 +216,6 @@ impl Written {
     }
 }
 
-/// Points without the outliers far from the median point (unless that would
-/// drop more than a fifth of them).
-pub fn filter_coordinate_outliers(coords: Vec<Vec2>) -> Vec<Vec2> {
-    if coords.len() < 4 {
-        return coords;
-    }
-    let mut sorted = coords.clone();
-    sorted.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-    let median = sorted[sorted.len() / 2];
-    let distances: Vec<f64> = coords.iter().map(|p| (p - median).norm()).collect();
-    let mut sd = distances.clone();
-    sd.sort_by(f64::total_cmp);
-    let (q1, q3) = (sd[sd.len() / 4], sd[3 * sd.len() / 4]);
-    let threshold = q3 + 5.0 * (q3 - q1);
-    let kept: Vec<Vec2> = coords.iter().zip(&distances).filter(|(_, &d)| d <= threshold).map(|(p, _)| *p).collect();
-    if (kept.len() as f64) < coords.len() as f64 * 0.8 {
-        coords
-    } else {
-        kept
-    }
-}
-
 /// A mistake [`clean_outline`] found in a point list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mistake {
@@ -250,6 +228,11 @@ pub enum Mistake {
     /// A single point far off the line through its neighbours, which the
     /// outline turns out to and back from: mistyped.
     Spike,
+    /// A point far off the outline, or a few written one after the other,
+    /// with the copies of them: the steps to them are longer than the whole
+    /// outline is long without them ([`far_runs`]). A line of prose, a
+    /// header or an end-of-data mark read as a point.
+    FarOff,
 }
 
 /// A mistake and where it is.
@@ -281,6 +264,7 @@ impl Finding {
             }
             Mistake::AfterTrailingEdge => i18n::t("core-mistake-after-trailing-edge"),
             Mistake::Spike => i18n::t("core-mistake-spike"),
+            Mistake::FarOff => i18n::t("core-mistake-far-off"),
         }
     }
 }
@@ -316,27 +300,270 @@ const MAX_STRAY_TAIL: usize = 2;
 /// fraction of the outline's size.
 const SPIKE_OFFSET: f64 = 1e-3;
 
+/// A turn of the outline from one step to the next sharper than this is a
+/// corner: 60 degrees.
+const SHARP: f64 = std::f64::consts::FRAC_PI_3;
+
+/// A run of points at the ends of an outline that goes round its nose is far
+/// off beyond this many lengths of the outline from the corner it closes to.
+/// The corner is only estimated: the rear of a coarse outline with a hollow
+/// side can lie more than one length past it.
+const PAST_CORNER: f64 = 3.0;
+
+/// A run of points at an end of an open line is far off beyond this many
+/// lengths of the line. An open line has no corner to measure from, and a
+/// trailing edge one step behind the nose, as of a flat lower side, can lie
+/// many lengths of the points about the nose from them.
+const OFF_OPEN_LINE: f64 = 20.0;
+
+/// The turn between two steps of an outline, signed; none where one of
+/// them has no length (the points beside a point written between two
+/// copies of another).
+fn turn(u: Vec2, v: Vec2) -> f64 {
+    if u.norm() > 0.0 && v.norm() > 0.0 {
+        (u.x * v.y - u.y * v.x).atan2(u.dot(&v))
+    } else {
+        0.0
+    }
+}
+
+/// The points of `coords` far off the outline, as runs of indices in
+/// order, each point with the copies of it written right after it: copies
+/// one after the other are one place. The runs far off ([`far_runs`]) are
+/// taken out and the places left are judged again, while five places or
+/// more are left. A run at both ends of the list is two runs here, one at
+/// each end.
+fn far_off(coords: &[Vec2]) -> Vec<Vec<usize>> {
+    let mut places: Vec<Vec<usize>> = Vec::new();
+    for (i, q) in coords.iter().enumerate() {
+        match places.last_mut() {
+            Some(place) if coords[place[0]] == *q => place.push(i),
+            _ => places.push(vec![i]),
+        }
+    }
+    let mut far = Vec::new();
+    while places.len() >= 5 {
+        let m = places.len();
+        let at: Vec<Vec2> = places.iter().map(|place| coords[place[0]]).collect();
+        let runs = far_runs(&at);
+        if runs.is_empty() {
+            break;
+        }
+        let mut gone = vec![false; m];
+        for (first, last) in runs {
+            let parts = if first <= last { vec![(first, last)] } else { vec![(0, last), (first, m - 1)] };
+            for (from, to) in parts {
+                (from..=to).for_each(|k| gone[k] = true);
+                far.push((from..=to).flat_map(|k| places[k].iter().copied()).collect());
+            }
+        }
+        places = places.into_iter().zip(gone).filter(|(_, gone)| !gone).map(|(place, _)| place).collect();
+    }
+    far.sort();
+    far
+}
+
+/// The runs of places far off the outline through `at` (one point a place, in
+/// order), found together, as `(first, last)`: a place or a few in a row
+/// where the list is taken as a ring, so that `first > last` is a run at both
+/// ends of the list (`first..` and `..=last`). None where there are none.
+///
+/// A run's reach is the shorter of the two steps of the ring that join it to
+/// the rest. Only a run shorter than its reach is judged: far points written
+/// together are, while a stretch that holds an outline between two far points
+/// holds the long steps from them into it. The outline without some runs is
+/// the other places in order, joined straight across the runs, and its length
+/// that of its steps, which hardly depends on how closely its points follow
+/// each other: they crowd at the nose, and the rear of a coarse outline may
+/// be a few long steps. A run is far off when, with all the runs found taken
+/// out:
+/// - between two places, its reach is longer than the outline and the outline
+///   turns by less than [`SHARP`] at the places beside it: a place that
+///   closes the shape, the nose of a coarse wedge, stays;
+/// - at the ends of an outline that, seen from the run, goes away and comes
+///   back, as round a nose, it lies more than [`PAST_CORNER`] times as far
+///   from the [`corner`] the outline closes to as the whole outline, with the
+///   steps from where it closes to the corner, is long. Walked from the run,
+///   the outline has come back once a place lies nearer to its first one than
+///   to the place farthest from that before, and it closes at the place from
+///   there on that comes nearest to its first one, else at its other end:
+///   both sides listed from the nose close at the nose, and a stray point
+///   after the outline does not hide where it closes. An outline without such
+///   a corner keeps its ends;
+/// - at an end of any other outline, an open line, its reach is longer than
+///   [`OFF_OPEN_LINE`] times the line, which turns by [`SHARP`] or more
+///   where the run joins it.
+///
+/// Runs that neither share a place nor follow each other in the list are
+/// taken, the longest reach for each of their places first, while they hold a
+/// fifth of the places at most: more than that are part of the outline, as
+/// the nose of a coarse one whose other points crowd at its trailing edge.
+/// The fewest of the first of them that are all far off without one another
+/// are returned: far points that keep the outline long for one another are
+/// found together.
+fn far_runs(at: &[Vec2]) -> Vec<(usize, usize)> {
+    let m = at.len();
+    let distance = |a: usize, b: usize| (at[a] - at[b]).norm();
+    let steps: Vec<f64> = (0..m).map(|k| distance(k, (k + 1) % m)).collect();
+    // How many places a run has, and which.
+    let count = |first: usize, last: usize| (last + m - first) % m + 1;
+    let members = |first: usize, last: usize| (first..first + count(first, last)).map(move |k| k % m);
+    let mut runs: Vec<(usize, usize, f64)> = Vec::new();
+    for first in 0..m {
+        let into = steps[(first + m - 1) % m];
+        let mut length = 0.0;
+        for last in (first..first + m / 5).map(|k| k % m) {
+            let reach = into.min(steps[last]);
+            if length < reach {
+                runs.push((first, last, reach));
+            }
+            length += steps[last];
+            if length >= into {
+                break;
+            }
+        }
+    }
+    let per_place = |&(first, last, reach): &(usize, usize, f64)| reach / count(first, last) as f64;
+    runs.sort_by(|a, b| per_place(b).total_cmp(&per_place(a)));
+    let mut taken = vec![false; m];
+    let mut left = m / 5;
+    runs.retain(|&(first, last, _)| {
+        let touches = members(first, last).any(|k| taken[k]) || first > 0 && taken[first - 1] || last + 1 < m && taken[last + 1];
+        if touches || count(first, last) > left {
+            return false;
+        }
+        members(first, last).for_each(|k| taken[k] = true);
+        left -= count(first, last);
+        true
+    });
+
+    let outline = |gone: &[bool]| -> Vec<Vec2> { (0..m).filter(|&k| !gone[k]).map(|k| at[k]).collect() };
+    let long = |o: &[Vec2]| o.windows(2).map(|w| (w[1] - w[0]).norm()).sum::<f64>();
+    let turns = |a: Vec2, b: Vec2, c: Vec2| turn(b - a, c - b).abs();
+    let far = |&(first, last, reach): &(usize, usize, f64), gone: &[bool], o: &[Vec2], length: f64| {
+        // The places of the outline before the run.
+        let j = if first <= last { (0..first).filter(|&k| !gone[k]).count() } else { 0 };
+        if j > 0 && j < o.len() {
+            let (before, after) = (o[j - 1], o[j]);
+            return reach > length && (j < 2 || turns(o[j - 2], before, after) < SHARP) && o.get(j + 1).is_none_or(|&q| turns(before, after, q) < SHARP);
+        }
+        // The outline from the end where the run hangs.
+        let (hangs, line) = if j == 0 { (at[last], o.to_vec()) } else { (at[first], o.iter().rev().copied().collect()) };
+        if away_and_back(hangs, &line) {
+            let from = |k: usize| (line[k] - line[0]).norm();
+            let mut farthest = 0;
+            let back = (1..line.len()).find(|&k| {
+                let back = from(k) < (line[k] - line[farthest]).norm();
+                if from(k) > from(farthest) {
+                    farthest = k;
+                }
+                back
+            });
+            let closes = back.and_then(|b| (b..line.len()).min_by(|&a, &b| from(a).total_cmp(&from(b)))).unwrap_or(line.len() - 1);
+            corner(&line[..=closes]).is_some_and(|c| {
+                let closed = length + (line[0] - c).norm() + (line[closes] - c).norm();
+                members(first, last).all(|k| (at[k] - c).norm() > PAST_CORNER * closed)
+            })
+        } else {
+            reach > OFF_OPEN_LINE * length && turns(hangs, line[0], line[1]) >= SHARP
+        }
+    };
+    // The outline is never shorter than without all the runs taken, so a
+    // run whose reach is no longer than that is no far one.
+    let least = long(&outline(&taken));
+    let mut gone = vec![false; m];
+    for (i, &(first, last, _)) in runs.iter().enumerate().take_while(|(_, run)| run.2 > least) {
+        members(first, last).for_each(|k| gone[k] = true);
+        let o = outline(&gone);
+        let length = long(&o);
+        if runs[..=i].iter().all(|run| far(run, &gone, &o, length)) {
+            return runs[..=i].iter().map(|&(first, last, _)| (first, last)).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The corner the outline through `line` closes to: the point where its ends
+/// meet, else where the edges of its hull that end at its two ends, continued
+/// past them, meet. None where they do not meet, as at the points about a
+/// nose, whose sides still part.
+///
+/// The hull's edge at an end is the line to it from the place that, seen
+/// from there, lies farthest round from the other end on the outline's side:
+/// the last step where the outline is convex there. At a blunt trailing edge
+/// whose end points were moved apart, so that its last steps part, the edges
+/// pass the sides further in and still meet.
+fn corner(line: &[Vec2]) -> Option<Vec2> {
+    let (e, s) = (*line.first()?, *line.last()?);
+    let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
+    let gap = s - e;
+    if gap == Vec2::zeros() {
+        return Some(e);
+    }
+    // The outline's side of the gap: that of the place deepest behind it.
+    let depth = |q: Vec2| cross(gap, q - e);
+    let side = line.iter().map(|&q| depth(q)).fold(0.0, |f: f64, d| if d.abs() > f.abs() { d } else { f }).signum();
+    // The hull's edge that ends at `end`, from inside the outline, where
+    // `towards` leads to the other end.
+    let edge = |end: Vec2, towards: Vec2, side: f64| {
+        let round = |q: &Vec2| (side * cross(towards, q - end)).atan2(towards.dot(&(q - end)));
+        line.iter().filter(|&&q| q != e && q != s).max_by(|a, b| round(a).total_cmp(&round(b))).map(|q| end - q)
+    };
+    let (u, w) = (edge(e, gap, side)?, edge(s, -gap, -side)?);
+    // Where `e + a u = s + b w`, with a and b not negative.
+    let d = cross(u, w);
+    let (a, b) = (cross(gap, w) / d, cross(gap, u) / d);
+    (a >= 0.0 && b >= 0.0 && a.is_finite()).then(|| e + a * u)
+}
+
+/// Whether a line both goes away from `to` and comes nearer to it, from one
+/// of its points to the next, as an outline that goes round its nose does
+/// seen from its trailing edge.
+fn away_and_back(to: Vec2, line: &[Vec2]) -> bool {
+    let (mut away, mut back, mut before) = (false, false, None::<f64>);
+    for &q in line {
+        let d = (q - to).norm();
+        if let Some(b) = before {
+            away |= d > b;
+            back |= d < b;
+        }
+        before = Some(d);
+    }
+    away && back
+}
+
 /// Points without the mistakes airfoil files often hold, each of which makes
-/// a fitted curve loop: a point written twice in a row (the fit has to stop
-/// and turn back to pass it twice), the outline written twice, stray points
-/// after the closing trailing-edge point (`0 0` lines, padding rows), and a
-/// single mistyped point that sticks out of the outline, to either side.
+/// a fitted curve loop: a point far off the outline (a line of prose or an
+/// end-of-data mark read as a point), a point written twice in a row (the
+/// fit has to stop and turn back to pass it twice), the outline written
+/// twice, stray points after the closing trailing-edge point (`0 0` lines,
+/// padding rows), and a single mistyped point that sticks out of the
+/// outline, to either side. The points far off are found first; the other
+/// mistakes are judged by the outline without them, so that a far point
+/// does not make the outline seem as large as the distance to it.
 pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     let mut report = Cleanup::default();
     if coords.len() < 4 {
         return (coords, report);
     }
-    let (lo, hi) = coords.iter().fold((Vec2::repeat(f64::INFINITY), Vec2::repeat(f64::NEG_INFINITY)), |(l, h), p| (l.inf(p), h.sup(p)));
-    let size = (hi - lo).max();
-    if !(size > 0.0) {
-        return (coords, report);
-    }
-    let same = |a: usize, b: usize| (coords[a] - coords[b]).norm() <= 1e-9 * size;
     let found = |report: &mut Cleanup, mistake: Mistake, removes: Vec<usize>| {
         let index = removes[0];
         report.findings.push(Finding { mistake, index, point: coords[index], line: None, removes });
     };
-    // The points kept, as indices into `coords`; repeats merge into the first.
+    let mut far = vec![false; coords.len()];
+    for run in far_off(&coords) {
+        run.iter().for_each(|&i| far[i] = true);
+        found(&mut report, Mistake::FarOff, run);
+    }
+    // The points kept, as indices into `coords`.
+    let mut keep: Vec<usize> = (0..coords.len()).filter(|&i| !far[i]).collect();
+    let (lo, hi) = keep.iter().fold((Vec2::repeat(f64::INFINITY), Vec2::repeat(f64::NEG_INFINITY)), |(l, h), &i| (l.inf(&coords[i]), h.sup(&coords[i])));
+    let size = (hi - lo).max();
+    if !(size > 0.0) {
+        return (keep.iter().map(|&i| coords[i]).collect(), report);
+    }
+    let same = |a: usize, b: usize| (coords[a] - coords[b]).norm() <= 1e-9 * size;
+    // Repeats merge into the first.
     let dedup = |keep: &mut Vec<usize>, report: &mut Cleanup| {
         let mut kept: Vec<usize> = Vec::with_capacity(keep.len());
         let mut run: Vec<usize> = Vec::new();
@@ -355,7 +582,6 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
         }
         *keep = kept;
     };
-    let mut keep: Vec<usize> = (0..coords.len()).collect();
     dedup(&mut keep, &mut report);
 
     // The outline twice: the points from the first return to the start on repeat the start.
@@ -397,11 +623,6 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     // sign of its area) does not tell them apart, since a mistyped point
     // can stick out as well as in.
     let pts: Vec<Vec2> = keep.iter().map(|&i| coords[i]).collect();
-    // The turn between two steps of the outline, signed; none where one of
-    // them has no length (the points beside a point written between two
-    // copies of another).
-    let turn = |u: Vec2, v: Vec2| if u.norm() > 0.0 && v.norm() > 0.0 { (u.x * v.y - u.y * v.x).atan2(u.dot(&v)) } else { 0.0 };
-    let sharp = std::f64::consts::FRAC_PI_3;
     let is_spike = |i: usize| {
         let (before, a, p, b, after) = (pts[i - 2], pts[i - 1], pts[i], pts[i + 1], pts[i + 2]);
         let (ab, ap, pb) = (b - a, p - a, b - p);
@@ -412,7 +633,7 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
         }
         let out_and_back = ap.norm().min(pb.norm()) > 10.0 * base;
         let at = turn(ap, pb);
-        let turns_back = at.abs() > sharp && turn(a - before, ap) * at < 0.0 && turn(pb, after - b) * at < 0.0;
+        let turns_back = at.abs() > SHARP && turn(a - before, ap) * at < 0.0 && turn(pb, after - b) * at < 0.0;
         out_and_back || turns_back
     };
     // A mistyped point is one the outline does without: taken out, the
@@ -424,7 +645,7 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     // slightly the other way).
     let smooth_without = |i: usize| {
         let (before, a, b, after) = (pts[i - 2], pts[i - 1], pts[i + 1], pts[i + 2]);
-        turn(a - before, b - a).abs() < sharp && turn(b - a, after - b).abs() < sharp
+        turn(a - before, b - a).abs() < SHARP && turn(b - a, after - b).abs() < SHARP
     };
     // The points next to the ends shape a blunt trailing edge and are kept.
     let spikes: Vec<usize> = (2..pts.len().saturating_sub(2)).filter(|&i| is_spike(i) && smooth_without(i)).collect();
@@ -652,8 +873,7 @@ pub struct ParsedAirfoil {
     /// The name the text holds, or the file name.
     pub name: Option<String>,
     /// The coordinates in Selig order without the file's mistakes (every
-    /// correction) and outliers, where the file has them (the default
-    /// [`LoadFrame`]).
+    /// correction), where the file has them (the default [`LoadFrame`]).
     pub coords: Vec<Vec2>,
     /// Decimal places of `coords`: those the values kept use.
     pub precision: i32,
@@ -675,7 +895,7 @@ pub struct ParsedAirfoil {
 impl ParsedAirfoil {
     /// The coordinates and their decimal places with only the corrections
     /// `accept` picks (one entry per finding; all true gives `coords`, all
-    /// false the points as read), without outliers, placed in `frame`
+    /// false the points as read), placed in `frame`
     /// ([`Self::placement`]). The decimals are those of the points kept (a
     /// mistyped point that is removed is no digit of the data), scaled with
     /// them where they are normalized; turning leaves them as they are.
@@ -699,7 +919,7 @@ impl ParsedAirfoil {
         self.with_corrections(&vec![true; self.cleanup.findings.len()], frame)
     }
 
-    /// The points as read, without outliers, in `frame`.
+    /// The points as read, every one, in `frame`.
     pub fn as_read(&self, frame: LoadFrame) -> (Vec<Vec2>, i32) {
         self.with_corrections(&[], frame)
     }
@@ -721,10 +941,9 @@ impl ParsedAirfoil {
         self.cleanup.findings.iter().zip(accept).filter(|(_, &a)| a).flat_map(|(f, _)| f.removes.iter().copied()).collect()
     }
 
-    /// The points kept where `removed` are removed, without outliers.
+    /// The points kept where `removed` are removed.
     fn kept_points(&self, removed: &std::collections::HashSet<usize>) -> Vec<Vec2> {
-        let points = (0..self.read_points.len()).filter(|i| !removed.contains(i)).map(|i| self.read_points[i]).collect();
-        filter_coordinate_outliers(points)
+        (0..self.read_points.len()).filter(|i| !removed.contains(i)).map(|i| self.read_points[i]).collect()
     }
 
     /// The decimals of the values kept where `removed` are removed, as
@@ -1484,6 +1703,239 @@ mod tests {
         assert_eq!((named.name.as_deref(), named.coords.len(), named.skipped_lines), (Some("0012 12"), 5, vec![]));
         let lednicer = parse("NACA 0012\n3. 3.\nupper surface 1\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.06\n1 0\nlower 2\n");
         assert_eq!((lednicer.coords.len(), lednicer.skipped_lines), (5, vec![10]));
+    }
+
+    /// The points of a NACA 00tt outline of `thickness` that turns by
+    /// `step` degrees from one to the next, from its trailing edge round the
+    /// nose and back: they crowd at the nose, and the rear of each side is a
+    /// few long steps. Its trailing edge is sharp, or `blunt` as the
+    /// four-digit formula has it, (1, 0.0105 thickness).
+    fn turning_polyline(thickness: f64, step: f64, blunt: bool) -> Vec<Vec2> {
+        let a4 = if blunt { -0.1015 } else { -0.1036 };
+        let t = 5.0 * thickness;
+        let thick = |x: f64| t * (0.2969 * x.sqrt() - 0.1260 * x - 0.3516 * x * x + 0.2843 * x.powi(3) + a4 * x.powi(4));
+        let slope = |x: f64| {
+            (t * (0.2969 * 0.5 / x.sqrt() - 0.1260 - 2.0 * 0.3516 * x + 3.0 * 0.2843 * x * x + 4.0 * a4 * x.powi(3))).atan().to_degrees()
+        };
+        let mut upper = vec![p(0.0, 0.0)];
+        let (mut angle, mut x) = (90.0, 1e-9);
+        while x < 1.0 {
+            if angle - slope(x) >= step {
+                upper.push(p(x, thick(x)));
+                angle = slope(x);
+            }
+            x += (x * 1e-3).max(1e-8);
+        }
+        upper.push(p(1.0, thick(1.0)));
+        upper.iter().rev().copied().chain(upper.iter().skip(1).map(|q| p(q.x, -q.y))).collect()
+    }
+
+    /// A point far off the outline is a mistake of the file, listed with
+    /// its line as the others are and left out by its correction alone:
+    /// one whose steps to the outline are longer than the whole outline is
+    /// long without it. The points of this polyline, which crowd at its
+    /// nose, are none of them far off; the other mistakes are judged by the
+    /// outline without the far points (review finding 176).
+    #[test]
+    fn a_point_far_off_the_outline_is_a_mistake() {
+        let far = |a: &ParsedAirfoil| a.cleanup.findings.iter().filter(|f| f.mistake == Mistake::FarOff).map(|f| (f.line, f.removes.clone())).collect::<Vec<_>>();
+        let file = LoadFrame::default();
+        // Every point of the polyline loads: its rear is not far off.
+        let polyline = turning_polyline(0.12, 3.0, false);
+        let a = parse(&text_of(&polyline, 6));
+        assert_eq!((a.cleanup.findings.len(), a.coords.len()), (0, polyline.len()));
+        assert_eq!(a.coords.iter().map(|q| q.x).fold(0.0, f64::max), 1.0);
+
+        let good = naca0012_of(40);
+        let n = good.len();
+        let outline = parse(&text_of(&good, 6)).coords;
+        // Prose after the outline, as mid321a-tf.dat ends: "400,000 and
+        // more." reads as the point (400, 0), at line n + 3.
+        let a = parse(&format!("{}electric models, for Re numbers from 60,000 up to\n400,000 and more.\n", text_of(&good, 6)));
+        assert_eq!(far(&a), [(Some(n + 3), vec![n])]);
+        assert_eq!(a.cleanup.findings.len(), 1);
+        assert_eq!((&a.coords, a.precision), (&outline, 6));
+        assert_eq!(a.as_read(file).0.len(), n + 1, "as read, it is kept");
+        // A point count as the first row (naca1-uiuc.dat).
+        let a = parse(&format!("NACA-1 COWL\n       84.        0.\n\n{}", &text_of(&good, 6)[2..]));
+        assert_eq!(far(&a), [(Some(2), vec![0])]);
+        assert_eq!(a.coords, outline);
+        // An end of data in e-notation sets no decimals once left out.
+        let a = parse(&format!("{}9.99E+02 9.99E+02\n", text_of(&good, 6)));
+        assert_eq!(far(&a), [(Some(n + 2), vec![n])]);
+        assert_eq!((&a.coords, a.precision), (&outline, 6));
+        assert_eq!(a.as_read(file).1, 0, "as read, it counts");
+        assert_eq!(a.with_corrections(&[false], file).0.len(), n + 1, "its box cleared, it is kept");
+        // In the middle, written twice: one mistake, both lines left out.
+        let mut twice = good.clone();
+        twice.splice(20..20, [p(61.0, 61.0), p(61.0, 61.0)]);
+        let a = parse(&text_of(&twice, 6));
+        assert_eq!(far(&a), [(Some(22), vec![20, 21])]);
+        assert_eq!(a.coords, outline);
+        // Two at once, at the start and at the end.
+        let mut both = vec![p(84.0, 0.0)];
+        both.extend(&good);
+        both.push(p(400.0, 0.0));
+        let a = parse(&text_of(&both, 6));
+        assert_eq!(far(&a), [(Some(2), vec![0]), (Some(n + 3), vec![n + 1])]);
+        assert_eq!(a.coords, outline);
+        // A point that sticks out of the outline by a twentieth of the
+        // chord is a spike, also with a point 400 chords off.
+        let mut spiked = good.clone();
+        spiked[20].y += 0.05;
+        spiked.push(p(400.0, 0.0));
+        let a = parse(&text_of(&spiked, 6));
+        let kinds: Vec<(Mistake, usize)> = a.cleanup.findings.iter().map(|f| (f.mistake, f.index)).collect();
+        assert_eq!(kinds, [(Mistake::Spike, 20), (Mistake::FarOff, n)]);
+        assert_eq!(a.coords.len(), n - 1);
+    }
+
+    /// Far points that keep the outline long for one another are found
+    /// together, and a run of them holds only points off the outline: marks
+    /// after the upper and after the lower side leave the lower side, marks
+    /// at both ends of a closed outline are both listed (and a spike in it is
+    /// still found), and two far points at the ends, one in front and one
+    /// behind, are found around a blunt trailing edge too. A point count
+    /// before an open line leaves it at a corner. Marks in front of
+    /// the nose, after the upper and after the lower side, are found, and
+    /// marks of 999 around an outline in percent of its chord, and two rows
+    /// before the sides of an outline listed each from the nose (review
+    /// finding 176).
+    #[test]
+    fn far_points_that_keep_the_outline_long_are_found_together() {
+        let far = |a: &ParsedAirfoil| a.cleanup.findings.iter().filter(|f| f.mistake == Mistake::FarOff).map(|f| (f.line, f.removes.clone())).collect::<Vec<_>>();
+        let good = naca0012_of(30);
+        let outline = parse(&text_of(&good, 6)).coords;
+        // 31 points from the upper trailing edge to the nose, a mark, 16
+        // points of a lower side, a mark.
+        let mark = p(999.0, 999.0);
+        let lower = naca0012_of(16)[17..].to_vec();
+        let mut marked = good[..31].to_vec();
+        marked.push(mark);
+        marked.extend(&lower);
+        marked.push(mark);
+        let a = parse(&text_of(&marked, 6));
+        assert_eq!(far(&a), [(Some(33), vec![31]), (Some(50), vec![48])]);
+        assert_eq!(a.coords.len(), 47);
+        // A mark before and after a NACA 0012 of 61 points.
+        let mut framed = vec![mark];
+        framed.extend(&good);
+        framed.push(mark);
+        let a = parse(&text_of(&framed, 6));
+        assert_eq!(far(&a), [(Some(2), vec![0]), (Some(64), vec![62])]);
+        assert_eq!(a.coords, outline);
+        framed[21].y += 0.05;
+        let a = parse(&text_of(&framed, 6));
+        let kinds: Vec<(Mistake, usize)> = a.cleanup.findings.iter().map(|f| (f.mistake, f.index)).collect();
+        assert_eq!(kinds, [(Mistake::FarOff, 0), (Mistake::Spike, 21), (Mistake::FarOff, 62)]);
+        assert_eq!(a.coords.len(), 60);
+        // One in front of the nose and one behind a blunt trailing edge.
+        let mut blunt = good.clone();
+        (blunt[0].y, blunt[60].y) = (0.0013, -0.0013);
+        let mut both = vec![p(-84.0, 0.0)];
+        both.extend(&blunt);
+        both.push(p(400.0, 0.0));
+        let a = parse(&text_of(&both, 6));
+        assert_eq!(far(&a), [(Some(2), vec![0]), (Some(64), vec![62])]);
+        assert_eq!(a.coords, parse(&text_of(&blunt, 6)).coords);
+        // The same mark after the upper side and after the lower side, in
+        // front of the nose.
+        let mut front = good.clone();
+        front.insert(30, p(-84.0, 0.0));
+        front.push(p(-84.0, 0.0));
+        let a = parse(&text_of(&front, 6));
+        assert_eq!(far(&a), [(Some(32), vec![30]), (Some(64), vec![62])]);
+        assert_eq!(a.coords, outline);
+        // Marks around an outline in percent of its chord.
+        let mut percent: Vec<Vec2> = good.iter().map(|q| q * 100.0).collect();
+        percent.insert(0, p(999.0, 0.0));
+        percent.push(p(999.0, 0.0));
+        let a = parse(&text_of(&percent, 6));
+        assert_eq!(far(&a), [(Some(2), vec![0]), (Some(64), vec![62])]);
+        assert_eq!(a.coords.len(), good.len());
+        // Two rows of numbers before both sides, each from the nose.
+        let mut sides = vec![p(12.0, 9.0), p(8.0, 11.0)];
+        sides.extend(good[..31].iter().rev().chain(&good[30..]));
+        let a = parse(&text_of(&sides, 6));
+        assert_eq!(far(&a), [(Some(2), vec![0, 1])]);
+        assert_eq!(a.coords.len(), good.len() + 1);
+        // A mark after an outline whose first row is a stray point too near
+        // to be far off.
+        let mut stray = vec![p(0.3, 1.8)];
+        stray.extend(&good);
+        stray.push(mark);
+        assert_eq!(far(&parse(&text_of(&stray, 6))), [(Some(64), vec![62])]);
+        // The point count before an open cowl from (0, 0) to (1, 1), as
+        // naca1-uiuc.dat has it.
+        let cowl: Vec<Vec2> = (0..=40).map(|i| std::f64::consts::FRAC_PI_2 * i as f64 / 40.0).map(|t| p(1.0 - t.cos(), t.sin())).collect();
+        let a = parse(&format!("NACA-1 COWL\n       84.        0.\n\n{}", &text_of(&cowl, 6)[2..]));
+        assert_eq!(far(&a), [(Some(2), vec![0])]);
+        assert_eq!(a.coords, parse(&text_of(&cowl, 6)).coords);
+    }
+
+    /// No point of these coarse shapes is far off: the nose of a wedge
+    /// whose blunt base is closed through its middle, of a diamond thickest
+    /// behind its middle, of an open wedge with a straight lower side; the
+    /// end of a closed outline; the trailing edge of outlines whose points
+    /// crowd at the nose, the rear one step a side, about a pointed or a
+    /// round nose; and the ends of open lines that crowd at one end, a flat
+    /// plate either way round and a cambered line. Nor is the trailing edge
+    /// of these closed outlines written once, at the start or at the end of
+    /// the list, their rear a few long steps: polylines of NACA 0006 to 0018
+    /// that turn by 5 to 45 degrees a step, sharp and blunt, a kite whose
+    /// blunt front turns sharply, a cambered outline whose lower side is
+    /// hollow, one whose flat lower side is one step from the nose. Nor is the
+    /// trailing edge, written at both ends or once, of an outline with a
+    /// hollow lower side whose rear is one long step a side. Nor are more
+    /// than a fifth of the places: the two at the nose of an outline of five
+    /// points, the trailing edge after three points about a nose (review
+    /// finding 176).
+    #[test]
+    fn no_point_of_these_coarse_shapes_is_far_off() {
+        let round: Vec<Vec2> = (0..=4).map(|i| std::f64::consts::FRAC_PI_2 * (1.0 + 0.5 * i as f64)).map(|t| p(0.05 + 0.05 * t.cos(), 0.05 * t.sin())).collect();
+        let mut shapes = vec![
+            vec![p(1.0, 0.0), p(1.0, 0.05), p(0.0, 0.0), p(1.0, -0.05), p(1.0, 0.0)],
+            vec![p(1.0, 0.0), p(0.6, 0.05), p(0.0, 0.0), p(0.6, -0.05), p(1.0, 0.0)],
+            vec![p(1.0, 0.05), p(0.5, 0.025), p(0.0, 0.0), p(1.0, -0.08)],
+            vec![p(1.0, 0.005), p(0.3, 0.06), p(0.0, 0.0), p(0.3, -0.06), p(1.0, -0.005)],
+            vec![p(1.0, 0.0), p(0.1, 0.01), p(0.05, 0.01), p(0.0, 0.0), p(0.05, -0.01), p(0.1, -0.01), p(1.0, 0.0)],
+            std::iter::once(p(1.0, 0.0)).chain(round).chain([p(1.0, 0.0)]).collect(),
+            vec![p(1.0, 0.0), p(0.1, 0.0), p(0.05, 0.0), p(0.0, 0.0)],
+            vec![p(0.0, 0.0), p(0.05, 0.0), p(0.1, 0.0), p(1.0, 0.0)],
+            vec![p(1.0, 0.0), p(0.3, 0.04), p(0.1, 0.03), p(0.05, 0.02), p(0.02, 0.01), p(0.0, 0.0)],
+            // The trailing edge written once.
+            vec![p(1.0, 0.0), p(0.3, 0.06), p(0.1, 0.045), p(0.02, 0.02), p(0.0, 0.0), p(0.02, -0.02), p(0.1, -0.045), p(0.3, -0.06)],
+            vec![p(0.3, 0.06), p(0.1, 0.045), p(0.02, 0.02), p(0.0, 0.0), p(0.02, -0.02), p(0.1, -0.045), p(0.3, -0.06), p(1.0, 0.0)],
+            vec![p(1.0, 0.005), p(0.3, 0.06), p(0.0, 0.0), p(0.3, -0.06)],
+            vec![p(1.0, 0.0), p(0.02, 0.05), p(0.0, 0.0), p(0.02, -0.05)],
+            vec![p(1.0, 0.0), p(0.2, 0.0712), p(0.1, 0.0438), p(0.0, 0.0), p(0.1, 0.0138), p(0.2, 0.0312)],
+            vec![p(0.2, 0.0712), p(0.1, 0.0438), p(0.0, 0.0), p(0.1, 0.0138), p(0.2, 0.0312), p(1.0, 0.0)],
+            vec![p(0.3, 0.07), p(0.15, 0.065), p(0.08, 0.05), p(0.04, 0.035), p(0.015, 0.02), p(0.004, 0.01), p(0.0, 0.0), p(1.0, 0.0)],
+        ];
+        // Every eighth point of cap21c-uiuc.dat, and the points of M7-nasg.dat,
+        // one for each 30 degrees of turn, the trailing edge at the end only.
+        shapes.push(vec![p(1.0, 0.0), p(0.989074, 0.001237), p(0.0633, 0.06695), p(0.0633, -0.05935), p(0.979410, -0.001891)]);
+        shapes.push(vec![p(0.018245, 0.024007), p(0.005191, 0.012375), p(0.0, 0.0), p(1.0, 0.0)]);
+        // The points of e379-uiuc.dat, one for each 10 degrees of turn.
+        let hollow = [
+            (1.0, 0.0), (0.2377, 0.0833), (0.1056, 0.0602), (0.0392, 0.0352), (0.0129, 0.0183), (0.0053, 0.0106),
+            (0.0012, 0.0040), (0.0001, -0.0007), (0.0028, -0.0011), (0.1647, 0.0563), (0.3417, 0.0741), (1.0, 0.0),
+        ]
+        .map(|(x, y)| p(x, y));
+        shapes.extend([hollow.to_vec(), hollow[..11].to_vec(), hollow[1..].to_vec()]);
+        for thickness in [0.06, 0.09, 0.12, 0.15, 0.18] {
+            for step in (1..=9).map(|k| 5.0 * k as f64) {
+                for blunt in [false, true] {
+                    let outline = turning_polyline(thickness, step, blunt);
+                    let n = outline.len();
+                    shapes.push(outline[..n - 1].to_vec());
+                    shapes.push(outline[1..].to_vec());
+                }
+            }
+        }
+        for shape in shapes {
+            assert_eq!(clean_outline(shape.clone()), (shape.clone(), Cleanup::default()), "{shape:?}");
+        }
     }
 
     #[test]

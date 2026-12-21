@@ -86,9 +86,11 @@ What SplineAirfoilDesigner does, feature by feature. The
 - Reads Selig and Lednicer files in many number formats (decimal commas,
   Fortran exponents, fixed-width columns), keeping the airfoil where the
   file has it, in its units (a drawing in millimetres stays one), and
-  drops common file mistakes that make a fit loop: a point written twice,
-  the outline written twice, stray points after the closing trailing edge,
-  and a single mistyped point sticking out of the outline to either side.
+  drops common file mistakes that make a fit loop: a point far off the
+  outline (a line of prose or an end-of-data mark read as a point), a point
+  written twice, the outline written twice, stray points after the closing
+  trailing edge, and a single mistyped point sticking out of the outline to
+  either side.
   Every airfoil opened, dropped or pasted waits in a load window with a
   preview of its points, and a check box, Normalize and align to data, that shows it
   with its leading edge at (0, 0) and its trailing edge at (1, 0). A file with

@@ -85,6 +85,7 @@ fn english_is_as_it_was() {
     assert_eq!(finding(Mistake::Repeated { times: 1 }).description(), "Written twice in a row");
     assert_eq!(finding(Mistake::Repeated { times: 2 }).description(), "Written 3 times in a row");
     assert_eq!(finding(Mistake::RepeatedOutline { points: 1 }).description(), "The whole outline again, 1 more points");
+    assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
     let r = report();
     assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
     let text = r.text("e387", &[], false);
