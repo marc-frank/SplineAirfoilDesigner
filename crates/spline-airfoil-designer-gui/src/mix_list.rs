@@ -354,14 +354,19 @@ impl App {
         true
     }
 
+    /// Who has the list's keys, as the log's ([`App::log_takes_keys`]),
+    /// the list in `rect` (hidden: `Rect::NOTHING`): a click in it gives
+    /// them to it, one elsewhere leaves them there, Esc returns them.
+    pub(crate) fn mixes_take_keys(&mut self, ctx: &egui::Context, rect: Rect) {
+        let esc = self.dialog.is_none() && !self.modal_open() && !self.mix.grid.popup_open();
+        self.mix.grid.take_keys(ctx, rect, esc);
+    }
+
     /// The list in `rect`: its bar row, then the table.
     pub(crate) fn mixes_table(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
-        // The table's keys, as the log's: a click in it gives them to it,
-        // Esc returns them.
+        self.mixes_take_keys(ui.ctx(), rect);
         let free = self.dialog.is_none() && !self.modal_open();
-        let esc = free && !self.mix.grid.popup_open();
-        self.mix.grid.take_keys(ui, rect, esc);
         let keys = free && !self.typing(ui.ctx()) && !self.popover_open(ui.ctx());
         if keys {
             self.mixes_view_keys(ui.ctx());

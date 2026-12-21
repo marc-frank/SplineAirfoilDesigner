@@ -1665,6 +1665,35 @@ fn the_list_s_keys_work_while_it_is_hidden() {
     assert_eq!(mixes(&h), [third, second, first]);
 }
 
+/// While the list is hidden a click anywhere is outside it, as a click
+/// outside the list shown is: a word selected then is what Ctrl+C copies,
+/// not the selected mixes too, until Esc gives the list its keys again.
+#[test]
+fn a_word_selected_while_the_list_is_hidden_is_what_ctrl_c_copies() {
+    let (mut h, [first, _second, third]) = three_mixes();
+    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Primary, egui::Modifiers::COMMAND);
+    assert_eq!(selected(&h), vec![MixRow::Stored(first), MixRow::Stored(third)]);
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert!(!h.state().explorer_visible);
+    // A word of the status line selected.
+    let said = crate::i18n::s("actions-export-cancelled");
+    h.state_mut().set_status(said);
+    h.run_steps(2);
+    let at = rect_of(&h, said).left_center() + egui::vec2(8.0, 0.0);
+    crate::ui_tests::double_click_at(&mut h, at.x, at.y);
+    h.run_steps(2);
+    assert_eq!(crate::ui_tests::copied(&mut h), ["Export"]);
+    assert_eq!(h.state().status, said, "the mixes are not copied");
+    // Esc gives the hidden list its keys again: Ctrl+C copies the mixes.
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let texts = crate::ui_tests::copied(&mut h);
+    assert!(texts.len() == 1 && texts[0].lines().count() == 3, "the heads and the two mixes: {texts:?}");
+    assert_eq!(h.state().status, "Copied 2 mixes");
+    assert!(!h.state().explorer_visible, "the list stays hidden");
+}
+
 /// Duplicate mix makes a copy of its own, numbered, on the sheet: changing
 /// it leaves the first as it is.
 #[test]

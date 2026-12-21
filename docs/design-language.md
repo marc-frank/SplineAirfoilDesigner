@@ -1051,7 +1051,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the list of the mixes' too): R, P, C, Ctrl+F and / show it and act
   there, Delete and Ctrl+C are Edit's Delete and Copy, of the selected
   runs, and where the item is not available say its reason ("Select runs
-  in the log first" with none selected); Ctrl+A waits for the log. F8 and Shift+F8, from anywhere but a field,
+  in the log first" with none selected); Ctrl+C only while the log holds
+  the keys (any click while it is hidden is elsewhere, until Esc); Ctrl+A
+  waits for the log. F8 and Shift+F8, from anywhere but a field,
   select and show the next or previous row with an alert lamp, wrapping,
   in the order of the rows with the fits of closed searches in their
   place (such a fit's search opens to show it); the status line says, as

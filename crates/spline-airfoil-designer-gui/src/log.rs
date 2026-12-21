@@ -1323,15 +1323,7 @@ impl App {
     /// `rect` across the body under the sheet.
     pub fn log_band(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
-        // A click in the log takes the keys from the report's Points table
-        // and gives the log its keys again; a click elsewhere leaves them
-        // there (a word selected in the report is what Ctrl+C copies).
-        // Esc returns the keys to the log (Logbook section 7.4, Keys), from
-        // a field that gives them up or a word selected in the report.
-        let esc = self.dialog.is_none() && !self.explorer.grid.popup_open();
-        if self.explorer.grid.take_keys(ui, rect, esc) == Some(true) || (esc && ui.input(|i| i.key_pressed(Key::Escape))) {
-            self.explorer.points_have_keys = false;
-        }
+        self.log_takes_keys(ui.ctx(), rect);
         if !self.typing(ui.ctx()) && self.dialog.is_none() && !self.explorer.grid.popup_open() {
             self.log_view_keys(ui.ctx());
         }
@@ -1368,6 +1360,20 @@ impl App {
         // The log holds the keys by default (Logbook section 7.4, Keys).
         if self.dialog.is_none() {
             self.explorer.grid.take_free_keys(ui);
+        }
+    }
+
+    /// Who has the log's keys, the log in `rect` (hidden: `Rect::NOTHING`,
+    /// which every click is outside of). A click in the log takes the keys
+    /// from the report's Points table and gives the log its keys again; a
+    /// click elsewhere leaves them there (a word selected in the report is
+    /// what Ctrl+C copies). Esc returns the keys to the log (Logbook
+    /// section 7.4, Keys), from a field that gives them up or a word
+    /// selected in the report.
+    pub(crate) fn log_takes_keys(&mut self, ctx: &egui::Context, rect: Rect) {
+        let esc = self.dialog.is_none() && !self.explorer.grid.popup_open();
+        if self.explorer.grid.take_keys(ctx, rect, esc) == Some(true) || (esc && ctx.input(|i| i.key_pressed(Key::Escape))) {
+            self.explorer.points_have_keys = false;
         }
     }
 

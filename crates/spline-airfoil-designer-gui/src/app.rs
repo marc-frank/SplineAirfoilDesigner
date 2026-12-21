@@ -836,12 +836,22 @@ impl App {
     /// name them do: its view keys and Ctrl+F and / show it and act there;
     /// Delete and Ctrl+C are Edit's Delete and Copy, of its selected rows.
     /// Ctrl+A, which selects what the table lists, waits for it to be
-    /// shown.
-    fn hidden_table_keys(&mut self, ctx: &egui::Context) {
-        if self.typing(ctx) || self.dialog.is_some() || self.popover_open(ctx) {
+    /// shown. None of them while Preferences or Keyboard shortcuts has the
+    /// keys (`window_keys`).
+    fn hidden_table_keys(&mut self, ctx: &egui::Context, window_keys: bool) {
+        // Hidden, the table has no place on screen: every press is outside
+        // it and takes its keys elsewhere, as a press outside the table
+        // shown does, until Esc or, once it is shown, a click in it returns
+        // them.
+        let fitting_view = self.mode == crate::mixing::Mode::Fitting;
+        if fitting_view {
+            self.log_takes_keys(ctx, egui::Rect::NOTHING);
+        } else {
+            self.mixes_take_keys(ctx, egui::Rect::NOTHING);
+        }
+        if window_keys || self.typing(ctx) || self.dialog.is_some() || self.popover_open(ctx) {
             return;
         }
-        let fitting_view = self.mode == crate::mixing::Mode::Fitting;
         let shows = if fitting_view { self.log_view_keys(ctx) } else { self.mixes_view_keys(ctx) };
         if shows {
             self.set_explorer_visible(true);
@@ -850,9 +860,9 @@ impl App {
             Command::Delete.run(self, ctx);
         }
         // Ctrl+C is the table's unless the keys are elsewhere: with the
-        // report's Points table, or where a click outside the table left
-        // them before it was hidden (a word selected there is what Ctrl+C
-        // copies).
+        // report's Points table, or where a press outside the table shown,
+        // or any press since it was hidden, left them (a word selected
+        // there is what Ctrl+C copies).
         let elsewhere = if fitting_view { self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere } else { self.mix.grid.keys_elsewhere };
         if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             Command::Copy.run(self, ctx);
@@ -995,11 +1005,6 @@ impl App {
         // shortcuts while it has the keys, takes it; only then does it
         // cancel the running job.
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
-        // The keys of the log, in Mixing of the list of the mixes, work
-        // while it is hidden too, as the menu items that name them do.
-        if !self.explorer_visible && !window_keys {
-            self.hidden_table_keys(ctx);
-        }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
@@ -1016,6 +1021,14 @@ impl App {
             } else if self.comparing.any() {
                 self.stop_comparing();
             }
+        }
+        // The keys of the log, in Mixing of the list of the mixes, work
+        // while it is hidden too, as the menu items that name them do.
+        // Here, after the Esc that cancels a fit is taken: that Esc does not
+        // return the keys to the table, as it does not to the table shown,
+        // which is drawn after this.
+        if !self.explorer_visible {
+            self.hidden_table_keys(ctx, window_keys);
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).
