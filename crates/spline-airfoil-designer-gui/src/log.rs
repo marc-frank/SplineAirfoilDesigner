@@ -1034,6 +1034,7 @@ impl App {
             _ => self.explorer.unseen.clear(),
         }
         self.explorer.table = Some(table.clone());
+        self.keep_listed(&table);
         table
     }
 
@@ -1409,18 +1410,44 @@ impl App {
         self.refresh_comparison();
     }
 
-    /// Keeps of the selection the rows the log lists: a row that a filter
-    /// or a closed folder hides drops out of it, so no command acts on a
-    /// row out of sight, every command alike. Done where rows are hidden:
-    /// the filters changed, a folder closed, another view chosen.
+    /// The log's rows made anew where the project, the filters, the open
+    /// folders or the view changed, and the selection kept to the rows it
+    /// lists ([`Self::keep_listed`]): so where a command reads the
+    /// selection after this, it acts on no row out of sight.
     pub(crate) fn drop_unlisted(&mut self) {
-        if self.projects.selected.is_empty() {
-            return;
-        }
         let table = self.table();
-        let before = self.projects.selected.len();
-        self.projects.selected.retain(|row| table.places.contains_key(row));
-        if self.projects.selected.len() != before {
+        self.keep_listed(&table);
+    }
+
+    /// Keeps of the selection the rows `table` (the log's, as just made)
+    /// lists: a row that a filter hides or a closed folder holds leaves
+    /// it, whatever hid it (the filters or the project changed, a folder
+    /// closed, another view chosen), so no command acts on a row out of
+    /// sight, every command alike (19.17.3). Where the rows are not grouped
+    /// by airfoil (the Chart, which shows runs) an airfoil's row, in the
+    /// selection or as the current or the anchor row, becomes the row of
+    /// the run it showed, its best (its search's where the log lists the
+    /// search and not the fit), or goes where the airfoil has no run: so
+    /// Delete does not remove an airfoil out of sight.
+    fn keep_listed(&mut self, table: &Table) {
+        let listed = |row: &Row| table.places.contains_key(row);
+        let instead = |row: Row| -> Option<Row> {
+            let Row::Airfoil(key) = row else { return Some(row) };
+            if table.grouped {
+                return Some(row);
+            }
+            let best = self.projects.best_run_of(key)?;
+            let run = Row::Run(best.number);
+            let search = best.search.map(Row::Search).filter(|s| !listed(&run) && listed(s));
+            Some(search.unwrap_or(run))
+        };
+        let selected: BTreeSet<Row> = self.projects.selected.iter().filter_map(|&r| instead(r)).filter(listed).collect();
+        if !table.grouped {
+            let (current, anchor) = (self.explorer.grid.current.and_then(instead), self.explorer.grid.anchor.and_then(instead));
+            (self.explorer.grid.current, self.explorer.grid.anchor) = (current, anchor);
+        }
+        if selected != self.projects.selected {
+            self.projects.selected = selected;
             self.mark_selection();
         }
     }
@@ -1627,9 +1654,9 @@ impl App {
     }
 
     /// Chooses the log's view: rows, columns or chart; kept between
-    /// sessions ([`kept_columns_view`]; the old key goes).
+    /// sessions ([`kept_columns_view`]; the old key goes). The selection
+    /// keeps to the rows the view lists ([`Self::keep_listed`]).
     pub fn set_log_view(&mut self, view: usize) {
-        let was = self.explorer.grouped();
         self.explorer.grid.columns_view = view == 1;
         self.explorer.chart = view == 2;
         let (columns_view, chart) = (self.explorer.grid.columns_view, self.explorer.chart);
@@ -1638,37 +1665,7 @@ impl App {
             s.set_bool("explorer/columns_view", columns_view);
             s.set_bool("explorer/chart", chart);
         });
-        self.ungroup_rows(was);
         self.drop_unlisted();
-    }
-
-    /// Rows that were grouped by airfoil and are not any more (the Chart
-    /// view, which shows runs): an airfoil's row in the
-    /// selection, or as the current or the anchor row, becomes the row of
-    /// the run it showed, its best (its search's where the log lists the
-    /// search and not the fit), or goes where the airfoil has no run. So
-    /// nothing acts on a row no view lists: Delete does not remove an
-    /// airfoil out of sight.
-    fn ungroup_rows(&mut self, was_grouped: bool) {
-        if !was_grouped || self.explorer.grouped() {
-            return;
-        }
-        let table = self.table();
-        let instead = |row: Row| -> Option<Row> {
-            let Row::Airfoil(key) = row else { return Some(row) };
-            let best = self.projects.best_run_of(key)?;
-            let run = Row::Run(best.number);
-            let search = best.search.map(Row::Search).filter(|s| !table.places.contains_key(&run) && table.places.contains_key(s));
-            Some(search.unwrap_or(run))
-        };
-        let selected: BTreeSet<Row> = self.projects.selected.iter().filter_map(|&r| instead(r)).collect();
-        let (current, anchor) = (self.explorer.grid.current.and_then(instead), self.explorer.grid.anchor.and_then(instead));
-        let changed = selected != self.projects.selected;
-        self.projects.selected = selected;
-        (self.explorer.grid.current, self.explorer.grid.anchor) = (current, anchor);
-        if changed {
-            self.mark_selection();
-        }
     }
 
     /// Shows or hides a column of the log; kept between sessions. The Run

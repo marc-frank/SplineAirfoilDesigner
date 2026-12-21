@@ -2081,6 +2081,13 @@ impl eframe::App for App {
         }
         self.apply_theme(ui);
         self.run_after_dialog(&ctx);
+        // The log's rows as the project, the filters and the folders are
+        // now, before a key or an item of the menus acts on the selection:
+        // a row the log no longer lists has left it (`keep_listed`). The
+        // sheet would make them anew later in this frame anyway.
+        if self.mode == crate::mixing::Mode::Fitting {
+            drop(self.table());
+        }
         // A dialog is modal: the window behind it takes no shortcut and no
         // dropped file. (Where the dialog is a window of its own the main
         // window has no input at all, above; inside the main window, as in

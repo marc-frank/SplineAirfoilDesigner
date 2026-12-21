@@ -128,6 +128,7 @@ impl App {
     /// how much it was. Not a settings change: undo does not take it back,
     /// choosing Original does.
     pub fn align(&mut self, scope: Scope, to: Option<AlignTo>) {
+        self.refresh_on_screen();
         if let Some(why) = self.align_why_not(scope) {
             return self.set_status(why);
         }
