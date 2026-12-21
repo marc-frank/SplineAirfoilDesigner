@@ -430,7 +430,7 @@ pub fn distance_to_curves(points: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
 /// to them, `(curve, parameter)`, in a way that keeps their order along the
 /// chain: each point's nearest point of the chain ([`project`], the first
 /// curve on ties), where those of the most points follow one another along
-/// the chain as the points do (the longest run of them, not necessarily
+/// the chain as the points do (a longest run of them, not necessarily
 /// adjacent, whose chain parameters never fall); a point whose nearest point
 /// breaks that order, as one beside a thin trailing edge whose nearest point
 /// lies on the other surface, has its foot at the nearest point of the
@@ -450,8 +450,8 @@ pub fn ordered_feet(points: &[Vec2], curves: &[BSpline]) -> Vec<(usize, f64)> {
         })
         .collect();
     let nearest: Vec<f64> = foot.iter().map(|&(s, u)| chain.at(s, u)).collect();
-    // The longest run of feet in order (patience sorting, the last of equal
-    // runs), each foot's predecessor in it kept.
+    // A longest run of feet in order (patience sorting; one of them where
+    // several are as long), each foot's predecessor in it kept.
     let mut tails: Vec<usize> = Vec::new();
     let mut before: Vec<Option<usize>> = vec![None; points.len()];
     for (i, &t) in nearest.iter().enumerate() {
