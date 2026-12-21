@@ -591,6 +591,38 @@ fn a_press_on_a_handle_that_moved_no_weight_is_no_step() {
     assert!(!h.state().mix_can_redo());
 }
 
+/// Only the primary button takes a handle of the weights chart: a right or
+/// middle click on a spoke's track, or a drag with either from a handle,
+/// moves no weight, stores nothing and is no step (review finding 146).
+#[test]
+fn only_the_primary_button_moves_a_weight_on_the_chart() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    let (before, undo) = (chosen_weights(&h), h.state().mix_undo_text());
+    let handle = rect_of(&h, "Weight of naca2412 on the chart").center();
+    let track = handle - egui::vec2(0.0, 25.0);
+    for button in [egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+        press_at(&mut h, track, button);
+        assert_eq!(chosen_weights(&h), before, "a {button:?} click on the track");
+        let at = |pressed| egui::Event::PointerButton { pos: handle, button, pressed, modifiers: Default::default() };
+        h.input_mut().events.extend([egui::Event::PointerMoved(handle), at(true)]);
+        h.run_steps(2);
+        for k in 1..=4 {
+            h.input_mut().events.push(egui::Event::PointerMoved(handle - egui::vec2(0.0, 10.0 * k as f32)));
+            h.run_steps(1);
+        }
+        h.input_mut().events.push(at(false));
+        h.run_steps(2);
+        assert_eq!(chosen_weights(&h), before, "a {button:?} drag from the handle");
+    }
+    assert_eq!(h.state().projects.run(number), Some(&run), "nothing stored");
+    assert_eq!(h.state().mix_undo_text(), undo, "no step");
+    // The primary button on the track takes the handle there.
+    press_at(&mut h, track, egui::PointerButton::Primary);
+    assert!(chosen_weights(&h)[0] > before[0] + 0.05, "{before:?} to {:?}", chosen_weights(&h));
+}
+
 /// The weights as the user set them, in the order chosen.
 fn chosen_weights(h: &Harness<'static, App>) -> Vec<f64> {
     h.state().mix.chosen.iter().map(|c| c.weight).collect()

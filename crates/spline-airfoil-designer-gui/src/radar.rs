@@ -847,7 +847,8 @@ impl RadarChart<'_> {
             grab = Some(Grab::Held(Target::Vertex(i), egui::Vec2::ZERO));
         }
         let mut took = false;
-        if chart.drag_started() {
+        // Only the primary button takes a handle: another moves nothing.
+        if chart.drag_started_by(egui::PointerButton::Primary) {
             if let Some(pos) = chart.interact_pointer_pos() {
                 let hits = handles_at(weights, pos);
                 grab = match hits.as_slice() {
