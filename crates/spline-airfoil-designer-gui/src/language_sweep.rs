@@ -97,11 +97,7 @@ const PSEUDO_SIZE: egui::Vec2 = egui::vec2(1600.0, 1300.0);
 
 /// The window at `size`, its numbers with the decimal point.
 fn sweep_harness(size: egui::Vec2) -> Harness<'static, App> {
-    Harness::builder()
-        .with_size(size)
-        .wgpu_setup(crate::ui_tests::wgpu_setup())
-        .allow_missing_glyphs()
-        .build_eframe(|cc| App::new(cc))
+    crate::ui_tests::window(Harness::builder().with_size(size).allow_missing_glyphs())
 }
 
 /// What the walk has read: each text with where it was first seen.
@@ -1294,7 +1290,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
         s.screen(h, "the load window of a folder", true);
         escape(h, s);
     }
-    h.state_mut().file_slice = Duration::from_millis(50);
+    h.state_mut().file_slice = crate::ui_tests::FILE_WORK;
     h.state_mut().work_threads = 2;
 
     // A newer release offered, and its dialog.
@@ -1348,7 +1344,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
         app.open_project(&project);
     });
     through_progress(h, s, "opening an older project");
-    h.state_mut().file_slice = Duration::from_millis(50);
+    h.state_mut().file_slice = crate::ui_tests::FILE_WORK;
     for _ in 0..400 {
         s.steps(h, 1);
         if h.state().measuring.is_none() {

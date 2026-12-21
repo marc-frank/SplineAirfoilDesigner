@@ -14,14 +14,46 @@ use crate::explorer::Row;
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
 pub(crate) fn harness() -> Harness<'static, App> {
-    Harness::builder().with_size([1500.0, 950.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
+    harness_of(1500.0, 950.0)
+}
+
+/// A window of `width` x `height`.
+pub(crate) fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
+    window(Harness::builder().with_size([width, height]))
+}
+
+/// Every test window of the app, as `builder` describes it: its file work
+/// done in one go ([`FILE_WORK`]), its graphics device made only once a
+/// picture of it is taken ([`renderer`]).
+pub(crate) fn window(builder: egui_kittest::HarnessBuilder<App>) -> Harness<'static, App> {
+    builder.renderer(renderer()).build_eframe(|cc| {
+        let mut app = App::new(cc);
+        app.file_slice = FILE_WORK;
+        app
+    })
+}
+
+/// How long a frame of a test window reads a project or airfoil files, or
+/// writes a project or spline files: as long as it takes. With the app's
+/// own slice ([`crate::actions::FILE_SLICE`]) a busy computer does less
+/// than a tenth of the work in the first slice, the progress dialog opens,
+/// and a test that waits a few frames for what comes next finds the dialog
+/// instead. The tests of the progress dialogs set a slice of their own,
+/// and the tests that measure the app the app's.
+pub(crate) const FILE_WORK: Duration = Duration::MAX;
+
+/// The renderer of a test window: kittest's, with [`wgpu_setup`], made when
+/// the first picture is taken, so that a window that takes none makes no
+/// graphics device.
+pub(crate) fn renderer() -> egui_kittest::LazyRenderer {
+    egui_kittest::LazyRenderer::new(|| egui_kittest::wgpu::WgpuTestRenderer::from_setup(wgpu_setup()))
 }
 
 /// kittest's GPU setup (a software adapter) without what made the test
 /// process end now and then: on Windows only Direct3D 12 (WARP), so no
 /// OpenGL instance is started on the graphics driver for every window,
 /// and no debug or validation layers.
-pub(crate) fn wgpu_setup() -> egui_wgpu::WgpuSetup {
+fn wgpu_setup() -> egui_wgpu::WgpuSetup {
     let mut setup = egui_kittest::wgpu::default_wgpu_setup();
     if let egui_wgpu::WgpuSetup::CreateNew(create) = &mut setup {
         if cfg!(windows) {
@@ -2705,8 +2737,7 @@ fn language_setting_switches_live_between_english_and_german() {
 #[test]
 fn windows_wheel_matches_browser_zoom_after_the_glide() {
     for zoom_ms in [0, 650] {
-        let mut h = Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0)
-            .wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
+        let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
         h.state_mut().new_naca_airfoil("2412", 41, true);
         crate::windows_wheel::set_scroll_lines(&h.ctx, 1);
         h.state_mut().zoom_ms = zoom_ms;
@@ -2798,8 +2829,7 @@ fn trace_wheel_zoom_advances_during_a_burst() {
 fn wheel_zoom_glides_after_idle_in_either_focus_state() {
     for focused in [true, false] {
         for notches in [1.0, 1.0 / 120.0] {
-            let mut h = Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0)
-                .wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
+            let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
             h.state_mut().new_naca_airfoil("2412", 41, true);
             h.run_steps(3);
             let centre = h.state().regions.profile.center();
@@ -6794,7 +6824,7 @@ fn saving_over_an_older_file_asks_first() {
 /// writes the whole file in the first slice). The file saved is the
 /// project the window holds. The file SPLINE_AIRFOIL_DESIGNER_LIBRARY names is only
 /// read: a copy of it in a temporary folder is opened and saved over.
-/// The times are printed.
+/// The times are printed, of the reading as the app reads, a slice a frame.
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn a_real_project_opens_and_is_saved_in_the_window() {
@@ -6806,6 +6836,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
     std::fs::copy(&source, &path).unwrap();
     let mut h = harness();
+    h.state_mut().file_slice = crate::actions::FILE_SLICE;
     h.run_steps(2);
 
     let started = Instant::now();
@@ -6911,7 +6942,7 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
 fn the_columns_view_scrolls_through_its_runs() {
     // A window tall enough to show every row (setting) of the Columns view, and
     // narrow enough that the runs do not all fit across.
-    let mut h = Harness::builder().with_size([1000.0, 1500.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
+    let mut h = harness_of(1000.0, 1500.0);
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     {
@@ -7761,11 +7792,6 @@ fn the_font_licence_is_shown() {
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_some());
     assert!(h.query_by_label_contains("SIL Open Font License, Version 1.1").is_some());
     shot(&mut h, "h_licences");
-}
-
-/// A window of `width` x `height`.
-pub(crate) fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
-    Harness::builder().with_size([width, height]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
 }
 
 /// The frame follows the window (Logbook, section 5): the report column
@@ -9125,6 +9151,8 @@ fn the_library_is_measured_in_the_background() {
     let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
     std::fs::copy(&source, &path).unwrap();
     let mut h = harness_of(1500.0, 950.0);
+    // Opened as the app opens it, a slice a frame.
+    h.state_mut().file_slice = crate::actions::FILE_SLICE;
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
     h.run_steps(2);
     let opened = std::time::Instant::now();
@@ -9188,6 +9216,7 @@ fn the_library_is_measured_in_the_background() {
     drop(h);
     for _ in 0..2 {
         let mut again = harness_of(1500.0, 950.0);
+        again.state_mut().file_slice = crate::actions::FILE_SLICE;
         again.run_steps(2);
         let opened = std::time::Instant::now();
         assert!(again.state_mut().open_project(&saved));
@@ -13176,7 +13205,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         h.run_steps(if name == "saving" { 2 } else { 6 });
         shot(&mut h, &format!("p8_{prefix}_{name}"));
         let app = h.state_mut();
-        app.file_slice = Duration::from_millis(10);
+        app.file_slice = FILE_WORK;
         (app.dialog, app.preferences, app.shortcuts) = (None, None, None);
         h.run_steps(2);
     }

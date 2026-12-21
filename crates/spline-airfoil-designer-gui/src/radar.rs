@@ -1935,7 +1935,7 @@ mod tests {
         Harness::builder()
             .with_size(size)
             .with_theme(theme)
-            .wgpu_setup(crate::ui_tests::wgpu_setup())
+            .renderer(crate::ui_tests::renderer())
             .with_context_setup(|ctx| {
                 crate::fonts::install(ctx);
                 crate::theme::install(ctx, 0);
