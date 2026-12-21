@@ -2200,8 +2200,9 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         // No fit where Enter was a field's that cannot read its text, nor
-        // while a field of the window's panels (the settings column) keeps
-        // such a text: it stays there, with its reason.
+        // while a number field of the window's panels (the settings column,
+        // in Mixing the mix column) keeps such a text: it stays there, with
+        // its reason.
         if std::mem::take(&mut self.fit_requested) && !widgets::refused(&ctx) && !widgets::holds_unreadable(&ctx, egui::LayerId::background()) {
             self.on_fit();
         }

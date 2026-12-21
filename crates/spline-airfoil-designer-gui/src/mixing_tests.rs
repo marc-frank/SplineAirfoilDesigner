@@ -914,6 +914,31 @@ fn a_lock_acts_after_the_weight_typed_below_it() {
     assert!((w[0] - 0.25).abs() < 1e-12 && (w[1] - 0.5).abs() < 1e-12 && (w[2] - 0.25).abs() < 1e-12, "the weight typed first, then the lock: {w:?}");
 }
 
+/// A weight field that its lock makes not available keeps nothing typed:
+/// 1,000 kept in naca0012's weight after Tab goes once naca0012 is locked,
+/// and the field shows the weight without the keys (review finding 64).
+#[test]
+fn a_locked_weight_keeps_nothing_it_cannot_read() {
+    // The text of naca0012's weight field, and whether it has the keys.
+    fn weight_field(h: &Harness<'static, App>) -> (String, bool) {
+        let node = h.get_by_role_and_label(Role::TextInput, "Weight of naca0012");
+        (node.accesskit_node().value().unwrap_or_default(), node.accesskit_node().is_focused())
+    }
+    let mut h = three_mixed();
+    let before = chosen_weights(&h);
+    let shown = weight_field(&h).0;
+    type_weight(&mut h, "naca0012", "1,000");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(weight_field(&h), ("1,000".to_string(), true), "Tab leaves the text and the keys");
+    let lock = rect_of(&h, "Lock the weight of naca0012");
+    click_at(&mut h, lock.center().x, lock.center().y);
+    h.run_steps(2);
+    assert!(h.state().mix.chosen[1].locked, "naca0012 locked");
+    assert_eq!(weight_field(&h), (shown, false), "locked, the field shows its weight, without the keys");
+    assert_eq!(chosen_weights(&h), before);
+}
+
 /// Update mix clicked while a weight typed into a row is not entered: the
 /// weight is taken first, and the click stores the mix once, so one undo
 /// takes the stored run back to what it was before the click (review
