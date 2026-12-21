@@ -2129,9 +2129,10 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title_set = Some(title);
         }
-        // A mix let go with its project takes what was typed into its
-        // weight fields with it: the next project's mix of an airfoil of
-        // the same key finds none of it.
+        // A mix let go with its project takes what was typed into the
+        // number fields and not taken with it, its weight fields' and the
+        // others': the next project's mix of an airfoil of the same key
+        // finds none of it.
         if std::mem::take(&mut self.mix.forget_typed) {
             widgets::forget_edits(&ctx);
         }

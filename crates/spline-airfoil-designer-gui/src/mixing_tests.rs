@@ -519,6 +519,47 @@ fn a_weight_field_with_the_keys_leaves_the_chart_s_drag() {
     assert!(focused.is_none(), "the drag took the keys: {focused:?}");
 }
 
+/// A press on a spoke's track, off its handle, takes the handle there once
+/// a number typed into a weight field and not entered is taken: a click
+/// and a drag that begin on the track go on from the weight typed, as one
+/// that begins on a handle does. A handle pressed as the pointer comes to
+/// it moves nothing before the number is taken (review finding 55).
+#[test]
+fn a_press_on_a_track_takes_the_number_typed_first() {
+    let mut h = three_mixed();
+    let centre = rect_of(&h, "Centre of the mix").center();
+    let handle = rect_of(&h, "Weight of naca0012 on the chart").center();
+    // naca0012's spoke, half as far again from the middle as its handle.
+    let track = centre + (handle - centre) * 1.5;
+    assert!((track - handle).length() > crate::theme::size::RADAR_HIT, "off the handle");
+    let typed_first = |h: &Harness<'static, App>, what: &str| {
+        let w = chosen_weights(h);
+        assert!(w[1] > 0.45, "{what} moved naca0012 out: {w:?}");
+        assert!((w[0] / w[2] - 2.0).abs() < 1e-9, "{what}: the typed number counted first: {w:?}");
+        let focused = h.ctx.memory(|m| m.focused());
+        assert!(focused.is_none(), "{what} took the keys: {focused:?}");
+    };
+    type_weight(&mut h, "naca2412", "0.5");
+    click_at(&mut h, track.x, track.y);
+    typed_first(&h, "a click");
+    assert!(h.state_mut().equal_mix_weights());
+    h.run_steps(2);
+    type_weight(&mut h, "naca2412", "0.5");
+    drag(&mut h, track, track + (handle - centre) * 0.2);
+    typed_first(&h, "a drag");
+    // The pointer comes to the handle and presses in one frame.
+    assert!(h.state_mut().equal_mix_weights());
+    h.run_steps(2);
+    type_weight(&mut h, "naca2412", "0.5");
+    let button = |pressed| egui::Event::PointerButton { pos: handle, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([egui::Event::PointerMoved(handle), button(true)]);
+    h.run_steps(2);
+    h.input_mut().events.push(button(false));
+    h.run_steps(2);
+    let w = chosen_weights(&h);
+    assert!(w.iter().zip([0.5, 0.25, 0.25]).all(|(a, b)| (a - b).abs() < 1e-12), "the press moved nothing: {w:?}");
+}
+
 /// Equal weights clicked while a weight field has the keys makes them
 /// equal: after a click into the field, and after a number typed there and
 /// not entered, which is taken first (review findings 54, 55).
