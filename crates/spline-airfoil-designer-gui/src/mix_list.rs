@@ -304,6 +304,32 @@ impl App {
         list
     }
 
+    /// The rows selected in the view on screen, in its order, as rows of
+    /// the log: in Fitting the log's selection, in Mixing the stored mixes
+    /// selected in the list of the mixes as it was drawn last, each its run
+    /// (the draft has none). What File > Save splines of the selected runs,
+    /// Edit > Align's group for the selection and, in Mixing, Runs > Adjust
+    /// mix act on.
+    pub(crate) fn selected_on_screen(&self) -> Vec<crate::explorer::Row> {
+        use crate::explorer::Row;
+        match self.mode {
+            crate::mixing::Mode::Fitting => {
+                let selected = &self.projects.selected;
+                let mut rows: Vec<Row> = self.explorer.table.as_ref().map_or_else(Vec::new, |t| t.order.iter().copied().filter(|r| selected.contains(r)).collect());
+                // A table made before the newest rows were selected.
+                if rows.len() < selected.len() {
+                    let listed: std::collections::HashSet<Row> = rows.iter().copied().collect();
+                    rows.extend(selected.iter().copied().filter(|r| !listed.contains(r)));
+                }
+                rows
+            }
+            crate::mixing::Mode::Mixing => {
+                let Some(list) = self.mix.list.as_ref() else { return Vec::new() };
+                list.order.iter().filter(|row| self.mix.selected.contains(row)).filter_map(|row| row.number()).map(Row::Run).collect()
+            }
+        }
+    }
+
     /// The selected mixes the list shows, in its order: what the bar's
     /// actions, the Edit menu's and Delete are for.
     pub(crate) fn picked_mixes(&mut self) -> Vec<MixRow> {

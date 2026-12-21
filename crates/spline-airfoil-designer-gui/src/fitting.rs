@@ -1272,9 +1272,11 @@ impl App {
     }
 
     /// Why Fit the selected airfoils cannot start now: as Fit all, or
-    /// nothing is selected.
+    /// nothing is selected; in Mixing, which does not show the log's
+    /// selection, it is Fitting's alone.
     pub(crate) fn fit_selected_why_not(&self) -> Option<&'static str> {
-        self.fit_all_why_not().or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
+        let mixing = (self.mode == crate::mixing::Mode::Mixing).then(|| i18n::s("menu-fitting-only"));
+        mixing.or_else(|| self.fit_all_why_not()).or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
     }
 
     /// Fit all's menu item: "Fit all 3 airfoils" (the access key marked).

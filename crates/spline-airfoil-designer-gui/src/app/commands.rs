@@ -31,7 +31,7 @@ pub(crate) enum Command {
     SaveProjectAs,
     SaveAirfoil,
     SaveSpline,
-    /// The splines of the selected runs.
+    /// The splines of the selected runs, in Mixing of the selected mixes.
     SaveSplines,
     ExportCad,
     /// The runs as Parquet, which the browser has no writer for.
@@ -172,7 +172,10 @@ impl Command {
             // to project is not, for the same reason.
             Command::SaveAirfoil | Command::SaveSpline | Command::ExportCad if mixing => app.mix_why_not(),
             Command::SaveAirfoil | Command::SaveSpline | Command::ExportCad => busy.or(unless(app.fit().is_some(), s("window-no-fit"))),
-            Command::SaveSplines => unless(super::keeps_files(), no_files()).or(unless(!app.projects.selected.is_empty(), s("window-select-runs-first"))),
+            Command::SaveSplines => {
+                let select_first = s(if mixing { "mixing-select-mixes-first" } else { "window-select-runs-first" });
+                unless(super::keeps_files(), no_files()).or(unless(!app.selected_on_screen().is_empty(), select_first))
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => unless(!app.projects.runs().is_empty(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
             Command::Exit => super::WEB.then(|| s("window-browser-closes-page").to_string()),
@@ -186,6 +189,8 @@ impl Command {
                 app.delete_mixes_why_not(&mixes)
             }
             Command::Delete => app.delete_runs_why_not().map(str::to_string),
+            // The airfoil Fitting shows, which Mixing does not.
+            Command::RemoveAirfoil if mixing => Some(s("menu-fitting-only").to_string()),
             Command::RemoveAirfoil => busy.or(unless(app.projects.current.is_some(), s("window-no-airfoil-on-screen"))),
             Command::Preferences => None,
             Command::FitSpline => busy.or(unless(app.airfoil.is_some(), s("window-open-airfoil-to-fit"))),

@@ -976,7 +976,8 @@ impl App {
         if pressed(ctrl(Key::E)) {
             Command::ExportCad.run(self, ctx);
         }
-        if pressed(ctrl(Key::R)) {
+        // As View > Fit report: Fitting's alone.
+        if pressed(ctrl(Key::R)) && fitting_view {
             self.on_report();
         }
         // Ctrl+, : Edit > Preferences, opened or brought to the front.
@@ -1390,12 +1391,18 @@ impl App {
         let fitting = self.fitting();
         let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
         let fit_spline = Command::FitSpline.text(self);
+        // Enter in the log loads the settings; in Mixing it opens a mix.
+        // Load settings and Restore default settings set the settings
+        // column, which Mixing does not show.
+        let in_fitting = self.mode == crate::mixing::Mode::Fitting;
+        let load_key = if in_fitting { "Enter" } else { "" };
+        let fitting_only = unless(in_fitting, crate::i18n::s("menu-fitting-only"));
         let entries = [
             (fit_spline.as_ref(), Command::FitSpline.key(self.mode)),
             (all.as_str(), ""),
             (selected.as_str(), ""),
             (crate::i18n::s("menu-cancel-fit"), "Esc"),
-            (crate::i18n::s("menu-load-settings"), "Enter"),
+            (crate::i18n::s("menu-load-settings"), load_key),
             (crate::i18n::s("menu-restore-defaults"), ""),
             (crate::i18n::s("menu-live-preview"), ""),
         ];
@@ -1412,13 +1419,13 @@ impl App {
         // The run Enter in the log loads the settings of.
         let target = self.settings_row();
         let mix = target.and_then(|row| self.mix_without_settings(row));
-        let load = if fitting { Some(busy()) } else { mix.as_deref().or(unless(target.is_some(), crate::i18n::s("window-select-run-first"))) };
+        let load = if fitting && in_fitting { Some(busy()) } else { fitting_only.or(mix.as_deref()).or(unless(target.is_some(), crate::i18n::s("window-select-run-first"))) };
         if m.item_why(ui, p, entries[4], load) {
             if let Some(row) = target {
                 self.load_settings(row);
             }
         }
-        if m.item_why(ui, p, entries[5], self.restore_defaults_why_not()) {
+        if m.item_why(ui, p, entries[5], fitting_only.or(self.restore_defaults_why_not())) {
             self.restore_default_settings();
         }
         menu_separator(ui);
@@ -1606,7 +1613,8 @@ impl App {
             }
         }
         menu_separator(ui);
-        if m.item(ui, p, entries[0], true, None) {
+        // The report is Fitting's: Mixing has none.
+        if m.item_why(ui, p, entries[0], unless(self.mode == Mode::Fitting, crate::i18n::s("menu-fitting-only"))) {
             self.on_report();
         }
         menu_separator(ui);

@@ -28,8 +28,9 @@ const CHOICES: [Option<AlignTo>; 3] = [None, Some(AlignTo::Data), Some(AlignTo::
 pub enum Scope {
     /// Every airfoil with all its runs.
     All,
-    /// The log's selected rows: an airfoil with all its runs, a search's
-    /// fits, a run alone.
+    /// The selected rows of the view on screen (`App::selected_on_screen`):
+    /// an airfoil with all its runs, a search's fits, a run alone; in Mixing
+    /// the selected mixes' runs.
     Selected,
     /// A row alone, or the selection where the row is in it (the row menu).
     Row(Row),
@@ -76,6 +77,7 @@ impl App {
     /// `scope` names.
     fn to_align(&self, scope: Scope) -> (BTreeSet<AirfoilKey>, BTreeSet<u32>) {
         let alone;
+        let on_screen: BTreeSet<Row>;
         let selected = &self.projects.selected;
         let rows = match scope {
             Scope::All => return (self.projects.airfoils().iter().map(|a| a.key).collect(), BTreeSet::new()),
@@ -83,7 +85,11 @@ impl App {
                 alone = BTreeSet::from([row]);
                 &alone
             }
-            Scope::Row(_) | Scope::Selected => selected,
+            Scope::Row(_) => selected,
+            Scope::Selected => {
+                on_screen = self.selected_on_screen().into_iter().collect();
+                &on_screen
+            }
         };
         let searches: HashSet<u32> = rows.iter().filter_map(|r| r.search()).collect();
         let mut runs: BTreeSet<u32> = rows.iter().filter_map(|r| if let Row::Run(n) = r { Some(*n) } else { None }).collect();
@@ -100,8 +106,8 @@ impl App {
             Some(crate::app::busy())
         } else if self.projects.airfoils().is_empty() {
             Some(crate::app::no_project())
-        } else if scope == Scope::Selected && self.projects.selected.is_empty() {
-            Some(i18n::s("actions-align-select-first"))
+        } else if scope == Scope::Selected && self.selected_on_screen().is_empty() {
+            Some(i18n::s(if self.mode == crate::mixing::Mode::Mixing { "mixing-select-mixes-first" } else { "actions-align-select-first" }))
         } else {
             None
         }
@@ -264,11 +270,11 @@ impl App {
 
     /// "Selected: 3 airfoils", over its second.
     fn align_selected_label(&self) -> String {
-        let rows = &self.projects.selected;
+        let rows: BTreeSet<Row> = self.selected_on_screen().into_iter().collect();
         if rows.is_empty() {
             i18n::t("actions-align-nothing-selected")
         } else {
-            i18n::tf("actions-align-selected", &[("rows", crate::log::rows_words(rows).into())])
+            i18n::tf("actions-align-selected", &[("rows", crate::log::rows_words(&rows).into())])
         }
     }
 

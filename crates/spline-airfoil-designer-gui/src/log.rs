@@ -1401,10 +1401,28 @@ impl App {
         self.filters_changed();
     }
 
-    /// The filters changed: the chart is plotted anew.
+    /// The filters changed: rows they hide leave the selection, and the
+    /// chart is plotted anew.
     pub(crate) fn filters_changed(&mut self) {
         self.explorer.forget_points();
+        self.drop_unlisted();
         self.refresh_comparison();
+    }
+
+    /// Keeps of the selection the rows the log lists: a row that a filter
+    /// or a closed folder hides drops out of it, so no command acts on a
+    /// row out of sight, every command alike. Done where rows are hidden:
+    /// the filters changed, a folder closed, another view chosen.
+    pub(crate) fn drop_unlisted(&mut self) {
+        if self.projects.selected.is_empty() {
+            return;
+        }
+        let table = self.table();
+        let before = self.projects.selected.len();
+        self.projects.selected.retain(|row| table.places.contains_key(row));
+        if self.projects.selected.len() != before {
+            self.mark_selection();
+        }
     }
 
     /// The log's view keys and the view each chooses now: R Rows, C Chart,
@@ -1621,6 +1639,7 @@ impl App {
             s.set_bool("explorer/chart", chart);
         });
         self.ungroup_rows(was);
+        self.drop_unlisted();
     }
 
     /// Rows that were grouped by airfoil and are not any more (the Chart

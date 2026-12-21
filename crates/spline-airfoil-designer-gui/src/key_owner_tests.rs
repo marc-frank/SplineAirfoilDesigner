@@ -4,7 +4,7 @@
 //! could take.
 
 use eframe::egui;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use crate::app::App;
@@ -378,3 +378,44 @@ fn the_question_before_one_run_is_deleted_names_it() {
     }
 }
 
+/// Selected runs that a filter hides drop out of the selection, so no
+/// command acts on them: Copy and Delete have nothing to act on. A closed
+/// airfoil's runs drop out too. Review finding 84 (the owner's decision).
+#[test]
+fn runs_the_log_does_not_list_drop_out_of_the_selection() {
+    let (mut h, keys) = naca_airfoils(&["2412", "4415"]);
+    for n in [8usize, 10] {
+        h.state_mut().settings.control_points.value.set(n);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let all: Vec<Row> = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
+    assert_eq!(all.len(), 2);
+    h.state_mut().projects.selected = all.iter().copied().collect();
+    h.run_steps(2);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    type_text(&mut h, "nothing-matches-this");
+    h.run_steps(2);
+    assert!(h.state().projects.selected.is_empty(), "the hidden runs left the selection: {:?}", h.state().projects.selected);
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none() && h.state().projects.runs().len() == 2, "Delete has nothing to delete");
+    assert!(h.state_mut().spline_plan().files.is_empty(), "nor Save splines anything to save");
+    // The filter cleared, the airfoil's folder closed: its runs drop out.
+    h.state_mut().clear_filters();
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(2);
+    h.state_mut().projects.selected = all.iter().copied().collect();
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected.len(), 2, "both listed and selected");
+    h.state_mut().toggle_airfoil(keys[1], false);
+    h.run_steps(3);
+    assert!(h.state().projects.selected.iter().all(|r| !all.contains(r)), "the closed folder's runs left the selection: {:?}", h.state().projects.selected);
+}
+
+/// Whether the item `label` of the open menu is available.
+pub(crate) fn available(h: &Harness<'static, App>, label: &str) -> bool {
+    let node = h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap_or_else(|| panic!("no item {label:?}"));
+    !node.accesskit_node().is_disabled()
+}
