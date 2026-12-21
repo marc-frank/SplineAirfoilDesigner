@@ -15,7 +15,7 @@ use std::rc::Rc;
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::grid::{
@@ -1920,15 +1920,16 @@ impl App {
         chosen
     }
 
-    /// The keys on the selected runs, in every view of the log: Delete asks
-    /// to delete them; while the log has the keys, Ctrl+C copies them and
-    /// Ctrl+A selects every row the filters leave.
+    /// The keys on the selected runs, in every view of the log, Edit's
+    /// Delete and Copy ([`Command`]): Delete asks to delete them; while the
+    /// log has the keys, Ctrl+C copies them and Ctrl+A selects every row
+    /// the filters leave.
     fn run_keys(&mut self, ui: &Ui, table: &Table) {
         // Delete is the log's while no field has the keys (a field would
         // take it to delete a character); the profile's keys leave it.
         let delete = ui.input(|i| i.key_pressed(Key::Delete));
-        if delete && !self.typing(ui.ctx()) && !self.projects.selected.is_empty() && self.dialog.is_none() {
-            self.confirm_delete_runs();
+        if delete && !self.typing(ui.ctx()) && self.dialog.is_none() {
+            Command::Delete.run(self, ui.ctx());
         }
         let has_keys = ui.memory(|m| m.has_focus(table_focus())) && !self.explorer.points_have_keys;
         if !has_keys {
@@ -1940,7 +1941,7 @@ impl App {
             self.on_selection_changed();
         }
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-            self.copy_selected_runs(ui.ctx(), table);
+            Command::Copy.run(self, ui.ctx());
         }
     }
 

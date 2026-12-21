@@ -922,10 +922,16 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   what the button set, and what it stores has the text. Enter or
   Ctrl+Enter on a text a number field cannot read does nothing but keep
   it there (Field, below): no default button, no fit.
-  While a fit runs, Ctrl+E is refused as File >
-  Export CAD and the Export icon are, and says why on the status line
-  (the fit kept is the one before, no longer the one on screen); so are
-  the saves of the fit. The browser's menus name the shortcuts the page
+  Each item of File and Edit, and Fit spline, is one command
+  (`app::Command`), its text, key, reason and action written once: the
+  menu draws the item from it, and the key does what the item does or,
+  where the item is not available, changes nothing and says its reason
+  on the status line ("No project yet: open an airfoil first (Ctrl+O)"
+  for Ctrl+S without a project; "Cancel the fit first (Esc)" for Ctrl+E
+  while a fit runs, as the fit kept is the one before, no longer the one
+  on screen). An icon that is a command's (the Airfoil block's Open, the
+  sheet's Export and its menu) is not available where the item is not,
+  its reason in the tooltip. The browser's menus name the shortcuts the page
   receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
   (Ctrl+N, Ctrl+Shift+N).

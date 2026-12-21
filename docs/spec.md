@@ -1572,6 +1572,8 @@ Central widget, left to right: a horizontal splitter `[sidebar | centre | explor
 
 [Rust: the `&Runs` menu holds `&Filter runs` (Ctrl+F), `&Clear all filters`, `&Invert filter` (checkable); a separator, `&Next run that needs attention` (F8), `Pre&vious run that needs attention` (Shift+F8); a separator, `&Adjust mix` and `&Mix selected airfoils`, the bridges to Mixing (19.25); a separator, the log's views `&Rows` (R), `C&olumns` (P), `C&hart` (C), the shown one checked; a separator, `Only &differences` (checkable, Columns only) and the `&Shown columns` submenu. In Mixing the File menu's `Save fitted airfoil (.dat)...`, `Save spline (.spline.dat)...` and `Export CAD (STEP, IGES, DXF)...` write the mix, Edit's `&Undo` and `&Redo` step through the mix, and the items of the selected runs, the filter and the columns are those of the list of the mixes (19.25).]
 
+[Rust: each item of File and Edit, and Fit spline, is written once (`app::Command`): its text, its key, why it is not available and what it does. The menu draws the item from it, not available with the reason in its tooltip. Its key does what the item does; where the item is not available the key changes nothing and the status line says the reason, as the tooltip does: Ctrl+S and Ctrl+Shift+S without a project `No project yet: open an airfoil first (Ctrl+O)`, Ctrl+Shift+N with the project empty `Project is already empty`, Ctrl+Z and Ctrl+Y `Nothing to undo` and `Nothing to redo`, Delete, and Ctrl+C where the log has the keys, with no run selected `Select runs in the log first` (in Mixing, with no mix selected, `Select mixes in the list first`), Ctrl+E without a fit `Fit a spline first (Ctrl+Enter)`, and while a fit runs the keys of the items it holds back `Cancel the fit first (Esc)`. The side bar's `Open...` icon and the sheet's Export icon with its menu are the same commands, not available where the items are not, with their reasons in their tooltips; the empty window's buttons and a paste say the reason too.]
+
 The paste shortcut reaches the action only when the focused widget does not consume it (a focused text field pastes text instead).
 
 ### 19.4 Sidebar controls
@@ -1773,7 +1775,7 @@ QSettings key `recent_files` (a single string read back is treated as a one-item
 
 #### 19.11.4 Paste airfoil
 
-Ignored while fitting. If the clipboard has supported file URLs (as 19.11.2), `open_path` the first. Else take its text (empty if none), `parse_airfoil_text(text)` (an exception counts as no coordinates). Fewer than `MIN_PASTED_POINTS = 5` coordinates: status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`, error chime. Else `set_airfoil(coords, filename="", name=content_name or "Pasted airfoil", precision=precision or 6, verb="Pasted")`. Pasted airfoils are not added to recent files. [Rust: through the load window (19.11.1), and with the decimals the values use: a text of whole numbers, as of a drawing in millimetres, has 0 decimals, and its automatic tolerance is one unit of the last decimal, not 1e-6 in its units.]
+Ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as Edit > Paste airfoil's tooltip does (19.3)]. If the clipboard has supported file URLs (as 19.11.2), `open_path` the first. Else take its text (empty if none), `parse_airfoil_text(text)` (an exception counts as no coordinates). Fewer than `MIN_PASTED_POINTS = 5` coordinates: status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`, error chime. Else `set_airfoil(coords, filename="", name=content_name or "Pasted airfoil", precision=precision or 6, verb="Pasted")`. Pasted airfoils are not added to recent files. [Rust: through the load window (19.11.1), and with the decimals the values use: a text of whole numbers, as of a drawing in millimetres, has 0 decimals, and its automatic tolerance is one unit of the last decimal, not 1e-6 in its units.]
 
 [Rust: A focused text or number field handles its own paste. On the desktop Ctrl+C and Ctrl+V use the system clipboard.]
 
@@ -1786,7 +1788,7 @@ Dialog `New NACA airfoil` (form with 16 px padding):
 - `Trailing edge`: segmented `Closed` (true; tooltip `Modified thickness coefficient: a sharp trailing edge`), `Open` (false; tooltip `Original thickness coefficient: a thin blunt trailing edge`); initial `naca_closed_te` (default true).
 - A button box (19.21 item 13) with `Create` (accept role, default) and `Cancel` (reject role). `Create` is enabled exactly while the digits are acceptable (updated on every edit).
 
-On Create: save the three values to QSettings, then `new_naca_airfoil(code, n, closed)`: ignored while fitting; `NACA4(code, closed).points(n)` rounded to 6 decimals (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
+On Create: save the three values to QSettings, then `new_naca_airfoil(code, n, closed)`: ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as File > New NACA airfoil's tooltip does (19.3)]; `NACA4(code, closed).points(n)` rounded to 6 decimals (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
 
 #### 19.11.6 Section count changes
 
@@ -1981,7 +1983,7 @@ No fit: `No fitted spline to save.`. Default `<home>/{file_stem(filename or name
 
 #### 19.15.3 Export CAD
 
-No fit: `No fitted spline to export.`. Dialog `Export CAD` (form):
+No fit: `No fitted spline to export.`. [Rust: File > Export CAD's reasons (19.3): no fit, `Fit a spline first (Ctrl+Enter)`; while a fit runs, `Cancel the fit first (Esc)`. Save fitted airfoil and Save spline have the same.] Dialog `Export CAD` (form):
 
 - `Format` combo: `STEP AP214 (*.step)` (`.step`), `IGES 5.3 (*.igs)` (`.igs`), `DXF R2000 (*.dxf)` (`.dxf`); initial index QSettings `cad_format` (default 0).
 - `Units` segmented `mm`, `m`, `inch`; initial `cad_units` (default `mm`; unknown -> first).
@@ -2072,7 +2074,7 @@ What is wrong with a file does not depend on the steps: the first error in the o
 
 `Save project`: without a project or path, does `Save project as`. Else `save_project`; success: not modified, label, `Saved: {path}`; failure: `Save failed: {e}`, error chime.
 
-`Save project as`: no airfoil: `No airfoil loaded to save.`. Create a project when there is none. Dialog title `Save project as`, default `<home>/{file_stem(filename or name or "project")}.asfproj` `[D16]`, filter `Spline project (*.asfproj)`; cancel -> `Save cancelled.`. If the chosen path does not end with `.asfproj` (case-insensitive), append it; if that file exists, ask (title `Save project as`, text `{basename} already exists. Replace it?`, Yes/No, default No); No -> `Save cancelled.`. Save; success: path set, not modified, label, Save actions enabled, recent files, `Saved: {path}`; failure: `Save failed: {e}`, error chime.
+`Save project as`: no airfoil: `No airfoil loaded to save.`. [Rust: without a project neither save is available: `No project yet: open an airfoil first (Ctrl+O)` (19.3).] Create a project when there is none. Dialog title `Save project as`, default `<home>/{file_stem(filename or name or "project")}.asfproj` `[D16]`, filter `Spline project (*.asfproj)`; cancel -> `Save cancelled.`. If the chosen path does not end with `.asfproj` (case-insensitive), append it; if that file exists, ask (title `Save project as`, text `{basename} already exists. Replace it?`, Yes/No, default No); No -> `Save cancelled.`. Save; success: path set, not modified, label, Save actions enabled, recent files, `Saved: {path}`; failure: `Save failed: {e}`, error chime.
 
 [Rust: the default, the filter (`Spline project (*.splineairfoil)`) and the extension appended are `.splineairfoil` (19.16 [Rust]); `Save project` writes the file the project was opened from, of either extension (15). In the browser the picker suggests the name and offers both extensions.]
 

@@ -213,7 +213,6 @@ sidebar-fit-batch-tip = Fit all airfoils or the selected airfoils in the project
 ## Sheet, profile plot & overlays
 
 sheet-export-tip = Export the shown curve
-sheet-export-disabled-tip = Fit the airfoil first to export
 sheet-control-polygon-tip = Show control points and control polygons for each section
 sheet-knots-tip = Mark knot locations along each section
 sheet-sources-tip = Show the airfoils mixed under the mix

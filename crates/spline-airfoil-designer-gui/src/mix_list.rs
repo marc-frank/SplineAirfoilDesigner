@@ -18,7 +18,7 @@ use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Ui, Vec2};
 use spline_airfoil_designer::formatting::{decimal_point, number as format_number};
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
-use crate::app::{App, MenuLayout};
+use crate::app::{App, Command, MenuLayout};
 use crate::grid::{english_cells, row_popup, tokens_kept, Cells, Draw, List, Look, Move, RunInset, Spec, Texts, Values, FILTER_MIN};
 use crate::i18n;
 use crate::mix_sheet::HEADS;
@@ -183,6 +183,8 @@ enum Asked {
     Show(u32),
     Copy(BTreeSet<MixRow>),
     Delete(Vec<MixRow>),
+    /// A key of an Edit menu item, done as the item does.
+    Key(Command),
 }
 
 /// What the rows look like beside their cells: a stored mix has its
@@ -415,7 +417,7 @@ impl App {
             self.mix.grid.empty_state(ui, &p, drawn.rest, i18n::s("mixing-no-match"), true);
         }
         if keys && ui.input(|i| i.key_pressed(Key::Delete)) {
-            asked = Some(Asked::Delete(self.picked_mixes())).filter(|a| !matches!(a, Asked::Delete(rows) if rows.is_empty()));
+            asked = Some(Asked::Key(Command::Delete));
         }
         if free {
             self.mix.grid.take_free_keys(ui);
@@ -433,6 +435,7 @@ impl App {
                 Some(why) => self.fail(why),
                 None => self.delete_mix_rows(&rows),
             },
+            Some(Asked::Key(command)) => command.run(self, ui.ctx()),
         }
     }
 
@@ -468,8 +471,7 @@ impl App {
             self.mix.grid.anchor = order.first().copied();
         }
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-            let rows = self.mix.selected.clone();
-            return (None, Some(Asked::Copy(rows)));
+            return (None, Some(Asked::Key(Command::Copy)));
         }
         if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
             return (None, self.mix.grid.current.map(Asked::Open));

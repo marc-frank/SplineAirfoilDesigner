@@ -19,7 +19,9 @@ use crate::store::Store;
 use crate::theme::{self, size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets;
 
+mod commands;
 mod shown;
+pub(crate) use commands::{Command, Entry};
 pub(crate) use shown::Show;
 
 /// The browser version (packaging/web): no Exit.
@@ -689,8 +691,8 @@ impl App {
     /// with, as one undo step with the rules after, as a run's settings
     /// are loaded. Live preview and the airfoil are not fit settings.
     pub fn restore_default_settings(&mut self) {
-        if self.fitting() {
-            return self.set_status(crate::i18n::t("window-cancel-to-restore-defaults"));
+        if self.refused_while_fitting(crate::i18n::s("window-cancel-to-restore-defaults")) {
+            return;
         }
         self.as_one_step(|app| {
             app.settings.restore_defaults();
@@ -834,11 +836,14 @@ impl App {
         let ctrl_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
         let typing = self.typing(ctx);
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
+        // The keys of File's and Edit's items, and Fit spline's, do what
+        // the item does, or say why not as its tooltip does (`Command`).
+        // With Shift first: Ctrl+O would take Ctrl+Shift+O too.
         if pressed(ctrl_shift(Key::O)) {
-            self.on_open_project();
+            Command::OpenProject.run(self, ctx);
         }
-        if pressed(ctrl_shift(Key::N)) && self.projects.file.is_some() {
-            self.on_new_project();
+        if pressed(ctrl_shift(Key::N)) {
+            Command::NewProject.run(self, ctx);
         }
         if pressed(ctrl_shift(Key::E)) {
             self.set_explorer_visible(!self.explorer_visible);
@@ -871,10 +876,10 @@ impl App {
         // settings' undo, Fit spline) have nothing on screen to act on.
         let fitting_view = self.mode == crate::mixing::Mode::Fitting;
         if pressed(ctrl(Key::N)) {
-            self.on_new_naca();
+            Command::NewNaca.run(self, ctx);
         }
         if pressed(ctrl(Key::O)) {
-            self.on_open();
+            Command::Open.run(self, ctx);
         }
         // Ctrl+S and Ctrl+Shift+S save, also from a field being typed in:
         // the field gives up the focus and its text is committed first, as
@@ -884,23 +889,24 @@ impl App {
         } else {
             pressed(ctrl(Key::S)).then_some(false)
         };
-        if save.is_some() && self.projects.file.is_some() {
-            if typing {
-                give_up_keys(ctx);
+        if let Some(as_new) = save {
+            if !self.refused(if as_new { Command::SaveProjectAs } else { Command::SaveProject }) {
+                if typing {
+                    give_up_keys(ctx);
+                }
+                self.save_requested = save;
             }
-            self.save_requested = save;
         }
-        // As File > Export CAD: refused, and said why, while a fit runs.
-        // In Mixing it exports the mix, or says why it cannot.
-        if pressed(ctrl(Key::E)) && (self.fit().is_some() || !fitting_view) {
-            self.on_export_cad();
+        // As File > Export CAD; in Mixing it exports the mix.
+        if pressed(ctrl(Key::E)) {
+            Command::ExportCad.run(self, ctx);
         }
         if pressed(ctrl(Key::R)) {
             self.on_report();
         }
         // Ctrl+, : Edit > Preferences, opened or brought to the front.
         if pressed(ctrl(Key::Comma)) {
-            self.open_preferences();
+            Command::Preferences.run(self, ctx);
         }
         // F1: Keyboard shortcuts takes the keys, opened or brought to the
         // front; F1 in it closes it. Not while a field is being typed in
@@ -950,8 +956,9 @@ impl App {
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
         // and the fit starts after that; not when the field cannot read
-        // the text (it keeps the text and the keys).
-        if fitting_view && pressed(ctrl(Key::Enter)) && !self.fitting() {
+        // the text (it keeps the text and the keys). While a fit runs it
+        // says why not, as Fit spline's item does.
+        if fitting_view && pressed(ctrl(Key::Enter)) && !self.refused(Command::FitSpline) {
             give_up_keys(ctx);
             self.fit_requested = true;
         }
@@ -990,15 +997,10 @@ impl App {
         // field (the field keeps its own text undo otherwise).
         let in_settings =
             ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()));
-        if fitting_view && (!typing || in_settings) && !self.fitting() {
+        if fitting_view && (!typing || in_settings) {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
-                widgets::forget_edits(ctx);
-                if redo {
-                    self.redo();
-                } else {
-                    self.undo();
-                }
+                (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);
             }
         }
         // In Mixing they step through the mix's history, also from a
@@ -1010,15 +1012,10 @@ impl App {
         if !fitting_view && !window_keys && !self.popover_open(ctx) && !in_filter {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
-                widgets::forget_edits(ctx);
-                if redo {
-                    self.mix_redo();
-                } else {
-                    self.mix_undo();
-                }
+                (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);
             }
         }
-        if !typing && !self.fitting() {
+        if !typing {
             let pasted = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Paste(text) => Some(text.clone()),
@@ -1033,7 +1030,7 @@ impl App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             if pasted.is_some() {
-                self.on_paste();
+                Command::Paste.run(self, ctx);
             }
         }
     }
@@ -1072,8 +1069,7 @@ impl App {
     fn dropped_files(&mut self, ctx: &egui::Context) {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
         let Some(first) = files.first() else { return };
-        if self.fitting() {
-            self.set_status(crate::i18n::t("window-drop-busy-open-file"));
+        if self.refused_while_fitting(crate::i18n::s("window-drop-busy-open-file")) {
             return;
         }
         // The browser hands a folder over as a file by its name; web/fs.js
@@ -1250,160 +1246,53 @@ impl App {
     /// File: opening (any file the app opens, a folder, a recent file),
     /// starting anew, the project, what is written out of it, Exit.
     fn file_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let fitting = self.fitting();
-        let busy = fitting.then_some(busy());
-        // In Mixing the exports write the mix: not available where Add to
-        // project is not, for the same reason.
-        let mix_why = (self.mode == crate::mixing::Mode::Mixing).then(|| self.mix_why_not()).flatten();
-        let no_fit = match self.mode {
-            crate::mixing::Mode::Fitting => busy.or(unless(self.fit().is_some(), crate::i18n::s("window-no-fit"))),
-            crate::mixing::Mode::Mixing => mix_why.as_deref(),
-        };
-        let has_project = self.projects.file.is_some();
-        let files = busy.or(unless(keeps_files(), no_files()));
-        let entries = [
-            (crate::i18n::s("menu-open"), "Ctrl+O"),
-            (crate::i18n::s("menu-open-folder"), ""),
-            (crate::i18n::s("menu-open-recent"), ""),
-            (crate::i18n::s("menu-new-naca"), browsers_own("Ctrl+N")),
-            (crate::i18n::s("menu-new-project"), browsers_own("Ctrl+Shift+N")),
-            (crate::i18n::s("menu-save-project"), "Ctrl+S"),
-            (crate::i18n::s("menu-save-project-as"), "Ctrl+Shift+S"),
-            (crate::i18n::s("menu-save-airfoil"), ""),
-            (crate::i18n::s("menu-save-spline"), ""),
-            (crate::i18n::s("menu-save-splines"), ""),
-            (crate::i18n::s("menu-export-cad"), "Ctrl+E"),
-            (crate::i18n::s("menu-export-parquet"), ""),
-            (crate::i18n::s("menu-exit"), crate::keys::EXIT),
+        let c = Entry::Command;
+        let recent = self.fitting().then_some(busy()).or(unless(keeps_files(), no_files()));
+        let mut entries = vec![
+            c(Command::Open),
+            c(Command::OpenFolder),
+            Entry::Submenu(crate::i18n::s("menu-open-recent"), recent, Self::recent_menu),
+            Entry::Rule,
+            c(Command::NewNaca),
+            c(Command::NewProject),
+            Entry::Rule,
+            c(Command::SaveProject),
+            c(Command::SaveProjectAs),
+            Entry::Rule,
+            c(Command::SaveAirfoil),
+            c(Command::SaveSpline),
+            c(Command::SaveSplines),
+            c(Command::ExportCad),
         ];
         // The browser has no Export runs as Parquet: it leaves the entry out.
-        let export_parquet = crate::i18n::s("menu-export-parquet");
-        let listed: Vec<(&str, &str)> = entries.iter().copied().filter(|e| !WEB || e.0 != export_parquet).collect();
-        let m = MenuLayout::of(ui, &listed).with_submenus();
-        if m.item_why(ui, p, entries[0], busy) {
-            self.on_open();
-        }
-        if m.item_why(ui, p, entries[1], files) {
-            self.on_open_folder();
-        }
-        self.submenu(ui, p, &m, entries[2].0, files, Self::recent_menu);
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[3], busy) {
-            self.on_new_naca();
-        }
-        if m.item_why(ui, p, entries[4], busy.or(unless(has_project, crate::i18n::s("menu-project-empty")))) {
-            self.on_new_project();
-        }
-        menu_separator(ui);
-        let no_project = unless(has_project, no_project());
-        if m.item_why(ui, p, entries[5], no_project) {
-            self.on_save_project();
-        }
-        if m.item_why(ui, p, entries[6], no_project) {
-            self.on_save_project_as();
-        }
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[7], no_fit) {
-            self.on_save_airfoil();
-        }
-        if m.item_why(ui, p, entries[8], no_fit) {
-            self.on_save_spline();
-        }
-        // The runs the project holds: also while a fit runs, as Export runs
-        // as Parquet.
-        let selected = unless(!self.projects.selected.is_empty(), crate::i18n::s("window-select-runs-first"));
-        if m.item_why(ui, p, entries[9], unless(keeps_files(), no_files()).or(selected)) {
-            self.on_save_selected_splines();
-        }
-        if m.item_why(ui, p, entries[10], no_fit) {
-            self.on_export_cad();
-        }
         #[cfg(not(target_arch = "wasm32"))]
-        if m.item_why(ui, p, entries[11], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then(crate::actions::exporting))) {
-            self.on_export_runs();
-        }
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[12], WEB.then_some(crate::i18n::s("window-browser-closes-page"))) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-        }
+        entries.push(c(Command::ExportRuns));
+        entries.extend([Entry::Rule, c(Command::Exit)]);
+        self.command_menu(ui, p, &entries);
     }
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
-    /// its count, the selected runs, the airfoil, Align, and Preferences last.
+    /// its count, the selected runs (in Mixing the selected mixes), the
+    /// airfoil, Align, and Preferences last.
     fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let busy = self.fitting().then_some(busy());
-        // In Mixing, Undo and Redo are the mix's, also while a fit runs.
-        let mixing = self.mode == crate::mixing::Mode::Mixing;
-        let (undo, redo) = if mixing { (self.mix_undo_text(), self.mix_redo_text()) } else { (self.undo_text(), self.redo_text()) };
-        let (can_undo, can_redo) = if mixing { (self.mix_can_undo(), self.mix_can_redo()) } else { (self.history.can_undo(), self.history.can_redo()) };
-        // But not of an airfoil being fitted: its step changes the project.
-        let (undo_busy, redo_busy) = if mixing { (self.mix_undo_busy(), self.mix_redo_busy()) } else { (busy, busy) };
-        let restore = self.restore_text();
-        // The selected rows are the mixes' in Mixing, the log's in Fitting.
-        let mixes = if mixing { self.picked_mixes() } else { vec![] };
-        let delete_mixes = self.delete_mixes_why_not(&mixes).filter(|_| mixing);
-        let select_first = crate::i18n::s(if mixing { "mixing-select-mixes-first" } else { "window-select-runs-first" });
-        let any = if mixing { !mixes.is_empty() } else { !self.projects.selected.is_empty() };
-        let selected = if mixing { delete_mixes.as_deref() } else { busy.or(unless(any, select_first)) };
+        let c = Entry::Command;
         let entries = [
-            (undo.as_str(), "Ctrl+Z"),
-            (redo.as_str(), "Ctrl+Y"),
-            (restore.as_str(), ""),
-            (crate::i18n::s(if mixing { "mixing-menu-copy-selected" } else { "menu-copy-runs" }), "Ctrl+C"),
-            (crate::i18n::s(if mixing { "mixing-menu-delete-selected" } else { "menu-delete-runs" }), "Delete"),
-            (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
-            (crate::i18n::s("menu-remove-airfoil"), ""),
-            (crate::i18n::s("menu-align"), ""),
-            (crate::i18n::s("menu-preferences"), "Ctrl+,"),
+            c(Command::Undo),
+            c(Command::Redo),
+            c(Command::RestoreDeleted),
+            Entry::Rule,
+            c(Command::Copy),
+            c(Command::Delete),
+            Entry::Rule,
+            c(Command::Paste),
+            c(Command::RemoveAirfoil),
+            Entry::Rule,
+            // What the airfoils and their runs are shown on, all or selected.
+            Entry::Submenu(crate::i18n::s("menu-align"), self.align_why_not(Scope::All), Self::align_edit_menu),
+            Entry::Rule,
+            c(Command::Preferences),
         ];
-        let m = MenuLayout::of(ui, &entries).with_submenus();
-        if m.item_why(ui, p, entries[0], undo_busy.or(unless(can_undo, crate::i18n::s("window-nothing-to-undo")))) {
-            if mixing {
-                self.mix_undo();
-            } else {
-                self.undo();
-            }
-        }
-        if m.item_why(ui, p, entries[1], redo_busy.or(unless(can_redo, crate::i18n::s("window-nothing-to-redo")))) {
-            if mixing {
-                self.mix_redo();
-            } else {
-                self.redo();
-            }
-        }
-        if m.item_why(ui, p, entries[2], busy.or(unless(!self.projects.deleted.is_empty(), crate::i18n::s("window-no-deleted-runs")))) {
-            self.restore_deleted_runs();
-        }
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[3], unless(any, select_first)) {
-            if mixing {
-                self.copy_mixes(ui.ctx(), &mixes.iter().copied().collect());
-            } else {
-                let table = self.table();
-                self.copy_selected_runs(ui.ctx(), &table);
-            }
-        }
-        if m.item_why(ui, p, entries[4], selected) {
-            if mixing {
-                self.delete_mix_rows(&mixes);
-            } else {
-                self.confirm_delete_runs();
-            }
-        }
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[5], busy) {
-            self.on_paste();
-        }
-        if m.item_why(ui, p, entries[6], busy.or(unless(self.projects.current.is_some(), crate::i18n::s("window-no-airfoil-on-screen")))) {
-            self.confirm_remove_airfoil();
-        }
-        menu_separator(ui);
-        // What the airfoils and their runs are shown on, all or selected.
-        self.submenu(ui, p, &m, entries[7].0, self.align_why_not(Scope::All), Self::align_edit_menu);
-        menu_separator(ui);
-        if m.item(ui, p, entries[8], true, None) {
-            self.open_preferences();
-        }
+        self.command_menu(ui, p, &entries);
     }
 
     /// Fit: Fit spline, Fit all airfoils, Fit the selected airfoils,
@@ -1411,10 +1300,9 @@ impl App {
     fn fit_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let fitting = self.fitting();
         let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
-        // Ctrl+Enter is a key of Fitting: Mixing does not take it.
-        let fit_key = if self.mode == crate::mixing::Mode::Fitting { "Ctrl+Enter" } else { "" };
+        let fit_spline = Command::FitSpline.text(self);
         let entries = [
-            (crate::i18n::s("menu-fit-spline"), fit_key),
+            (fit_spline.as_ref(), Command::FitSpline.key(self.mode)),
             (all.as_str(), ""),
             (selected.as_str(), ""),
             (crate::i18n::s("menu-cancel-fit"), "Esc"),
@@ -1423,9 +1311,9 @@ impl App {
             (crate::i18n::s("menu-live-preview"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
-        let fit = if fitting { Some(busy()) } else { unless(self.airfoil.is_some(), crate::i18n::s("window-open-airfoil-to-fit")) };
-        if m.item_why(ui, p, entries[0], fit) {
-            self.fit_requested = true;
+        let fit = Command::FitSpline.why_not(self);
+        if m.item_why(ui, p, entries[0], fit.as_deref()) {
+            Command::FitSpline.run(self, ui.ctx());
         }
         self.fit_airfoils_items(ui, p, &m, (entries[1], entries[2]));
         menu_separator(ui);

@@ -9,7 +9,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::models::ToleranceMetric;
 
-use crate::app::App;
+use crate::app::{App, Command, Entry};
 use crate::plots::{ProfileFacts, Swatch, WorstPoint};
 use crate::trace::{Channel, Corridor, State, TraceFacts};
 use crate::theme::{size, typeface, Glyph};
@@ -673,9 +673,7 @@ impl App {
             if folded && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
                 self.copy_icon(ui);
             }
-            let has_fit = self.fit().is_some() && !self.fitting();
-            let tip = i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
-            self.export_menu(ui, has_fit, tip);
+            self.export_menu(ui, i18n::s("sheet-export-tip"));
             if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
                 self.stop_comparing();
             }
@@ -808,24 +806,16 @@ impl App {
     }
 
     /// The Export icon and its menu: the three ways out for the shown fit
-    /// (in Mixing, the mix), dimmed without one (`has_fit`), `tip` saying
-    /// what it does or why not.
-    pub(crate) fn export_menu(&mut self, ui: &mut Ui, has_fit: bool, tip: &str) {
+    /// (in Mixing, the mix), File's Export CAD, Save spline and Save
+    /// airfoil ([`Command`]). Where they are not available it is dimmed,
+    /// its tooltip their reason; else `tip` says what it does.
+    pub(crate) fn export_menu(&mut self, ui: &mut Ui, tip: &str) {
         let p = self.palette.clone();
-        let button = widgets::named_icon_button(ui, &p, Glyph::Export, has_fit, i18n::s("window-export"), tip);
-        let entries = [(i18n::s("menu-export-cad"), "Ctrl+E"), (i18n::s("menu-save-spline"), ""), (i18n::s("menu-save-airfoil"), "")];
+        let why = Command::ExportCad.why_not(self);
+        let button = widgets::named_icon_button(ui, &p, Glyph::Export, why.is_none(), i18n::s("window-export"), why.as_deref().unwrap_or(tip));
         let style = crate::app::menu_items_style(&p);
         egui::Popup::menu(&button).style(style).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-            let m = crate::app::MenuLayout::of(ui, &entries);
-            if m.item(ui, &p, entries[0], has_fit, None) {
-                self.on_export_cad();
-            }
-            if m.item(ui, &p, entries[1], has_fit, None) {
-                self.on_save_spline();
-            }
-            if m.item(ui, &p, entries[2], has_fit, None) {
-                self.on_save_airfoil();
-            }
+            self.command_menu(ui, &p, &[Entry::Command(Command::ExportCad), Entry::Command(Command::SaveSpline), Entry::Command(Command::SaveAirfoil)]);
         });
     }
 
