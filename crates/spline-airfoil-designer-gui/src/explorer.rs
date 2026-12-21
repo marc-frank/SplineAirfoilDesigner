@@ -21,8 +21,16 @@ use crate::widgets::{self};
 /// The project of the window.
 #[derive(Default)]
 pub struct Projects {
+    /// Which project this is: a number no other project of the session
+    /// has ([`Self::new`]). A save the browser answers later is booked to
+    /// the project it was made of ([`App::save_answered`]).
+    pub id: u64,
     pub file: Option<ProjectFile>,
     pub path: Option<PathBuf>,
+    /// The browser's number of the latest save of the project that it
+    /// wrote (0: none): a save that began earlier and is written after
+    /// it does not make its file the project's.
+    pub written: u64,
     /// The project's file as this window read it or last wrote it: a save
     /// over it asks first where something else wrote it since
     /// ([`App::save_project_then`]). The browser's web/fs.js keeps its own.
@@ -168,6 +176,11 @@ impl Row {
 }
 
 impl Projects {
+    /// A project of its own, empty: New project, or one being opened.
+    pub fn new() -> Self {
+        Projects { id: next_stamp(), ..Default::default() }
+    }
+
     /// Says that the airfoils, runs or searches changed.
     pub fn touch(&mut self) {
         self.stamp = next_stamp();

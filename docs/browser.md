@@ -41,6 +41,9 @@ In the browser:
   something else wrote the file since the page read it or last saved it
   (another tab, another program), Save leaves it as it was and asks first,
   once the project is written: Replace saves over it, Save as... elsewhere.
+  The browser finishes a save in its own time; when it does, the save
+  counts for the project it was of, as it was when the save began, whatever
+  the page shows by then.
 - File > Export runs as Parquet is not in the browser version's menu: the
   page leaves the Parquet writer out (it is desktop code, as is the Python
   module's `runs_table`).

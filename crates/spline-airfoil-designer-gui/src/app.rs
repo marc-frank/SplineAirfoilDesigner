@@ -212,8 +212,9 @@ pub struct App {
     /// The main window, which owns the native file pickers (none under test).
     #[cfg(not(target_arch = "wasm32"))]
     pub parent: Option<crate::parent::ParentWindow>,
-    /// A save of the project the browser has yet to finish.
-    pub saved_later: Option<crate::actions::SavedLater>,
+    /// The saves of the project the browser has yet to answer, in the
+    /// order they began.
+    pub saved_later: Vec<crate::actions::SavedLater>,
     /// The splines of the selected runs, waiting for the browser's folder
     /// picker to answer.
     #[cfg(target_arch = "wasm32")]
@@ -316,7 +317,7 @@ impl App {
             failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
-            projects: Projects::default(),
+            projects: Projects::new(),
             explorer,
             explorer_visible,
             sidebar_visible,
@@ -360,7 +361,7 @@ impl App {
             report_panel: None,
             #[cfg(not(target_arch = "wasm32"))]
             parent: crate::parent::ParentWindow::of(cc),
-            saved_later: None,
+            saved_later: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             splines_waiting: None,
             measuring: None,
@@ -1045,30 +1046,14 @@ impl App {
             Incoming::File { name, bytes, path } => self.open_bytes(&name, &bytes, path.as_deref()),
             Incoming::Files { files, folders } => self.open_read_files(files, &folders),
             Incoming::Text(text) => self.paste_text(&text),
-            Incoming::Saved { path, project } => {
+            Incoming::Saved { path } => {
                 self.set_status(crate::i18n::tf("window-saved", &[("name", crate::web::name_of(&path).to_string().into())]));
-                if project {
-                    self.project_saved(std::path::PathBuf::from(&path));
-                }
             }
-            // Not saved over a file something else wrote since: what
-            // waited for the save waits for the answer.
-            Incoming::Changed { path } => {
-                let then = self.saved_later.take().and_then(|l| l.then);
-                self.ask_to_replace_changed(std::path::PathBuf::from(path), then);
-            }
-            Incoming::Cancelled { project } => {
-                // Nothing waits for a save of the project that did not happen.
-                if project {
-                    self.saved_later = None;
-                }
-                self.set_status(crate::i18n::t("window-save-cancelled"));
-            }
-            Incoming::Failed(text) => {
-                // A save that did not end: nothing waits for it any more.
-                self.saved_later = None;
-                self.fail(text);
-            }
+            Incoming::Cancelled => self.set_status(crate::i18n::t("window-save-cancelled")),
+            // Booked to the save it answers, and so to the project that
+            // save was of.
+            Incoming::ProjectSave { save, answer } => self.save_answered(save, answer),
+            Incoming::Failed(text) => self.fail(text),
             Incoming::SaveFolder { id, name, names } => {
                 let Some(plan) = self.splines_waiting.take() else { return };
                 let names: std::collections::HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
@@ -1076,17 +1061,6 @@ impl App {
                 self.ask_and_save_splines(plan, crate::actions::SplineFolder { shown: name, id }, there);
             }
             Incoming::SplinesWritten { folder, saved, skipped, failed } => self.splines_saved(&folder, saved, skipped, failed, 0),
-            Incoming::Emptied(note) => {
-                // Said after what the status line says of the save (it was
-                // cancelled, or why it failed), which stays.
-                let said = self.status.trim_end().to_string();
-                let text = match said.as_str() {
-                    "" => note,
-                    s if s.ends_with('.') => format!("{s} {note}"),
-                    s => format!("{s}. {note}"),
-                };
-                self.fail(text);
-            }
         }
     }
 
@@ -2126,7 +2100,8 @@ impl eframe::App for App {
             // to be replaced by them; so does the question about a file
             // changed since it was read.
             use crate::web::Incoming;
-            if self.modal_open() && matches!(item, Incoming::File { .. } | Incoming::Files { .. } | Incoming::Changed { .. }) {
+            let changed = matches!(item, Incoming::ProjectSave { answer: crate::actions::SaveAnswer::Changed(_), .. });
+            if self.modal_open() && (changed || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
                 crate::web::put_back(item);
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 continue;

@@ -302,6 +302,7 @@ actions-convert-question = { $name } was saved by an older version. Saving conve
 actions-convert-named = Convert { $name }
 actions-convert-project = Convert project
 actions-changed-question = { $name } was changed by another window or program since it was opened or last saved here. Replacing it loses what was saved there.
+actions-not-saved-changed = { $name } was not saved: another window or program changed it since it was opened or last saved here.
 actions-save-as = Save as...
 actions-file-exists = { $name } already exists. Replace it?
 actions-saving = Saving { $name }
