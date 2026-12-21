@@ -412,6 +412,8 @@ fn autoscale_rect(frame: Rect) -> Rect {
 fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     let rect = autoscale_rect(frame);
     let response = ui.interact(rect, ui.make_persistent_id((id, "autoscale")), egui::Sense::click());
+    // With the keys, Enter presses it, not a dialog's default button.
+    crate::widgets::answers_enter(ui, &response);
     let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
     let fill = if response.hovered() { p.raised } else { p.field };
     ui.painter().rect_filled(rect, radius, fill);

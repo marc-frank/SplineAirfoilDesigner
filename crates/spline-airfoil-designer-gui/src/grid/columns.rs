@@ -329,7 +329,7 @@ impl<R: RowKey> Grid<R> {
         corner_ui.set_clip_rect(corner.intersect(ui.clip_rect()));
         let mut only = self.only_differences;
         let tip = i18n::s(spec.texts.only_differences_tip);
-        if widgets::checkbox(&mut corner_ui, p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).clicked() {
+        if widgets::checkbox(&mut corner_ui, p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).changed() {
             self.set_only_differences(store, only);
         }
         // The rows' names, as heads: a click sorts, the funnel filters.

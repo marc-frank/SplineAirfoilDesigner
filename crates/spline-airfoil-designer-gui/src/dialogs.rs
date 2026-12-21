@@ -152,9 +152,6 @@ pub struct ReadReport {
     pub name: String,
     pub path: String,
     pub verb: String,
-    /// The check boxes of the last frame: Enter on one loads, as anywhere
-    /// else in the window, instead of toggling it (Space toggles).
-    checks: Vec<egui::Id>,
     /// Every point read, where it shows with the corrections and the
     /// alignment chosen ([`ParsedAirfoil::placement`]), and the points kept
     /// there: worked out again when either changes.
@@ -194,7 +191,6 @@ impl ReadReport {
             name: name.to_string(),
             path: path.to_string(),
             verb: verb.to_string(),
-            checks: Vec::new(),
             placed: PlacedPoints::default(),
         };
         report.place();
@@ -399,8 +395,6 @@ pub struct LoadMany {
     focus_row: Option<usize>,
     /// How far the list is scrolled, as last drawn.
     offset: f32,
-    /// The check boxes of the last frame: Enter on one loads.
-    checks: Vec<egui::Id>,
     /// The list's rows and the widths of its columns, made once: the
     /// files do not change while the window is open.
     list: Option<FileList>,
@@ -428,7 +422,7 @@ impl LoadMany {
     /// The window for `files`, every one aligned to its data or none.
     pub fn new(files: Vec<Result<ReadReport, Unread>>, align: bool) -> Self {
         let files = files.into_iter().map(|f| f.map(|r| r.aligned(align))).collect();
-        LoadMany { files, selected: 0, align, column: 0.0, focus_row: None, offset: 0.0, checks: Vec::new(), list: None }
+        LoadMany { files, selected: 0, align, column: 0.0, focus_row: None, offset: 0.0, list: None }
     }
 
     /// How many of the files were read: the airfoils Load loads.
@@ -1055,28 +1049,16 @@ fn button_width(ui: &Ui, label: &str) -> f32 {
     widgets::push_button_width(ui, label).max(size::DIALOG_BUTTON_MIN)
 }
 
-/// Where a dialog remembers the button that had the focus last.
-fn last_focused_id() -> egui::Id {
-    egui::Id::unique("dialog_focused_button")
-}
-
-/// A button of a dialog's own (a reset icon, a link) that answers Enter
-/// itself, as a click, while it has the focus: the default button then
-/// does not.
-fn answers_enter(ui: &Ui, response: &egui::Response) {
-    if response.has_focus() {
-        ui.ctx().data_mut(|d| d.insert_temp(last_focused_id(), response.id));
-    }
-}
-
 /// Paints a dialog button (Logbook sections 7.7 and 8.1): no fill and a
 /// 1-point rule border, its label in ink; destructive, an alert border and
-/// label, the alert tint under the pointer. The default (the one with the
-/// focus; without a button in focus, the dialog's default) has a border of
-/// 1.5, ink or alert: its own border shows the focus, no ring. True when
-/// pressed: clicked, or Enter while it is the default and no button has
-/// the focus (a focused button answers Enter
-/// itself, as a click). A window that leaves the main window live takes
+/// label, the alert tint under the pointer. The one Enter presses (the
+/// button with the focus; else the dialog's default, unless the control
+/// with the keys answers Enter itself) has a border of 1.5, ink or alert:
+/// its own border shows the focus, no ring. True when pressed: clicked, or
+/// Enter while it is the default and the control with the keys does not
+/// answer Enter itself ([`widgets::answers_enter`]: a button, a link, an
+/// icon or a field's chevron takes it as a click; a check box leaves it
+/// to the default). A window that leaves the main window live takes
 /// Enter only while one of its own widgets has the keys: elsewhere Enter
 /// is the main window's (or a dialog's over it).
 fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bool {
@@ -1085,8 +1067,8 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), sense);
     let focused = response.has_focus();
-    answers_enter(ui, &response);
-    let other = ui.memory(|m| m.focused()).is_some_and(|f| f != response.id && ui.ctx().data(|d| d.get_temp::<egui::Id>(last_focused_id())) == Some(f));
+    widgets::answers_enter(ui, &response);
+    let other = widgets::enter_answered_by_another(ui, response.id);
     let is_default = enabled && (focused || (default && !other));
     let (pressed, hovered) = (response.is_pointer_button_down_on(), response.hovered());
     let (fill, border, label) = match (enabled, button.destructive) {
@@ -1395,7 +1377,7 @@ fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
     if response.has_focus() {
         ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
     }
-    answers_enter(ui, &response);
+    widgets::answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(address).clicked()
 }
@@ -1413,7 +1395,7 @@ fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
     if response.has_focus() {
         ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
     }
-    answers_enter(ui, &response);
+    widgets::answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
     response.clicked()
 }
@@ -1562,12 +1544,7 @@ impl App {
                 // Align to data (after the preview, which is no control).
                 let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
                 let spec = if report.has_mistakes() { spec } else { spec.focus_later() };
-                let title = report.title();
                 let answer = open_dialog(ctx, &p, spec, |ui| {
-                    // Enter on a check box loads, also while the focus is on
-                    // its way to the first one as the window opens.
-                    let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f) || f == anchor_id(title));
-                    let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms, true);
                     group_gap(ui);
                     let cancel = Button::new(i18n::s("dialogs-cancel"));
@@ -1583,7 +1560,6 @@ impl App {
                             as_read = true;
                             Answer::Accept
                         }
-                        None if enter => Answer::Accept,
                         None => Answer::Open,
                     }
                 });
@@ -1763,8 +1739,6 @@ impl App {
         let zoom_ms = self.zoom_ms;
         let (load, readable) = (many.load_label(), many.readable());
         let answer = open_dialog(ctx, p, Spec::modal(load_many_title(), size::DIALOG_LOAD_MANY).focus_later(), |ui| {
-            let on_check = ui.memory(|m| m.focused()).is_some_and(|f| many.checks.contains(&f));
-            let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             load_many_content(ui, p, many, zoom_ms);
             group_gap(ui);
             if readable == 0 {
@@ -1774,7 +1748,6 @@ impl App {
             match buttons(ui, p, &row, Some(0), None) {
                 Some(0) => Answer::Accept,
                 Some(_) => Answer::Reject,
-                None if enter && readable > 0 => Answer::Accept,
                 None => Answer::Open,
             }
         });
@@ -2045,7 +2018,7 @@ impl App {
             let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
                 let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
-                answers_enter(ui, &r);
+                widgets::answers_enter(ui, &r);
                 r.clicked()
             };
             let appearance = group_head(ui, &p, crate::i18n::s("prefs-appearance"));
@@ -2255,7 +2228,7 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     // What it copies, as the tooltip says it: the name and the version.
     let tip = i18n::tf("dialogs-copy-version", &[("text", text.as_str().into())]);
     let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
-    answers_enter(ui, &copied);
+    widgets::answers_enter(ui, &copied);
     if copied.clicked() && crate::parent::copy_text(ui.ctx(), text).is_ok() {
         widgets::mark_copied(ui.ctx(), &copied);
     }
@@ -2295,7 +2268,6 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
 fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, focus: bool) {
     const PREVIEW_MIN: f32 = 104.0;
     const PREVIEW_MAX: f32 = 280.0;
-    report.checks.clear();
     report.place();
     // The note under the preview (two lines), the box with the note under
     // it, then the buttons.
@@ -2372,8 +2344,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         focus_here(ui, report.title());
     }
     let before = report.align;
-    let id = align_row(ui, p, &mut report.align);
-    report.checks.push(id);
+    align_row(ui, p, &mut report.align);
     if report.align != before {
         report.place();
     }
@@ -2381,10 +2352,10 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
 }
 
 /// The row that aligns the airfoils to their data as they load, under the
-/// label Points: its check box's id.
-fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool) -> egui::Id {
+/// label Points.
+fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool) {
     let tip = i18n::s("dialogs-align-tip");
-    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, i18n::s("dialogs-align")).on_hover_text(tip)).id
+    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, i18n::s("dialogs-align")).on_hover_text(tip));
 }
 
 /// What the chord of the points that load is: "The chord is 250 long and
@@ -2408,7 +2379,6 @@ fn chord_words(points: &[Vec2]) -> String {
 /// load window shows one file (what was read, its mistakes, its preview),
 /// or why it could not be read, and the box that aligns every file.
 fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u64) {
-    many.checks.clear();
     // The list keeps 6 rows under its head at least.
     let least = size::CONTROL_HEIGHT + 6.0 * size::ROW_HEIGHT;
     let height = many.column.max(least);
@@ -2430,18 +2400,15 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
                             report.align = align;
                             report.place();
                         }
-                        report.checks.clear();
                         // Each file its own table and preview.
                         ui.push_id(("load_many", selected), |ui| read_report_content(ui, p, report, motion_ms, false));
                         align = report.align;
-                        many.checks.append(&mut report.checks);
                     }
                     Some(Err(unread)) => {
                         let reason = unread.reason.trim_end().trim_end_matches('.');
                         sentence(ui, p, &i18n::tf("dialogs-unread", &[("reason", reason.into())]));
                         group_gap(ui);
-                        let id = align_row(ui, p, &mut align);
-                        many.checks.push(id);
+                        align_row(ui, p, &mut align);
                     }
                     None => {}
                 }
@@ -2690,7 +2657,6 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     let mut every = report.accept.iter().all(|a| *a);
     let partly = !every && report.accept.iter().any(|a| *a);
     let all_box = on_top(ui, check_rect(head), "check_all", |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
-    report.checks.push(all_box.id);
     let toggled = all_box.on_hover_text(i18n::s("dialogs-make-all-tip")).changed();
     if toggled {
         report.accept.iter_mut().for_each(|a| *a = every);
@@ -2721,7 +2687,6 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
                 ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
             }
             let check = on_top(ui, check_rect(rect), ("check", i), |ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
-            report.checks.push(check.id);
             check.on_hover_text(i18n::s("dialogs-make-one-tip"));
             cells(ui, rect, [&r[0], &r[1], &r[2], &r[3]], false);
             if row.on_hover_text(i18n::s("dialogs-show-in-preview-tip")).clicked() {

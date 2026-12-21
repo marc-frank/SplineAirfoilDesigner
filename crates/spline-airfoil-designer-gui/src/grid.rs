@@ -1035,7 +1035,7 @@ impl<R: RowKey> Grid<R> {
                 for c in (self.spec.order)() {
                     let mut shows = !self.hidden.contains(&c);
                     ui.add_enabled_ui(c != RUN_COLUMN, |ui| {
-                        if widgets::checkbox(ui, p, &mut shows, (self.spec.label)(c)).clicked() {
+                        if widgets::checkbox(ui, p, &mut shows, (self.spec.label)(c)).changed() {
                             self.set_hidden(store, c, !shows);
                         }
                     });
@@ -1350,7 +1350,7 @@ impl<R: RowKey> Grid<R> {
                 let (row, _) = ui.allocate_exact_size(egui::vec2(inner, ROW), Sense::hover());
                 let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP + 2.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut every = all;
-                if widgets::tristate_checkbox(&mut cell, p, &mut every, !all && !none, i18n::s("runlog-all-values")).clicked() {
+                if widgets::tristate_checkbox(&mut cell, p, &mut every, !all && !none, i18n::s("runlog-all-values")).changed() {
                     keep(popup, false, &mut said);
                     if popup.excluded.is_empty() {
                         popup.excluded = values.iter().map(|v| v.text.clone()).collect();
@@ -1378,7 +1378,7 @@ impl<R: RowKey> Grid<R> {
                             ui.painter().rect_filled(row, 0.0, p.raised);
                         }
                         let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
-                        if widgets::checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color)).clicked() {
+                        if widgets::checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color)).changed() {
                             keep(popup, false, &mut said);
                             if checked {
                                 popup.excluded.remove(&v.text);
