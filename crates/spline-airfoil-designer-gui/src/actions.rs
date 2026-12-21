@@ -1110,9 +1110,10 @@ impl App {
         let key = project.add_airfoil(outline);
         // An airfoil new to the project is a change to it, to be saved.
         if project.airfoils.len() != airfoils {
-            self.projects.modified = true;
+            self.projects.changed();
+        } else {
+            self.projects.touch();
         }
-        self.projects.touch();
         if !path.is_empty() {
             self.projects.sources.insert(key, path.to_string());
         }
@@ -1131,9 +1132,10 @@ impl App {
         let airfoils = project.airfoils.len();
         let keys = project.add_airfoils(outlines);
         if project.airfoils.len() != airfoils {
-            self.projects.modified = true;
+            self.projects.changed();
+        } else {
+            self.projects.touch();
         }
-        self.projects.touch();
         for (&key, path) in keys.iter().zip(paths) {
             if !path.is_empty() {
                 self.projects.sources.insert(key, path.clone());
@@ -1858,10 +1860,12 @@ impl App {
         false
     }
 
-    /// What a close leaves behind: the project as it is (its stamp, set
-    /// anew with every change of it) and the name typed for the mix.
+    /// What a close leaves behind: the project's changes not saved (its
+    /// mark [`crate::explorer::Projects::change`], set anew with each of
+    /// them and not by the measures the background measuring hands it) and
+    /// the name typed for the mix.
     pub(crate) fn left_behind(&self) -> (u64, String) {
-        (self.projects.stamp, self.mix.name.clone())
+        (self.projects.change, self.mix.name.clone())
     }
 
     /// The window may close: unsaved runs confirmed, a running fit
@@ -1897,9 +1901,10 @@ impl App {
 
     /// Closes the main window, the user having said so (the unsaved-runs
     /// question answered): a running fit is cancelled, and the close that
-    /// follows asks nothing again while nothing changed since
-    /// ([`Self::confirm_close`]). While the runs are being exported it
-    /// waits for the file first, as [`Self::confirm_close`] does.
+    /// follows asks nothing again while nothing that would be lost changed
+    /// since ([`Self::left_behind`], [`Self::confirm_close`]). While the
+    /// runs are being exported it waits for the file first, as
+    /// [`Self::confirm_close`] does.
     pub(crate) fn close_window(&mut self, ctx: &eframe::egui::Context) {
         self.close_accepted = Some(self.left_behind());
         #[cfg(not(target_arch = "wasm32"))]

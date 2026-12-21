@@ -16517,6 +16517,109 @@ fn closing_while_exporting_waits_for_the_file() {
     assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
 }
 
+/// A close answered Don't save goes ahead without a second question when
+/// only the background measuring changed the project since: the curvature
+/// measures it hands the project move its stamp (`tick_measuring`) but do
+/// not make it unsaved. So also while the window waits for the runs'
+/// export: once the file is written, it closes. The measuring of a project
+/// of an older format, whose runs lack those measures, is held here until
+/// Don't save is pressed.
+#[test]
+fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
+    use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
+    use egui_kittest::kittest::Queryable;
+    const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
+    let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
+    let close = |h: &mut Harness<'static, App>| {
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        let cancelled = has(h, &egui::ViewportCommand::CancelClose);
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        cancelled
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("golden.asfproj");
+    std::fs::write(&project, GOLDEN).unwrap();
+    // The project opened, its measuring held, and an airfoil added, not
+    // saved. The measuring.
+    let opened = |h: &mut Harness<'static, App>| {
+        h.run_steps(2);
+        assert!(h.state_mut().open_project(&project));
+        let measuring = h.state_mut().measuring.take();
+        assert!(measuring.is_some(), "its runs are measured in the background");
+        while h.state().dialog.is_some() {
+            h.step();
+        }
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        assert!(h.state().has_unsaved());
+        measuring
+    };
+    // The close asks, and Don't save is pressed. Whether the window was
+    // told to close then.
+    let dont_save = |h: &mut Harness<'static, App>| {
+        assert!(close(h), "the window stays for the question");
+        assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
+        h.run_steps(2);
+        h.get_by_label("Don't save").click();
+        let mut told = false;
+        for _ in 0..10 {
+            h.step();
+            told |= has(h, &egui::ViewportCommand::Close);
+            if h.state().close_accepted.is_some() {
+                break;
+            }
+        }
+        assert!(h.state().close_accepted.is_some() && h.state().dialog.is_none(), "the close is accepted");
+        told
+    };
+    // The measuring goes on to its end and hands the project its measures.
+    let measured = |h: &mut Harness<'static, App>, measuring| {
+        let stamp = h.state().projects.stamp;
+        h.state_mut().measuring = measuring;
+        for _ in 0..2000 {
+            if h.state().measuring.is_none() {
+                break;
+            }
+            h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(h.state().measuring.is_none(), "measured");
+        assert_ne!(h.state().projects.stamp, stamp, "the measures moved the stamp");
+        assert!(h.state().has_unsaved(), "as unsaved as when Don't save was pressed");
+    };
+
+    let mut h = harness();
+    let measuring = opened(&mut h);
+    assert!(dont_save(&mut h), "Don't save closes the window");
+    measured(&mut h, measuring);
+    assert!(!close(&mut h), "the window closes without a second question");
+    assert!(h.state().dialog.is_none());
+
+    // Closed while the runs are exported, the window waits for the file.
+    let mut h = harness();
+    let measuring = opened(&mut h);
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
+    h.state_mut().exporting = Some(Exporting { path: dir.path().join("runs.parquet"), thread });
+    assert!(!dont_save(&mut h), "it waits for the file");
+    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    measured(&mut h, measuring);
+    go.send(()).unwrap();
+    let mut told = false;
+    for _ in 0..1000 {
+        h.step();
+        told |= has(&h, &egui::ViewportCommand::Close);
+        if told && h.state().exporting.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(told, "once the file is written the window is told to close again");
+    assert!(!close(&mut h), "and it closes without a second question");
+    assert!(h.state().dialog.is_none());
+}
+
 /// Cancel in the browser ends the worker mid-search and keeps what it
 /// reported as the desktop's Cancel keeps a search: the search, with the
 /// fits it finished, each a run of its own count and degree, the closest

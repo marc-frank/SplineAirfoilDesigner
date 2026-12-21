@@ -48,6 +48,12 @@ pub struct Projects {
     /// Set anew ([`Self::touch`]) with every change to the airfoils, runs
     /// and searches: what was made from them is out of date when it differs.
     pub stamp: u64,
+    /// Set anew ([`Self::changed`]) with every change that makes the
+    /// project unsaved. Unlike [`Self::stamp`], the measures the background
+    /// measuring hands the project leave it, as they do not make the
+    /// project unsaved: a close accepted on it asks nothing again while it
+    /// is the same ([`App::left_behind`]).
+    pub change: u64,
 }
 
 /// A number no earlier call returned.
@@ -184,6 +190,14 @@ impl Projects {
     /// Says that the airfoils, runs or searches changed.
     pub fn touch(&mut self) {
         self.stamp = next_stamp();
+    }
+
+    /// Says that the airfoils, runs or searches changed in a way the
+    /// project's file does not hold yet: the project is unsaved.
+    pub fn changed(&mut self) {
+        self.modified = true;
+        self.change = next_stamp();
+        self.touch();
     }
 
     pub fn airfoils(&self) -> &[Arc<ProjectAirfoil>] {
@@ -980,8 +994,7 @@ impl App {
         if self.projects.of_current(airfoil) {
             self.toggle_airfoil(airfoil, true);
         }
-        self.projects.modified = true;
-        self.projects.touch();
+        self.projects.changed();
         self.retain_selection();
         if replot {
             self.explorer.forget_points();
@@ -1187,8 +1200,7 @@ impl App {
             airfoils.get(at).or(airfoils.last()).map(|x| x.key)
         });
         let gone = self.shown_run().is_some_and(|r| self.projects.run(r).is_none());
-        self.projects.modified = true;
-        self.projects.touch();
+        self.projects.changed();
         self.retain_selection();
         match (next, self.projects.current) {
             (Some(Some(key)), _) => self.switch_airfoil(key),
@@ -1232,8 +1244,7 @@ impl App {
                 Arc::make_mut(&mut file.searches[i]).ended_on = Some(fit);
             }
         }
-        self.projects.modified = true;
-        self.projects.touch();
+        self.projects.changed();
         // The folders that hold what came back open, so that the log lists
         // it; a row the filters hide leaves the selection (19.17.3).
         let rows: Vec<Row> = self.projects.selected.iter().copied().collect();
