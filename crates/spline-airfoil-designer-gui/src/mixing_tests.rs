@@ -1550,10 +1550,11 @@ fn a_mix_is_deleted_from_the_list() {
     assert_eq!(stored(&mut h).0, third);
 }
 
-/// Delete with the keys in a field edits its text, and with the list hidden
-/// deletes nothing.
+/// Delete with the keys in a field edits its text (the mix's name, the
+/// list's filter); else it deletes the selected mixes, not the one on the
+/// sheet.
 #[test]
-fn delete_is_for_the_list_shown() {
+fn delete_edits_a_field_s_text_or_deletes_the_selected_mixes() {
     let mut h = three_mixed();
     let (number, _) = stored(&mut h);
     h.get_by_role_and_label(Role::TextInput, "Name").click();
@@ -1561,13 +1562,7 @@ fn delete_is_for_the_list_shown() {
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert_eq!(mixes(&h), [number]);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    h.state_mut().set_explorer_visible(false);
-    h.run_steps(2);
-    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
-    assert_eq!(mixes(&h), [number]);
     // The filter's text is edited too.
-    h.state_mut().set_explorer_visible(true);
-    h.run_steps(2);
     key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
     h.run_steps(2);
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
@@ -1582,6 +1577,41 @@ fn delete_is_for_the_list_shown() {
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(mixes(&h), [copy], "{}", h.state().status);
+}
+
+/// With the list of the mixes hidden (Ctrl+Shift+E) its keys still do what
+/// the Edit menu's items that name them do, as the log's do: Ctrl+C copies
+/// the selected mixes and Delete deletes them, as one step that Undo takes
+/// back; the list stays hidden. With none selected, each says why.
+#[test]
+fn the_list_s_keys_work_while_it_is_hidden() {
+    let (mut h, [first, second, third]) = three_mixes();
+    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Primary, egui::Modifiers::COMMAND);
+    assert_eq!(selected(&h), vec![MixRow::Stored(first), MixRow::Stored(third)]);
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert!(!h.state().explorer_visible);
+    h.input_mut().events.push(egui::Event::Copy);
+    h.run_steps(1);
+    let text = h.output().platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None });
+    assert_eq!(text.map(|t| t.lines().count()), Some(3), "the heads and the two mixes are copied");
+    assert_eq!(h.state().status, "Copied 2 mixes");
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(mixes(&h), [second]);
+    assert_eq!(h.state().status, "Deleted 2 mixes. Undo (Ctrl+Z) brings them back");
+    assert!(!h.state().explorer_visible, "the list stays hidden");
+    undo_key(&mut h, true);
+    assert_eq!(mixes(&h), [third, second, first]);
+    // Nothing selected: the keys say so, as the items do in their tooltips.
+    h.state_mut().mix.selected.clear();
+    for press in [egui::Event::Copy, egui::Event::Key { key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }] {
+        h.state_mut().status.clear();
+        h.input_mut().events.push(press);
+        h.run_steps(2);
+        assert_eq!(h.state().status, "Select mixes in the list first");
+    }
+    assert_eq!(mixes(&h), [third, second, first]);
 }
 
 /// Duplicate mix makes a copy of its own, numbered, on the sheet: changing
