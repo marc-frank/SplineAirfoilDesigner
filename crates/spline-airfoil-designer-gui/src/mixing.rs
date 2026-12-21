@@ -269,8 +269,9 @@ pub struct MixState {
     /// places in the project.
     pub(crate) found: Option<(u64, String, Option<MixGroup>, Vec<usize>)>,
     /// The mix was let go with its project ([`App::forget_mix`]): what was
-    /// typed into the weight fields and not taken goes too, before the
-    /// next frame draws a field ([`widgets::forget_edits`]).
+    /// typed into a number field and not taken, a weight field's or any
+    /// other's, goes too, before the next frame draws a field
+    /// ([`widgets::forget_edits`]).
     pub(crate) forget_typed: bool,
 }
 

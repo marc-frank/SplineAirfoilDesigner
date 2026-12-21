@@ -543,6 +543,10 @@ enum Grab {
     /// Pressed where handles lie on one another: the way the pointer
     /// first moves picks one of them.
     Pending { candidates: Vec<Target>, origin: egui::Pos2 },
+    /// Pressed on spoke `i`'s track, off its handle, as the press took the
+    /// keys from a field: the handle goes to the pointer in the next pass,
+    /// once the field has taken what was typed into it.
+    Jump(usize),
 }
 
 /// The chart's disc on the screen for a frame.
@@ -784,6 +788,13 @@ impl RadarChart<'_> {
             near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
         };
         let mut jumped = false;
+        // A press on a track held back a pass (below) takes its handle now,
+        // while the press lasts or as it ends.
+        if let Some(Grab::Jump(i)) = grab {
+            jumped = chart.dragged() || chart.drag_stopped();
+            grab = Some(Grab::Held(Target::Vertex(i), egui::Vec2::ZERO));
+        }
+        let mut took = false;
         if chart.drag_started() {
             if let Some(pos) = chart.interact_pointer_pos() {
                 let hits = handles_at(weights, pos);
@@ -798,18 +809,25 @@ impl RadarChart<'_> {
                 out.drag_started = grab.is_some();
             }
             // A drag takes the keys from a control outside the chart, as a
-            // click would: a field drawn after the chart takes a number
-            // typed into it in the frame the drag begins, so the drag goes
-            // on from it, and has nothing left to write over the drag
-            // later. (Where the press itself moved its weight, on a track,
-            // the press is newer, and the field shows it.)
+            // click would. A field drawn after the chart takes a number
+            // typed into it in this pass, and the chart moves no weight
+            // before it has: a press on a track takes its handle there in
+            // the next pass. So the drag goes on from the number typed, and
+            // the field has nothing left to write over it.
             if out.drag_started {
                 let own = |id: egui::Id| id == self.id.with("centre") || (0..n).any(|i| id == self.id.with(("handle", i)));
-                ui.memory_mut(|m| {
-                    if let Some(id) = m.focused().filter(|&id| !own(id)) {
+                took = ui.memory_mut(|m| match m.focused().filter(|&id| !own(id)) {
+                    Some(id) => {
                         m.surrender_focus(id);
+                        true
                     }
+                    None => false,
                 });
+            }
+            if let (true, Some(Grab::Held(Target::Vertex(i), _))) = (took && jumped, &grab) {
+                grab = Some(Grab::Jump(*i));
+                jumped = false;
+                ui.ctx().request_repaint();
             }
         }
         if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
@@ -838,7 +856,9 @@ impl RadarChart<'_> {
             }
         }
         if let (Some(Grab::Held(target, offset)), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
-            if chart.dragged() && (jumped || chart.drag_delta() != egui::Vec2::ZERO) {
+            // (Not in the pass the chart took the keys: the handle follows
+            // the pointer from the next pass on.)
+            if !took && (jumped || (chart.dragged() && chart.drag_delta() != egui::Vec2::ZERO)) {
                 let to = pos + offset;
                 out.changed |= match target {
                     Target::Vertex(i) => set_weight(weights, locked, i, disc.weight_at(i, to)),
@@ -860,6 +880,7 @@ impl RadarChart<'_> {
         });
         let held = match &grab {
             Some(Grab::Held(target, _)) => Some(*target),
+            Some(Grab::Jump(i)) => Some(Target::Vertex(*i)),
             _ => None,
         };
         // Under the pointer: the handle a press would take (the centre
