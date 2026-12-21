@@ -5107,6 +5107,68 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     shot(&mut h, "r_loaded_far_off");
 }
 
+/// The reader reads coordinates as tables print them, opened or pasted:
+/// whole numbers between " , " and the minus sign of web pages and PDFs
+/// (U+2212, an en dash). A line after the first point that holds digits
+/// but no x y pair is left out, and the load window says so after its first
+/// sentence, with mistakes or without: how many such lines there are and
+/// the first of them (review findings 188 and 189).
+#[test]
+fn the_load_window_names_the_lines_it_leaves_out() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+    let n = naca.len();
+    let mut h = harness();
+    h.run_steps(2);
+    // Numbers in their shortest form, as a script writes them: the ends of
+    // the trailing edge and the nose are whole numbers.
+    let short = |v: f64| format!("{}", (v * 1e4).round() / 1e4 + 0.0);
+    let spaced: String = std::iter::once("t\n".to_string()).chain(naca.iter().map(|q| format!("{} , {}\n", short(q.x), short(q.y)))).collect();
+    assert!(spaced.contains("\n1 , 0\n") && spaced.contains("\n0 , 0\n"));
+    let path = dir.path().join("spaced_comma.dat");
+    std::fs::write(&path, &spaced).unwrap();
+    h.state_mut().open_path(&path);
+    h.run_steps(3);
+    assert!(!load_window(&h).has_mistakes());
+    assert_eq!(load_window(&h).loads().len(), n);
+    load_offered(&mut h);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates.len(), n);
+    // Minus signs as tables print them, and two lines of prose with digits
+    // after the points.
+    let minus: String = std::iter::once("t\n".to_string())
+        .chain(naca.iter().map(|q| format!("{:.6} {:.6}\n", q.x, q.y).replace('-', "\u{2212}")))
+        .chain(["Drawn 9/11/14\n".to_string(), "Re 100000\n".to_string()])
+        .collect();
+    let path = dir.path().join("minus.dat");
+    std::fs::write(&path, &minus).unwrap();
+    let said = format!("minus.dat holds {n} points, written with 6 decimals. 2 lines have digits but no x y pair, so they are left out; the first is line {}.", n + 2);
+    h.state_mut().open_path(&path);
+    h.run_steps(3);
+    assert!(!load_window(&h).has_mistakes());
+    assert!(h.query_by_label_contains(&said).is_some(), "{said}");
+    shot(&mut h, "r_lines_left_out");
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!(a.coordinates.len(), n);
+    assert!(a.coordinates.iter().filter(|q| q.y < 0.0).count() >= n / 2 - 1, "the lower side is below the chord");
+    h.state_mut().paste_text(&minus);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("2 lines have digits but no x y pair, so they are left out").is_some());
+    load_offered(&mut h);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates.len(), n);
+    // With a mistake (the point of line 4 twice), the sentence follows the
+    // one about the mistakes: the line with a letter O for a zero.
+    h.state_mut().paste_text("t\n1 0\n0.5 0.05\n0.5 0.05\n0 0\n0.5 -0.05\n0.5 -O.05\n1 0\n");
+    h.run_steps(3);
+    assert_eq!(load_window(&h).findings().iter().map(|f| f.line).collect::<Vec<_>>(), [Some(4)]);
+    let said = "With the checked corrections the airfoil leaves out 1 of its 6 points. Line 7 has digits but no x y pair, so it is left out.";
+    assert!(h.query_by_label_contains(said).is_some(), "{said}");
+    shot(&mut h, "r_line_left_out_with_a_mistake");
+    load_offered(&mut h);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates.len(), 5);
+}
+
 /// Align to data places the airfoil in the preview as it shows once
 /// loaded: its chord from (0, 0) to (1, 0), with the decimals scaled, and
 /// the axes say x/c. The project keeps the points as read, so Original

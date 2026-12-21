@@ -5,8 +5,9 @@
 //! Lednicer order (point counts, then both surfaces from the leading edge),
 //! with many number formats. The reader removes the mistakes files often
 //! hold ([`clean_outline`]; the user picks which corrections to take) and
-//! points far off the rest ([`filter_coordinate_outliers`]), and keeps the
-//! coordinates as the file has them: in its own units, where it puts them.
+//! points far off the rest ([`filter_coordinate_outliers`]), names the
+//! lines with digits that give no point, and keeps the coordinates as the
+//! file has them: in its own units, where it puts them.
 //! A [`LoadFrame`] can ask for more: turned about the leading edge so the
 //! chord is level (Align), and moved and scaled to a unit chord from (0, 0)
 //! to (1, 0) (Normalize). The leading edge is the point farthest from the
@@ -99,13 +100,18 @@ fn parse_number(text: &str) -> Option<f64> {
 /// The fields of a coordinate line as number texts.
 ///
 /// Fields are separated by whitespace, commas or semicolons, or by nothing
-/// before a sign (fixed-width columns, `0.95000-0.01200`). In a line without
-/// a dot that has two fields or more, a comma between two digits is a
-/// decimal comma (`0,5 0,01`); every other comma separates (`1 , 0`,
-/// `1, 0`).
+/// before a sign (fixed-width columns, `0.95000-0.01200`). A minus sign
+/// (U+2212) or an en dash (U+2013), as tables on web pages and in PDFs
+/// print the minus, is a minus. In a line without a dot that has two
+/// fields or more, a comma between two digits is a decimal comma
+/// (`0,5 0,01`); every other comma separates (`1 , 0`, `1, 0`).
 /// Fortran `D` exponents become `e`; parentheses and quotes are dropped.
 pub fn number_fields(line: &str) -> Vec<String> {
-    let chars: Vec<char> = line.replace(';', " ").chars().collect();
+    let chars: Vec<char> = line.chars().map(|c| match c {
+        ';' => ' ',
+        '\u{2212}' | '\u{2013}' => '-',
+        c => c,
+    }).collect();
     let numeric = |c: char| c.is_ascii_digit() || c == '.';
     let mut glued: Vec<char> = Vec::with_capacity(chars.len() + 4);
     for (i, &c) in chars.iter().enumerate() {
@@ -659,6 +665,10 @@ pub struct ParsedAirfoil {
     read_written: Vec<[Written; 2]>,
     /// Decimal places the file's values use.
     read_precision: i32,
+    /// The lines after the first point that hold a digit but give no
+    /// point (from 1), in order: left out, whatever they hold (a damaged
+    /// coordinate line, prose with a date after the points).
+    pub skipped_lines: Vec<usize>,
 }
 
 impl ParsedAirfoil {
@@ -772,6 +782,7 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
     let mut name = file_name.map(str::to_string);
     let mut rows: Vec<Row> = Vec::new();
     let mut first_is_row = false;
+    let mut skipped_lines = Vec::new();
     for (i, (content, _, line)) in lines.iter().enumerate() {
         match coordinate_pair(content) {
             Some((point, written)) => {
@@ -779,6 +790,7 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
                 first_is_row |= i == 0;
             }
             None if i == 0 => name = Some(name_of_line(first_line)),
+            None if !rows.is_empty() && content.chars().any(char::is_numeric) => skipped_lines.push(*line),
             None => {}
         }
     }
@@ -796,6 +808,9 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
     if order.is_empty() {
         return None;
     }
+    // The first row may have been a name or a Lednicer header: the lines
+    // named are those after the first point.
+    skipped_lines.retain(|&line| line > rows[0].line);
     let coords: Vec<Vec2> = order.iter().map(|&i| rows[i].point).collect();
     let read_written: Vec<[Written; 2]> = order.iter().map(|&i| rows[i].written).collect();
     let read_precision = precision_of(read_written.iter().flatten().copied());
@@ -803,7 +818,7 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
     for f in &mut cleanup.findings {
         f.line = Some(rows[order[f.index]].line);
     }
-    let mut parsed = ParsedAirfoil { name, coords: vec![], precision: 0, cleanup, read_points: coords, read_written, read_precision };
+    let mut parsed = ParsedAirfoil { name, coords: vec![], precision: 0, cleanup, read_points: coords, read_written, read_precision, skipped_lines };
     // Every correction: the points the cleanup keeps, with their decimals,
     // where the file has them.
     (parsed.coords, parsed.precision) = parsed.corrected(LoadFrame::default());
@@ -1429,6 +1444,37 @@ mod tests {
         // of the trailing edge and the nose.
         let a = parse("t\n1 , 0\n0.5 , 0.06\n0 , 0\n0.5 , -0.06\n1 , 0\n");
         assert_eq!(a.coords, vec![p(1.0, 0.0), p(0.5, 0.06), p(0.0, 0.0), p(0.5, -0.06), p(1.0, 0.0)]);
+    }
+
+    /// A minus sign or an en dash, as tables on web pages and in PDFs print
+    /// the minus, is a minus (review finding 188).
+    #[test]
+    fn minus_signs_as_tables_print_them() {
+        assert_eq!(number_fields("\u{2212}0.5 \u{2013}0.01"), ["-0.5", "-0.01"]);
+        assert_eq!(number_fields("0.95000\u{2212}0.01200"), ["0.95000", "-0.01200"]);
+        assert_eq!(number_fields("\u{2212}0,5 0,01"), ["-0.5", "0.01"]);
+        let minus = parse("t\n1.0000 0.0013\n0.5000 0.0600\n0.0000 0.0000\n0.5000 \u{2212}0.0600\n1.0000 \u{2013}0.0013\n");
+        assert_eq!(minus.coords, vec![p(1.0, 0.0013), p(0.5, 0.06), p(0.0, 0.0), p(0.5, -0.06), p(1.0, -0.0013)]);
+        assert_eq!(minus.precision, 4);
+    }
+
+    /// A line after the first point that holds a digit but gives no point
+    /// is kept by its number, so the load window can say that it is left
+    /// out: a letter O for a zero, a lone number, prose with a date after
+    /// the points. Lines before the first point (the name, comments) and
+    /// lines without a digit are not (review finding 188).
+    #[test]
+    fn lines_with_digits_but_no_point_are_named() {
+        let a = parse("NACA 0012, 2nd try\nRe 100000\n1 0\n0.5 0.06\nO.0000 0.0000\n0.5 -0.06\nlower 2\n1 0\n0.25\nlower surface\nDrawn 9/11/14\n");
+        assert_eq!(a.skipped_lines, [5, 7, 9, 11]);
+        assert_eq!(a.coords.len(), 4);
+        assert!(parse("t\n1 0\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n").skipped_lines.is_empty());
+        // A name that reads as numbers and a Lednicer header are no points:
+        // the lines after them and before the first point are not named.
+        let named = parse("0012 12\nGenerated 2024\n1 0\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n");
+        assert_eq!((named.name.as_deref(), named.coords.len(), named.skipped_lines), (Some("0012 12"), 5, vec![]));
+        let lednicer = parse("NACA 0012\n3. 3.\nupper surface 1\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.06\n1 0\nlower 2\n");
+        assert_eq!((lednicer.coords.len(), lednicer.skipped_lines), (5, vec![10]));
     }
 
     #[test]

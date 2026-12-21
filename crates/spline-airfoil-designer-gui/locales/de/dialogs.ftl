@@ -75,6 +75,12 @@ dialogs-mistakes-checked =
        *[other] { $count } Fehler, an denen die angepasste Kurve eine Schleife bilden oder umkehren würde
     }. Die aktivierten Korrekturen entfernen { $removed } der { $all } Punkte des Profils.
 
+dialogs-skipped-lines =
+    { $count ->
+        [one] Zeile { $first } enthält Ziffern, aber kein x-y-Paar, und wird daher ausgelassen.
+       *[other] { $count } Zeilen enthalten Ziffern, aber kein x-y-Paar, und werden daher ausgelassen; die erste ist Zeile { $first }.
+    }
+
 dialogs-line = Zeile
 dialogs-mistake = Fehler
 dialogs-make-all-tip = Alle Korrekturen vornehmen oder keine
