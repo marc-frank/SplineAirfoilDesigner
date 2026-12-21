@@ -2302,7 +2302,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
             ("count", i18n::count(report.parsed.read_points.len())),
             ("decimals", report.parsed.read_precision().into()),
         ];
-        sentence(ui, p, &i18n::tf("dialogs-read-holds", &args));
+        sentence(ui, p, &with_lines_left_out(i18n::tf("dialogs-read-holds", &args), &report.parsed.skipped_lines));
         group_gap(ui);
     }
 
@@ -2605,6 +2605,19 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
     }
 }
 
+/// `text`, the load window's first sentence, and after it, where the file
+/// has lines after its first point that hold digits but give no point
+/// (`skipped`, their numbers), how many it has and the first of them.
+fn with_lines_left_out(text: String, skipped: &[usize]) -> String {
+    match skipped.first() {
+        None => text,
+        Some(&first) => {
+            let args = [("count", i18n::count(skipped.len())), ("first", first.into())];
+            format!("{text} {}", i18n::tf("dialogs-skipped-lines", &args))
+        }
+    }
+}
+
 /// The mistakes part of the load window: the sentence and the table, as
 /// many rows as leave the preview its least (3 at least, 6 at most).
 fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32, preview_min: f32) {
@@ -2619,7 +2632,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     // thousands separator.
     let args = [("source", report.source.as_str().into()), ("count", mistakes.into()), ("removed", removed.into()), ("all", all.into())];
     let message = i18n::tf(if removed == 0 { "dialogs-mistakes-none-checked" } else { "dialogs-mistakes-checked" }, &args);
-    sentence(ui, p, &message);
+    sentence(ui, p, &with_lines_left_out(message, &report.parsed.skipped_lines));
     group_gap(ui);
 
     // The table, its preview and what is under it share what the window

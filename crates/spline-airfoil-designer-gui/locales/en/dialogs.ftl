@@ -78,6 +78,13 @@ dialogs-mistakes-checked =
        *[other] mistakes
     } that would make the fitted curve loop or turn back. With the checked corrections the airfoil leaves out { $removed } of its { $all } points.
 
+# After the first sentence of the load window: lines after the first point that hold digits but give no point, $count of them, the first line $first.
+dialogs-skipped-lines =
+    { $count ->
+        [one] Line { $first } has digits but no x y pair, so it is left out.
+       *[other] { $count } lines have digits but no x y pair, so they are left out; the first is line { $first }.
+    }
+
 dialogs-line = Line
 dialogs-mistake = Mistake
 dialogs-make-all-tip = Make all corrections or none
