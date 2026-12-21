@@ -164,6 +164,9 @@ fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<String>>) -
 thread_local! {
     /// The folder a test's saves go to, in the picker's place.
     pub(crate) static SAVE_INTO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// While set, the airfoil reader panics on this thread: a test's
+    /// program error of the reader.
+    pub(crate) static READER_TRIPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The spline files File > Save splines of the selected runs writes.
@@ -425,6 +428,22 @@ pub(crate) fn points_words(a: &AirfoilData) -> String {
     }
 }
 
+/// Reads an airfoil's text as [`parse_airfoil_text`] does: a file's,
+/// opened alone or with others, or a text pasted. A program error of the
+/// reader (a panic, 17.2) is an error that says what the panic says, so
+/// that nothing is read and the app goes on. In the browser a panic cannot
+/// be caught and ends the app all the same.
+fn read_airfoil_text(text: &str, name: Option<&str>) -> Result<Option<ParsedAirfoil>> {
+    std::panic::catch_unwind(|| {
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        if READER_TRIPS.with(std::cell::Cell::get) {
+            panic!("the reader tripped");
+        }
+        parse_airfoil_text(text, name)
+    })
+    .map_err(|panic| spline_airfoil_designer::Error(spline_airfoil_designer::batch::panic_message(&*panic)))
+}
+
 /// "Cannot open { $name }: { $reason }", the reason as a clause.
 fn cannot_open(name: &str, why: &str) -> String {
     tf("actions-cannot-open", &[("name", name.into()), ("reason", clause(why).into())])
@@ -526,7 +545,7 @@ impl ToRead {
                     return Err(Unread { reason: not_an_airfoil(&source), source });
                 }
                 let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                let parsed = spline_airfoil_designer::io::read_text(&path).map(|text| parse_airfoil_text(&text, Some(&stem)));
+                let parsed = spline_airfoil_designer::io::read_text(&path).and_then(|text| read_airfoil_text(&text, Some(&stem)));
                 (source, stem, parsed, path.to_string_lossy().into_owned())
             }
             ToRead::Read(f) => {
@@ -538,7 +557,7 @@ impl ToRead {
                     Ok(bytes) => bytes,
                 };
                 let stem = Path::new(&f.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                (source, stem.clone(), Ok(parse_airfoil_text(&decode(bytes), Some(&stem))), f.path.clone().unwrap_or_default())
+                (source, stem.clone(), read_airfoil_text(&decode(bytes), Some(&stem)), f.path.clone().unwrap_or_default())
             }
         };
         read_report(parsed, &stem, &path, "Loaded", align).map_err(|reason| Unread { source, reason })
@@ -987,8 +1006,8 @@ impl App {
             self.open_project_from(ProjectSource::Bytes { name: name.to_string(), bytes: bytes.to_vec(), path: path.map(String::from) });
         } else if ext == ".dat" {
             let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let parsed = parse_airfoil_text(&decode(bytes), Some(&stem));
-            self.set_parsed_airfoil(Ok(parsed), &stem, path.unwrap_or(""));
+            let parsed = read_airfoil_text(&decode(bytes), Some(&stem));
+            self.set_parsed_airfoil(parsed, &stem, path.unwrap_or(""));
         } else {
             self.fail(cannot_open_type(&ext));
         }
@@ -1025,7 +1044,7 @@ impl App {
             return;
         }
         let filename = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let parsed = spline_airfoil_designer::io::read_text(path).map(|text| parse_airfoil_text(&text, Some(&filename)));
+        let parsed = spline_airfoil_designer::io::read_text(path).and_then(|text| read_airfoil_text(&text, Some(&filename)));
         self.set_parsed_airfoil(parsed, &filename, &path.to_string_lossy());
     }
 
@@ -1247,12 +1266,14 @@ impl App {
         if (extension(&as_path) == ".dat" || is_project(&as_path)) && as_path.is_file() {
             return self.open_path(&as_path);
         }
-        match parse_airfoil_text(text, None) {
-            Some(parsed) if parsed.coords.len() >= MIN_PASTED_POINTS => {
+        match read_airfoil_text(text, None) {
+            Ok(Some(parsed)) if parsed.coords.len() >= MIN_PASTED_POINTS => {
                 // The name is the airfoil's, kept in the project: English.
                 let name = parsed.name.clone().unwrap_or_else(|| "Pasted airfoil".into());
                 self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", "Pasted", self.load_align()));
             }
+            // A program error of the reader counts as no coordinates, as
+            // an exception of the reader did in the Python app (19.11.4).
             _ => self.fail(i18n::s("actions-no-coordinates-pasted")),
         }
     }
@@ -2685,6 +2706,36 @@ fn a_file_whose_reader_panics_is_listed_as_not_read() {
     assert_eq!(listed[1], Err(("trips.dat".to_string(), "Cannot open trips.dat: the reader tripped".to_string())));
     assert!(listed[0].is_ok() && listed[2].is_ok(), "{listed:?}");
     h.run_steps(2);
+}
+
+/// An airfoil file opened alone, and a text pasted, whose reading ends in a
+/// program error are not read either: the file's status says what the
+/// panic says, the paste's that it holds no coordinates (as an exception
+/// of the reader did in the Python app), nothing waits to load, and the
+/// app goes on.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn a_file_alone_or_a_paste_whose_reader_panics_is_not_read() {
+    let mut h = crate::ui_tests::harness();
+    h.run_steps(2);
+    let naca = Naca4::new("2412", true).unwrap().points(41);
+    let text = format!("naca2412\n{}", naca.iter().map(|p| format!("{} {}", p.x, p.y)).collect::<Vec<_>>().join("\n"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trips.dat");
+    std::fs::write(&path, &text).unwrap();
+    READER_TRIPS.with(|t| t.set(true));
+    // As Open, a drop or the command line open one file.
+    h.state_mut().open_airfoil_paths(&[path]);
+    let alone = (h.state().dialog.is_none(), h.state().status.clone());
+    h.state_mut().paste_text(&text);
+    let pasted = (h.state().dialog.is_none(), h.state().status.clone());
+    READER_TRIPS.with(|t| t.set(false));
+    assert_eq!(alone, (true, "Cannot open trips.dat: the reader tripped".to_string()));
+    assert_eq!(pasted, (true, "No airfoil coordinates on the clipboard: copy x y pairs, one point per line".to_string()));
+    h.run_steps(2);
+    // Read as it should be, the same file waits in the load window.
+    h.state_mut().open_airfoil_paths(&[dir.path().join("trips.dat")]);
+    assert!(matches!(h.state().dialog, Some(Dialog::ReadReport(_))));
 }
 
 #[cfg(test)]
