@@ -4321,6 +4321,16 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     assert!(plan.len() == 1 && plan[0].contains(".mix."), "Save splines writes the mix selected in the list, not the log's runs: {plan:?}");
     assert_eq!(h.state().mix_run_target(), Some(numbers[1]), "Adjust mix opens the mix selected");
     assert!(h.state().projects.runs().len() > fits.len(), "nothing was removed");
+    // Align's group for the selection aligns the mix selected in the list,
+    // not the runs selected in the log.
+    use spline_airfoil_designer::project::AlignTo;
+    let aligned = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().aligned_to();
+    assert!(fits.iter().chain([&numbers[1]]).all(|&n| aligned(&h, n) != Some(AlignTo::Curve)), "none aligned to its curve yet");
+    let before: Vec<_> = fits.iter().map(|&n| aligned(&h, n)).collect();
+    h.state_mut().align(crate::align::Scope::Selected, Some(AlignTo::Curve));
+    h.run_steps(2);
+    assert_eq!(fits.iter().map(|&n| aligned(&h, n)).collect::<Vec<_>>(), before, "the runs selected in the log stay as they were");
+    assert_eq!(aligned(&h, numbers[1]), Some(AlignTo::Curve), "the mix selected in the list is aligned: {}", h.state().status);
     // With no mix selected in the list, Adjust mix says what it takes there.
     h.state_mut().mix.selected.clear();
     assert_eq!(h.state().adjust_why_not().as_deref(), Some("Select one mix in the list first: Adjust mix opens a stored mix"));

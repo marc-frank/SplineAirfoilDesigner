@@ -1430,9 +1430,11 @@ impl App {
         }
     }
 
-    /// The spline files of the selected rows: the run each shows (a
-    /// search's row the fit it ended on, an airfoil's its best run), each
-    /// run once, in the log's order, named by spec 16 after the airfoil's file
+    /// The spline files of the selected rows of the view on screen
+    /// ([`Self::selected_on_screen`]): the run each shows (a search's row
+    /// the fit it ended on, an airfoil's its best run), each run once, in
+    /// the view's order (the log's; in Mixing the list of the mixes'),
+    /// named by spec 16 after the airfoil's file
     /// and the run's settings ([`spline_airfoil_designer::naming::run_output_name`]). A
     /// run that is aligned is written on its unit chord, which its name
     /// says ("normalized.aligned"). Names taken twice are numbered.
