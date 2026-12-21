@@ -162,7 +162,19 @@ struct Fitted {
     /// Where the data point farthest from the curve is along the chord
     /// (x/c).
     worst: f64,
+    /// Whether the curve runs back on itself between two neighbouring
+    /// points ([`crate::analysis::run_back`]): such a fit keeps within no
+    /// tolerance.
+    runs_back: bool,
     stopped: bool,
+}
+
+impl Fitted {
+    /// Whether it meets `tolerance`: its deviation within it, and its curve
+    /// running forward between every two neighbouring points.
+    fn meets(&self, tolerance: f64) -> bool {
+        self.fit.deviation <= tolerance && !self.runs_back
+    }
 }
 
 /// The fixed-count fit of `count` control points a section, as a fit of a
@@ -178,6 +190,7 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     let worst = (0..deviations.len()).fold(0, |b, i| if deviations[i] > deviations[b] { i } else { b });
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);
+    let runs_back = crate::analysis::run_back(&data, &result.curves()).is_some();
     let cut_short = result.stopped;
     let mut raw = raw(chain, result, relay.evaluations - before);
     raw.seconds = Some(began.elapsed().as_secs_f64());
@@ -185,13 +198,13 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     // A fit cut short is not reported as finished.
     let stopped = cut_short || relay.refit(&fit);
     let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
-    Ok(Fitted { fit, worst, stopped })
+    Ok(Fitted { fit, worst, runs_back, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
 /// at a corner takes of it what its points determine) whose fixed-count fit
-/// keeps every point within `tolerance` (in chords), at the settings'
-/// degree.
+/// keeps every point within `tolerance` (in chords), its curve running
+/// forward between every two neighbouring points, at the settings' degree.
 fn search(
     config: &SplineConfig,
     options: &OptimizationConfig,
@@ -282,7 +295,7 @@ fn search_counts(
     // (the message kept in English, as a project file stores it).
     let (chosen, met, end) = 'search: {
         let first = one(start, relay)?;
-        let first_met = first.fit.deviation <= tolerance;
+        let first_met = first.meets(tolerance);
         let first_stopped = first.stopped;
         fits.push(first);
         if first_stopped {
@@ -294,7 +307,7 @@ fn search_counts(
             let mut best = 0;
             for count in (low..start).rev() {
                 let fit = one(count, relay)?;
-                let (ok, stopped_here) = (fit.fit.deviation <= tolerance, fit.stopped);
+                let (ok, stopped_here) = (fit.meets(tolerance), fit.stopped);
                 fits.push(fit);
                 if stopped_here {
                     return stopped(fits, relay);
@@ -320,13 +333,13 @@ fn search_counts(
                 break 'search (closest, false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x });
             }
             let fit = one(count, relay)?;
-            let (deviation, stopped_here) = (fit.fit.deviation, fit.stopped);
+            let (deviation, met, stopped_here) = (fit.fit.deviation, fit.meets(tolerance), fit.stopped);
             fits.push(fit);
             let index = fits.len() - 1;
             if stopped_here {
                 return stopped(fits, relay);
             }
-            if deviation <= tolerance {
+            if met {
                 break 'search (index, true, within.clone());
             }
             if deviation < fits[closest].fit.deviation {

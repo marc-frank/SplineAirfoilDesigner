@@ -426,6 +426,59 @@ pub fn distance_to_curves(points: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
     best
 }
 
+/// The farthest a chain of curves fitted to ordered points runs back on
+/// itself between the feet of two consecutive points: `(i, distance)`, the
+/// first of the two points and how far, in the units of the curves; `None`
+/// where it runs forward between every two, to rounding.
+///
+/// `feet` holds the foot of every point in their order, `(curve,
+/// parameter)`, the nearest point of the chain to it. Between the feet of
+/// two consecutive points (taken in the chain's order, so a pair listed
+/// against it is no fault of the curve) the chain should move along the
+/// chord from the one foot to the other; where it moves against it, the
+/// fit has folded into an S or a loop between the two points, which a
+/// distance measured at the points does not see. How far it runs back is
+/// the largest drop of its position along that chord below the farthest
+/// it had reached, on 64 samples a knot span and the two feet. Below the
+/// rounding of the control points (their count times the machine epsilon
+/// times the largest distance of one from the origin) it is none.
+pub fn run_back(curves: &[BSpline], feet: &[(usize, f64)]) -> Option<(usize, f64)> {
+    const PER_SPAN: usize = 64;
+    // The chain's parameter: curve s over [s, s + 1].
+    let domains: Vec<(f64, f64)> = curves.iter().map(BSpline::domain).collect();
+    let chain = |s: usize, u: f64| s as f64 + (u - domains[s].0) / (domains[s].1 - domains[s].0);
+    let mut samples: Vec<(f64, Vec2)> = Vec::new();
+    for (s, curve) in curves.iter().enumerate() {
+        let grid = span_grid(curve, PER_SPAN);
+        samples.extend(grid.iter().zip(curve.points(&grid)).map(|(&u, p)| (chain(s, u), p)));
+    }
+    let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
+    let count: usize = curves.iter().map(|c| c.control_points.len()).sum();
+    let rounding = count as f64 * f64::EPSILON * size;
+    let mut worst: Option<(usize, f64)> = None;
+    for (i, pair) in feet.windows(2).enumerate() {
+        let ends = [pair[0], pair[1]].map(|(s, u)| (chain(s, u), curves[s].point(u)));
+        let ((ta, a), (tb, b)) = if ends[0].0 <= ends[1].0 { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
+        let length = (b - a).norm();
+        if !(tb > ta && length > 0.0) {
+            continue;
+        }
+        let along = (b - a) / length;
+        let first = samples.partition_point(|&(t, _)| t <= ta);
+        let inside = samples[first..].iter().take_while(|&&(t, _)| t < tb).map(|&(_, p)| p);
+        let (mut reached, mut back) = (0.0f64, 0.0f64);
+        for p in inside.chain([b]) {
+            let at = (p - a).dot(&along);
+            reached = reached.max(at);
+            back = back.max(reached - at);
+        }
+        if back > rounding && worst.is_none_or(|(_, w)| back > w) {
+            worst = Some((i, back));
+        }
+    }
+    worst
+}
+
 /// Curvature-comb quality of a chain of planar curves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fairness {

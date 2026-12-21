@@ -365,6 +365,21 @@ pub fn worst_point(points: &[Vec2], curves: &[BSpline]) -> Option<usize> {
     first_largest(&deviations(points, curves).1)
 }
 
+/// Where the fitted `curves` run back on themselves farthest between two
+/// neighbouring `points` (the outline they were fitted to, in its order):
+/// the index of the first of the two and how far, in chords of the
+/// outline; `None` where they run forward between every two. A fit sees
+/// only the distances at the points and the order of their parameters, so
+/// it can fold a stretch between two points into an S or a loop and still
+/// converge close to every point ([`bspline_varpro::diagnostics::run_back`],
+/// between the feet of [`foot_points`]).
+pub fn run_back(points: &[Vec2], curves: &[BSpline]) -> Option<(usize, f64)> {
+    let feet = foot_points(points, curves);
+    let at: Vec<(usize, f64)> = feet.curve.iter().copied().zip(feet.parameter.iter().copied()).collect();
+    let frame = ChordFrame::of(points);
+    bspline_varpro::diagnostics::run_back(curves, &at).map(|(i, distance)| (i, frame.per_chord(distance)))
+}
+
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
 pub fn airfoil_shape(curves: &[BSpline]) -> Option<ShapeReport> {
     thickness_and_camber(curves).ok().as_ref().map(ShapeReport::of)

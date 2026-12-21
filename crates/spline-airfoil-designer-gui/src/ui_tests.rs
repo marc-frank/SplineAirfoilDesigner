@@ -20031,3 +20031,57 @@ fn an_opened_project_has_its_curvature_measured_again() {
     assert_eq!(h.state().projects.runs()[0].result.report.as_ref(), Some(&fresh));
     assert!(!h.state().projects.modified);
 }
+
+/// A default fit of e472 (two sections of 10 control points, degree 5, C3)
+/// folds a stretch of its lower side between two points and converges
+/// close to every point all the same. The report's Deviation group says
+/// that the curve runs back, how far and after which point, with the
+/// remedies; a fit that runs forward says nothing of it (review
+/// reproduction ac1).
+#[test]
+fn the_report_says_where_the_curve_runs_back_on_itself() {
+    use crate::dialogs::Dialog;
+    let path = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../spline-airfoil-designer/tests/fixtures/e472-uiuc.dat"));
+    let mut h = harness_of(1500.0, 950.0);
+    h.run_steps(2);
+    h.state_mut().open_airfoil_paths(&[path]);
+    for _ in 0..400 {
+        h.run_steps(1);
+        if matches!(h.state().dialog, Some(Dialog::ReadReport(_))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(5);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(4);
+    shot(&mut h, "runs_back_e472");
+    let run = h.state().projects.runs().last().cloned().unwrap();
+    assert!(run.result.converged);
+    // The curve itself: on its lower side it runs against x by hundredths
+    // of the chord, away from the nose.
+    let curves = h.state().fit().unwrap().curves();
+    let lower: Vec<f64> = (0..=4000).map(|k| curves[1].point(k as f64 / 4000.0).x).collect();
+    let (mut reached, mut back) = (f64::NEG_INFINITY, 0.0f64);
+    for &x in &lower {
+        reached = reached.max(x);
+        if x > 0.02 {
+            back = back.max(reached - x);
+        }
+    }
+    assert!(back > 1e-2, "{back}");
+    let (point, distance) = h.state().report_panel.as_ref().and_then(|p| p.run_back).expect("the report finds it");
+    assert!(distance > 1e-2 && point > h.state().airfoil.as_ref().unwrap().coordinates.len() / 2, "{point} {distance}");
+    let texts = painted_texts(&h);
+    assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
+    // NACA 2412 with the same settings runs forward: nothing said.
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(4);
+    assert_eq!(h.state().report_panel.as_ref().map(|p| p.run_back), Some(None));
+    assert!(!painted_texts(&h).iter().any(|t| t == "Runs back"));
+}

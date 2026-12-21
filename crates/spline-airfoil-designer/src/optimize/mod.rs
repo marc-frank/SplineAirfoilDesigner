@@ -917,6 +917,57 @@ pub(crate) mod tests {
         }
     }
 
+    /// A default fit of e472 (two sections of 10 control points, degree 5,
+    /// C3) folds a stretch of its lower side between two points and still
+    /// converges within 1.4e-3 of every point: its curve runs back on
+    /// itself, which the distances at the points do not show. That is
+    /// found, at the points between which it happens; a tolerance search
+    /// does not end on such a fit; a default fit of NACA 2412 runs forward
+    /// throughout.
+    #[test]
+    fn a_fit_that_runs_back_on_itself_is_found_and_meets_no_tolerance() {
+        let parsed = crate::io::parse_airfoil_text(include_str!("../../tests/fixtures/e472-uiuc.dat"), Some("e472-uiuc.dat")).unwrap();
+        let config = SplineConfig::default();
+        let airfoil = cut(parsed.coords.clone(), &config);
+        let fixed = OptimizationConfig::default();
+        let raw = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap();
+        assert!(raw.success, "{}", raw.message);
+        let fit = raw.fit_result(0.0, false).unwrap();
+        let curves = fit.curves();
+        let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
+        let (point, back) = crate::analysis::run_back(&airfoil.coordinates, &curves).expect("it runs back");
+        // The curve itself, sampled finely between the feet of those two
+        // points: it moves against the chord between them by as much.
+        let (a, b) = (airfoil.coordinates[point], airfoil.coordinates[point + 1]);
+        let feet = crate::analysis::foot_points(&[a, b], &curves);
+        assert_eq!(feet.curve[0], feet.curve[1], "on one section");
+        let curve = &curves[feet.curve[0]];
+        let (ua, ub) = (feet.parameter[0].min(feet.parameter[1]), feet.parameter[0].max(feet.parameter[1]));
+        let along = (curve.point(ub) - curve.point(ua)).normalize();
+        let (mut reached, mut fine) = (f64::NEG_INFINITY, 0.0f64);
+        for k in 0..=100_000 {
+            let x = (curve.point(ua + (ub - ua) * k as f64 / 100_000.0) - curve.point(ua)).dot(&along);
+            reached = reached.max(x);
+            fine = fine.max(reached - x);
+        }
+        let chord = crate::geometry::ChordFrame::of(&airfoil.coordinates).length;
+        assert!(back > 1e-2 && (back - fine / chord).abs() <= 1e-3 * back, "{back} against {}", fine / chord);
+        assert!(report.max_deviation < 1.4e-3, "{}", report.max_deviation);
+        // A search from 10 with a tolerance the folded fit meets: it goes
+        // on, and ends on a fit that runs forward.
+        let search = OptimizationConfig { tolerance: Some(1.01 * report.max_deviation), ..fixed.clone() };
+        let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
+        let outcome = found.search.clone().unwrap();
+        assert!(outcome.count != 10, "{}", outcome.message);
+        if outcome.met {
+            assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &found.fit_result(0.0, false).unwrap().curves()), None);
+        }
+        // NACA 2412, the same settings: no fold.
+        let naca = naca2412();
+        let plain = run_optimization(&config, &fixed, &naca, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+        assert_eq!(crate::analysis::run_back(&naca.coordinates, &plain.curves()), None);
+    }
+
     /// Every fit of a tolerance search is the fixed-count run of its count,
     /// so double-clicking it reproduces it; the search ends on the fewest
     /// that meet the tolerance, going up from below and down from above.
