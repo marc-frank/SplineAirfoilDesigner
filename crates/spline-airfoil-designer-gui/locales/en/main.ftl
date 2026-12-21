@@ -386,6 +386,7 @@ keys-trace-unpin = Clear pinned point
 keys-group-fields = Numeric fields
 keys-field-step = Step value up or down
 keys-field-commit = Commit value and fit
+keys-field-drop = Drop typed text and keep value
 
 keys-group-choices = Choices and continuity matrix
 keys-choice-move = Change selected option

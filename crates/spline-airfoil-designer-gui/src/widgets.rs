@@ -682,9 +682,11 @@ fn unfaded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// sides and an edge at the bottom (3:1 on the frame), the edge all round
 /// under the pointer or with the keys. No focus ring: the caret and the
 /// edge border show the focus, and nothing beside the field is covered.
-/// Not available, it has no fill and a rule border; locked while a fit
-/// runs, neither, so nothing looks editable.
-fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focused: bool) -> egui::Shape {
+/// The alert all round once Enter has met a text the field cannot read,
+/// until that text is edited or dropped (`alert`). Not available, it has
+/// no fill and a rule border; locked while a fit runs, neither, so
+/// nothing looks editable.
+fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focused: bool, alert: bool) -> egui::Shape {
     let radius = control_radius();
     let mut shapes = Vec::new();
     match state {
@@ -694,9 +696,9 @@ fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focus
         }
         State::Live => {}
     }
-    let border = if hovered || focused { p.edge } else { p.rule };
+    let border = if alert { p.alert } else if hovered || focused { p.edge } else { p.rule };
     shapes.push(egui::Shape::Rect(egui::epaint::RectShape::new(rect, radius, p.field, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside)));
-    if !(hovered || focused) {
+    if !(hovered || focused || alert) {
         let y = rect.bottom() - 0.5;
         shapes.push(egui::Shape::hline(rect.left() + 1.0..=rect.right() - 1.0, y, egui::Stroke::new(1.0, p.edge)));
     }
@@ -771,7 +773,7 @@ fn field_body(
         cleared = clear.clicked();
     }
     let hovered = response.hovered() || frame_response.hovered();
-    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus()));
+    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus(), false));
     (response, cleared)
 }
 
@@ -1290,14 +1292,16 @@ pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> 
 }
 
 /// What was typed into a numeric field and not yet taken: the text, the
-/// value it was typed over, and the pass the field was last drawn in. It
-/// is the field's only while that value stays and the field is drawn pass
+/// value it was typed over, the pass the field was last drawn in, and
+/// whether Enter found the text unreadable (until it is edited). It is
+/// the field's only while that value stays and the field is drawn pass
 /// after pass ([`number_body`]).
 #[derive(Clone)]
 struct EditBuffer {
     text: String,
     over: f64,
     pass: u64,
+    refused: bool,
 }
 
 /// Drops what is being typed into numeric fields, so they show their
@@ -1307,10 +1311,25 @@ pub fn forget_edits(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove_by_type::<EditBuffer>());
 }
 
+/// Where the window and the pass are kept in which Enter met a number a
+/// field cannot read.
+fn refused_id() -> egui::Id {
+    egui::Id::unique("number_refused")
+}
+
+/// Whether Enter met a text that a number field cannot read in this pass:
+/// the field kept the text and the keys, and what the key asks for besides
+/// (a dialog's default button, the fit of Ctrl+Enter) is not done.
+pub fn refused(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(refused_id())) == Some((ctx.viewport_id(), ctx.cumulative_pass_nr()))
+}
+
 /// A spin box: a text field holding a number, with step arrows inside its
 /// frame (hidden while disabled). What is typed is taken on Enter or when
-/// the field lets go of the keys; until then the value stays. Returns true
-/// when the value changed.
+/// the field lets go of the keys, and Esc drops it; until then the value
+/// stays. Enter on a text the field cannot read keeps the text and the
+/// keys, with the border in alert and the reason under the field. Returns
+/// true when the value changed.
 pub fn number_field(
     ui: &mut Ui,
     p: &Palette,
@@ -1320,9 +1339,12 @@ pub fn number_field(
     field: Field,
     fmt: &NumberFormat,
 ) -> bool {
-    unfaded(ui, |ui| number_body(ui, p, id_salt, value, range, field, fmt))
+    unfaded(ui, |ui| number_body(ui, p, id_salt, value, range, field, fmt, false))
 }
 
+/// [`number_field`]; `whole` when it reads whole numbers only, as its
+/// reason says.
+#[allow(clippy::too_many_arguments)]
 fn number_body(
     ui: &mut Ui,
     p: &Palette,
@@ -1331,6 +1353,7 @@ fn number_body(
     range: (f64, f64),
     field: Field,
     fmt: &NumberFormat,
+    whole: bool,
 ) -> bool {
     let Field { width, tooltip, name } = field;
     let id = ui.make_persistent_id(id_salt);
@@ -1373,11 +1396,12 @@ fn number_body(
     if !name.is_empty() {
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
     }
-    let mut response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
+    let mut response = response;
+    // The text the value reads as was not typed: no change, however many
+    // more digits the value has than it shows.
+    let unchanged = |text: &str, value: f64| text == (fmt.format)(value);
     let commit = |text: &str, value: &mut f64| {
-        // The text the value reads as was not typed: no change, however
-        // many more digits the value has than it shows.
-        if text == (fmt.format)(*value) {
+        if unchanged(text, *value) {
             return false;
         }
         if let Some(v) = (fmt.parse)(text) {
@@ -1392,7 +1416,7 @@ fn number_body(
     // Only an edit of the text is typed text: the keys entering or leaving
     // the field, and the arrows, type nothing.
     if response.changed() {
-        typed = Some(EditBuffer { text: text.clone(), over: *value, pass });
+        typed = Some(EditBuffer { text: text.clone(), over: *value, pass, refused: false });
     }
     if response.has_focus() {
         let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
@@ -1403,10 +1427,32 @@ fn number_body(
             typed = None;
         }
     } else if let Some(b) = typed.take() {
-        // The keys left the field (Enter, Tab, a click elsewhere, a key
-        // that gives them up): what was typed is taken.
-        changed |= commit(&b.text, value);
+        // The field let go of the keys. Esc and Enter as they were pressed
+        // (`raw`): a window that takes Esc for itself takes it before its
+        // fields are drawn.
+        let (esc, enter) = ui.input(|i| {
+            let pressed = |k: Key| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, .. } if *key == k));
+            (pressed(Key::Escape), pressed(Key::Enter))
+        });
+        if esc {
+            // Esc: what was typed is dropped, the value stays.
+        } else if enter && !unchanged(&b.text, *value) && (fmt.parse)(&b.text).is_none() {
+            // Enter on a text the field cannot read: the text stays, with
+            // the keys. The Enter is the field's: taken from the input, the
+            // pass marked ([`refused`]), so nothing else acts on it (a
+            // dialog's default button, the fit of Ctrl+Enter).
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, .. })));
+            response.request_focus();
+            let viewport = ui.ctx().viewport_id();
+            ui.data_mut(|d| d.insert_temp(refused_id(), (viewport, pass)));
+            typed = Some(EditBuffer { refused: true, ..b });
+        } else {
+            // Enter, Tab, a click elsewhere, a key that gives them up:
+            // what was typed is taken.
+            changed |= commit(&b.text, value);
+        }
     }
+    let mut refused = typed.as_ref().is_some_and(|b| b.refused);
     ui.data_mut(|d| match typed {
         Some(b) => {
             d.insert_temp(buffer_id, EditBuffer { pass, ..b });
@@ -1434,6 +1480,7 @@ fn number_body(
                 changed |= v != *value;
                 *value = v;
                 ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
+                refused = false;
             }
         }
     }
@@ -1454,6 +1501,7 @@ fn number_body(
                 changed |= v != *value;
                 *value = v;
                 ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
+                refused = false;
             }
             crate::motion::cancel_scroll_y(ui.ctx());
             ui.ctx().input_mut(|i| {
@@ -1462,7 +1510,20 @@ fn number_body(
             });
         }
     }
-    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus()));
+    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus(), refused));
+    // Why the text stays, under the field until the text is edited or
+    // dropped, in the place of the field's tooltip.
+    if refused {
+        let reason = if whole {
+            crate::i18n::t("window-whole-number-unreadable")
+        } else {
+            let half = spline_airfoil_designer::formatting::number(0.5, "g");
+            crate::i18n::tf("window-number-unreadable", &[("half", half.into())])
+        };
+        egui::Tooltip::for_widget(&response).show(|ui| ui.label(reason));
+    } else if !tooltip.is_empty() {
+        response = response.on_hover_text(tooltip);
+    }
     // A chevron is a Tab stop of its own: with the keys, it shows with
     // its border, as a field's.
     let chevron_focused = steps.iter().any(|s| s.3);
@@ -1508,7 +1569,7 @@ pub fn int_field(
     let stepper = |v: f64, k: i32| (v + (k as f64) * step as f64).max(0.0);
     let fmt = NumberFormat { format: &format, parse: &parse, step: &stepper };
     let mut v = *value as f64;
-    let changed = number_field(ui, p, id_salt, &mut v, (range.0 as f64, range.1 as f64), field, &fmt);
+    let changed = unfaded(ui, |ui| number_body(ui, p, id_salt, &mut v, (range.0 as f64, range.1 as f64), field, &fmt, true));
     *value = v as usize;
     changed
 }
@@ -2528,7 +2589,7 @@ mod tests {
         assert_eq!((shape.stroke.color, shape.stroke.width, shape.stroke_kind), (p.edge, 1.0, egui::StrokeKind::Inside));
         assert_eq!(shape.rect, rect, "on the control's own edge");
         // The field's border with the keys: the same grey and width.
-        let field = field_frame(&p, rect, State::Live, false, true);
+        let field = field_frame(&p, rect, State::Live, false, true, false);
         let egui::Shape::Vec(parts) = &field else { panic!("{field:?}") };
         let egui::Shape::Rect(frame) = &parts[0] else { panic!("{field:?}") };
         assert_eq!((frame.stroke.color, frame.stroke.width), (shape.stroke.color, shape.stroke.width));

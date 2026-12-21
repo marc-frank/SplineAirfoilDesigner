@@ -387,6 +387,7 @@ keys-trace-unpin = Fixierten Punkt lösen
 keys-group-fields = Zahlenfelder
 keys-field-step = Wert erhöhen oder verringern
 keys-field-commit = Wert übernehmen und anpassen
+keys-field-drop = Eingabe verwerfen und Wert behalten
 
 keys-group-choices = Auswahlfelder und Stetigkeitsmatrix
 keys-choice-move = Gewählte Option wechseln

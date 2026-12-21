@@ -120,7 +120,7 @@ pub const GROUPS: [Group; 13] = [
     },
     Group {
         name: "keys-group-fields",
-        keys: &[("keys-field-step", "Up, Down"), ("keys-field-commit", "Ctrl+Enter")],
+        keys: &[("keys-field-step", "Up, Down"), ("keys-field-commit", "Ctrl+Enter"), ("keys-field-drop", "Esc")],
     },
     Group {
         name: "keys-group-choices",

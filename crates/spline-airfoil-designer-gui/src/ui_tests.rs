@@ -3290,6 +3290,181 @@ fn keys_that_hide_the_column_take_the_number_typed_first() {
     assert_eq!(h.ctx.memory(|m| m.focused()), filter, "the filter keeps the keys");
 }
 
+/// The text inputs of the window: where each is, its text, and whether it
+/// has the keys.
+fn text_inputs(h: &Harness<'static, App>) -> Vec<(egui::Rect, String, bool)> {
+    use egui_kittest::kittest::NodeT;
+    h.root()
+        .children_recursive()
+        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput)
+        .filter_map(|n| {
+            let node = n.accesskit_node();
+            let b = node.bounding_box()?;
+            let rect = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+            Some((rect, node.value().unwrap_or_default(), node.is_focused()))
+        })
+        .collect()
+}
+
+/// Tab from the control that has the keys on to the first text input
+/// (a dialog's first number field); where it is.
+fn tab_to_field(h: &mut Harness<'static, App>) -> egui::Rect {
+    for _ in 0..12 {
+        if let Some((rect, _, _)) = text_inputs(h).into_iter().find(|i| i.2) {
+            return rect;
+        }
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+    }
+    panic!("Tab reaches no field");
+}
+
+/// The text of the text input at `at`, and whether it has the keys.
+fn field_text(h: &Harness<'static, App>, at: egui::Pos2) -> (String, bool) {
+    text_inputs(h).into_iter().find(|i| i.0.contains(at)).map(|i| (i.1, i.2)).unwrap_or_else(|| panic!("no field at {at:?}"))
+}
+
+/// Types `text` over what the field that has the keys holds: Ctrl+A, the
+/// text, no Enter.
+fn type_in_field(h: &mut Harness<'static, App>, text: &str) {
+    key(h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+/// What a number field says under it when Enter meets a text it cannot
+/// read: a decimal field, a field of whole numbers.
+const NOT_A_NUMBER: &str = "Type a number, such as 1000, 1e-5 or 0.5";
+const NOT_A_WHOLE_NUMBER: &str = "Type a whole number, such as 1000";
+
+/// Enter on a number that Export CAD's Scale cannot read presses no
+/// button: the text stays in the field with the keys, its reason under
+/// it, and nothing is exported. So for 1,000, the decimal sign being the
+/// point under test, and for 250 mm, which no language reads. Corrected,
+/// the reason goes, and Enter exports the number. Points per side of
+/// Save fitted airfoil alike (review finding 64).
+#[test]
+fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let written = || std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>();
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let scale = h.state().store.float("cad_scale", 1.0);
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    // Format, Units, then the Scale.
+    let field = tab_to_field(&mut h).center();
+    type_in_field(&mut h, "1,000");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "the dialog stays open: {}", h.state().status);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the text stays, with the keys");
+    assert!(h.query_by_label(NOT_A_NUMBER).is_some(), "the reason under the field");
+    shot(&mut h, "export_cad_scale_cannot_be_read");
+    assert!(written().is_empty(), "nothing exported: {:?}", written());
+    assert_eq!(h.state().store.float("cad_scale", 1.0), scale);
+    // 250 mm, which no language reads, alike.
+    type_in_field(&mut h, "250 mm");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "{}", h.state().status);
+    assert_eq!(field_text(&h, field), ("250 mm".to_string(), true));
+    assert!(h.query_by_label(NOT_A_NUMBER).is_some());
+    assert!(written().is_empty(), "nothing exported: {:?}", written());
+    assert_eq!(h.state().store.float("cad_scale", 1.0), scale);
+    // Corrected: the reason goes as it is typed, and Enter exports.
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text("1000".into()));
+    h.run_steps(2);
+    assert!(h.query_by_label(NOT_A_NUMBER).is_none(), "the reason goes once the text is edited");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(6);
+    assert!(h.state().dialog.is_none(), "{}", h.state().status);
+    assert_eq!(h.state().store.float("cad_scale", 1.0), 1000.0);
+    assert_eq!(written().len(), 1, "{}", h.state().status);
+    // Points per side of Save fitted airfoil reads whole numbers.
+    h.state_mut().on_save_airfoil();
+    h.run_steps(4);
+    // Its field has the keys as it opens.
+    let field = tab_to_field(&mut h).center();
+    type_in_field(&mut h, "1,000");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::PointsPerSide { .. })), "{}", h.state().status);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true));
+    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_some());
+    assert_eq!(written().len(), 1, "nothing saved");
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text("1000".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(6);
+    assert!(h.state().dialog.is_none() && h.state().status.starts_with("Saved "), "{}", h.state().status);
+    let dat = written().into_iter().find(|p| p.extension().is_some_and(|x| x == "dat")).expect("the airfoil saved");
+    let parsed = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&dat).unwrap(), None).unwrap();
+    assert_eq!(parsed.read_points.len(), 1999, "1000 points a side");
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
+/// In the settings column Enter on a number the field cannot read keeps it
+/// with the keys and its reason, and Ctrl+Enter fits nothing then; Esc
+/// drops it. Esc drops a number typed too: 4 over 10 control points leaves
+/// 10 and the degree as it was. Preferences' fields, whose window takes
+/// Esc first, alike (review findings 64, 69).
+#[test]
+fn a_number_that_cannot_be_read_stays_and_esc_drops_what_was_typed() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let (count, degree) = (h.state().settings.control_points.value.value, h.state().settings.degree.value.value);
+    assert!(degree + 1 > 4, "4 control points would lower the degree {degree}");
+    type_over(&mut h, "Control points", "1,000");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let field = settings_control(&h, "Control points").left_center() + egui::vec2(30.0, 0.0);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the text stays, with the keys");
+    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_some(), "the reason under the field");
+    shot(&mut h, "control_points_cannot_be_read");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "Ctrl+Enter fits nothing: {}", h.state().status);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field).0, count.to_string(), "Esc dropped the text");
+    assert!(h.query_by_label(NOT_A_WHOLE_NUMBER).is_none());
+    assert_eq!(h.state().settings.control_points.value.value, count);
+    // 4 typed, then Esc: nothing is taken, the rules change nothing.
+    type_over(&mut h, "Control points", "4");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let s = &h.state().settings;
+    assert_eq!((s.control_points.value.value, s.degree.value.value), (count, degree));
+    assert_eq!(field_text(&h, field).0, count.to_string());
+    // A number read is taken by Enter, as before.
+    type_over(&mut h, "Control points", "12");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.control_points.value.value, 12);
+    // Preferences takes Esc for itself (it closes): its field drops what
+    // was typed all the same.
+    let scroll = h.state().scroll_ms;
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    // Mode, the temperature, Language, then Scrolling.
+    tab_to_field(&mut h);
+    type_in_field(&mut h, "500");
+    assert_ne!(scroll, 500);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().scroll_ms, scroll, "Esc took nothing");
+}
+
 /// The wheel over a number field steps its value as the arrows do, without
 /// focusing it first, one step per notch.
 #[test]
