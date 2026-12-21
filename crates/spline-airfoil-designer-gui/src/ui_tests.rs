@@ -8108,6 +8108,196 @@ fn a_choice_not_available_stays_readable() {
     }
 }
 
+/// A window drawn at two pixels a point, so that a text's strokes and a
+/// glyph's lines cover whole pixels in their own colour.
+fn sharp_window() -> Harness<'static, App> {
+    window(Harness::builder().with_size([1500.0, 950.0]).with_pixels_per_point(2.0))
+}
+
+/// The colour in `rect` (points) of a picture of the window that stands
+/// out most from `ground`: where a text, a glyph or a line covers whole
+/// pixels, its own colour.
+fn strongest(image: &image::RgbaImage, ppp: f32, rect: egui::Rect, ground: egui::Color32) -> [u8; 3] {
+    let ground = [ground.r(), ground.g(), ground.b()];
+    let off = |c: [u8; 3]| c.iter().zip(ground).map(|(a, b)| u32::from(a.abs_diff(b))).sum::<u32>();
+    let px = |v: f32| (v * ppp).round() as u32;
+    let mut best = ground;
+    for y in px(rect.top())..px(rect.bottom()) {
+        for x in px(rect.left())..px(rect.right()) {
+            let pixel = image.get_pixel(x, y);
+            let seen = [pixel[0], pixel[1], pixel[2]];
+            if off(seen) > off(best) {
+                best = seen;
+            }
+        }
+    }
+    best
+}
+
+/// Whether a colour seen in a picture is `colour`, to a step of rounding.
+fn is_colour(seen: [u8; 3], colour: egui::Color32) -> bool {
+    seen.iter().zip([colour.r(), colour.g(), colour.b()]).all(|(a, b)| a.abs_diff(b) <= 3)
+}
+
+/// While a fit runs the settings column is locked, and what it shows is
+/// drawn once, in its own look at full strength: a row's label and its
+/// sweep toggle in the disabled grey, the junction chain's line in the
+/// rule grey, the chain's section number and junction place in the
+/// disabled grey, in both modes. Nothing that is disabled is faded a
+/// second time (review finding 336).
+#[test]
+fn the_settings_column_stays_readable_while_a_fit_runs() {
+    use crate::theme::size;
+    use egui_kittest::kittest::Queryable;
+    let mut h = sharp_window();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-12;
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    for mode in [crate::theme::ThemeMode::Light, crate::theme::ThemeMode::Dark] {
+        h.state_mut().set_theme(Some(mode), None);
+        h.run_steps(3);
+        let p = h.state().palette.clone();
+        let row = |label: &str| h.state().settings_rows.iter().find(|(l, _)| l == label).map(|(_, r)| *r).unwrap_or_else(|| panic!("no settings row {label:?}"));
+        let degree = row("Degree");
+        let chain = row("Per junction").control;
+        let chip = h.get_by_label("Junction at the nose").rect();
+        let ppp = h.ctx.pixels_per_point();
+        let image = h.render().expect("the window renders");
+        assert!(h.state().fitting(), "{}", h.state().status);
+        let seen = |rect: egui::Rect| strongest(&image, ppp, rect, p.frame);
+        let label = degree.label.with_max_y(degree.label.top() + size::CONTROL_HEIGHT);
+        let middle = chain.top() + size::CONTROL_HEIGHT / 2.0;
+        let line = egui::Rect::from_x_y_ranges(chain.left() + 1.0..=chain.left() + 6.0, middle - 2.0..=middle + 2.0);
+        let number = egui::Rect::from_center_size(egui::pos2((chain.left() + chip.left() - size::CONTROL_GAP) / 2.0, middle), egui::vec2(12.0, 12.0));
+        let place = egui::Rect::from_x_y_ranges(chip.x_range(), chip.bottom()..=chain.bottom());
+        for (what, rect, colour) in [
+            ("the label Degree", label, p.disabled),
+            ("Degree's sweep toggle", degree.slot, p.disabled),
+            ("the chain's line", line, p.rule),
+            ("the chain's section number", number, p.disabled),
+            ("the junction's place", place, p.disabled),
+        ] {
+            assert!(is_colour(seen(rect), colour), "{mode:?}: {what} is {:?}, not {colour:?}", seen(rect));
+        }
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}
+
+/// A submenu's entry that is not available looks as every item that is
+/// not available: in an empty window Edit > Align in the disabled grey,
+/// as Undo and Redo are, in both modes; not dimmed twice (review finding
+/// 340).
+#[test]
+fn a_submenu_entry_not_available_looks_as_an_item_not_available() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = sharp_window();
+    h.run_steps(2);
+    for mode in [crate::theme::ThemeMode::Dark, crate::theme::ThemeMode::Light] {
+        h.state_mut().set_theme(Some(mode), None);
+        h.run_steps(3);
+        key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+        h.run_steps(2);
+        let p = h.state().palette.clone();
+        // The entries of the open menu, left-aligned with Preferences.
+        let menu = h.get_by_label("Preferences...").rect();
+        let entry = |label: &str| {
+            let node = h.query_all_by_label(label).find(|n| n.rect().left() == menu.left()).unwrap_or_else(|| panic!("{label} in the Edit menu"));
+            assert!(node.accesskit_node().is_disabled(), "{label} is not available in an empty window");
+            node.rect()
+        };
+        let (align, undo, redo) = (entry("Align"), entry("Undo"), entry("Redo"));
+        let ppp = h.ctx.pixels_per_point();
+        let image = h.render().expect("the window renders");
+        for (label, rect) in [("Align", align), ("Undo", undo), ("Redo", redo)] {
+            let seen = strongest(&image, ppp, rect, p.sheet);
+            assert!(is_colour(seen, p.disabled), "{mode:?}: {label} is {seen:?}, not the disabled grey {:?}", p.disabled);
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+}
+
+/// A button that is not available takes the place a live one takes: the
+/// column popup's Keep matching and Add matching stand 4 apart before a
+/// condition is typed, when they are not available, as after (review
+/// finding 375).
+#[test]
+fn the_column_popup_s_buttons_keep_their_places_when_not_available() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let column = crate::runs::column_named("Control points").unwrap();
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(3);
+    let buttons = |h: &Harness<'static, App>| {
+        let [keep, add] = ["Keep matching", "Add matching"].map(|label| h.get_by_label(label));
+        assert_eq!(keep.accesskit_node().is_disabled(), add.accesskit_node().is_disabled());
+        (keep.rect(), add.rect(), keep.accesskit_node().is_disabled())
+    };
+    let (keep, add, dim) = buttons(&h);
+    assert!(dim, "not available without a condition");
+    assert_eq!(add.left() - keep.right(), crate::theme::size::CONTROL_GAP, "{keep:?} {add:?}");
+    type_in_field(&mut h, ">9");
+    let (live_keep, live_add, dim) = buttons(&h);
+    assert!(!dim, "available with a condition");
+    assert_eq!((keep, add), (live_keep, live_add));
+}
+
+/// What egui itself would draw for a control that is not available draws
+/// the disabled look of the design: while the runs chart follows a sweep
+/// its axes' searchable dropdowns have their values and chevrons in the
+/// disabled grey, and the Run column's "Hide this column" in its head's
+/// menu is in the disabled grey (review findings 336, 340).
+#[test]
+fn egui_s_own_controls_not_available_draw_the_disabled_grey() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = sharp_window();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), None);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    sweep_counts(&mut h, 8, 12);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let p = h.state().palette.clone();
+    let ppp = h.ctx.pixels_per_point();
+    for name in ["Y axis", "X axis"] {
+        let combo = h.get_by_role_and_label(Role::ComboBox, name);
+        assert!(combo.accesskit_node().is_disabled(), "{name} follows the sweep");
+        let rect = combo.rect();
+        let image = h.render().expect("the window renders");
+        let ground = image.get_pixel((rect.center().x * ppp) as u32, ((rect.top() + 2.0) * ppp) as u32);
+        let ground = egui::Color32::from_rgb(ground[0], ground[1], ground[2]);
+        let seen = strongest(&image, ppp, rect.shrink(2.0), ground);
+        assert!(is_colour(seen, p.disabled), "{name}: {seen:?}, not the disabled grey {:?}", p.disabled);
+    }
+    h.state_mut().settings.stop_sweeps();
+    h.state_mut().set_log_view(0);
+    h.run_steps(3);
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == crate::runs::RUN_COLUMN).expect("the Run column's head").1;
+    right_click_at(&mut h, head.center());
+    let hide = h.get_by_label("Hide this column");
+    assert!(hide.accesskit_node().is_disabled(), "the Run column always shows");
+    let rect = hide.rect();
+    let image = h.render().expect("the window renders");
+    let seen = strongest(&image, ppp, rect, p.sheet);
+    assert!(is_colour(seen, p.disabled), "Hide this column: {seen:?}, not the disabled grey {:?}", p.disabled);
+}
+
 /// Help > About shows the licence of the typeface the app carries, so a
 /// copy of the app alone carries it too.
 #[test]

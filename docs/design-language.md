@@ -116,7 +116,12 @@ in light (4.9). Two departures from the design's table keep this:
 (`key_hint` on `ink_hover` gave 4.4 in dark). The chosen cell of a
 choice that is locked or not available is sheet on edge, 3.5:1 in light
 and 4.2 in dark: a disabled control, exempt from 4.5:1, kept above 3:1 so
-the choice stays readable.
+the choice stays readable. The labels, values and glyphs of a control that
+is not available, and the settings' labels while a fit runs, are
+`disabled` on the frame, 2.3:1 in light and 2.5:1 in dark (on the sheet
+2.6 and 2.8): dim beside pencil's 6:1 and 7:1, and read. egui fades
+nothing a second time (`Palette::visuals` sets its `disabled_alpha` to 1,
+where egui's half would leave 1.5:1).
 
 ### Plot items
 
@@ -1567,7 +1572,7 @@ that takes the `Palette`; none sets colours of its own.
 | Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer, `selected` pressed; with the keys the edge border alone, as a field's (not drawn as pressed) |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters |
-| Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one |
+| Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one; not available or locked, it draws as a dropdown does (the rows below) |
 | Scroll bar | One look everywhere, shown whenever there is more than the view, with or without the pointer: no track, a thumb 6 wide (`size::SCROLL_BAR`, 8, less a margin of 1 either side), at least 24 long, the control radius, in `scroll_thumb`, the edge grey under the pointer. egui's own (`ScrollArea`, a dropdown's list) take it from the installed style (`Palette::visuals`, `theme::install`), so a new one needs nothing; the log's are `widgets::scroll_bar`. In a left column it stands in the right inset (`widgets::scroll_in_the_inset`). `every_scroll_bar_looks_the_same_and_shows_without_the_pointer` opens each |
 | Overview ruler | `widgets::overview_ruler`: a scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
@@ -1575,8 +1580,8 @@ that takes the `Palette`; none sets colours of its own.
 | Dropdown | `widgets::named_combo`: drawn as a field with a drop-down's chevron (down closed, up open; up closed, down open where egui places the list above for want of room below), named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title). A value longer than its room beside the chevron is cut with an ellipsis (`widgets::elided`), whole on hover and for a screen reader. What one chooses an item by but need not read once it is chosen stands in the list only, at the items' right edge in pencil (`widgets::noted_combo`: the Mixing view's Spline, "Degree 5, 2 sections" with "3 airfoils") |
 | Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the box's own border shows it: ink round an empty box (as under the pointer), the edge grey round a checked one. A click or Space checks and clears it, never Enter, which a dialog's default button takes. Named, with its state, for a screen reader |
 | Focus | Shown as a field shows it, and nothing else: with the keys a control's own border, whole, 1 point (`Line::Thin`), in the edge grey, on the control's edge and inside it, so it covers nothing in the control or beside it; never a ring. `widgets::focus_border` draws it for a control without a border of its own (the primary and busy buttons, over their ink too; icon buttons, the legend strip's toggles and split arrow, tokens and their ×, a number field's chevron and a clearable field's ×, section heads, the report's group heads, the log's heads, the log's focus row and column, rows of the Points table, of the recent files and of the read report, links and disclosures, the message log's button, the radar chart's handles (their square); the report's and the sheet's caption tabs, each a control's height round its word with room either side; a log row's disclosure chevron; the ribbon's misses ("1 missed") and the trace's curvature title, their words with room). The trace's side names and Whole outline, words of its axis under the tick labels, have no room for a border round them: with the keys a 1-point line in the edge grey runs under the word, the border's foot. A control with a border of its own draws that one so: a secondary button, a key button, a chip, a dropdown (as a field: the field fill and the edge all round), the plots' autoscale button, the log's round button. Where the border is the edge grey already it turns ink (a check box's empty box, a segmented choice's and the continuity matrix's outline); where it is ink already the control is raised instead (a chip set apart). A dialog's focused button is its default and shows it by the default's 1.5 border. The temperature slider's handle takes the edge grey for its border. The profile and the trace show none (their keys are their own); the edge of the settings column (egui's grab) shows them by its edge line in the edge grey. What the keys cannot work is not a Tab stop: the scroll bars and the ruler, the rules between regions, the size grip, the log's click areas under its rows and columns. A control Tab reaches in a scrolled column (the settings, the report, a junction popover) is scrolled into view by as little as shows it (`widgets::keys_into_view`); menu items are raised, as under the pointer; egui's own buttons left in the menu bar and the context menus show the keys as pressed |
-| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
-| Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
+| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled`. Each control draws this look itself, once and at full strength, egui's own buttons too (the log's Hide this column on Run's head, its text in `disabled`): egui fades nothing (section 2, contrast) |
+| Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available; the junction chain's lines in rule, its numbers and places in `disabled` |
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
 | Round button | `widgets::round_icon_button`: a 26 circle that floats over a list (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
@@ -1730,7 +1735,11 @@ The design's section 7.7. Every dialog is built from one kit:
    named (`every_control_is_control_height`), every settings control on
    one right edge (`every_settings_control_ends_on_one_right_edge`), Fit
    spline the last control, a choice that is not available drawn at full
-   strength, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
+   strength, what is not available or locked in the disabled grey drawn
+   once (the settings column while a fit runs,
+   `the_settings_column_stays_readable_while_a_fit_runs`; a submenu's
+   entries; egui's own dropdowns and buttons) and a dim button in a live
+   one's place, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
 
 The licence of B612 travels with every copy: beside the app in the
 packages, and in the app itself (Help > About, Show the licence), so a
