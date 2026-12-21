@@ -2503,6 +2503,25 @@ pub(crate) fn double_click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
     h.run_steps(1);
 }
 
+/// What a Ctrl+C (the platform's Copy event) puts on the clipboard, in
+/// the order it was put there.
+pub(crate) fn copied(h: &mut Harness<'static, App>) -> Vec<String> {
+    h.input_mut().events.push(egui::Event::Copy);
+    h.step();
+    let texts = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    h.run_steps(2);
+    texts
+}
+
 /// Drags the pointer from one point to another.
 pub(crate) fn drag(h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2) {
     let button =
@@ -15495,6 +15514,54 @@ fn the_log_s_keys_work_while_it_is_hidden() {
     assert!(!h.state().projects.selected.is_empty());
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert!(h.state().dialog.is_some(), "Delete asks to delete the selected run");
+}
+
+/// While the log is hidden a click anywhere is outside it, as a click
+/// outside the log shown is (Logbook section 7.4, Keys): a word selected
+/// then in the report is what Ctrl+C copies, with a row of the log
+/// selected or none, until Esc gives the log its keys again.
+#[test]
+fn a_word_selected_while_the_log_is_hidden_is_what_ctrl_c_copies() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(1500.0, 1200.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().store.set_bool("report/open/Curve", true);
+    h.state_mut().projects.selected.clear();
+    h.run_steps(3);
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert!(!h.state().explorer_visible);
+    let select_word = |h: &mut Harness<'static, App>| {
+        let column = h.state().regions.report.unwrap();
+        let value = h.get_all_by_label("VarPro LM").map(|n| n.rect()).find(|r| column.contains(r.center())).unwrap();
+        let at = value.left_center() + egui::vec2(8.0, 0.0);
+        double_click_at(h, at.x, at.y);
+        h.run_steps(2);
+        h.state_mut().status.clear();
+    };
+    // No run selected: Copy has nothing to copy, and the word is copied
+    // without the reason Copy would give.
+    select_word(&mut h);
+    assert_eq!(copied(&mut h), ["VarPro"]);
+    assert_eq!(h.state().status, "", "the hidden log says nothing");
+    // The airfoil's row selected: the word alone is copied, not the row
+    // too.
+    let (row, _) = h.state_mut().first_row().unwrap();
+    h.state_mut().select_run(row);
+    h.run_steps(2);
+    select_word(&mut h);
+    assert_eq!(copied(&mut h), ["VarPro"]);
+    assert_eq!(h.state().status, "", "the row is not copied");
+    // Esc gives the hidden log its keys again: Ctrl+C copies the row.
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let texts = copied(&mut h);
+    assert!(texts.len() == 1 && texts[0].lines().count() == 2, "the heads and the row: {texts:?}");
+    assert_eq!(h.state().status, "Copied 1 airfoil");
+    assert!(!h.state().explorer_visible, "the log stays hidden");
 }
 
 /// Alt+Down opens a focused dropdown's list (Logbook section 8.4): the
