@@ -147,6 +147,8 @@ fitting-sweep-failed = { $count ->
 fitting-sweep-too-few = Keine Kombination der Parametervariation hat genug Kontrollpunkte für ihren Grad und ihre Übergänge und zugleich einen Grad, der für ihre Stetigkeit hoch genug ist
 
 fitting-one-airfoil = Das Projekt enthält ein Profil
+fitting-one-besides-mixes = Das Projekt enthält neben seinen Mischungen ein Profil
+fitting-only-mixes = Das Projekt enthält nur Mischungen
 fitting-select-first = Zuerst Läufe oder Profile im Laufprotokoll auswählen
 fitting-fit-all = &Alle Profile anpassen
 fitting-fit-all-count = &Alle { $count } Profile anpassen
