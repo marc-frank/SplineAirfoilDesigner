@@ -973,7 +973,7 @@ pub(crate) mod tests {
     /// deviation it ends on 6, as before fits were judged by their run-back,
     /// not on 11. A default fit of NACA 2412 runs forward throughout.
     #[test]
-    fn a_fit_that_runs_back_on_itself_is_found_and_meets_no_tolerance() {
+    fn a_fit_that_runs_back_by_more_than_the_tolerance_is_found_and_refused() {
         let parsed = crate::io::parse_airfoil_text(include_str!("../../tests/fixtures/e472-uiuc.dat"), Some("e472-uiuc.dat")).unwrap();
         let config = SplineConfig::default();
         let airfoil = cut(parsed.coords.clone(), &config);
@@ -1125,7 +1125,7 @@ pub(crate) mod tests {
         let report = crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(6), Some(2e-5), ToleranceMetric::RmsDeviation);
         assert!((report.rms_deviation - by_rms.deviation).abs() <= 1e-3 * by_rms.deviation, "{} {}", report.rms_deviation, by_rms.deviation);
         assert_eq!((report.target(), report.within_tolerance()), (report.rms_deviation, Some(true)));
-        assert!(report.rows().iter().any(|row| row.label == "RMS tolerance"));
+        assert!(report.rows(&[]).iter().any(|row| row.label == "RMS tolerance"));
         assert!(report.summary_line().ends_with("(RMS tolerance 2.00e-05)"), "{}", report.summary_line());
     }
 
