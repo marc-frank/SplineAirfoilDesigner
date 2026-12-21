@@ -18091,3 +18091,35 @@ fn a_direct_lsq_fit_is_reported_and_named_by_what_it_used() {
     assert_eq!(name(&h), "naca2412.deg5.n10.s2.C3.corners.varpro.knots-free.gap0.05.smooth5e-12.spline.dat");
     assert_eq!(smoothing(&mut h).as_deref(), Some("5e-12"));
 }
+
+/// A sweep of the smoothing weight goes off as Direct LSQ is chosen: it
+/// reads no smoothing weight and hides its row, so the sweep would fit
+/// the same curve once for each weight, with nothing on screen saying
+/// what varies. Back under VarPro LM it stays off, and turned on it
+/// sweeps its last range (review finding 60).
+#[test]
+fn a_smoothing_sweep_goes_off_under_direct_lsq() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    {
+        let smoothing = &mut h.state_mut().settings.smoothing;
+        smoothing.toggle(true);
+        smoothing.end = 3e-11;
+        smoothing.step = 1e-11;
+    }
+    h.run_steps(3);
+    assert!(h.state().settings.sweeping());
+    h.state_mut().settings.optimizer = OptimizerType::DirectLsq;
+    h.run_steps(3);
+    assert!(!h.state().settings.sweeping(), "no sweep of a weight Direct LSQ does not read");
+    assert_eq!(h.state().plan_line(), "Fit 2 × 10 control points, degree 5, C3.");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 1, "one fit");
+    h.state_mut().settings.optimizer = OptimizerType::VarPro;
+    h.run_steps(3);
+    assert!(!h.state().settings.sweeping(), "it stays off");
+    h.state_mut().settings.smoothing.toggle(true);
+    h.run_steps(2);
+    let smoothing = h.state().settings.smoothing;
+    assert_eq!((smoothing.active, smoothing.end, smoothing.step), (true, 3e-11, 1e-11), "its last range");
+}

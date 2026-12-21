@@ -1446,7 +1446,7 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
     if most_sections > 1 {
         parts.push(s.continuity_spec());
     }
-    if s.smoothing.active && s.varpro() {
+    if s.smoothing.active {
         let values = s.smoothing.values();
         let label = |v: Option<&f64>| v.map(|v| crate::settings::AxisValue::Float(*v).label()).unwrap_or_default();
         parts.push(i18n::tf("window-sweep-smoothing", &[("range", range_words(label(values.first()), label(values.last())).into())]));
