@@ -661,11 +661,13 @@ fn rounding_of_curvature(curves: &[BSpline]) -> f64 {
 }
 
 /// How closely [`roughness`] takes its integral: the sum of the error
-/// estimates of its pieces within this share of the whole.
+/// estimates of its pieces within this share of the whole, or within the
+/// rounding of the integrand ([`roughness_integrand`]) where that is more.
 const ROUGHNESS_ACCURACY: f64 = 1e-10;
 
 /// `∫(dκ/ds)² ds` over a curve, `(dκ/ds)² |C'|` integrated over its
-/// parameter, to about [`ROUGHNESS_ACCURACY`] of itself.
+/// parameter, to about [`ROUGHNESS_ACCURACY`] of itself, or to the rounding
+/// of the integrand where that is more.
 ///
 /// Where the curve slows down, as at a nose its fit pulls tight, `κ` and
 /// `dκ/ds` rise in a peak far narrower than a knot span, which a fixed
@@ -676,27 +678,32 @@ const ROUGHNESS_ACCURACY: f64 = 1e-10;
 /// peak on the end of a piece. Then the 8-point Gauss rule of each piece
 /// is compared with the rule on its two halves, and the piece whose two
 /// differ most is halved, until all the differences together are within
-/// the accuracy of the whole (or 10,000 halvings, as a curve with a cusp,
-/// where the speed is 0, has no finite integral). A curve that is no
-/// number gives no number.
+/// the accuracy of the whole or within the rounding of the three rules of
+/// every piece (or 10,000 halvings, as a curve with a cusp, where the speed
+/// is 0, has no finite integral). On a straight stretch `dκ/ds` is rounding
+/// alone, which no halving takes more closely: there it ends at once. A
+/// curve that is no number gives no number.
 pub fn roughness(curve: &BSpline) -> f64 {
+    roughness_and_halvings(curve).0
+}
+
+/// [`roughness`] and how many halvings it took.
+fn roughness_and_halvings(curve: &BSpline) -> (f64, usize) {
     const MOST_HALVINGS: usize = 10_000;
     let (nodes, weights) = gauss_legendre(8);
-    let rule = |a: f64, b: f64| -> f64 {
-        on_interval(&nodes, &weights, a, b)
-            .map(|(u, w)| {
-                let (_, slope) = slope_at(curve, u);
-                w * slope * slope * curve.derivative(u, 1).norm()
-            })
-            .sum()
+    // The rule on [a, b] and the bound of its rounding.
+    let rule = |a: f64, b: f64| -> (f64, f64) {
+        on_interval(&nodes, &weights, a, b).fold((0.0, 0.0), |(sum, rounding), (u, w)| {
+            let (value, noise) = roughness_integrand(curve, u);
+            (sum + w * value, rounding + w.abs() * noise)
+        })
     };
-    // Each piece: its ends, its rule, and the rule on its two halves.
-    let piece = |a: f64, b: f64, whole: f64| -> (f64, f64, f64, f64, f64) {
+    let piece = |a: f64, b: f64, whole: (f64, f64)| {
         let m = 0.5 * (a + b);
         let (left, right) = (rule(a, m), rule(m, b));
-        (a, b, whole, left, right)
+        RoughnessPiece { a, b, left: left.0, right: right.0, error: (left.0 + right.0 - whole.0).abs(), rounding: whole.1 + left.1 + right.1 }
     };
-    let mut pieces: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
+    let mut pieces = BinaryHeap::new();
     let breaks = distinct(&curve.knots[curve.degree..curve.knots.len() - curve.degree]);
     for w in breaks.windows(2) {
         let mut cuts = vec![w[0]];
@@ -706,25 +713,100 @@ pub fn roughness(curve: &BSpline) -> f64 {
             pieces.push(piece(c[0], c[1], rule(c[0], c[1])));
         }
     }
-    let error = |p: &(f64, f64, f64, f64, f64)| (p.3 + p.4 - p.2).abs();
-    for _ in 0..MOST_HALVINGS {
-        let total: f64 = pieces.iter().map(|p| p.3 + p.4).sum();
-        let errors: f64 = pieces.iter().map(error).sum();
-        if !(errors > ROUGHNESS_ACCURACY * total.abs()) {
-            return total;
+    // The sums of the pieces, kept as they change and taken again from the
+    // pieces before the end, so that no rounding of the keeping decides it.
+    let sums = |pieces: &BinaryHeap<RoughnessPiece>| {
+        pieces.iter().fold((0.0, 0.0, 0.0), |(t, e, r), p| (t + p.left + p.right, e + p.error, r + p.rounding))
+    };
+    let within = |(total, errors, rounding): (f64, f64, f64)| !(errors > ROUGHNESS_ACCURACY * total.abs() + rounding);
+    let (mut total, mut errors, mut rounding) = sums(&pieces);
+    for halvings in 0..MOST_HALVINGS {
+        if within((total, errors, rounding)) {
+            let exact = sums(&pieces);
+            if within(exact) {
+                return (exact.0, halvings);
+            }
+            (total, errors, rounding) = exact;
         }
-        let worst = (0..pieces.len()).fold(0, |b, i| if error(&pieces[i]) > error(&pieces[b]) { i } else { b });
-        let (a, b, _, left, right) = pieces.swap_remove(worst);
-        let m = 0.5 * (a + b);
-        if !(a < m && m < b) {
+        let worst = pieces.pop().expect("a curve has a piece");
+        let m = 0.5 * (worst.a + worst.b);
+        if !(worst.a < m && m < worst.b) {
             // Halved to the rounding of the parameter: as close as it gets.
-            pieces.push((a, b, left + right, left, right));
-            return pieces.iter().map(|p| p.3 + p.4).sum();
+            pieces.push(worst);
+            return (sums(&pieces).0, halvings);
         }
-        pieces.push(piece(a, m, left));
-        pieces.push(piece(m, b, right));
+        let (left, right) = (piece(worst.a, m, (worst.left, 0.0)), piece(m, worst.b, (worst.right, 0.0)));
+        total += left.left + left.right + right.left + right.right - worst.left - worst.right;
+        errors += left.error + right.error - worst.error;
+        rounding += left.rounding + right.rounding - worst.rounding;
+        pieces.push(left);
+        pieces.push(right);
     }
-    pieces.iter().map(|p| p.3 + p.4).sum()
+    (sums(&pieces).0, MOST_HALVINGS)
+}
+
+/// A piece of [`roughness`]'s integral: `[a, b]`, the rules on its two
+/// halves, how far their sum is from the rule on the whole, and the bound
+/// of the rounding of the three. Ordered by that error, the largest first
+/// out of a heap.
+struct RoughnessPiece {
+    a: f64,
+    b: f64,
+    left: f64,
+    right: f64,
+    error: f64,
+    rounding: f64,
+}
+
+impl PartialEq for RoughnessPiece {
+    fn eq(&self, other: &Self) -> bool {
+        self.error.total_cmp(&other.error).is_eq()
+    }
+}
+
+impl Eq for RoughnessPiece {}
+
+impl PartialOrd for RoughnessPiece {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RoughnessPiece {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.error.total_cmp(&other.error)
+    }
+}
+
+/// The integrand of [`roughness`] at `u`, `(dκ/ds)² |C'|`, and a bound of
+/// its rounding. Each derivative `C^(k)` is a sum of basis derivatives
+/// times control points, rounded within `r_k = c ε Σ |N_i^(k)| |P_i|`
+/// (`c` = 64), which is far more than its own size where its terms cancel,
+/// as on a straight stretch. `dκ/ds = (C'×C''' |C'|² - 3 (C'×C'')(C'·C''))
+/// / |C'|⁶` is then within `δ`: each product of the numerator rounded by
+/// the rounding of each factor times the sizes of the others and by `c ε`
+/// of itself, over `|C'|⁶`, and `6 r₁ / |C'|` of itself for the
+/// denominator. The integrand is within `(2 |dκ/ds| + δ) δ |C'|`.
+fn roughness_integrand(curve: &BSpline, u: f64) -> (f64, f64) {
+    const ROUNDING: f64 = 64.0 * f64::EPSILON;
+    let p = curve.degree;
+    let span = find_span(&curve.knots, p, u);
+    let ders = basis_derivatives(&curve.knots, p, span, u, 3);
+    let mut d = [Vec2::zeros(); 4];
+    let mut terms = [0.0f64; 4];
+    for k in 1..=3 {
+        for (j, &b) in ders[k].iter().enumerate() {
+            let point = curve.control_points[span - p + j];
+            d[k] += point * b;
+            terms[k] += (b * point.norm()).abs();
+        }
+    }
+    let (_, slope) = curvature_and_slope(d[1], d[2], d[3]);
+    let [_, m1, m2, m3] = d.map(|v| v.norm());
+    let [_, r1, r2, r3] = terms.map(|t| ROUNDING * t);
+    let numerator = m1 * m1 * (3.0 * r1 * m3 + m1 * r3) + 6.0 * m1 * m2 * (r1 * m2 + m1 * r2) + ROUNDING * (m1.powi(3) * m3 + 3.0 * m1 * m1 * m2 * m2);
+    let noise = numerator / m1.powi(6) + 6.0 * slope.abs() * r1 / m1;
+    (slope * slope * m1, (2.0 * slope.abs() + noise) * noise * m1)
 }
 
 /// The parameters in `(a, b)`, a knot span, where the speed `|C'|` of the
@@ -1092,11 +1174,6 @@ fn bisect_zero(curve: &BSpline, mut a: f64, mut b: f64, sign: f64) -> f64 {
         }
     }
     0.5 * (a + b)
-}
-
-/// `κ` and `dκ/ds` (the third derivative is zero below degree 3).
-fn slope_at(curve: &BSpline, u: f64) -> (f64, f64) {
-    curve.curvature_and_slope(u)
 }
 
 /// Interior extrema of a sequence, ignoring reversals smaller than `threshold`.
@@ -1707,11 +1784,27 @@ mod tests {
             let back = cubic.reversed();
             assert!((roughness(&back) - exact).abs() <= 1e-9 * exact);
         }
-        // A straight line has none but rounding; a curve that is no
-        // number has none that is a number.
-        let line = BSpline::uniform(3, (0..6).map(|i| Vec2::new(i as f64 / 5.0, 0.3 * i as f64)).collect()).unwrap();
-        assert!(roughness(&line) < 1e-20, "{}", roughness(&line));
+        // A curve that is no number has none that is a number.
         assert!(roughness(&BSpline::uniform(5, vec![Vec2::repeat(f64::NAN); 9]).unwrap()).is_nan());
+    }
+
+    /// On a straight curve `dκ/ds` is rounding alone, which no halving
+    /// takes more closely than it is: the roughness is that rounding, taken
+    /// with no halving at all, as one rule a span took it. Until the
+    /// rounding of the integrand ended it, the halving went on to its
+    /// 10,000, and the report of a fit with a straight section took about
+    /// a second where it takes milliseconds: an inclined line of 6 control
+    /// points, evenly spaced, and one of degree 5 whose 10 control points
+    /// crowd towards one end, as a fitted straight section's do.
+    #[test]
+    fn a_straight_curve_s_roughness_is_its_rounding_at_once() {
+        let even = BSpline::uniform(3, (0..6).map(|i| Vec2::new(i as f64 / 5.0, 0.3 * i as f64)).collect()).unwrap();
+        let crowded = BSpline::uniform(5, (0..10).map(|i| (i as f64 / 9.0 * std::f64::consts::FRAC_PI_2).sin()).map(|x| Vec2::new(1.0 - x, 0.1 * (1.0 - x))).collect()).unwrap();
+        for (name, line) in [("even", even), ("crowded", crowded)] {
+            let (value, halvings) = roughness_and_halvings(&line);
+            assert!(value < 1e-18 && halvings == 0, "{name}: {value:e} after {halvings} halvings");
+            assert_eq!(roughness_and_halvings(&line.reversed()).1, 0, "{name} listed the other way round");
+        }
     }
 
     #[test]
