@@ -662,16 +662,22 @@ impl App {
         true
     }
 
-    /// The run the report is of: the shown run, or a search's as a run of
-    /// its own when its row is the one selected.
+    /// The run the report is of: the shown run, never another. Beside it
+    /// the number of its search where the report is the search's: the
+    /// search's row is the one row selected and the run is the fit that
+    /// row stands for ([`crate::explorer::Projects::search_result`]).
+    /// Another run shown while that row stays selected, such as a fit made
+    /// after a click on it, is reported as itself.
     pub(crate) fn reported_run(&self) -> Option<(Option<u32>, Run)> {
+        let run = self.shown()?;
         let mut selected = self.projects.selected.iter();
-        if let (Some(Row::Search(s)), None) = (selected.next(), selected.next()) {
-            let search = self.projects.search(*s)?;
-            let run = self.projects.search_result(search)?.clone();
-            return Some((Some(*s), run));
-        }
-        self.shown().map(|r| (None, r.clone()))
+        let search = match (selected.next(), selected.next()) {
+            (Some(&Row::Search(s)), None) => {
+                self.projects.search(s).and_then(|search| self.projects.search_result(search)).filter(|r| r.number == run.number).map(|_| s)
+            }
+            _ => None,
+        };
+        Some((search, run.clone()))
     }
 
     /// A tolerance search's own facts, for the report of its row: its
@@ -894,8 +900,8 @@ impl App {
     /// The settings of the run the notices are of, as Load settings loads
     /// them: a fit of a search's, its search's.
     fn notice_settings(&self) -> Option<Run> {
-        let (search, run) = self.reported_run()?;
-        match search.or(run.search).and_then(|s| self.projects.search(s)) {
+        let (_, run) = self.reported_run()?;
+        match run.search.and_then(|s| self.projects.search(s)) {
             Some(search) => self.projects.search_as_run(search, false),
             None => Some(run),
         }

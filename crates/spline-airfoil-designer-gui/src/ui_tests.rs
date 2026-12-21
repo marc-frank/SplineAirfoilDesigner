@@ -16186,6 +16186,139 @@ fn a_fit_with_a_search_selected_charts_what_the_report_gives() {
     assert_eq!(chart, evaluations, "the chart is of what the Solver group gives");
 }
 
+/// What the report column and the plots say of the fit on screen: the
+/// report's title, the lines under it (the airfoil and the run's date),
+/// its line of what the run is, the verdict, the notices, the Search,
+/// Curve and Solver groups' facts, the convergence chart's records and the
+/// tolerance the profile draws.
+#[derive(Debug, PartialEq)]
+struct Judged {
+    title: String,
+    sub: Vec<String>,
+    what: Option<String>,
+    verdict: Option<crate::report::Verdict>,
+    notices: Vec<crate::report::Notice>,
+    search: Option<Vec<(String, String)>>,
+    curve: Option<Vec<(String, String)>>,
+    solver: Option<Vec<(String, String)>>,
+    chart: usize,
+    tolerance: Option<f64>,
+}
+
+/// What the window says of the fit on screen now ([`Judged`]).
+fn judged(h: &mut Harness<'static, App>) -> Judged {
+    h.run_steps(2);
+    let (_, title) = h.state_mut().report_head();
+    let sub = h.state_mut().report_sub();
+    let what = h.state_mut().report_what();
+    let search = h.state_mut().report_facts("Search");
+    let curve = h.state_mut().report_facts("Curve");
+    let solver = h.state_mut().report_facts("Solver");
+    let tolerance = h.state_mut().profile_tolerance();
+    let app = h.state();
+    Judged { title, sub, what, verdict: app.verdict(), notices: app.notices(), search, curve, solver, chart: app.loss.len(), tolerance }
+}
+
+/// A fit of `count` control points per section, a fixed count, of the
+/// airfoil on screen: the run the sheet then shows, a fit of its own.
+fn fixed_count_fit(h: &mut Harness<'static, App>, count: usize) -> u32 {
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = false;
+        s.control_points.value.set(count);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(h);
+    let own = h.state().shown_run().expect("the fit's run");
+    assert!(h.state().projects.run(own).is_some_and(|r| r.search.is_none()), "a fit of its own");
+    own
+}
+
+/// The report of run `own`, a fixed-count fit on screen while the row of
+/// search `search` stays selected alone: titled by the run, with the run's
+/// own chart, judged by no tolerance (not the search's), without the
+/// search's facts, and the same as with the run's own row selected.
+fn assert_reported_as_itself(h: &mut Harness<'static, App>, search: u32, own: u32) {
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)], "the selection stayed");
+    let reported = judged(h);
+    assert_eq!(reported.title, format!("Run {own}"));
+    assert_sheet_shows_run(h, own);
+    assert_eq!((&reported.search, reported.tolerance), (&None, None), "no search's facts, no tolerance line");
+    let verdict = reported.verdict.as_ref().map(|v| v.short.as_str()).unwrap_or_default();
+    assert!(!verdict.starts_with("Missed") && !verdict.starts_with("Within"), "judged by no tolerance: {verdict:?}");
+    assert!(reported.notices.iter().all(|n| !n.text.contains("did not reach")), "{:?}", reported.notices);
+    h.state_mut().select_run(Row::Run(own));
+    assert_eq!(judged(h), reported, "reported as with its own row selected");
+}
+
+/// With a search's row selected alone, a fit made after it is reported as
+/// the run the sheet shows: by its number, date and settings, with its own
+/// verdict, notices, Solver group and chart, not as the search's fit
+/// judged by the search's tolerance; on the search's airfoil and on
+/// another opened after it (review finding 2).
+#[test]
+fn a_fit_after_a_search_was_selected_is_reported_as_itself() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-5);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = h.state().projects.searches().last().map(|s| s.number).expect("a search");
+    let row = format!("Search {search}");
+    let cell = run_cell(&h, &row).expect("the search's row in view");
+    click_at(&mut h, cell.center().x, cell.center().y);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)]);
+    assert_eq!(judged(&mut h).title, row, "the search's row: the report is the search's");
+    let own = fixed_count_fit(&mut h, 8);
+    assert_reported_as_itself(&mut h, search, own);
+    // Another airfoil opened and fitted, the search's row selected again.
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    let own = fixed_count_fit(&mut h, 7);
+    assert_ne!(h.state().projects.run(own).map(|r| r.airfoil), h.state().projects.search(search).map(|s| s.airfoil), "a fit of another airfoil");
+    assert_reported_as_itself(&mut h, search, own);
+}
+
+/// A fit cancelled while a search's row is selected alone is reported as
+/// itself too: its notice's Fit again loads the cancelled run's own
+/// settings, a fixed count, not the search's tolerance (review finding 2).
+#[test]
+fn fit_again_after_a_search_was_selected_loads_the_cancelled_run() {
+    use crate::report::NoticeAction;
+    let (mut h, search, _) = a_search_and_a_fit();
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    for _ in 0..500 {
+        h.step();
+        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
+            break;
+        }
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)], "the selection stayed");
+    let cancelled = h.state().shown_run().expect("the cancelled fit's run");
+    assert!(h.state().projects.run(cancelled).is_some_and(|r| r.result.cancelled && r.search.is_none()), "a cancelled fit of its own");
+    let again = h.state().notices().into_iter().flat_map(|n| n.actions).map(|(_, a)| a).find(|a| matches!(a, NoticeAction::FitAgain(_)));
+    assert_eq!(again, Some(NoticeAction::FitAgain(Row::Run(cancelled))), "Fit again is of the cancelled run");
+    assert_eq!(h.state_mut().report_head().1, format!("Run {cancelled}"));
+    h.state_mut().notice_action(again.unwrap());
+    let s = &h.state().settings;
+    assert!(!s.tolerance_mode() && s.control_points.value.value == 60, "the cancelled run's settings: a fixed count of 60");
+}
+
 /// Deleting the shown run, aligned alone, shows its airfoil as the airfoil
 /// is aligned: its points as read, not as the deleted run placed them
 /// (review finding 9).

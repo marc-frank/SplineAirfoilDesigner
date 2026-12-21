@@ -188,9 +188,10 @@ impl App {
     /// The history the convergence chart shows with `run` shown: of what
     /// the report's Solver group, which holds the chart, gives. That is the
     /// run's own; where the report is of a search ([`Self::reported_run`]:
-    /// its row alone selected, the group then giving the search's fits,
-    /// evaluations and time), the histories of all the search's fits one
-    /// after the other, as the search ran them.
+    /// its row alone selected and `run` the fit that row stands for, the
+    /// group then giving the search's fits, evaluations and time), the
+    /// histories of all the search's fits one after the other, as the
+    /// search ran them.
     pub(crate) fn history_of(&self, run: &Run) -> Vec<Record> {
         let Some((Some(search), _)) = self.reported_run() else {
             return run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect();
@@ -208,10 +209,11 @@ impl App {
     }
 
     /// The chart follows the selection, as the report does, where no run
-    /// is shown anew: with a search's row alone selected the histories of
-    /// its fits, else the run shown has its own ([`Self::history_of`]); a
-    /// running job keeps its own. [`Self::mark_selection`], which follows
-    /// every change of the selection, calls it.
+    /// is shown anew: with a search's row alone selected and the fit that
+    /// row stands for shown, the histories of the search's fits, else the
+    /// run shown has its own ([`Self::history_of`]); a running job keeps
+    /// its own. [`Self::mark_selection`], which follows every change of the
+    /// selection, calls it.
     pub(crate) fn chart_follows_selection(&mut self) {
         if self.fitting() {
             return;
