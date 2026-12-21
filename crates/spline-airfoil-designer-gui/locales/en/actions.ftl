@@ -204,6 +204,7 @@ actions-delete-runs-question = Delete { $runs ->
         [one] { $runs } run
        *[other] { $runs } runs
     } from the project?
+actions-delete-run-question = Delete run { $run } from the project?
 actions-delete-searches-question = Delete { $searches ->
         [one] 1 tolerance search
        *[other] { $searches } tolerance searches

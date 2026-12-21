@@ -22,6 +22,8 @@ mod i18n;
 mod job;
 mod keys;
 #[cfg(test)]
+mod key_owner_tests;
+#[cfg(test)]
 mod language_sweep;
 mod leaving;
 mod locale;

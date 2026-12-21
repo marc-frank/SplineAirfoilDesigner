@@ -370,9 +370,9 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The table holds the keys by default (Logbook section 7.4, Keys):
-    /// takes them where nothing has them.
+    /// takes them where nothing has them, and no menu is open (it has them).
     pub fn take_free_keys(&self, ui: &Ui) {
-        let free = ui.memory(|m| m.focused().is_none()) && self.popup.is_none() && !self.keys_elsewhere;
+        let free = ui.memory(|m| m.focused().is_none()) && self.popup.is_none() && !self.keys_elsewhere && !egui::Popup::is_any_open(ui.ctx());
         if free && !ui.input(|i| i.pointer.any_down()) {
             ui.memory_mut(|m| m.request_focus(self.spec.focus()));
         }
@@ -427,9 +427,10 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// Whether the rows have the keys, the arrows with them (kept from
-    /// moving the focus).
+    /// moving the focus). Not while a menu is open: its keys are its own,
+    /// a row's menu's too.
     pub fn has_keys(&self, ui: &Ui) -> bool {
-        let has = ui.memory(|m| m.has_focus(self.spec.focus()));
+        let has = ui.memory(|m| m.has_focus(self.spec.focus())) && !egui::Popup::is_any_open(ui.ctx());
         if has {
             let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
             ui.memory_mut(|m| m.set_focus_lock_filter(self.spec.focus(), filter));
@@ -492,10 +493,12 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The row a right-click on `response` is on (`at` finds the row under a
-    /// point), kept while its menu is open.
+    /// point), kept while its menu is open. The table lets go of the keys
+    /// for the menu, whose arrows then move among its items.
     pub fn menu_row_of(&mut self, response: &egui::Response, at: impl Fn(egui::Pos2) -> Option<R>) -> Option<R> {
         if response.secondary_clicked() {
             self.menu_row = response.interact_pointer_pos().and_then(at);
+            response.ctx.memory_mut(|m| m.surrender_focus(self.spec.focus()));
         }
         self.menu_row
     }

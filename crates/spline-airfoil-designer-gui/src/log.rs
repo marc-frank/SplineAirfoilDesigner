@@ -1324,7 +1324,7 @@ impl App {
     pub fn log_band(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         self.log_takes_keys(ui.ctx(), rect);
-        if !self.typing(ui.ctx()) && self.dialog.is_none() && !self.explorer.grid.popup_open() {
+        if self.table_keys_free(ui.ctx()) {
             self.log_view_keys(ui.ctx());
         }
         let table = self.table();
@@ -1417,11 +1417,12 @@ impl App {
 
     /// The keys that choose the log's view and reach its filter: R and C
     /// for Rows and Chart, P to pivot between Rows and Columns; Ctrl+F or /
-    /// for the filter field. Whether one was pressed.
+    /// for the filter field. The letters not with Alt, nor with a menu open
+    /// (`window_key`). Whether one was pressed.
     pub(crate) fn log_view_keys(&mut self, ctx: &egui::Context) -> bool {
         let mut pressed = false;
         for (key, view) in self.view_keys() {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            if self.window_key(ctx, egui::Modifiers::NONE, key) {
                 self.set_log_view(view);
                 pressed = true;
             }
@@ -1932,13 +1933,15 @@ impl App {
     /// log has the keys, Ctrl+C copies them and Ctrl+A selects every row
     /// the filters leave.
     fn run_keys(&mut self, ui: &Ui, table: &Table) {
-        // Delete is the log's while no field has the keys (a field would
-        // take it to delete a character); the profile's keys leave it.
+        // Delete is the log's while the keys are free for it: no field has
+        // them (it would take it to delete a character), no menu is open (a
+        // row's menu is for its row); the profile's keys leave it.
+        let free = self.table_keys_free(ui.ctx());
         let delete = ui.input(|i| i.key_pressed(Key::Delete));
-        if delete && !self.typing(ui.ctx()) && self.dialog.is_none() {
+        if delete && free {
             Command::Delete.run(self, ui.ctx());
         }
-        let has_keys = ui.memory(|m| m.has_focus(table_focus())) && !self.explorer.points_have_keys;
+        let has_keys = free && ui.memory(|m| m.has_focus(table_focus())) && !self.explorer.points_have_keys;
         if !has_keys {
             return;
         }

@@ -570,7 +570,7 @@ impl App {
     /// the mix); whether "Show this place on the profile" was chosen.
     fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], mut facts: TraceFacts) -> bool {
         let p = self.palette.clone();
-        facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.column_popup_open();
+        facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.column_popup_open() || crate::dialogs::legend_popover_open(ui.ctx());
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         let (trace, plot, probe) = match self.mode {

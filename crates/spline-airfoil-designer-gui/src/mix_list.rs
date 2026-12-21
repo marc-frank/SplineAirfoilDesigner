@@ -367,7 +367,7 @@ impl App {
         let p = self.palette.clone();
         self.mixes_take_keys(ui.ctx(), rect);
         let free = self.dialog.is_none() && !self.modal_open();
-        let keys = free && !self.typing(ui.ctx()) && !self.popover_open(ui.ctx());
+        let keys = free && self.table_keys_free(ui.ctx());
         if keys {
             self.mixes_view_keys(ui.ctx());
         }
@@ -445,12 +445,13 @@ impl App {
     }
 
     /// The keys that choose the list's view and reach its filter, the log's:
-    /// R the rows, P from them to the columns and back, Ctrl+F or / the
-    /// filter. Whether one was pressed.
+    /// R the rows, P from them to the columns and back (not with Alt, nor
+    /// with a menu open: `window_key`), Ctrl+F or / the filter. Whether one
+    /// was pressed.
     pub(crate) fn mixes_view_keys(&mut self, ctx: &egui::Context) -> bool {
         let mut pressed = false;
         for (key, columns) in [(Key::R, false), (Key::P, !self.mix.grid.columns_view)] {
-            if self.mix.grid.popup.is_none() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            if self.window_key(ctx, egui::Modifiers::NONE, key) {
                 self.mix.grid.set_columns_view(&mut self.store, columns);
                 pressed = true;
             }
