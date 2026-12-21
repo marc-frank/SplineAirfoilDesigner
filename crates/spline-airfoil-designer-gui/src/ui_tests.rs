@@ -966,6 +966,47 @@ fn cancel_at_the_end_of_a_fit_ends_the_sweep() {
     assert!(app.status.starts_with("Cancelled the sweep after 1 run in "), "{}", app.status);
 }
 
+/// Under test nothing sounds: the window keeps the chimes it asks for on
+/// the test's thread (`chime::asked_for`). A fit that ends chimes, one
+/// that is cancelled does not; a sweep chimes once, at its end; a failure
+/// sounds the error chime.
+#[test]
+fn a_fit_chimes_when_it_ends_and_not_when_cancelled() {
+    use crate::chime::{asked_for, Chime};
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert_eq!(asked_for(), []);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert!(h.state().status.starts_with("Fitted naca2412: "), "{}", h.state().status);
+    assert_eq!(asked_for(), [Chime::Completion]);
+    // Cancelled: each step waits until it is drawn, so the fit still runs
+    // when Cancel comes.
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.state_mut().settings.control_points.value.set(12);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    assert!(h.state().fitting());
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    assert!(h.state().status.starts_with("Cancelled naca2412 "), "{}", h.state().status);
+    assert_eq!(asked_for(), []);
+    // A sweep: one chime, at its end.
+    h.state_mut().live_mode = crate::job::LiveMode::Moderate;
+    sweep_counts(&mut h, 8, 10);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert!(h.state().status.starts_with("Fitted 3 runs in "), "{}", h.state().status);
+    assert_eq!(asked_for(), [Chime::Completion]);
+    // A file that is not there.
+    let dir = tempfile::tempdir().unwrap();
+    h.state_mut().open_path(&dir.path().join("missing.dat"));
+    assert!(h.state().status.starts_with("Not found: "), "{}", h.state().status);
+    assert_eq!(asked_for(), [Chime::Error]);
+}
+
 /// Cancel stops a single fit at once; a job of several fits (a sweep, a
 /// tolerance search) asks first, and goes on while it asks. Keep fitting
 /// (also Esc, the default) leaves it running; Cancel sweep ends it.

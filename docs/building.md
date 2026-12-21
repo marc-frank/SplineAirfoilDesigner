@@ -44,7 +44,8 @@ The window's tests drive the real window headlessly
 test window reads and writes files in one go, where the app spreads long
 file work over its frames behind a progress bar (the tests of the bar set
 a time of their own), so a busy computer does not put the bar in place of
-what a test waits for. Set
+what a test waits for. It plays no sound: the chimes it asks for are kept
+for the tests to read. Set
 `SPLINE_AIRFOIL_DESIGNER_SHOTS` to a folder to save a screenshot of each step; the
 ignored test `readme_media` makes the README's pictures and video frames
 ([media/README.md](media/README.md)). The Python module's tests are run
