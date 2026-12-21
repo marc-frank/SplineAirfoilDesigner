@@ -12,8 +12,9 @@ In the browser:
 - Fits run in a web worker ([`crates/spline-airfoil-designer-worker`](../crates/spline-airfoil-designer-worker)),
   so the page stays responsive with the live preview. One worker is kept
   between fits and started with the page (starting one takes 30 to 300 ms,
-  as long as a fit); Cancel ends it, keeps its last step and starts the
-  next. Fits use one thread there, so free-knot fits are slower than on the
+  as long as a fit); Cancel ends it, keeps what it reported as the desktop
+  keeps a fit it stops (of a tolerance search the fits it finished, else
+  the last step) and starts the next. Fits use one thread there, so free-knot fits are slower than on the
   desktop, and the Detailed live mode draws as often as it can instead of
   after every step. The worker also measures each fit's report (and the
   reports of a search's earlier fits) and sends them with the fit, so the

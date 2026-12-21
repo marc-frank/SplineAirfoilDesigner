@@ -135,6 +135,7 @@ fn solve(
         degree: p,
         error,
         evaluations: 1,
+        fit: None,
     });
     Ok(RawResult {
         section_control_points,

@@ -14,7 +14,7 @@ use super::legacy::{decode_airfoil_with, decode_optimization_config, decode_spli
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{AirfoilData, Place};
 use crate::models::{placement_value, OptimizationConfig, SplineConfig, ToleranceMetric};
-use crate::optimize::{RawResult, SearchOutcome, Update, UpdateKind};
+use crate::optimize::{RawResult, SearchFit, SearchOutcome, Update, UpdateKind};
 use crate::{Error, Result, Vec2};
 
 fn obj(fields: Vec<(&str, Json)>) -> Json {
@@ -178,6 +178,8 @@ pub struct OwnedUpdate {
     pub degree: usize,
     pub error: f64,
     pub evaluations: usize,
+    /// Of a refit: the finished fit whole.
+    pub fit: Option<SearchFit>,
 }
 
 impl OwnedUpdate {
@@ -189,6 +191,7 @@ impl OwnedUpdate {
             degree: self.degree,
             error: self.error,
             evaluations: self.evaluations,
+            fit: self.fit.as_ref(),
         }
     }
 
@@ -214,18 +217,36 @@ pub struct Arrived {
     last: Option<OwnedUpdate>,
     /// The latest evaluation that came with its curves.
     step: Option<OwnedUpdate>,
+    /// The fits a tolerance search finished, whole, in the order they ran.
+    finished: Vec<SearchFit>,
 }
 
 impl Arrived {
     /// Takes an update as it arrived and gives it as it is shown: one
     /// without curves holding the last ones ([`OwnedUpdate::holding`]).
-    pub fn take(&mut self, arrived: OwnedUpdate) -> OwnedUpdate {
+    /// A refit's finished fit is kept.
+    pub fn take(&mut self, mut arrived: OwnedUpdate) -> OwnedUpdate {
         if arrived.kind == UpdateKind::Evaluation && !arrived.control_points.is_empty() {
             self.step = Some(arrived.clone());
+        }
+        if let Some(fit) = arrived.fit.take() {
+            self.finished.push(fit);
         }
         let shown = arrived.holding(self.last.as_ref());
         self.last = Some(shown.clone());
         shown
+    }
+
+    /// The fits a tolerance search finished so far, whole, in the order
+    /// they ran.
+    pub fn finished(&self) -> &[SearchFit] {
+        &self.finished
+    }
+
+    /// The evaluations of the whole fit so far (of a search, of all its
+    /// fits): those of the latest update.
+    pub fn evaluations(&self) -> usize {
+        self.last.as_ref().map_or(0, |u| u.evaluations)
     }
 
     /// The last step of the fit that came whole: its curves with the
@@ -265,6 +286,11 @@ pub struct Finished {
 }
 
 pub fn update(u: &Update) -> String {
+    // A refit's fit goes whole, so that a window that ends the worker
+    // keeps the search's finished fits as they are.
+    let fit = u.fit.map_or(Json::Null, |f| {
+        obj(vec![("result", encode_raw(&f.raw)), ("count", int(f.count)), ("deviation", float(f.deviation)), ("max_deviation", float(f.max_deviation))])
+    });
     obj(vec![
         ("type", string("update")),
         ("refit", Json::Bool(u.kind == UpdateKind::Refit)),
@@ -273,6 +299,7 @@ pub fn update(u: &Update) -> String {
         ("degree", int(u.degree)),
         ("error", float(u.error)),
         ("evaluations", int(u.evaluations)),
+        ("fit", fit),
     ])
     .to_text()
 }
@@ -430,6 +457,18 @@ pub fn parse(text: &str) -> Result<Message> {
             degree: part.count("degree")?,
             error: part.float("error")?,
             evaluations: part.count("evaluations")?,
+            fit: match part.optional("fit") {
+                None => None,
+                Some(f) => {
+                    let f = Part { json: f, place: &place };
+                    Some(SearchFit {
+                        raw: decode_raw(f.field("result")?)?,
+                        count: f.count("count")?,
+                        deviation: f.float("deviation")?,
+                        max_deviation: f.float("max_deviation")?,
+                    })
+                }
+            },
         }),
         "result" => Message::Done(Ok(Finished {
             raw: decode_raw(part.field("result")?)?,
@@ -600,6 +639,61 @@ mod tests {
         let whole = last.clone().unwrap();
         assert_eq!(whole.clone().holding(None), whole);
         assert_eq!(whole.clone().holding(Some(&OwnedUpdate { degree: 99, ..whole.clone() })), whole);
+    }
+
+    /// Sends every update as the worker does, and stops the fit at its
+    /// first step after `refits` finished fits of a search.
+    struct StopAfter {
+        refits: usize,
+        finished: usize,
+        sent: Vec<String>,
+    }
+
+    impl Monitor for StopAfter {
+        fn update(&mut self, u: &Update) -> bool {
+            self.sent.push(update(u));
+            if u.kind == UpdateKind::Refit {
+                self.finished += 1;
+                return false;
+            }
+            self.finished >= self.refits
+        }
+    }
+
+    /// A tolerance search stopped part way keeps the fits it finished, and
+    /// a window that ends the worker there rebuilds from the updates that
+    /// arrived the very result the search gives when it is stopped: of a
+    /// Bezier search (whose fits each have their own degree) and of a
+    /// B-spline search, going up from a count that misses the tolerance and
+    /// down from one within it.
+    #[test]
+    fn a_stopped_search_is_rebuilt_from_its_updates() {
+        use crate::optimize::stopped_search;
+        let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
+        let airfoil = AirfoilData::new(coords, 1, "naca2412", "NACA 2412", 6).unwrap();
+        let bezier = SplineConfig { degree: 3, num_control_points: 4, num_sections: 1, bezier: true, ..SplineConfig::default() };
+        let bspline = SplineConfig { num_control_points: 14, num_sections: 1, ..SplineConfig::default() };
+        let cases = [(&bezier, 1e-6, false), (&bspline, 1e-7, false), (&bspline, 2e-3, true)];
+        for (config, tolerance, down) in cases {
+            let options = OptimizationConfig { tolerance: Some(tolerance), ..Default::default() };
+            for refits in [1, 2, 3] {
+                let mut monitor = StopAfter { refits, finished: 0, sent: vec![] };
+                let stopped = run_optimization(config, &options, &airfoil, &mut monitor).unwrap();
+                let search = stopped.search.clone().expect("a search");
+                assert_eq!((search.message.as_str(), search.fits), (bspline_varpro::STOPPED, refits), "stopped after {refits} fits");
+                assert_eq!(search.met, down, "a fit within the tolerance only going down");
+                let mut arrived = Arrived::default();
+                for text in &monitor.sent {
+                    let Message::Update(u) = parse(text).unwrap() else { panic!("an update") };
+                    arrived.take(u);
+                }
+                assert_eq!(arrived.finished().len(), refits);
+                let rebuilt = stopped_search(arrived.finished().to_vec(), None, tolerance, arrived.evaluations(), search.seconds);
+                assert_eq!(rebuilt.as_ref(), Some(&stopped), "bezier {}, tolerance {tolerance}, {refits} fits", config.bezier);
+            }
+        }
+        // Nothing finished and no fit it was in: nothing to keep.
+        assert_eq!(stopped_search(vec![], None, 1e-6, 0, 0.0), None);
     }
 
     fn config4() -> SplineConfig {

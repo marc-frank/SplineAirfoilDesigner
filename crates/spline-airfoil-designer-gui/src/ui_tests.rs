@@ -16507,6 +16507,86 @@ fn closing_while_exporting_waits_for_the_file() {
     assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
 }
 
+/// Cancel in the browser ends the worker mid-search and keeps what it
+/// reported as the desktop's Cancel keeps a search: the search, with the
+/// fits it finished, each a run of its own count and degree, the closest
+/// its result. A Bezier search, whose fits each have their own degree, is
+/// saved and opens again. Here the worker's messages are made by the
+/// search itself, which stops at its first step after two fits (the
+/// browser's worker, wasm only, cannot run natively).
+#[test]
+fn a_search_the_browser_cancels_keeps_its_fits_and_is_saved() {
+    use spline_airfoil_designer::optimize::{run_optimization, Monitor, Update, UpdateKind};
+    use spline_airfoil_designer::project::wire;
+    struct Worker {
+        finished: usize,
+        sent: Vec<String>,
+    }
+    impl Monitor for Worker {
+        fn update(&mut self, u: &Update) -> bool {
+            self.sent.push(wire::update(u));
+            self.finished += usize::from(u.kind == UpdateKind::Refit);
+            u.kind == UpdateKind::Evaluation && self.finished >= 2
+        }
+    }
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.bezier = true;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-6;
+        s.control_points.value.set(6);
+        s.degree.value.set(5);
+    }
+    h.run_steps(2);
+    let config = h.state().settings.spline_config().unwrap();
+    let options = h.state().settings.optimization_config().unwrap();
+    assert!(config.bezier && options.tolerance == Some(1e-6));
+    let airfoil = h.state().stored_outline().unwrap().cut(config.split()).unwrap();
+    let mut worker = Worker { finished: 0, sent: vec![] };
+    let desktop = run_optimization(&config, &options, &airfoil, &mut worker).unwrap();
+    let live = crate::job::Live::new(airfoil.display_name(), crate::job::LiveMode::Moderate);
+    let job = crate::job::FitJob::cancelled_in_browser(config.clone(), options.clone(), &airfoil, live, &worker.sent);
+    h.state_mut().running = Some(crate::fitting::Running::Fit(job));
+    finish(&mut h);
+    h.run_steps(2);
+
+    // The search with its two fits, as the desktop's stopped search.
+    let file = h.state().projects.file.clone().unwrap();
+    assert_eq!(file.searches.len(), 1);
+    let search = &file.searches[0];
+    assert!(search.outcome.cancelled && !search.outcome.met);
+    assert_eq!(search.outcome.fits, 2);
+    let fits: Vec<_> = file.runs.iter().filter(|r| r.search == Some(search.number)).collect();
+    assert_eq!(fits.len(), 2, "both fits are kept");
+    let kept: Vec<_> = fits.iter().map(|r| (r.result.section_control_points[0].len(), r.result.degree)).collect();
+    let made: Vec<_> = std::iter::once(&desktop).chain(&desktop.earlier).map(|r| (r.section_control_points[0].len(), r.degree)).collect();
+    assert_eq!(kept.iter().collect::<std::collections::BTreeSet<_>>(), made.iter().collect(), "the fits the desktop keeps");
+    for run in &fits {
+        assert_eq!(run.spline_config.degree, run.result.degree, "a fit's settings are of its own degree");
+        assert!(run.result.section_control_points.iter().all(|s| s.len() == run.result.degree + 1), "a Bezier fit");
+    }
+    let result = desktop.section_control_points[0].len();
+    assert_eq!(search.ended_on, fits.iter().find(|r| r.result.section_control_points[0].len() == result).map(|r| r.number));
+
+    // The project is saved, and opens with the search and its fits.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("browser.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    while h.state().dialog.is_some() {
+        h.step();
+    }
+    h.run_steps(2);
+    assert!(!h.state().projects.modified, "saved: {:?}", h.state().status);
+    let opened = spline_airfoil_designer::project::v3::open(std::fs::read(&path).unwrap()).unwrap().finish().unwrap().project;
+    assert_eq!((opened.searches.len(), opened.runs.len()), (1, 2));
+}
+
 /// With a fit the trace's station axis is along the data's own chord, as
 /// the readout, the report and the log give places: its "0" stands on the
 /// data's leading edge (the point farthest from their trailing-edge

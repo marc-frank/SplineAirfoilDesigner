@@ -13,7 +13,7 @@ use web_time::Instant;
 use bspline_varpro::chain::{chain_data, chain_deviations, evaluate_chain};
 use bspline_varpro::{ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress};
 
-use super::{Chain, Monitor, RawResult, SearchEnd, SearchOutcome, Update, UpdateKind};
+use super::{ended_search, stopped_search, Chain, Monitor, RawResult, SearchEnd, SearchFit, Update, UpdateKind};
 use crate::geometry::{AirfoilData, ChordFrame};
 use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result, Vec2};
@@ -67,6 +67,7 @@ impl Observer for Relay<'_> {
             degree: self.degree,
             error,
             evaluations: self.evaluations,
+            fit: None,
         })
     }
 }
@@ -84,16 +85,17 @@ impl Relay<'_> {
         self.frame = chain.frame;
     }
 
-    /// Reports a finished fit of a search, with its deviation in chords;
-    /// true asks the search to stop.
-    fn refit(&mut self, result: &FitResult, max_deviation: f64) -> bool {
+    /// Reports a finished fit of a search whole, with its deviation in
+    /// chords; true asks the search to stop.
+    fn refit(&mut self, fit: &SearchFit) -> bool {
         self.monitor.update(&Update {
             kind: UpdateKind::Refit,
-            control_points: &result.control_points,
-            knots: &result.knots,
-            degree: self.degree,
-            error: max_deviation,
+            control_points: &fit.raw.section_control_points,
+            knots: fit.raw.section_knots.as_deref().unwrap_or_default(),
+            degree: fit.raw.degree,
+            error: fit.deviation,
             evaluations: self.evaluations,
+            fit: Some(fit),
         })
     }
 }
@@ -154,13 +156,9 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
     search(config, options, tolerance, chain, &mut relay)
 }
 
-/// A finished fit of a search.
+/// A fit of a search: finished, or the one it was stopped in.
 struct Fitted {
-    raw: RawResult,
-    count: usize,
-    /// The tolerance's metric of its deviations, in chords.
-    deviation: f64,
-    max_deviation: f64,
+    fit: SearchFit,
     /// Where the data point farthest from the curve is along the chord
     /// (x/c).
     worst: f64,
@@ -180,11 +178,14 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     let worst = (0..deviations.len()).fold(0, |b, i| if deviations[i] > deviations[b] { i } else { b });
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);
-    let stopped = result.stopped || relay.refit(&result, deviation);
-    let mut fit = raw(chain, result, relay.evaluations - before);
-    fit.seconds = Some(began.elapsed().as_secs_f64());
+    let cut_short = result.stopped;
+    let mut raw = raw(chain, result, relay.evaluations - before);
+    raw.seconds = Some(began.elapsed().as_secs_f64());
+    let fit = SearchFit { raw, count, deviation, max_deviation };
+    // A fit cut short is not reported as finished.
+    let stopped = cut_short || relay.refit(&fit);
     let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
-    Ok(Fitted { raw: fit, count, deviation, max_deviation, worst, stopped })
+    Ok(Fitted { fit, worst, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
@@ -270,16 +271,22 @@ fn search_counts(
 ) -> Result<RawResult> {
     let start = start.clamp(low, limit);
     let mut fits: Vec<Fitted> = Vec::new();
+    // Stopped: the fit it was in is the last of `fits`.
+    let stopped = |mut fits: Vec<Fitted>, relay: &Relay| {
+        let partial = fits.pop().map(|f| f.fit);
+        let finished = fits.into_iter().map(|f| f.fit).collect();
+        Ok(stopped_search(finished, partial, tolerance, relay.evaluations, began.elapsed().as_secs_f64()).expect("the fit it was stopped in"))
+    };
 
     // The fit the search ends on, with whether it met the tolerance and why
     // (the message kept in English, as a project file stores it).
     let (chosen, met, end) = 'search: {
         let first = one(start, relay)?;
-        let first_met = first.deviation <= tolerance;
+        let first_met = first.fit.deviation <= tolerance;
         let first_stopped = first.stopped;
         fits.push(first);
         if first_stopped {
-            break 'search (0, false, SearchEnd::Stopped);
+            return stopped(fits, relay);
         }
         let within = SearchEnd::Within { tolerance: bspline_varpro::numfmt::general6(tolerance) };
         if first_met {
@@ -287,10 +294,10 @@ fn search_counts(
             let mut best = 0;
             for count in (low..start).rev() {
                 let fit = one(count, relay)?;
-                let (ok, stopped) = (fit.deviation <= tolerance, fit.stopped);
+                let (ok, stopped_here) = (fit.fit.deviation <= tolerance, fit.stopped);
                 fits.push(fit);
-                if stopped {
-                    break 'search (best, true, SearchEnd::Stopped);
+                if stopped_here {
+                    return stopped(fits, relay);
                 }
                 if !ok {
                     break;
@@ -304,7 +311,7 @@ fn search_counts(
         // points per section ("13, 12" where a section at a corner takes
         // fewer).
         let near = |f: &Fitted| {
-            let counts: Vec<usize> = f.raw.section_control_points.iter().map(Vec::len).collect();
+            let counts: Vec<usize> = f.fit.raw.section_control_points.iter().map(Vec::len).collect();
             (crate::formatting::section_counts(&counts), format!("{:.3}", f.worst))
         };
         for count in start + 1..=limit {
@@ -313,40 +320,22 @@ fn search_counts(
                 break 'search (closest, false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x });
             }
             let fit = one(count, relay)?;
-            let (deviation, stopped) = (fit.deviation, fit.stopped);
+            let (deviation, stopped_here) = (fit.fit.deviation, fit.stopped);
             fits.push(fit);
             let index = fits.len() - 1;
-            if stopped {
-                break 'search (closest, false, SearchEnd::Stopped);
+            if stopped_here {
+                return stopped(fits, relay);
             }
             if deviation <= tolerance {
                 break 'search (index, true, within.clone());
             }
-            if deviation < fits[closest].deviation {
+            if deviation < fits[closest].fit.deviation {
                 closest = index;
             }
         }
         let (counts, x) = near(&fits[closest]);
         (closest, false, SearchEnd::AtLimit { limit, counts, x })
     };
-    // A fit stopped part way is not one of the search's fits, unless it is
-    // the only one.
-    if fits.len() > 1 && fits.last().is_some_and(|f| f.stopped) && chosen != fits.len() - 1 {
-        fits.pop();
-    }
-    let total = relay.evaluations;
-    let found = fits.remove(chosen);
-    let mut result = found.raw;
-    result.search = Some(SearchOutcome {
-        count: found.count,
-        deviation: found.deviation,
-        max_deviation: found.max_deviation,
-        met,
-        message: end.stored(),
-        fits: fits.len() + 1,
-        evaluations: total,
-        seconds: began.elapsed().as_secs_f64(),
-    });
-    result.earlier = fits.into_iter().map(|f| f.raw).collect();
-    Ok(result)
+    let fits = fits.into_iter().map(|f| f.fit).collect();
+    Ok(ended_search(fits, chosen, met, end.stored(), relay.evaluations, began.elapsed().as_secs_f64()))
 }
