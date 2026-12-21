@@ -1322,10 +1322,13 @@ impl App {
 
     /// Duplicate mix: a copy of stored mix `number`, its outline and run as
     /// the project stores them (its curve, whatever became of its sources
-    /// since), added as a new entry of its own under its name numbered (a
-    /// blended name numbered from the blend), and opened on the sheet. One
-    /// step of the mix's history.
+    /// since), the run dated now and unaligned, added as a new entry of its
+    /// own under its name numbered (a blended name numbered from the
+    /// blend), and opened on the sheet. One step of the mix's history, after
+    /// the step of a name being typed, which is taken first: the copy is
+    /// named from the name the first has then.
     pub fn duplicate_mix(&mut self, number: u32) {
+        self.take_name();
         let Some(file) = self.projects.file.as_ref() else { return };
         let Some(run) = file.run(number).filter(|r| r.is_mix()) else { return };
         let Some(outline) = file.airfoil(run.airfoil).map(|a| a.outline.clone()) else { return };

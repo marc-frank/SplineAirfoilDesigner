@@ -1677,6 +1677,31 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_airfoil_is_gone() {
     }
 }
 
+/// Duplicate mix takes a name being typed first, as every step of the mix
+/// does, and numbers the copy from it: the first has the name typed, the
+/// copy that name numbered, and no two airfoils share a name (review
+/// finding 145).
+#[test]
+fn a_duplicate_takes_the_name_typed_first() {
+    let mut h = three_mixed();
+    h.state_mut().mix.name = "Root".into();
+    let (first, _) = stored(&mut h);
+    // Typed and not taken yet: the name the copy of "Root" would be given.
+    h.state_mut().mix.name = "Root (2)".into();
+    assert!(h.state().name_pending());
+    h.state_mut().duplicate_mix(first);
+    h.run_steps(2);
+    let copy = h.state().mix.entry.expect("the copy on the sheet").run;
+    assert_ne!(copy, first);
+    assert_eq!((name_of(&h, first).as_str(), name_of(&h, copy).as_str()), ("Root (2)", "Root (2) (2)"));
+    let names: Vec<String> = h.state().projects.airfoils().iter().map(|a| a.outline.display_name().to_string()).collect();
+    let mut unique = names.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "{names:?}");
+    assert_eq!(h.state().mix_undo_text(), "&Undo duplicate mix");
+}
+
 /// The legend strip in Mixing is Fitting's without Deviation (the mix has
 /// no data to deviate from); its toggles are Fitting's choices too.
 #[test]
