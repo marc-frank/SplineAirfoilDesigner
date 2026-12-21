@@ -49,6 +49,15 @@ mod native {
         }
     }
 
+    /// The main window's handle on Windows, where there is one.
+    #[cfg(windows)]
+    pub fn window_of(cc: &eframe::CreationContext<'_>) -> Option<isize> {
+        match cc.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
+            _ => None,
+        }
+    }
+
     /// A native file picker owned by the main window, if there is one.
     pub fn file_dialog(parent: Option<&ParentWindow>) -> FileDialog {
         match parent {
