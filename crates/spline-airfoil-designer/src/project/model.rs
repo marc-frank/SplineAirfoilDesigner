@@ -17,11 +17,9 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use bspline_varpro::KnotPlacement;
-
 use super::{now_iso, platform};
 use crate::geometry::{AirfoilData, Chord, Cut, Outline};
-use crate::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig};
+use crate::models::{same_fit_settings, FitResult, IterationRecord, OptimizationConfig, SplineConfig};
 use crate::optimize::fitted_junctions;
 use crate::{Error, Result};
 
@@ -648,10 +646,11 @@ impl Run {
 
     /// Whether `fit`, a new run of its own, is this run fitted again, and
     /// takes its place and number (19.16.4): both runs of their own, of the
-    /// same airfoil, cut and settings ([`Fitted`]); with a tolerance, also
-    /// with as many control points per section. A mix is the same as a mix
-    /// of the same sources and weights only ([`MixSource::same_source`]):
-    /// a fit never takes a mix's place, nor a mix a fit's.
+    /// same airfoil and cut, with settings that fit the same ([`Fitted`]);
+    /// with a tolerance, also with as many control points per section. A
+    /// mix is the same as a mix of the same sources and weights only
+    /// ([`MixSource::same_source`]): a fit never takes a mix's place, nor a
+    /// mix a fit's.
     pub fn same_fit(&self, fit: &Run) -> bool {
         self.search.is_none()
             && fit.search.is_none()
@@ -684,8 +683,8 @@ impl Search {
     }
 
     /// Whether `search`, a new search, is this one run again and takes its
-    /// place and number: of the same airfoil, cut and settings
-    /// ([`Fitted`]).
+    /// place and number: of the same airfoil and cut, with settings that fit
+    /// the same ([`Fitted`]).
     pub fn same_fit(&self, search: &Search) -> bool {
         same_fit(self.fitted(), search.fitted())
     }
@@ -721,39 +720,20 @@ struct Fitted<'a> {
 
 /// The rule by which a new run or search replaces an earlier one: the same
 /// airfoil and cut, and the same settings as far as they can change the
-/// fit. The continuity is compared as fitted on the cut (a G3 and a G2 set
-/// for two sections at a sharp nose are both G0 there); the smallest knot
-/// gap only with free knots; the tolerance's metric and Bezier only with a
-/// tolerance, since a fixed count uses neither.
+/// fit on that cut ([`same_fit_settings`]: as the optimizer reads them, the
+/// continuity by the junctions as fitted).
 fn same_fit(a: Fitted, b: Fitted) -> bool {
-    let (c, d) = (a.config, b.config);
-    let (o, p) = (a.options, b.options);
-    let as_fitted = |f: &Fitted| f.cut.map_or_else(|| f.config.clone(), |cut| f.config.as_fitted(&cut.seams));
-    let (fc, fd) = (as_fitted(&a), as_fitted(&b));
     a.airfoil == b.airfoil
         && a.cut == b.cut
-        && c.degree == d.degree
-        && c.num_control_points == d.num_control_points
-        && c.num_sections == d.num_sections
-        && c.split_at_corners == d.split_at_corners
-        && fc.continuity == fd.continuity
-        && fc.geometric_continuity == fd.geometric_continuity
-        && fc.junction_continuity == fd.junction_continuity
-        && o.optimizer == p.optimizer
-        && o.optimize_le_position == p.optimize_le_position
-        && o.smoothing_weight == p.smoothing_weight
-        && o.parameterization == p.parameterization
-        && o.tolerance == p.tolerance
-        && o.knot_placement == p.knot_placement
-        && (o.knot_placement != KnotPlacement::Free || o.min_knot_gap == p.min_knot_gap)
-        && (o.tolerance.is_none() || (c.bezier == d.bezier && o.tolerance_metric == p.tolerance_metric))
+        && same_fit_settings((a.config, a.options), (b.config, b.options), a.cut.map(|cut| cut.seams.as_slice()))
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use bspline_varpro::KnotPlacement;
     use crate::geometry::{Place, Seam};
-    use crate::models::{ContinuityMode, OptimizerType, ToleranceMetric};
+    use crate::models::{ContinuityMode, OptimizerType, Parameterization, ToleranceMetric};
     use crate::Vec2;
 
     /// A NACA 0012 of 21 points, 11 a side.
@@ -1004,6 +984,30 @@ pub(crate) mod tests {
         g2.spline_config.continuity = ContinuityMode::G2;
         assert!(corner.same_fit(&g2));
         assert!(!same(&|b| b.spline_config.continuity = ContinuityMode::G2));
+        // One section has no junction: its continuity changes nothing.
+        let mut one = a.clone();
+        one.spline_config.num_sections = 1;
+        one.cut = Some(Cut::on_points(vec![], vec![]));
+        let mut c1 = one.clone();
+        (c1.spline_config.continuity, c1.spline_config.geometric_continuity) = (ContinuityMode::G1, false);
+        assert!(one.same_fit(&c1));
+        // Nor does a setting the optimizer does not read: VarPro LM's
+        // parameterization, ...
+        assert!(same(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
+        // ... Direct LSQ's smoothing weight, knots and type of continuity
+        // (it joins with C of the order set); its parameterization counts.
+        let mut lsq = a.clone();
+        lsq.optimization_config.optimizer = OptimizerType::DirectLsq;
+        let same_lsq = |change: &dyn Fn(&mut Run)| {
+            let mut b = Run { number: 2, ..lsq.clone() };
+            change(&mut b);
+            lsq.same_fit(&b)
+        };
+        assert!(same_lsq(&|b| b.optimization_config.smoothing_weight = 0.0));
+        assert!(same_lsq(&|b| (b.optimization_config.knot_placement, b.optimization_config.min_knot_gap) = (KnotPlacement::Free, 0.3)));
+        assert!(same_lsq(&|b| b.spline_config.geometric_continuity = false));
+        assert!(!same_lsq(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
+        assert!(!same_lsq(&|b| b.spline_config.continuity = ContinuityMode::G2));
         // With a tolerance: the metric counts, and so do the counts found.
         let mut t = a.clone();
         t.optimization_config.tolerance = Some(1e-4);

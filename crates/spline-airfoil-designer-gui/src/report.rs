@@ -1294,7 +1294,11 @@ impl App {
             }
             if !r.is_mix() {
                 curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
-                curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
+                // Only where the fit read it: Direct LSQ fairs with a
+                // weight of its own.
+                if r.optimization_config.optimizer.reads_smoothing() {
+                    curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
+                }
             }
         }
         // The optimizer (a name), the degree and the counts; the counts

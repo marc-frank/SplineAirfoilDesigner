@@ -447,6 +447,74 @@ impl OptimizationConfig {
         }
         Ok(self)
     }
+
+    /// These settings as a fit reads them: each that its optimizer never
+    /// reads, or that has no say beside the others, at its default. VarPro
+    /// LM fits the parameters of the points itself, so it reads no
+    /// parameterization; Direct LSQ solves once on uniform knots with a
+    /// fairing weight of its own, so it reads no smoothing weight
+    /// ([`OptimizerType::reads_smoothing`]), and its knots are uniform
+    /// whatever Knots says. The knot spacing has a say only with free
+    /// knots, the tolerance's metric only with a tolerance. Fits are told
+    /// apart ([`same_fit_settings`]) and their files named
+    /// ([`crate::naming::output_name`]) by these; a run stores its settings
+    /// as they were set.
+    pub fn as_used(&self) -> OptimizationConfig {
+        let default = OptimizationConfig::default();
+        let mut used = self.clone();
+        if !self.optimizer.reads_smoothing() {
+            used.smoothing_weight = default.smoothing_weight;
+        }
+        match self.optimizer {
+            OptimizerType::VarPro => used.parameterization = default.parameterization,
+            OptimizerType::DirectLsq => used.knot_placement = KnotPlacement::Uniform,
+        }
+        if used.knot_placement != KnotPlacement::Free {
+            used.min_knot_gap = default.min_knot_gap;
+        }
+        if used.tolerance.is_none() {
+            used.tolerance_metric = default.tolerance_metric;
+        }
+        used
+    }
+}
+
+impl OptimizerType {
+    /// Whether its fits read the smoothing weight: VarPro LM's do; Direct
+    /// LSQ fairs the curve with a weight of its own.
+    pub fn reads_smoothing(self) -> bool {
+        self == Self::VarPro
+    }
+}
+
+/// Whether fits of the settings `a` and of the settings `b`, of one outline
+/// cut at `seams` (None: a cut not known, whose junctions are the layout's,
+/// none on a corner), are the same as far as the settings can change them.
+/// The fit settings count as their optimizer reads them
+/// ([`OptimizationConfig::as_used`]); the continuity by the junctions as
+/// fitted ([`crate::optimize::fitted_junctions`]): a G3 and a G2 set for two
+/// sections at a sharp nose are both G0 there, and one section has none;
+/// Bézier only with a tolerance, since a fixed count of one more than the
+/// degree is the same fit with it or without. The rule by which a fit
+/// takes an earlier one's place ([`crate::project::Run::same_fit`]).
+pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig), seams: Option<&[Seam]>) -> bool {
+    let ((c, o), (d, p)) = ((a.0, a.1.as_used()), (b.0, b.1.as_used()));
+    let layout: Vec<Seam>;
+    let seams = match seams {
+        Some(seams) => seams,
+        None => {
+            layout = (0..c.num_sections.saturating_sub(1)).map(|k| Seam { corner: false, layout: Some(k) }).collect();
+            &layout
+        }
+    };
+    let junctions = |config: &SplineConfig, options: &OptimizationConfig| crate::optimize::fitted_junctions(config, options, seams);
+    c.degree == d.degree
+        && c.num_control_points == d.num_control_points
+        && c.num_sections == d.num_sections
+        && c.split_at_corners == d.split_at_corners
+        && (o.tolerance.is_none() || c.bezier == d.bezier)
+        && junctions(c, &o) == junctions(d, &p)
+        && o == p
 }
 
 /// A fitted spline chain as the application keeps it.
@@ -617,6 +685,67 @@ mod tests {
             assert_eq!(saved.as_fitted(seams), saved, "{config:?}");
             assert!(saved.clone().validated().is_ok(), "{saved:?}");
         }
+    }
+
+    /// Fits are told apart by the settings their optimizer reads, and by
+    /// the junctions as fitted.
+    #[test]
+    fn fits_are_told_apart_by_the_settings_they_read() {
+        let (corner, layout) = (|k| Seam { corner: true, layout: k }, |k| Seam { corner: false, layout: Some(k) });
+        let set = SplineConfig { geometric_continuity: true, ..SplineConfig::default() };
+        let varpro = OptimizationConfig::default();
+        let lsq = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..varpro.clone() };
+        let same = |a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig), seams: Option<&[Seam]>| same_fit_settings(a, b, seams);
+        // What VarPro LM never reads: the parameterization.
+        let arc = Parameterization::ArcLength;
+        assert!(same((&set, &varpro), (&set, &OptimizationConfig { parameterization: arc, ..varpro.clone() }), None));
+        for read in [
+            OptimizationConfig { smoothing_weight: 1e-9, ..varpro.clone() },
+            OptimizationConfig { knot_placement: KnotPlacement::Free, ..varpro.clone() },
+            OptimizationConfig { optimize_le_position: true, ..varpro.clone() },
+            OptimizationConfig { tolerance: Some(1e-4), ..varpro.clone() },
+            lsq.clone(),
+        ] {
+            assert!(!same((&set, &varpro), (&set, &read), None), "{read:?}");
+        }
+        // The spacing of free knots only with free knots, the metric only
+        // with a tolerance.
+        let free = OptimizationConfig { knot_placement: KnotPlacement::Free, ..varpro.clone() };
+        assert!(!same((&set, &free), (&set, &OptimizationConfig { min_knot_gap: 0.3, ..free.clone() }), None));
+        assert!(same((&set, &varpro), (&set, &OptimizationConfig { min_knot_gap: 0.3, ..varpro.clone() }), None));
+        let rms = ToleranceMetric::RmsDeviation;
+        assert!(same((&set, &varpro), (&set, &OptimizationConfig { tolerance_metric: rms, ..varpro.clone() }), None));
+        let tol = OptimizationConfig { tolerance: Some(1e-4), ..varpro.clone() };
+        assert!(!same((&set, &tol), (&set, &OptimizationConfig { tolerance_metric: rms, ..tol.clone() }), None));
+        assert!(!same((&set, &tol), (&set, &OptimizationConfig { tolerance: Some(2e-4), ..tol.clone() }), None));
+        // Bézier only with a tolerance.
+        let bezier = SplineConfig { bezier: true, ..set.clone() };
+        assert!(same((&set, &varpro), (&bezier, &varpro), None));
+        assert!(!same((&set, &tol), (&bezier, &tol), None));
+        // What Direct LSQ never reads: smoothing, free knots and their
+        // spacing, the type of continuity; it reads the parameterization
+        // and the order.
+        for unread in [
+            OptimizationConfig { smoothing_weight: 0.0, ..lsq.clone() },
+            OptimizationConfig { knot_placement: KnotPlacement::Free, min_knot_gap: 0.3, ..lsq.clone() },
+        ] {
+            assert!(same((&set, &lsq), (&set, &unread), None), "{unread:?}");
+            assert_eq!(unread.as_used(), lsq);
+        }
+        let c3 = SplineConfig { geometric_continuity: false, ..set.clone() };
+        assert!(same((&set, &lsq), (&c3, &lsq), None));
+        assert!(!same((&set, &varpro), (&c3, &varpro), None));
+        assert!(!same((&set, &lsq), (&set, &OptimizationConfig { parameterization: arc, ..lsq.clone() }), None));
+        assert!(!same((&set, &lsq), (&SplineConfig { continuity: ContinuityMode::G2, ..set.clone() }, &lsq), None));
+        // The junctions as fitted: G0 at a sharp nose whatever was set
+        // there; one section has none.
+        let g2 = SplineConfig { continuity: ContinuityMode::G2, ..set.clone() };
+        assert!(same((&set, &varpro), (&g2, &varpro), Some(&[corner(Some(0))])));
+        assert!(!same((&set, &varpro), (&g2, &varpro), Some(&[layout(0)])));
+        let one = |config: &SplineConfig| SplineConfig { num_sections: 1, ..config.clone() };
+        assert!(same((&one(&set), &varpro), (&one(&c3), &varpro), Some(&[])));
+        assert!(same((&one(&set), &varpro), (&one(&g2), &varpro), None));
+        assert!(!same((&set, &varpro), (&one(&set), &varpro), None));
     }
 
     #[test]
