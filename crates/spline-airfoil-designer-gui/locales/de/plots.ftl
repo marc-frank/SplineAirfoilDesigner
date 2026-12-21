@@ -299,6 +299,9 @@ plots-fact-rms-tolerance = RMS-Toleranz
 plots-tolerance-met = { $tolerance }, eingehalten
 plots-tolerance-not-met = { $tolerance }, nicht eingehalten
 plots-fact-rounding = Rundung der Daten
+plots-fact-runs-back = Läuft zurück
+plots-runs-back-after = nach dem Punkt { $place }
+plots-caution-runs-back = Zwischen zwei benachbarten Punkten läuft die Kurve auf sich selbst zurück, um { $distance } der Profiltiefe, obwohl sie dicht an jedem Punkt vorbeigeht. Weniger Kontrollpunkte oder mehr Glättung halten sie auf dem Lauf ihrer Punkte.
 plots-fact-rounding-tip = Der größte Fehler, den allein die Rundung der Punkte verursacht
 plots-rounding-decimals =
     { $decimals ->

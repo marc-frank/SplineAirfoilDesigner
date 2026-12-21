@@ -33,6 +33,11 @@ pub struct ReportPanel {
     /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
     /// with the panel: what the offer to align the run to it says.
     pub chord: Option<Chord>,
+    /// Where the fit's curve runs back on itself farthest between two
+    /// neighbouring points of the airfoil, the first of the two, and how
+    /// far in chords ([`spline_airfoil_designer::analysis::run_back`]),
+    /// measured once with the panel: the Deviation group's caution.
+    pub run_back: Option<(usize, f64)>,
 }
 
 /// The report column's tabs, in English; shown as [`report_tabs`].
@@ -654,10 +659,11 @@ impl App {
         // language of the copy.
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         let report = report.expect("made above");
+        let run_back = spline_airfoil_designer::analysis::run_back(&airfoil.coordinates, &curves);
         // Kept with the curve, so the verdict and the groups read it.
         self.keep_report(report.clone());
         let chord = Chord::of_curves(&curves);
-        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
+        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord, run_back });
         true
     }
 
@@ -1200,6 +1206,17 @@ impl App {
                 ..fact(t("plots-fact-rounding"), value)
             });
         }
+        // A curve that runs back on itself between two points, which the
+        // distances at the points do not show.
+        let back = self.report_panel.as_ref().and_then(|p| p.run_back).zip(self.airfoil.as_ref());
+        let caution = back.map(|((_, distance), _)| tf("plots-caution-runs-back", &[("distance", number(distance, ".2e").into())]));
+        if let (Some(((point, distance), airfoil)), Some(caution)) = (back, &caution) {
+            deviation.push(Fact {
+                note: (point < airfoil.coordinates.len()).then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())])),
+                caution: Some(caution.clone()),
+                ..fact(t("plots-fact-runs-back"), format_error(distance))
+            });
+        }
         if !run.is_some_and(Run::is_mix) {
             c.groups.push(Group {
                 name: "Deviation",
@@ -1207,7 +1224,7 @@ impl App {
                 facts: deviation,
                 chart: Chart::None,
                 lead: None,
-                caution: None,
+                caution,
             });
         }
         // Fairness and the junctions.
