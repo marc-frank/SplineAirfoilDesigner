@@ -4325,3 +4325,31 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     h.state_mut().mix.selected.clear();
     assert_eq!(h.state().adjust_why_not().as_deref(), Some("Select one mix in the list first: Adjust mix opens a stored mix"));
 }
+
+/// In Mixing a menu opened by its key holds the arrows as in Fitting: Down
+/// moves in the menu, not in the list of the mixes behind it; closed, the
+/// menu gives the keys up to the list, which holds them by default.
+/// Review finding 75.
+#[test]
+fn a_menu_opened_by_its_key_gives_the_keys_up_to_the_list_of_the_mixes() {
+    let (mut h, numbers) = three_mixes();
+    let first = [MixRow::Stored(numbers[0])].into_iter().collect::<std::collections::BTreeSet<_>>();
+    h.state_mut().mix.selected = first.clone();
+    h.ctx.memory_mut(|m| m.request_focus(MIXES.focus()));
+    h.run_steps(3);
+    assert!(h.ctx.memory(|m| m.has_focus(MIXES.focus())), "the list of the mixes has the keys");
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert!(h.query_by_label("Preferences...").is_some(), "Alt+E opened Edit");
+    for _ in 0..2 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+    assert_eq!(h.state().mix.selected, first, "the list behind the menu did not move");
+    let focused = h.ctx.memory(|m| m.focused());
+    assert!(focused.is_some() && focused != Some(MIXES.focus()) && h.query_by_label("Preferences...").is_some(), "an item of the open menu has the keys");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");
+    assert!(h.ctx.memory(|m| m.has_focus(MIXES.focus())), "the list of the mixes has the keys again");
+}
