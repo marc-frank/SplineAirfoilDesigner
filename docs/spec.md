@@ -1481,11 +1481,11 @@ The project file is a nested document and stays JSON (15); its runs table is a d
 
 Every column but `Run` is optional: a setting the run did not use or a measure that does not apply to it (the log's en dash, as a mix's deviations) and a measure not measured (the log's blank) are null. A row group holds up to 65 536 rows; the pages are compressed with zstd (its default level); the file's `created_by` is `SplineAirfoilDesigner {version}`. An order that does not name every column once is refused. The 12 407 runs of the library (as imported from format 2, its curvature and worst-point measures not yet measured, so null) take about 0.10 s to write and 0.50 MB, where the log's text of the same cells (tab separated, as Copy writes it) is 1.87 MB.
 
----
-
 ### 17.2 Program errors [Rust]
 
 On the desktop every program error (a panic), of any thread, is added to `crash.txt` in the settings folder (beside `settings.json`, 19.23) with the time, the app's name and version, its thread, what it says and where, and its backtrace, after it is printed as before. Those of a fit, of the airfoil reader, of `Save splines of the selected runs` and of the export are caught where they run and said in the window: a fit's as its failure; the reader's as the airfoil file not read, `Cannot open {name}: {what the panic says}`, whether the file was opened alone or with others (19.11.1; the other files are read all the same), and for a text pasted as no coordinates, as 19.11.4 counts an exception of the reader; a spline file's of `Save splines of the selected runs` (19.15.6) as one that failed, the others written all the same; the export's as `Could not export the runs: the export failed`. Any other on the window's thread, such as one in reading or saving a project or in saving one spline file, or one before the window opens, ends the app: once the window is gone a message box of the system, titled `The app stopped`, says `An error stopped the app, and changes that were not saved are lost. What happened is written in {path}.` (without its last sentence where the file could not be written) and below it what the panic says; then the app ends as it would have. The Windows release has no console, so before this the window vanished without a word. The browser version writes no such file, and as WebAssembly aborts on a panic, none is caught in the page.
+
+---
 
 ## 18. Display formatting (`formatting.py`)
 
