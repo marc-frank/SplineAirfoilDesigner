@@ -1220,8 +1220,7 @@ impl App {
     /// holds, the run shown again where its airfoil is on screen (its
     /// outline may be new).
     fn mix_run_put(&mut self, key: AirfoilKey, number: u32) {
-        self.projects.modified = true;
-        self.projects.touch();
+        self.projects.changed();
         self.explorer.follow.added(number);
         self.retain_selection();
         // (A running fit keeps the screen.)

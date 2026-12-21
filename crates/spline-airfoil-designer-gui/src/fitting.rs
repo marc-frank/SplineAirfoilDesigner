@@ -777,8 +777,7 @@ impl App {
         if self.projects.of_current(airfoil) {
             self.toggle_airfoil(airfoil, true);
         }
-        self.projects.modified = true;
-        self.projects.touch();
+        self.projects.changed();
         self.retain_selection();
         if replot {
             self.explorer.forget_points();
