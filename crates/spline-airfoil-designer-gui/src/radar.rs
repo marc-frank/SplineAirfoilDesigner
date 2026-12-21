@@ -397,13 +397,13 @@ fn project_onto_simplex(y: &[f64]) -> (Vec<f64>, usize) {
 /// the dual's gradient is `goal - D v`, the centroid still missing. Each
 /// step solves with the projection's Jacobian on its support (the
 /// generalized Hessian `D P D^T`), backtracking until the dual rises; it
-/// ends when the centroid is met to rounding.
+/// ends when the centroid is met to rounding: the `m` shares lifted by
+/// `mu` are rounded to about `(1 + |mu|) eps` each, and `D v` sums them.
 fn project_with_centroid(tips: &[[f64; 2]], start: &[f64], goal: [f64; 2]) -> Vec<f64> {
     let m = tips.len();
-    let shares_at = |mu: [f64; 2]| {
-        let y: Vec<f64> = (0..m).map(|i| start[i] + tips[i][0] * mu[0] + tips[i][1] * mu[1]).collect();
-        project_onto_simplex(&y).0
-    };
+    // The shares lifted by `mu`, before the projection.
+    let lifted = |mu: [f64; 2]| -> Vec<f64> { (0..m).map(|i| start[i] + tips[i][0] * mu[0] + tips[i][1] * mu[1]).collect() };
+    let shares_at = |mu: [f64; 2]| project_onto_simplex(&lifted(mu)).0;
     let missing = |v: &[f64]| {
         let c = (0..m).fold([0.0, 0.0], |c, i| [c[0] + v[i] * tips[i][0], c[1] + v[i] * tips[i][1]]);
         [goal[0] - c[0], goal[1] - c[1]]
@@ -418,11 +418,19 @@ fn project_with_centroid(tips: &[[f64; 2]], start: &[f64], goal: [f64; 2]) -> Ve
     for _ in 0..200 {
         let r = missing(&v);
         let size = r[0].hypot(r[1]);
-        if size <= 1e-15 {
+        if size <= f64::EPSILON * m as f64 * (1.0 + mu[0].hypot(mu[1])) {
             break;
         }
-        // D P D^T over the support S, P = I - 1 1^T / |S|.
-        let support: Vec<usize> = (0..m).filter(|&i| v[i] > 0.0).collect();
+        // D P D^T over the support S, P = I - 1 1^T / |S|. S holds the
+        // shares above 0 and those within TINY of the threshold `tau` the
+        // projection cuts at, which a step towards their spokes brings in.
+        // At the start every weight at 0 stands at it; left out, two
+        // weights above 0 would make the Hessian singular and Newton's
+        // step some 1e11 long.
+        let y = lifted(mu);
+        let above: Vec<usize> = (0..m).filter(|&i| v[i] > 0.0).collect();
+        let tau = (above.iter().map(|&i| y[i]).sum::<f64>() - 1.0) / above.len() as f64;
+        let support: Vec<usize> = (0..m).filter(|&i| y[i] - tau >= -TINY).collect();
         let k = support.len() as f64;
         let mean = support.iter().fold([0.0, 0.0], |c, &i| [c[0] + tips[i][0] / k, c[1] + tips[i][1] / k]);
         let mut h = [[0.0; 2]; 2];
@@ -450,10 +458,14 @@ fn project_with_centroid(tips: &[[f64; 2]], start: &[f64], goal: [f64; 2]) -> Ve
             while t > 1e-12 {
                 let next = [mu[0] + t * direction[0], mu[1] + t * direction[1]];
                 let w = shares_at(next);
-                // Near the answer the dual's rise is below its rounding:
-                // a step that shrinks the centroid still missing is taken.
+                // Near the answer, the centroid missed by less than 1e-7,
+                // the dual's rise comes down to its rounding: there a step
+                // that shrinks the centroid still missing is taken too.
+                // Farther out only the dual decides: a step can shrink
+                // what is missing and still lower the dual, and such steps
+                // send the shares from one spoke to another.
                 let left = missing(&w);
-                if dual(next, &w) >= here + 1e-4 * t * slope || left[0].hypot(left[1]) < (1.0 - 1e-4 * t) * size {
+                if dual(next, &w) >= here + 1e-4 * t * slope || (size < 1e-7 && left[0].hypot(left[1]) < (1.0 - 1e-4 * t) * size) {
                     (mu, v, stepped) = (next, w, true);
                     break;
                 }
@@ -1333,6 +1345,19 @@ mod tests {
             let sum: f64 = raw.iter().sum();
             raw.iter().map(|w| w / sum).collect()
         }
+
+        /// Weights with only `k` of the `n` above 0, on spokes drawn too.
+        fn sparse(&mut self, n: usize, k: usize) -> Vec<f64> {
+            let mut raw = vec![0.0; n];
+            while raw.iter().filter(|&&w| w > 0.0).count() < k.min(n) {
+                let i = ((self.next() * n as f64) as usize).min(n - 1);
+                if raw[i] == 0.0 {
+                    raw[i] = 0.05 + self.next();
+                }
+            }
+            let sum: f64 = raw.iter().sum();
+            raw.iter().map(|w| w / sum).collect()
+        }
     }
 
     /// The most spokes the tests try: the chart has no most.
@@ -1557,23 +1582,30 @@ mod tests {
     /// The centre handle: every centroid the unlocked weights can reach is
     /// met (to 1e-12), the sum stays 1, the locked weights stay, and the
     /// weights are the nearest that meet it (no step along a direction
-    /// that keeps the centroid and the simplex comes closer).
+    /// that keeps the centroid and the simplex comes closer). So also from
+    /// weights with only two or three above 0, and for the centroid of
+    /// weights all on one spoke or two: a corner of the reach, a point of
+    /// a side of it or of a chord across it.
     #[test]
     fn the_weights_meet_a_reachable_centroid() {
         let mut draw = Draw(0x2545_F491_4F6C_DD1D);
         for n in 3..=SPOKES {
-            for round in 0..40 {
+            for round in 0..70 {
                 let mut locked = vec![false; n];
                 if round % 3 == 1 {
                     locked[round % n] = true;
                 }
-                let start = draw.weights(n);
+                // From round 40 on, all but two or three at 0.
+                let start = if round < 40 { draw.weights(n) } else { draw.sparse(n, 2 + round % 2) };
                 // A centroid the unlocked weights can reach: of other
                 // unlocked weights with the locked as they are.
                 let mut other = draw.weights(n);
                 if round % 4 == 0 {
                     // Some at 0, so the answer lies on a face.
                     other[(round + 1) % n] = 0.0;
+                }
+                if round >= 40 && round % 5 == 0 {
+                    other = draw.sparse(n, 1 + round % 2);
                 }
                 for i in 0..n {
                     if locked[i] {
@@ -1630,6 +1662,29 @@ mod tests {
                 }
             }
         }
+        // Two of four weights at 0, the handle taken right of the middle:
+        // the weight moves onto the right-hand spoke from both of the
+        // others, and not all of it onto one spoke.
+        let mut w = vec![0.6, 0.0, 0.4, 0.0];
+        move_centre(&mut w, &[false; 4], &mut Vec::new(), [0.14, -0.02]);
+        assert!(w.iter().zip([0.26, 0.56, 0.18, 0.0]).all(|(a, b)| (a - b).abs() < 1e-12), "{w:?}");
+        // Two of nine weights above 0, the handle taken out to the left.
+        let mut w = vec![0.53, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.47, 0.0];
+        move_centre(&mut w, &[false; 9], &mut Vec::new(), [-0.108, -0.0144]);
+        assert!(near(centroid(&w), [-0.108, -0.0144], 1e-12), "{w:?}");
+    }
+
+    /// Whether the unlocked weights reach the centroid `target`, the locked
+    /// as they are: inside the polygon of their tips ([`reach`]), as
+    /// [`solve_centroid`] places it, three unlocked or more.
+    fn in_reach(weights: &[f64], locked: &[bool], target: [f64; 2]) -> bool {
+        let n = weights.len();
+        let free: Vec<usize> = (0..n).filter(|&i| !locked[i]).collect();
+        let held = spoke_sum(&(0..n).map(|i| if locked[i] { weights[i] } else { 0.0 }).collect::<Vec<_>>());
+        let b = budget(weights, locked);
+        let goal = [(n as f64 * target[0] - held[0]) / b, (n as f64 * target[1] - held[1]) / b];
+        let tips: Vec<[f64; 2]> = free.iter().map(|&i| spoke(i, n)).collect();
+        free.len() > 2 && reach(&tips, goal) == Reach::Inside
     }
 
     /// A centroid where the weights are already is no change; one outside
@@ -1672,16 +1727,24 @@ mod tests {
 
     /// The centre handle's place alone says the weights, for any number of
     /// spokes: led round the disc and out past its edge and back, it gives
-    /// the weights back that it left, equal ones or ones set by hand, with
-    /// a lock and in as many drags as it takes; and it never jumps.
+    /// the weights back that it left, equal ones or ones set by hand, also
+    /// ones with only two or three above 0, with a lock and in as many
+    /// drags as it takes; and it never jumps. Each place the weights reach
+    /// on the way is their centroid.
     #[test]
     fn the_centre_brings_the_weights_back() {
         let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
         for n in 3..=SPOKES {
-            for round in 0..12 {
+            for round in 0..18 {
                 let mut locked = vec![false; n];
                 locked[round % n] = round % 3 == 1 && n > 3;
-                let start = if round % 2 == 0 { vec![1.0 / n as f64; n] } else { draw.weights(n) };
+                let start = if round >= 12 {
+                    draw.sparse(n, 2 + round % 2)
+                } else if round % 2 == 0 {
+                    vec![1.0 / n as f64; n]
+                } else {
+                    draw.weights(n)
+                };
                 let home = centroid(&start);
                 let (mut w, mut rest) = (start.clone(), Vec::new());
                 let near_start = |w: &[f64]| w.iter().zip(&start).all(|(a, b)| (a - b).abs() < 1e-6);
@@ -1691,6 +1754,9 @@ mod tests {
                     let at = [(draw.next() - 0.5) * 3.0 / n as f64, (draw.next() - 0.5) * 3.0 / n as f64];
                     move_centre(&mut w, &locked, &mut rest, at);
                     assert_weights(&w);
+                    if in_reach(&w, &locked, at) {
+                        assert!(near(centroid(&w), at, 1e-12), "n = {n}, round {round}: {:?} for {at:?}, {w:?}", centroid(&w));
+                    }
                 }
                 move_centre(&mut w, &locked, &mut rest, home);
                 assert!(near_start(&w), "n = {n}, round {round}: {start:?} came back as {w:?}");
@@ -1949,6 +2015,60 @@ mod tests {
         let from = handle(&h, "Centre of the mix");
         drag(&mut h, from, middle - from);
         assert!(h.state().weights.iter().all(|w| (w - 0.25).abs() < 2e-3), "{:?}", h.state().weights);
+    }
+
+    /// The centre handle taken where two of four weights are 0, on either
+    /// scale, and dragged out a point at a time in 36 directions: wherever
+    /// the weights reach (short of the rim by a fiftieth), the handle stays
+    /// under the pointer, and no point of the drag throws the mix onto one
+    /// airfoil.
+    #[test]
+    fn the_centre_follows_the_pointer_from_weights_at_0() {
+        for scale in [Scale::EqualHalfway, Scale::Linear] {
+            for start in [[0.6, 0.0, 0.4, 0.0], [0.7, 0.0, 0.3, 0.0]] {
+                let mut state = mix(start.to_vec(), vec![false; 4], false);
+                state.scale = scale;
+                let mut h = harness(state, [480.0, 400.0]);
+                h.run_steps(2);
+                // A weight of 0 stands in the middle of the disc, the
+                // first weight `warp(w)` of its radius up the first spoke.
+                let middle = handle(&h, "Weight of NACA 0012");
+                let p = scale.exponent(4);
+                let radius = (handle(&h, "Weight of NACA 2412") - middle).length() / warp(start[0], p) as f32;
+                for turn in 0..36 {
+                    h.state_mut().weights = start.to_vec();
+                    h.run_steps(2);
+                    let centre = handle(&h, "Centre of the mix");
+                    let angle = (turn as f32 * 10.0).to_radians();
+                    let way = egui::vec2(angle.sin(), -angle.cos());
+                    h.hover_at(centre);
+                    h.run_steps(1);
+                    h.drag_at(centre);
+                    h.run_steps(1);
+                    let mut last = start.to_vec();
+                    for k in 1..=50 {
+                        let at = centre + way * k as f32;
+                        h.hover_at(at);
+                        h.run_steps(1);
+                        let w = h.state().weights.clone();
+                        let said = format!("{scale:?} scale from {start:?}, {} degrees, {k} points out: {last:?} to {w:?}", turn * 10);
+                        let jump = w.iter().zip(&last).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+                        assert!(jump < 0.1, "{said}");
+                        // The four weights reach the centroids of the
+                        // square |x| + |y| <= 1/4.
+                        let s = (at - middle) / radius;
+                        let target = unwarp_point([s.x as f64, s.y as f64], p);
+                        if target[0].abs() + target[1].abs() < 0.245 {
+                            let off = (handle(&h, "Centre of the mix") - at).length();
+                            assert!(off < 0.5, "{said}: the handle {off} from the pointer");
+                        }
+                        last = w;
+                    }
+                    h.drop_at(centre + way * 50.0);
+                    h.run_steps(2);
+                }
+            }
+        }
     }
 
     /// The texts drawn, as they stand there (one cut short ends in "…").
