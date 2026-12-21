@@ -1,0 +1,85 @@
+# The tests, on every push and pull request, and before every release.
+#
+#   Windows          cargo test of the whole workspace, the window's tests too
+#   Linux, macOS     cargo test of the workspace but the window's crate
+#   the browser      cargo check of the window and the worker for WebAssembly
+#   Python           the module built with maturin, its tests run with pytest
+#
+# A push to `release` runs them as part of the Release workflow (release.yml), which makes no
+# release unless they pass; the push itself does not run them a second time.
+name: Tests
+
+on:
+  push:
+    branches-ignore: [release]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  cargo-test:
+    name: cargo test, ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The window's tests on Windows, where they are written and run by hand.
+          - { system: Windows, runner: windows-2025, packages: --workspace }
+          - { system: Linux, runner: ubuntu-24.04, packages: --workspace --exclude spline-airfoil-designer-gui }
+          - { system: macOS, runner: macos-15, packages: --workspace --exclude spline-airfoil-designer-gui }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-${{ matrix.system }}
+      - name: Test
+        run: cargo test --locked ${{ matrix.packages }}
+
+  browser:
+    name: The browser build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-browser
+      - name: Check the window and the worker for WebAssembly
+        run: |
+          cargo check --locked -p spline-airfoil-designer-gui --target wasm32-unknown-unknown
+          cargo check --locked -p spline-airfoil-designer-worker --target wasm32-unknown-unknown
+
+  python:
+    name: The Python module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-python
+      - name: Build the module and run its tests
+        working-directory: crates/bspline-varpro-py
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install maturin pytest numpy pyarrow
+          maturin develop --release --locked
+          python -m pytest -q tests

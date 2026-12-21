@@ -57,6 +57,12 @@ The browser build is checked with
 cargo check -p spline-airfoil-designer-gui --target wasm32-unknown-unknown
 ```
 
+The Tests workflow ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml))
+runs on every push and pull request: `cargo test --workspace` on Windows,
+the same without the window's crate on Linux and macOS, the check of the
+browser build (the window and the worker), and the Python module, built
+with maturin and tested with pytest. The release workflow runs it too.
+
 ## Workspace
 
 | Crate | Purpose |
@@ -70,8 +76,8 @@ cargo check -p spline-airfoil-designer-gui --target wasm32-unknown-unknown
 ## Packages and releases
 
 The release workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml))
-builds every package when the `release` branch is pushed and attaches them
-to a draft GitHub release:
+builds every package when the `release` branch is pushed and, once the
+tests have passed, attaches them to a draft GitHub release:
 
 | Platform | Files, each `SplineAirfoilDesigner-<version>-<system>-<arch>` |
 | --- | --- |
