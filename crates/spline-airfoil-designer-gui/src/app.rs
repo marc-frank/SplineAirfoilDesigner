@@ -174,6 +174,15 @@ pub struct App {
     /// Ctrl+Enter was pressed, or Fit spline clicked: fit once the sidebar
     /// has taken its fields.
     pub(crate) fit_requested: bool,
+    /// Fit all airfoils (false) or Fit the selected airfoils (true) was
+    /// chosen, from the Fit menu or Fit spline's chevron: fit once the
+    /// sidebar has taken its fields.
+    fit_airfoils_requested: Option<bool>,
+    /// A notice's Fit again was clicked, of the run of this row: its
+    /// settings are loaded and fitted once the sidebar has taken its
+    /// fields, or neither while a number field of the window's panels
+    /// keeps a text it cannot read.
+    pub(crate) fit_again_requested: Option<crate::explorer::Row>,
     /// Ctrl+S (false) or Ctrl+Shift+S (true) was pressed: save once a field
     /// being typed in has taken its text.
     save_requested: Option<bool>,
@@ -356,6 +365,8 @@ impl App {
             menu_by_key: None,
             text_had_keys: false,
             fit_requested: false,
+            fit_airfoils_requested: None,
+            fit_again_requested: None,
             save_requested: None,
             column_toggle_requested: false,
             mode_requested: None,
@@ -1448,13 +1459,15 @@ impl App {
 
     /// The items Fit all airfoils and Fit the selected airfoils, of the Fit
     /// menu and of Fit spline's chevron: each not available with its reason
-    /// (`fit_all_why_not`, `fit_selected_why_not`).
+    /// (`fit_all_why_not`, `fit_selected_why_not`). Chosen, the fits start
+    /// at the end of the frame, as Fit spline's: the fields, drawn after
+    /// these menus, take what was typed into them first.
     pub(crate) fn fit_airfoils_items(&mut self, ui: &mut Ui, p: &Palette, m: &MenuLayout, (all, selected): ((&str, &str), (&str, &str))) {
         if m.item_why(ui, p, all, self.fit_all_why_not()) {
-            self.fit_airfoils(false);
+            self.fit_airfoils_requested = Some(false);
         }
         if m.item_why(ui, p, selected, self.fit_selected_why_not()) {
-            self.fit_airfoils(true);
+            self.fit_airfoils_requested = Some(true);
         }
     }
 
@@ -2199,12 +2212,26 @@ impl eframe::App for App {
             self.set_mode(mode);
             ctx.request_repaint();
         }
-        // No fit where Enter was a field's that cannot read its text, nor
-        // while a number field of the window's panels (the settings column,
-        // in Mixing the mix column) keeps such a text: it stays there, with
-        // its reason.
-        if std::mem::take(&mut self.fit_requested) && !widgets::refused(&ctx) && !widgets::holds_unreadable(&ctx, egui::LayerId::background()) {
-            self.on_fit();
+        // The fits asked for, now that the fields have taken what was typed
+        // into them. None starts where Enter was a field's that cannot read
+        // its text, nor while a number field of the window's panels (the
+        // settings column, in Mixing the mix column) keeps such a text: it
+        // stays there, with its reason, and a notice's Fit again loads no
+        // settings either, so it does all it says or nothing.
+        let held = widgets::refused(&ctx) || widgets::holds_unreadable(&ctx, egui::LayerId::background());
+        let (fit, airfoils, again) = (std::mem::take(&mut self.fit_requested), self.fit_airfoils_requested.take(), self.fit_again_requested.take());
+        if !held {
+            if let Some(row) = again {
+                self.load_settings(row);
+                if !self.fitting() {
+                    self.on_fit();
+                }
+            } else if fit {
+                self.on_fit();
+            }
+            if let Some(selected) = airfoils {
+                self.fit_airfoils(selected);
+            }
         }
         match self.save_requested.take() {
             Some(true) => self.on_save_project_as(),

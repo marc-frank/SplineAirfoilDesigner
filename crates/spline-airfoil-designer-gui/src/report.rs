@@ -943,12 +943,10 @@ impl App {
                 });
                 self.set_status(tf("plots-status-tolerance-auto", &[("tolerance", short(self.settings.tolerance).into())]));
             }
-            NoticeAction::FitAgain(row) => {
-                self.load_settings(row);
-                if !self.fitting() {
-                    self.fit_requested = true;
-                }
-            }
+            // The run's settings and their fit, at the end of the frame:
+            // neither while a number field of the window's panels keeps a
+            // text it cannot read, as Fit spline fits nothing then.
+            NoticeAction::FitAgain(row) => self.fit_again_requested = Some(row),
             NoticeAction::AlignToCurve => self.align_shown_to_curve(),
             NoticeAction::Revert => self.revert_shown(),
             NoticeAction::RemoveUnfitted => self.remove_unfitted(),

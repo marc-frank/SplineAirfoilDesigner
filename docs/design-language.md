@@ -936,9 +936,11 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   what the button set, and what it stores has the text. Enter or
   Ctrl+Enter on a text a number field cannot read does nothing but keep
   it there (Field, below): no default button, no fit; and while a field
-  holds such a text, Fit spline clicked fits nothing (a field of the
-  window's panels) and a dialog's default button clicked does nothing (a
-  field of the dialog).
+  holds such a text, the fits do nothing (a field of the window's
+  panels): Fit spline clicked, Fit all and Fit the selected airfoils
+  chosen from the Fit menu or Fit spline's chevron, and a notice's Fit
+  again, which loads no settings then; nor does a dialog's default
+  button clicked (a field of the dialog).
   Each command of the File and Edit menus (their submenus aside) and the
   Fit menu's Fit spline is one entry (`app::Command`), its item's text,
   key, reason and action written once: the menu draws the item from it,

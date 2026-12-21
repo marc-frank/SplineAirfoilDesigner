@@ -1340,10 +1340,10 @@ pub fn refused(ctx: &egui::Context) -> bool {
 }
 
 /// Whether a number field drawn on `layer` of this window, in this pass or
-/// the one before, keeps a text it cannot read ([`Unreadable`]): Fit
-/// spline (for the main window's layer) and a dialog's default button
-/// (for its dialog's) do not act then. A field not available or locked
-/// keeps none.
+/// the one before, keeps a text it cannot read ([`Unreadable`]): the fits
+/// (for the main window's layer: Fit spline, Fit all and Fit the selected
+/// airfoils, a notice's Fit again) and a dialog's default button (for its
+/// dialog's) do not act then. A field not available or locked keeps none.
 pub fn holds_unreadable(ctx: &egui::Context, layer: egui::LayerId) -> bool {
     let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
     ctx.data(|d| d.get_temp::<Unreadable>(unreadable_id())).is_some_and(|u| u.0.values().any(|&(v, l, drawn)| v == viewport && l == layer && drawn + 1 >= pass))
