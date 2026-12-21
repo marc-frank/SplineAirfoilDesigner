@@ -967,8 +967,18 @@ impl App {
         }
     }
 
+    /// Where the shown fit's curve runs back on itself farthest between two
+    /// neighbouring points, and how far ([`ReportPanel::run_back`]); none
+    /// where it runs forward, or while the report panel is of another fit.
+    pub(crate) fn shown_run_back(&self) -> Option<(usize, f64)> {
+        let fit = self.fit()?;
+        self.report_panel.as_ref().filter(|p| p.key == fit_key(fit))?.run_back
+    }
+
     /// The verdict of the shown fit; none without one or while fitting, and
-    /// none of a mix, which was not fitted.
+    /// none of a mix, which was not fitted. With a tolerance, a fit meets it
+    /// as a tolerance search takes it: its deviation within it and its curve
+    /// running forward between every two neighbouring points.
     pub fn verdict(&self) -> Option<Verdict> {
         if self.fitting() {
             return None;
@@ -1003,6 +1013,19 @@ impl App {
             let args =
                 [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", at.clone().unwrap_or_default().into())];
             let short_args = [("tolerance", short(tolerance).into()), ("deviation", target.into())];
+            let airfoil = self.airfoil.as_ref();
+            let folded = self.shown_run_back().filter(|_| met).zip(airfoil).filter(|((point, _), a)| *point < a.coordinates.len());
+            if let Some(((point, distance), airfoil)) = folded {
+                let after = tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())]);
+                let metric = if metric == ToleranceMetric::RmsDeviation { "rms" } else { "max" };
+                let distance = number(distance, ".2e");
+                let args = [("metric", metric.into()), ("tolerance", short(tolerance).into()), ("distance", distance.as_str().into()), ("after", after.into())];
+                return Some(Verdict {
+                    lamp: Some(Glyph::LampMissed),
+                    short: tf("plots-verdict-runs-back", &[("distance", distance.as_str().into())]),
+                    full: tf("plots-verdict-runs-back-full", &args),
+                });
+            }
             return Some(if met {
                 Verdict { lamp: None, short: tf("plots-verdict-within", &short_args), full: tf("plots-verdict-within-full", &args) }
             } else {
@@ -1189,8 +1212,9 @@ impl App {
             ));
         }
         if let Some((tol, metric)) = tolerance {
-            // Of the deviation itself: a cancelled fit's last step may meet it.
-            let met = tolerance_met(&report, tol, metric);
+            // Of the deviation itself (a cancelled fit's last step may meet
+            // it), and of the curve running forward, as the verdict says.
+            let met = tolerance_met(&report, tol, metric) && self.shown_run_back().is_none();
             let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
             let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
             deviation.push(Fact { alert: !met, ..fact(label, value) });
@@ -1208,7 +1232,7 @@ impl App {
         }
         // A curve that runs back on itself between two points, which the
         // distances at the points do not show.
-        let back = self.report_panel.as_ref().and_then(|p| p.run_back).zip(self.airfoil.as_ref());
+        let back = self.shown_run_back().zip(self.airfoil.as_ref());
         let caution = back.map(|((_, distance), _)| tf("plots-caution-runs-back", &[("distance", number(distance, ".2e").into())]));
         if let (Some(((point, distance), airfoil)), Some(caution)) = (back, &caution) {
             deviation.push(Fact {
