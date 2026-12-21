@@ -19948,3 +19948,31 @@ fn an_aligned_airfoil_is_described_with_the_decimals_of_its_file() {
     let table = h.state_mut().point_table(1);
     assert_eq!(table.tables[0].1[0][1].len(), "1.000".len(), "listed with the decimals it has on its chord");
 }
+
+/// Auto on an exact airfoil of few points: the remainder of the noise
+/// measure's polynomial grows where the spacing doubles, so it is no noise,
+/// and the file's last decimal sets the tolerance, as with many points. A
+/// NACA 4424 with 18 points a side had 4.08e-4, "Set by the noise of the
+/// points", where its points are exact to 1e-6 (review reproduction ac10).
+#[test]
+fn auto_takes_no_coarse_spacing_for_noise() {
+    use egui_kittest::kittest::Queryable;
+    use spline_airfoil_designer::analysis::ToleranceSource;
+    for per_side in [18usize, 41, 81] {
+        let mut h = harness();
+        h.state_mut().new_naca_airfoil("4424", per_side, true);
+        h.run_steps(2);
+        {
+            let s = &mut h.state_mut().settings;
+            (s.tolerance_goal, s.auto_tolerance) = (true, true);
+        }
+        h.run_steps(4);
+        let points = h.state().airfoil.as_ref().unwrap().coordinates.clone();
+        let chord = spline_airfoil_designer::geometry::ChordFrame::of(&points).length;
+        let (t, source) = (h.state().settings.tolerance, h.state().tolerance_source);
+        // One unit of the last decimal, or the size where the chord is
+        // longer than 1, in chords.
+        assert!(source != Some(ToleranceSource::Noise) && (t * chord - 1e-6f64.max(1e-6 * chord)).abs() < 1e-15, "{per_side} a side: {t:e} {source:?}");
+        assert!(h.query_by_label("Set by the noise of the points").is_none(), "{per_side} a side");
+    }
+}
