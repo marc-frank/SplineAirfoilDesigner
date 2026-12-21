@@ -652,11 +652,22 @@ impl Report {
     /// The report as text: `title`, then a line per row (label, tab,
     /// value and its note in parentheses), then the junction table with tab
     /// separated columns; it pastes into a spreadsheet as cells. `curves`
-    /// are the fit's ([`Self::resolved_junctions`]). Of a mix (`of_mix`),
-    /// which was fitted to no points, without the deviations.
-    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool) -> String {
+    /// are the fit's ([`Self::resolved_junctions`]); `measured` are rows of
+    /// what is measured against the points and not kept in the report (how
+    /// far the curve runs back on itself, [`run_back`]), after its own.
+    /// Of a mix (`of_mix`), which was fitted to no points, without the
+    /// deviations and those.
+    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool, measured: &[ReportRow]) -> String {
         let mut lines = vec![title.to_string()];
-        for row in if of_mix { self.curve_rows() } else { self.rows() } {
+        let rows = if of_mix {
+            self.curve_rows()
+        } else {
+            let mut rows = self.deviation_rows();
+            rows.extend(measured.iter().cloned());
+            rows.extend(self.curve_rows());
+            rows
+        };
+        for row in rows {
             let note = match row.note {
                 Some(Note::Ok(t) | Note::Warn(t)) => format!(" ({t})"),
                 None => String::new(),
@@ -930,7 +941,7 @@ mod tests {
             let raw = report.fairness.as_ref().unwrap().junctions[0];
             assert!(raw.curvature_jump > 0.0 || raw.curvature_slope_jump > 0.0, "noise: {raw:?}");
             assert_eq!(report.junction_rows(&curves), [["1", "0", "0°", "0", "0"]], "{scale} {offset}: {raw:?}");
-            assert!(report.text("", &curves, false).ends_with("\n1\t0\t0°\t0\t0\n"));
+            assert!(report.text("", &curves, false, &[]).ends_with("\n1\t0\t0°\t0\t0\n"));
             // The log's cells hold what was measured, its texts say 0.
             let logged = |fit: &FitResult, report: Report| {
                 let result = FitResult { report: Some(report), ..fit.clone() };
@@ -1050,15 +1061,24 @@ mod tests {
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
-        let text = r.text("NACA 2412", &fit.curves(), false);
+        let text = r.text("NACA 2412", &fit.curves(), false, &[]);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
         assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");
         assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
         assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
         assert!(text.ends_with('\n'));
+        // A row measured beside the report (how far the curve runs back on
+        // itself) comes after its own deviation rows, before the curve's.
+        let back = ReportRow { label: "Runs back", value: "4.469e-02".into(), note: None };
+        let with = r.text("NACA 2412", &fit.curves(), false, std::slice::from_ref(&back));
+        let lines: Vec<&str> = with.lines().collect();
+        let at = |label: &str| lines.iter().position(|l| l.split('\t').next() == Some(label)).unwrap_or_else(|| panic!("{label} in {with}"));
+        assert!(at("Rounding error of the data") < at("Runs back") && at("Runs back") + 1 == at("Degree"), "{with}");
+        assert_eq!(lines[at("Runs back")], "Runs back\t4.469e-02");
         // Of a mix, without what is measured against the points.
-        let of_mix = r.text("NACA 2412", &fit.curves(), true);
+        let of_mix = r.text("NACA 2412", &fit.curves(), true, std::slice::from_ref(&back));
+        assert!(!of_mix.contains("Runs back"), "{of_mix}");
         assert_eq!(of_mix.lines().nth(1).map(|l| l.split('\t').next().unwrap()), Some("Degree"), "{of_mix}");
         assert!(!of_mix.contains("eviation") && !of_mix.contains("ounding") && text.ends_with(of_mix.strip_prefix("NACA 2412").unwrap()), "{of_mix}");
 

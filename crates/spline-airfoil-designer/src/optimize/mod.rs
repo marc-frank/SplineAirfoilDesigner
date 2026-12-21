@@ -227,11 +227,13 @@ pub enum SearchEnd {
     Within { tolerance: String },
     /// The search ran its most fits (`fits`) without meeting it; the
     /// closest fit had `counts` control points per section ("13, 12") and
-    /// was farthest from the data near `x` (x/c, three decimals).
-    FitsUsed { fits: usize, counts: String, x: String },
+    /// was farthest from the data near `x` (x/c, three decimals), or, where
+    /// `back` holds how far (in chords, as the message writes it), ran
+    /// back on itself by more than the tolerance and its deviation there.
+    FitsUsed { fits: usize, counts: String, x: String, back: Option<String> },
     /// The search reached `limit` control points, as many as the points of
     /// a section allow, without meeting it; the closest fit as above.
-    AtLimit { limit: usize, counts: String, x: String },
+    AtLimit { limit: usize, counts: String, x: String, back: Option<String> },
     /// The fitting library's search (`bspline_varpro::fit_to_tolerance`,
     /// as projects of the Python application hold it): the next refinement
     /// takes more control points than the limit allows, in each section
@@ -252,13 +254,23 @@ impl SearchEnd {
         match self {
             SearchEnd::Stopped => crate::i18n::t("core-search-stopped"),
             SearchEnd::Within { tolerance } => crate::i18n::tf("core-search-within", &[("tolerance", tolerance.as_str().into())]),
-            SearchEnd::FitsUsed { fits, counts, x } => crate::i18n::tf(
-                "core-search-not-reached-fits",
-                &[("fits", (*fits).into()), ("counts", counts.as_str().into()), ("x", x.as_str().into())],
+            SearchEnd::FitsUsed { fits, counts, x, back } => crate::i18n::tf(
+                if back.is_some() { "core-search-not-reached-fits-back" } else { "core-search-not-reached-fits" },
+                &[
+                    ("fits", (*fits).into()),
+                    ("counts", counts.as_str().into()),
+                    ("x", x.as_str().into()),
+                    ("back", back.as_deref().unwrap_or_default().into()),
+                ],
             ),
-            SearchEnd::AtLimit { limit, counts, x } => crate::i18n::tf(
-                "core-search-not-reached-limit",
-                &[("limit", (*limit).into()), ("counts", counts.as_str().into()), ("x", x.as_str().into())],
+            SearchEnd::AtLimit { limit, counts, x, back } => crate::i18n::tf(
+                if back.is_some() { "core-search-not-reached-limit-back" } else { "core-search-not-reached-limit" },
+                &[
+                    ("limit", (*limit).into()),
+                    ("counts", counts.as_str().into()),
+                    ("x", x.as_str().into()),
+                    ("back", back.as_deref().unwrap_or_default().into()),
+                ],
             ),
             SearchEnd::Refinement { sections } => {
                 crate::i18n::tf("core-search-not-reached-refinement", &[("sections", Self::held(sections).into())])
@@ -303,18 +315,31 @@ impl SearchEnd {
             )
             .unwrap()
         });
+        static FITS_BACK: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r"^Tolerance not reached in (\d+) fits; the closest fit, (.+) control points, runs back on itself by (\S+) near x (\S+)\.$",
+            )
+            .unwrap()
+        });
+        static LIMIT_BACK: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r"^Tolerance not reached: (\d+) control points are as many as the points of a section allow; the closest fit, (.+) control points, runs back on itself by (\S+) near x (\S+)\.$",
+            )
+            .unwrap()
+        });
         if stored == bspline_varpro::STOPPED {
             return Some(SearchEnd::Stopped);
         }
         if let Some(tolerance) = stored.strip_prefix("Within tolerance ").and_then(|t| t.strip_suffix('.')) {
             return Some(SearchEnd::Within { tolerance: tolerance.to_string() });
         }
-        let parts = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[3].to_string());
-        if let Some((Some(fits), counts, x)) = FITS.captures(stored).map(parts) {
-            return Some(SearchEnd::FitsUsed { fits, counts, x });
+        let parts = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[3].to_string(), None);
+        let back = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[4].to_string(), Some(c[3].to_string()));
+        if let Some((Some(fits), counts, x, back)) = FITS.captures(stored).map(parts).or_else(|| FITS_BACK.captures(stored).map(back)) {
+            return Some(SearchEnd::FitsUsed { fits, counts, x, back });
         }
-        if let Some((Some(limit), counts, x)) = LIMIT.captures(stored).map(parts) {
-            return Some(SearchEnd::AtLimit { limit, counts, x });
+        if let Some((Some(limit), counts, x, back)) = LIMIT.captures(stored).map(parts).or_else(|| LIMIT_BACK.captures(stored).map(back)) {
+            return Some(SearchEnd::AtLimit { limit, counts, x, back });
         }
         Self::parse_library(stored)
     }
@@ -921,9 +946,12 @@ pub(crate) mod tests {
     /// C3) folds a stretch of its lower side between two points and still
     /// converges within 1.4e-3 of every point: its curve runs back on
     /// itself, which the distances at the points do not show. That is
-    /// found, at the points between which it happens; a tolerance search
-    /// does not end on such a fit; a default fit of NACA 2412 runs forward
-    /// throughout.
+    /// found, at the points between which it happens. A tolerance search
+    /// refuses such a fit where it runs back by more than the tolerance, and
+    /// goes down from it while the deviations keep within the tolerance, as
+    /// fewer control points are the remedy: at twice the fit's largest
+    /// deviation it ends on 6, as before fits were judged by their run-back,
+    /// not on 11. A default fit of NACA 2412 runs forward throughout.
     #[test]
     fn a_fit_that_runs_back_on_itself_is_found_and_meets_no_tolerance() {
         let parsed = crate::io::parse_airfoil_text(include_str!("../../tests/fixtures/e472-uiuc.dat"), Some("e472-uiuc.dat")).unwrap();
@@ -953,14 +981,19 @@ pub(crate) mod tests {
         let chord = crate::geometry::ChordFrame::of(&airfoil.coordinates).length;
         assert!(back > 1e-2 && (back - fine / chord).abs() <= 1e-3 * back, "{back} against {}", fine / chord);
         assert!(report.max_deviation < 1.4e-3, "{}", report.max_deviation);
-        // A search from 10 with a tolerance the folded fit meets: it goes
-        // on, and ends on a fit that runs forward.
-        let search = OptimizationConfig { tolerance: Some(1.01 * report.max_deviation), ..fixed.clone() };
-        let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
-        let outcome = found.search.clone().unwrap();
-        assert!(outcome.count != 10, "{}", outcome.message);
-        if outcome.met {
-            assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &found.fit_result(0.0, false).unwrap().curves()), None);
+        // Searches from 10 with tolerances its deviation keeps within: the
+        // fold refuses the fit, and the searches end on fits that run back
+        // by no more than the tolerance, below 10 where a fit there meets it.
+        for (factor, ends_on) in [(2.0, 6), (1.01, 11)] {
+            let tolerance = factor * report.max_deviation;
+            let search = OptimizationConfig { tolerance: Some(tolerance), ..fixed.clone() };
+            let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
+            let outcome = found.search.clone().unwrap();
+            let counts: Vec<usize> = found.earlier.iter().map(|f| f.section_control_points[0].len()).collect();
+            let ended = crate::analysis::run_back(&airfoil.coordinates, &found.fit_result(0.0, false).unwrap().curves());
+            assert!(outcome.count != 10 && counts.first() == Some(&10), "{factor}: {} {counts:?}", outcome.message);
+            assert!(!outcome.met || ended.is_none_or(|(_, back)| back <= tolerance), "{factor}: {ended:?}");
+            assert!(outcome.met && outcome.count == ends_on, "{factor}: {} {}", outcome.count, outcome.message);
         }
         // NACA 2412, the same settings: no fold.
         let naca = naca2412();
@@ -1365,9 +1398,9 @@ pub(crate) mod tests {
             german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
             "Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt (Abschnitt 1: 12 von höchstens 10)."
         );
-        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into() }), "Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.");
-        assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into() }), "Die Suche endete nach 200 Anpassungen.");
-        assert_eq!(german(SearchEnd::FitsUsed { fits: 1, counts: "13".into(), x: "0.012".into() }), "Die Suche endete nach 1 Anpassung.");
+        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into(), back: None }), "Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into(), back: None }), "Die Suche endete nach 200 Anpassungen.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 1, counts: "13".into(), x: "0.012".into(), back: Some("2.40e-05".into()) }), "Die Suche endete nach 1 Anpassung.");
         // A list of sections not as the library writes it is not read.
         assert_eq!(SearchEnd::parse("Tolerance not reached: the next refinement takes more control points than the limit allows (soon)."), None);
     }

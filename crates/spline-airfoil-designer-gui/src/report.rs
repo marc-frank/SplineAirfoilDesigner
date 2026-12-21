@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report};
+use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report, ReportRow};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -610,7 +610,15 @@ impl App {
         let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
         let run = self.reported_run().map(|(_, r)| r);
         let curves = self.fit().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
-        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix));
+        // How far the curve runs back on itself, as the Deviation group
+        // says it: measured with the panel, not kept in the report.
+        let back = panel.run_back.zip(self.airfoil.as_ref()).map(|((point, distance), airfoil)| {
+            let value = number(distance, ".3e");
+            let after = (point < airfoil.coordinates.len())
+                .then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())]));
+            ReportRow { label: s("plots-fact-runs-back"), value: after.map_or_else(|| value.clone(), |a| format!("{value} ({a})")), note: None }
+        });
+        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix), back.as_slice());
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
@@ -976,9 +984,10 @@ impl App {
     }
 
     /// The verdict of the shown fit; none without one or while fitting, and
-    /// none of a mix, which was not fitted. With a tolerance, a fit meets it
-    /// as a tolerance search takes it: its deviation within it and its curve
-    /// running forward between every two neighbouring points.
+    /// none of a mix, which was not fitted. With a tolerance, of the
+    /// deviation it limits: a curve that runs back on itself between two
+    /// points is the Deviation group's caution, and only a tolerance search
+    /// refuses a fit for it, where it runs back by more than the tolerance.
     pub fn verdict(&self) -> Option<Verdict> {
         if self.fitting() {
             return None;
@@ -1013,19 +1022,6 @@ impl App {
             let args =
                 [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", at.clone().unwrap_or_default().into())];
             let short_args = [("tolerance", short(tolerance).into()), ("deviation", target.into())];
-            let airfoil = self.airfoil.as_ref();
-            let folded = self.shown_run_back().filter(|_| met).zip(airfoil).filter(|((point, _), a)| *point < a.coordinates.len());
-            if let Some(((point, distance), airfoil)) = folded {
-                let after = tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())]);
-                let metric = if metric == ToleranceMetric::RmsDeviation { "rms" } else { "max" };
-                let distance = number(distance, ".2e");
-                let args = [("metric", metric.into()), ("tolerance", short(tolerance).into()), ("distance", distance.as_str().into()), ("after", after.into())];
-                return Some(Verdict {
-                    lamp: Some(Glyph::LampMissed),
-                    short: tf("plots-verdict-runs-back", &[("distance", distance.as_str().into())]),
-                    full: tf("plots-verdict-runs-back-full", &args),
-                });
-            }
             return Some(if met {
                 Verdict { lamp: None, short: tf("plots-verdict-within", &short_args), full: tf("plots-verdict-within-full", &args) }
             } else {
@@ -1212,9 +1208,8 @@ impl App {
             ));
         }
         if let Some((tol, metric)) = tolerance {
-            // Of the deviation itself (a cancelled fit's last step may meet
-            // it), and of the curve running forward, as the verdict says.
-            let met = tolerance_met(&report, tol, metric) && self.shown_run_back().is_none();
+            // Of the deviation itself: a cancelled fit's last step may meet it.
+            let met = tolerance_met(&report, tol, metric);
             let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
             let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
             deviation.push(Fact { alert: !met, ..fact(label, value) });

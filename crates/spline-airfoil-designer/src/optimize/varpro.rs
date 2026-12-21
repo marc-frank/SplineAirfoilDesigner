@@ -162,18 +162,26 @@ struct Fitted {
     /// Where the data point farthest from the curve is along the chord
     /// (x/c).
     worst: f64,
-    /// Whether the curve runs back on itself between two neighbouring
-    /// points ([`crate::analysis::run_back`]): such a fit keeps within no
-    /// tolerance.
-    runs_back: bool,
+    /// How far the curve runs back on itself between two neighbouring
+    /// points at most, in chords (0 where it runs forward), and where along
+    /// the chord the first of the two is (x/c; [`crate::analysis::run_back`]).
+    run_back: f64,
+    back_at: f64,
     stopped: bool,
 }
 
 impl Fitted {
     /// Whether it meets `tolerance`: its deviation within it, and its curve
-    /// running forward between every two neighbouring points.
+    /// running back on itself by no more than it. A smaller run-back is the
+    /// report's caution, no reason to refuse the fit.
     fn meets(&self, tolerance: f64) -> bool {
-        self.fit.deviation <= tolerance && !self.runs_back
+        self.fit.deviation <= tolerance && self.run_back <= tolerance
+    }
+
+    /// By how much it misses a tolerance at least: the larger of its
+    /// deviation and its run-back.
+    fn miss(&self) -> f64 {
+        self.fit.deviation.max(self.run_back)
     }
 }
 
@@ -190,7 +198,7 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     let worst = (0..deviations.len()).fold(0, |b, i| if deviations[i] > deviations[b] { i } else { b });
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);
-    let runs_back = crate::analysis::run_back(&data, &result.curves()).is_some();
+    let back = crate::analysis::run_back(&data, &result.curves());
     let cut_short = result.stopped;
     let mut raw = raw(chain, result, relay.evaluations - before);
     raw.seconds = Some(began.elapsed().as_secs_f64());
@@ -198,13 +206,15 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     // A fit cut short is not reported as finished.
     let stopped = cut_short || relay.refit(&fit);
     let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
-    Ok(Fitted { fit, worst, runs_back, stopped })
+    let (run_back, back_at) = back.map_or((0.0, f64::NAN), |(i, distance)| (distance, chain.frame.along(data[i])));
+    Ok(Fitted { fit, worst, run_back, back_at, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
 /// at a corner takes of it what its points determine) whose fixed-count fit
-/// keeps every point within `tolerance` (in chords), its curve running
-/// forward between every two neighbouring points, at the settings' degree.
+/// keeps every point within `tolerance` (in chords) and runs back on itself
+/// by no more than it between two neighbouring points, at the settings'
+/// degree.
 fn search(
     config: &SplineConfig,
     options: &OptimizationConfig,
@@ -270,9 +280,13 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
     })
 }
 
-/// The search over the counts `low..=limit`: from the start count, one more
-/// at a time until a fit meets the tolerance, or one fewer at a time while
-/// they do. `one` makes the fit of a count.
+/// The search over the counts `low..=limit`. From a start count whose fit
+/// keeps within the tolerance, one fewer at a time while the fits do, and
+/// it ends on the fewest whose fit meets the tolerance ([`Fitted::meets`]):
+/// a curve that runs back on itself by more than the tolerance takes fewer
+/// control points, not more. From one whose fit misses it, or where no
+/// count down to there meets it, one more at a time from the start count
+/// until a fit meets it. `one` makes the fit of a count.
 fn search_counts(
     low: usize,
     limit: usize,
@@ -290,64 +304,68 @@ fn search_counts(
         let finished = fits.into_iter().map(|f| f.fit).collect();
         Ok(stopped_search(finished, partial, tolerance, relay.evaluations, began.elapsed().as_secs_f64()).expect("the fit it was stopped in"))
     };
+    // The fit that misses the tolerance least, of those made.
+    let closest = |fits: &[Fitted]| (0..fits.len()).fold(0, |b, i| if fits[i].miss() < fits[b].miss() { i } else { b });
 
     // The fit the search ends on, with whether it met the tolerance and why
     // (the message kept in English, as a project file stores it).
     let (chosen, met, end) = 'search: {
         let first = one(start, relay)?;
-        let first_met = first.meets(tolerance);
-        let first_stopped = first.stopped;
+        let (first_within, first_met, first_stopped) = (first.fit.deviation <= tolerance, first.meets(tolerance), first.stopped);
         fits.push(first);
         if first_stopped {
             return stopped(fits, relay);
         }
         let within = SearchEnd::Within { tolerance: bspline_varpro::numfmt::general6(tolerance) };
-        if first_met {
-            // Fewer while the tolerance holds.
-            let mut best = 0;
+        let mut best = first_met.then_some(0);
+        if first_within {
+            // Fewer while the deviations keep within the tolerance.
             for count in (low..start).rev() {
                 let fit = one(count, relay)?;
-                let (ok, stopped_here) = (fit.meets(tolerance), fit.stopped);
+                let (inside, ok, stopped_here) = (fit.fit.deviation <= tolerance, fit.meets(tolerance), fit.stopped);
                 fits.push(fit);
                 if stopped_here {
                     return stopped(fits, relay);
                 }
-                if !ok {
+                if !inside {
                     break;
                 }
-                best = fits.len() - 1;
+                if ok {
+                    best = Some(fits.len() - 1);
+                }
             }
+        }
+        if let Some(best) = best {
             break 'search (best, true, within.clone());
         }
-        let mut closest = 0;
-        // Where the closest fit is farthest from the data; its control
+        // Where the closest fit misses: by its run-back where that is the
+        // larger miss, else where it is farthest from the data; its control
         // points per section ("13, 12" where a section at a corner takes
         // fewer).
         let near = |f: &Fitted| {
             let counts: Vec<usize> = f.fit.raw.section_control_points.iter().map(Vec::len).collect();
-            (crate::formatting::section_counts(&counts), format!("{:.3}", f.worst))
+            let back = (f.run_back > f.fit.deviation).then(|| crate::formatting::number(f.run_back, ".2e"));
+            let x = if back.is_some() { f.back_at } else { f.worst };
+            (crate::formatting::section_counts(&counts), format!("{x:.3}"), back)
         };
         for count in start + 1..=limit {
             if fits.len() >= MAX_FITS {
-                let (counts, x) = near(&fits[closest]);
-                break 'search (closest, false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x });
+                let (counts, x, back) = near(&fits[closest(&fits)]);
+                break 'search (closest(&fits), false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x, back });
             }
             let fit = one(count, relay)?;
-            let (deviation, met, stopped_here) = (fit.fit.deviation, fit.meets(tolerance), fit.stopped);
+            let (met, stopped_here) = (fit.meets(tolerance), fit.stopped);
             fits.push(fit);
-            let index = fits.len() - 1;
             if stopped_here {
                 return stopped(fits, relay);
             }
             if met {
-                break 'search (index, true, within.clone());
-            }
-            if deviation < fits[closest].fit.deviation {
-                closest = index;
+                break 'search (fits.len() - 1, true, within.clone());
             }
         }
-        let (counts, x) = near(&fits[closest]);
-        (closest, false, SearchEnd::AtLimit { limit, counts, x })
+        let index = closest(&fits);
+        let (counts, x, back) = near(&fits[index]);
+        (index, false, SearchEnd::AtLimit { limit, counts, x, back })
     };
     let fits = fits.into_iter().map(|f| f.fit).collect();
     Ok(ended_search(fits, chosen, met, end.stored(), relay.evaluations, began.elapsed().as_secs_f64()))

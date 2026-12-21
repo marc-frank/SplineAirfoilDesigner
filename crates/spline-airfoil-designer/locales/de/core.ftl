@@ -269,7 +269,9 @@ core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-
 # Wie eine Toleranzsuche endete. In Projektdateien englisch gespeichert;
 # das Fenster zeigt sie in seiner Sprache. $counts sind die Kontrollpunkte
 # je Abschnitt („13, 12“), $x das x/c, wo die genaueste Anpassung am
-# weitesten abweicht.
+# weitesten abweicht, oder, in den -back-Meldungen, wo sie um $back der
+# Profiltiefe auf sich selbst zurückläuft, mehr als die Toleranz und ihre
+# Abweichung.
 core-search-stopped = Abgebrochen.
 core-search-within = Innerhalb der Toleranz { $tolerance }.
 core-search-not-reached-fits =
@@ -281,6 +283,16 @@ core-search-not-reached-limit =
     { $limit ->
         [one] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
        *[other] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+    }
+core-search-not-reached-fits-back =
+    { $fits ->
+        [one] Toleranz nach { $fits } Anpassung nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
+       *[other] Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
+    }
+core-search-not-reached-limit-back =
+    { $limit ->
+        [one] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
+       *[other] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
     }
 # Was eine Suche beendete, die ihre Toleranz nicht erreichte, als Satz.
 core-search-reason-fits =
