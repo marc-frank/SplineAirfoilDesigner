@@ -451,8 +451,32 @@ pub fn legend_arrow(
     response.on_hover_text(tooltip)
 }
 
+/// Where the control that answers Enter itself and had the keys last is
+/// kept ([`answers_enter`]).
+fn answers_enter_id() -> egui::Id {
+    egui::Id::unique("answers_enter")
+}
+
+/// A control that answers Enter itself, as a click, while it has the keys
+/// (a dialog's button, a link, an icon, a number field's chevron, a plot's
+/// autoscale button): a dialog's default button then leaves that Enter to
+/// it ([`enter_answered_by_another`]). A check box does not answer Enter.
+pub(crate) fn answers_enter(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        ui.ctx().data_mut(|d| d.insert_temp(answers_enter_id(), response.id));
+    }
+}
+
+/// Whether the control with the keys answers Enter itself
+/// ([`answers_enter`]) and is another than `id`.
+pub(crate) fn enter_answered_by_another(ui: &Ui, id: egui::Id) -> bool {
+    ui.memory(|m| m.focused()).is_some_and(|f| f != id && ui.ctx().data(|d| d.get_temp::<egui::Id>(answers_enter_id())) == Some(f))
+}
+
 /// A checkbox: a 14-point box (field fill, edge border; checked, ink with
-/// a check in the sheet colour), 8 points, then its text.
+/// a check in the sheet colour), 8 points, then its text. A click, Space
+/// or a screen reader checks and clears it, not Enter: its response says
+/// so by `changed` (egui's `clicked` holds on Enter too).
 pub fn checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, text: impl Into<RichText>) -> Response {
     tristate_checkbox(ui, p, checked, false, text)
 }
@@ -480,7 +504,13 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
     let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
     let height = galley.size().y.max(BOX);
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    if response.clicked() {
+    // The pointer, Space and a screen reader's click check and clear it.
+    // Enter, which egui takes for a click too, does not: it is left to
+    // the window the box is in (a dialog presses its default button).
+    let toggled = response.clicked()
+        && (response.clicked_by(egui::PointerButton::Primary)
+            || ui.input(|i| i.key_pressed(Key::Space) || i.has_accesskit_action_request(response.id, egui::accesskit::Action::Click)));
+    if toggled {
         *checked = !*checked;
         response.mark_changed();
     }
@@ -1473,6 +1503,8 @@ fn number_body(
                 egui::Rect::from_min_size(arrow_rect.min + Vec2::new(0.0, half), Vec2::new(arrows, half))
             };
             let arrow = ui.interact(r, id.with(k), Sense::click());
+            // With the keys, Enter steps it as a click does, and is its own.
+            answers_enter(ui, &arrow);
             hovered |= arrow.hovered();
             steps.push((r, glyph, arrow.is_pointer_button_down_on(), arrow.has_focus()));
             if arrow.clicked() {

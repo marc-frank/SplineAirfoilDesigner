@@ -3498,6 +3498,181 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
+/// Tab from the control that has the keys on to the one named `label`.
+fn tab_to(h: &mut Harness<'static, App>, label: &str) {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for _ in 0..16 {
+        if h.query_all_by_label(label).any(|n| n.accesskit_node().is_focused()) {
+            return;
+        }
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+    }
+    panic!("Tab reaches no {label:?}");
+}
+
+/// Enter belongs to the control that has the keys. A check box is checked
+/// and cleared by a click or Space, not by Enter, which the dialog's
+/// default button takes: Export CAD writes the choice it shows, the box
+/// as Space left it, and the load window loads with its box as shown. A
+/// number field's chevron and the preview's autoscale button answer Enter
+/// as a click, alone: Scale, and Points per side of Save fitted airfoil
+/// and of New NACA airfoil, step and their dialogs stay open; the load
+/// window shows the whole airfoil again and loads nothing. In Preferences
+/// Enter on the check box presses Close (review finding 71).
+#[test]
+fn enter_on_a_check_box_presses_the_default_and_on_a_chevron_steps() {
+    use crate::dialogs::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    // The files written since the last look, taken away.
+    let written = || {
+        let files: Vec<std::path::PathBuf> = std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        files.iter().for_each(|f| std::fs::remove_file(f).unwrap());
+        files.len()
+    };
+    let cad = |h: &Harness<'static, App>| match &h.state().dialog {
+        Some(Dialog::Cad(c)) => Some(c.clone()),
+        _ => None,
+    };
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, false);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    // Close a blunt trailing edge with a line, checked at first: Space
+    // clears it, and Enter exports without the line.
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    assert!(cad(&h).unwrap().close_te);
+    tab_to(&mut h, "Close a blunt trailing edge with a line");
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(!cad(&h).unwrap().close_te, "Space clears it");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(h.state().dialog.is_none() && h.state().status.starts_with("Exported "), "{}", h.state().status);
+    assert!(!h.state().store.bool("cad_close_te", true), "exported as shown: without the line");
+    assert_eq!(written(), 1);
+    // 250 typed in Scale; Tab gives the keys to its up chevron, which
+    // Enter steps to 500, exporting nothing.
+    h.state_mut().on_export_cad();
+    h.run_steps(4);
+    tab_to_field(&mut h);
+    type_in_field(&mut h, "250");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(cad(&h).unwrap().scale, 250.0, "Tab took what was typed");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert_eq!(cad(&h).map(|c| c.scale), Some(500.0), "the chevron stepped the scale, the dialog open: {}", h.state().status);
+    assert_eq!(written(), 0, "nothing exported");
+    // Enter on a check box exports the scale shown, the box as it was.
+    let merge = cad(&h).unwrap().merge;
+    tab_to(&mut h, "Merge sections into one curve");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(h.state().dialog.is_none(), "{}", h.state().status);
+    assert_eq!(h.state().store.float("cad_scale", 1.0), 500.0);
+    assert_eq!(h.state().store.bool("cad_merge", !merge), merge, "exported with the box as shown");
+    assert_eq!(written(), 1);
+    // Points per side of Save fitted airfoil: its up chevron steps it, and
+    // nothing is saved.
+    h.state_mut().on_save_airfoil();
+    h.run_steps(4);
+    let per_side = |h: &Harness<'static, App>| match &h.state().dialog {
+        Some(Dialog::PointsPerSide { value }) => Some(*value),
+        _ => None,
+    };
+    let before = per_side(&h).unwrap();
+    tab_to_field(&mut h);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert_eq!(per_side(&h), Some(before + 1), "{}", h.state().status);
+    assert_eq!(written(), 0, "nothing saved");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    // New NACA airfoil alike: no airfoil is made.
+    h.state_mut().on_new_naca();
+    h.run_steps(4);
+    let naca = |h: &Harness<'static, App>| match &h.state().dialog {
+        Some(Dialog::Naca(n)) => Some(n.per_side),
+        _ => None,
+    };
+    let before = naca(&h).unwrap();
+    // The digits, then Points per side, then its up chevron.
+    tab_to_field(&mut h);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert_eq!(naca(&h), Some(before + 1), "{}", h.state().status);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    // Preferences: Enter on its check box presses Close, the box as it was.
+    let profiles = h.state().explorer.profiles;
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    tab_to(&mut h, "Show each airfoil's outline in the log");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().preferences.is_none(), "Close took the Enter");
+    assert_eq!(h.state().explorer.profiles, profiles, "the box as it was");
+    // The load window: the box has the keys first; Space checks it, Enter
+    // loads with it.
+    let text = drawn_naca(1.0, 0.0, (0.0, 0.0), 6);
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    assert!(!load_window(&h).align);
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(load_window(&h).align, "Space checks the box");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "Enter loads");
+    assert!(h.state().store.bool("load/align", false), "loaded with the box as shown");
+    // Its preview zoomed: Shift+Tab from the box gives the keys to the
+    // autoscale button, which Enter presses alone.
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    if let Some(Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
+        r.view.hold(None);
+    }
+    h.run_steps(2);
+    assert!(!load_window(&h).view.follow);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(matches!(h.state().dialog, Some(Dialog::ReadReport(_))), "nothing loaded: {}", h.state().status);
+    assert!(load_window(&h).view.follow, "the whole airfoil again");
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
+/// A check box of the log's column popup is checked and cleared by Space,
+/// not by Enter: Enter on All values closes the popup, every value as it
+/// was, as Enter does anywhere in it but the condition (review finding
+/// 71).
+#[test]
+fn enter_on_a_check_box_of_the_column_popup_closes_it() {
+    let mut h = small_project(1500.0, 950.0);
+    let column = crate::runs::column_named("Control points").unwrap();
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(3);
+    let excluded = |h: &Harness<'static, App>| h.state().explorer.grid.popup.as_ref().map(|p| p.excluded.len());
+    tab_to(&mut h, "All values");
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(excluded(&h).is_some_and(|n| n >= 3), "Space clears every value, 8, 10 and 12 among them: {:?}", excluded(&h));
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(excluded(&h), Some(0), "and checks them again");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!h.state().explorer.grid.popup_open(), "Enter closes the popup");
+    assert!(!h.state().explorer.grid.filters.is_set(), "every value as it was: {:?}", h.state().explorer.grid.filters.excluded);
+}
+
 /// In the settings column Enter on a number the field cannot read keeps it
 /// with the keys and its reason, and Ctrl+Enter fits nothing then; Esc
 /// drops it. Esc drops a number typed too: 4 over 10 control points leaves
