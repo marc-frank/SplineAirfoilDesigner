@@ -1500,12 +1500,21 @@ fn a_filter_glyph_closes_its_open_drop_down() {
     assert_eq!(open(&h), Some(second));
 }
 
+/// A save of the open project that the browser is to answer later, booked
+/// as the browser's save `number` is from its beginning: of the project as
+/// it is now, with `then` to go on once it is saved.
+pub(crate) fn browser_save(h: &mut Harness<'static, App>, number: u64, then: Option<Box<dyn FnOnce(&mut App)>>) {
+    let app = h.state_mut();
+    let (project, stamp) = (app.projects.id, app.projects.stamp);
+    app.saved_later.push(crate::actions::SavedLater { number, project, stamp, then });
+}
+
 /// A save the browser finishes in its own time: the project is saved, and
 /// what waited for the save goes on, only if nothing changed since the text
 /// that was written was made.
 #[test]
 fn a_save_finished_later_is_of_the_project_as_it_was() {
-    use crate::actions::SavedLater;
+    use crate::actions::SaveAnswer;
     let made = || {
         let mut h = harness();
         h.state_mut().new_naca_airfoil("2412", 41, true);
@@ -1518,10 +1527,9 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     let went_on: Box<dyn FnOnce(&mut App)> = Box::new(|app| app.set_status("Went on"));
     // Nothing changed: saved, and the action that waited goes on.
     let mut h = made();
-    let stamp = h.state().projects.stamp;
-    h.state_mut().saved_later = Some(SavedLater { stamp, then: Some(went_on) });
-    h.state_mut().project_saved("fsa/1/saved.asfproj".into());
-    assert!(!h.state().projects.modified && h.state().saved_later.is_none());
+    browser_save(&mut h, 1, Some(went_on));
+    h.state_mut().save_answered(1, SaveAnswer::Written("fsa/1/saved.asfproj".into()));
+    assert!(!h.state().projects.modified && h.state().saved_later.is_empty());
     assert_eq!(h.state().status, "Went on");
     assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/1/saved.asfproj")));
     // Its file is of format 4 now: a later Save does not ask to convert it.
@@ -1530,15 +1538,81 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     // A fit ended while the browser wrote: its run is not in the file, the
     // project stays unsaved and nothing goes on.
     let mut h = made();
-    let stamp = h.state().projects.stamp;
-    h.state_mut().saved_later = Some(SavedLater { stamp, then: Some(Box::new(|app| app.set_status("Went on"))) });
+    browser_save(&mut h, 2, Some(Box::new(|app| app.set_status("Went on"))));
     h.state_mut().settings.control_points.value.set(12);
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    h.state_mut().project_saved("fsa/1/saved.asfproj".into());
+    h.state_mut().save_answered(2, SaveAnswer::Written("fsa/1/saved.asfproj".into()));
     assert!(h.state().projects.modified, "the second run is not saved");
-    assert_ne!(h.state().status, "Went on");
+    assert_eq!(h.state().status, "Saved saved.asfproj");
+}
+
+/// The browser answers each save of the project by the save's number, in
+/// its own time: the answer counts for the project that save was of, as
+/// it was when the saving began, whatever the window shows by then and
+/// whichever of two saves is answered first.
+#[test]
+fn a_late_answer_counts_for_its_own_save_and_project() {
+    use crate::actions::{SaveAnswer, SavedLater};
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    // Saved, but given up for a new project before the browser answered:
+    // the answer gives the new project no file, leaves its changes
+    // unsaved and does not go on with what waited for the save.
+    let old = h.state().projects.id;
+    browser_save(&mut h, 1, Some(Box::new(|app| app.set_status("Went on"))));
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    h.get_by_label("Don't save").click();
+    h.run_steps(3);
+    let new = h.state().projects.id;
+    assert_ne!(new, old);
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    assert!(h.state().projects.modified);
+    h.state_mut().save_answered(1, SaveAnswer::Written("fsa/1/old.asfproj".into()));
+    assert_eq!(h.state().status, "Saved old.asfproj");
+    assert!(h.state().projects.path.is_none() && h.state().projects.modified);
+    // The old project's file was changed by something else meanwhile: said,
+    // not asked, as the open project would be saved over it.
+    h.state_mut().saved_later.push(SavedLater { number: 2, project: old, stamp: 0, then: None });
+    h.state_mut().save_answered(2, SaveAnswer::Changed("fsa/1/old.asfproj".into()));
+    assert!(h.state().dialog.is_none() && h.state().saved_later.is_empty());
+    assert_eq!(h.state().status, "old.asfproj was not saved: another window or program changed it since it was opened or last saved here.");
+    // An answer to no save the window knows of leaves the project as it is.
+    h.state_mut().save_answered(9, SaveAnswer::Written("fsa/9/other.asfproj".into()));
+    assert!(h.state().projects.path.is_none() && h.state().projects.modified);
+    // Two saves before either is answered, the project changed between
+    // them. The later answered first: saved, to its file; the earlier one
+    // answered after does not put its file, of the project as it was, in
+    // that one's place.
+    browser_save(&mut h, 3, None);
+    h.state_mut().new_naca_airfoil("4412", 41, true);
+    h.run_steps(2);
+    browser_save(&mut h, 4, None);
+    h.state_mut().save_answered(4, SaveAnswer::Written("fsa/4/later.asfproj".into()));
+    assert!(!h.state().projects.modified);
+    h.state_mut().save_answered(3, SaveAnswer::Written("fsa/3/earlier.asfproj".into()));
+    assert!(!h.state().projects.modified);
+    assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/4/later.asfproj")));
+    // In the other order: the earlier answer leaves the change unsaved,
+    // the later one saves it.
+    browser_save(&mut h, 5, None);
+    h.state_mut().new_naca_airfoil("6412", 41, true);
+    h.run_steps(2);
+    browser_save(&mut h, 6, Some(Box::new(|app| app.set_status("Went on"))));
+    h.state_mut().save_answered(5, SaveAnswer::Written("fsa/5/earlier.asfproj".into()));
+    assert!(h.state().projects.modified, "the change is not in that file");
+    assert!(h.state().saved_later.iter().any(|l| l.number == 6 && l.then.is_some()), "the later save keeps what waits for it");
+    h.state_mut().save_answered(6, SaveAnswer::Written("fsa/6/later.asfproj".into()));
+    assert!(!h.state().projects.modified && h.state().saved_later.is_empty());
+    assert_eq!(h.state().status, "Went on");
+    assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/6/later.asfproj")));
 }
 
 /// What the mistakes window's preview shows for `parsed` placed in
@@ -6995,7 +7069,6 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
 /// open too, as that file holds it now (review finding 172).
 #[test]
 fn opening_the_open_project_again_keeps_the_work() {
-    use crate::actions::SavedLater;
     use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     const KEPT: &str = "Saved a.splineairfoil; it is the project that is open";
@@ -7064,7 +7137,7 @@ fn opening_the_open_project_again_keeps_the_work() {
     assert!(!h.state().projects.modified);
     assert_eq!(h.state().status, "Opened a.splineairfoil with 4 airfoils and 1 run");
     // A project without a file, saved over the file being opened: Save
-    // goes on once Save as has written it, here as the browser ends a
+    // goes on once Save as has written it, here as the browser answers a
     // save (the desktop's file picker cannot be driven in a test).
     let mut unnamed = harness();
     added(&mut unnamed, "4412");
@@ -7073,9 +7146,8 @@ fn opening_the_open_project_again_keeps_the_work() {
     let Some(Dialog::Confirm(question)) = unnamed.state_mut().dialog.take() else { panic!("asked first") };
     assert!(question.save_first);
     save_project(unnamed.state().projects.file.as_ref().unwrap(), &path);
-    let stamp = unnamed.state().projects.stamp;
-    unnamed.state_mut().saved_later = Some(SavedLater { stamp, then: Some(question.then) });
-    unnamed.state_mut().project_saved(path.clone());
+    browser_save(&mut unnamed, 1, Some(question.then));
+    unnamed.state_mut().save_answered(1, crate::actions::SaveAnswer::Written(path.clone()));
     unnamed.run_steps(3);
     assert_eq!(in_file(), (vec!["NACA 4412".to_string()], 0));
     assert_eq!(names(&unnamed), ["NACA 4412"]);

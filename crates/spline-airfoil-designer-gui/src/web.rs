@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use wasm_bindgen::{JsCast, JsValue};
 
-use crate::actions::ReadFile;
+use crate::actions::{ReadFile, SaveAnswer};
 
 /// What arrived for the window.
 pub enum Incoming {
@@ -22,15 +22,14 @@ pub enum Incoming {
     Files { files: Vec<ReadFile>, folders: Vec<String> },
     /// The clipboard's text.
     Text(String),
-    /// A save finished; `project` when it was the project's file.
-    Saved { path: String, project: bool },
-    /// The picker that asked where to save was cancelled; `project` when
-    /// it was asked for the project's file.
-    Cancelled { project: bool },
-    /// The project's file `path` was not saved over: something else wrote
-    /// it since the page read it or last wrote it (another tab, another
-    /// program), and the file is as it was.
-    Changed { path: String },
+    /// A save of an exported file finished, to `path`.
+    Saved { path: String },
+    /// The picker that asked where to save an exported file, or what
+    /// folder to save into, was cancelled.
+    Cancelled,
+    /// How the save `save` of the project went ([`SaveSink::number`]),
+    /// whether it ended or was given up.
+    ProjectSave { save: u64, answer: SaveAnswer },
     /// Something failed.
     Failed(String),
     /// A folder was chosen to save the splines of the selected runs into
@@ -41,10 +40,6 @@ pub enum Incoming {
     /// `folder` (its name): how many, how many were skipped as there
     /// already, and the files that failed with why.
     SplinesWritten { folder: String, saved: usize, skipped: usize, failed: Vec<(String, String)> },
-    /// A save of the project that did not end had a file chosen in the
-    /// picker, which the browser empties as soon as it is chosen: what to
-    /// add to the status line about it.
-    Emptied(String),
 }
 
 /// The path of a file or folder picked through web/fs.js.
@@ -302,7 +297,7 @@ pub fn pick_save_folder() {
                 let names = js_sys::Array::from(&field(&v, "names")).iter().filter_map(|n| n.as_string()).collect();
                 Incoming::SaveFolder { id: text_field(&v, "id"), name: text_field(&v, "name"), names }
             }
-            Ok(_) => Incoming::Cancelled { project: false },
+            Ok(_) => Incoming::Cancelled,
             Err(e) => Incoming::Failed(tf("actions-web-choose-folder-failed", &[("reason", e.into())])),
         });
     });
@@ -373,8 +368,8 @@ pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Sa
     let args = vec![JsValue::from_str(name), JsValue::from_str(filter), extensions(exts), JsValue::from_str(text)];
     wasm_bindgen_futures::spawn_local(async move {
         deliver(match call("saveAs", args).await {
-            Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: false },
-            Ok(_) => Incoming::Cancelled { project: false },
+            Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")) },
+            Ok(_) => Incoming::Cancelled,
             Err(e) => Incoming::Failed(tf("actions-web-save-failed", &[("reason", e.into())])),
         });
     });
@@ -390,9 +385,13 @@ pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Sa
 /// bytes wait for the file. Dropped before its end (Cancel, a failure), the
 /// save is aborted: a file saved over stays as it was, but a file chosen
 /// in the picker was emptied by the browser when it was chosen and stays
-/// empty, which arrives as `Emptied`.
+/// empty. Every save but a download is answered later, by its number
+/// (`Incoming::ProjectSave`): how it ended, or that it was given up.
 pub struct SaveSink {
+    /// The save's token with web/fs.js.
     token: JsValue,
+    /// The token as a number: no other save of the page has it.
+    number: u64,
     /// The path saved to, as the app knows it.
     path: String,
     /// Gathered for a download, which ends at once.
@@ -410,13 +409,14 @@ impl SaveSink {
     /// now (the picker answers later), else as the download of the name.
     /// A file something else wrote since the page read it or last wrote it
     /// is saved over only with `replace`: else it stays as it was, which
-    /// arrives as `Changed`.
+    /// arrives as [`SaveAnswer::Changed`].
     pub fn begin(path: &str, filter: &str, exts: &[&str], replace: bool) -> Result<Self, String> {
         let id = fsa_id(path).map_or(JsValue::NULL, JsValue::from_str);
         let download = id.is_null() && !files_supported();
         let args = [id, JsValue::from_str(&name_of(path)), JsValue::from_str(filter), extensions(exts), JsValue::from_bool(replace)];
-        let token = call_sync("beginSave", &args).filter(|t| !t.is_undefined()).ok_or_else(|| crate::i18n::t("actions-web-cannot-save"))?;
-        Ok(SaveSink { token, path: path.to_string(), download, cancelled: false, waiting: std::cell::Cell::new(0.0), ended: false })
+        let token = call_sync("beginSave", &args).filter(|t| t.as_f64().is_some()).ok_or_else(|| crate::i18n::t("actions-web-cannot-save"))?;
+        let number = token.as_f64().unwrap_or_default() as u64;
+        Ok(SaveSink { token, number, path: path.to_string(), download, cancelled: false, waiting: std::cell::Cell::new(0.0), ended: false })
     }
 
     /// At most this many bytes wait in JavaScript's memory for the file
@@ -428,6 +428,12 @@ impl SaveSink {
     /// goes nowhere.
     pub fn cancelled(&self) -> bool {
         self.cancelled
+    }
+
+    /// The number the answer to the save carries (`Incoming::ProjectSave`);
+    /// None for a download, which ends at once and is not answered.
+    pub fn number(&self) -> Option<u64> {
+        (!self.download).then_some(self.number)
     }
 
     /// More than [`Self::HELD`] bytes wait for the file: nothing more is
@@ -444,26 +450,26 @@ impl SaveSink {
     }
 
     /// Ends the save: true when it is done now (a download), false when
-    /// the browser writes the file in its own time and then says so, as
-    /// `Saved`, `Changed`, `Cancelled` or `Failed`.
+    /// the browser writes the file in its own time and then answers the
+    /// save's number with [`SaveAnswer::Written`], `Changed`, `Cancelled`
+    /// or `Failed`.
     pub fn end(mut self) -> bool {
         self.ended = true;
         let promise = call_sync("endSave", std::slice::from_ref(&self.token));
-        if self.download {
-            return true;
-        }
+        let Some(save) = self.number() else { return true };
         let path = std::mem::take(&mut self.path);
         wasm_bindgen_futures::spawn_local(async move {
+            let failed = |why: String| SaveAnswer::Failed(tf("actions-web-save-failed", &[("reason", why.into())]));
             let answer = match promise {
-                Some(p) => wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p)).await.map_err(|e| why(&e)),
-                None => Err(crate::i18n::t("actions-web-cannot-save")),
+                Some(p) => match wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p)).await {
+                    Ok(v) if field(&v, "changed").as_bool() == Some(true) => SaveAnswer::Changed(path.into()),
+                    Ok(v) if v.is_object() => SaveAnswer::Written(fsa_path(&text_field(&v, "id"), &text_field(&v, "name")).into()),
+                    Ok(_) => SaveAnswer::Cancelled,
+                    Err(e) => failed(why(&e)),
+                },
+                None => failed(crate::i18n::t("actions-web-cannot-save")),
             };
-            deliver(match answer {
-                Ok(v) if field(&v, "changed").as_bool() == Some(true) => Incoming::Changed { path },
-                Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: true },
-                Ok(_) => Incoming::Cancelled { project: true },
-                Err(e) => Incoming::Failed(tf("actions-web-save-failed", &[("reason", e.into())])),
-            });
+            deliver(Incoming::ProjectSave { save, answer });
         });
         false
     }
@@ -497,14 +503,18 @@ impl Drop for SaveSink {
             return;
         }
         // The answer comes once the picker has answered: what to say of a
-        // file it chose, which is left empty.
-        let Some(promise) = call_sync("abortSave", std::slice::from_ref(&self.token)) else { return };
+        // file it chose, which is left empty. A download is not answered.
+        let number = self.number();
+        let given_up = move |emptied: Option<String>| {
+            if let Some(save) = number {
+                deliver(Incoming::ProjectSave { save, answer: SaveAnswer::GivenUp { emptied: emptied.map(|name| left_empty(&name)) } });
+            }
+        };
+        let Some(promise) = call_sync("abortSave", std::slice::from_ref(&self.token)) else { return given_up(None) };
         wasm_bindgen_futures::spawn_local(async move {
             // The name of the file left empty, if any.
             let emptied = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.ok().and_then(|v| v.as_string());
-            if let Some(name) = emptied.filter(|n| !n.is_empty()) {
-                deliver(Incoming::Emptied(left_empty(&name)));
-            }
+            given_up(emptied.filter(|n| !n.is_empty()));
         });
     }
 }

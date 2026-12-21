@@ -277,7 +277,7 @@ type ProjectSink = crate::web::SaveSink;
 /// saving up (dropping it) leaves a file saved over as it was. The one
 /// exception is a file chosen in the browser's save picker: Chrome and Edge
 /// empty it as soon as it is chosen, so it is left empty, and the app says
-/// so (`crate::web::Incoming::Emptied`).
+/// so ([`SaveAnswer::GivenUp`]).
 pub struct Saving {
     writer: ProjectWriter<ProjectSink>,
     path: PathBuf,
@@ -343,15 +343,40 @@ impl Saving {
     }
 }
 
-/// A save the browser finishes later (it asks where to save, or writes
-/// the file in its own time, and then says so): what the save was of, and
-/// what goes on when it is done.
+/// A save of the project that the browser answers later (it asks where to
+/// save, and writes the file in its own time): from its beginning until the
+/// browser says how it went ([`App::save_answered`]). Which save it is, the
+/// project it is of and how that project was, and what goes on when it is
+/// saved.
 pub struct SavedLater {
-    /// The project's stamp when its bytes were made: what changed since is
+    /// The browser's number of the save, which its answer carries.
+    pub number: u64,
+    /// The project saved ([`crate::explorer::Projects::id`]).
+    pub project: u64,
+    /// The project's stamp when the saving began: what changed since is
     /// not in the file.
     pub stamp: u64,
     /// The action that asked whether to save first.
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
+}
+
+/// How a save of the project went, as the browser says once it knows.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub enum SaveAnswer {
+    /// The file `path` holds the project now.
+    Written(PathBuf),
+    /// Not saved over the file `path`: something else wrote it since the
+    /// page read it or last wrote it (another tab, another program), and
+    /// the file is as it was.
+    Changed(PathBuf),
+    /// The picker that asked where to save was cancelled.
+    Cancelled,
+    /// It failed: why, as the status line says it.
+    Failed(String),
+    /// Given up before it ended (Cancel, or a failure the status line
+    /// already says): what to say of a file the picker chose, which is
+    /// left empty, if there is one.
+    GivenUp { emptied: Option<String> },
 }
 
 /// Where a project comes from: a file, or the bytes of one the browser read.
@@ -1829,7 +1854,7 @@ impl App {
     }
 
     pub fn reset_project(&mut self) {
-        self.projects = crate::explorer::Projects::default();
+        self.projects = crate::explorer::Projects::new();
         self.projects.touch();
         self.forget_mix();
         self.measuring = None;
@@ -1954,7 +1979,7 @@ impl App {
         let last = project.runs.iter().rfind(|r| !r.is_mix()).map(|r| (**r).clone());
         let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
-        self.projects = crate::explorer::Projects::default();
+        self.projects = crate::explorer::Projects::new();
         self.forget_mix();
         self.explorer.forget_open_rows();
         self.projects.file = Some(project);
@@ -2069,8 +2094,7 @@ impl App {
     /// the file's place ([`Self::ask_to_replace_changed`]).
     pub fn save_project_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(path) = self.projects.path.clone().filter(|_| self.projects.file.is_some()) else {
-            self.on_save_project_as();
-            return self.go_on_when_saved(then);
+            return self.save_project_as_then(then);
         };
         #[cfg(not(target_arch = "wasm32"))]
         if self.projects.seen.is_some_and(|seen| project::FileMark::of(&path).is_some_and(|now| now != seen)) {
@@ -2088,8 +2112,7 @@ impl App {
         if older && !replace {
             return self.ask_to_convert(path, then);
         }
-        self.begin_saving(path, false, replace);
-        self.go_on_when_saved(then);
+        self.begin_saving(path, false, replace, then);
     }
 
     /// Before the project's file is saved over where something else wrote
@@ -2109,10 +2132,7 @@ impl App {
             destructive: true,
             other: Some(i18n::t("actions-save-as")),
             other_destructive: false,
-            otherwise: Some(Box::new(move |app: &mut App| {
-                app.on_save_project_as();
-                app.go_on_when_saved(elsewhere.borrow_mut().take());
-            })),
+            otherwise: Some(Box::new(move |app: &mut App| app.save_project_as_then(elsewhere.borrow_mut().take()))),
             save_first: false,
             default: crate::dialogs::Choice::Cancel,
             cancelled: i18n::t("actions-save-cancelled"),
@@ -2135,48 +2155,34 @@ impl App {
             destructive: true,
             other: Some(i18n::t("actions-save-as")),
             other_destructive: false,
-            otherwise: Some(Box::new(move |app: &mut App| {
-                app.on_save_project_as();
-                app.go_on_when_saved(elsewhere.borrow_mut().take());
-            })),
+            otherwise: Some(Box::new(move |app: &mut App| app.save_project_as_then(elsewhere.borrow_mut().take()))),
             save_first: false,
             default: crate::dialogs::Choice::Accept,
             cancelled: i18n::t("actions-save-cancelled"),
-            then: Box::new(move |app: &mut App| {
-                app.begin_saving(path, false, false);
-                app.go_on_when_saved(then.borrow_mut().take());
-            }),
+            then: Box::new(move |app: &mut App| app.begin_saving(path, false, false, then.borrow_mut().take())),
         }));
-    }
-
-    /// Goes on with `then` once the save just begun has written the file:
-    /// after the dialog that writes it, when the browser has written it,
-    /// or now, where it is written. Not saved (Save as or the question
-    /// before converting cancelled, or the save failed), nothing goes on.
-    fn go_on_when_saved(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        let Some(then) = then else { return };
-        if let Some(Dialog::Saving(saving)) = &mut self.dialog {
-            saving.then = Some(then);
-        } else if let Some(later) = &mut self.saved_later {
-            later.then = Some(then);
-        } else if self.dialog.is_none() && !self.has_unsaved() {
-            then(self);
-        }
     }
 
     /// File > Save project as.
     pub fn on_save_project_as(&mut self) {
+        self.save_project_as_then(None);
+    }
+
+    /// Save project as, then goes on with `then` once the file is written,
+    /// as [`Self::save_project_then`] does.
+    fn save_project_as_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some((folder, default)) = self.save_as_proposal() else {
             return self.set_status(i18n::s("actions-nothing-to-save"));
         };
-        // The browser downloads the file under its default name.
+        // The browser asks where (Chrome, Edge) or downloads the file under
+        // its default name.
         #[cfg(target_arch = "wasm32")]
         {
             let _ = folder;
-            self.save_project_to(PathBuf::from(default));
+            self.save_project_to(PathBuf::from(default), then);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        self.ask_project_path(folder.unwrap_or_else(crate::parent::home), default);
+        self.ask_project_path(folder.unwrap_or_else(crate::parent::home), default, then);
     }
 
     /// What Save project as proposes: the folder (None: the home folder)
@@ -2204,9 +2210,10 @@ impl App {
         Some((folder, project::project_file_name(&stem)))
     }
 
-    /// Asks where to save the project, then saves it there.
+    /// Asks where to save the project, then saves it there and goes on
+    /// with `then` once it is written.
     #[cfg(not(target_arch = "wasm32"))]
-    fn ask_project_path(&mut self, folder: PathBuf, default: String) {
+    fn ask_project_path(&mut self, folder: PathBuf, default: String, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(chosen) = self
             .file_dialog()
             .set_title(i18n::s("actions-dialog-save-project-as"))
@@ -2233,17 +2240,18 @@ impl App {
                     save_first: false,
                     default: crate::dialogs::Choice::Cancel,
                     cancelled: i18n::t("actions-save-cancelled"),
-                    then: Box::new(move |app: &mut App| app.save_project_to(path)),
+                    then: Box::new(move |app: &mut App| app.save_project_to(path, then)),
                 }));
                 return;
             }
         }
-        self.save_project_to(path);
+        self.save_project_to(path, then);
     }
 
-    /// Saves the project to `path`, which becomes its file.
-    fn save_project_to(&mut self, path: PathBuf) {
-        self.begin_saving(path, true, false);
+    /// Saves the project to `path`, which becomes its file, then goes on
+    /// with `then`.
+    fn save_project_to(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
+        self.begin_saving(path, true, false, then);
     }
 
     /// Saves the project to `path`: at once when it is written within a
@@ -2251,8 +2259,10 @@ impl App {
     /// cancel it. The file is of the project as it is now. `becomes`: the
     /// path becomes the project's file. `replace`: the browser writes over
     /// the file also where something else wrote it since this window read
-    /// it or last wrote it (the desktop asks before it begins).
-    fn begin_saving(&mut self, path: PathBuf, becomes: bool, replace: bool) {
+    /// it or last wrote it (the desktop asks before it begins). `then` goes
+    /// on once the file is written: at once, after the dialog, or when the
+    /// browser says it wrote it; not saved, nothing goes on.
+    fn begin_saving(&mut self, path: PathBuf, becomes: bool, replace: bool, then: Option<Box<dyn FnOnce(&mut App)>>) {
         if self.projects.file.is_none() {
             return;
         }
@@ -2264,8 +2274,15 @@ impl App {
             Ok(sink) => sink,
             Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
+        // A save the browser answers later is of this project as it is
+        // now, from its beginning: its answer goes to it, whatever the
+        // window shows by then.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(number) = sink.number() {
+            self.saved_later.push(SavedLater { number, project: self.projects.id, stamp: self.projects.stamp, then: None });
+        }
         let Some(file) = self.projects.file.as_mut() else { return };
-        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then: None };
+        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then };
         // What is left of a save that will take under a second is written
         // now, but no faster than the file takes it: one the browser has
         // to catch up with goes on in the dialog.
@@ -2292,9 +2309,14 @@ impl App {
             Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
         match end_saving(sink) {
-            // The browser saves it and says so later (`project_saved`).
-            Ok(false) => self.saved_later = Some(SavedLater { stamp, then }),
-            Ok(true) => {
+            // The browser saves it and says so later (`save_answered`):
+            // what waits for the save waits for that answer.
+            Ok(Some(number)) => {
+                if let Some(later) = self.saved_later.iter_mut().find(|l| l.number == number) {
+                    later.then = then;
+                }
+            }
+            Ok(None) => {
                 if becomes {
                     self.projects.path = Some(path.clone());
                     self.store.add_recent(&path);
@@ -2320,21 +2342,58 @@ impl App {
         }
     }
 
-    /// The browser has written the project, to `path`, which is its file
-    /// from now on. The project is saved only if it did not change since
-    /// the bytes that were written were made (a fit that ended meanwhile is
-    /// not in the file), and what waited for the save goes on only then.
+    /// The browser's answer to its save `number` of a project. The answer
+    /// is of the project the save was of, as it was when the saving began
+    /// ([`SavedLater`]): a project opened or made since is not saved by
+    /// it, a change made since is not in the file, and what waited for
+    /// the save goes on only where the project it was of is open and holds
+    /// nothing the file does not. Written, the file is the project's file
+    /// from now on, unless a later save of it was written first.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub fn project_saved(&mut self, path: PathBuf) {
-        self.projects.path = Some(path.clone());
-        self.store.add_recent(&path);
-        self.saved_in_current_format();
-        let later = self.saved_later.take();
-        if later.as_ref().is_none_or(|l| l.stamp == self.projects.stamp) {
-            self.projects.modified = false;
-        }
-        if let Some(then) = later.and_then(|l| l.then).filter(|_| !self.has_unsaved()) {
-            then(self);
+    pub fn save_answered(&mut self, number: u64, answer: SaveAnswer) {
+        let later = self.saved_later.iter().position(|l| l.number == number).map(|i| self.saved_later.remove(i));
+        // Of the open project: how it was when the saving began, and what
+        // waits for the save. A save of another project leaves this one
+        // as it is.
+        let ours = later.filter(|l| l.project == self.projects.id).map(|l| (l.stamp, l.then));
+        match answer {
+            SaveAnswer::Written(path) => {
+                self.store.add_recent(&path);
+                self.set_status(tf("window-saved", &[("name", file_name(&path).into())]));
+                let Some((stamp, then)) = ours else { return };
+                if number > self.projects.written {
+                    self.projects.written = number;
+                    self.projects.path = Some(path);
+                }
+                self.saved_in_current_format();
+                if self.projects.stamp == stamp {
+                    self.projects.modified = false;
+                }
+                if let Some(then) = then.filter(|_| !self.has_unsaved()) {
+                    then(self);
+                }
+            }
+            // Not saved over a file something else wrote since: the open
+            // project's save asks what to do, and what waited for it waits
+            // for that answer.
+            SaveAnswer::Changed(path) => match ours {
+                Some((_, then)) => self.ask_to_replace_changed(path, then),
+                None => self.fail(tf("actions-not-saved-changed", &[("name", file_name(&path).into())])),
+            },
+            SaveAnswer::Cancelled => self.set_status(i18n::t("window-save-cancelled")),
+            SaveAnswer::Failed(why) => self.fail(why),
+            SaveAnswer::GivenUp { emptied: None } => {}
+            SaveAnswer::GivenUp { emptied: Some(note) } => {
+                // Said after what the status line says of the save (it
+                // was cancelled, or why it failed), which stays.
+                let said = self.status.trim_end().to_string();
+                let text = match said.as_str() {
+                    "" => note,
+                    s if s.ends_with('.') => format!("{s} {note}"),
+                    s => format!("{s}. {note}"),
+                };
+                self.fail(text);
+            }
         }
     }
 
@@ -2477,13 +2536,18 @@ fn open_sink(path: &Path, replace: bool) -> Result<ProjectSink> {
         .map_err(spline_airfoil_designer::Error::new)
 }
 
-/// Puts the written file in place; false when the browser finishes it
-/// later (and says so).
-fn end_saving(sink: ProjectSink) -> Result<bool> {
+/// Puts the written file in place: None when it is done now, else the
+/// number of the save, which the browser finishes later and answers
+/// ([`App::save_answered`]).
+fn end_saving(sink: ProjectSink) -> Result<Option<u64>> {
     #[cfg(not(target_arch = "wasm32"))]
-    return sink.commit().map(|()| true);
+    return sink.commit().map(|()| None);
     #[cfg(target_arch = "wasm32")]
-    Ok(sink.end())
+    {
+        let number = sink.number();
+        let done = sink.end();
+        Ok(number.filter(|_| !done))
+    }
 }
 
 /// What Save fitted airfoil writes: `per_side` points a side of the fit's
