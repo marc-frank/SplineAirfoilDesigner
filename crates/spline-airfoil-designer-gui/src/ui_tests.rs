@@ -18123,3 +18123,87 @@ fn a_smoothing_sweep_goes_off_under_direct_lsq() {
     let smoothing = h.state().settings.smoothing;
     assert_eq!((smoothing.active, smoothing.end, smoothing.step), (true, 3e-11, 1e-11), "its last range");
 }
+
+/// Load settings sets the fields to a run's, which has one value of each
+/// setting: every sweep goes off (keeping its range), so the next fit is
+/// that run's, and the rule of a degree sweep does not raise the control
+/// points loaded. One undo step brings the sweep back; Use tolerance,
+/// which loads the run too, turns it off as well (review finding 61).
+#[test]
+fn loading_a_runs_settings_turns_the_sweeps_off() {
+    use crate::report::NoticeAction;
+    use egui_kittest::kittest::Queryable;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.control_points.value.set(8);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        s.control_points.value.set(10);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+    }
+    h.run_steps(3);
+    let swept = h.state().settings.values();
+    h.state_mut().load_settings(Row::Run(1));
+    h.run_steps(3);
+    {
+        let s = &h.state().settings;
+        assert!(!s.sweeping(), "a run has one value of each setting");
+        assert_eq!((s.degree.value.value, s.control_points.value.value), (5, 8));
+    }
+    assert_eq!(h.state().status, "Applied the settings of run 1 (VarPro LM, degree 5, 8 control points, 2 sections)");
+    assert!(h.query_by_label("Same as run 1").is_some());
+    // The next fit is run 1 fitted again, not a sweep.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().iter().map(|r| r.number).collect::<Vec<_>>(), [1]);
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.values(), swept, "the sweep back, with its range");
+    h.state_mut().notice_action(NoticeAction::UseTolerance(2e-4));
+    h.run_steps(2);
+    let s = &h.state().settings;
+    assert!(s.tolerance_mode() && !s.sweeping(), "run 1's settings within the tolerance");
+    assert_eq!((s.degree.value.value, s.control_points.value.value), (5, 8));
+}
+
+/// Fit again on the run a cancelled sweep stored fits that run once: the
+/// sweep, still on after it was cancelled, goes off as the run's settings
+/// are loaded (review finding 61).
+#[test]
+fn fit_again_after_a_cancelled_sweep_fits_once() {
+    use crate::report::NoticeAction;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 201, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.control_points.value.set(60);
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(4);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
+        h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    if let Some(r) = h.state().running.as_ref() {
+        r.cancel();
+    }
+    finish(&mut h);
+    assert!(h.state().settings.sweeping(), "a cancelled sweep stays on");
+    let cancelled = h.state().shown_run().expect("the cancelled fit's run");
+    assert!(h.state().projects.run(cancelled).is_some_and(|r| r.result.cancelled));
+    let again = h.state().notices().into_iter().flat_map(|n| n.actions).map(|(_, a)| a).find(|a| matches!(a, NoticeAction::FitAgain(_)));
+    assert_eq!(again, Some(NoticeAction::FitAgain(Row::Run(cancelled))));
+    h.state_mut().notice_action(again.unwrap());
+    assert!(!h.state().settings.sweeping());
+    finish(&mut h);
+    let runs: Vec<(u32, bool)> = h.state().projects.runs().iter().map(|r| (r.number, r.result.cancelled)).collect();
+    assert_eq!(runs, [(cancelled, false)], "one fit, in the cancelled run's place");
+}
