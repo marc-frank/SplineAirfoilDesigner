@@ -199,6 +199,11 @@ pub struct App {
     pub work_threads: usize,
     /// The user answered the unsaved-runs question of closing: close.
     pub close_now: bool,
+    /// What the user agreed to leave when a close was accepted (nothing
+    /// to ask, or the unsaved-runs question answered), as
+    /// [`App::left_behind`] gives it: the close that follows asks nothing
+    /// again while it is the same ([`App::confirm_close`]).
+    pub close_accepted: Option<(u64, String)>,
     /// What a dialog's answer does once its window is gone: a native file
     /// picker opened while the dialog's window still stood would leave it
     /// on screen, frozen, beside the picker. The passes left to wait.
@@ -362,6 +367,7 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             work_threads: 0,
             close_now: false,
+            close_accepted: None,
             after_dialog: None,
             title_set: None,
             saved_display: None,
@@ -2344,6 +2350,8 @@ impl App {
         }
         let stays = if self.modal_open() {
             crate::dialogs::raise_modal(ctx);
+            // A close accepted before the dialog opened is not this one.
+            self.close_accepted = None;
             true
         } else {
             !self.confirm_close()

@@ -16363,7 +16363,9 @@ fn the_runs_export_as_parquet() {
 /// file: the export's thread would end with the process. The window stays
 /// (also when told to close again, and after the unsaved-changes question
 /// is answered Don't save) and closes once the file is written; an export
-/// that fails keeps the window, with the error.
+/// that fails keeps the window, with the error. Work done while it waits
+/// is asked about when the file is written: a run fitted meanwhile is not
+/// lost without a question.
 #[test]
 fn closing_while_exporting_waits_for_the_file() {
     use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
@@ -16424,6 +16426,8 @@ fn closing_while_exporting_waits_for_the_file() {
     assert!(closed, "the window closes once the file is written");
     assert!(h.state().exporting.is_none());
     assert!(out.exists(), "the file is written");
+    // Told to close again, it closes: nothing was done since.
+    assert!(!close(&mut h), "it closes on what it was told to leave");
 
     // Unsaved changes are asked about first; Don't save then waits too.
     let mut h = harness();
@@ -16458,6 +16462,49 @@ fn closing_while_exporting_waits_for_the_file() {
     assert!(!closed, "a failed export keeps the window");
     assert_eq!(h.state().status, "Could not export the runs: the disk is full");
     assert!(!h.state().close_after_export);
+    // The window stayed: closing it again asks again.
+    assert!(close(&mut h), "the unsaved changes keep the window");
+    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
+
+    // A saved project, closed while its runs are exported: a run fitted
+    // while the window waits is asked about once the file is written.
+    let saved = dir.path().join("b.splineairfoil");
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().projects.path = Some(saved.clone());
+    h.state_mut().on_save_project();
+    while h.state().dialog.is_some() || h.state().projects.modified {
+        h.step();
+    }
+    let (exporting, go) = held(&h, &out, false);
+    h.state_mut().exporting = Some(exporting);
+    assert!(close(&mut h), "the window stays while the runs are exported");
+    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    h.state_mut().settings.control_points.value.set(14);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(2);
+    let runs = h.state().projects.runs().len();
+    assert_eq!(runs, 2);
+    assert!(h.state().has_unsaved(), "the run fitted meanwhile is not saved");
+    go.send(()).unwrap();
+    let mut told = false;
+    while h.state().exporting.is_some() || !told {
+        h.step();
+        told |= has(&h, &egui::ViewportCommand::Close);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(told, "once the file is written the window is told to close again");
+    assert!(close(&mut h), "the window stays for the question");
+    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
+    assert_eq!(h.state().projects.runs().len(), runs, "the run is kept");
+    let file = spline_airfoil_designer::project::v3::open(std::fs::read(&saved).unwrap()).unwrap().finish().unwrap().project;
+    assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
 }
 
 /// With a fit the trace's station axis is along the data's own chord, as
