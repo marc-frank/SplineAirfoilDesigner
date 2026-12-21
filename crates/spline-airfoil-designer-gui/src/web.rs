@@ -459,15 +459,16 @@ impl SaveSink {
         let Some(save) = self.number() else { return true };
         let path = std::mem::take(&mut self.path);
         wasm_bindgen_futures::spawn_local(async move {
-            let failed = |why: String| SaveAnswer::Failed(tf("actions-web-save-failed", &[("reason", why.into())]));
+            let failed = |why: String, emptied: bool| SaveAnswer::Failed { why: tf("actions-web-save-failed", &[("reason", why.into())]), emptied };
             let answer = match promise {
                 Some(p) => match wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p)).await {
                     Ok(v) if field(&v, "changed").as_bool() == Some(true) => SaveAnswer::Changed(path.into()),
                     Ok(v) if v.is_object() => SaveAnswer::Written(fsa_path(&text_field(&v, "id"), &text_field(&v, "name")).into()),
                     Ok(_) => SaveAnswer::Cancelled,
-                    Err(e) => failed(why(&e)),
+                    // A file the picker chose is left empty (`{ why, emptied }`).
+                    Err(e) => failed(why(&e), e.is_object() && !text_field(&e, "emptied").is_empty()),
                 },
-                None => failed(crate::i18n::t("actions-web-cannot-save")),
+                None => failed(crate::i18n::t("actions-web-cannot-save"), false),
             };
             deliver(Incoming::ProjectSave { save, answer });
         });
