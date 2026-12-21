@@ -1,7 +1,8 @@
 //! Who a key belongs to, in the real window: a text field that has the
-//! keys first, then an open menu or popover, then the window and its
-//! tables. Each test presses a key that more than one part of the window
-//! could take.
+//! keys first, then an open menu or popover (a settings popover of the
+//! legend strip, which stays open while the window is used, only Esc),
+//! then the window and its tables. Each test presses a key that more
+//! than one part of the window could take.
 
 use eframe::egui;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -169,6 +170,30 @@ fn esc_closes_a_legend_popover_and_leaves_the_fit_running() {
     key(&mut h, egui::Key::Escape, NONE);
     assert!(cancelled(&h) || !h.state().fitting(), "the next Esc cancels the fit");
     finish(&mut h);
+}
+
+/// A settings popover of the legend strip stays open while the window is
+/// used, so the window's other keys work beside it: Z zooms to the worst
+/// point and Delete asks before the selected run is deleted; only Esc is
+/// the popover's. Review findings 72, 73, 85.
+#[test]
+fn a_legend_popover_leaves_the_window_s_other_keys() {
+    let mut h = three_fits();
+    h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
+    h.run_steps(2);
+    let arrow = rects_of(&h, "Curvature comb settings").into_iter().next().expect("the comb's arrow in the legend strip");
+    click_at(&mut h, arrow.center().x, arrow.center().y);
+    assert!(crate::dialogs::legend_popover_open(&h.ctx), "the comb's settings are open");
+    key(&mut h, egui::Key::Z, NONE);
+    h.run_steps(2);
+    assert!(h.state().worst_zoom.is_some(), "Z zoomed to the worst point");
+    key(&mut h, egui::Key::Delete, NONE);
+    h.run_steps(2);
+    match &h.state().dialog {
+        Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 from the project?"), "{}", c.message),
+        _ => panic!("Delete asks"),
+    }
+    assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the popover stays open");
 }
 
 /// Esc in the log's filter clears what was typed there, and the

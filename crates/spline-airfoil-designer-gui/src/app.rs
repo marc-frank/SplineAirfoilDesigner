@@ -834,8 +834,11 @@ impl App {
         self.explorer.grid.popup_open() || self.mix.grid.popup_open()
     }
 
-    /// Whether a menu or a popover is open (as last drawn): Esc is its, to
-    /// close it.
+    /// Whether a menu or a popover is open (as last drawn), other than a
+    /// settings popover of the legend strip: Esc is its, to close it, and
+    /// the window's letters and the tables' keys wait. A settings popover
+    /// of the legend strip stays open while the window is used, and of the
+    /// window's keys only Esc is its ([`crate::dialogs::legend_popover_open`]).
     pub(crate) fn popover_open(&self, ctx: &egui::Context) -> bool {
         self.messages.open || self.column_popup_open() || egui::Popup::is_any_open(ctx)
     }
@@ -892,16 +895,19 @@ impl App {
     /// Whether the window's own key `key` (Z, F8, the letters of the log
     /// and of the list of the mixes) was pressed with `modifiers`; the
     /// press is used up. Not with Alt, as Alt and a letter opens a menu of
-    /// the bar (`pressed_without_alt`), and not while a menu or popover is
-    /// open, whose letters choose its items.
+    /// the bar (`pressed_without_alt`), and not while a menu or popover
+    /// holds the keys ([`Self::popover_open`]; a settings popover of the
+    /// legend strip does not), as a menu's letters choose its items.
     pub(crate) fn window_key(&self, ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
         !self.popover_open(ctx) && ctx.input_mut(|i| pressed_without_alt(i, modifiers, key))
     }
 
     /// Whether the keys of a table, the log's or the list of the mixes',
-    /// are free for it: no field is typed in and no dialog, menu or popover
-    /// is open. A row's menu holds the keys: Delete, Enter and Ctrl+C would
-    /// act on the selection, not on the row the menu is for.
+    /// are free for it: no field is typed in, no dialog is open, and no
+    /// menu or popover holds the keys ([`Self::popover_open`]; a settings
+    /// popover of the legend strip does not). A row's menu holds them:
+    /// Delete and Ctrl+C would act on the selection and Enter on the shown
+    /// run, not on the row the menu is for.
     pub(crate) fn table_keys_free(&self, ctx: &egui::Context) -> bool {
         !self.typing(ctx) && self.dialog.is_none() && !self.popover_open(ctx)
     }
@@ -1323,7 +1329,8 @@ impl App {
             }
         }
         // Closed (an item chosen, Esc, a click elsewhere), it gives the keys
-        // back to what holds them by default (the log).
+        // up to what holds them by default (the log; in Mixing the list of
+        // the mixes).
         if let Some(id) = self.menu_by_key {
             let open = titles.iter().any(|(_, b)| b.id == id && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(b)));
             if !open {

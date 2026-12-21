@@ -894,10 +894,13 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   place of a menu that is open; the key alone chooses an item of the open
   menu, and with Alt it is the bar's). A menu opened by its key has the
   keys: a field being typed in takes what was typed first, the arrows
-  and Enter move in the menu, not in the log behind it, and closed it
-  gives the keys back. While a menu or popover is open the window's own
-  letters (Z, the log's R, P and C) and F8 are not the window's, nor
-  with Alt. The version and a newer release stand at its right end.
+  and Enter work the menu, not the table behind it, and closed it gives
+  them up to what holds them by default (the log; in Mixing the list of
+  the mixes). While a menu or a popover other than the legend strip's
+  settings is open (those stay open while the window is used), the
+  window's own letters (Z, the log's R, P and C) and F8 are not the
+  window's, nor with Alt. The version and a newer release stand at its
+  right end.
 - **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
   the level-1 shadow), 4 above and below its items. Items are 26 tall:
   a check column of 16 at the left, the text in Base ink, the shortcut
