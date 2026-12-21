@@ -898,8 +898,9 @@ fn a_run_that_is_no_curve_fails_to_load() {
 }
 
 /// A saved report is shown as it was measured, at once: a measure it
-/// holds is never taken again (a held count, here one less than the curve
-/// has, stays). What it lacks (the inflections, a junction's size, the
+/// holds is not taken again unless it is a curvature measure of an older
+/// way of measuring (a held count of this build's, here one less than the
+/// curve has, stays). What it lacks (the inflections, a junction's size, the
 /// shape, the worst point, as of a file written before they were kept)
 /// is measured when it is shown, and the panel's report is the stored one
 /// with those.
