@@ -627,6 +627,16 @@ pub fn language() -> String {
     web_sys::window().and_then(|w| w.navigator().language()).unwrap_or_default()
 }
 
+/// The decimal sign the browser writes numbers with: the `decimal` part
+/// of 1.5 as `Intl.NumberFormat` writes it in the browser's locale.
+pub fn decimal_sign() -> Option<String> {
+    let format = js_sys::Intl::NumberFormat::new(&js_sys::Array::new(), &js_sys::Object::new());
+    format.format_to_parts(1.5).iter().find_map(|part| {
+        let field = |name: &str| js_sys::Reflect::get(&part, &name.into()).ok().and_then(|v| v.as_string());
+        (field("type").as_deref() == Some("decimal")).then(|| field("value")).flatten()
+    })
+}
+
 /// Whether leaving the page loses work ([`crate::app::App::leaving_loses_work`]):
 /// the page then asks first (index.html listens for `beforeunload`).
 pub fn set_unsaved(unsaved: bool) {
