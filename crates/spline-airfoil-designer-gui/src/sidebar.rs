@@ -1629,7 +1629,10 @@ mod tests {
         sections.sections.value.set(1);
         sections.sections.toggle(true);
         sections.sections.end.set(3);
-        assert_eq!(sweep_plan(&sections, 3, 1), "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions.");
+        assert_eq!(
+            sweep_plan(&sections, 3, 1),
+            "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions or too low a degree for its continuity."
+        );
         // Smoothing alone: the count and the sections as they are.
         let mut smoothing = Settings { geometric: true, ..Settings::default() };
         smoothing.smoothing.toggle(true);

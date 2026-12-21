@@ -139,12 +139,12 @@ fitting-sweep-none = Keine Anpassung der Parametervariation ist gelungen.
 fitting-sweep-left-out = { $count ->
         [one] { $count } Kombination wurde
        *[other] { $count } Kombinationen wurden
-    } ausgelassen, weil die Kontrollpunkte für Grad und Übergänge nicht ausreichen.
+    } ausgelassen, weil die Kontrollpunkte für Grad und Übergänge nicht ausreichen oder der Grad für die Stetigkeit zu niedrig ist.
 fitting-sweep-failed = { $count ->
         [one] { $count } Anpassung ist
        *[other] { $count } Anpassungen sind
     } fehlgeschlagen.
-fitting-sweep-too-few = Keine Kombination der Parametervariation hat genug Kontrollpunkte für ihren Grad und ihre Übergänge
+fitting-sweep-too-few = Keine Kombination der Parametervariation hat genug Kontrollpunkte für ihren Grad und ihre Übergänge und zugleich einen Grad, der für ihre Stetigkeit hoch genug ist
 
 fitting-one-airfoil = Das Projekt enthält ein Profil
 fitting-select-first = Zuerst Läufe oder Profile im Laufprotokoll auswählen

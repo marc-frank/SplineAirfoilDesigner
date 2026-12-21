@@ -130,9 +130,9 @@ fitting-sweep-none = No fit of the sweep succeeded.
 fitting-sweep-left-out = Left out { $count ->
         [one] { $count } combination
        *[other] { $count } combinations
-    } with too few control points for their degree and junctions.
+    } with too few control points for their degree and junctions, or too low a degree for their continuity.
 fitting-sweep-failed = { $count } failed.
-fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions
+fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions, or too low a degree for its continuity
 
 # Fit all airfoils, Fit the selected airfoils.
 fitting-one-airfoil = The project holds one airfoil
