@@ -4143,6 +4143,52 @@ fn a_number_that_cannot_be_read_stays_where_the_keys_go() {
     assert!(!h.state().projects.runs().is_empty() && h.state().status.starts_with("Fitted "), "{}", h.state().status);
 }
 
+/// A number field that is not available keeps nothing typed, as a field
+/// off the screen: 1,000 kept in Max deviation after Tab goes once Goal's
+/// Fixed count makes the field not available. The field shows its value
+/// without the keys or a reason, Fit spline fits, and Tolerance chosen
+/// again shows the value, not the text (review finding 64).
+#[test]
+fn a_number_field_not_available_keeps_nothing_it_cannot_read() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-4;
+    }
+    h.run_steps(3);
+    let field = settings_control(&h, "Max deviation").left_center() + egui::vec2(30.0, 0.0);
+    let shown = field_text(&h, field).0;
+    type_over(&mut h, "Max deviation", "1,000");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "Tab leaves the text and the keys");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "the reason under the field");
+    click_in_column(&mut h, "Fixed count");
+    h.run_steps(2);
+    assert!(!h.state().settings.tolerance_goal, "Fixed count chosen");
+    assert_eq!(field_text(&h, field), (shown.clone(), false), "not available, the field shows its value, without the keys");
+    assert!(h.query_by_label(THOUSANDS_OR_ONES).is_none(), "and no reason");
+    assert_eq!(h.state().settings.tolerance, 1e-4);
+    click_in_column(&mut h, "Fit spline");
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 1, "Fit spline fits: {}", h.state().status);
+    click_in_column(&mut h, "Tolerance");
+    h.run_steps(2);
+    assert!(h.state().settings.tolerance_goal, "Tolerance chosen");
+    assert_eq!(field_text(&h, field), (shown, false), "nothing typed comes back");
+    // A number it can read, typed and not entered, is taken as the click
+    // on Fixed count takes the keys.
+    type_over(&mut h, "Max deviation", "0,002");
+    click_in_column(&mut h, "Fixed count");
+    h.run_steps(2);
+    assert_eq!(h.state().settings.tolerance, 0.002, "the number typed is taken");
+    assert_eq!(field_text(&h, field), ("0.002".to_string(), false), "shown without the keys");
+}
+
 /// In a dialog, Tab and a click on the default button treat a text a
 /// number field cannot read as Enter does: Export CAD's Scale keeps
 /// 250 mm with the keys and its reason, Export... clicked exports nothing,

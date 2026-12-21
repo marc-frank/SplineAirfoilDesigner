@@ -678,10 +678,10 @@ pub fn clearable_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut Strin
 /// sides and an edge at the bottom (3:1 on the frame), the edge all round
 /// under the pointer or with the keys. No focus ring: the caret and the
 /// edge border show the focus, and nothing beside the field is covered.
-/// The alert all round once Enter has met a text the field cannot read,
-/// until that text is edited or dropped (`alert`). Not available, it has
-/// no fill and a rule border; locked while a fit runs, neither, so
-/// nothing looks editable.
+/// The alert all round once Enter, Tab or a click elsewhere has met a
+/// text the field cannot read, until that text is edited or dropped
+/// (`alert`). Not available, it has no fill and a rule border; locked
+/// while a fit runs, neither, so nothing looks editable.
 fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focused: bool, alert: bool) -> egui::Shape {
     let radius = control_radius();
     let mut shapes = Vec::new();
@@ -1286,7 +1286,7 @@ pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> 
 /// value it was typed over, the pass the field was last drawn in, whether
 /// it had the keys then, and whether the field found the text unreadable
 /// when it was to take it (until it is edited). It is the field's only
-/// while that value stays and the field is drawn pass after pass
+/// while that value stays and the field is drawn live pass after pass
 /// ([`number_body`]).
 #[derive(Clone)]
 struct EditBuffer {
@@ -1340,9 +1340,10 @@ pub fn refused(ctx: &egui::Context) -> bool {
 }
 
 /// Whether a number field drawn on `layer` of this window, in this pass or
-/// the one before, keeps a text it cannot read ([`Unreadable`]): what acts
-/// on what the fields of that layer hold (Fit spline on the main window's,
-/// a dialog's default button on its dialog's) does not act then.
+/// the one before, keeps a text it cannot read ([`Unreadable`]): Fit
+/// spline (for the main window's layer) and a dialog's default button
+/// (for its dialog's) do not act then. A field not available or locked
+/// keeps none.
 pub fn holds_unreadable(ctx: &egui::Context, layer: egui::LayerId) -> bool {
     let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
     ctx.data(|d| d.get_temp::<Unreadable>(unreadable_id())).is_some_and(|u| u.0.values().any(|&(v, l, drawn)| v == viewport && l == layer && drawn + 1 >= pass))
@@ -1395,8 +1396,9 @@ pub fn thousands_or_ones(text: &str) -> Option<(String, String)> {
 /// cannot read ([`thousands_or_ones`] among them) is kept where Enter,
 /// Tab or a click elsewhere meets it, with the border in alert and the
 /// reason under the field (on hover while another control has the keys),
-/// and the field keeps the keys where no other control took them.
-/// Returns true when the value changed.
+/// and the field keeps the keys where no other control took them. Not
+/// available or locked, the field keeps nothing typed and shows its
+/// value. Returns true when the value changed.
 pub fn number_field(
     ui: &mut Ui,
     p: &Palette,
@@ -1441,6 +1443,37 @@ fn number_body(
     let mut typed: Option<EditBuffer> = ui
         .data(|d| d.get_temp::<EditBuffer>(buffer_id))
         .filter(|b| b.over == *value && (b.pass == pass || b.pass + 1 == pass));
+    // What a text typed reads as: the value's own text reads as nothing
+    // typed, however many more digits the value has than it shows; a text
+    // that reads two ways, or none, is no number (its two numbers, or
+    // none).
+    let read = |text: &str, value: f64| -> Result<Option<f64>, Option<(String, String)>> {
+        if text == (fmt.format)(value) {
+            return Ok(None);
+        }
+        if let Some(two) = thousands_or_ones(text) {
+            return Err(Some(two));
+        }
+        (fmt.parse)(text).map(|v| Some(v.clamp(range.0, range.1))).ok_or(None)
+    };
+    // Esc and Enter as they were pressed (`raw`): a window that takes Esc
+    // for itself takes it before its fields are drawn.
+    let pressed = |ui: &Ui, key: Key| ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)));
+    // Not available or locked (Goal's Fixed count chosen above it, its row
+    // locked, a fit running), the field keeps nothing typed and shows its
+    // value, as a field off the screen does; it takes no keys, so it holds
+    // nothing back ([`holds_unreadable`]). Where it had the keys until now
+    // (the click that made it so came while it had them), what was typed
+    // is taken as where a field lets go of them, unless it cannot be read;
+    // a text it kept without the keys is dropped.
+    if !enabled {
+        if let Some(b) = typed.take().filter(|b| b.keys && !pressed(ui, Key::Escape)) {
+            if let Ok(Some(v)) = read(&b.text, *value) {
+                changed |= v != *value;
+                *value = v;
+            }
+        }
+    }
     let mut text = typed.as_ref().map_or_else(|| (fmt.format)(*value), |b| b.text.clone());
     let text_rect = egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - arrows, outer.bottom()));
     let edit = TextEdit::singleline(&mut text)
@@ -1464,19 +1497,6 @@ fn number_body(
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
     }
     let mut response = response;
-    // What a text typed reads as: the value's own text reads as nothing
-    // typed, however many more digits the value has than it shows; a text
-    // that reads two ways, or none, is no number (its two numbers, or
-    // none).
-    let read = |text: &str, value: f64| -> Result<Option<f64>, Option<(String, String)>> {
-        if text == (fmt.format)(value) {
-            return Ok(None);
-        }
-        if let Some(two) = thousands_or_ones(text) {
-            return Err(Some(two));
-        }
-        (fmt.parse)(text).map(|v| Some(v.clamp(range.0, range.1))).ok_or(None)
-    };
     // Only an edit of the text is typed text: the keys entering or leaving
     // the field, and the arrows, type nothing. An edit is taken where the
     // field lets go of the keys, as if it had them (a screen reader may set
@@ -1506,13 +1526,8 @@ fn number_body(
             // stays as it is, and keys pressed elsewhere are not its own.
             typed = Some(b);
         } else {
-            // The field let go of the keys. Esc and Enter as they were
-            // pressed (`raw`): a window that takes Esc for itself takes it
-            // before its fields are drawn.
-            let (esc, enter) = ui.input(|i| {
-                let pressed = |k: Key| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, .. } if *key == k));
-                (pressed(Key::Escape), pressed(Key::Enter))
-            });
+            // The field let go of the keys.
+            let (esc, enter) = (pressed(ui, Key::Escape), pressed(ui, Key::Enter));
             match read(&b.text, *value) {
                 // Esc: what was typed is dropped, the value stays.
                 _ if esc => {}
