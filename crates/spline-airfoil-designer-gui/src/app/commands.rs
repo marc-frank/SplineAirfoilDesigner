@@ -4,7 +4,9 @@
 //! from them ([`App::command_menu`]); a key does what its item does
 //! ([`Command::run`]), and where the item is not available it changes
 //! nothing and says the item's reason on the status line, as every other
-//! way to the command does ([`App::refused`]).
+//! way to the command does ([`App::refused`]). Undo and Redo first settle
+//! what is pending in the mix, as reaching their item would, then decide
+//! ([`App::undo_or_redo`]).
 
 use std::borrow::Cow;
 
@@ -174,12 +176,8 @@ impl Command {
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => unless(!app.projects.runs().is_empty(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
             Command::Exit => super::WEB.then(|| s("window-browser-closes-page").to_string()),
-            // In Mixing, Undo and Redo are the mix's, also while a fit runs,
-            // but not of an airfoil being fitted: its step changes the project.
-            Command::Undo if mixing => app.mix_undo_busy().map(str::to_string).or(unless(app.mix_can_undo(), s("window-nothing-to-undo"))),
-            Command::Redo if mixing => app.mix_redo_busy().map(str::to_string).or(unless(app.mix_can_redo(), s("window-nothing-to-redo"))),
-            Command::Undo => busy.or(unless(app.history.can_undo(), s("window-nothing-to-undo"))),
-            Command::Redo => busy.or(unless(app.history.can_redo(), s("window-nothing-to-redo"))),
+            Command::Undo => app.step_waits(true).or(unless(if mixing { app.mix_can_undo() } else { app.history.can_undo() }, s("window-nothing-to-undo"))),
+            Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix_can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),
             Command::RestoreDeleted => busy.or(unless(!app.projects.deleted.is_empty(), s("window-no-deleted-runs"))),
             Command::Copy if mixing => unless(!app.picked_mixes().is_empty(), s("mixing-select-mixes-first")),
             Command::Copy => unless(!app.projects.selected.is_empty(), s("window-select-runs-first")),
@@ -195,9 +193,12 @@ impl Command {
     }
 
     /// Does what its item does, where it is available; else changes
-    /// nothing and says why on the status line ([`App::refused`]).
+    /// nothing and says why on the status line ([`App::refused`]). Undo
+    /// and Redo go by [`App::undo_or_redo`], which settles what is pending
+    /// in the mix first.
     pub(crate) fn run(self, app: &mut App, ctx: &egui::Context) {
-        if app.refused(self) {
+        let step = matches!(self, Command::Undo | Command::Redo);
+        if !step && app.refused(self) {
             return;
         }
         let mixing = app.mode == Mode::Mixing;
@@ -216,17 +217,7 @@ impl Command {
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => app.on_export_runs(),
             Command::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            // What was typed into a number field and not taken yet gives
-            // way to the values the step brings back.
-            Command::Undo | Command::Redo => {
-                crate::widgets::forget_edits(ctx);
-                match (self, mixing) {
-                    (Command::Undo, true) => app.mix_undo(),
-                    (Command::Undo, false) => app.undo(),
-                    (_, true) => app.mix_redo(),
-                    (_, false) => app.redo(),
-                }
-            }
+            Command::Undo | Command::Redo => app.undo_or_redo(self == Command::Undo, ctx),
             Command::RestoreDeleted => app.restore_deleted_runs(),
             Command::Copy if mixing => {
                 let mixes = app.picked_mixes().into_iter().collect();
@@ -250,6 +241,48 @@ impl Command {
 }
 
 impl App {
+    /// Why Undo (`undo`) or Redo waits for the fit that runs: in Fitting
+    /// any fit, as the settings are locked while it runs; in Mixing one of
+    /// an airfoil its step changes in the project.
+    fn step_waits(&self, undo: bool) -> Option<String> {
+        match (self.mode, undo) {
+            (Mode::Mixing, true) => self.mix_undo_busy().map(str::to_string),
+            (Mode::Mixing, false) => self.mix_redo_busy().map(str::to_string),
+            (Mode::Fitting, _) => self.fitting().then(|| busy().to_string()),
+        }
+    }
+
+    /// Undo (`undo`) or Redo, by its item or its key: the settings' history
+    /// in Fitting, the mix's in Mixing. What is pending in the mix is
+    /// settled first, as reaching the item would settle it, so that the
+    /// command decides on the history as it stands: a handle of the chart
+    /// held lets go and a name typed is taken, each a step where it changed
+    /// the mix ([`App::settle_mix`]). A number typed into the field that has
+    /// the keys and not taken is something Undo takes back, also where the
+    /// history holds no step; where Undo or Redo takes a step, the number
+    /// gives way to the values the step brings back. Where the command
+    /// waits for the fit, or has nothing to take back or again, it changes
+    /// nothing more and says why on the status line.
+    fn undo_or_redo(&mut self, undo: bool, ctx: &egui::Context) {
+        let mixing = self.mode == Mode::Mixing;
+        if mixing {
+            self.settle_mix();
+        }
+        let command = if undo { Command::Undo } else { Command::Redo };
+        let typed = undo && crate::widgets::number_typed(ctx);
+        let why = if typed { self.step_waits(undo) } else { command.why_not(self) };
+        if let Some(why) = why {
+            return self.set_status(why);
+        }
+        crate::widgets::forget_edits(ctx);
+        match (undo, mixing) {
+            (true, true) => self.mix_undo(),
+            (true, false) => self.undo(),
+            (false, true) => self.mix_redo(),
+            (false, false) => self.redo(),
+        }
+    }
+
     /// Whether `command` is not available: then the status line says why
     /// and the caller does nothing.
     pub(crate) fn refused(&mut self, command: Command) -> bool {

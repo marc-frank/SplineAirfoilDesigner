@@ -1660,6 +1660,15 @@ impl App {
         self.mix_step_taken();
     }
 
+    /// Settles what is pending in the mix before undo or redo moves
+    /// through its history: a drag of the chart held ends as its end would
+    /// ([`Self::end_drag`]) and a name typed is taken ([`Self::take_name`]),
+    /// each a step where it changed the mix.
+    pub(crate) fn settle_mix(&mut self) {
+        self.end_drag();
+        self.take_name();
+    }
+
     pub fn mix_can_undo(&self) -> bool {
         self.mix.history.0.can_undo()
     }
@@ -1696,8 +1705,7 @@ impl App {
     /// Edit > Undo in Mixing: the mix as it was before its last step, and
     /// the project with it ([`Self::take_stored`]).
     pub fn mix_undo(&mut self) {
-        self.end_drag();
-        self.take_name();
+        self.settle_mix();
         if let Some(busy) = self.mix_undo_busy() {
             return self.set_status(busy);
         }
@@ -1711,8 +1719,7 @@ impl App {
 
     /// Edit > Redo in Mixing.
     pub fn mix_redo(&mut self) {
-        self.end_drag();
-        self.take_name();
+        self.settle_mix();
         if let Some(busy) = self.mix_redo_busy() {
             return self.set_status(busy);
         }

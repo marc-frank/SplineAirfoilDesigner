@@ -929,11 +929,14 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   available, changes nothing and says its reason on the status line ("No
   project yet: open an airfoil first (Ctrl+O)" for Ctrl+S without a
   project; "Cancel the fit first (Esc)" for Ctrl+E while a fit runs, as
-  the fit kept is the one before, no longer the one on screen). A
-  control that is a command's (the Airfoil block's Open, the settings
-  column's Fit spline, the sheet's Export and its menu) is not available
-  where the item is not, its reason in the tooltip; while a fit runs,
-  Cancel stands in Fit spline's place. The browser's menus name the shortcuts the page
+  the fit kept is the one before, no longer the one on screen). Undo and
+  Redo first settle, as reaching their item would, what is pending in
+  Mixing (a handle of the chart held lets go, a name typed is taken), and
+  Ctrl+Z takes back a number typed and not entered. A control that is a
+  command's (the Airfoil block's Open, the settings column's Fit spline,
+  the sheet's Export and its menu) is not available where the item is
+  not, its reason in the tooltip; while a fit runs, Cancel stands in Fit
+  spline's place. The browser's menus name the shortcuts the page
   receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
   (Ctrl+N, Ctrl+Shift+N).
