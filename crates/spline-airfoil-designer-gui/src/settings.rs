@@ -395,12 +395,18 @@ impl Settings {
     /// Runs after the optimizer, goal, Auto, Bezier or section count
     /// change, after undo and redo, and after applying a run: a sweep of the
     /// count stops in tolerance mode (with Bezier the degree's too: the
-    /// search goes through the degrees itself), then the curve rule runs.
+    /// search goes through the degrees itself), a sweep of the smoothing
+    /// weight under an optimizer that does not read it (Direct LSQ, which
+    /// hides the setting; the range is kept for the sweep's next turn on),
+    /// then the curve rule runs.
     pub fn optimizer_changed(&mut self) {
         let tolerance_mode = self.tolerance_mode();
         if tolerance_mode && self.control_points.active {
             self.control_points.toggle(false);
             self.keep_curve_valid(Change::Count);
+        }
+        if !self.optimizer.reads_smoothing() {
+            self.smoothing.toggle(false);
         }
         self.control_points.set_allowed(!tolerance_mode);
         self.degree.set_allowed(!(tolerance_mode && self.bezier));
