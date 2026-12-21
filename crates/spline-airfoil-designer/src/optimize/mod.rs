@@ -938,10 +938,13 @@ pub(crate) mod tests {
     /// mirror image to rounding, and the fit of the points listed the other
     /// way round is the same fit: NACA 0012 of 80 points a side, default
     /// settings at 25 control points a section, 2.3e-13 off in the control
-    /// points with the junction fixed and 9.0e-13 with it fitted (with its
-    /// nose point, 6.1e-14 and 6.3e-14). Cut at the first-listed nose point, the fit was 2.3e-2 off
-    /// its mirror image, on one side one way round and on the other the
-    /// other way.
+    /// points with the junction fixed and 9.0e-13 with it fitted on Windows,
+    /// 4.5e-13 and 2.0e-13 on Linux (with its nose point, 6.1e-14 and
+    /// 6.3e-14 on Windows, 1.3e-13 and 4.1e-13 on Linux). The sines and
+    /// cosines the outline's points are made with differ in the last digit
+    /// from one system to another, so the test allows 2e-12 for each. Cut at
+    /// the first-listed nose point, the fit was 2.3e-2 off its mirror image,
+    /// on one side one way round and on the other the other way.
     ///
     /// The inserted point is where the smoothest curve through the points
     /// puts the nose: x 8.5e-6 here, where the outline's is 0. A fit through
@@ -977,7 +980,8 @@ pub(crate) mod tests {
             let (forward, reversed, nose) = (fit(&airfoil, &options), fit(&cut(&back), &options), fit(&cut(&with_nose), &options));
             assert!(forward.success, "{}", forward.message);
             let (points, curve) = off_mirror(&forward, config.degree);
-            assert!(points <= 2e-12 && curve <= 2e-12 && off_mirror(&nose, config.degree).0 <= 2e-13, "{fitted}: {points:e} {curve:e}");
+            let nose_off = off_mirror(&nose, config.degree).0;
+            assert!(points <= 2e-12 && curve <= 2e-12 && nose_off <= 2e-12, "{fitted}: {points:e} {curve:e} {nose_off:e}");
             assert!(off_reversed(&forward, &reversed) <= 2e-12, "{fitted}");
             // A fixed junction is on the inserted point.
             if !fitted {
