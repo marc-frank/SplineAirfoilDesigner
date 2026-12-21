@@ -99,27 +99,54 @@ pub fn noise_level(points: &[Vec2]) -> f64 {
     robust_sigma(&mut residuals)
 }
 
-/// [`noise_level`] of the points taken every other one: of the even and
-/// the odd ones together, so it is the same whichever end the points are
-/// listed from. Noise does not depend on how far apart the points are; the
-/// remainder of a polynomial that cannot follow the curve itself grows
-/// with the spacing, about 2⁷ = 128 times for degree 6 where the spacing
-/// doubles.
-pub fn noise_level_spaced(points: &[Vec2]) -> f64 {
-    let half = |first: usize| points.iter().skip(first).step_by(2).copied().collect::<Vec<Vec2>>();
-    let mut residuals = window_residuals(&half(0));
-    residuals.extend(window_residuals(&half(1)));
-    robust_sigma(&mut residuals)
+/// [`noise_level`] of the points taken every `step`-th one: the residuals
+/// of the windows of the `step` interleaved runs (from the first point,
+/// from the second, ...) together, so it is the same whichever end the
+/// points are listed from. `None` where no run has a window: too few
+/// points, or windows that take in so much of an outline that its points
+/// no longer run one way along their chord.
+fn noise_level_every(points: &[Vec2], step: usize) -> Option<f64> {
+    let mut residuals = Vec::new();
+    for first in 0..step {
+        let run: Vec<Vec2> = points.iter().skip(first).step_by(step).copied().collect();
+        residuals.extend(window_residuals(&run));
+    }
+    (!residuals.is_empty()).then(|| robust_sigma(&mut residuals))
 }
 
-/// How many times [`noise_level`] may grow where the spacing of the points
-/// doubles ([`noise_level_spaced`]) and still be taken for noise: noise
-/// stays as it is, within the scatter of a median of a few windows, while
-/// the remainder of a curve the polynomial cannot follow grows some hundred
-/// times. One that at least doubles with the spacing is taken for the
-/// curve's remainder, no noise; where noise is mixed with such a remainder,
-/// the whole measure grows, and its noise is not taken either.
-const NOISE_GROWTH: f64 = 2.0;
+/// The power of the spacing that the remainder of [`noise_level`]'s
+/// polynomial grows with while the polynomial follows the curve: one more
+/// than its degree, 6.
+const REMAINDER_ORDER: i32 = 7;
+
+/// The noise of ordered points: the share of [`noise_level`] that does not
+/// grow with their spacing. Noise is the same however far apart the points
+/// are, while the remainder of the measure's polynomial, where it does not
+/// quite follow the curve, grows with the spacing: 2⁷ = 128 times where it
+/// doubles, as long as the polynomial follows the curve. Noise and
+/// remainder add in squares, so what the measure of every other point
+/// gains over the measure of every point is the remainder's growth, and
+/// the remainder in the measure of every point is that gain over 2¹⁴ - 1,
+/// taken out of it. The measure of every third point tells whether the
+/// polynomial follows the curve at these spacings: where it has no window,
+/// or grows from that of every other point faster than a remainder does
+/// ((3/2)⁷ ≈ 17 times), the points are too few for it, and their remainder
+/// may grow as little as not at all. Then all that the measure gains with
+/// the spacing may be remainder, and none of it is taken for noise (0); a
+/// measure that does not grow is all noise.
+pub fn noise_share(points: &[Vec2]) -> f64 {
+    let (Some(sigma), Some(spaced)) = (noise_level_every(points, 1), noise_level_every(points, 2)) else { return 0.0 };
+    let gain = spaced * spaced - sigma * sigma;
+    if gain <= 0.0 {
+        return sigma;
+    }
+    let follows = noise_level_every(points, 3).is_some_and(|wide| wide <= 1.5f64.powi(REMAINDER_ORDER) * spaced);
+    if !follows {
+        return 0.0;
+    }
+    let remainder = gain / (4f64.powi(REMAINDER_ORDER) - 1.0);
+    (sigma * sigma - remainder).max(0.0).sqrt()
+}
 
 /// 1.4826 times the median of the absolute residuals: the standard
 /// deviation of normal noise; 0 without residuals.
@@ -270,9 +297,9 @@ pub fn outline_size(points: &[Vec2]) -> f64 {
 
 /// A tolerance a fit can meet without chasing rounding or noise: the
 /// largest of one unit in the last decimal of rounded data, the expected
-/// maximum of the estimated noise (unless rounding explains it, or it is
-/// no noise: it grows where the spacing of the points doubles,
-/// [`noise_level_spaced`]) and 1e-6 times the size of the points
+/// maximum of the estimated noise (the share of the noise measure that does
+/// not grow with the spacing of the points, [`noise_share`], unless
+/// rounding explains it) and 1e-6 times the size of the points
 /// ([`outline_size`]: the chord, or the largest extent of points without
 /// one). `decimals` overrides the detected decimal places, which points
 /// rotated or scaled after they were rounded no longer show.
@@ -296,7 +323,7 @@ pub enum ToleranceSource {
 /// the decimal's, the reason a reader of the file can see.
 pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (f64, ToleranceSource) {
     let mut tol = (1e-6 * outline_size(points), ToleranceSource::Size);
-    let sigma = noise_level(points);
+    let sigma = noise_share(points);
     if let Some(d) = decimals.or_else(|| decimal_places(points)) {
         let unit = 10f64.powi(-d);
         if unit >= tol.0 {
@@ -305,11 +332,6 @@ pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (
         if sigma <= 3.0 * unit / 12f64.sqrt() {
             return tol;
         }
-    }
-    // Points too few for the polynomial to follow their curve leave its
-    // remainder, which grows with the spacing, where noise does not.
-    if noise_level_spaced(points) >= NOISE_GROWTH * sigma {
-        return tol;
     }
     let expected_max = (2.0 * (points.len().max(2) as f64).ln()).sqrt() + 0.5;
     if expected_max * sigma > tol.0 {
@@ -1060,11 +1082,14 @@ mod tests {
         assert_eq!(outline_size(&scaled), chord_length(&scaled));
     }
 
-    /// Exact points too few for the noise measure's polynomial to follow
-    /// leave its remainder, which grows where the spacing doubles: that is
-    /// no noise, and the last decimal (or the size) sets the tolerance. NACA 4424 with 18
-    /// points a side, exact to 6 decimals, had 4.08e-4 (Noise), with 41
-    /// 3.6e-6. Noise of the same size at every spacing stays noise.
+    /// Noise is the share of the noise measure that does not grow with the
+    /// spacing of the points; what grows is the remainder of the measure's
+    /// polynomial. Exact points, too few for the polynomial to follow their
+    /// curve, keep only the remainder: the last decimal (or the size) sets
+    /// the tolerance. NACA 4424 with 18 points a side, exact to 6 decimals,
+    /// had 4.08e-4 (Noise), with 41 3.6e-6. Normal noise of 3e-6 to 1e-4,
+    /// with 41 to 121 points a side, keeps a tolerance of the noise: within
+    /// 0.5 to 2.5 times the expected maximum of the noise itself.
     #[test]
     fn a_remainder_that_grows_with_the_spacing_is_no_noise() {
         let naca = |code: &str, per_side: usize| -> Vec<Vec2> {
@@ -1072,40 +1097,52 @@ mod tests {
         };
         for per_side in [18, 25, 41, 81, 161] {
             let points = naca("4424", per_side);
-            let (sigma, spaced) = (noise_level(&points), noise_level_spaced(&points));
             // The last decimal, or the size where the chord is longer than 1.
             let (tolerance, source) = default_tolerance_and_source(&points, Some(6));
-            assert!(source != ToleranceSource::Noise && tolerance == 1e-6f64.max(1e-6 * outline_size(&points)), "{per_side}: {tolerance:e} {source:?}, {sigma:e} {spaced:e}");
+            assert!(
+                source != ToleranceSource::Noise && tolerance == 1e-6f64.max(1e-6 * outline_size(&points)),
+                "{per_side}: {tolerance:e} {source:?}, {:e} of {:e}",
+                noise_share(&points),
+                noise_level(&points)
+            );
         }
-        // Normal noise of 1e-4 across the outline, as a scan leaves (a
-        // fixed sequence of pseudo-random numbers, Box-Muller).
+        // Normal noise across the outline, as a scan leaves (a fixed
+        // sequence of pseudo-random numbers, Box-Muller).
         let mut seed = 11u64;
         let mut uniform = || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
         };
-        for (code, per_side) in [("4424", 41), ("2412", 81), ("0012", 121)] {
-            let exact = naca(code, per_side);
-            let scanned: Vec<Vec2> = exact
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let normal = (-2.0 * uniform().ln()).sqrt() * (std::f64::consts::TAU * uniform()).cos();
-                    // Across the outline: along y, away from the ends.
-                    if i == 0 || i + 1 == exact.len() { *p } else { p + Vec2::new(0.0, 1e-4 * normal) }
-                })
-                .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
-                .collect();
-            let (sigma, spaced) = (noise_level(&scanned), noise_level_spaced(&scanned));
-            assert!(spaced < NOISE_GROWTH * sigma && (5e-5..2e-4).contains(&sigma), "{code} {per_side}: {sigma:e} {spaced:e}");
-            let (tolerance, source) = default_tolerance_and_source(&scanned, Some(6));
-            assert!(source == ToleranceSource::Noise && tolerance > 1e-4, "{code} {per_side}: {tolerance:e} {source:?}");
+        let cases = [("4424", 41), ("4424", 61), ("4424", 81), ("2412", 41), ("2412", 81), ("0012", 61), ("0012", 121)];
+        for (code, per_side) in cases {
+            for noise in [3e-6, 1e-5, 3e-5, 1e-4] {
+                let exact = naca(code, per_side);
+                let scanned: Vec<Vec2> = exact
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let normal = (-2.0 * uniform().ln()).sqrt() * (std::f64::consts::TAU * uniform()).cos();
+                        // Across the outline: along y, away from the ends.
+                        if i == 0 || i + 1 == exact.len() { *p } else { p + Vec2::new(0.0, noise * normal) }
+                    })
+                    .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+                    .collect();
+                let (tolerance, source) = default_tolerance_and_source(&scanned, Some(6));
+                let expected = ((2.0 * (scanned.len() as f64).ln()).sqrt() + 0.5) * noise;
+                assert!(
+                    source == ToleranceSource::Noise && (0.5..2.5).contains(&(tolerance / expected)),
+                    "{code} {per_side} {noise:e}: {tolerance:e} {source:?}, {:.2} of the noise's",
+                    tolerance / expected
+                );
+            }
         }
         // Listed from the other end, the same measure, to rounding.
         let points = naca("2412", 41);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
-        let (forward, backward) = (noise_level_spaced(&points), noise_level_spaced(&back));
-        assert!((forward - backward).abs() <= 1e-9 * forward, "{forward:e} {backward:e}");
+        for step in [1, 2, 3] {
+            let (forward, backward) = (noise_level_every(&points, step).unwrap(), noise_level_every(&back, step).unwrap());
+            assert!((forward - backward).abs() <= 1e-9 * forward, "{step}: {forward:e} {backward:e}");
+        }
     }
 
     /// The chord runs from the point farthest from the trailing-edge
