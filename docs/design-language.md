@@ -911,11 +911,13 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   as for Ctrl+Enter; so does a field that Ctrl+B (the left column's) or
   Ctrl+1 and Ctrl+2 (the mode's) take off the screen, while one that
   stays keeps the focus. A button or an icon clicked beside a field (Fit
-  spline, Restore default settings, Load settings, Equal weights) acts
-  once the field has committed its text, so the field writes nothing
-  back over what the button set. Enter or Ctrl+Enter on a text a number
-  field cannot read does nothing but keep it there (Field, below): no
-  default button, no fit. While a fit runs, Ctrl+E is refused as File >
+  spline, Restore default settings, Load settings, Equal weights, a mix
+  row's lock, Add to project, Update mix, Show in project) acts once the
+  field has committed its text, so the field writes nothing back over
+  what the button set, and what it stores has the text. Enter or
+  Ctrl+Enter on a text a number field cannot read does nothing but keep
+  it there (Field, below): no default button, no fit.
+  While a fit runs, Ctrl+E is refused as File >
   Export CAD and the Export icon are, and says why on the status line
   (the fit kept is the one before, no longer the one on screen); so are
   the saves of the fit. The browser's menus name the shortcuts the page

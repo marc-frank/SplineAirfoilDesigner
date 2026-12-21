@@ -43,6 +43,14 @@ struct RowFacts {
     off_chord: bool,
 }
 
+/// What a row's lock or remove asks for: the weight locked (true) or
+/// unlocked, the airfoil out of the mix.
+#[derive(Debug, Clone, Copy)]
+enum RowAction {
+    Lock(bool),
+    Remove,
+}
+
 /// Where a row's parts stand, from its right edge: remove, the lock, the
 /// weight, the fit's chevron (where a row has one); the profile and the
 /// name take the rest from the left.
@@ -96,7 +104,9 @@ impl App {
         let facts = self.row_facts();
         let many = facts.iter().filter(|f| f.fit.is_some()).count() >= 2;
         let chevrons = (0..self.mix.chosen.len()).any(|i| self.mix_fits_of(self.mix.chosen[i].airfoil).len() > 1);
-        let mut remove = None;
+        // A lock or remove clicked acts after the rows: a weight typed into
+        // a row below is taken first.
+        let mut action = None;
         // The rows in view, and one past either end for Tab to reach.
         let in_view = ui.clip_rect().expand(size::BAR_HEIGHT);
         for (i, of_row) in facts.iter().enumerate() {
@@ -112,12 +122,19 @@ impl App {
             if lit {
                 ui.painter().rect_filled(row, 0.0, p.hover);
             }
-            if self.airfoil_row(ui, Parts::of(row, left, right, chevrons), i, lit, of_row, many) {
-                remove = Some(i);
+            if let Some(a) = self.airfoil_row(ui, Parts::of(row, left, right, chevrons), i, lit, of_row, many) {
+                action = Some((i, a));
             }
         }
-        if let Some(i) = remove {
-            self.remove_chosen(i);
+        match action {
+            Some((i, RowAction::Lock(locked))) => {
+                self.set_mix_locked(i, locked);
+            }
+            Some((i, RowAction::Remove)) => self.remove_chosen(i),
+            None => {}
+        }
+        if action.is_some() {
+            ui.ctx().request_repaint();
         }
         let mut remove = None;
         for k in 0..self.mix.missing.len() {
@@ -311,9 +328,9 @@ impl App {
     /// a fit of the group is dimmed after an alert lamp, left out of the
     /// mix; one off unit chord has an alert mark after its name. `lit`: its
     /// row, spoke or source line is under the pointer (its profile in ink).
-    /// `many`: two airfoils or more are mixed. True where remove was
-    /// clicked.
-    fn airfoil_row(&mut self, ui: &mut Ui, at: Parts, i: usize, lit: bool, facts: &RowFacts, many: bool) -> bool {
+    /// `many`: two airfoils or more are mixed. What its lock or remove asks
+    /// for, where one was clicked.
+    fn airfoil_row(&mut self, ui: &mut Ui, at: Parts, i: usize, lit: bool, facts: &RowFacts, many: bool) -> Option<RowAction> {
         let p = self.palette.clone();
         let c = self.mix.chosen[i].clone();
         let key = c.airfoil.0;
@@ -409,10 +426,11 @@ impl App {
             }
         })
         .clicked();
-        if clicked && refused.is_none() {
-            self.set_mix_locked(i, !locked);
+        if Self::remove_button(ui, &p, at.remove, &c.name, ("mix_remove", key)) {
+            Some(RowAction::Remove)
+        } else {
+            (clicked && refused.is_none()).then_some(RowAction::Lock(!locked))
         }
-        Self::remove_button(ui, &p, at.remove, &c.name, ("mix_remove", key))
     }
 
     /// A row's remove; true where it was clicked.
