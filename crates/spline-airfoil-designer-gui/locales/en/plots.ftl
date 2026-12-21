@@ -235,6 +235,12 @@ plots-verdict-missed-full =
         [max] Missed tolerance { $tolerance }: max deviation { $deviation }.
        *[rms] Missed RMS tolerance { $tolerance }: RMS deviation { $deviation }.
     }
+plots-verdict-runs-back = Runs back: { $distance }
+plots-verdict-runs-back-full =
+    { $metric ->
+        [max] The curve runs back on itself by { $distance } of the chord { $after }: it meets no tolerance, though every point is within { $tolerance }.
+       *[rms] The curve runs back on itself by { $distance } of the chord { $after }: it meets no tolerance, though its RMS deviation is within { $tolerance }.
+    }
 plots-verdict-not-converged = Not converged
 plots-verdict-not-converged-full = The solver stopped before converging: max deviation { $deviation }.
 plots-verdict-max = Max deviation { $deviation }

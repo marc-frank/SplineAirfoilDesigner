@@ -968,6 +968,40 @@ pub(crate) mod tests {
         assert_eq!(crate::analysis::run_back(&naca.coordinates, &plain.curves()), None);
     }
 
+    /// Beside a thin trailing edge, or in a thin section, a point's nearest
+    /// point of the curve can lie on the other surface. The stretch between
+    /// two neighbouring points is still the one between them along the
+    /// chain, never round the nose: the default fits of these airfoils run
+    /// forward, and no fit of a tolerance search from 10 control points, at
+    /// twice the default fit's largest deviation, runs back, so the search
+    /// ends where the deviations alone end it. Measured between the nearest
+    /// points in the chain's order, they ran back by 0.75 to 0.999 of the
+    /// chord, and the searches took 15, 19 and 41 control points.
+    #[test]
+    fn a_point_nearer_the_other_surface_folds_no_fit() {
+        for (file, text, count) in [
+            ("NACA63-209-bf.dat", include_str!("../../tests/fixtures/NACA63-209-bf.dat"), 8),
+            ("mh50-tf.dat", include_str!("../../tests/fixtures/mh50-tf.dat"), 10),
+            ("E378-nasg.dat", include_str!("../../tests/fixtures/E378-nasg.dat"), 7),
+        ] {
+            let parsed = crate::io::parse_airfoil_text(text, Some(file)).unwrap();
+            let config = SplineConfig::default();
+            let airfoil = cut(parsed.coords.clone(), &config);
+            let fixed = OptimizationConfig::default();
+            let fit = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+            assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &fit.curves()), None, "{file}");
+            let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
+            let search = OptimizationConfig { tolerance: Some(2.0 * report.max_deviation), ..fixed.clone() };
+            let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
+            let outcome = found.search.clone().unwrap();
+            for one in found.earlier.iter().chain([&found]) {
+                let curves = one.fit_result(0.0, false).unwrap().curves();
+                assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &curves), None, "{file}");
+            }
+            assert!(outcome.met && outcome.count == count, "{file}: {} {}", outcome.count, outcome.message);
+        }
+    }
+
     /// Every fit of a tolerance search is the fixed-count run of its count,
     /// so double-clicking it reproduces it; the search ends on the fewest
     /// that meet the tolerance, going up from below and down from above.

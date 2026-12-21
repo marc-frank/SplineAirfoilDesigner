@@ -372,12 +372,10 @@ pub fn worst_point(points: &[Vec2], curves: &[BSpline]) -> Option<usize> {
 /// only the distances at the points and the order of their parameters, so
 /// it can fold a stretch between two points into an S or a loop and still
 /// converge close to every point ([`bspline_varpro::diagnostics::run_back`],
-/// between the feet of [`foot_points`]).
+/// between feet that keep the points' order along the chain).
 pub fn run_back(points: &[Vec2], curves: &[BSpline]) -> Option<(usize, f64)> {
-    let feet = foot_points(points, curves);
-    let at: Vec<(usize, f64)> = feet.curve.iter().copied().zip(feet.parameter.iter().copied()).collect();
     let frame = ChordFrame::of(points);
-    bspline_varpro::diagnostics::run_back(curves, &at).map(|(i, distance)| (i, frame.per_chord(distance)))
+    bspline_varpro::diagnostics::run_back(points, curves).map(|(i, distance)| (i, frame.per_chord(distance)))
 }
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
