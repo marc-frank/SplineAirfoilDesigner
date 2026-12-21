@@ -6,8 +6,8 @@
 //! logging out close the window as its close button does while it is set
 //! (`macos.rs`), and end the app at once while it is not; on Windows the
 //! end of the session (signing out, restarting, shutting down) is held
-//! while it is set, and the window closes as by its close button
-//! (`windows_session.rs`).
+//! while it is set, and the window is told to close, as by its close
+//! button (`windows_session.rs`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
