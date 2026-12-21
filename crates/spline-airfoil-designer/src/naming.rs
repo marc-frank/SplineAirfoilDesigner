@@ -1,8 +1,8 @@
 //! The names of fitted spline files (spec 16) and the airfoil files of a
 //! folder.
 //!
-//! A spline written of a run is named after its airfoil's file and all of
-//! the run's active settings uniformly—default values are written just like
+//! A spline written of a run is named after its airfoil's file and all the
+//! settings its fit read, uniformly—default values are written just like
 //! any other value, so names stay self-describing even if defaults change.
 //! The tolerance is in chords, so one tolerance means the same for files of
 //! any size or units.
@@ -31,13 +31,16 @@ pub fn num(v: f64) -> String {
 }
 
 /// The spline file of `stem` fitted with these settings, read in `frame`:
-/// every active setting is named uniformly, default or not, so two
-/// different settings never write the same file and names never depend on
-/// default values
+/// every setting as the fit reads it ([`OptimizationConfig::as_used`]) is
+/// named uniformly, default or not, so two different fits never write the
+/// same file and names never depend on default values
 /// (`naca0012.deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12.spline.dat`,
-/// `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`).
-/// The tolerance is in chords.
+/// `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`,
+/// `naca0012.deg5.n10.s2.C3.corners.lsq.centripetal.knots-uniform.spline.dat`:
+/// Direct LSQ fits on uniform knots and reads no smoothing weight, whatever
+/// was set for VarPro LM). The tolerance is in chords.
 pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool, frame: LoadFrame) -> String {
+    let opt = &opt.as_used();
     let mut parts = curve_parts(stem, config);
     // A search for Bezier sections is another search; a fixed-count fit is
     // already defined by its degree and count (n = deg + 1).
@@ -63,7 +66,7 @@ pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, 
     if opt.knot_placement == KnotPlacement::Free {
         parts.push(format!("gap{}", num(opt.min_knot_gap)));
     }
-    if opt.optimizer == OptimizerType::VarPro {
+    if opt.optimizer.reads_smoothing() {
         parts.push(format!("smooth{}", num(opt.smoothing_weight)));
     }
     if opt.optimize_le_position {
@@ -261,6 +264,13 @@ mod tests {
             optimize_le_position: true,
             ..Default::default()
         };
+        assert_eq!(
+            output_name("x", &config, &o, false, LoadFrame::default()),
+            "x.deg3.n10.s2.C2.corners.lsq.arc-length.knots-uniform.free-le.spline.dat"
+        );
+        // Direct LSQ fits on uniform knots: free knots and their spacing,
+        // set for VarPro LM, are not its own.
+        let o = OptimizationConfig { knot_placement: KnotPlacement::Free, min_knot_gap: 0.02, ..o };
         assert_eq!(
             output_name("x", &config, &o, false, LoadFrame::default()),
             "x.deg3.n10.s2.C2.corners.lsq.arc-length.knots-uniform.free-le.spline.dat"

@@ -18026,3 +18026,68 @@ fn restored_runs_are_shown() {
     assert_eq!(h.state().explorer.grid.current, Some(Row::Run(1)));
     assert_sheet_shows_run(&h, 1);
 }
+
+/// A setting the chosen optimizer does not read keeps no fit apart: the
+/// parameterization changed under Direct LSQ leaves the next VarPro LM fit
+/// run 1's, and so do the knots and the smoothing weight changed under
+/// VarPro LM for a Direct LSQ fit, as the state line's "Same as" says
+/// (review finding 192).
+#[test]
+fn a_setting_the_optimizer_does_not_read_makes_no_second_run() {
+    use egui_kittest::kittest::Queryable;
+    use spline_airfoil_designer::models::Parameterization;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let numbers = |h: &Harness<'static, App>| h.state().projects.runs().iter().map(|r| r.number).collect::<Vec<_>>();
+    let change = |h: &mut Harness<'static, App>, f: &dyn Fn(&mut crate::settings::Settings)| {
+        f(&mut h.state_mut().settings);
+        h.run_steps(3);
+    };
+    change(&mut h, &|s| s.optimizer = OptimizerType::DirectLsq);
+    change(&mut h, &|s| s.parameterization = Parameterization::ArcLength);
+    change(&mut h, &|s| s.optimizer = OptimizerType::VarPro);
+    assert!(h.query_by_label("Same as run 1").is_some());
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(numbers(&h), [1], "fitted again in run 1's place");
+    change(&mut h, &|s| s.optimizer = OptimizerType::DirectLsq);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(numbers(&h), [1, 2]);
+    change(&mut h, &|s| s.optimizer = OptimizerType::VarPro);
+    change(&mut h, &|s| s.knot_placement = spline_airfoil_designer::bspline_varpro::KnotPlacement::Free);
+    change(&mut h, &|s| s.smoothing.value = 1e-9);
+    change(&mut h, &|s| s.optimizer = OptimizerType::DirectLsq);
+    assert!(h.query_by_label("Same as run 2").is_some());
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(numbers(&h), [1, 2], "fitted again in run 2's place");
+}
+
+/// A Direct LSQ fit is reported and named by what it used: its report has
+/// no smoothing weight, and its spline file's name says uniform knots
+/// without a knot spacing, whatever VarPro LM's Knots were; a VarPro LM
+/// fit's has both (review finding 190).
+#[test]
+fn a_direct_lsq_fit_is_reported_and_named_by_what_it_used() {
+    use spline_airfoil_designer::bspline_varpro::KnotPlacement;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.knot_placement = KnotPlacement::Free;
+    h.run_steps(2);
+    h.state_mut().settings.optimizer = OptimizerType::DirectLsq;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let smoothing = |h: &mut Harness<'static, App>| h.state_mut().report_facts("Curve").unwrap().into_iter().find(|(l, _)| l == "Smoothing").map(|(_, v)| v);
+    let name = |h: &Harness<'static, App>| spline_airfoil_designer::naming::run_output_name("naca2412", h.state().shown().unwrap());
+    assert_eq!(h.state().shown().unwrap().optimization_config.knot_placement, KnotPlacement::Free, "the run keeps its settings as set");
+    assert_eq!(name(&h), "naca2412.deg5.n10.s2.C3.corners.lsq.centripetal.knots-uniform.spline.dat");
+    assert_eq!(smoothing(&mut h), None);
+    h.state_mut().settings.optimizer = OptimizerType::VarPro;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(name(&h), "naca2412.deg5.n10.s2.C3.corners.varpro.knots-free.gap0.05.smooth5e-12.spline.dat");
+    assert_eq!(smoothing(&mut h).as_deref(), Some("5e-12"));
+}
