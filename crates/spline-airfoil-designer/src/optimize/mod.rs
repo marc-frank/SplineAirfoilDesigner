@@ -469,8 +469,8 @@ impl Chain {
 /// ([`crate::said::library`]). Settings the project file refuses
 /// ([`SplineConfig::validated`], [`OptimizationConfig::validated`]) are
 /// not fitted, also where the airfoil would let them be (a junction on a
-/// corner is joined with G0 whatever its continuity): no run is made that
-/// no save could write.
+/// corner is joined with G0 whatever its continuity): no save could write
+/// their run.
 pub fn run_optimization(
     config: &SplineConfig,
     options: &OptimizationConfig,
@@ -604,7 +604,7 @@ pub(crate) mod tests {
     /// airfoil would let them be: two sections at C3 need degree 3, and at
     /// a sharp nose, which is joined with G0, degree 2 is refused all the
     /// same, by either method. Fit settings it refuses are not fitted
-    /// either. No run is made that no save could write.
+    /// either.
     #[test]
     fn settings_the_project_file_refuses_are_not_fitted() {
         use crate::geometry::tests::wedge;

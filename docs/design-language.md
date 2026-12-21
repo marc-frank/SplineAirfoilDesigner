@@ -1269,13 +1269,14 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   plot area's bottom, a 6-point hollow pencil ring on it at each value
   along x the sweep fits, and a 5-point pencil cross (1 point) at each
   value it only leaves out (too few control points for the degree and
-  junctions; a value with a fit keeps its ring). An automatic range keeps
-  the points clear of the baseline, and before the first run the y axis
-  has no values. A ring fills (a pencil dot) when every fit at its value
-  has been made, one that failed too; each cross stands on a sheet square
-  so the baseline's dashes do not run through it; the best fit so far is
-  ringed in ink (11, 1.5) and labelled "lowest RMS deviation" in Micro
-  ink on a sheet halo, 8 to its right (to its left at the frame's edge).
+  junctions, or too low a degree for the continuity; a value with a fit
+  keeps its ring). An automatic range keeps the points clear of the
+  baseline, and before the first run the y axis has no values. A ring
+  fills (a pencil dot) when every fit at its value has been made, one
+  that failed too; each cross stands on a sheet square so the baseline's
+  dashes do not run through it; the best fit so far is ringed in ink
+  (11, 1.5) and labelled "lowest RMS deviation" in Micro ink on a sheet
+  halo, 8 to its right (to its left at the frame's edge).
   A sweep stopped before its end keeps its chart, rings filled as far as
   it got, until a setting changes.
 - **The column popup**: 300 wide, level 1, under its head. The column's

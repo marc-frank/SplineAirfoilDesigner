@@ -1381,15 +1381,15 @@ fn a_sweep_ends_on_its_best_run() {
     assert_eq!(shown.optimization_config.smoothing_weight, 5e-12);
 }
 
-/// A sweep fits only settings that a fit and the project file take, so
-/// that every run it stores can be saved. Sections swept from 1 to 2 with
-/// the control points, at degree 2 and C3: the open sweep's rule looks at
-/// its fewest sections, one, which have no junction; two sections at C3
-/// need degree 3, and those combinations are left out, as those with too
-/// few control points are, and the plan and the status line say so.
-/// (Before, they were fitted: at a sharp nose the junction is joined with
-/// G0, the fits succeeded, and the project file refused their runs, so no
-/// save worked until they were deleted.)
+/// A sweep fits only settings that a fit and the project file take: a
+/// save would refuse the runs of the others. Sections swept from 1 to 2
+/// with the control points, at degree 2 and C3: the open sweep's rule
+/// looks at its fewest sections, one, which have no junction; two
+/// sections at C3 need degree 3, and those combinations are left out, as
+/// those with too few control points are, and the plan and the status
+/// line say so. (Before, they were fitted: at a sharp nose the junction
+/// is joined with G0, the fits succeeded, and the project file refused
+/// their runs, so no save worked until they were deleted.)
 #[test]
 fn a_sweep_leaves_out_settings_a_fit_refuses() {
     let mut h = harness();
@@ -1438,6 +1438,53 @@ fn a_sweep_leaves_out_settings_a_fit_refuses() {
     h.run_steps(2);
     assert!(!h.state().projects.modified, "{}", h.state().status);
     assert_eq!(read_project(&path).runs.len(), 2);
+}
+
+/// The sweep chart crosses a value whose combinations are all left out
+/// for too low a degree for their continuity, as it crosses one left out
+/// for too few control points. Sections swept from 1 to 3 with the
+/// control points from 10 to 11, at degree 2 and C3: the sections, with
+/// the most values, run along x; one section is fitted, and two and
+/// three, which have control points enough but need degree 3, are
+/// crossed.
+#[test]
+fn the_sweep_chart_crosses_values_left_out_for_their_degree() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(1);
+        s.degree.value.set(2);
+    }
+    h.run_steps(2);
+    sweep_counts(&mut h, 10, 11);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(3);
+    }
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let app = h.state();
+    let s = &app.settings;
+    assert_eq!((s.degree.value.value, s.continuity_spec(), s.sections.values()), (2, "C3".to_string(), vec![1, 2, 3]));
+    let plan = app.comparison.plan.clone().expect("the chart shows the sweep's plan");
+    assert_eq!(app.comparison.x_label, "Sections");
+    assert_eq!(plan.planned, [(1.0, false)], "a ring at one section");
+    assert_eq!(plan.left_out, [2.0, 3.0], "a cross at two and three sections");
+    let (base, opt) = (s.spline_config().unwrap(), s.optimization_config().unwrap());
+    let (_, left_out) = crate::settings::sweep_fits(&base, &opt, &crate::settings::sweep_axes(s));
+    assert_eq!(left_out.len(), 4);
+    for combo in &left_out {
+        let (c, _) = crate::settings::combination_configs(&base, &opt, combo);
+        assert!(c.num_control_points >= c.minimum_control_points() && c.validated().is_err(), "{combo:?}: left out for its degree alone");
+    }
+    let line = app.plan_line();
+    assert!(
+        line.starts_with("2 fits: ") && line.ends_with(" 4 are left out, with too few control points for their degree and junctions or too low a degree for their continuity."),
+        "{line}"
+    );
 }
 
 /// Kept comb settings outside what their fields take (a settings file of

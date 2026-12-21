@@ -2913,7 +2913,8 @@ pub struct SweepPlan {
     /// The x values fitted, in order, each with whether it is done.
     pub planned: Vec<(f64, bool)>,
     /// The x values of combinations left out (too few control points for
-    /// their degree and junctions) and fitted at no other setting.
+    /// their degree and junctions, or too low a degree for their
+    /// continuity) and fitted at no other setting.
     pub left_out: Vec<f64>,
     /// The best fit of the sweep so far.
     pub best: Option<[f64; 2]>,
