@@ -203,6 +203,10 @@ pub struct MixState {
     /// The chart was dragged on the last frame: what it changes is stored
     /// when it is let go.
     pub(crate) dragging: bool,
+    /// Undo or redo ended a drag of the chart ([`App::end_drag`]): the
+    /// chart lets go of its handle when it is drawn next, and the rest of
+    /// the press moves nothing.
+    pub(crate) let_go: bool,
     /// The list of the mixes ([`crate::mix_list`]): its table and the
     /// selected rows.
     pub grid: Grid<MixRow>,
@@ -292,6 +296,7 @@ impl MixState {
             stored: 0,
             waits: false,
             dragging: false,
+            let_go: false,
             grid,
             selected: BTreeSet::new(),
             row_shown: None,
@@ -1596,6 +1601,19 @@ impl App {
         self.mix_step_taken();
     }
 
+    /// Ends a drag of the chart that runs as a step of its own, stored in
+    /// the project as its end would store it, and has the chart let go of
+    /// its handle: before undo or redo moves through the history, so that
+    /// Undo takes back the drag, not the step before it.
+    pub(crate) fn end_drag(&mut self) {
+        if !std::mem::take(&mut self.mix.dragging) {
+            return;
+        }
+        self.mix.let_go = true;
+        self.store_changed();
+        self.mix_step_taken();
+    }
+
     pub fn mix_can_undo(&self) -> bool {
         self.mix.history.0.can_undo()
     }
@@ -1632,6 +1650,7 @@ impl App {
     /// Edit > Undo in Mixing: the mix as it was before its last step, and
     /// the project with it ([`Self::take_stored`]).
     pub fn mix_undo(&mut self) {
+        self.end_drag();
         self.take_name();
         if let Some(busy) = self.mix_undo_busy() {
             return self.set_status(busy);
@@ -1646,6 +1665,7 @@ impl App {
 
     /// Edit > Redo in Mixing.
     pub fn mix_redo(&mut self) {
+        self.end_drag();
         self.take_name();
         if let Some(busy) = self.mix_redo_busy() {
             return self.set_status(busy);

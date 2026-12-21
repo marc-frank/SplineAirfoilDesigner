@@ -561,6 +561,31 @@ enum Grab {
     Jump(usize),
 }
 
+impl Grab {
+    /// What is left of it where only the handles `moves` takes can move:
+    /// a handle held, or a track's, that does not move is let go; of
+    /// handles pressed on one another, those that move stay.
+    fn kept(self, moves: impl Fn(&Target) -> bool) -> Option<Grab> {
+        match self {
+            Grab::Held(target, _) if !moves(&target) => None,
+            Grab::Jump(i) if !moves(&Target::Vertex(i)) => None,
+            Grab::Pending { candidates, origin } => {
+                let candidates: Vec<Target> = candidates.into_iter().filter(|t| moves(t)).collect();
+                (!candidates.is_empty()).then_some(Grab::Pending { candidates, origin })
+            }
+            grab => Some(grab),
+        }
+    }
+}
+
+/// A grab with the spokes it was taken on (their names), kept from frame
+/// to frame: it holds only while the chart has these spokes.
+#[derive(Debug, Clone, PartialEq)]
+struct Hold {
+    grab: Grab,
+    spokes: Vec<String>,
+}
+
 /// The chart's disc on the screen for a frame.
 struct Disc {
     center: egui::Pos2,
@@ -729,6 +754,12 @@ impl RadarChart<'_> {
         height_at(n, LEAST_RADIUS).ceil()
     }
 
+    /// Lets go of what the chart `id` holds: the rest of the press moves no
+    /// weight (a step of the mix taken while a handle was held).
+    pub fn let_go(ctx: &egui::Context, id: egui::Id) {
+        ctx.data_mut(|d| d.remove::<Hold>(id.with("grab")));
+    }
+
     /// Lays the chart out in `size` and draws it in `p`: the disc as large
     /// as the labels at the spokes' ends leave it.
     pub fn show(self, ui: &mut egui::Ui, p: &Palette, size: egui::Vec2) -> RadarResponse {
@@ -773,7 +804,16 @@ impl RadarChart<'_> {
         // The weights the centre handle leads back to (`move_centre`).
         let rest_id = self.id.with("rest");
         let mut rest: Vec<f64> = ui.data(|d| d.get_temp(rest_id)).unwrap_or_default();
-        let mut grab: Option<Grab> = ui.data(|d| d.get_temp(grab_id));
+        // A press holds a handle of the chart as it was pressed: where the
+        // spokes changed since (the held one gone, another in its place,
+        // one more or one fewer: the mix changed under the pointer), or the
+        // handle no longer moves, it holds nothing.
+        let spokes = &self.names[..n];
+        let still = |t: &Target| match *t {
+            Target::Vertex(i) => i < n && moves(i),
+            Target::Centre => centre_moves,
+        };
+        let mut grab: Option<Grab> = ui.data(|d| d.get_temp::<Hold>(grab_id)).filter(|h| h.spokes == spokes).and_then(|h| h.grab.kept(still));
         let reach = size::RADAR_HIT / 2.0;
         let handles_at = |weights: &[f64], pos: egui::Pos2| {
             let mut hits: Vec<(Target, egui::Pos2, f32)> = Vec::new();
@@ -885,10 +925,10 @@ impl RadarChart<'_> {
         }
         out.dragging = grab.is_some();
         ui.data_mut(|d| match grab.clone() {
-            Some(g) => {
-                d.insert_temp(grab_id, g);
+            Some(grab) => {
+                d.insert_temp(grab_id, Hold { grab, spokes: spokes.to_vec() });
             }
-            None => d.remove::<Grab>(grab_id),
+            None => d.remove::<Hold>(grab_id),
         });
         let held = match &grab {
             Some(Grab::Held(target, _)) => Some(*target),
@@ -2136,6 +2176,76 @@ mod tests {
         let m = h.state();
         assert!(m.changed && m.started && m.stopped, "a click is a drag of no length");
         assert_weights(&after);
+    }
+
+    /// A press holds a handle of the chart as it was pressed: where the
+    /// spokes change under it (the held one gone, another in its place,
+    /// one more or one fewer) or the held handle no longer moves, the rest
+    /// of the press holds nothing and moves no weight. So does a press on
+    /// handles that lie on one another, made before the way the pointer
+    /// moves told them apart (review finding 138).
+    #[test]
+    fn a_held_handle_whose_spoke_changes_is_let_go() {
+        let press = |h: &mut Harness<'static, Mix>, at: egui::Pos2| {
+            h.hover_at(at);
+            h.run_steps(2);
+            h.drag_at(at);
+            h.run_steps(2);
+            for k in 1..=2 {
+                h.hover_at(at + egui::vec2(-3.0 * k as f32, -2.0 * k as f32));
+                h.run_steps(1);
+            }
+        };
+        let rest = |h: &mut Harness<'static, Mix>, at: egui::Pos2| {
+            forget(h);
+            let before = h.state().weights.clone();
+            for k in 1..=4 {
+                h.hover_at(at + egui::vec2(-20.0 * k as f32, -10.0 * k as f32));
+                h.run_steps(1);
+            }
+            h.drop_at(at);
+            h.run_steps(2);
+            let m = h.state();
+            assert!(!m.changed && !m.dragging && !m.stopped, "the rest of the press holds nothing");
+            assert_eq!(m.weights, before);
+        };
+        // The last spoke's handle held, and its spoke gone.
+        let mut h = harness(mix(vec![0.25; 4], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        let at = handle(&h, "Weight of Clark Y");
+        press(&mut h, at);
+        assert!(h.state().dragging);
+        let m = h.state_mut();
+        (m.names, m.handle_names, m.weights, m.locked) = (m.names[..3].to_vec(), m.handle_names[..3].to_vec(), vec![1.0 / 3.0; 3], vec![false; 3]);
+        rest(&mut h, at);
+        // Another airfoil in the held spoke's place.
+        let mut h = harness(mix(vec![0.25; 4], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        let at = handle(&h, "Weight of Clark Y");
+        press(&mut h, at);
+        h.state_mut().names[3] = "S1223".into();
+        rest(&mut h, at);
+        // The held handle locked.
+        let mut h = harness(mix(vec![0.25; 4], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        let at = handle(&h, "Weight of Clark Y");
+        press(&mut h, at);
+        h.state_mut().locked[3] = true;
+        rest(&mut h, at);
+        // Handles on one another in the middle, pressed before the way is
+        // known, and the last spoke gone.
+        let mut h = harness(mix(vec![1.0, 0.0, 0.0, 0.0], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        let middle = handle(&h, "Weight of NACA 0012");
+        assert!((middle - handle(&h, "Weight of Clark Y")).length() < 0.5, "on one another");
+        h.hover_at(middle);
+        h.run_steps(2);
+        h.drag_at(middle);
+        h.run_steps(2);
+        let m = h.state_mut();
+        (m.names, m.handle_names, m.weights, m.locked) = (m.names[..3].to_vec(), m.handle_names[..3].to_vec(), vec![1.0, 0.0, 0.0], vec![false; 3]);
+        let d = spoke(3, 4);
+        rest(&mut h, middle + egui::vec2(d[0] as f32, d[1] as f32) * 4.0);
     }
 
     /// The handles are Tab stops in the spokes' order, the centre last,
