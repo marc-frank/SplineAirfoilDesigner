@@ -1259,9 +1259,12 @@ impl App {
         self.projects.runs().iter().rev().filter(|r| r.is_mix()).map(|r| (r.number, self.projects.airfoil_name(r.airfoil).to_string())).collect()
     }
 
-    /// Why Adjust mix is not available: no mix run selected or shown.
+    /// Why Adjust mix is not available: no mix run selected or shown; in
+    /// Mixing, not one mix selected in the list of the mixes, the only
+    /// thing it takes there.
     pub fn adjust_why_not(&self) -> Option<String> {
-        self.mix_run_target().is_none().then(|| i18n::t("mixing-adjust-why"))
+        let why = if self.mode == Mode::Mixing { "mixing-adjust-why-list" } else { "mixing-adjust-why" };
+        self.mix_run_target().is_none().then(|| i18n::t(why))
     }
 
     /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
