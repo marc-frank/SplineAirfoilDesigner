@@ -25,6 +25,7 @@ fn report() -> Report {
         tolerance_metric: ToleranceMetric::RmsDeviation,
         precision_floor: Some(3.5e-4),
         fairness: Some(FairnessReport {
+            version: crate::analysis::FAIRNESS_VERSION,
             curvature_extrema: 4,
             inflections: Some(1),
             roughness: 12.5,

@@ -20,9 +20,22 @@ use crate::geometry::ChordFrame;
 use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
 
+/// The version of the curvature measuring a report's curvature measures
+/// are taken with ([`FairnessReport::version`]): 2 since the peaks
+/// of the curvature and of its slope that the samples show are refined
+/// between the samples, the refined peaks of the curvature counted with
+/// the samples ([`bspline_varpro::diagnostics::fairness`]). Version 1 took the samples
+/// alone, and missed peaks narrower than a sample's step.
+pub const FAIRNESS_VERSION: u32 = 2;
+
 /// Curvature measures of a fit of degree 2 or more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FairnessReport {
+    /// The curvature measuring they were taken with ([`FAIRNESS_VERSION`];
+    /// 1 where a file does not say). Those of an older one are taken
+    /// again ([`Report::lacks_curvature`]), so that one column of the log
+    /// holds one kind of number.
+    pub version: u32,
     pub curvature_extrema: usize,
     /// Where the signed curvature changes sign along the chain
     /// ([`curvature_inflections`]); `None` where not counted (reports of
@@ -267,6 +280,7 @@ pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<
         let unit = chord != 1.0;
         let times = |v: f64, power: i32| if unit { v * chord.powi(power) } else { v };
         FairnessReport {
+            version: FAIRNESS_VERSION,
             curvature_extrema: f.curvature_extrema,
             inflections: Some(curvature_inflections(curves).len()),
             roughness: times(f.roughness, 3),
@@ -385,16 +399,17 @@ impl Report {
     }
 
     /// Whether a curvature measure is missing: the curvature measures of a
-    /// curve of degree 2 or more, the inflections, or a junction's size.
-    /// Also whether the worst point is, where the deviation is finite (a
-    /// fit whose points are not all near it has no worst point to find).
-    /// What [`Self::complete`] measures without its shape, quickly (a few
-    /// milliseconds a run).
+    /// curve of degree 2 or more, the inflections, or a junction's size; or
+    /// whether the curvature measures were taken by an older measuring
+    /// ([`FAIRNESS_VERSION`]). Also whether the worst point is missing,
+    /// where the deviation is finite (a fit whose points are not all near
+    /// it has no worst point to find). What [`Self::complete`] measures
+    /// without its shape, quickly (a few milliseconds a run).
     pub fn lacks_curvature(&self) -> bool {
         let worst = self.worst_point.is_none() && self.max_deviation.is_finite();
         let fairness = match &self.fairness {
             None => self.degree >= 2,
-            Some(f) => f.inflections.is_none() || f.junctions.iter().any(|j| j.size.is_none()),
+            Some(f) => f.version < FAIRNESS_VERSION || f.inflections.is_none() || f.junctions.iter().any(|j| j.size.is_none()),
         };
         worst || fairness
     }
@@ -407,13 +422,14 @@ impl Report {
 
     /// Measures what the report lacks, of `curves` of `degree`, the fit's,
     /// and `outline`, the points of the airfoil the run's sections cut, and
-    /// nothing it holds: the worst point where it is not known (a fit with
-    /// no deviation that is a number has none, and so is measured each
-    /// time it is asked, which for one run is quick), the curvature
-    /// measures where the report has none, else only the inflections and
-    /// the junctions' sizes it lacks (in chords of the outline); with
-    /// `shape`, the shape where it was not measured. The shape it measured,
-    /// of which the report keeps the maxima, for a chart of it.
+    /// nothing else it holds: the worst point where it is not known (a fit
+    /// with no deviation that is a number has none, and so is measured
+    /// each time it is asked, which for one run is quick), the curvature
+    /// measures where the report has none or has them of an older
+    /// measuring ([`FAIRNESS_VERSION`]), else only the inflections and the
+    /// junctions' sizes it lacks (in chords of the outline); with `shape`,
+    /// the shape where it was not measured. The shape it measured, of
+    /// which the report keeps the maxima, for a chart of it.
     pub fn complete(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize, shape: bool) -> Option<Shape> {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
@@ -421,6 +437,7 @@ impl Report {
         let chord = || ChordFrame::of(outline).length;
         match &mut self.fairness {
             None => self.fairness = fairness_report(curves, degree, chord()),
+            Some(f) if f.version < FAIRNESS_VERSION => self.fairness = fairness_report(curves, degree, chord()),
             Some(f) => {
                 if f.inflections.is_none() {
                     f.inflections = Some(curvature_inflections(curves).len());
@@ -448,8 +465,9 @@ impl Report {
     /// Takes over the measures `measured` (this report completed
     /// elsewhere, [`Self::complete`]) holds and this one lacks: the worst
     /// point, the curvature measures, the inflections, the junctions'
-    /// sizes and the shape, each where this report has none. Says what it
-    /// took.
+    /// sizes and the shape, each where this report has none, and all the
+    /// curvature measures where this report's are of an older measuring
+    /// ([`FAIRNESS_VERSION`]). Says what it took.
     pub fn adopt(&mut self, measured: &Report) -> Adopted {
         let mut took = Adopted::default();
         if self.worst_point.is_none() && measured.worst_point.is_some() {
@@ -459,6 +477,10 @@ impl Report {
         match (&mut self.fairness, &measured.fairness) {
             (None, Some(f)) => {
                 self.fairness = Some(f.clone());
+                took.curvature = true;
+            }
+            (Some(mine), Some(f)) if mine.version < f.version => {
+                *mine = f.clone();
                 took.curvature = true;
             }
             (Some(mine), Some(f)) => {
@@ -1117,9 +1139,10 @@ mod tests {
     /// A report of an older file, without the shape, the worst point, the
     /// inflections and the junctions' sizes, or without its curvature
     /// measures, gets them as the fit's own report has them, measured on the
-    /// outline; the shape only when asked, as it is the slow part. What a
-    /// report holds is kept, whatever it is: nothing says it was measured
-    /// otherwise.
+    /// outline; the shape only when asked, as it is the slow part. Its
+    /// curvature measures, where an older measuring took them, are all
+    /// taken again ([`FAIRNESS_VERSION`]). Anything else a report holds is
+    /// kept, whatever it is: nothing says it was measured otherwise.
     #[test]
     fn a_report_of_an_older_file_gets_what_it_lacks() {
         let (airfoil, fit) = naca0012_fit();
@@ -1157,6 +1180,25 @@ mod tests {
         let before = kept.clone();
         assert!(kept.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
         assert_eq!(kept, before);
+        // Curvature measures of an older measuring are all taken again, or
+        // taken from a report that has them anew; those of a newer one (of
+        // a later build's file) are kept.
+        let mut older = full.clone();
+        let stale = older.fairness.as_mut().unwrap();
+        (stale.version, stale.max_curvature, stale.curvature_extrema) = (FAIRNESS_VERSION - 1, 1.0, 99);
+        assert!(older.lacks_curvature() && !older.lacks_shape());
+        let mut retaken = older.clone();
+        assert!(retaken.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert_eq!(retaken, full);
+        assert_eq!(older.adopt(&full), Adopted { curvature: true, shape: false });
+        assert_eq!(older, full);
+        let mut newer = before.clone();
+        newer.fairness.as_mut().unwrap().version = FAIRNESS_VERSION + 1;
+        assert!(!newer.lacks_curvature());
+        let unchanged = newer.clone();
+        assert!(newer.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert_eq!(newer.adopt(&full), Adopted::default());
+        assert_eq!(newer, unchanged);
         // A report completed elsewhere gives this one what it lacks, and
         // nothing else.
         let mut adopting = Report { worst_point: None, shape: None, shape_measured: false, ..before.clone() };
@@ -1354,6 +1396,7 @@ mod tests {
     #[test]
     fn a_sharp_leading_edge_is_reported_as_sharp() {
         let fairness = |radius: Option<f64>| FairnessReport {
+            version: FAIRNESS_VERSION,
             curvature_extrema: 1,
             inflections: None,
             roughness: 1.0,

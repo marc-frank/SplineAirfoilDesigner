@@ -671,6 +671,7 @@ record! {
 
 record! {
     struct FairnessDto {
+        version: optional Whole<u32>,
         curvature_extrema: required Whole<u32>,
         inflections: optional Whole<u32>,
         roughness: required F64,
@@ -1400,6 +1401,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
                 }
             }
             Some(FairnessReport {
+                version: f.version.map_or(1, |v| v.0),
                 curvature_extrema: f.curvature_extrema.0 as usize,
                 inflections: f.inflections.map(|n| n.0 as usize),
                 roughness: f.roughness.0,
@@ -2486,6 +2488,9 @@ struct JunctionsView<'a> {
 
 #[derive(Serialize)]
 struct FairnessView<'a> {
+    /// Left out where it is 1, as it reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<u32>,
     curvature_extrema: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     inflections: Option<u32>,
@@ -2735,6 +2740,7 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
             let sized = !f.junctions.is_empty() && f.junctions.iter().all(|j| j.size.is_some());
             let column = |of: fn(&JunctionReport) -> f64| sized.then(|| Column(&f.junctions, of));
             Some(FairnessView {
+                version: (f.version != 1).then_some(f.version),
                 curvature_extrema: whole("curvature_extrema", f.curvature_extrema)?,
                 inflections: f.inflections.map(|n| whole("inflections", n)).transpose()?,
                 roughness: F64(f.roughness),

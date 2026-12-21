@@ -642,8 +642,9 @@ impl App {
             // A stored report is shown as it was measured, at once; only
             // what it lacks (a report of a file written before that was
             // measured, or of the import of formats 1 and 2) is measured
-            // now, the worst point on the airfoil's own points whatever cut
-            // is on screen. The project gets those measures from the
+            // now, and curvature measures of an older measuring again, the
+            // worst point on the airfoil's own points whatever cut is on
+            // screen. The project gets those measures from the
             // background measuring ([`crate::measuring`]).
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
             lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
