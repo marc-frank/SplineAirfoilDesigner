@@ -177,7 +177,7 @@ mixing-scale-two = With two airfoils the scale is always linear
 mixing-needs-two = A mix needs two airfoils: add another
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
-mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where it has no other
+mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where all are cancelled
 mixing-fit-item =
     Run { $run }, { $points } { $count ->
         [one] control point
