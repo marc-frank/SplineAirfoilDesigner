@@ -27,11 +27,11 @@ use crate::app::App;
 use crate::job::LiveMode;
 
 fn harness() -> Harness<'static, App> {
-    Harness::builder().with_size([1920.0, 1030.0]).wgpu_setup(crate::ui_tests::wgpu_setup()).build_eframe(|cc| {
-        let app = App::new(cc);
-        spline_airfoil_designer::formatting::set_decimal_point('.');
-        app
-    })
+    let mut h = crate::ui_tests::window(Harness::builder().with_size([1920.0, 1030.0]));
+    // Measured as the app works: file work a slice of time a frame.
+    h.state_mut().file_slice = crate::actions::FILE_SLICE;
+    spline_airfoil_designer::formatting::set_decimal_point('.');
+    h
 }
 
 /// One frame's times, in milliseconds.

@@ -40,7 +40,11 @@ Building the workspace needs Python 3.9 or later installed, for the Python
 module's crate.
 
 The window's tests drive the real window headlessly
-(`crates/spline-airfoil-designer-gui/src/ui_tests.rs`, egui_kittest). Set
+(`crates/spline-airfoil-designer-gui/src/ui_tests.rs`, egui_kittest). A
+test window reads and writes files in one go, where the app spreads long
+file work over its frames behind a progress bar (the tests of the bar set
+a time of their own), so a busy computer does not put the bar in place of
+what a test waits for. Set
 `SPLINE_AIRFOIL_DESIGNER_SHOTS` to a folder to save a screenshot of each step; the
 ignored test `readme_media` makes the README's pictures and video frames
 ([media/README.md](media/README.md)). The Python module's tests are run
