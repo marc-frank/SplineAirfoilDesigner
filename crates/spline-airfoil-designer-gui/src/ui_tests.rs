@@ -20036,9 +20036,11 @@ fn an_opened_project_has_its_curvature_measured_again() {
 /// folds a stretch of its lower side between two points and converges
 /// close to every point all the same. The report's Deviation group says
 /// that the curve runs back, how far and after which point, with the
-/// remedies, and with a tolerance its points keep within, the verdict and
-/// the Tolerance fact say that it meets none; a fit that runs forward says
-/// nothing of it (review reproduction ac1).
+/// remedies. With a tolerance its points keep within, the verdict and the
+/// Tolerance fact judge the deviation, so they say that the fit meets it,
+/// as the run table's lamp does: a fixed-count fit refuses nothing. The
+/// report copied says what the panel says, the run-back too. A fit that
+/// runs forward says nothing of it (review reproduction ac1).
 #[test]
 fn the_report_says_where_the_curve_runs_back_on_itself() {
     use crate::dialogs::Dialog;
@@ -20077,17 +20079,27 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     assert!(distance > 1e-2 && point > h.state().airfoil.as_ref().unwrap().coordinates.len() / 2, "{point} {distance}");
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
-    // With a tolerance every point keeps within, the fit meets it no more
-    // than a tolerance search takes it: the verdict and the Tolerance fact
-    // say so.
+    // With a tolerance every point keeps within: met, by the deviation, in
+    // the verdict, the Tolerance fact and the copy, and the run-back shown.
     let mut report = h.state().fit().unwrap().report.clone().unwrap();
     report.tolerance = Some(1.01 * report.max_deviation);
     h.state_mut().keep_report(report);
     h.run_steps(4);
     let verdict = h.state().verdict().unwrap();
-    assert!(verdict.short.starts_with("Runs back: ") && matches!(verdict.lamp, Some(crate::theme::Glyph::LampMissed)), "{}", verdict.short);
-    assert!(verdict.full.contains("it meets no tolerance, though every point is within"), "{}", verdict.full);
-    assert!(painted_texts(&h).iter().any(|t| t.ends_with(", not met")), "{:?}", painted_texts(&h));
+    assert!(verdict.short.starts_with("Within ") && verdict.lamp.is_none(), "{}", verdict.short);
+    let texts = painted_texts(&h);
+    assert!(texts.iter().any(|t| t.ends_with(", met")) && !texts.iter().any(|t| t.ends_with(", not met")) && texts.iter().any(|t| t == "Runs back"), "{texts:?}");
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().copy_report(&ctx));
+    h.step();
+    let copied = h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    });
+    let copied = copied.expect("the report copied");
+    assert!(copied.lines().any(|l| l.starts_with("Tolerance\t") && l.ends_with(" (met)")), "{copied}");
+    let back = format!("Runs back\t{} (after the point at x", spline_airfoil_designer::formatting::number(distance, ".3e"));
+    assert!(copied.lines().any(|l| l.starts_with(&back)), "{back} in {copied}");
     // NACA 2412 with the same settings runs forward: nothing said.
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);

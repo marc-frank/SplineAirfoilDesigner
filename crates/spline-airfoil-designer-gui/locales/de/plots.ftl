@@ -244,12 +244,6 @@ plots-verdict-missed-full =
         [max] Toleranz { $tolerance } verfehlt: maximale Abweichung { $deviation }.
        *[rms] RMS-Toleranz { $tolerance } verfehlt: RMS-Abweichung { $deviation }.
     }
-plots-verdict-runs-back = Läuft zurück: { $distance }
-plots-verdict-runs-back-full =
-    { $metric ->
-        [max] Die Kurve läuft um { $distance } der Profiltiefe auf sich selbst zurück, { $after }: Sie hält keine Toleranz ein, obwohl jeder Punkt innerhalb von { $tolerance } liegt.
-       *[rms] Die Kurve läuft um { $distance } der Profiltiefe auf sich selbst zurück, { $after }: Sie hält keine Toleranz ein, obwohl ihre RMS-Abweichung innerhalb von { $tolerance } liegt.
-    }
 plots-verdict-not-converged = Nicht konvergiert
 plots-verdict-not-converged-full = Der Löser hat vor der Konvergenz angehalten: maximale Abweichung { $deviation }.
 plots-verdict-max = Maximale Abweichung { $deviation }

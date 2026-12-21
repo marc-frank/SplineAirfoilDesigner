@@ -247,11 +247,15 @@ core-search-section-too-short = Section { $section } has { $points } points, too
 core-search-bezier-too-few = The sections have too few points for Bezier curves that meet their end conditions.
 # How a tolerance search ended. Stored in English in project files; the
 # window shows it in its language. $counts is the control points per
-# section ("13, 12"), $x the x/c where the closest fit is farthest off.
+# section ("13, 12"), $x the x/c where the closest fit is farthest off,
+# or, in the -back messages, where it runs back on itself by $back of the
+# chord, more than the tolerance and its deviation.
 core-search-stopped = Stopped by callback.
 core-search-within = Within tolerance { $tolerance }.
 core-search-not-reached-fits = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, is farthest near x { $x }.
 core-search-not-reached-limit = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, is farthest near x { $x }.
+core-search-not-reached-fits-back = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
+core-search-not-reached-limit-back = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
 # What stopped a search that did not reach its tolerance, as a sentence.
 core-search-reason-fits = The search stopped after { $fits } fits.
 core-search-reason-limit = { $limit } control points are as many as the points of a section allow.

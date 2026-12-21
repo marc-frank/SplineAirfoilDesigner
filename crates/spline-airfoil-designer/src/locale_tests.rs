@@ -49,8 +49,10 @@ fn ends() -> Vec<SearchEnd> {
     vec![
         SearchEnd::Stopped,
         SearchEnd::Within { tolerance: "0.0001".into() },
-        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into() },
-        SearchEnd::AtLimit { limit: 14, counts: "14".into(), x: "0.012".into() },
+        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None },
+        SearchEnd::AtLimit { limit: 14, counts: "14".into(), x: "0.012".into(), back: None },
+        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: Some("4.47e-02".into()) },
+        SearchEnd::AtLimit { limit: 14, counts: "14".into(), x: "0.833".into(), back: Some("2.40e-05".into()) },
     ]
 }
 
@@ -88,7 +90,7 @@ fn english_is_as_it_was() {
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
     let r = report();
     assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
-    let text = r.text("e387", &[], false);
+    let text = r.text("e387", &[], false, &[]);
     for line in [
         "RMS tolerance\t1.000e-04 (met)",
         "Rounding error of the data\t3.50e-04 (tolerance is below the data rounding)",
@@ -99,7 +101,7 @@ fn english_is_as_it_was() {
         assert!(text.lines().any(|l| l == line), "{line:?} in {text}");
     }
     assert_eq!(
-        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into() }.stored(),
+        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None }.stored(),
         "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570."
     );
     assert_eq!(SearchEnd::Stopped.stored(), bspline_varpro::STOPPED);
@@ -134,7 +136,7 @@ fn the_texts_come_from_the_catalog() {
         }
         let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic() && *c != 'e').collect::<String>();
         assert_eq!(letters(&r.summary_line()), "");
-        assert_eq!(letters(&r.text("", &[], false)), "ΔκΔdκds");
+        assert_eq!(letters(&r.text("", &[], false, &[])), "ΔκΔdκds");
         for column in &COLUMNS {
             assert!(outside_markers(column.label()).is_empty(), "{}", column.name);
             assert!(outside_markers(column.help()).is_empty(), "{}", column.name);
@@ -153,7 +155,7 @@ fn german_says_it_in_german() {
         assert_eq!(ToleranceMetric::MaxDeviation.label(), "Maximale Abweichung");
         assert_eq!(ToleranceMetric::MaxDeviation.name(), "Max deviation");
         let r = report();
-        assert!(r.text("e387", &[], false).lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387", &[], false));
+        assert!(r.text("e387", &[], false, &[]).lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387", &[], false, &[]));
         let finding =
             Finding { mistake: Mistake::Repeated { times: 1 }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
         assert_eq!(finding.description(), "Steht zweimal hintereinander");
