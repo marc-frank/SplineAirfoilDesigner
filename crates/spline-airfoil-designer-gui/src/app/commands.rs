@@ -1,9 +1,10 @@
-//! The commands of the File and Edit menus, and Fit spline, each written
-//! once: the text of its item, its key, why it is not available, and what
-//! it does. A menu draws its items from them ([`App::command_menu`]); a key
-//! does what its item does ([`Command::run`]), and where the item is not
-//! available it changes nothing and says the item's reason on the status
-//! line, as every other way to the command does ([`App::refused`]).
+//! The commands of the File and Edit menus (their submenus aside) and the
+//! Fit menu's Fit spline, each written once: the text of its item, its
+//! key, why it is not available, and what it does. A menu draws its items
+//! from them ([`App::command_menu`]); a key does what its item does
+//! ([`Command::run`]), and where the item is not available it changes
+//! nothing and says the item's reason on the status line, as every other
+//! way to the command does ([`App::refused`]).
 
 use std::borrow::Cow;
 
@@ -151,9 +152,12 @@ impl Command {
 
     /// Why it is not available now, as its item's tooltip and its key on
     /// the status line say it; None where it is. While a fit runs nothing
-    /// that changes the project, the settings or the fit on screen is
-    /// available ([`busy`]); the saves of the project and of the selected
-    /// runs' splines are, as they write what the project holds.
+    /// that changes the fit settings, the fit on screen or, in Fitting,
+    /// the project is available, nor are the exports of the fit or the mix
+    /// ([`busy`]); in Mixing, Undo, Redo and Delete wait only where an
+    /// airfoil they change is being fitted. What writes what the project
+    /// holds stays available: the saves of the project and of the selected
+    /// runs' splines, and Export runs as Parquet.
     pub(crate) fn why_not(self, app: &mut App) -> Option<String> {
         let busy = app.fitting().then(|| busy().to_string());
         let mixing = app.mode == Mode::Mixing;
