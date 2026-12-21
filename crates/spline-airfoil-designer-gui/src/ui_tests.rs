@@ -18284,3 +18284,44 @@ fn a_sweep_of_searches_charts_only_its_own_tolerance() {
     sweep(&mut h, 1e-4, 5, 6);
     assert_eq!(h.state().comparison.points, of(&h, 1e-4));
 }
+
+/// One section has no junction, so whether its junction positions were to
+/// be fitted changes nothing: a sweep of the sections from two down to one,
+/// with Junctions set to fit them, stores its one-section fit with them to
+/// be fitted, as the sweep's start has them. With that run's settings
+/// loaded, the next fit, whose settings leave them fixed at one section,
+/// takes its place, as the state line's "Same as" says, and is a point of
+/// the sweep's chart (review finding 192).
+#[test]
+fn whether_one_sections_junctions_are_fitted_makes_no_second_run() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_log_view(2);
+    h.run_steps(2);
+    let sweep = |h: &mut Harness<'static, App>| {
+        let s = &mut h.state_mut().settings;
+        s.optimize_junctions = true;
+        s.sections.value.set(2);
+        s.sections.toggle(true);
+        s.sections.end.set(1);
+        h.run_steps(4);
+    };
+    sweep(&mut h);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let runs = |h: &Harness<'static, App>| {
+        h.state().projects.runs().iter().map(|r| (r.number, r.spline_config.num_sections, r.optimization_config.optimize_le_position)).collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&h), [(1, 1, true), (2, 2, true)], "the one-section step has the junction positions of the sweep's start");
+    h.state_mut().load_settings(Row::Run(1));
+    h.run_steps(3);
+    assert!(h.query_by_label("Same as run 1").is_some());
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(runs(&h), [(1, 1, false), (2, 2, true)], "fitted again in run 1's place");
+    // The sweep switched on again: both runs are its points.
+    sweep(&mut h);
+    let mut points: Vec<[f64; 2]> = h.state().projects.runs().iter().map(|r| [r.spline_config.num_sections as f64, r.result.rms_deviation()]).collect();
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(h.state().comparison.points, points);
+}
