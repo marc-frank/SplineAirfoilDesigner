@@ -441,6 +441,47 @@ mod tests {
         time("blocks.congruence", &|| drop(std::hint::black_box(problem.blocks.congruence(&normal, &eta))));
     }
 
+    /// NACA 2412 with 81 points a side rounded to six decimals, in two
+    /// sections at the nose.
+    fn naca2412_rounded() -> Vec<Vec<Vec2>> {
+        let round = |p: Vec2| Vec2::new((p.x * 1e6).round() / 1e6, (p.y * 1e6).round() / 1e6);
+        let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81).into_iter().map(round).collect();
+        vec![points[..81].to_vec(), points[80..].to_vec()]
+    }
+
+    /// Without smoothing and with nearly as many control points as points
+    /// the structured normal equations are rounding error alone, and no
+    /// damping makes them positive definite: the fit goes on with the
+    /// normal equations of the dense Jacobian. It ended at its start after
+    /// 2 evaluations, RMS 1.54e-6, and said it had converged; now 10
+    /// evaluations take it below 1e-7 (it converges after some 3400, as
+    /// fits without smoothing on nearly as many control points as points
+    /// do).
+    #[test]
+    fn a_fit_goes_on_where_the_structured_normal_equations_fail() {
+        let chain = ChainOptions {
+            continuity: Continuity::All(Junction { order: 3, geometric: false, fixed: true }),
+            smoothing: 0.0,
+            ..Default::default()
+        };
+        let options = FitOptions { chain, max_nfev: Some(10), ..Default::default() };
+        let r = fit(&naca2412_rounded(), &[75, 75], 5, &options, &mut crate::Silent).unwrap();
+        assert!(r.nfev == 10 && r.rms_error < 1e-7, "{} {:e} {}", r.nfev, r.rms_error, r.message);
+    }
+
+    /// A Bezier fit of degree 20, whose structured normal equations lose
+    /// their digits too: it crept on them, raising the damping at every
+    /// step that failed, and ended after 984 evaluations; with the dense
+    /// Jacobian's it ends after 21, at the same RMS to three digits.
+    #[test]
+    fn a_bezier_fit_of_degree_20_ends_as_with_the_dense_jacobian() {
+        let chain = ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: false, fixed: true }), ..Default::default() };
+        let options = FitOptions { chain, ..Default::default() };
+        let r = fit(&naca2412_rounded(), &[21, 21], 20, &options, &mut crate::Silent).unwrap();
+        assert!(r.success && r.nfev < 40, "{} {:e} {}", r.nfev, r.rms_error, r.message);
+        assert!((r.rms_error - 3.76e-6).abs() < 0.01e-6, "{:e}", r.rms_error);
+    }
+
     #[test]
     fn reduced_normal_equations_match_the_dense_jacobian() {
         let points = Naca4::new("2412", true).unwrap().points(21);
