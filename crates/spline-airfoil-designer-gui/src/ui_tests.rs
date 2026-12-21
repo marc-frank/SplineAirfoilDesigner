@@ -4189,6 +4189,105 @@ fn a_number_field_not_available_keeps_nothing_it_cannot_read() {
     assert_eq!(field_text(&h, field), ("0.002".to_string(), false), "shown without the keys");
 }
 
+/// Fit all and Fit the selected airfoils, chosen from the Fit menu or from
+/// Fit spline's chevron with the mouse, fit nothing while a settings field
+/// keeps a text it cannot read, as Fit spline: 1,000 kept in Control
+/// points stays, with its reason, and no fit starts (a fit would lock the
+/// column, which then showed its value without a word). With 12 typed in
+/// its place, Fit all fits both airfoils with 12 control points (review
+/// finding 64).
+#[test]
+fn fit_all_and_fit_selected_wait_for_a_number_that_can_be_read() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, keys) = naca_airfoils(&["2412", "0012"]);
+    h.state_mut().projects.selected = [Row::Airfoil(keys[0])].into_iter().collect();
+    h.run_steps(2);
+    let field = settings_control(&h, "Control points").left_center() + egui::vec2(30.0, 0.0);
+    type_over(&mut h, "Control points", "1,000");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "Tab leaves the text and the keys");
+    // The menu bar's Fit, or the chevron; then the item of its menu.
+    let open = |h: &mut Harness<'static, App>, menu: &str| {
+        let at = rects_of(h, menu).into_iter().min_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("no {menu:?}"));
+        click_at(h, at.center().x, at.center().y);
+        h.run_steps(2);
+    };
+    let choose = |h: &mut Harness<'static, App>, item: &str| {
+        let at = rects_of(h, item).into_iter().next().unwrap_or_else(|| panic!("no {item:?}"));
+        click_at(h, at.center().x, at.center().y);
+        h.run_steps(3);
+    };
+    let more = crate::sidebar::FIT_MORE;
+    for (menu, item) in [("Fit", "Fit all 2 airfoils"), ("Fit", "Fit the 1 selected airfoil"), (more, "Fit all 2 airfoils"), (more, "Fit the 1 selected airfoil")] {
+        open(&mut h, menu);
+        choose(&mut h, item);
+        assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "{item} from {menu:?} fits nothing: {}", h.state().status);
+        assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "{item} from {menu:?}: the text stays, with the keys");
+        assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "{item} from {menu:?}: and its reason");
+    }
+    assert_eq!(h.state().settings.control_points.value.value, 10);
+    // A number it reads, typed in its place: Fit all fits it.
+    type_over(&mut h, "Control points", "12");
+    open(&mut h, "Fit");
+    choose(&mut h, "Fit all 2 airfoils");
+    finish(&mut h);
+    let counts: Vec<usize> = h.state().projects.runs().iter().map(|r| r.spline_config.num_control_points).collect();
+    assert_eq!(counts, [12, 12], "{}", h.state().status);
+}
+
+/// A notice's Fit again fits nothing while a settings field keeps a text it
+/// cannot read, as Fit spline, and loads none of its run's settings either,
+/// so it does all it says or nothing: abc kept in Control points stays, and
+/// so does the count of 10. With the text dropped, one click loads the
+/// cancelled run's count of 60 and fits it (review finding 64).
+#[test]
+fn fit_again_waits_whole_for_a_number_that_can_be_read() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    for _ in 0..500 {
+        h.step();
+        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
+            break;
+        }
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    let cancelled = h.state().shown_run().expect("the cancelled fit's run");
+    assert!(h.state().projects.run(cancelled).is_some_and(|r| r.result.cancelled), "a cancelled fit");
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    let field = settings_control(&h, "Control points").left_center() + egui::vec2(30.0, 0.0);
+    type_over(&mut h, "Control points", "abc");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("abc".to_string(), true), "Tab leaves the text and the keys");
+    let fit_again = |h: &mut Harness<'static, App>| {
+        let at = rects_of(h, "Fit again").into_iter().next().expect("the notice's Fit again");
+        click_at(h, at.center().x, at.center().y);
+        h.run_steps(3);
+    };
+    fit_again(&mut h);
+    assert!(!h.state().fitting() && h.state().projects.runs().len() == 1, "Fit again fits nothing: {}", h.state().status);
+    assert_eq!(h.state().settings.control_points.value.value, 10, "and loads no settings");
+    assert_eq!(field_text(&h, field).0, "abc", "the text stays");
+    // Esc in the field drops the text: one click loads and fits.
+    click_at(&mut h, field.x, field.y);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field).0, "10", "Esc dropped the text");
+    fit_again(&mut h);
+    assert_eq!(h.state().settings.control_points.value.value, 60, "the cancelled run's count");
+    assert!(h.state().fitting() || h.state().projects.runs().len() == 2, "and its fit: {}", h.state().status);
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}
+
 /// In a dialog, Tab and a click on the default button treat a text a
 /// number field cannot read as Enter does: Export CAD's Scale keeps
 /// 250 mm with the keys and its reason, Export... clicked exports nothing,
@@ -18326,9 +18425,14 @@ fn fit_again_after_a_search_was_selected_loads_the_cancelled_run() {
     let again = h.state().notices().into_iter().flat_map(|n| n.actions).map(|(_, a)| a).find(|a| matches!(a, NoticeAction::FitAgain(_)));
     assert_eq!(again, Some(NoticeAction::FitAgain(Row::Run(cancelled))), "Fit again is of the cancelled run");
     assert_eq!(h.state_mut().report_head().1, format!("Run {cancelled}"));
+    // Fit again loads and fits at the end of the frame.
     h.state_mut().notice_action(again.unwrap());
+    h.run_steps(1);
     let s = &h.state().settings;
     assert!(!s.tolerance_mode() && s.control_points.value.value == 60, "the cancelled run's settings: a fixed count of 60");
+    assert!(h.state().fitting(), "fitted");
+    h.state_mut().cancel_now();
+    finish(&mut h);
 }
 
 /// Deleting the shown run, aligned alone, shows its airfoil as the airfoil
@@ -18562,7 +18666,9 @@ fn fit_again_after_a_cancelled_sweep_fits_once() {
     assert!(h.state().projects.run(cancelled).is_some_and(|r| r.result.cancelled));
     let again = h.state().notices().into_iter().flat_map(|n| n.actions).map(|(_, a)| a).find(|a| matches!(a, NoticeAction::FitAgain(_)));
     assert_eq!(again, Some(NoticeAction::FitAgain(Row::Run(cancelled))));
+    // Fit again loads and fits at the end of the frame.
     h.state_mut().notice_action(again.unwrap());
+    h.run_steps(1);
     assert!(!h.state().settings.sweeping());
     finish(&mut h);
     let runs: Vec<(u32, bool)> = h.state().projects.runs().iter().map(|r| (r.number, r.result.cancelled)).collect();
