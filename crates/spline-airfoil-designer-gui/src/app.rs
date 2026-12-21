@@ -163,6 +163,13 @@ pub struct App {
     pub trace_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
+    /// The title of the bar's menu that Alt and its letter opened: it has
+    /// the keys while the menu is open, and gives them up as it closes.
+    menu_by_key: Option<egui::Id>,
+    /// Whether a text field had the keys as the last frame ended: Esc is
+    /// then the field's, though egui has taken the focus away for it by the
+    /// time the window reads its keys.
+    text_had_keys: bool,
     /// Ctrl+Enter was pressed, or Fit spline clicked: fit once the sidebar
     /// has taken its fields.
     pub(crate) fit_requested: bool,
@@ -340,6 +347,8 @@ impl App {
             trace_height,
             trace_folded,
             open_submenu: None,
+            menu_by_key: None,
+            text_had_keys: false,
             fit_requested: false,
             save_requested: None,
             column_toggle_requested: false,
@@ -849,7 +858,7 @@ impl App {
         } else {
             self.mixes_take_keys(ctx, egui::Rect::NOTHING);
         }
-        if window_keys || self.typing(ctx) || self.dialog.is_some() || self.popover_open(ctx) {
+        if window_keys || !self.table_keys_free(ctx) {
             return;
         }
         let shows = if fitting_view { self.log_view_keys(ctx) } else { self.mixes_view_keys(ctx) };
@@ -867,6 +876,34 @@ impl App {
         if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             Command::Copy.run(self, ctx);
         }
+    }
+
+    /// Whether Esc is the window's, to cancel the running fit, let go of
+    /// the pinned point or stop comparing: not while a text field had the
+    /// keys (Esc is the field's: it drops what was typed, the filter its
+    /// text), a menu or popover is open (Esc closes it; the legend strip's
+    /// settings popovers too, which [`Self::popover_open`] leaves out so
+    /// that the window's other keys work beside them), or Preferences or
+    /// Keyboard shortcuts has the keys (`window_keys`).
+    fn esc_is_windows(&self, ctx: &egui::Context, window_keys: bool) -> bool {
+        !self.text_had_keys && !window_keys && !self.popover_open(ctx) && !crate::dialogs::legend_popover_open(ctx)
+    }
+
+    /// Whether the window's own key `key` (Z, F8, the letters of the log
+    /// and of the list of the mixes) was pressed with `modifiers`; the
+    /// press is used up. Not with Alt, as Alt and a letter opens a menu of
+    /// the bar, and not while a menu or popover is open, whose letters
+    /// choose its items.
+    pub(crate) fn window_key(&self, ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
+        !self.popover_open(ctx) && ctx.input_mut(|i| !i.modifiers.alt && i.consume_key(modifiers, key))
+    }
+
+    /// Whether the keys of a table, the log's or the list of the mixes',
+    /// are free for it: no field is typed in and no dialog, menu or popover
+    /// is open. A row's menu holds the keys: Delete, Enter and Ctrl+C would
+    /// act on the selection, not on the row the menu is for.
+    pub(crate) fn table_keys_free(&self, ctx: &egui::Context) -> bool {
+        !self.typing(ctx) && self.dialog.is_none() && !self.popover_open(ctx)
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -978,16 +1015,15 @@ impl App {
         // F8 and Shift+F8: the next or previous run that needs attention;
         // Z: the profile and the trace to the shown run's worst point and
         // back. From anywhere but a field being typed in (the log, the
-        // profile and the trace hold the keys for their own use only).
+        // profile and the trace hold the keys for their own use only) or an
+        // open menu, and not with Alt (`window_key`).
         if !typing && fitting_view {
-            let shift = |key| KeyboardShortcut::new(Modifiers::SHIFT, key);
-            let plain = |key| KeyboardShortcut::new(Modifiers::NONE, key);
-            if pressed(shift(Key::F8)) {
+            if self.window_key(ctx, Modifiers::SHIFT, Key::F8) {
                 self.next_attention(false);
-            } else if pressed(plain(Key::F8)) {
+            } else if self.window_key(ctx, Modifiers::NONE, Key::F8) {
                 self.next_attention(true);
             }
-            if pressed(plain(Key::Z)) {
+            if self.window_key(ctx, Modifiers::NONE, Key::Z) {
                 self.zoom_to_worst();
             }
         }
@@ -1000,19 +1036,20 @@ impl App {
             give_up_keys(ctx);
             self.fit_requested = true;
         }
-        // Esc closes the topmost thing first: an open menu or popover (the
-        // message log, a column's drop-down), or Preferences or Keyboard
-        // shortcuts while it has the keys, takes it; only then does it
-        // cancel the running job.
+        // Esc closes the topmost thing first: a text field that had the
+        // keys, an open menu or popover (the message log, a column's
+        // drop-down, a settings popover of the legend strip), or Preferences
+        // or Keyboard shortcuts while it has the keys, takes it; only then
+        // does it cancel the running job (`esc_is_windows`).
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
-        if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        let esc = self.esc_is_windows(ctx, window_keys);
+        if self.fitting() && esc && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
         // Else it lets go of a pinned probe, and only then stops
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
-        let popup = self.modal_open() || self.popover_open(ctx);
-        let free = !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
+        let free = esc && !self.fitting() && !typing && !self.modal_open() && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if !fitting_view {
                 self.mix.probe.choose(None);
@@ -1270,12 +1307,27 @@ impl App {
                 }
             });
         });
-        // Alt and a menu's access key opens the menu.
-        for (title, button) in titles {
+        // Alt and a menu's access key opens the menu, in place of one that
+        // is open (an open menu's items take their letters only without
+        // Alt). Its title takes the keys: a field being typed in lets go of
+        // them and takes what was typed before an item acts, and the arrows
+        // move in the menu, not in the log behind it.
+        for (title, button) in &titles {
             let pressed = access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
             if pressed {
-                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
+                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(button));
+                button.request_focus();
+                self.menu_by_key = Some(button.id);
                 ui.ctx().request_repaint();
+            }
+        }
+        // Closed (an item chosen, Esc, a click elsewhere), it gives the keys
+        // back to what holds them by default (the log).
+        if let Some(id) = self.menu_by_key {
+            let open = titles.iter().any(|(_, b)| b.id == id && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(b)));
+            if !open {
+                self.menu_by_key = None;
+                ui.memory_mut(|m| m.surrender_focus(id));
             }
         }
     }
@@ -1954,11 +2006,12 @@ fn underline_button(ui: &Ui, response: &egui::Response, text: &str, centered: bo
     underline_access_key(ui, egui::pos2(left, rect.center().y), text, color);
 }
 
-/// Whether the access key of an entry of the open menu was pressed (alone
-/// or with Alt); the key press is used up.
+/// Whether the access key of an entry of the open menu was pressed alone;
+/// the key press is used up. With Alt it is a menu's of the bar, which
+/// opens in place of this one (`menu_bar`).
 fn access_key_pressed(ui: &Ui, text: &str) -> bool {
     let Some(key) = access_key_code(text) else { return false };
-    ui.input_mut(|i| i.consume_key(Modifiers::NONE, key) || i.consume_key(Modifiers::ALT, key))
+    ui.input_mut(|i| !i.modifiers.alt && i.consume_key(Modifiers::NONE, key))
 }
 
 /// A menu of the menu bar: its title (the access key marked) as wide as Qt
@@ -2085,6 +2138,9 @@ impl eframe::App for App {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
 
+        // Whether Esc in the next frame is a text field's (egui takes the
+        // focus away for Esc before the window reads its keys).
+        self.text_had_keys = ctx.text_edit_focused();
         let settle = crate::perf::span("settle+store");
         self.settle_settings();
         self.save_settings();

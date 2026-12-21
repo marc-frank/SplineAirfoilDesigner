@@ -1,0 +1,380 @@
+//! Who a key belongs to, in the real window: a text field that has the
+//! keys first, then an open menu or popover, then the window and its
+//! tables. Each test presses a key that more than one part of the window
+//! could take.
+
+use eframe::egui;
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+
+use crate::app::App;
+use crate::dialogs::Dialog;
+use crate::explorer::Row;
+use crate::ui_tests::{click_at, finish, key, naca_airfoils, rects_of, run_cell};
+
+const NONE: egui::Modifiers = egui::Modifiers::NONE;
+
+/// A key pressed as a keyboard presses it: the key, and the text it types
+/// where it types one (a letter or digit without Ctrl or Alt).
+fn press(h: &mut Harness<'static, App>, k: egui::Key, modifiers: egui::Modifiers) {
+    h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+    h.input_mut().events.push(egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers });
+    let mut name = k.name().chars();
+    if let (Some(c), None) = (name.next(), name.next()) {
+        if !modifiers.alt && !modifiers.ctrl && !modifiers.command {
+            let text = if modifiers.shift { c.to_uppercase().collect() } else { c.to_lowercase().collect() };
+            h.input_mut().events.push(egui::Event::Text(text));
+        }
+    }
+    h.input_mut().events.push(egui::Event::Key { key: k, physical_key: None, pressed: false, repeat: false, modifiers });
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
+    h.run_steps(1);
+}
+
+/// Types `text` into what has the keys.
+fn type_text(h: &mut Harness<'static, App>, text: &str) {
+    h.input_mut().events.push(egui::Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+/// naca2412 fitted with 8, 10 and 12 control points: runs 1, 2 and 3, the
+/// last shown.
+fn three_fits() -> Harness<'static, App> {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for n in [8usize, 10, 12] {
+        h.state_mut().settings.control_points.value.set(n);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h
+}
+
+/// Starts a fit that runs a while: 60 control points, followed in detail.
+fn long_fit(h: &mut Harness<'static, App>) {
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.run_steps(2);
+}
+
+/// Whether the running fit was cancelled.
+fn cancelled(h: &Harness<'static, App>) -> bool {
+    h.state().running.as_ref().is_some_and(|r| r.live().cancelled())
+}
+
+/// Compares runs 1, 2 and 3: all three selected.
+fn compare_three(h: &mut Harness<'static, App>) {
+    h.state_mut().projects.selected = [Row::Run(1), Row::Run(2), Row::Run(3)].into_iter().collect();
+    h.state_mut().refresh_comparison();
+    h.run_steps(3);
+    assert!(h.state().comparing.any(), "three runs compared");
+}
+
+/// Whether a node of the window is labelled `label`.
+fn shows(h: &Harness<'static, App>, label: &str) -> bool {
+    h.query_by_label(label).is_some()
+}
+
+/// Whether text was copied to the clipboard in the last frame.
+fn copied(h: &Harness<'static, App>) -> bool {
+    h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
+}
+
+/// Ctrl+C as a keyboard sends it: the key and the copy event.
+fn ctrl_c(h: &mut Harness<'static, App>) -> bool {
+    let ctrl = egui::Modifiers { ctrl: true, command: true, ..NONE };
+    h.input_mut().events.push(egui::Event::ModifiersChanged(ctrl));
+    h.input_mut().events.push(egui::Event::Key { key: egui::Key::C, physical_key: None, pressed: true, repeat: false, modifiers: ctrl });
+    h.input_mut().events.push(egui::Event::Copy);
+    h.run_steps(1);
+    let copied = copied(h);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
+    h.run_steps(1);
+    copied
+}
+
+/// A key pressed and released with Alt, as a hand does it: Alt down
+/// first, up last. Whether the window was told to close meanwhile.
+fn alt(h: &mut Harness<'static, App>, k: egui::Key) -> bool {
+    let closes = |h: &Harness<'static, App>| h.output().viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Close));
+    let mut closed = false;
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+    h.run_steps(1);
+    closed |= closes(h);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::ALT });
+        h.run_steps(1);
+        closed |= closes(h);
+    }
+    h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
+    h.run_steps(1);
+    closed | closes(h)
+}
+
+/// A right-click at `pos`.
+fn right_click(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+}
+
+/// The control of the settings row `label`.
+fn control(h: &Harness<'static, App>, label: &str) -> egui::Rect {
+    h.state().settings_rows.iter().find(|(l, _)| l == label).map(|(_, r)| r.control).unwrap_or_else(|| panic!("no settings row {label:?}"))
+}
+
+/// Esc with a settings popover of the legend strip open closes the
+/// popover, and the fit running goes on; the next Esc cancels it.
+/// Review finding 72.
+#[test]
+fn esc_closes_a_legend_popover_and_leaves_the_fit_running() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    long_fit(&mut h);
+    let arrow = rects_of(&h, "Curvature comb settings").into_iter().next().expect("the comb's arrow in the legend strip");
+    click_at(&mut h, arrow.center().x, arrow.center().y);
+    assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the comb's settings are open");
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before the Esc");
+    }
+    key(&mut h, egui::Key::Escape, NONE);
+    assert!(!crate::dialogs::settings_open(&h.ctx, "comb_settings"), "Esc closed the popover");
+    if !h.state().fitting() && !cancelled(&h) {
+        return eprintln!("the fit ended on its own");
+    }
+    assert!(!cancelled(&h), "the fit runs on: {}", h.state().status);
+    key(&mut h, egui::Key::Escape, NONE);
+    assert!(cancelled(&h) || !h.state().fitting(), "the next Esc cancels the fit");
+    finish(&mut h);
+}
+
+/// Esc in the log's filter clears what was typed there, and the
+/// comparison of the selected runs goes on. Review finding 74.
+#[test]
+fn esc_in_the_filter_clears_it_and_the_comparison_stays() {
+    let mut h = three_fits();
+    compare_three(&mut h);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    type_text(&mut h, "varpro");
+    assert_eq!(h.state().explorer.grid.filters.text, "varpro");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(2);
+    let app = h.state();
+    assert_eq!(app.explorer.grid.filters.text, "", "Esc cleared the filter");
+    assert!(app.comparing.any() && app.projects.selected.len() == 3, "still comparing: {:?}, {}", app.projects.selected, app.status);
+}
+
+/// Esc in the log's filter while a fit runs clears the filter, and a
+/// second Esc in the empty filter gives the log the keys back; the fit
+/// runs on. Then Esc, no field having the keys, cancels it. Review
+/// finding 74.
+#[test]
+fn esc_in_the_filter_leaves_the_running_fit() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    long_fit(&mut h);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    type_text(&mut h, "var");
+    assert_eq!(h.state().explorer.grid.filters.text, "var");
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before the Esc");
+    }
+    key(&mut h, egui::Key::Escape, NONE);
+    assert_eq!(h.state().explorer.grid.filters.text, "", "Esc cleared the filter");
+    key(&mut h, egui::Key::Escape, NONE);
+    if !h.state().fitting() && !cancelled(&h) {
+        return eprintln!("the fit ended on its own");
+    }
+    assert!(!cancelled(&h), "the filter's Esc cancelled nothing: {}", h.state().status);
+    assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the empty filter gave the log the keys");
+    key(&mut h, egui::Key::Escape, NONE);
+    assert!(cancelled(&h) || !h.state().fitting(), "Esc from the log cancels the fit");
+    finish(&mut h);
+}
+
+/// Esc in a settings field drops what was typed into it; the comparison
+/// goes on. Review finding 74.
+#[test]
+fn esc_in_a_settings_field_leaves_the_comparison() {
+    let mut h = three_fits();
+    compare_three(&mut h);
+    let field = control(&h, "Control points");
+    click_at(&mut h, field.left() + 20.0, field.center().y);
+    type_text(&mut h, "3");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(2);
+    let app = h.state();
+    assert!(app.comparing.any() && app.projects.selected.len() == 3, "still comparing: {:?}", app.projects.selected);
+    assert_eq!(app.settings.control_points.value.value, 12, "Esc dropped the 3 typed");
+}
+
+/// With the log hidden, Alt+R opens the Runs menu and leaves the log
+/// hidden: Alt and a letter is the menus'. Review finding 73.
+#[test]
+fn alt_r_opens_the_runs_menu_with_the_log_hidden() {
+    let mut h = three_fits();
+    h.state_mut().set_explorer_visible(false);
+    h.ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    h.run_steps(3);
+    key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+    h.run_steps(3);
+    assert!(!h.state().explorer_visible, "the log stays hidden");
+    assert!(shows(&h, "Shown columns"), "the Runs menu is open");
+}
+
+/// Z zooms the profile to the worst point and back; in German, Z in the
+/// open Datei menu is the menu's (Zuletzt geöffnet), and the profile does
+/// not zoom. Review finding 73.
+#[test]
+fn a_letter_in_an_open_menu_is_the_menu_s() {
+    let mut h = three_fits();
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Z, NONE);
+    h.run_steps(2);
+    assert!(h.state().worst_zoom.is_some(), "Z zooms to the worst point");
+    key(&mut h, egui::Key::Z, NONE);
+    h.run_steps(2);
+    assert!(h.state().worst_zoom.is_none(), "Z again zooms back");
+    h.state_mut().set_language(crate::i18n::Language::German);
+    h.run_steps(3);
+    alt(&mut h, egui::Key::D);
+    h.run_steps(2);
+    assert!(shows(&h, "Beenden"), "Alt+D opened Datei");
+    key(&mut h, egui::Key::Z, NONE);
+    h.run_steps(3);
+    let zoomed = h.state().worst_zoom.is_some();
+    h.state_mut().set_language(crate::i18n::Language::English);
+    assert!(!zoomed, "Z in the open menu left the profile as it was");
+}
+
+/// In German, Alt+B over the open Datei menu opens Bearbeiten: an item
+/// takes its letter only without Alt, so Beenden does not quit. In
+/// English, Alt+F over the open Fit menu opens File and fits nothing.
+/// Review finding 77.
+#[test]
+fn alt_and_another_menu_s_letter_opens_that_menu() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_language(crate::i18n::Language::German);
+    h.run_steps(3);
+    let first = alt(&mut h, egui::Key::D);
+    h.run_steps(2);
+    assert!(!first && shows(&h, "Beenden"), "Alt+D opened Datei");
+    let closed = alt(&mut h, egui::Key::B);
+    h.run_steps(2);
+    let (beenden, optionen) = (shows(&h, "Beenden"), shows(&h, "Optionen..."));
+    h.state_mut().set_language(crate::i18n::Language::English);
+    h.run_steps(3);
+    assert!(!closed, "Alt+B chose no item: the window was not told to close");
+    assert!(optionen && !beenden, "Alt+B opened Bearbeiten in place of Datei");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(2);
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    assert!(shows(&h, "Fit all airfoils"), "Alt+I opened Fit");
+    alt(&mut h, egui::Key::F);
+    h.run_steps(3);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "Alt+F started no fit");
+    assert!(shows(&h, "Open folder of airfoils...") && !shows(&h, "Fit all airfoils"), "Alt+F opened File in place of Fit");
+}
+
+/// Down in a menu opened with Alt and its letter moves in the menu, not
+/// in the log behind it; once the menu is closed the log has the keys
+/// again. Review finding 75.
+#[test]
+fn the_arrows_of_a_menu_opened_by_its_key_stay_in_the_menu() {
+    let mut h = three_fits();
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(2);
+    let before = (h.state().projects.selected.clone(), h.state().shown_run());
+    alt(&mut h, egui::Key::E);
+    h.run_steps(2);
+    assert!(shows(&h, "Preferences..."), "Alt+E opened Edit");
+    for _ in 0..2 {
+        key(&mut h, egui::Key::ArrowDown, NONE);
+        h.run_steps(2);
+    }
+    let after = (h.state().projects.selected.clone(), h.state().shown_run());
+    assert_eq!(after, before, "the log behind the menu did not move");
+    let focused = h.ctx.memory(|m| m.focused());
+    assert!(focused.is_some() && focused != Some(crate::log::table_focus()) && shows(&h, "Preferences..."), "an item of the open menu has the keys");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");
+    assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the log has the keys again");
+}
+
+/// A number typed into a field and not entered is taken before an item of
+/// a menu opened and chosen by its keys acts: Alt+I, F fits with it, and
+/// the F is not typed into the field. Review finding 75.
+#[test]
+fn a_number_typed_is_taken_before_a_menu_item_chosen_by_its_keys() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    let field = control(&h, "Control points");
+    click_at(&mut h, field.left() + 20.0, field.center().y);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    type_text(&mut h, "14");
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    assert!(shows(&h, "Fit all airfoils"), "Alt+I opened Fit");
+    press(&mut h, egui::Key::F, NONE);
+    h.run_steps(2);
+    assert!(h.state().fitting() || !h.state().projects.runs().is_empty(), "F chose Fit spline");
+    finish(&mut h);
+    let fitted = h.state().projects.runs().last().map(|r| r.spline_config.num_control_points);
+    assert_eq!(fitted, Some(14), "the fit has the 14 typed");
+    assert_eq!(h.state().settings.control_points.value.value, 14);
+}
+
+/// With a row's menu open (run 2's, run 1 selected), the keys are the
+/// menu's: Delete asks nothing, Ctrl+C copies nothing, C does not switch
+/// the log to its Chart and Down does not move in the log. Review
+/// finding 85.
+#[test]
+fn keys_with_a_row_menu_open_leave_the_log_alone() {
+    let mut h = three_fits();
+    h.state_mut().projects.selected = [Row::Run(1)].into_iter().collect();
+    h.run_steps(3);
+    let cell = run_cell(&h, "2").expect("run 2 is listed");
+    right_click(&mut h, cell.center());
+    assert!(egui::Popup::is_any_open(&h.ctx), "run 2's menu is open");
+    key(&mut h, egui::Key::Delete, NONE);
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none(), "Delete asked nothing");
+    assert!(!ctrl_c(&mut h), "Ctrl+C copied nothing");
+    key(&mut h, egui::Key::C, NONE);
+    h.run_steps(2);
+    assert!(!h.state().explorer.chart, "C left the log's view");
+    key(&mut h, egui::Key::ArrowDown, NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected, [Row::Run(1)].into_iter().collect(), "the selection stays");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");
+    assert_eq!(h.state().projects.runs().len(), 3, "no run was deleted");
+}
+
+/// The question before one run is deleted names it. Review finding 85.
+#[test]
+fn the_question_before_one_run_is_deleted_names_it() {
+    let mut h = three_fits();
+    h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
+    h.run_steps(2);
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    match &h.state().dialog {
+        Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 from the project?"), "{}", c.message),
+        _ => panic!("Delete asks"),
+    }
+}
+

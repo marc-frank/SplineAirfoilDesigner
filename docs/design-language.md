@@ -795,7 +795,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   The icon counts the errors the log holds that are not seen yet: the
   same error said again is one line and counts once. Opening it marks the
   errors seen; Esc or a click elsewhere closes it, and while a job runs
-  Esc closes an open menu or popover first, the next Esc cancels. Copy
+  Esc is first a text field's that has the keys (it drops what was
+  typed), then an open menu's or popover's (the legend strip's settings
+  popovers too), which it closes; only the next Esc cancels. Copy
   gives a line per message, its time, kind and text tab separated.
 - **What it says**: an action and its result use the same words, the
   verb then its object, no colon after the verb: "Created naca2412: 161
@@ -888,9 +890,14 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
 - **The menu bar** (28, frame): File, Edit, View, Fit, Runs, Help (the
   three every desktop app has first, then the app's own), each
-  with its access key underlined (Alt and the key opens it; the key alone
-  chooses an item of the open menu). The version and a newer release
-  stand at its right end.
+  with its access key underlined (Alt and the key opens it, also in
+  place of a menu that is open; the key alone chooses an item of the open
+  menu, and with Alt it is the bar's). A menu opened by its key has the
+  keys: a field being typed in takes what was typed first, the arrows
+  and Enter move in the menu, not in the log behind it, and closed it
+  gives the keys back. While a menu or popover is open the window's own
+  letters (Z, the log's R, P and C) and F8 are not the window's, nor
+  with Alt. The version and a newer release stand at its right end.
 - **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
   the level-1 shadow), 4 above and below its items. Items are 26 tall:
   a check column of 16 at the left, the text in Base ink, the shortcut
@@ -1044,7 +1051,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Shift and Ctrl, Ctrl+Space, Right and Left on folders (searches and
   airfoils; Down and Up in the Columns view; with Ctrl all of them),
   Delete and
-  Ctrl+C as before; Enter loads the shown run's settings (a closed
+  Ctrl+C as before, none of them while a menu is open (a row's menu
+  holds the keys, its arrows moving among its items); Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
   Ctrl+A selects every row. With the log hidden (Ctrl+Shift+E) its keys
   still do what the menu items that name them do (`App::hidden_table_keys`,

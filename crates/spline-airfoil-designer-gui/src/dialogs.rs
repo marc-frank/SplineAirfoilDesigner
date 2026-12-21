@@ -2728,6 +2728,22 @@ pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
 }
 
+/// The legend strip's toggles with a settings popover: Curve, Curvature
+/// comb, Deviation and Curvature points.
+const LEGEND_POPOVERS: [&str; 4] = ["curve_settings", "comb_settings", "deviation_settings", "extrema_settings"];
+
+/// Whether a settings popover of the legend strip is open where it was
+/// drawn in the last frame. Its open state is kept as its own, not as
+/// egui's one open popup, so `App::popover_open` does not see it; Esc
+/// closes it and is not the window's then. One kept open while the strip
+/// is not drawn (another tab of the sheet) holds no key.
+pub fn legend_popover_open(ctx: &egui::Context) -> bool {
+    LEGEND_POPOVERS.iter().any(|id| {
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id));
+        settings_open(ctx, id) && ctx.memory(|m| m.areas().visible_last_frame(&layer))
+    })
+}
+
 /// Where a popover of the legend strip opens: the strip stands under the
 /// profile, so upward, over the profile, its left edge on its arrow's.
 /// Where that does not fit, egui takes the first other place that does:

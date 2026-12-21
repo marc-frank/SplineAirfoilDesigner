@@ -2431,6 +2431,12 @@ impl App {
             // row stands for its fits, and the search goes with them.
             let (r, n) = (removal.other_runs, removal.other_searches);
             let (runs, searches) = (plain(r), plain(n));
+            // One run alone is named, so that the question says which.
+            let one = if (r, n) == (1, 0) {
+                self.projects.selected.iter().find_map(|row| if let Row::Run(number) = row { Some(*number) } else { None })
+            } else {
+                None
+            };
             let (title, message, button) = match (r, n) {
                 (0, 0) => return,
                 (0, _) => (
@@ -2440,7 +2446,10 @@ impl App {
                 ),
                 (_, 0) => (
                     tf("actions-delete-runs-title", &[("count", runs.clone())]),
-                    tf("actions-delete-runs-question", &[("runs", runs.clone())]),
+                    match one {
+                        Some(number) => tf("actions-delete-run-question", &[("run", number.into())]),
+                        None => tf("actions-delete-runs-question", &[("runs", runs.clone())]),
+                    },
                     tf("actions-delete-runs-button", &[("count", runs)]),
                 ),
                 _ => (

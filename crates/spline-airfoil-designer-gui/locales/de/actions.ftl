@@ -201,6 +201,7 @@ actions-delete-runs-question = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
     } aus dem Projekt löschen?
+actions-delete-run-question = Lauf { $run } aus dem Projekt löschen?
 actions-delete-searches-question = { $searches ->
         [one] 1 Toleranzsuche
        *[other] { $searches } Toleranzsuchen
