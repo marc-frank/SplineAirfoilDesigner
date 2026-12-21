@@ -2204,6 +2204,64 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     finish(&mut h);
 }
 
+/// A name typed for a stored mix while fewer than two of its airfoils are
+/// left to mix, in another group looked at or with its sources removed from
+/// the project, is written into its run as stored at once, its curve and
+/// sources staying: back in the run's group, or with the sources restored,
+/// the mix is in the project as it is, under the new name.
+#[test]
+fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    let (number, key) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    let first = h.state().mix_group().unwrap();
+    let words = |h: &Harness<'static, App>| format!("In the project as run {number}, {}", name_of(h, number));
+    // naca0012 fitted with 3 sections: a group no other airfoil has a fit of.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(keys[1]);
+    h.state_mut().settings.sections.value.set(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    h.state_mut().set_mix_group(other);
+    h.run_steps(2);
+    assert_eq!(h.state().mix_active().len(), 1);
+    assert!(h.query_by_label(&format!("Run {number} stays as it was: a mix needs two airfoils")).is_some());
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Root".into()));
+    h.run_steps(2);
+    key_enter(&mut h);
+    assert_eq!(name_of(&h, number), "Root", "written at once");
+    assert_eq!(h.state().projects.run(number), Some(&run), "the run as stored");
+    assert_eq!(h.state().mix_undo_text(), "&Undo name");
+    h.state_mut().set_mix_group(first);
+    assert_eq!(stored(&mut h), (number, key));
+    assert!(h.query_by_label(&words(&h)).is_some());
+    // naca0012 and naca4415 removed, the name emptied: the blend of the
+    // run's sources, which the mix is again once they are restored.
+    let sources = run.mix.clone().unwrap();
+    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+    let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[1]), Row::Airfoil(keys[2])].into_iter().collect(), true);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(h.state().mix_active().len(), 1);
+    h.state_mut().mix.name.clear();
+    h.run_steps(2);
+    assert_eq!(name_of(&h, number), blend);
+    assert_eq!(h.state().projects.run(number), Some(&run));
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(stored(&mut h), (number, key));
+    assert!(h.query_by_label(&words(&h)).is_some());
+}
+
 /// Fit all airfoils leaves out the airfoils that are only a mix (their
 /// outline is points of the mix's curve) and counts the others, so a lock or
 /// a name stores a mix in place after it. Fitted on request, the mix's
