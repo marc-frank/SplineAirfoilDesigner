@@ -117,6 +117,17 @@ fn noise_level_every(points: &[Vec2], step: usize) -> Option<f64> {
     (!residuals.is_empty()).then(|| robust_sigma(&mut residuals))
 }
 
+/// How many times the measure of every point the measure of every other
+/// point must be to count as remainder where the measure of every third
+/// point cannot tell ([`noise_share`]). Among few windows a median scatters
+/// widely: NACA 0012 with 21 points a side and normal noise of 1e-3, nearly
+/// all of its measure, has a measure every other point more than twice it
+/// in 12 of 40 outlines, and one that grows less is not told from noise.
+/// The measure of an exact outline grows at least 2.8 times (NACA 0006,
+/// 0012, 2412, 4424 and 6409 with 16, 18 and 20 to 23 points a side,
+/// rounded to 6 decimals).
+const NOISE_GROWTH: f64 = 2.0;
+
 /// The power of the spacing that the remainder of [`noise_level`]'s
 /// polynomial grows with while the polynomial follows the curve: one more
 /// than its degree, 6.
@@ -134,9 +145,12 @@ const REMAINDER_ORDER: i32 = 7;
 /// polynomial follows the curve at these spacings: where it has no window,
 /// or grows from that of every other point faster than a remainder does
 /// ((3/2)⁷ ≈ 17 times), the points are too few for it, and their remainder
-/// may grow as little as not at all. Then all that the measure gains with
-/// the spacing may be remainder, and none of it is taken for noise (0); a
-/// measure that does not grow is all noise.
+/// may grow far less. Then a measure every other point at least
+/// [`NOISE_GROWTH`] times the measure of every point is remainder, and none
+/// of it is taken for noise (0); one that grows less may have grown by the
+/// scatter of a median of few windows alone, and is taken as above. A
+/// measure that does not grow is all noise. Where the points are too few
+/// for a window every other point, nothing is taken for noise.
 pub fn noise_share(points: &[Vec2]) -> f64 {
     let (Some(sigma), Some(spaced)) = (noise_level_every(points, 1), noise_level_every(points, 2)) else { return 0.0 };
     let gain = spaced * spaced - sigma * sigma;
@@ -144,7 +158,7 @@ pub fn noise_share(points: &[Vec2]) -> f64 {
         return sigma;
     }
     let follows = noise_level_every(points, 3).is_some_and(|wide| wide <= 1.5f64.powi(REMAINDER_ORDER) * spaced);
-    if !follows {
+    if !follows && spaced >= NOISE_GROWTH * sigma {
         return 0.0;
     }
     let remainder = gain / (4f64.powi(REMAINDER_ORDER) - 1.0);
@@ -1092,7 +1106,13 @@ mod tests {
     /// the tolerance. NACA 4424 with 18 points a side, exact to 6 decimals,
     /// had 4.08e-4 (Noise), with 41 3.6e-6. Normal noise of 3e-6 to 1e-4,
     /// with 41 to 121 points a side, keeps a tolerance of the noise: within
-    /// 0.5 to 2.5 times the expected maximum of the noise itself.
+    /// 0.5 to 2.5 times the expected maximum of the noise itself. So does
+    /// noise of 3e-4 and 1e-3 on NACA 0012 and 2412 with 16 to 21 points a
+    /// side, too few for a window every third point, wherever the measure
+    /// every other point grows less than twice (99 of these 240 outlines),
+    /// within 0.4 to 4 times: there the growth may be the scatter of a
+    /// median of few windows, and it was taken for remainder whatever its
+    /// size.
     #[test]
     fn a_remainder_that_grows_with_the_spacing_is_no_noise() {
         let naca = |code: &str, per_side: usize| -> Vec<Vec2> {
@@ -1139,6 +1159,45 @@ mod tests {
                 );
             }
         }
+        // Coarse outlines with noise: where the third spacing cannot tell,
+        // a measure every other point less than twice the measure is noise.
+        let (mut kept, mut outlines) = (0, 0);
+        for (code, per_side) in [("0012", 16), ("0012", 18), ("0012", 21), ("2412", 16), ("2412", 18), ("2412", 21)] {
+            for noise in [3e-4, 1e-3] {
+                for _ in 0..20 {
+                    let exact = naca(code, per_side);
+                    let scanned: Vec<Vec2> = exact
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let normal = (-2.0 * uniform().ln()).sqrt() * (std::f64::consts::TAU * uniform()).cos();
+                            if i == 0 || i + 1 == exact.len() { *p } else { p + Vec2::new(0.0, noise * normal) }
+                        })
+                        .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+                        .collect();
+                    assert_eq!(noise_level_every(&scanned, 3), None, "{code} {per_side}: no window every third point");
+                    let (sigma, spaced) = (noise_level_every(&scanned, 1).unwrap(), noise_level_every(&scanned, 2).unwrap());
+                    let (tolerance, source) = default_tolerance_and_source(&scanned, Some(6));
+                    let expected = ((2.0 * (scanned.len() as f64).ln()).sqrt() + 0.5) * noise;
+                    outlines += 1;
+                    if spaced < NOISE_GROWTH * sigma {
+                        kept += 1;
+                        // Among few windows the measure scatters more: 0.54
+                        // to 3.14 times here.
+                        assert!(
+                            source == ToleranceSource::Noise && (0.4..4.0).contains(&(tolerance / expected)),
+                            "{code} {per_side} {noise:e}: {tolerance:e} {source:?}, {:.2} of the noise's, grown {:.2} times",
+                            tolerance / expected,
+                            spaced / sigma
+                        );
+                    } else {
+                        // The last decimal, or the size where the chord is longer than 1.
+                        assert!(source != ToleranceSource::Noise && tolerance == 1e-6f64.max(1e-6 * outline_size(&scanned)), "{code} {per_side} {noise:e}: {tolerance:e} {source:?}");
+                    }
+                }
+            }
+        }
+        assert!(3 * kept >= outlines, "{kept} of {outlines} kept their noise");
         // Listed from the other end, the same measure, to rounding.
         let points = naca("2412", 41);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
