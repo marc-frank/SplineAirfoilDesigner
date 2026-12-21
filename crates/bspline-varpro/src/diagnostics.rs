@@ -237,12 +237,19 @@ pub struct Fairness {
 
 /// Fairness of a chain. Curvature reversals smaller than 1e-5 of the
 /// largest curvature, or at the level of rounding noise, are not counted.
+/// The largest curvature and the largest slope of the curvature are
+/// refined between the samples: every peak of `|dκ/ds|` the samples show
+/// ([`largest_between`]), and every peak of `|κ|` they show where it rises
+/// beside the sample before and falls beside the one after
+/// ([`with_peaks`]). A peak no sample shows, or one with another turn
+/// within a step of it, can still be missed.
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
     let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let (nodes, weights) = gauss_legendre(8);
     let mut roughness = 0.0;
     let mut max_curvature_slope: f64 = 0.0;
+    let noise = rounding_of_curvature(curves) / size_of(curves);
     for (curve, grid) in curves.iter().zip(&grids) {
         let p = curve.degree;
         let breaks = distinct(&curve.knots[p..curve.knots.len() - p]);
@@ -252,28 +259,158 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
                 roughness += weight * slope * slope * curve.derivative(u, 1).norm();
             }
         }
-        for &sample in grid {
-            let d = derivatives_at(curve, sample, 3);
-            max_curvature_slope = max_curvature_slope.max(curvature_and_slope(d[1], d[2], d[3]).1.abs());
+        let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
+        let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
+        max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
+        for j in peaks(&slopes, noise) {
+            let (lo, hi) = bracket(grid, j);
+            max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi));
         }
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
 }
 
+/// The largest extent of the control points of a chain, 1 where it has
+/// none: the size its rounding is measured against.
+fn size_of(curves: &[BSpline]) -> f64 {
+    let size = largest_extent(curves.iter().flat_map(|c| &c.control_points));
+    if size == 0.0 {
+        1.0
+    } else {
+        size
+    }
+}
+
+/// The curvature below which a chain's is rounding noise: 1000 machine
+/// epsilons over its size.
+fn rounding_of_curvature(curves: &[BSpline]) -> f64 {
+    1e3 * f64::EPSILON / size_of(curves)
+}
+
 /// The curvature of every curve on a grid of 64 steps per knot span (with
-/// both limits at a knot where it may jump, [`curvature_grid`]), the
+/// both limits at a knot where it may jump, [`curvature_grid`]) and at
+/// the peaks of `|κ|` refined between those samples ([`with_peaks`]), the
 /// smallest reversal that counts as an extremum (a 1e-5 part of the
 /// largest curvature, above rounding) and that largest curvature.
 #[allow(clippy::type_complexity)]
 fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
     const MIN_AMPLITUDE: f64 = 1e-5;
-    let grids: Vec<Vec<Sample>> = curves.iter().map(|c| curvature_grid(c, 64)).collect();
-    let kappas: Vec<Vec<f64>> = curves.iter().zip(&grids).map(|(c, g)| g.iter().map(|&x| curvature_at(c, x)).collect()).collect();
+    let noise = rounding_of_curvature(curves);
+    let (grids, kappas): (Vec<Vec<Sample>>, Vec<Vec<f64>>) = curves
+        .iter()
+        .map(|c| {
+            let grid = curvature_grid(c, 64);
+            let kappa = grid.iter().map(|&x| curvature_at(c, x)).collect();
+            with_peaks(c, grid, kappa, noise)
+        })
+        .unzip();
     let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NEG_INFINITY, f64::max);
-    let size = largest_extent(curves.iter().flat_map(|c| &c.control_points));
-    let noise = 1e3 * f64::EPSILON / if size == 0.0 { 1.0 } else { size };
     let threshold = (MIN_AMPLITUDE * max_curvature).max(noise);
     (grids, kappas, threshold, max_curvature)
+}
+
+/// The samples of a curve whose value peaks above `noise`: larger than
+/// the one before it and at least the one after it, so that two equal
+/// samples are one peak.
+fn peaks(values: &[f64], noise: f64) -> Vec<usize> {
+    (0..values.len())
+        .filter(|&j| values[j] > noise && (j == 0 || values[j] > values[j - 1]) && (j + 1 == values.len() || values[j] >= values[j + 1]))
+        .collect()
+}
+
+/// The parameters beside sample `j` of a curve's grid: of the sample
+/// before it and of the one after it, each where it is at another
+/// parameter; at a knot sampled from both sides, the limit's own side
+/// only, as the curvature may jump there.
+fn bracket(grid: &[Sample], j: usize) -> (f64, f64) {
+    let u = grid[j].0;
+    let lo = if j > 0 && grid[j - 1].0 < u { grid[j - 1].0 } else { u };
+    let hi = if j + 1 < grid.len() && grid[j + 1].0 > u { grid[j + 1].0 } else { u };
+    (lo, hi)
+}
+
+/// The samples of a curve with every peak of `|κ|` above `noise` refined
+/// between the samples beside it ([`bracket`]) and added in its place
+/// where it is larger than its sample: a peak narrower than a step of the
+/// grid is otherwise cut off. The peak is where `|κ|` turns from rising to
+/// falling, found by bisection on the sign of its slope where it rises
+/// beside the sample before and falls beside the one after (seen from
+/// between them); else the sample stays the peak.
+fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>, noise: f64) -> (Vec<Sample>, Vec<f64>) {
+    let size: Vec<f64> = kappa.iter().map(|k| k.abs()).collect();
+    let rising = |d: &[Vec2]| {
+        let (k, slope) = curvature_and_slope(d[1], d[2], d[3]);
+        (k * slope, k)
+    };
+    let mut added: Vec<(usize, Sample, f64)> = Vec::new();
+    for j in peaks(&size, noise) {
+        let (lo, hi) = bracket(&grid, j);
+        if !(rising(&curve.derivatives(lo, 3)).0 > 0.0 && rising(&curve.left_derivatives(hi, 3)).0 < 0.0) {
+            continue;
+        }
+        let (mut a, mut b) = (lo, hi);
+        loop {
+            let m = 0.5 * (a + b);
+            if !(a < m && m < b) {
+                break;
+            }
+            match rising(&curve.derivatives(m, 3)).0 > 0.0 {
+                true => a = m,
+                false => b = m,
+            }
+        }
+        let u = 0.5 * (a + b);
+        let k = rising(&curve.derivatives(u, 3)).1;
+        if lo < u && u < hi && u != grid[j].0 && k.abs() > size[j] {
+            added.push((if u < grid[j].0 { j } else { j + 1 }, (u, false), k));
+        }
+    }
+    if added.is_empty() {
+        return (grid, kappa);
+    }
+    let (mut samples, mut values) = (Vec::with_capacity(grid.len() + added.len()), Vec::with_capacity(grid.len() + added.len()));
+    let mut next = added.into_iter().peekable();
+    for (j, (sample, value)) in grid.into_iter().zip(kappa).enumerate() {
+        while let Some((_, peak, k)) = next.next_if(|(at, _, _)| *at == j) {
+            samples.push(peak);
+            values.push(k);
+        }
+        samples.push(sample);
+        values.push(value);
+    }
+    for (_, peak, k) in next {
+        samples.push(peak);
+        values.push(k);
+    }
+    (samples, values)
+}
+
+/// The largest value of `f` in `(lo, hi)`, by golden section: of a peak
+/// of `f` there, the top. It narrows the bracket to a 1e-10 part, or as
+/// far as the parameters between its ends allow (a short knot span's
+/// steps are a few roundings of the parameter wide).
+fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    const SHARE: f64 = 0.618_033_988_749_894_9;
+    if !(lo < hi) {
+        return f64::NEG_INFINITY;
+    }
+    let (mut a, mut b) = (lo, hi);
+    let (mut c, mut d) = (b - SHARE * (b - a), a + SHARE * (b - a));
+    let (mut fc, mut fd) = (f(c), f(d));
+    let mut largest = fc.max(fd);
+    while b - a > 1e-10 * (hi - lo) && a < c && c < d && d < b {
+        if fc >= fd {
+            (b, d, fd) = (d, c, fc);
+            c = b - SHARE * (b - a);
+            fc = f(c);
+        } else {
+            (a, c, fc) = (c, d, fd);
+            d = a + SHARE * (b - a);
+            fd = f(d);
+        }
+        largest = largest.max(fc).max(fd);
+    }
+    largest
 }
 
 /// Where the curvature has the extrema [`fairness`] counts: `(curve,
@@ -1025,6 +1162,61 @@ mod tests {
         assert!((feet[0].1 - 0.2).abs() < 1e-12);
         assert_eq!(feet[1].0, 1.0);
         assert!((feet[1].1 - (0.25f64 + 1.0).sqrt()).abs() < 1e-12);
+    }
+
+    /// A sharp nose, a cubic that nearly stops at `u0`, between two of the
+    /// curvature's samples: `(εd - d³, d²)` with `d = u - u0`, its
+    /// curvature `2/ε²` at `u0` and half of that within some `ε/2`.
+    fn sharp_nose(epsilon: f64, u0: f64) -> BSpline {
+        // The power coefficients of x and y, then the Bezier points.
+        let x = [u0.powi(3) - epsilon * u0, epsilon - 3.0 * u0 * u0, 3.0 * u0, -1.0];
+        let y = [u0 * u0, -2.0 * u0, 1.0, 0.0];
+        let bezier = |a: [f64; 4]| [a[0], a[0] + a[1] / 3.0, a[0] + 2.0 * a[1] / 3.0 + a[2] / 3.0, a[0] + a[1] + a[2] + a[3]];
+        let (bx, by) = (bezier(x), bezier(y));
+        BSpline::uniform(3, (0..4).map(|i| Vec2::new(bx[i], by[i])).collect()).unwrap()
+    }
+
+    /// The largest `|κ|` and `|dκ/ds|` of a curve on a dense grid, finest
+    /// around `u0`.
+    fn densely(curve: &BSpline, u0: f64) -> (f64, f64) {
+        let coarse = (0..=64_000).map(|i| i as f64 / 64_000.0);
+        let fine = (0..=400_000).map(|i| u0 + (i as f64 / 400_000.0 - 0.5) * 4e-4);
+        coarse.chain(fine).map(|u| curve.curvature_and_slope(u)).fold((0.0, 0.0), |(k, s), (a, b)| (k.max(a.abs()), s.max(b.abs())))
+    }
+
+    /// A curvature peak narrower than a step of the samples is measured to
+    /// its top, and its slope's peaks too: the largest sample was taken,
+    /// 1.8e2 where 2.0e10 is true. The peak is an extremum where it is.
+    #[test]
+    fn a_curvature_peak_between_two_samples_is_measured_to_its_top() {
+        let u0 = 0.5 + 0.3 / 64.0;
+        let curve = sharp_nose(1e-5, u0);
+        let (kappa, slope) = densely(&curve, u0);
+        assert!((kappa - 2e10).abs() < 1e-3 * kappa, "{kappa:e}");
+        for c in [curve.clone(), curve.reversed()] {
+            let f = fairness(std::slice::from_ref(&c));
+            assert!((f.max_curvature - kappa).abs() <= 1e-6 * kappa, "{:e} {kappa:e}", f.max_curvature);
+            assert!((f.max_curvature_slope - slope).abs() <= 1e-6 * slope, "{:e} {slope:e}", f.max_curvature_slope);
+        }
+        let at: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u)| curve.point(u)).collect();
+        assert!(at.iter().any(|p| (p - curve.point(u0)).norm() < 1e-12), "{at:?}");
+    }
+
+    /// A knot span a few roundings of the parameter long, as free knots
+    /// may leave one, is measured too: the peaks in it are refined as far
+    /// as its parameters allow, and the measuring ends.
+    #[test]
+    fn a_knot_span_of_a_few_roundings_is_measured() {
+        let points: Vec<Vec2> = (0..8).map(|i| i as f64 / 7.0).map(|t| Vec2::new(t, 0.1 * (9.0 * t).sin() + 0.3 * t * t)).collect();
+        for gap in [1e-9, 1e-12, 1e-14] {
+            let curve = BSpline::new(3, crate::clamped_knots(3, &[0.3, 0.5, 0.5 + gap, 0.7]), points.clone()).unwrap();
+            for c in [curve.clone(), curve.reversed()] {
+                let f = fairness(std::slice::from_ref(&c));
+                let sampled = curvature_grid(&c, 64).iter().map(|&x| curvature_at(&c, x).abs()).fold(0.0, f64::max);
+                assert!(f.max_curvature.is_finite() && f.max_curvature >= sampled, "{gap:e}: {f:?}");
+                assert!(f.max_curvature_slope.is_finite() && f.roughness.is_finite(), "{gap:e}: {f:?}");
+            }
+        }
     }
 
     /// The distance of a point to the nearest of `samples` points evenly

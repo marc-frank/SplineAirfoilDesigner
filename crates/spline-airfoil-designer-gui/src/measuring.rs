@@ -1,16 +1,18 @@
 //! Measuring in the background what the runs of a project lack.
 //!
 //! A run's report keeps every measure it was fitted with, and a project file
-//! keeps them all, so a project of this version opens with nothing to
+//! keeps them all, so a project saved by this version opens with nothing to
 //! measure. One of an older file may lack some (the inflections, the
-//! junctions' sizes, the worst point), and the import of formats 1 and 2,
-//! and the reading of format 3.0, leave out the curvature measures and the
-//! shape, which they took otherwise ([`spline_airfoil_designer::project`]'s import and
-//! format 3's reader). The log sorts and filters by them, so they are
-//! measured once the project is open (from its third frame, so its first
-//! are drawn as fast as without), without holding the window: first the
-//! curvature measures of every run that lacks them (a few milliseconds a
-//! run), then the shapes (some 15). Each pass's measures go into the
+//! junctions' sizes, the worst point) or hold curvature measures of an
+//! older measuring, which are taken again (`FairnessReport::version`), and
+//! the import of formats 1 and 2, and the reading of format 3.0, leave out
+//! the curvature measures and the shape, which they took otherwise
+//! ([`spline_airfoil_designer::project`]'s import and format 3's reader).
+//! The log sorts and filters by them, so they are measured once the project
+//! is open (from its third frame, so its first are drawn as fast as
+//! without), without holding the window: first the curvature measures of
+//! every run that lacks them or has older ones (a few milliseconds a run),
+//! then the shapes (some 15). Each pass's measures go into the
 //! project when the pass ends, and every few seconds during the long one,
 //! so the log is rebuilt a few times at most. They do not make the project
 //! unsaved: a save keeps them, else the next opening measures them again.
@@ -382,13 +384,15 @@ fn windows_cores() -> Option<usize> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use spline_airfoil_designer::analysis::FAIRNESS_VERSION;
 
     /// A project whose runs lack measures (as the import of formats 1 and
-    /// 2 leaves them, and the reading of format 3.0) gets them all, as the
-    /// fits' own reports have them, in place: no run is copied; a run
-    /// fitted again meanwhile keeps its own; a run deleted meanwhile gets
-    /// them where it waits to be restored; a project that lacks nothing
-    /// starts no measuring.
+    /// 2 leaves them, and the reading of format 3.0), or hold curvature
+    /// measures of an older measuring, gets them all, as the fits' own
+    /// reports have them, in place: no run is copied; a run fitted again
+    /// meanwhile keeps its own; a run deleted meanwhile gets them where it
+    /// waits to be restored; a project that lacks nothing starts no
+    /// measuring.
     #[test]
     fn the_runs_get_what_they_lack() {
         let mut h = crate::ui_tests::harness();
@@ -404,9 +408,14 @@ mod tests {
         drop(h);
         let full: Vec<Report> = project.runs.iter().map(|r| r.result.report.clone().unwrap()).collect();
         assert!(Measuring::start(&project).is_none(), "nothing to measure");
-        for run in project.runs.iter_mut() {
+        for (i, run) in project.runs.iter_mut().enumerate() {
             let report = Arc::make_mut(run).result.report.as_mut().unwrap();
-            report.fairness = None;
+            // The first run's curvature measures as an older measuring
+            // took them, the others' none.
+            match (i, report.fairness.as_mut()) {
+                (0, Some(f)) => (f.version, f.max_curvature) = (FAIRNESS_VERSION - 1, f.max_curvature / 2.0),
+                _ => report.fairness = None,
+            }
             report.shape = None;
             report.shape_measured = false;
             report.worst_point = None;

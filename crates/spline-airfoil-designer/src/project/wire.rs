@@ -333,6 +333,7 @@ fn encode_report(r: &Report) -> Json {
             floats(&[[j.gap, j.tangent_angle_deg, j.curvature_jump, j.curvature_slope_jump].as_slice(), &size].concat())
         };
         obj(vec![
+            ("version", int(f.version as usize)),
             ("curvature_extrema", int(f.curvature_extrema)),
             ("inflections", opt_int(f.inflections)),
             ("roughness", float(f.roughness)),
@@ -381,6 +382,7 @@ fn decode_report(json: &Json) -> Result<Report> {
                 })
                 .collect::<Result<_>>()?;
             Some(FairnessReport {
+                version: f.count("version")? as u32,
                 curvature_extrema: f.count("curvature_extrema")?,
                 inflections: f.optional("inflections").map(|v| f.count_of("inflections", v)).transpose()?,
                 roughness: f.float("roughness")?,

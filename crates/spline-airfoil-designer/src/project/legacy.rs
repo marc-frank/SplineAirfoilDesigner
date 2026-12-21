@@ -685,6 +685,8 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
     let fairness = match part.optional("max_curvature") {
         None => None,
         Some(_) => Some(FairnessReport {
+            // Formats 1 and 2 took them on the samples alone.
+            version: 1,
             curvature_extrema: part.count("curvature_extrema")?,
             // Formats 1 and 2 do not count them.
             inflections: None,

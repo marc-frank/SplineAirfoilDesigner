@@ -115,6 +115,7 @@ fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64
         tolerance_metric: ToleranceMetric::MaxDeviation,
         precision_floor: None,
         fairness: Some(FairnessReport {
+            version: crate::analysis::FAIRNESS_VERSION,
             curvature_extrema: f.0,
             inflections: f.1,
             roughness: f.2,
@@ -407,15 +408,21 @@ fn golden() -> ProjectFile {
 }
 
 /// The project the golden file of format 3 holds: the golden project
-/// without its mix, as release 0.3 saved it.
+/// without its mix, as release 0.3 saved it, its curvature measures of
+/// the first measuring.
 fn golden3() -> ProjectFile {
     let p = golden();
+    let first_measuring = |run: &Arc<Run>| {
+        let mut run = run.as_ref().clone();
+        run.result.report.as_mut().and_then(|r| r.fairness.as_mut()).unwrap().version = 1;
+        Arc::new(run)
+    };
     ProjectFile {
         app: "0.3.0".into(),
         read_version: Some("3".into()),
         next_run: 6,
         airfoils: p.airfoils[..2].to_vec(),
-        runs: p.runs.iter().filter(|r| !r.is_mix()).cloned().collect(),
+        runs: p.runs.iter().filter(|r| !r.is_mix()).map(first_measuring).collect(),
         next_key: 3,
         ..p
     }
@@ -442,6 +449,21 @@ fn the_golden_file_reads_into_its_project_and_back() {
     // Its fits are runs of their search, in the order of their numbers.
     assert_eq!(p.fits_of(1).map(|r| r.number).collect::<Vec<_>>(), [4, 5]);
     assert_eq!(p.runs_of(AirfoilKey(2)).map(|r| r.number).collect::<Vec<_>>(), [3, 4, 5]);
+}
+
+/// Curvature measures without a version are of the first measuring, on
+/// the samples alone, as every file written before the version holds
+/// them, and are written so again: version 1 is left out, a later one
+/// written.
+#[test]
+fn curvature_measures_without_a_version_are_of_the_first_measuring() {
+    let versions = |p: &ProjectFile| -> Vec<u32> { p.runs.iter().filter_map(|r| Some(r.result.report.as_ref()?.fairness.as_ref()?.version)).collect() };
+    assert!(versions(&golden()).iter().all(|&v| v == crate::analysis::FAIRNESS_VERSION));
+    let text = golden_text().replace("\"fairness\":{\"version\":2,", "\"fairness\":{");
+    assert_ne!(text, golden_text());
+    let p = read(text.as_bytes()).unwrap();
+    assert!(!versions(&p).is_empty() && versions(&p).iter().all(|&v| v == 1), "{:?}", versions(&p));
+    assert_eq!(String::from_utf8(project_bytes(&p).unwrap()).unwrap(), text);
 }
 
 /// A mix names the runs it was mixed of by their numbers, with their
@@ -852,6 +874,13 @@ impl Dice {
         }
         let sections = result.section_control_points.len();
         let fairness = (!self.one_in(4)).then(|| FairnessReport {
+            version: match self.one_in(4) {
+                true => {
+                    self.note("curvature measures of version 1");
+                    1
+                }
+                false => crate::analysis::FAIRNESS_VERSION,
+            },
             curvature_extrema: self.count(),
             inflections: match self.one_in(4) {
                 true => {
@@ -1228,6 +1257,7 @@ fn random_projects_read_back_bit_for_bit() {
             "-Infinity",
             "Infinity",
             "NaN",
+            "curvature measures of version 1",
             "ended on a deleted fit",
             "fit settings of its own",
             "fit settings of its search",
