@@ -1,7 +1,8 @@
 # Release pipeline.
 #
 # Push to `release` to build every package and create/update a DRAFT GitHub Release; check the
-# files and publish the draft by hand. The version comes from [package] version in
+# files and publish the draft by hand. The tests (tests.yml) run beside the builds, and the draft
+# is made only when they pass. The version comes from [package] version in
 # crates/spline-airfoil-designer-gui/Cargo.toml. A version with a suffix (2.1.0-rc.1) is a pre-release.
 # Nothing is signed: Windows SmartScreen and macOS Gatekeeper warn on first launch.
 #
@@ -13,8 +14,8 @@
 # and attached once. The browser version is not a file of the release: GitHub Pages publishes
 # the site after this workflow (pages.yml).
 #
-# A dry run: Actions > Release > Run workflow with draft off (the default) builds everything and
-# keeps the files as the run's `release-assets` artifact.
+# A dry run: Actions > Release > Run workflow with draft off (the default) builds everything,
+# runs the tests and keeps the files as the run's `release-assets` artifact.
 name: Release
 
 on:
@@ -210,9 +211,12 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   release:
     name: GitHub Release or dry-run artifacts
-    needs: [version, linux, macos, windows]
+    needs: [version, linux, macos, windows, tests]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
