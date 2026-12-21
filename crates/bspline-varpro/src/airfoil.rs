@@ -113,11 +113,12 @@ pub fn noise_level_spaced(points: &[Vec2]) -> f64 {
 }
 
 /// How many times [`noise_level`] may grow where the spacing of the points
-/// doubles ([`noise_level_spaced`]) and still be noise: noise stays as it
-/// is, within the scatter of a median of a few windows, while the
-/// remainder of a curve the polynomial cannot follow grows some hundred
-/// times. One that at least doubles with the spacing grows with it: it is
-/// the curve's, no noise.
+/// doubles ([`noise_level_spaced`]) and still be taken for noise: noise
+/// stays as it is, within the scatter of a median of a few windows, while
+/// the remainder of a curve the polynomial cannot follow grows some hundred
+/// times. One that at least doubles with the spacing is taken for the
+/// curve's remainder, no noise; where noise is mixed with such a remainder,
+/// the whole measure grows, and its noise is not taken either.
 const NOISE_GROWTH: f64 = 2.0;
 
 /// 1.4826 times the median of the absolute residuals: the standard
@@ -274,7 +275,7 @@ pub fn outline_size(points: &[Vec2]) -> f64 {
 /// [`noise_level_spaced`]) and 1e-6 times the size of the points
 /// ([`outline_size`]: the chord, or the largest extent of points without
 /// one). `decimals` overrides the detected decimal places, which points
-/// turned or scaled after they were rounded no longer show.
+/// rotated or scaled after they were rounded no longer show.
 pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
     default_tolerance_and_source(points, decimals).0
 }
