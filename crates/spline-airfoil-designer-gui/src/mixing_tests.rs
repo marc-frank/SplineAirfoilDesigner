@@ -1064,6 +1064,55 @@ fn a_row_s_chevron_chooses_its_fit() {
     assert_eq!(h.state().mix.chosen[0].run, Some(items[0].0));
 }
 
+/// An airfoil added to a mix brings its newest finished fit: a fit
+/// cancelled after its first steps, newer though it is, is mixed only where
+/// the airfoil has no other fit of the group or it is chosen; its menu
+/// lists it after the finished one and says that it was cancelled, as the
+/// row's tooltip does (review finding 148).
+#[test]
+fn a_cancelled_fit_is_mixed_only_where_there_is_no_other() {
+    let mut h = harness();
+    for code in ["0012", "2412"] {
+        h.state_mut().new_naca_airfoil(code, 201, true);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let keys: Vec<AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    let finished = h.state().projects.runs().last().unwrap().number;
+    // naca2412 fitted again with more control points, cancelled after its
+    // first steps.
+    h.state_mut().settings.control_points.value.set(60);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    let cancelled = h.state().projects.runs().last().filter(|r| r.result.cancelled).map(|r| r.number).expect("a cancelled run");
+    h.state_mut().set_mode(Mode::Mixing);
+    for &key in &keys {
+        assert!(h.state_mut().choose_airfoil(key));
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().mix_fit(1), Some(finished), "the finished fit, not the cancelled one");
+    let items = h.state().fit_items(1);
+    assert_eq!(items.iter().map(|i| i.0).collect::<Vec<_>>(), [finished, cancelled]);
+    assert!(!items[0].1.contains("cancelled") && items[1].1.ends_with(", cancelled"), "{items:?}");
+    // Chosen, it is mixed, and the tooltip of its row says so.
+    h.state_mut().set_mix_runs(&[(1, cancelled)]);
+    h.run_steps(2);
+    assert_eq!(h.state().mix_fit(1), Some(cancelled));
+    let name = rect_of(&h, "naca2412");
+    h.input_mut().events.push(egui::Event::PointerMoved(name.center()));
+    // Past the tooltip's delay.
+    h.run_steps(40);
+    assert!(h.query_by_label_contains(&items[1].1).is_some(), "the tooltip names the cancelled fit");
+}
+
 /// The texts the last frame painted that start in `rect` (points), each
 /// with where it stands.
 fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect)> {

@@ -175,12 +175,16 @@ mixing-scale-two = With two airfoils the scale is always linear
 mixing-needs-two = A mix needs two airfoils: add another
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
-mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another
+mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where it has no other
 mixing-fit-item =
     Run { $run }, { $points } { $count ->
         [one] control point
        *[other] control points
     }
+# An item of a cancelled fit, and of a fit of a cancelled search
+# ($item: mixing-fit-item).
+mixing-fit-item-cancelled = { $item }, cancelled
+mixing-fit-item-search-cancelled = { $item }, of a cancelled search
 # A row's weight field, named for a screen reader.
 mixing-weight-name = Weight of { $name }
 mixing-weight-tip = Its share of the mix, 0 to 1: the other unlocked weights make room

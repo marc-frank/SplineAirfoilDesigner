@@ -47,15 +47,27 @@ impl MixGroup {
     }
 }
 
-/// How new a run of `project` is, to compare: the instant of its date
-/// ([`date_instant`]; a date that is none, older than any), then whether
-/// it is a search's result ([`is_result`]), then its number. The fits of
-/// one search share their search's date: of them the one it ended on is
-/// the newest, not the trial it ran last (a count that missed the
-/// tolerance, or one farther from it). A run fitted again with the same
-/// settings keeps its number but has the new date.
-pub fn age(run: &Run, project: &ProjectFile) -> (Option<i64>, bool, u32) {
-    (date_instant(&run.timestamp), is_result(run, project), run.number)
+/// How new a run of `project` is, to compare ([`age`]).
+pub type Age = (bool, Option<i64>, bool, u32);
+
+/// How new a run of `project` is, to compare: a cancelled fit
+/// ([`is_cancelled`]) is older than any other; then the instant of its
+/// date ([`date_instant`]; a date that is none, older than any), then
+/// whether it is a search's result ([`is_result`]), then its number. The
+/// fits of one search share their search's date, and whether it was
+/// cancelled: of them the one it ended on is the newest, not the trial it
+/// ran last (a count that missed the tolerance, or one farther from it). A
+/// run fitted again with the same settings keeps its number but has the
+/// new date.
+pub fn age(run: &Run, project: &ProjectFile) -> Age {
+    (!is_cancelled(run, project), date_instant(&run.timestamp), is_result(run, project), run.number)
+}
+
+/// Whether `run` counts as a cancelled fit: its fit was cancelled
+/// ([`FitResult::cancelled`]), or it is a fit of a search that was, of
+/// which only the fit it ended on carries the mark.
+pub fn is_cancelled(run: &Run, project: &ProjectFile) -> bool {
+    run.result.cancelled || run.search.and_then(|n| project.search(n)).is_some_and(|s| s.outcome.cancelled)
 }
 
 /// Whether `run` is what its search found: a run of no search, the fit
@@ -649,6 +661,36 @@ mod tests {
         // The fit it ended on deleted: its last.
         Arc::make_mut(&mut project.searches[0]).ended_on = None;
         assert_eq!(newest_fit(&trials, group, &project).map(|r| r.number), Some(3));
+    }
+
+    /// A cancelled fit is the newest only where the airfoil has no other of
+    /// the group: an older finished fit comes first. The fits of a
+    /// cancelled search count as cancelled, as they share its date, so of
+    /// them the one it ended on, which alone carries the mark, still comes
+    /// first, not a trial it ran (review finding 148).
+    #[test]
+    fn a_cancelled_fit_is_the_newest_only_where_there_is_no_other() {
+        let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
+        let stopped = FitResult { cancelled: true, ..fit.clone() };
+        let key = AirfoilKey(1);
+        let group = MixGroup::of(&fit);
+        let mut project = ProjectFile::default();
+        let older = fitted(1, key, &fit, "2026-12-07T10:00:00.000000+01:00");
+        let later = fitted(2, key, &stopped, "2026-12-07T11:00:00.000000+01:00");
+        assert_eq!(newest_fit([&older, &later], group, &project).map(|r| r.number), Some(1));
+        assert_eq!(newest_fit([&later], group, &project).map(|r| r.number), Some(2), "alone, it is taken");
+        assert!(is_cancelled(&later, &project) && !is_cancelled(&older, &project));
+        // A search cancelled after three fits ended on its second, which
+        // carries the mark; the others do not.
+        let date = "2026-12-07T12:00:00.000000+01:00";
+        let fits: Vec<Run> = (3..=5).map(|n| Run { search: Some(7), ..fitted(n, key, if n == 4 { &stopped } else { &fit }, date) }).collect();
+        let mut search = crate::project::model::tests::search(7, key);
+        (search.ended_on, search.outcome.cancelled) = (Some(4), true);
+        project.searches.push(Arc::new(search));
+        assert!(fits.iter().all(|r| is_cancelled(r, &project)));
+        assert_eq!(newest_fit(&fits, group, &project).map(|r| r.number), Some(4), "its result, not its last trial");
+        assert_eq!(newest_fit(fits.iter().chain([&older]), group, &project).map(|r| r.number), Some(1));
+        assert_eq!(newest_fit(fits.iter().chain([&later]), group, &project).map(|r| r.number), Some(4), "of cancelled fits the latest");
     }
 
     /// A stored mix names the runs it was made of: they are found again as

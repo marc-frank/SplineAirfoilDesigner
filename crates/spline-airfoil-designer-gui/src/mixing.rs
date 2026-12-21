@@ -340,7 +340,7 @@ struct Index {
 impl Index {
     fn of(projects: &crate::explorer::Projects) -> Index {
         /// A fit: its group, number and age.
-        type Aged = (MixGroup, u32, (Option<i64>, bool, u32));
+        type Aged = (MixGroup, u32, core::Age);
         let mut fits: HashMap<AirfoilKey, Vec<Aged>> = HashMap::new();
         if let Some(file) = projects.file.as_ref() {
             for run in &file.runs {

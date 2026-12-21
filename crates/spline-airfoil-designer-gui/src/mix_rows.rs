@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Rect, RichText, Sense, Ui, Vec2};
 use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::mixing::is_cancelled;
 
 use crate::app::App;
 use crate::i18n;
@@ -278,9 +279,11 @@ impl App {
     }
 
     /// The fits of chosen airfoil `i` in the group, newest first, as its
-    /// chevron lists them: "Run 12, 2 × 7 control points".
+    /// chevron lists them: "Run 12, 2 × 7 control points", and of a fit
+    /// that counts as cancelled ([`is_cancelled`]) why it comes last:
+    /// "..., cancelled", "..., of a cancelled search".
     pub(crate) fn fit_items(&self, i: usize) -> Vec<(u32, String)> {
-        let Some(c) = self.mix.chosen.get(i) else { return vec![] };
+        let (Some(c), Some(file)) = (self.mix.chosen.get(i), self.projects.file.as_ref()) else { return vec![] };
         self.mix_fits_of(c.airfoil)
             .into_iter()
             .filter_map(|n| {
@@ -288,7 +291,13 @@ impl App {
                 let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
                 let total: usize = counts.iter().sum();
                 let points = crate::sidebar::count_text(&counts);
-                Some((n, i18n::tf("mixing-fit-item", &[("run", n.into()), ("points", points.into()), ("count", total.into())])))
+                let item = i18n::tf("mixing-fit-item", &[("run", n.into()), ("points", points.into()), ("count", total.into())]);
+                let item = match (run.result.cancelled, is_cancelled(run, file)) {
+                    (true, _) => i18n::tf("mixing-fit-item-cancelled", &[("item", item.into())]),
+                    (false, true) => i18n::tf("mixing-fit-item-search-cancelled", &[("item", item.into())]),
+                    (false, false) => item,
+                };
+                Some((n, item))
             })
             .collect()
     }
