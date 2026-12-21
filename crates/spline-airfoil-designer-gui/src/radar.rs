@@ -550,8 +550,10 @@ enum Target {
 /// What the pointer holds, kept from frame to frame.
 #[derive(Debug, Clone, PartialEq)]
 enum Grab {
-    /// A handle, the pointer `offset` from its middle.
-    Held(Target, egui::Vec2),
+    /// A handle, the pointer `offset` from its middle; of a weight's
+    /// handle, the weights as they were when it began to move, which each
+    /// place it is dragged to is set from.
+    Held(Target, egui::Vec2, Option<Vec<f64>>),
     /// Pressed where handles lie on one another: the way the pointer
     /// first moves picks one of them.
     Pending { candidates: Vec<Target>, origin: egui::Pos2 },
@@ -567,7 +569,7 @@ impl Grab {
     /// handles pressed on one another, those that move stay.
     fn kept(self, moves: impl Fn(&Target) -> bool) -> Option<Grab> {
         match self {
-            Grab::Held(target, _) if !moves(&target) => None,
+            Grab::Held(target, ..) if !moves(&target) => None,
             Grab::Jump(i) if !moves(&Target::Vertex(i)) => None,
             Grab::Pending { candidates, origin } => {
                 let candidates: Vec<Target> = candidates.into_iter().filter(|t| moves(t)).collect();
@@ -844,7 +846,7 @@ impl RadarChart<'_> {
         // while the press lasts or as it ends.
         if let Some(Grab::Jump(i)) = grab {
             jumped = chart.dragged() || chart.drag_stopped();
-            grab = Some(Grab::Held(Target::Vertex(i), egui::Vec2::ZERO));
+            grab = Some(Grab::Held(Target::Vertex(i), egui::Vec2::ZERO, None));
         }
         let mut took = false;
         // Only the primary button takes a handle: another moves nothing.
@@ -854,9 +856,9 @@ impl RadarChart<'_> {
                 grab = match hits.as_slice() {
                     [] => track_at(pos).map(|i| {
                         jumped = true;
-                        Grab::Held(Target::Vertex(i), egui::Vec2::ZERO)
+                        Grab::Held(Target::Vertex(i), egui::Vec2::ZERO, None)
                     }),
-                    [(target, at, _)] => Some(Grab::Held(*target, *at - pos)),
+                    [(target, at, _)] => Some(Grab::Held(*target, *at - pos, None)),
                     _ => Some(Grab::Pending { candidates: hits.iter().map(|h| h.0).collect(), origin: pos }),
                 };
                 out.drag_started = grab.is_some();
@@ -877,7 +879,7 @@ impl RadarChart<'_> {
                     None => false,
                 });
             }
-            if let (true, Some(Grab::Held(Target::Vertex(i), _))) = (took && jumped, &grab) {
+            if let (true, Some(Grab::Held(Target::Vertex(i), ..))) = (took && jumped, &grab) {
                 grab = Some(Grab::Jump(*i));
                 jumped = false;
                 ui.ctx().request_repaint();
@@ -905,16 +907,27 @@ impl RadarChart<'_> {
                     Target::Vertex(i) => disc.vertex(i, weights[i]),
                     Target::Centre => disc.centre(weights),
                 };
-                grab = Some(Grab::Held(target, at - origin));
+                grab = Some(Grab::Held(target, at - origin, None));
             }
         }
-        if let (Some(Grab::Held(target, offset)), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
+        if let (Some(Grab::Held(target, offset, from)), Some(pos)) = (grab.as_mut(), chart.interact_pointer_pos()) {
             // (Not in the pass the chart took the keys: the handle follows
             // the pointer from the next pass on.)
             if !took && (jumped || (chart.dragged() && chart.drag_delta() != egui::Vec2::ZERO)) {
-                let to = pos + offset;
-                out.changed |= match target {
-                    Target::Vertex(i) => set_weight(weights, locked, i, disc.weight_at(i, to)),
+                let to = pos + *offset;
+                out.changed |= match *target {
+                    // Set from the weights it began to move from (a number
+                    // typed taken), the locked as they are: the others give
+                    // way in the proportions they had then, also on the way
+                    // back from the rim, where they held nothing.
+                    Target::Vertex(i) => {
+                        let from = from.get_or_insert_with(|| weights.to_vec());
+                        let mut set: Vec<f64> = from.iter().zip(weights.iter()).zip(locked).map(|((&f, &w), &l)| if l { w } else { f }).collect();
+                        set_weight(&mut set, locked, i, disc.weight_at(i, to));
+                        let changed = set != *weights;
+                        weights.copy_from_slice(&set);
+                        changed
+                    }
                     Target::Centre => move_centre(weights, locked, &mut rest, unwarp_point(disc.unit(to), warped)),
                 };
             }
@@ -932,7 +945,7 @@ impl RadarChart<'_> {
             None => d.remove::<Hold>(grab_id),
         });
         let held = match &grab {
-            Some(Grab::Held(target, _)) => Some(*target),
+            Some(Grab::Held(target, ..)) => Some(*target),
             Some(Grab::Jump(i)) => Some(Target::Vertex(*i)),
             _ => None,
         };

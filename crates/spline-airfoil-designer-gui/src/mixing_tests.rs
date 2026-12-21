@@ -623,6 +623,37 @@ fn only_the_primary_button_moves_a_weight_on_the_chart() {
     assert!(chosen_weights(&h)[0] > before[0] + 0.05, "{before:?} to {:?}", chosen_weights(&h));
 }
 
+/// A weight's handle dragged past the rim, where the others are 0, and back
+/// where it began in the same drag gives the weights back as they were: the
+/// others share what it leaves in the proportions they had when it was
+/// taken, whatever way the pointer went (review finding 147).
+#[test]
+fn a_handle_dragged_to_the_rim_and_back_keeps_the_others_proportions() {
+    let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.2));
+    assert!(h.state_mut().set_mix_weight(1, 0.5));
+    h.run_steps(3);
+    let before = chosen_weights(&h);
+    assert!((before[1] - 0.5).abs() < 1e-12 && (before[1] - before[2]).abs() > 0.1, "{before:?}");
+    let at = press_handle(&mut h, "naca2412");
+    let to = |h: &mut Harness<'static, App>, k: usize| {
+        h.input_mut().events.push(egui::Event::PointerMoved(at - egui::vec2(0.0, 25.0 * k as f32)));
+        h.run_steps(1);
+    };
+    for k in 1..=10 {
+        to(&mut h, k);
+    }
+    let rim = chosen_weights(&h);
+    assert_eq!(rim, [1.0, 0.0, 0.0], "at the rim");
+    for k in (0..10).rev() {
+        to(&mut h, k);
+    }
+    h.input_mut().events.push(pointer(at, false));
+    h.run_steps(3);
+    let after = chosen_weights(&h);
+    assert!(before.iter().zip(&after).all(|(a, b)| (a - b).abs() < 1e-4), "{before:?} to the rim and back: {after:?}");
+}
+
 /// The weights as the user set them, in the order chosen.
 fn chosen_weights(h: &Harness<'static, App>) -> Vec<f64> {
     h.state().mix.chosen.iter().map(|c| c.weight).collect()
