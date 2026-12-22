@@ -1714,7 +1714,7 @@ A drag is accepted when not fitting and its URLs include a local file with exten
 
 #### 19.11.3 Recent files
 
-QSettings key `recent_files` (a single string read back is treated as a one-item list). `add_recent(path)`: absolute path at the top, others with a different case-normalized path after it, at most 10. `remove_recent(path)` removes case-normalized matches. The submenu is rebuilt each time it opens: with no files, one disabled item `No recent files`; else for `i = 1..`: text `&{i} {basename}` for `i < 10`, else `{basename}` (any `&` in the name doubled), tooltip the full path, action `open_path`; then a separator and `Clear recent files` (sets the list empty).
+QSettings key `recent_files` (a single string read back is treated as a one-item list). `add_recent(path)`: absolute path at the top, others with a different case-normalized path after it, at most 10. `remove_recent(path)` removes case-normalized matches. [Rust: paths that differ only in case are one on Windows and macOS, and two elsewhere (`store::recent_key`).] The submenu is rebuilt each time it opens: with no files, one disabled item `No recent files`; else for `i = 1..`: text `&{i} {basename}` for `i < 10`, else `{basename}` (any `&` in the name doubled), tooltip the full path, action `open_path`; then a separator and `Clear recent files` (sets the list empty).
 
 #### 19.11.4 Paste airfoil
 
