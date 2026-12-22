@@ -969,10 +969,8 @@ impl App {
         if let Some(running) = self.running.as_ref().filter(|_| self.fitting()) {
             let junctions = running.junctions();
             for (k, (label, corner)) in junctions.iter().enumerate() {
-                let text = if *corner { i18n::tf("window-chip-corner", &[("label", label.as_str().into())]) } else { label.clone() };
                 let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
-                let tip = i18n::tf("window-junction-fitted", &[("at", at.into()), ("label", label.as_str().into()), crate::report::mix_arg(None)]);
-                facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: false });
+                facts.junctions.push(crate::plots::JunctionChip::new(&at, label, *corner, None, false, None));
             }
             return facts;
         }
@@ -986,21 +984,9 @@ impl App {
         // a jump that contradicts it.
         for j in self.junction_facts(fit, run.as_ref()) {
             let Some(label) = &j.fitted else { break };
-            let text = if j.corner { i18n::tf("window-chip-corner", &[("label", label.as_str().into())]) } else { label.clone() };
-            let at: (&str, i18n::FluentValue) = ("at", j.at.as_str().into());
-            let label: (&str, i18n::FluentValue) = ("label", label.as_str().into());
-            let mut tip = match &j.measured {
-                Some(r) => {
-                    let [_, gap, angle, dk, ddk] = r;
-                    let args = [at, label, ("gap", gap.as_str().into()), ("angle", angle.as_str().into()), ("dk", dk.as_str().into()), ("ddk", ddk.as_str().into()), crate::report::mix_arg(run.as_ref())];
-                    i18n::tf("window-junction-fitted-measured", &args)
-                }
-                None => i18n::tf("window-junction-fitted", &[at, label, crate::report::mix_arg(run.as_ref())]),
-            };
-            if let Some(caution) = &j.caution {
-                tip = format!("{caution}\n{tip}");
-            }
-            facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: j.caution.is_some() });
+            let measured = j.measured.as_ref().map(|[_, texts @ ..]| texts);
+            let mix = run.as_ref().is_some_and(spline_airfoil_designer::project::Run::is_mix);
+            facts.junctions.push(crate::plots::JunctionChip::new(&j.at, label, j.corner, measured, mix, j.caution.as_deref()));
         }
         // The worst point: always on a miss, else with the deviation; none
         // of a mix.

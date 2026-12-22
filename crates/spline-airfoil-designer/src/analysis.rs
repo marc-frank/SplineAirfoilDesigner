@@ -720,16 +720,17 @@ impl Report {
             .iter()
             .enumerate()
             .map(|(i, j)| {
-                [
-                    (i + 1).to_string(),
-                    jump_text(j.gap, ".1e"),
-                    jump_text(j.tangent_angle_deg, ".2e") + "°",
-                    jump_text(j.curvature_jump, ".2e"),
-                    jump_text(j.curvature_slope_jump, ".2e"),
-                ]
+                let [gap, angle, dk, ddk] = junction_texts(j.gap, j.tangent_angle_deg, j.curvature_jump, j.curvature_slope_jump);
+                [(i + 1).to_string(), gap, angle, dk, ddk]
             })
             .collect()
     }
+}
+
+/// What a junction measures as its readouts write it: the gap, the tangent
+/// angle in degrees, Δκ and Δ dκ/ds ([`jump_text`]).
+pub fn junction_texts(gap: f64, angle_deg: f64, curvature_jump: f64, slope_jump: f64) -> [String; 4] {
+    [jump_text(gap, ".1e"), jump_text(angle_deg, ".2e") + "°", jump_text(curvature_jump, ".2e"), jump_text(slope_jump, ".2e")]
 }
 
 /// A measure of a junction as every readout writes it, once resolved
