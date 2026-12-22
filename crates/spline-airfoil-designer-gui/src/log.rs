@@ -1668,12 +1668,6 @@ impl App {
         self.drop_unlisted();
     }
 
-    /// Shows or hides a column of the log; kept between sessions. The Run
-    /// column always shows.
-    pub fn set_column_hidden(&mut self, column: usize, hidden: bool) {
-        self.explorer.grid.set_hidden(&mut self.store, column, hidden);
-    }
-
     /// The Columns view hides its rows that say the same for every run shown, or
     /// not; kept between sessions.
     pub fn set_only_differences(&mut self, on: bool) {
@@ -1685,11 +1679,6 @@ impl App {
     pub fn set_log_profiles(&mut self, on: bool) {
         self.explorer.profiles = on;
         self.store.set_bool("explorer/profiles", on);
-    }
-
-    /// Puts the columns back in their first order (results first).
-    pub fn reset_column_order(&mut self) {
-        self.explorer.grid.reset_order(&mut self.store);
     }
 
     /// The Chart view: "Plot [y] against [x]" over the runs plot.

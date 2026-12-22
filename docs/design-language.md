@@ -1097,7 +1097,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   `selected`. With the keys a head has the focus border, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
   stay pinned); the menu adds Hide this column (never Run), Shown columns (all
-  36, checkable) and Reset column order. Order and hidden columns are kept
+  36, checkable, the menu of Runs > Shown columns: its list scrolls where the
+  window is too low, over Reset column order) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points,

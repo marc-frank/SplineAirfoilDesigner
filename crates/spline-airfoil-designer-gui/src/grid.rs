@@ -21,6 +21,7 @@ use std::rc::Rc;
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::AirfoilKey;
 
+use crate::app::MenuLayout;
 use crate::i18n;
 use crate::profiles::Outline;
 use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
@@ -1040,22 +1041,44 @@ impl<R: RowKey> Grid<R> {
                 self.set_hidden(store, column, true);
                 ui.close();
             }
-            ui.menu_button(i18n::s("runlog-shown-columns"), |ui| {
-                for c in (self.spec.order)() {
-                    let mut shows = !self.hidden.contains(&c);
-                    ui.add_enabled_ui(c != RUN_COLUMN, |ui| {
-                        if widgets::checkbox(ui, p, &mut shows, (self.spec.label)(c)).changed() {
-                            self.set_hidden(store, c, !shows);
-                        }
-                    });
-                }
-            });
+            let shown = egui::containers::menu::MenuConfig::new().style(crate::app::menu_items_style(p));
+            egui::containers::menu::SubMenuButton::new(i18n::s("runlog-shown-columns")).config(shown).ui(ui, |ui| self.shown_columns_menu(ui, p, store));
             if ui.button(i18n::s("runlog-reset-column-order")).on_hover_text(i18n::s(self.spec.texts.reset_tip)).clicked() {
                 self.reset_order(store);
                 ui.close();
             }
         });
         asked
+    }
+
+    /// The menu Shown columns (Runs', a head's): the columns in their first
+    /// order, each shown or hidden, scrolled where the window is too low for
+    /// them all, and under them Reset column order, always in view.
+    pub fn shown_columns_menu(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store) {
+        let order = (self.spec.order)();
+        let names: Vec<String> = order.iter().map(|&c| (self.spec.label)(c).replace('&', "&&")).collect();
+        let reset = (i18n::s("menu-reset-column-order"), "");
+        let entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).chain([reset]).collect();
+        let m = MenuLayout::of(ui, &entries);
+        // The window's height within the menu's margins and border, however
+        // little of it is below the entry that opens the menu, which moves
+        // up; the list has what the separator and the last item leave.
+        let room = ui.ctx().content_rect().height() - 2.0 * (f32::from(size::MENU_MARGIN) + 1.0);
+        ui.set_max_height(room);
+        egui::ScrollArea::vertical().max_height(room - size::MENU_SEPARATOR - MenuLayout::ROW).show(ui, |ui| {
+            for (entry, &c) in entries.iter().zip(&order) {
+                let shows = !self.hidden.contains(&c);
+                let always = (c == RUN_COLUMN).then(|| i18n::s("window-run-column-always"));
+                if m.item_check(ui, p, *entry, always, Some(shows)) {
+                    self.set_hidden(store, c, shows);
+                }
+            }
+            widgets::keys_into_view(ui);
+        });
+        crate::app::menu_separator(ui);
+        if m.item(ui, p, reset, true, None) {
+            self.reset_order(store);
+        }
     }
 
     /// The tokens before the filter field, `folded` of the first in one
