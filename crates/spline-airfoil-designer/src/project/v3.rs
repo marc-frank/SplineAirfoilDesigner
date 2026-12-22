@@ -692,6 +692,15 @@ record! {
 }
 
 record! {
+    /// How far the curve runs back on itself between two neighbouring
+    /// points, `point` the first of the two.
+    struct RunBackDto {
+        point: required Whole<u32>,
+        distance: required F64,
+    }
+}
+
+record! {
     /// The measurements of a report; what it echoes of the fit is not
     /// stored.
     struct ReportDto {
@@ -699,6 +708,7 @@ record! {
         worst_point: optional Whole<u32>,
         rms_deviation: required F64,
         section_max_deviation: required List<F64>,
+        run_back: optional_nullable RunBackDto,
         fairness: optional FairnessDto,
         shape: optional_nullable ShapeDto,
     }
@@ -958,7 +968,8 @@ fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Opt
 
 /// A report of a curve of `sections` sections on an outline of `points`
 /// points: a deviation per section, the continuity measured at each
-/// junction, and its worst point one of the outline's.
+/// junction, and its worst point and the point it runs back after two of
+/// the outline's.
 fn check_report(report: &Report, sections: usize, points: usize) -> Said {
     let has = report.section_max_deviation.len();
     if has != sections {
@@ -976,16 +987,18 @@ fn check_report(report: &Report, sections: usize, points: usize) -> Said {
             ));
         }
     }
-    check_worst_point(report.worst_point, points)
+    check_report_points(report.worst_point, report.run_back, points)
 }
 
-/// The point of a report's largest deviation, an index among the outline's
-/// `points` points.
-fn check_worst_point(worst: Option<usize>, points: usize) -> Said {
-    match worst {
-        Some(i) if i >= points => Err(crate::i18n::tf("core-check-worst-point", &[("point", i.into()), ("points", points.into())])),
-        _ => Ok(()),
+/// The points a report names, that of its largest deviation and the one
+/// its curve runs back after: indices among the outline's `points` points.
+fn check_report_points(worst: Option<usize>, run_back: Option<Option<(usize, f64)>>, points: usize) -> Said {
+    for (key, point) in [("worst_point", worst), ("run_back.point", run_back.flatten().map(|(i, _)| i))] {
+        if let Some(i) = point.filter(|&i| i >= points) {
+            return Err(crate::i18n::tf("core-check-report-point", &[("key", key.into()), ("point", i.into()), ("points", points.into())]));
+        }
     }
+    Ok(())
 }
 
 /// A mix's sources whose run the project does not hold read as sources
@@ -1421,7 +1434,9 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
         }
     };
     let worst_point = r.worst_point.map(|i| i.0 as usize);
-    check_worst_point(worst_point, points)?;
+    // Absent: never measured; null: measured, and the curve runs forward.
+    let run_back = r.run_back.map(|b| b.map(|b| (b.point.0 as usize, b.distance.0)));
+    check_report_points(worst_point, run_back, points)?;
     // Absent: never measured (the window measures it when shown); null:
     // measured, and not an airfoil.
     let shape_measured = r.shape.is_some();
@@ -1430,6 +1445,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
         worst_point,
         rms_deviation: r.rms_deviation.0,
         section_max_deviation: r.section_max_deviation.0.into_iter().map(|d| d.0).collect(),
+        run_back,
         control_points: 0,
         section_control_points: vec![],
         section_interior_knots: vec![],
@@ -2510,12 +2526,20 @@ struct ShapeView {
 }
 
 #[derive(Serialize)]
+struct RunBackView {
+    point: u32,
+    distance: F64,
+}
+
+#[derive(Serialize)]
 struct ReportView<'a> {
     max_deviation: F64,
     #[serde(skip_serializing_if = "Option::is_none")]
     worst_point: Option<u32>,
     rms_deviation: F64,
     section_max_deviation: Floats<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_back: Option<Option<RunBackView>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fairness: Option<FairnessView<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2769,6 +2793,11 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
         worst_point: report.worst_point.map(|i| whole("worst_point", i)).transpose()?,
         rms_deviation: F64(report.rms_deviation),
         section_max_deviation: Floats(&report.section_max_deviation),
+        run_back: match report.run_back {
+            None => None,
+            Some(None) => Some(None),
+            Some(Some((i, distance))) => Some(Some(RunBackView { point: whole("run_back.point", i)?, distance: F64(distance) })),
+        },
         fairness,
         // A shape kept is a shape measured, whatever the flag says.
         shape: (report.shape_measured || report.shape.is_some()).then(|| report.shape.as_ref().map(shape)),

@@ -173,6 +173,12 @@ pub struct Report {
     pub worst_point: Option<usize>,
     pub rms_deviation: f64,
     pub section_max_deviation: Vec<f64>,
+    /// How far the curve runs back on itself between two neighbouring
+    /// points of the outline at most ([`run_back`]): the index of the first
+    /// of the two and the distance; `Some(None)` where it runs forward
+    /// between every two, `None` where not measured ([`Self::complete`]
+    /// measures it).
+    pub run_back: Option<Option<(usize, f64)>>,
     pub control_points: usize,
     pub section_control_points: Vec<usize>,
     pub section_interior_knots: Vec<usize>,
@@ -233,6 +239,7 @@ pub fn fit_report_for(
         worst_point: first_largest(&deviation).map(|i| outline_indices(sections)[i]),
         rms_deviation: (distance.iter().map(|d| d * d).sum::<f64>() / distance.len() as f64).sqrt(),
         section_max_deviation,
+        run_back: Some(run_back(&data, &curves).map(|(i, distance)| (outline_indices(sections)[i], distance))),
         control_points: 0,
         section_control_points: vec![],
         section_interior_knots: vec![],
@@ -420,7 +427,8 @@ impl Report {
     /// whether the curvature measures were taken by an older measuring
     /// ([`FAIRNESS_VERSION`]). Also whether the worst point is missing,
     /// where the deviation is finite (a fit whose points are not all near
-    /// it has no worst point to find). What [`Self::complete`] measures
+    /// it has no worst point to find), or how far the curve runs back on
+    /// itself. What [`Self::complete`] measures
     /// without its shape, quickly (a few milliseconds a run).
     pub fn lacks_curvature(&self) -> bool {
         let worst = self.worst_point.is_none() && self.max_deviation.is_finite();
@@ -428,7 +436,7 @@ impl Report {
             None => self.degree >= 2,
             Some(f) => f.version < FAIRNESS_VERSION || f.inflections.is_none() || f.junctions.iter().any(|j| j.size.is_none()),
         };
-        worst || fairness
+        worst || self.run_back.is_none() || fairness
     }
 
     /// Whether the shape is missing: the slow part of [`Self::complete`]
@@ -441,7 +449,8 @@ impl Report {
     /// and `outline`, the points of the airfoil the run's sections cut, and
     /// nothing else it holds: the worst point where it is not known (a fit
     /// with no deviation that is a number has none, and so is measured
-    /// each time it is asked, which for one run is quick), the curvature
+    /// each time it is asked, which for one run is quick), how far the
+    /// curve runs back on itself where not measured, the curvature
     /// measures where the report has none or has them of an older
     /// measuring ([`FAIRNESS_VERSION`]), else only the inflections and the
     /// junctions' sizes it lacks (in chords of the outline); with `shape`,
@@ -451,6 +460,7 @@ impl Report {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
+        self.run_back.get_or_insert_with(|| run_back(outline, curves));
         let chord = || ChordFrame::of(outline).length;
         match &mut self.fairness {
             None => self.fairness = fairness_report(curves, degree, chord()),
@@ -481,14 +491,18 @@ impl Report {
 
     /// Takes over the measures `measured` (this report completed
     /// elsewhere, [`Self::complete`]) holds and this one lacks: the worst
-    /// point, the curvature measures, the inflections, the junctions'
-    /// sizes and the shape, each where this report has none, and all the
+    /// point, the run-back, the curvature measures, the inflections, the
+    /// junctions' sizes and the shape, each where this report has none, and all the
     /// curvature measures where this report's are of an older measuring
     /// ([`FAIRNESS_VERSION`]). Says what it took.
     pub fn adopt(&mut self, measured: &Report) -> Adopted {
         let mut took = Adopted::default();
         if self.worst_point.is_none() && measured.worst_point.is_some() {
             self.worst_point = measured.worst_point;
+            took.curvature = true;
+        }
+        if self.run_back.is_none() && measured.run_back.is_some() {
+            self.run_back = measured.run_back;
             took.curvature = true;
         }
         match (&mut self.fairness, &measured.fairness) {
@@ -566,12 +580,12 @@ impl Report {
     }
 
     /// The report's rows, as [`Self::text`] gives them: what is measured
-    /// against the points fitted, then `measured`, rows of what is measured
-    /// against them and not kept in the report, then what is measured of
-    /// the curve itself.
-    pub fn rows(&self, measured: &[ReportRow]) -> Vec<ReportRow> {
+    /// against the points fitted, then `run_back`, the window's row of
+    /// [`Self::run_back`], which says its place by the airfoil's points,
+    /// then what is measured of the curve itself.
+    pub fn rows(&self, run_back: Option<&ReportRow>) -> Vec<ReportRow> {
         let mut rows = self.deviation_rows();
-        rows.extend(measured.iter().cloned());
+        rows.extend(run_back.cloned());
         rows.extend(self.curve_rows());
         rows
     }
@@ -656,14 +670,12 @@ impl Report {
     /// The report as text: `title`, then a line per row (label, tab,
     /// value and its note in parentheses), then the junction table with tab
     /// separated columns; it pastes into a spreadsheet as cells. `curves`
-    /// are the fit's ([`Self::resolved_junctions`]); `measured` are rows of
-    /// what is measured against the points and not kept in the report (how
-    /// far the curve runs back on itself, [`run_back`]), after its own.
-    /// Of a mix (`of_mix`), which was fitted to no points, without the
-    /// deviations and those.
-    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool, measured: &[ReportRow]) -> String {
+    /// are the fit's ([`Self::resolved_junctions`]); `run_back` is the row
+    /// of the run-back ([`Self::rows`]). Of a mix (`of_mix`), which was
+    /// fitted to no points, without the deviations and the run-back.
+    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool, run_back: Option<&ReportRow>) -> String {
         let mut lines = vec![title.to_string()];
-        for row in if of_mix { self.curve_rows() } else { self.rows(measured) } {
+        for row in if of_mix { self.curve_rows() } else { self.rows(run_back) } {
             let note = match row.note {
                 Some(Note::Ok(t) | Note::Warn(t)) => format!(" ({t})"),
                 None => String::new(),
@@ -937,7 +949,7 @@ mod tests {
             let raw = report.fairness.as_ref().unwrap().junctions[0];
             assert!(raw.curvature_jump > 0.0 || raw.curvature_slope_jump > 0.0, "noise: {raw:?}");
             assert_eq!(report.junction_rows(&curves), [["1", "0", "0°", "0", "0"]], "{scale} {offset}: {raw:?}");
-            assert!(report.text("", &curves, false, &[]).ends_with("\n1\t0\t0°\t0\t0\n"));
+            assert!(report.text("", &curves, false, None).ends_with("\n1\t0\t0°\t0\t0\n"));
             // The log's cells hold what was measured, its texts say 0.
             let logged = |fit: &FitResult, report: Report| {
                 let result = FitResult { report: Some(report), ..fit.clone() };
@@ -1057,23 +1069,23 @@ mod tests {
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
-        let text = r.text("NACA 2412", &fit.curves(), false, &[]);
+        let text = r.text("NACA 2412", &fit.curves(), false, None);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
         assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");
         assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
         assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
         assert!(text.ends_with('\n'));
-        // A row measured beside the report (how far the curve runs back on
-        // itself) comes after its own deviation rows, before the curve's.
+        // The row of how far the curve runs back on itself, which the
+        // window words, comes after its own deviation rows, before the curve's.
         let back = ReportRow { label: "Runs back", value: "4.469e-02".into(), note: None };
-        let with = r.text("NACA 2412", &fit.curves(), false, std::slice::from_ref(&back));
+        let with = r.text("NACA 2412", &fit.curves(), false, Some(&back));
         let lines: Vec<&str> = with.lines().collect();
         let at = |label: &str| lines.iter().position(|l| l.split('\t').next() == Some(label)).unwrap_or_else(|| panic!("{label} in {with}"));
         assert!(at("Rounding error of the data") < at("Runs back") && at("Runs back") + 1 == at("Degree"), "{with}");
         assert_eq!(lines[at("Runs back")], "Runs back\t4.469e-02");
         // Of a mix, without what is measured against the points.
-        let of_mix = r.text("NACA 2412", &fit.curves(), true, std::slice::from_ref(&back));
+        let of_mix = r.text("NACA 2412", &fit.curves(), true, Some(&back));
         assert!(!of_mix.contains("Runs back"), "{of_mix}");
         assert_eq!(of_mix.lines().nth(1).map(|l| l.split('\t').next().unwrap()), Some("Degree"), "{of_mix}");
         assert!(!of_mix.contains("eviation") && !of_mix.contains("ounding") && text.ends_with(of_mix.strip_prefix("NACA 2412").unwrap()), "{of_mix}");
@@ -1441,6 +1453,7 @@ mod tests {
         let report = |radius: Option<f64>| Report {
             max_deviation: 1e-6,
             worst_point: None,
+            run_back: Some(None),
             rms_deviation: 1e-7,
             section_max_deviation: vec![1e-6],
             control_points: 10,
@@ -1454,7 +1467,7 @@ mod tests {
             shape: None,
             shape_measured: true,
         };
-        let row = |radius: Option<f64>| report(radius).rows(&[]).into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
+        let row = |radius: Option<f64>| report(radius).rows(None).into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
         assert_eq!(row(Some(0.0)).as_deref(), Some("sharp"));
         assert_eq!(row(Some(0.0157)).as_deref(), Some("0.0157"));
         assert_eq!(row(Some(f64::INFINITY)).as_deref(), Some("inf"));

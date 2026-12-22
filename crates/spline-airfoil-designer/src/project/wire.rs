@@ -352,7 +352,8 @@ fn opt_int(v: Option<usize>) -> Json {
 
 /// A report's measures: what it echoes of the fit is left out. A junction
 /// is `[gap, tangent angle, Δκ, Δ dκ/ds]`, with `κ, dκ/ds` after them
-/// where its size is measured; the shape `[thickness, at, camber, at]`.
+/// where its size is measured; the shape `[thickness, at, camber, at]`; the
+/// run-back `[point, distance]`, `[]` where the curve runs forward.
 fn encode_report(r: &Report) -> Json {
     let fairness = r.fairness.as_ref().map_or(Json::Null, |f| {
         let junction = |j: &JunctionReport| {
@@ -376,6 +377,7 @@ fn encode_report(r: &Report) -> Json {
         ("worst_point", opt_int(r.worst_point)),
         ("rms_deviation", float(r.rms_deviation)),
         ("section_max_deviation", floats(&r.section_max_deviation)),
+        ("run_back", r.run_back.map_or(Json::Null, |b| b.map_or(Json::Array(vec![]), |(i, distance)| Json::Array(vec![int(i), float(distance)])))),
         ("fairness", fairness),
         ("shape_measured", Json::Bool(r.shape_measured)),
         ("shape", shape),
@@ -427,11 +429,20 @@ fn decode_report(json: &Json) -> Result<Report> {
             _ => return Err(super::places::error(&place, &crate::i18n::t("core-wire-shape"))),
         },
     };
+    let run_back = match part.optional("run_back") {
+        None => None,
+        Some(_) => match part.list("run_back")? {
+            [] => Some(None),
+            [point, distance] => Some(Some((part.count_of("run_back", point)?, part.number_of("run_back", distance)?))),
+            _ => return Err(super::places::error(&place, &crate::i18n::t("core-wire-run-back"))),
+        },
+    };
     Ok(Report {
         max_deviation: part.float("max_deviation")?,
         worst_point: part.optional("worst_point").map(|v| part.count_of("worst_point", v)).transpose()?,
         rms_deviation: part.float("rms_deviation")?,
         section_max_deviation: part.floats_of("section_max_deviation", part.field("section_max_deviation")?)?,
+        run_back,
         control_points: 0,
         section_control_points: vec![],
         section_interior_knots: vec![],
@@ -754,7 +765,7 @@ mod tests {
             echoed.echo(&r_fit(r, &finished), Some(a.precision), a.chord_frame().length, o.tolerance, o.tolerance_metric);
             assert!(echoed.same(r), "{echoed:?}
 {r:?}");
-            assert!(r.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()) && r.shape_measured && r.worst_point.is_some());
+            assert!(r.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()) && r.shape_measured && r.worst_point.is_some() && r.run_back.is_some());
         }
         // A report of no numbers (a diverged fit's), one without its
         // curvature measures, sizes or shape, and one without a worst point
@@ -767,7 +778,8 @@ mod tests {
         (f.roughness, f.leading_edge_radius, f.inflections) = (f64::NAN, None, None);
         f.junctions[0].size = None;
         odd.shape = None;
-        let bare = Report { fairness: None, shape_measured: false, ..odd.clone() };
+        odd.run_back = Some(Some((7, 0.0447)));
+        let bare = Report { fairness: None, shape_measured: false, run_back: None, ..odd.clone() };
         for report in [odd, bare] {
             let sent = Finished { raw: raw.clone(), reports: vec![report.clone()] };
             let Message::Done(Ok(back)) = parse(&done(&Ok(sent))).unwrap() else { panic!("a result") };

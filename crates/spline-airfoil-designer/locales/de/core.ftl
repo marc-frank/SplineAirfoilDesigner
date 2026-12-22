@@ -211,6 +211,8 @@ core-column-converged = Konvergiert
 core-column-date = Datum
 core-column-worst-point = Ungünstigster Punkt
 core-column-worst-point-tip = Wo die maximale Abweichung liegt: x/c entlang der Sehne und Seite des Punkts, der am weitesten von der Kurve entfernt ist
+core-column-runs-back = Läuft zurück
+core-column-runs-back-tip = Wie weit die Kurve zwischen zwei benachbarten Punkten höchstens auf sich selbst zurückläuft, in Profiltiefen (0: Sie läuft vorwärts), was die Abweichungen an den Punkten nicht zeigen
 core-column-curvature-extrema = Krümmungsextrema
 core-column-curvature-extrema-tip = Die Maxima und Minima der Krümmung entlang der Kurve (Welligkeit)
 core-column-inflections = Wendepunkte
@@ -484,7 +486,7 @@ core-check-values-junctions = „{ $key }“ hat { $has ->
     [one] 1 Übergang
    *[other] { $junctions } Übergänge
 }
-core-check-worst-point = „worst_point“ ist Punkt { $point }, aber die Kontur hat nur { $points } Punkte
+core-check-report-point = „{ $key }“ ist Punkt { $point }, aber die Kontur hat nur { $points } Punkte
 core-check-number-below = Nummer { $number } ist nicht kleiner als { $key }
 core-check-run-number-taken = ein anderer Lauf hat die Nummer { $number }
 core-check-search-number-taken = eine andere Suche hat die Nummer { $number }
@@ -522,6 +524,7 @@ core-place-fit-request = Anpassungsauftrag
 core-place-fit-report = Anpassungsbericht
 core-place-fit-result = Anpassungsergebnis
 core-place-worker-message = Nachricht des Hintergrundprozesses
+core-wire-run-back = der Rücklauf ist nicht [] oder [Punkt, Abstand]
 core-wire-shape = die Profilform ist nicht [Dicke, Stelle, Wölbung, Stelle]
 core-wire-unknown-type = unbekannter Typ „{ $kind }“
 core-wire-inserted-junction = ein eingefügter Übergang ist nicht [after, x, y]

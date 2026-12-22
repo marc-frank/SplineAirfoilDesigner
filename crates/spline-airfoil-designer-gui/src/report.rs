@@ -33,11 +33,6 @@ pub struct ReportPanel {
     /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
     /// with the panel: what the offer to align the run to it says.
     pub chord: Option<Chord>,
-    /// Where the fit's curve runs back on itself farthest between two
-    /// neighbouring points of the airfoil, the first of the two, and how
-    /// far in chords ([`spline_airfoil_designer::analysis::run_back`]),
-    /// measured once with the panel: the Deviation group's caution.
-    pub run_back: Option<(usize, f64)>,
 }
 
 /// The report column's tabs, in English; shown as [`report_tabs`].
@@ -612,14 +607,14 @@ impl App {
         let run = self.reported_run().map(|(_, r)| r);
         let curves = self.fit().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
         // How far the curve runs back on itself, as the Deviation group
-        // says it: measured with the panel, not kept in the report.
-        let back = panel.run_back.zip(self.airfoil.as_ref()).map(|((point, distance), airfoil)| {
+        // says it.
+        let back = panel.report.run_back.flatten().zip(self.airfoil.as_ref()).map(|((point, distance), airfoil)| {
             let value = number(distance, ".3e");
             let after = (point < airfoil.coordinates.len())
                 .then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())]));
             ReportRow { label: s("plots-fact-runs-back"), value: after.map_or_else(|| value.clone(), |a| format!("{value} ({a})")), note: None }
         });
-        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix), back.as_slice());
+        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix), back.as_ref());
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
@@ -668,11 +663,10 @@ impl App {
         // language of the copy.
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         let report = report.expect("made above");
-        let run_back = spline_airfoil_designer::analysis::run_back(&airfoil.coordinates, &curves);
         // Kept with the curve, so the verdict and the groups read it.
         self.keep_report(report.clone());
         let chord = Chord::of_curves(&curves);
-        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord, run_back });
+        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
         true
     }
 
@@ -976,14 +970,6 @@ impl App {
         }
     }
 
-    /// Where the shown fit's curve runs back on itself farthest between two
-    /// neighbouring points, and how far ([`ReportPanel::run_back`]); none
-    /// where it runs forward, or while the report panel is of another fit.
-    pub(crate) fn shown_run_back(&self) -> Option<(usize, f64)> {
-        let fit = self.fit()?;
-        self.report_panel.as_ref().filter(|p| p.key == fit_key(fit))?.run_back
-    }
-
     /// The verdict of the shown fit; none without one or while fitting, and
     /// none of a mix, which was not fitted. With a tolerance, of the
     /// deviation it limits: a curve that runs back on itself between two
@@ -1228,7 +1214,7 @@ impl App {
         }
         // A curve that runs back on itself between two points, which the
         // distances at the points do not show.
-        let back = self.shown_run_back().zip(self.airfoil.as_ref());
+        let back = report.run_back.flatten().zip(self.airfoil.as_ref());
         let caution = back.map(|((_, distance), _)| tf("plots-caution-runs-back", &[("distance", number(distance, ".2e").into())]));
         if let (Some(((point, distance), airfoil)), Some(caution)) = (back, &caution) {
             deviation.push(Fact {

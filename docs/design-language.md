@@ -1145,10 +1145,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the end of their head. A cell that does not apply is a pencil en dash,
   "Not used by this run" on hover: of a stored mix, every setting and
   outcome of a solver (Time, Converged) and all that is measured against
-  the data (Max and RMS deviation, Worst point), as its points are points
-  of its own curve. The report's measures follow Time:
+  the data (Max and RMS deviation, Worst point, Runs back), as its points
+  are points of its own curve. The report's measures follow Time:
   Worst point ("0.570, upper", x/c along the chord, sorted by it),
-  Curvature extrema, Inflections, Max curvature, Roughness, the largest
+  Runs back (0 where the curve runs forward), Curvature extrema, Inflections, Max curvature, Roughness, the largest
   Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and
   Junction caution ("yes" where the report's junction block cautions), all
   read from what the run stores, every length in chords of the airfoil.

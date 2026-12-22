@@ -24,7 +24,7 @@ pub const NOT_FITTED_COLUMNS: [usize; 2] = [AIRFOIL_COLUMN, ALIGNMENT_COLUMN];
 /// The groups of the runs chart's axis lists, each column in one: their
 /// captions are keys, shown as [`caption`] says them.
 pub const GROUPS: [(&str, &[&str]); 6] = [
-    ("Results", &["Max deviation", "RMS deviation", "Worst point", "Converged", "Iterations", "Evaluations", "Time"]),
+    ("Results", &["Max deviation", "RMS deviation", "Worst point", "Runs back", "Converged", "Iterations", "Evaluations", "Time"]),
     ("Fairness", &["Curvature extrema", "Inflections", "Max curvature", "Roughness"]),
     ("Junctions", &["Junction gap", "Junction angle", "Junction Δκ", "Junction Δ dκ/ds", "Junction caution"]),
     ("Curve", &["Degree", "Control points", "Sections", "Continuity", "Type", "Per junction", "G0 at corners"]),
