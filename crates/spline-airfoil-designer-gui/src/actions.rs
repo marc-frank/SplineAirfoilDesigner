@@ -1427,7 +1427,7 @@ impl App {
     }
 
     /// File > Save spline in Mixing: the mix's spline, named by the mix,
-    /// with the continuity of a stored mix (G0 at every junction).
+    /// with the continuity the run says its curve has.
     fn save_mix_spline(&mut self) {
         let (fit, airfoil, continuity) = match self.mix_export() {
             Ok(m) => m,
