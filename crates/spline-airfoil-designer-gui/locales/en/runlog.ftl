@@ -358,17 +358,13 @@ runlog-menu-compare-search = Compare with search { $search }
 runlog-menu-align = Align
 runlog-menu-copy = Copy
 runlog-menu-delete = Delete...
-runlog-menu-busy = Cancel the fit first (Esc)
 runlog-menu-unfitted = The airfoil has no run to load settings from
 # A column head's menu.
-runlog-plot-as-x = Plot as x axis
-runlog-plot-as-y = Plot as y axis
-runlog-filter-column = Filter this column...
-runlog-hide-column = Hide this column
-runlog-run-column-always = The Run column always shows
+runlog-plot-as-x = Plot as &x axis
+runlog-plot-as-y = Plot as &y axis
+runlog-filter-column = &Filter this column...
+runlog-hide-column = &Hide this column
 runlog-shown-columns-again = The Shown columns menu below shows it again
-runlog-shown-columns = Shown columns
-runlog-reset-column-order = Reset column order
 
 ## A column's filter (its drop-down)
 

@@ -21,8 +21,8 @@ use std::rc::Rc;
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::AirfoilKey;
 
-use crate::app::MenuLayout;
 use crate::i18n;
+use crate::menu::{self, Menu};
 use crate::profiles::Outline;
 use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
@@ -1015,72 +1015,63 @@ impl<R: RowKey> Grid<R> {
                 asked = Some(HeadAsked::Changed);
             }
         }
-        response.context_menu(|ui| {
-            if self.spec.plotted {
-                if ui.button(i18n::s("runlog-plot-as-x")).clicked() {
-                    asked = Some(HeadAsked::PlotAsX(column));
-                }
-                if ui.button(i18n::s("runlog-plot-as-y")).clicked() {
-                    asked = Some(HeadAsked::PlotAsY(column));
-                }
-                ui.separator();
-            }
-            if ui.button(i18n::s("runlog-filter-column")).clicked() {
-                self.open_popup(column, rect);
-            }
-            if ui.button(i18n::s("runlog-clear-all-filters")).clicked() {
-                self.filters.clear();
-                asked = Some(HeadAsked::Changed);
-            }
-            ui.separator();
-            let tip = if column == RUN_COLUMN { i18n::s("runlog-run-column-always") } else { i18n::s("runlog-shown-columns-again") };
-            // egui draws a button that is not available as a live one: its
-            // text in the disabled grey says so.
-            let hides = column != RUN_COLUMN;
-            let hide = RichText::new(i18n::s("runlog-hide-column"));
-            let hide = if hides { hide } else { hide.color(p.disabled) };
-            if ui.add_enabled(hides, egui::Button::new(hide)).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
-                self.set_hidden(store, column, true);
-                ui.close();
-            }
-            let shown = egui::containers::menu::MenuConfig::new().style(crate::app::menu_items_style(p));
-            egui::containers::menu::SubMenuButton::new(i18n::s("runlog-shown-columns")).config(shown).ui(ui, |ui| self.shown_columns_menu(ui, p, store));
-            if ui.button(i18n::s("runlog-reset-column-order")).on_hover_text(i18n::s(self.spec.texts.reset_tip)).clicked() {
-                self.reset_order(store);
-                ui.close();
-            }
-        });
-        asked
+        match menu::popup(egui::Popup::context_menu(&response), p, || self.head_menu(column, rect)) {
+            Some(does) => does(self, store).or(asked),
+            None => asked,
+        }
+    }
+
+    /// The menu of `column`'s head, which stands in `rect`.
+    fn head_menu(&self, column: usize, rect: Rect) -> Menu<GridAct<R>> {
+        let mut menu: Menu<GridAct<R>> = Menu::new();
+        if self.spec.plotted {
+            menu = menu
+                .item(i18n::s("runlog-plot-as-x"), "", Box::new(move |_, _| Some(HeadAsked::PlotAsX(column))))
+                .item(i18n::s("runlog-plot-as-y"), "", Box::new(move |_, _| Some(HeadAsked::PlotAsY(column))))
+                .rule();
+        }
+        let menu = menu.item(i18n::s("runlog-filter-column"), "", Box::new(move |grid, _| {
+            grid.open_popup(column, rect);
+            None
+        }))
+        .item(i18n::s("menu-clear-filters"), "", Box::new(|grid, _| {
+            grid.filters.clear();
+            Some(HeadAsked::Changed)
+        }))
+        .why_not((!self.filters.is_set()).then(|| i18n::s("window-no-filter-set")))
+        .rule()
+        .item(i18n::s("runlog-hide-column"), "", Box::new(move |grid, store| {
+            grid.set_hidden(store, column, true);
+            None
+        }))
+        .why_not(always_shows(column))
+        .tip(i18n::s("runlog-shown-columns-again"))
+        .submenu(i18n::s("menu-shown-columns"), self.shown_columns_menu());
+        self.with_reset(menu)
     }
 
     /// The menu Shown columns (Runs', a head's): the columns in their first
     /// order, each shown or hidden, scrolled where the window is too low for
     /// them all, and under them Reset column order, always in view.
-    pub fn shown_columns_menu(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store) {
-        let order = (self.spec.order)();
-        let names: Vec<String> = order.iter().map(|&c| (self.spec.label)(c).replace('&', "&&")).collect();
-        let reset = (i18n::s("menu-reset-column-order"), "");
-        let entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).chain([reset]).collect();
-        let m = MenuLayout::of(ui, &entries);
-        // The window's height within the menu's margins and border, however
-        // little of it is below the entry that opens the menu, which moves
-        // up; the list has what the separator and the last item leave.
-        let room = ui.ctx().content_rect().height() - 2.0 * (f32::from(size::MENU_MARGIN) + 1.0);
-        ui.set_max_height(room);
-        egui::ScrollArea::vertical().max_height(room - size::MENU_SEPARATOR - MenuLayout::ROW).show(ui, |ui| {
-            for (entry, &c) in entries.iter().zip(&order) {
-                let shows = !self.hidden.contains(&c);
-                let always = (c == RUN_COLUMN).then(|| i18n::s("window-run-column-always"));
-                if m.item_check(ui, p, *entry, always, Some(shows)) {
-                    self.set_hidden(store, c, shows);
-                }
-            }
-            widgets::keys_into_view(ui);
+    pub fn shown_columns_menu(&self) -> Menu<GridAct<R>> {
+        let columns = (self.spec.order)().into_iter().fold(Menu::new(), |menu: Menu<GridAct<R>>, column| {
+            let shows = !self.hidden.contains(&column);
+            let hide = Box::new(move |grid: &mut Grid<R>, store: &mut Store| {
+                grid.set_hidden(store, column, shows);
+                None
+            });
+            menu.item((self.spec.label)(column).replace('&', "&&"), "", hide).check(shows).why_not(always_shows(column))
         });
-        crate::app::menu_separator(ui);
-        if m.item(ui, p, reset, true, None) {
-            self.reset_order(store);
-        }
+        self.with_reset(columns.scrolls().rule())
+    }
+
+    /// `menu` with Reset column order.
+    fn with_reset(&self, menu: Menu<GridAct<R>>) -> Menu<GridAct<R>> {
+        menu.item(i18n::s("menu-reset-column-order"), "", Box::new(|grid, store| {
+            grid.reset_order(store);
+            None
+        }))
+        .tip(i18n::s(self.spec.texts.reset_tip))
     }
 
     /// The tokens before the filter field, `folded` of the first in one
@@ -1502,15 +1493,17 @@ pub(crate) enum Move {
 }
 
 /// The menu a right-click on `response` opens for `row` (none off the
-/// rows), its items drawn by `items`; what was chosen.
-pub(crate) fn row_popup<R, A>(response: &egui::Response, p: &Palette, row: Option<R>, items: impl FnOnce(&mut Ui, R) -> Option<A>) -> Option<A> {
-    let mut chosen = None;
-    egui::Popup::context_menu(response).style(crate::app::menu_items_style(p)).show(|ui| match row {
-        Some(row) => chosen = items(ui, row),
+/// rows), made by `menu`; what the item chosen does.
+pub(crate) fn row_popup<R, A>(response: &egui::Response, p: &Palette, row: Option<R>, menu: impl FnOnce(R) -> Menu<A>) -> Option<A> {
+    let popup = egui::Popup::context_menu(response).style(menu::style()).show(|ui| match row {
+        Some(row) => menu(row).show(ui, p),
         // Off the rows: no menu.
-        None => ui.close(),
+        None => {
+            ui.close();
+            None
+        }
     });
-    chosen
+    popup?.inner
 }
 
 /// The rows of a table with what is worked out from them, kept until what
@@ -1756,6 +1749,14 @@ impl<R> RowsDrawn<R> {
 fn row_at(y: f32, rows: usize) -> Option<usize> {
     let i = (y / ROW).floor();
     (i >= 0.0 && (i as usize) < rows).then_some(i as usize)
+}
+
+/// What an item of a head's menu does; what it asks of the head's view.
+pub(crate) type GridAct<R> = Box<dyn FnOnce(&mut Grid<R>, &mut Store) -> Option<HeadAsked>>;
+
+/// Why `column` cannot be hidden: the runs' (or mixes') number always shows.
+fn always_shows(column: usize) -> Option<&'static str> {
+    (column == RUN_COLUMN).then(|| i18n::s("window-run-column-always"))
 }
 
 /// What a head was asked that is its view's to do.

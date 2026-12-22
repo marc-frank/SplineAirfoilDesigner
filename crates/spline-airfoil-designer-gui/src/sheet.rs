@@ -9,7 +9,8 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::models::ToleranceMetric;
 
-use crate::app::{App, Command, Entry};
+use crate::app::{App, Command};
+use crate::menu::{self, Menu};
 use crate::plots::{ProfileFacts, Swatch, WorstPoint};
 use crate::trace::{Channel, Corridor, State, TraceFacts};
 use crate::theme::{size, typeface, Glyph};
@@ -813,10 +814,10 @@ impl App {
         let p = self.palette.clone();
         let why = Command::ExportCad.why_not(self);
         let button = widgets::named_icon_button(ui, &p, Glyph::Export, why.is_none(), i18n::s("window-export"), why.as_deref().unwrap_or(tip));
-        let style = crate::app::menu_items_style(&p);
-        egui::Popup::menu(&button).style(style).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-            self.command_menu(ui, &p, &[Entry::Command(Command::ExportCad), Entry::Command(Command::SaveSpline), Entry::Command(Command::SaveAirfoil)]);
-        });
+        let popup = egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END);
+        if let Some(act) = menu::popup(popup, &p, || Menu::new().commands(self, &[Command::ExportCad, Command::SaveSpline, Command::SaveAirfoil])) {
+            act(self, ui.ctx());
+        }
     }
 
     /// The legend strip: the plot's toggles in one row, each its swatch and

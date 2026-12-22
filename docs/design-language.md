@@ -895,7 +895,11 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   them. Bézier's pairing of the degree and the count is what Bézier
   means, not an adjustment, and has no note.
 
-### Menus (`app.rs`: `MenuLayout`, `menu_items_style`)
+### Menus (`menu.rs`: `Menu`)
+
+Every menu, the bar's, a submenu, a context menu or a drop-down's, is a
+`Menu`: its items in order, each with its text, key, check, reason and
+action, measured and drawn by `Menu::show`.
 
 - **The menu bar** (28, frame): File, Edit, View, Fit, Runs, Help (the
   three every desktop app has first, then the app's own), each
@@ -1105,9 +1109,12 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   frame; the Columns view's row names on the sheet take `hover`), pressed
   `selected`. With the keys a head has the focus border, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
-  stay pinned); the menu adds Hide this column (never Run), Shown columns (all
-  36, checkable, the menu of Runs > Shown columns: its list scrolls where the
-  window is too low, over Reset column order) and Reset column order. Order and hidden columns are kept
+  stay pinned); a head's menu, a menu as the others (above), has Plot as x
+  axis and Plot as y axis, Filter this column, Clear all filters (not
+  available with "No filter is set"), Hide this column (never Run), Shown
+  columns (the menu of Runs > Shown columns: each column checked while it
+  shows, the list scrolled where the window is too low, over Reset column
+  order) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points,
@@ -1153,7 +1160,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   open until a click elsewhere or Esc. Edit > Align has the same in one
   submenu: the three choices under "All 12,407 airfoils" and, after a
   rule, under "Selected: 3 airfoils", the headings in pencil
-  (`MenuLayout::heading`), the choice all of a group have checked.
+  (`Menu::heading`), the choice all of a group have checked.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band. The
   gutter has the shown run's 2-point ink bar at its left edge

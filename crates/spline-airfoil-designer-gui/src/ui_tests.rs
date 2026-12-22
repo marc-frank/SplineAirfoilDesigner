@@ -2434,7 +2434,6 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
     }
 }
 
-/// Presses a key with modifiers.
 /// Alt and a menu's underlined letter opens the menu; an entry's letter
 /// chooses it, a submenu's opens the submenu (Qt's access keys).
 #[test]
@@ -2477,6 +2476,7 @@ fn load_offered(h: &mut Harness<'static, App>) {
     assert!(h.state().dialog.is_none(), "the load window loaded");
 }
 
+/// Presses a key with modifiers.
 pub(crate) fn key(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifiers) {
     h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
     for pressed in [true, false] {
@@ -19423,4 +19423,64 @@ fn the_points_table_is_banded_as_the_others() {
         }
         assert!(seen > 8, "{seen}");
     }
+}
+
+/// Where the head of the log's column `column` stands.
+fn head_at(h: &Harness<'static, App>, column: usize) -> egui::Pos2 {
+    h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).expect("the column's head").1.left_center() + egui::vec2(12.0, 0.0)
+}
+
+/// The menu of a column's head is a menu as the others: its items have
+/// access keys and say why they are not available (Clear all filters
+/// without a filter, as in Runs), and its Shown columns is the submenu
+/// Runs has, the columns shown checked. Review finding 451.
+#[test]
+fn a_column_heads_menu_is_a_menu_as_the_others() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 1100.0);
+    let (roughness, rms) = (crate::runs::column_named("Roughness").unwrap(), crate::runs::RMS_DEVIATION_COLUMN);
+    let shown = |h: &Harness<'static, App>, column: usize| !h.state().explorer.grid.hidden.contains(&column);
+    let at = head_at(&h, rms);
+    right_click_at(&mut h, at);
+    shot(&mut h, "head_menu");
+    let clear = "Clear all filters";
+    assert!(!crate::key_owner_tests::available(&h, clear), "no filter is set");
+    h.get_by_label(clear).hover();
+    h.run_steps(40);
+    assert!(h.query_by_label("No filter is set").is_some(), "the reason in its tooltip");
+    // Its items take their access keys: S opens Shown columns, whose items
+    // are the columns; one chosen is hidden, and shown again from Runs.
+    key(&mut h, egui::Key::S, egui::Modifiers::NONE);
+    h.run_steps(4);
+    shot(&mut h, "head_menu_columns");
+    assert!(!crate::key_owner_tests::available(&h, "Run"), "the Run column always shows");
+    let choose = |h: &mut Harness<'static, App>, label: &str| {
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().expect("the column's item").click();
+        h.run_steps(3);
+    };
+    choose(&mut h, "Roughness");
+    assert!(!shown(&h, roughness) && !egui::Popup::is_any_open(&h.ctx), "Roughness hidden, the menu closed");
+    key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+    h.run_steps(2);
+    key(&mut h, egui::Key::S, egui::Modifiers::NONE);
+    h.run_steps(4);
+    shot(&mut h, "runs_menu_columns");
+    choose(&mut h, "Roughness");
+    assert!(shown(&h, roughness), "shown again from Runs");
+    // H hides the column whose head it is.
+    let at = head_at(&h, rms);
+    right_click_at(&mut h, at);
+    key(&mut h, egui::Key::H, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!shown(&h, rms), "Hide this column");
+    // With a filter set Clear all filters clears it.
+    h.state_mut().explorer.grid.filters.text = "2412".into();
+    h.state_mut().filters_changed();
+    h.run_steps(3);
+    let at = head_at(&h, crate::runs::column_named("Max deviation").unwrap());
+    right_click_at(&mut h, at);
+    assert!(crate::key_owner_tests::available(&h, clear));
+    key(&mut h, egui::Key::C, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.grid.filters.text, "");
 }

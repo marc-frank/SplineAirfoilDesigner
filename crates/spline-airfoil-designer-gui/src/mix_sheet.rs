@@ -11,6 +11,7 @@ use spline_airfoil_designer::formatting::number as format_number;
 
 use crate::app::App;
 use crate::i18n;
+use crate::menu::Menu;
 use crate::mixing::Shape;
 use crate::radar::{RadarChart, RadarTexts};
 use crate::sheet::Regions;
@@ -515,21 +516,15 @@ impl App {
     /// opened (Adjust mix).
     fn stored_list(&mut self, button: &egui::Response, stored: &[(u32, String)], width: f32) {
         let p = self.palette.clone();
-        let mut chosen = None;
-        egui::Popup::menu(button).style(crate::app::menu_items_style(&p)).show(|ui| {
+        let chosen = egui::Popup::menu(button).style(crate::menu::style()).show(|ui| {
             ui.set_width(width);
-            let items: Vec<String> = stored.iter().map(|(run, name)| i18n::tf("mixing-stored-item", &[("name", name.replace('&', "&&").into()), ("run", (*run).into())])).collect();
-            let entries: Vec<(&str, &str)> = items.iter().map(|t| (t.as_str(), "")).collect();
-            let m = crate::app::MenuLayout::of(ui, &entries);
-            egui::ScrollArea::vertical().id_salt("mix_stored").max_height(size::CONTROL_HEIGHT * LIST_ROWS as f32).show(ui, |ui| {
-                for (entry, (run, _)) in entries.iter().zip(stored) {
-                    if m.item_why(ui, &p, *entry, None) {
-                        chosen = Some(*run);
-                    }
-                }
+            let menu = stored.iter().fold(Menu::new(), |menu, (run, name)| {
+                menu.item(i18n::tf("mixing-stored-item", &[("name", name.replace('&', "&&").into()), ("run", (*run).into())]), "", *run)
             });
+            let list = egui::ScrollArea::vertical().id_salt("mix_stored").max_height(size::CONTROL_HEIGHT * LIST_ROWS as f32);
+            list.show(ui, |ui| menu.show(ui, &p)).inner
         });
-        if let Some(run) = chosen {
+        if let Some(run) = chosen.and_then(|menu| menu.inner) {
             self.adjust_mix(run);
         }
     }

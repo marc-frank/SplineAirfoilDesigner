@@ -1421,12 +1421,12 @@ const UI_CALLS: &[&str] = &[
     "copy_text",
     "set_title",
     "add_filter",
-    // Menu items and why they are not available (app.rs).
+    // Menu items and why they are not available (menu.rs, app.rs).
     "item",
-    "item_why",
-    "item_check",
-    "item_tip",
+    "act",
     "submenu",
+    "why_not",
+    "tip",
     "unless",
 ];
 

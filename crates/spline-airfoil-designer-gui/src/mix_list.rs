@@ -18,14 +18,15 @@ use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Ui, Vec2};
 use spline_airfoil_designer::formatting::{decimal_point, number as format_number};
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
-use crate::app::{App, Command, MenuLayout};
+use crate::app::{App, Command};
 use crate::grid::{english_cells, row_popup, tokens_kept, Cells, Draw, List, Look, Move, RunInset, Spec, Texts, Values, FILTER_MIN};
 use crate::i18n;
+use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
 use crate::mixing::Shape;
 use crate::profiles::Outline;
 use crate::runs::{Cell, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
-use crate::theme::{size, typeface, Glyph, Palette};
+use crate::theme::{size, typeface, Glyph};
 use crate::widgets;
 
 /// How long a frame measures mixes at most (one at least): the others'
@@ -443,7 +444,7 @@ impl App {
         };
         for response in &drawn.responses {
             let row = self.mix.grid.menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
-            asked = row_popup(response, &p, row, |ui, row| self.mix_row_menu(ui, &p, row)).or(asked);
+            asked = row_popup(response, &p, row, |row| self.mix_row_menu(row)).or(asked);
         }
         MIXES.hold_focus(ui, drawn.clicked.is_some());
         if let Some((i, modifiers)) = drawn.clicked {
@@ -633,33 +634,21 @@ impl App {
 
     /// The menu of `row`: what there is to do with its mix, then Copy and
     /// Delete, of the selection where it is of it.
-    fn mix_row_menu(&mut self, ui: &mut Ui, p: &Palette, row: MixRow) -> Option<Asked> {
+    fn mix_row_menu(&mut self, row: MixRow) -> Menu<Asked> {
         let rows = if self.mix.selected.contains(&row) { self.picked_mixes() } else { vec![row] };
-        let keys = [i18n::shortcut("Ctrl+C"), i18n::shortcut("Delete")];
         let delete = if rows.len() > 1 { i18n::tf("mixing-menu-delete-several", &[("count", rows.len().into())]) } else { i18n::t("mixing-menu-delete") };
-        let mut entries: Vec<(&str, &str)> = Vec::new();
-        if row.number().is_some() {
-            entries.extend([(i18n::s("mixing-menu-adjust-row"), ""), (i18n::s("mixing-menu-duplicate"), ""), (i18n::s("mixing-show-in-project"), "")]);
-        }
-        let of_mix = entries.len();
-        entries.extend([(i18n::s("runlog-menu-copy"), keys[0].as_str()), (delete.as_str(), keys[1].as_str())]);
-        let m = MenuLayout::of(ui, &entries);
-        let mut asked = None;
+        let mut menu = Menu::new();
         if let Some(number) = row.number() {
-            for (entry, does) in entries.iter().zip([Asked::Open(row), Asked::Duplicate(number), Asked::Show(number)]) {
-                if m.item_why(ui, p, *entry, None) {
-                    asked = Some(does);
-                }
-            }
+            menu = menu
+                .item(i18n::s("mixing-menu-adjust-row"), "", Asked::Open(row))
+                .item(i18n::s("mixing-menu-duplicate"), "", Asked::Duplicate(number))
+                .item(i18n::s("mixing-show-in-project"), "", Asked::Show(number));
         }
-        if m.item_why(ui, p, entries[of_mix], None) {
-            asked = Some(Asked::Copy(rows.iter().copied().collect()));
-        }
-        crate::app::menu_separator(ui);
-        if m.item_why(ui, p, entries[of_mix + 1], self.delete_mixes_why_not(&rows).as_deref()) {
-            asked = Some(Asked::Delete(rows));
-        }
-        asked
+        let why_not = self.delete_mixes_why_not(&rows);
+        menu.item(i18n::s("runlog-menu-copy"), "Ctrl+C", Asked::Copy(rows.iter().copied().collect()))
+            .rule()
+            .item(delete, "Delete", Asked::Delete(rows))
+            .why_not(why_not)
     }
 
     /// The drop-down of a column's filter, while it is open.
