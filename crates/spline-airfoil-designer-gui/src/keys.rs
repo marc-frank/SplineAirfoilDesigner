@@ -221,8 +221,8 @@ mod tests {
     use super::*;
 
     /// Every key a menu shows is listed in the window, so the two say the
-    /// same: the menus' entries are pairs of a text and its key in app.rs,
-    /// the items of File and Edit and Fit spline their commands' keys.
+    /// same: the menus' items are a text and its key in app.rs, those of
+    /// File and Edit and Fit spline their commands' keys.
     #[test]
     fn every_menu_key_is_listed() {
         let menus = include_str!("app.rs");

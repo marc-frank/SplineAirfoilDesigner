@@ -1,5 +1,7 @@
 //! The main window: menus, layout, status bar and the frame loop.
 
+use std::borrow::Cow;
+
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, RichText, Ui};
@@ -9,25 +11,30 @@ use spline_airfoil_designer::models::FitResult;
 use crate::align::Scope;
 use crate::dialogs::Dialog;
 use crate::report::ReportPanel;
+use crate::runs::Filters;
 use crate::explorer::{ExplorerState, Folders, Projects};
 use crate::fitting::Running;
+use crate::grid::{Grid, GridAct, RowKey};
 use crate::history::History;
+use crate::i18n::s;
 use crate::job::LiveMode;
+use crate::menu::{self, pressed_without_alt, Menu};
+use crate::mixing::Mode;
 use crate::plots::{ComparisonPlot, LossPlot, MainPlot};
 use crate::settings::{Settings, Values};
 use crate::store::Store;
-use crate::theme::{self, size, typeface, Glyph, Palette, ThemeMode};
+use crate::theme::{self, size, typeface, Palette, ThemeMode};
+use crate::trace::Channel;
 use crate::widgets;
 
 mod commands;
 mod shown;
-pub(crate) use commands::{Command, Entry};
+pub(crate) use commands::Command;
 pub(crate) use shown::Show;
 
 /// The browser version (packaging/web): no Exit.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
-/// File > Export runs as Parquet, which the browser leaves out.
 /// File > Save splines of the selected runs.
 #[cfg(test)]
 pub(crate) const SAVE_SPLINES: &str = "Save splines of the selected runs...";
@@ -161,8 +168,6 @@ pub struct App {
     /// The trace is folded by the legend strip's chevron: not drawn and
     /// not a tab, its room the profile's; View > Trace keeps its channels.
     pub trace_folded: bool,
-    /// A submenu button its access key chose: it opens on the next frame.
-    open_submenu: Option<egui::Id>,
     /// The title of the bar's menu that Alt and its letter opened: it takes
     /// the keys as the menu opens (the arrows then move them to the menu's
     /// items), and gives them up, if it still has them, as the menu closes.
@@ -364,7 +369,6 @@ impl App {
             sheet_folded,
             trace_height,
             trace_folded,
-            open_submenu: None,
             menu_by_key: None,
             text_had_keys: false,
             fit_requested: false,
@@ -1272,44 +1276,24 @@ impl App {
             style.spacing.button_padding = egui::Vec2::from(size::MENU_TITLE_PAD);
             style.spacing.item_spacing.x = size::CONTROL_GAP;
         });
-        let items = menu_items_style(&self.palette);
         let p = self.palette.clone();
         let mut titles = Vec::new();
-        egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(items)).ui(ui, |ui| {
+        let mut chosen = None;
+        egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(menu::style())).ui(ui, |ui| {
             ui.add_space(size::CONTROL_GAP);
-            titles.push(bar_menu(ui, crate::i18n::s("menu-file"), |ui| self.file_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-edit"), |ui| self.edit_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-view"), |ui| self.view_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-fit"), |ui| self.fit_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-runs"), |ui| self.runs_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-help"), |ui| {
-                // The browser's page is the latest release: nothing to check.
-                let all = [
-                    (crate::i18n::s("menu-shortcuts"), "F1"),
-                    (crate::i18n::s("menu-about"), ""),
-                    (crate::i18n::s("menu-check-updates"), ""),
-                    (crate::i18n::s("menu-check-on-start"), ""),
-                ];
-                let entries = &all[..if WEB { 2 } else { all.len() }];
-                let m = MenuLayout::of(ui, entries);
-                if m.item(ui, &p, entries[0], true, Some(self.shortcuts.is_some())) {
-                    self.toggle_shortcuts();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    menu_separator(ui);
-                    if m.item(ui, &p, entries[2], true, None) {
-                        self.check_for_updates(ui.ctx());
-                    }
-                    if m.item(ui, &p, entries[3], true, Some(self.updates.on_start)) {
-                        self.set_update_check(!self.updates.on_start);
-                    }
-                }
-                menu_separator(ui);
-                if m.item(ui, &p, entries[1], true, None) {
-                    self.dialog = Some(Dialog::about());
-                }
-            }));
+            let menus: [(&str, fn(&mut Self) -> Menu<Act>); 6] = [
+                ("menu-file", Self::file_menu),
+                ("menu-edit", Self::edit_menu),
+                ("menu-view", Self::view_menu),
+                ("menu-fit", Self::fit_menu),
+                ("menu-runs", Self::runs_menu),
+                ("menu-help", Self::help_menu),
+            ];
+            for (title, menu) in menus {
+                let (button, act) = menu::bar_menu(ui, &p, s(title), || menu(self));
+                titles.push((s(title), button));
+                chosen = act.or(chosen.take());
+            }
             // The right end of the bar: the version of this copy, always
             // there and quiet (the third text grey); a click on it checks
             // for a newer release. A newer release that is known is
@@ -1340,13 +1324,16 @@ impl App {
                 }
             });
         });
+        if let Some(act) = chosen {
+            act(self, ui.ctx());
+        }
         // Alt and a menu's access key opens the menu, in place of one that
         // is open (an open menu's items take their letters only without
         // Alt). Its title takes the keys: a field being typed in lets go of
         // them and takes what was typed before an item acts, and the arrows
         // move in the menu, not in the log behind it.
         for (title, button) in &titles {
-            let pressed = access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
+            let pressed = menu::access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
             if pressed {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(button));
                 button.request_focus();
@@ -1368,127 +1355,90 @@ impl App {
 
     /// File: opening (any file the app opens, a folder, a recent file),
     /// starting anew, the project, what is written out of it, Exit.
-    fn file_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let c = Entry::Command;
+    fn file_menu(&mut self) -> Menu<Act> {
         let recent = self.fitting().then_some(busy()).or(unless(keeps_files(), no_files()));
-        let mut entries = vec![
-            c(Command::Open),
-            c(Command::OpenFolder),
-            Entry::Submenu(crate::i18n::s("menu-open-recent"), recent, Self::recent_menu),
-            Entry::Rule,
-            c(Command::NewNaca),
-            c(Command::NewProject),
-            Entry::Rule,
-            c(Command::SaveProject),
-            c(Command::SaveProjectAs),
-            Entry::Rule,
-            c(Command::SaveAirfoil),
-            c(Command::SaveSpline),
-            c(Command::SaveSplines),
-            c(Command::ExportCad),
-        ];
+        let menu = Menu::new()
+            .commands(self, &[Command::Open, Command::OpenFolder])
+            .submenu(s("menu-open-recent"), self.recent_menu())
+            .why_not(recent)
+            .rule()
+            .commands(self, &[Command::NewNaca, Command::NewProject])
+            .rule()
+            .commands(self, &[Command::SaveProject, Command::SaveProjectAs])
+            .rule()
+            .commands(self, &[Command::SaveAirfoil, Command::SaveSpline, Command::SaveSplines, Command::ExportCad]);
         // The browser has no Export runs as Parquet: it leaves the entry out.
         #[cfg(not(target_arch = "wasm32"))]
-        entries.push(c(Command::ExportRuns));
-        entries.extend([Entry::Rule, c(Command::Exit)]);
-        self.command_menu(ui, p, &entries);
+        let menu = menu.commands(self, &[Command::ExportRuns]);
+        menu.rule().commands(self, &[Command::Exit])
     }
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
     /// its count, the selected runs (in Mixing the selected mixes), the
     /// airfoil, Align, and Preferences last.
-    fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let c = Entry::Command;
-        let entries = [
-            c(Command::Undo),
-            c(Command::Redo),
-            c(Command::RestoreDeleted),
-            Entry::Rule,
-            c(Command::Copy),
-            c(Command::Delete),
-            Entry::Rule,
-            c(Command::Paste),
-            c(Command::RemoveAirfoil),
-            Entry::Rule,
+    fn edit_menu(&mut self) -> Menu<Act> {
+        Menu::new()
+            .commands(self, &[Command::Undo, Command::Redo, Command::RestoreDeleted])
+            .rule()
+            .commands(self, &[Command::Copy, Command::Delete])
+            .rule()
+            .commands(self, &[Command::Paste, Command::RemoveAirfoil])
+            .rule()
             // What the airfoils and their runs are shown on, all or selected.
-            Entry::Submenu(crate::i18n::s("menu-align"), self.align_why_not(Scope::All), Self::align_edit_menu),
-            Entry::Rule,
-            c(Command::Preferences),
-        ];
-        self.command_menu(ui, p, &entries);
+            .submenu(s("menu-align"), self.align_edit_menu())
+            .why_not(self.align_why_not(Scope::All))
+            .rule()
+            .commands(self, &[Command::Preferences])
     }
 
     /// Fit: Fit spline, Fit all airfoils, Fit the selected airfoils,
     /// Cancel, Load settings, Restore default settings and Live preview.
-    fn fit_menu(&mut self, ui: &mut Ui, p: &Palette) {
+    fn fit_menu(&mut self) -> Menu<Act> {
         let fitting = self.fitting();
-        let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
-        let fit_spline = Command::FitSpline.text(self);
         // Enter in the log loads the settings; in Mixing it opens a mix.
         // Load settings and Restore default settings set the settings
         // column, which Mixing does not show.
-        let in_fitting = self.mode == crate::mixing::Mode::Fitting;
+        let in_fitting = self.mode == Mode::Fitting;
         let load_key = if in_fitting { "Enter" } else { "" };
-        let fitting_only = unless(in_fitting, crate::i18n::s("menu-fitting-only"));
-        let entries = [
-            (fit_spline.as_ref(), Command::FitSpline.key(self.mode)),
-            (all.as_str(), ""),
-            (selected.as_str(), ""),
-            (crate::i18n::s("menu-cancel-fit"), "Esc"),
-            (crate::i18n::s("menu-load-settings"), load_key),
-            (crate::i18n::s("menu-restore-defaults"), ""),
-            (crate::i18n::s("menu-live-preview"), ""),
-        ];
-        let m = MenuLayout::of(ui, &entries).with_submenus();
-        let fit = Command::FitSpline.why_not(self);
-        if m.item_why(ui, p, entries[0], fit.as_deref()) {
-            Command::FitSpline.run(self, ui.ctx());
-        }
-        self.fit_airfoils_items(ui, p, &m, (entries[1], entries[2]));
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[3], unless(fitting, crate::i18n::s("window-no-fit-running"))) {
-            self.on_cancel();
-        }
+        let fitting_only = unless(in_fitting, s("menu-fitting-only"));
         // The run Enter in the log loads the settings of.
         let target = self.settings_row();
-        let mix = target.and_then(|row| self.mix_without_settings(row));
-        let load = if fitting && in_fitting { Some(busy()) } else { fitting_only.or(mix.as_deref()).or(unless(target.is_some(), crate::i18n::s("window-select-run-first"))) };
-        if m.item_why(ui, p, entries[4], load) {
-            if let Some(row) = target {
-                self.load_settings(row);
-            }
-        }
-        if m.item_why(ui, p, entries[5], fitting_only.or(self.restore_defaults_why_not())) {
-            self.restore_default_settings();
-        }
-        menu_separator(ui);
-        self.submenu(ui, p, &m, entries[6].0, None, Self::live_menu);
+        let load = if fitting && in_fitting {
+            Some(busy().into())
+        } else {
+            let mix = target.and_then(|row| self.mix_without_settings(row));
+            fitting_only.map(Cow::Borrowed).or(mix.map(Cow::Owned)).or(unless(target.is_some(), s("window-select-run-first")).map(Cow::Borrowed))
+        };
+        let live = ["window-live-minimal", "window-live-moderate", "window-live-detailed"].map(s);
+        let live = Menu::choice(live, LiveMode::ALL.iter().position(|mode| *mode == self.live_mode));
+        let menu = Menu::new().commands(self, &[Command::FitSpline]);
+        self.fit_airfoils_items(menu)
+            .rule()
+            .act(s("menu-cancel-fit"), "Esc", |app, _| app.on_cancel())
+            .why_not(unless(fitting, s("window-no-fit-running")))
+            .act(s("menu-load-settings"), load_key, move |app, _| {
+                if let Some(row) = target {
+                    app.load_settings(row);
+                }
+            })
+            .why_not(load)
+            .act(s("menu-restore-defaults"), "", |app, _| app.restore_default_settings())
+            .why_not(fitting_only.or(self.restore_defaults_why_not()))
+            .rule()
+            // How often the plots follow a running fit.
+            .submenu(s("menu-live-preview"), live.map(&|k| act(move |app, _| app.set_live_mode(LiveMode::ALL[k]))))
     }
 
-    /// The items Fit all airfoils and Fit the selected airfoils, of the Fit
-    /// menu and of Fit spline's chevron: each not available with its reason
-    /// (`fit_all_why_not`, `fit_selected_why_not`). Chosen, the fits start
-    /// at the end of the frame, as Fit spline's: the fields, drawn after
-    /// these menus, take what was typed into them first.
-    pub(crate) fn fit_airfoils_items(&mut self, ui: &mut Ui, p: &Palette, m: &MenuLayout, (all, selected): ((&str, &str), (&str, &str))) {
-        if m.item_why(ui, p, all, self.fit_all_why_not()) {
-            self.fit_airfoils_requested = Some(false);
-        }
-        if m.item_why(ui, p, selected, self.fit_selected_why_not()) {
-            self.fit_airfoils_requested = Some(true);
-        }
-    }
-
-    /// Fit > Live preview: how often the plots follow a running fit.
-    fn live_menu(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let entries = [(crate::i18n::s("window-live-minimal"), ""), (crate::i18n::s("window-live-moderate"), ""), (crate::i18n::s("window-live-detailed"), "")];
-        let m = MenuLayout::of(ui, &entries);
-        for (k, mode) in LiveMode::ALL.into_iter().enumerate() {
-            if m.item(ui, &p, entries[k], true, Some(self.live_mode == mode)) {
-                self.set_live_mode(mode);
-            }
-        }
+    /// `menu` with the items Fit all airfoils and Fit the selected airfoils,
+    /// of the Fit menu and of Fit spline's chevron: each not available with
+    /// its reason (`fit_all_why_not`, `fit_selected_why_not`). Chosen, the
+    /// fits start at the end of the frame, as Fit spline's: the fields, drawn
+    /// after these menus, take what was typed into them first.
+    pub(crate) fn fit_airfoils_items(&self, menu: Menu<Act>) -> Menu<Act> {
+        menu.act(self.fit_all_label(), "", |app, _| app.fit_airfoils_requested = Some(false))
+            .why_not(self.fit_all_why_not())
+            .act(self.fit_selected_label(), "", |app, _| app.fit_airfoils_requested = Some(true))
+            .why_not(self.fit_selected_why_not())
     }
 
     /// Runs: the log's filter, the runs that need attention, the bridges
@@ -1496,247 +1446,183 @@ impl App {
     /// its columns. In Mixing the filter, the Rows and Columns views and the
     /// columns are the list of the mixes', and what only the log has is not
     /// available.
-    fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let mixing = self.mode == crate::mixing::Mode::Mixing;
-        let in_fitting = unless(!mixing, crate::i18n::s("menu-fitting-only"));
-        let (columns_view, only_differences) = if mixing {
-            (self.mix.grid.columns_view, self.mix.grid.only_differences)
+    fn runs_menu(&mut self) -> Menu<Act> {
+        let mixing = self.mode == Mode::Mixing;
+        let in_fitting = unless(!mixing, s("menu-fitting-only"));
+        let (filters, columns_view, only_differences) = if mixing {
+            (&self.mix.grid.filters, self.mix.grid.columns_view, self.mix.grid.only_differences)
         } else {
-            (self.explorer.grid.columns_view, self.explorer.grid.only_differences)
+            (&self.explorer.grid.filters, self.explorer.grid.columns_view, self.explorer.grid.only_differences)
         };
-        let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
-        let [airfoils, searches] = [Folders::Airfoils, Folders::Searches].map(|folders| self.any_open(folders));
-        let entries = [
-            (crate::i18n::s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F"),
-            (crate::i18n::s("menu-clear-filters"), ""),
-            (crate::i18n::s("menu-invert-filter"), ""),
-            (crate::i18n::s("menu-next-attention"), "F8"),
-            (crate::i18n::s("menu-prev-attention"), "Shift+F8"),
-            (crate::i18n::s("mixing-menu-adjust"), ""),
-            (crate::i18n::s("mixing-menu-mix-selected"), ""),
-            (crate::i18n::s("menu-rows"), "R"),
-            (crate::i18n::s("menu-columns"), "P"),
-            (crate::i18n::s("menu-chart"), "C"),
-            (crate::i18n::s(if airfoils == Some(true) { "menu-close-all-airfoils" } else { "menu-open-all-airfoils" }), ""),
-            (crate::i18n::s(if searches == Some(true) { "menu-close-all-searches" } else { "menu-open-all-searches" }), ""),
-            (crate::i18n::s("menu-only-differences"), ""),
-            (crate::i18n::s("menu-shown-columns"), ""),
-        ];
-        let m = MenuLayout::of(ui, &entries).with_submenus();
-        if m.item_why(ui, p, entries[0], None) {
-            self.set_explorer_visible(true);
-            *(if mixing { &mut self.mix.grid.focus_filter } else { &mut self.explorer.grid.focus_filter }) = true;
-        }
-        let filters = if mixing { &mut self.mix.grid.filters } else { &mut self.explorer.grid.filters };
-        let mut changed = false;
-        if m.item_why(ui, p, entries[1], unless(filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
-            filters.clear();
-            changed = true;
-        }
-        if m.item(ui, p, entries[2], true, Some(filters.invert)) {
-            filters.invert = !filters.invert;
-            changed = true;
-        }
-        if changed && !mixing {
-            self.filters_changed();
-        }
-        menu_separator(ui);
+        let menu = Menu::new()
+            .act(s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F", move |app, _| {
+                app.set_explorer_visible(true);
+                *(if mixing { &mut app.mix.grid.focus_filter } else { &mut app.explorer.grid.focus_filter }) = true;
+            })
+            .act(s("menu-clear-filters"), "", |app, _| app.change_filters(|filters| filters.clear()))
+            .why_not(unless(filters.is_set(), s("window-no-filter-set")))
+            .act(s("menu-invert-filter"), "", |app, _| app.change_filters(|filters| filters.invert = !filters.invert))
+            .check(filters.invert)
+            .rule();
         let attention = in_fitting.or(unless(self.has_attention(), crate::log::no_attention()));
-        for (k, forward) in [(3, true), (4, false)] {
-            if m.item_why(ui, p, entries[k], attention) {
-                self.set_explorer_visible(true);
-                self.next_attention(forward);
-            }
-        }
-        menu_separator(ui);
-        // The bridges to Mixing: the mix run shown or selected, adjusted;
-        // the selected airfoils, mixed.
-        let adjust = self.adjust_why_not();
-        if m.item_why(ui, p, entries[5], adjust.as_deref()) {
-            if let Some(number) = self.mix_run_target() {
-                self.adjust_mix(number);
-            }
-        }
-        let selected = self.mix_selected_why_not();
-        if m.item_why(ui, p, entries[6], selected.as_deref()) {
-            self.mix_selected_airfoils();
-        }
-        menu_separator(ui);
-        for k in 0..3 {
-            // The Chart is the runs' alone.
-            if m.item_check(ui, p, entries[7 + k], in_fitting.filter(|_| k == 2), Some(view == k)) {
-                self.set_explorer_visible(true);
-                if mixing {
-                    self.mix.grid.set_columns_view(&mut self.store, k == 1);
-                } else {
-                    self.set_log_view(k);
-                }
-            }
-        }
-        menu_separator(ui);
-        // The folders, which the Chart does not list: all opened, or closed
-        // where one is open.
-        let folders = [(entries[10], Folders::Airfoils, airfoils, "menu-no-airfoil-with-runs"), (entries[11], Folders::Searches, searches, "menu-no-searches")];
-        for (entry, folders, open, none) in folders {
-            let why = in_fitting.or(unless(view != 2, crate::i18n::s("menu-rows-columns-only"))).or(unless(open.is_some(), crate::i18n::s(none)));
-            if m.item_why(ui, p, entry, why) {
-                self.set_explorer_visible(true);
-                self.fold_all(folders, open == Some(false));
-            }
-        }
-        menu_separator(ui);
-        let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
-        if m.item_check(ui, p, entries[12], columns, Some(only_differences)) {
-            if mixing {
-                self.mix.grid.set_only_differences(&mut self.store, !only_differences);
-            } else {
-                self.set_only_differences(!only_differences);
-            }
-        }
-        self.submenu(ui, p, &m, entries[13].0, None, Self::shown_columns_menu);
-    }
-
-    /// Runs > Shown columns, of the log or in Mixing of the list of the mixes.
-    fn shown_columns_menu(&mut self, ui: &mut Ui) {
-        if self.mode == crate::mixing::Mode::Mixing {
-            self.mix.grid.shown_columns_menu(ui, &self.palette, &mut self.store);
-        } else {
-            self.explorer.grid.shown_columns_menu(ui, &self.palette, &mut self.store);
-        }
-    }
-
-    /// View: the report, the panels and the trace.
-    fn view_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        use crate::mixing::Mode;
-        let entries = [
-            (crate::i18n::s("menu-fit-report"), "Ctrl+R"),
-            (crate::i18n::s("menu-sidebar"), "Ctrl+B"),
-            (crate::i18n::s("menu-explorer"), "Ctrl+Shift+E"),
-            (crate::i18n::s("menu-trace"), ""),
-            (crate::i18n::s("menu-report-column"), ""),
-            (Mode::Fitting.menu_item(), browsers_own("Ctrl+1")),
-            (Mode::Mixing.menu_item(), browsers_own("Ctrl+2")),
-        ];
-        let m = MenuLayout::of(ui, &entries).with_submenus();
-        // The modes, the one shown checked.
-        for (k, mode) in Mode::ALL.into_iter().enumerate() {
-            if m.item(ui, p, entries[5 + k], true, Some(self.mode == mode)) {
-                self.set_mode(mode);
-            }
-        }
-        menu_separator(ui);
-        // The report is Fitting's: Mixing has none.
-        if m.item_why(ui, p, entries[0], unless(self.mode == Mode::Fitting, crate::i18n::s("menu-fitting-only"))) {
-            self.on_report();
-        }
-        menu_separator(ui);
-        if m.item(ui, p, entries[1], true, Some(self.sidebar_visible)) {
-            self.set_sidebar_visible(!self.sidebar_visible);
-        }
-        if m.item(ui, p, entries[2], true, Some(self.explorer_visible)) {
-            self.set_explorer_visible(!self.explorer_visible);
-        }
-        self.submenu(ui, p, &m, entries[3].0, None, Self::trace_menu);
-        // Where the window is too narrow for it, the choice is kept for a
-        // wider window and the sheet's Report tab holds the report.
-        let narrow = unless(self.regions.column_fits, crate::i18n::s("menu-window-too-narrow-report"));
-        if m.item_check(ui, p, entries[4], narrow, Some(self.report_column)) {
-            self.set_report_column(!self.report_column);
-        }
-    }
-
-    /// A menu's entry `entry` that opens a submenu of `contents`, also by
-    /// its access key; `why_not` disables it and says why.
-    pub(crate) fn submenu(&mut self, ui: &mut Ui, p: &Palette, m: &MenuLayout, entry: &str, why_not: Option<&str>, contents: fn(&mut Self, &mut Ui)) {
-        ui.add_enabled_ui(why_not.is_none(), |ui| {
-            let id = ui.next_auto_id();
-            if self.open_submenu == Some(id) {
-                // Chosen by its access key: as if Enter were pressed on it.
-                self.open_submenu = None;
-                ui.memory_mut(|m| m.request_focus(id));
-                ui.input_mut(|i| {
-                    i.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE })
-                });
-            }
-            // The entry draws itself as an item does; the button is the
-            // submenu's way in.
-            let button = egui::Button::new("").frame(false).min_size(egui::vec2(m.width, MenuLayout::ROW));
-            let (button, _) = egui::containers::menu::SubMenuButton::from_button(button).ui(ui, |ui| contents(self, ui));
-            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, why_not.is_none(), access_key(entry).0));
-            let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&button));
-            m.paint(ui, p, button.rect, &button, (entry, ""), why_not.is_none(), None, open);
-            Glyph::ChevronRight.paint(
-                ui.painter(),
-                egui::pos2(button.rect.left() + m.chevron_x, button.rect.center().y),
-                size::GLYPH,
-                if why_not.is_none() { p.pencil } else { p.disabled },
-            );
-            if let Some(why) = why_not {
-                button.on_disabled_hover_text(why);
-            } else if access_key_pressed(ui, entry) {
-                self.open_submenu = Some(button.id);
-                ui.ctx().request_repaint();
-            }
-        });
-    }
-
-    /// View > Trace: its two channels, each on or off.
-    fn trace_menu(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let entries = [(crate::i18n::s("menu-trace-deviation"), ""), (crate::i18n::s("menu-trace-curvature"), "")];
-        let m = MenuLayout::of(ui, &entries);
-        let mixing = self.mode == crate::mixing::Mode::Mixing;
-        for (k, channel) in crate::trace::Channel::ALL.into_iter().enumerate() {
-            let on = self.trace.is_on(channel);
-            // A mix has no data points, so no deviation.
-            let why = unless(!mixing || channel == crate::trace::Channel::Curvature, crate::i18n::s("menu-fitting-only"));
-            if m.item_check(ui, &p, entries[k], why, Some(on)) {
-                self.trace.set(channel, !on);
-                // A channel turned on is to be seen: a folded trace unfolds.
-                if !on {
-                    self.set_trace_folded(false);
-                }
-            }
-        }
-    }
-
-    fn recent_menu(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let files = self.store.recent_files();
-        // The first nine are numbered, the number their access key.
-        let texts: Vec<String> = files
-            .iter()
-            .enumerate()
-            .map(|(i, file)| {
-                let name = std::path::Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let name = name.replace('&', "&&");
-                if i < 9 {
-                    format!("&{} {name}", i + 1)
-                } else {
-                    name
+        let to_attention = |forward: bool| {
+            act(move |app, _| {
+                app.set_explorer_visible(true);
+                app.next_attention(forward);
+            })
+        };
+        let menu = menu
+            .item(s("menu-next-attention"), "F8", to_attention(true))
+            .why_not(attention)
+            .item(s("menu-prev-attention"), "Shift+F8", to_attention(false))
+            .why_not(attention)
+            .rule()
+            // The bridges to Mixing: the mix run shown or selected, adjusted;
+            // the selected airfoils, mixed.
+            .act(s("mixing-menu-adjust"), "", |app, _| {
+                if let Some(number) = app.mix_run_target() {
+                    app.adjust_mix(number);
                 }
             })
-            .collect();
-        let clear = crate::i18n::s("window-clear-recent");
-        let mut entries: Vec<(&str, &str)> = texts.iter().map(|t| (t.as_str(), "")).collect();
-        entries.push((clear, ""));
+            .why_not(self.adjust_why_not())
+            .act(s("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils())
+            .why_not(self.mix_selected_why_not())
+            .rule();
+        let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
+        let show_view = |k: usize| {
+            act(move |app, _| {
+                app.set_explorer_visible(true);
+                if mixing {
+                    app.mix.grid.set_columns_view(&mut app.store, k == 1);
+                } else {
+                    app.set_log_view(k);
+                }
+            })
+        };
+        let menu = menu
+            .item(s("menu-rows"), "R", show_view(0))
+            .check(view == 0)
+            .item(s("menu-columns"), "P", show_view(1))
+            .check(view == 1)
+            // The Chart is the runs' alone.
+            .item(s("menu-chart"), "C", show_view(2))
+            .check(view == 2)
+            .why_not(in_fitting)
+            .rule();
+        // The folders, which the Chart does not list: all opened, or closed
+        // where one is open.
+        let folders = [
+            (Folders::Airfoils, "menu-open-all-airfoils", "menu-close-all-airfoils", "menu-no-airfoil-with-runs"),
+            (Folders::Searches, "menu-open-all-searches", "menu-close-all-searches", "menu-no-searches"),
+        ];
+        let menu = folders.into_iter().fold(menu, |menu, (folders, open_all, close_all, none)| {
+            let open = self.any_open(folders);
+            let why = in_fitting.or(unless(view != 2, s("menu-rows-columns-only"))).or(unless(open.is_some(), s(none)));
+            menu.act(s(if open == Some(true) { close_all } else { open_all }), "", move |app, _| {
+                app.set_explorer_visible(true);
+                app.fold_all(folders, open == Some(false));
+            })
+            .why_not(why)
+        });
+        let columns = if mixing {
+            grid_menu(self.mix.grid.shown_columns_menu(), |app| (&mut app.mix.grid, &mut app.store))
+        } else {
+            grid_menu(self.explorer.grid.shown_columns_menu(), |app| (&mut app.explorer.grid, &mut app.store))
+        };
+        menu.rule()
+            .act(s("menu-only-differences"), "", move |app, _| {
+                if mixing {
+                    app.mix.grid.set_only_differences(&mut app.store, !only_differences);
+                } else {
+                    app.set_only_differences(!only_differences);
+                }
+            })
+            .check(only_differences)
+            .why_not(unless(view == 1, s("menu-columns-only-differences")))
+            .submenu(s("menu-shown-columns"), columns)
+    }
+
+    /// Changes the filters of the log, in Mixing of the list of the mixes
+    /// (which reads its own as it is drawn).
+    fn change_filters(&mut self, change: impl FnOnce(&mut Filters)) {
+        if self.mode == Mode::Mixing {
+            change(&mut self.mix.grid.filters);
+        } else {
+            change(&mut self.explorer.grid.filters);
+            self.filters_changed();
+        }
+    }
+
+    /// View: the modes, the report, the panels and the trace.
+    fn view_menu(&mut self) -> Menu<Act> {
+        let mode = |mode: Mode| act(move |app, _| app.set_mode(mode));
+        let mixing = self.mode == Mode::Mixing;
+        let (sidebar, explorer, report) = (self.sidebar_visible, self.explorer_visible, self.report_column);
+        // The trace's two channels, each on or off.
+        let trace = Channel::ALL.into_iter().zip(["menu-trace-deviation", "menu-trace-curvature"]).fold(Menu::new(), |menu, (channel, text)| {
+            let on = self.trace.is_on(channel);
+            menu.act(s(text), "", move |app, _| {
+                app.trace.set(channel, !on);
+                // A channel turned on is to be seen: a folded trace unfolds.
+                if !on {
+                    app.set_trace_folded(false);
+                }
+            })
+            .check(on)
+            // A mix has no data points, so no deviation.
+            .why_not(unless(!mixing || channel == Channel::Curvature, s("menu-fitting-only")))
+        });
+        Menu::new()
+            // The modes, the one shown checked.
+            .item(Mode::Fitting.menu_item(), browsers_own("Ctrl+1"), mode(Mode::Fitting))
+            .check(!mixing)
+            .item(Mode::Mixing.menu_item(), browsers_own("Ctrl+2"), mode(Mode::Mixing))
+            .check(mixing)
+            .rule()
+            // The report is Fitting's: Mixing has none.
+            .act(s("menu-fit-report"), "Ctrl+R", |app, _| app.on_report())
+            .why_not(unless(!mixing, s("menu-fitting-only")))
+            .rule()
+            .act(s("menu-sidebar"), "Ctrl+B", move |app, _| app.set_sidebar_visible(!sidebar))
+            .check(sidebar)
+            .act(s("menu-explorer"), "Ctrl+Shift+E", move |app, _| app.set_explorer_visible(!explorer))
+            .check(explorer)
+            .submenu(s("menu-trace"), trace)
+            // Where the window is too narrow for it, the choice is kept for a
+            // wider window and the sheet's Report tab holds the report.
+            .act(s("menu-report-column"), "", move |app, _| app.set_report_column(!report))
+            .check(report)
+            .why_not(unless(self.regions.column_fits, s("menu-window-too-narrow-report")))
+    }
+
+    fn help_menu(&mut self) -> Menu<Act> {
+        let menu = Menu::new().act(s("menu-shortcuts"), "F1", |app, _| app.toggle_shortcuts()).check(self.shortcuts.is_some()).rule();
+        // The browser's page is the latest release: nothing to check.
+        #[cfg(not(target_arch = "wasm32"))]
+        let menu = {
+            let on_start = self.updates.on_start;
+            menu.act(s("menu-check-updates"), "", |app, ctx| app.check_for_updates(ctx))
+                .act(s("menu-check-on-start"), "", move |app, _| app.set_update_check(!on_start))
+                .check(on_start)
+                .rule()
+        };
+        menu.act(s("menu-about"), "", |app, _| app.dialog = Some(Dialog::about()))
+    }
+
+    fn recent_menu(&self) -> Menu<Act> {
+        let files = self.store.recent_files();
         if files.is_empty() {
-            entries.insert(0, (crate::i18n::s("window-no-recent-files"), ""));
+            return Menu::new().act(s("window-no-recent-files"), "", |_, _| {}).why_not(Some(s("menu-recent-files-hint")));
         }
-        let m = MenuLayout::of(ui, &entries);
-        if files.is_empty() {
-            m.item_why(ui, &p, entries[0], Some(crate::i18n::s("menu-recent-files-hint")));
-            return;
-        }
-        for (k, file) in files.iter().enumerate() {
-            if m.item_tip(ui, &p, entries[k], &crate::store::shown_path(file)) {
-                self.open_path(std::path::Path::new(file));
-            }
-        }
-        menu_separator(ui);
-        if m.item(ui, &p, (clear, ""), true, None) {
-            self.store.set_recent_files(&[]);
-        }
+        let menu = files.into_iter().enumerate().fold(Menu::new(), |menu, (i, file)| {
+            let name = std::path::Path::new(&file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = name.replace('&', "&&");
+            // The first nine are numbered, the number their access key.
+            let text = if i < 9 { format!("&{} {name}", i + 1) } else { name };
+            let shown = crate::store::shown_path(&file).to_string();
+            menu.act(text, "", move |app, _| app.open_path(std::path::Path::new(&file))).tip(shown)
+        });
+        menu.rule().act(s("window-clear-recent"), "", |app, _| app.store.set_recent_files(&[]))
     }
 
     fn title(&self) -> String {
@@ -1786,10 +1672,10 @@ struct Display {
 #[cfg(test)]
 pub(crate) const BUSY: &str = "Cancel the fit first (Esc)";
 /// Why Restore default settings is not available where it has nothing to do.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const AT_DEFAULTS: &str = "These fields hold the default settings";
 /// What Restore default settings does ([`restore_defaults_tip`]).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const RESTORE_DEFAULTS_TIP: &str = "Set every fit setting to its default (Ctrl+Z takes it back)";
 /// Why an item on the project is not, without one ([`no_project`]).
 #[cfg(test)]
@@ -1816,255 +1702,35 @@ pub(crate) fn no_files() -> &'static str {
 }
 
 /// `why` unless `ok`: a menu item's reason for not being available.
-fn unless(ok: bool, why: &str) -> Option<&str> {
+fn unless(ok: bool, why: &'static str) -> Option<&'static str> {
     (!ok).then_some(why)
 }
 
-/// The style of a menu: the level-1 surface (sheet, a rule outline, 4
-/// corners, the theme's level-1 shadow), 4 above and below its items.
-pub(crate) fn menu_items_style(p: &Palette) -> egui::style::StyleModifier {
-    let (sheet, rule, raised, selected) = (p.sheet, p.rule, p.raised, p.selected);
-    egui::style::StyleModifier::new(move |style| {
-        egui::containers::menu::menu_style(style);
-        // An item's text centred in the control height.
-        style.spacing.button_padding = egui::vec2(size::MENU_TEXT_X, (size::CONTROL_HEIGHT - typeface::BASE_LINE) / 2.0);
-        style.spacing.item_spacing.y = 0.0;
-        style.spacing.menu_margin = egui::Margin::symmetric(0, size::MENU_MARGIN);
-        style.visuals.window_fill = sheet;
-        style.visuals.window_stroke = egui::Stroke::new(1.0, rule);
-        style.visuals.menu_corner_radius = egui::CornerRadius::same(size::MENU_RADIUS);
-        style.visuals.widgets.hovered.weak_bg_fill = raised;
-        style.visuals.widgets.active.weak_bg_fill = selected;
-        style.visuals.widgets.open.weak_bg_fill = raised;
+/// What an item of the window's menus does.
+pub(crate) type Act = Box<dyn FnOnce(&mut App, &egui::Context)>;
+
+pub(crate) fn act(does: impl FnOnce(&mut App, &egui::Context) + 'static) -> Act {
+    Box::new(does)
+}
+
+impl Menu<Act> {
+    /// An item that does `does`, `key` its shortcut ("" for none).
+    pub(crate) fn act(self, text: impl Into<Cow<'static, str>>, key: &'static str, does: impl FnOnce(&mut App, &egui::Context) + 'static) -> Self {
+        self.item(text, key, act(does))
+    }
+}
+
+/// A menu of the grid that `of` finds, as one of the window's.
+fn grid_menu<R: RowKey>(menu: Menu<GridAct<R>>, of: fn(&mut App) -> (&mut Grid<R>, &mut Store)) -> Menu<Act> {
+    menu.map(&|does| {
+        act(move |app, _| {
+            let (grid, store) = of(app);
+            does(grid, store);
+        })
     })
 }
 
-/// The columns of a menu (Logbook 8.8): a check column of 16 at the left,
-/// the text after it, the shortcuts right-aligned at one shared edge at
-/// least 32 from the longest text, in pencil; a submenu's chevron at the
-/// right. Items are 26 tall.
-pub(crate) struct MenuLayout {
-    width: f32,
-    /// The widest text.
-    text: f32,
-    shortcut_right: f32,
-    chevron_x: f32,
-}
-
-impl MenuLayout {
-    const PAD_LEFT: f32 = size::MENU_PAD_LEFT;
-    const CHECK_COLUMN: f32 = size::MENU_CHECK_COLUMN;
-    const TEXT_X: f32 = size::MENU_TEXT_X;
-    const PAD_RIGHT: f32 = size::MENU_PAD_RIGHT;
-    /// The shortcut column stands this far from the longest text at least.
-    const SHORTCUT_GAP: f32 = size::MENU_SHORTCUT_GAP;
-    pub(crate) const ROW: f32 = size::CONTROL_HEIGHT;
-
-    pub(crate) fn of(ui: &Ui, entries: &[(&str, &str)]) -> Self {
-        let font = egui::FontId::proportional(typeface::BASE);
-        let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font);
-        let text = entries.iter().map(|(t, _)| width(t)).fold(0.0, f32::max);
-        let shortcut = entries.iter().map(|(_, s)| crate::fonts::layout_width(ui, &crate::i18n::shortcut(s), &font)).fold(0.0, f32::max);
-        let shortcuts = if shortcut > 0.0 { Self::SHORTCUT_GAP + shortcut } else { 0.0 };
-        let width = (Self::TEXT_X + text + shortcuts + Self::PAD_RIGHT).ceil();
-        MenuLayout { width, text, shortcut_right: width - Self::PAD_RIGHT, chevron_x: width - Self::PAD_RIGHT - size::GLYPH / 2.0 }
-    }
-
-    /// Room for a submenu's chevron at the right, in the shortcut column
-    /// (an entry that opens a submenu has no shortcut).
-    pub(crate) fn with_submenus(mut self) -> Self {
-        self.width = self.width.max((Self::TEXT_X + self.text + size::LABEL_GAP + size::GLYPH + Self::PAD_RIGHT).ceil());
-        self.shortcut_right = self.width - Self::PAD_RIGHT;
-        self.chevron_x = self.shortcut_right - size::GLYPH / 2.0;
-        self
-    }
-
-    /// A row that names the items under it, in pencil.
-    pub(crate) fn heading(&self, ui: &mut Ui, p: &Palette, text: &str) {
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(self.width, Self::ROW), egui::Sense::hover());
-        let at = egui::pos2(rect.left() + Self::TEXT_X, rect.center().y);
-        ui.painter().text(at, egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(typeface::BASE), p.pencil);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    }
-
-    /// An item (checked or not when `check` is given), available or not;
-    /// true when chosen, which closes the menu.
-    pub(crate) fn item(&self, ui: &mut Ui, p: &Palette, entry: (&str, &str), enabled: bool, check: Option<bool>) -> bool {
-        self.show(ui, p, entry, if enabled { None } else { Some("") }, check, None)
-    }
-
-    /// An item that says in its tooltip why it is not available.
-    pub(crate) fn item_why(&self, ui: &mut Ui, p: &Palette, entry: (&str, &str), why_not: Option<&str>) -> bool {
-        self.show(ui, p, entry, why_not, None, None)
-    }
-
-    /// A checked or unchecked item that says why it is not available.
-    pub(crate) fn item_check(&self, ui: &mut Ui, p: &Palette, entry: (&str, &str), why_not: Option<&str>, check: Option<bool>) -> bool {
-        self.show(ui, p, entry, why_not, check, None)
-    }
-
-    /// An item with a tooltip.
-    pub(crate) fn item_tip(&self, ui: &mut Ui, p: &Palette, entry: (&str, &str), tip: &str) -> bool {
-        self.show(ui, p, entry, None, None, Some(tip))
-    }
-
-    fn show(&self, ui: &mut Ui, p: &Palette, entry: (&str, &str), why_not: Option<&str>, check: Option<bool>, tip: Option<&str>) -> bool {
-        let enabled = why_not.is_none();
-        let width = self.width;
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Self::ROW), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
-        self.paint(ui, p, rect, &response, entry, enabled, check, false);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(entry.0).0));
-        let clicked = enabled && (response.clicked() || access_key_pressed(ui, entry.0));
-        match (why_not, tip) {
-            (Some(why), _) if !why.is_empty() => {
-                response.on_hover_text(why);
-            }
-            (None, Some(tip)) => {
-                response.on_hover_text(tip);
-            }
-            _ => {}
-        }
-        if clicked {
-            ui.close();
-        }
-        clicked
-    }
-
-    /// Paints an item: raised under the pointer or with the keys (and open,
-    /// a submenu's), the selected fill pressed; the check, the text with
-    /// its access key, the shortcut in pencil; all in disabled grey when
-    /// not available.
-    #[allow(clippy::too_many_arguments)]
-    fn paint(&self, ui: &Ui, p: &Palette, rect: egui::Rect, response: &egui::Response, (text, shortcut): (&str, &str), enabled: bool, check: Option<bool>, open: bool) {
-        if enabled {
-            let fill = if response.is_pointer_button_down_on() {
-                Some(p.selected)
-            } else if response.hovered() || response.has_focus() || open {
-                Some(p.raised)
-            } else {
-                None
-            };
-            if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, 0.0, fill);
-            }
-        }
-        let (ink, pencil) = if enabled { (p.ink, p.pencil) } else { (p.disabled, p.disabled) };
-        if check == Some(true) {
-            let at = egui::pos2(rect.left() + Self::PAD_LEFT + Self::CHECK_COLUMN / 2.0, rect.center().y + 0.5);
-            Glyph::Check.paint(ui.painter(), at, size::CHECK_BOX, ink);
-        }
-        paint_access_text(ui, egui::pos2(rect.left() + Self::TEXT_X, rect.center().y), text, ink);
-        if !shortcut.is_empty() {
-            let font = egui::FontId::proportional(typeface::BASE);
-            let at = egui::pos2(rect.left() + self.shortcut_right, rect.center().y);
-            // In the active language's key names ("Strg+O").
-            ui.painter().text(at, egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(shortcut), font, pencil);
-        }
-    }
-}
-
-/// A menu text with its access key marked by `&` ("E&xit"; "&&" is an
-/// ampersand): the text without the marks, and the access key with its
-/// index among the text's characters.
-fn access_key(text: &str) -> (String, Option<(usize, char)>) {
-    let mut plain = String::new();
-    let mut key = None;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '&' {
-            plain.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('&') => plain.push('&'),
-            Some(k) => {
-                key = key.or(Some((plain.chars().count(), k)));
-                plain.push(k);
-            }
-            None => {}
-        }
-    }
-    (plain, key)
-}
-
-/// The key that presses an entry's access key.
-fn access_key_code(text: &str) -> Option<Key> {
-    access_key(text).1.and_then(|(_, c)| Key::from_name(&c.to_uppercase().to_string()))
-}
-
-/// Underlines the access key of a menu text laid out from `left_center`,
-/// 1 px below the baseline as Qt draws it (always, in this window's style).
-fn underline_access_key(ui: &Ui, left_center: egui::Pos2, text: &str, color: egui::Color32) {
-    let (plain, Some((index, _))) = access_key(text) else { return };
-    let galley = ui.painter().layout_no_wrap(plain, egui::FontId::proportional(typeface::BASE), color);
-    let Some(row) = galley.rows.first() else { return };
-    let Some(glyph) = row.glyphs.get(index) else { return };
-    let top = left_center.y - galley.size().y / 2.0;
-    let baseline = (top + row.pos.y + glyph.pos.y).round();
-    let left = (left_center.x + row.pos.x + glyph.pos.x).round();
-    let line = egui::Rect::from_min_size(egui::pos2(left, baseline + 1.0), egui::vec2(glyph.advance_width.round(), 1.0));
-    ui.painter().rect_filled(line, 0.0, color);
-}
-
-/// Paints a menu text from `left_center`, its access key underlined.
-fn paint_access_text(ui: &Ui, left_center: egui::Pos2, text: &str, color: egui::Color32) {
-    let font = egui::FontId::proportional(typeface::BASE);
-    ui.painter().text(left_center, egui::Align2::LEFT_CENTER, access_key(text).0, font, color);
-    underline_access_key(ui, left_center, text, color);
-}
-
-/// A menu button (or submenu or entry button) showing `text` without its
-/// marks: the access key's underline goes on top, the label to assistive
-/// technology.
-fn underline_button(ui: &Ui, response: &egui::Response, text: &str, centered: bool) {
-    let plain = access_key(text).0;
-    let color = if ui.is_enabled() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    let width = ui.painter().layout_no_wrap(plain.clone(), egui::FontId::proportional(typeface::BASE), color).size().x;
-    let rect = response.rect;
-    let left = if centered { rect.center().x - width / 2.0 } else { rect.left() + ui.spacing().button_padding.x };
-    underline_access_key(ui, egui::pos2(left, rect.center().y), text, color);
-}
-
-/// Whether the access key of an entry of the open menu was pressed alone;
-/// the key press is used up. With Alt it is a menu's of the bar, which
-/// opens in place of this one (`menu_bar`).
-fn access_key_pressed(ui: &Ui, text: &str) -> bool {
-    let Some(key) = access_key_code(text) else { return false };
-    ui.input_mut(|i| pressed_without_alt(i, Modifiers::NONE, key))
-}
-
-/// Whether `key` was pressed with `modifiers` and without Alt; the presses
-/// are used up, one with Alt is left (Alt and a letter is the menu bar's).
-/// Alt is the press's own: a key event carries the modifiers held as it
-/// went down, on the desktop and in the browser, where the frame's
-/// (`InputState::modifiers`) are those after its last change, without Alt
-/// where Alt was let go in the frame of the press. `consume_key` alone
-/// would take a press with Alt too, as it lets an extra Alt pass.
-fn pressed_without_alt(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
-    let before = i.events.len();
-    i.events.retain(|event| !matches!(event, egui::Event::Key { key: k, pressed: true, modifiers: held, .. } if *k == key && !held.alt && held.matches_logically(modifiers)));
-    i.events.len() != before
-}
-
-/// A menu of the menu bar: its title (the access key marked) as wide as Qt
-/// makes it; the title and the title's response.
-fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (&'t str, egui::Response) {
-    let font = egui::FontId::proportional(typeface::BASE);
-    let plain = access_key(title).0;
-    let width = crate::fonts::layout_width(ui, &plain, &font) + 2.0 * ui.spacing().button_padding.x;
-    let button = egui::Button::new(plain).min_size(egui::vec2(width, 0.0));
-    let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, content);
-    underline_button(ui, &response, title, true);
-    (title, response)
-}
-
-/// A menu separator: a 1-point rule across the menu, 4 above and below.
-pub(crate) fn menu_separator(ui: &mut Ui) {
-    ui.add(egui::Separator::default().spacing(size::MENU_SEPARATOR).grow(0.0));
-}
-
 impl eframe::App for App {
-    /// The browser's wheel events as the desktop's, before anything reads them.
     /// The app itself, for the page's code that reaches it between frames
     /// (crate::web::follow_job_while_hidden).
     #[cfg(target_arch = "wasm32")]
@@ -2072,6 +1738,7 @@ impl eframe::App for App {
         Some(self)
     }
 
+    /// The browser's wheel events as the desktop's, before anything reads them.
     #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         widgets::wheel_as_desktop(&mut raw_input.events);

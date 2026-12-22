@@ -1,7 +1,7 @@
 //! The commands of the File and Edit menus (their submenus aside) and the
 //! Fit menu's Fit spline, each written once: the text of its item, its
 //! key, why it is not available, and what it does. A menu draws its items
-//! from them ([`App::command_menu`]); a key does what its item does
+//! from them ([`Menu::commands`]); a key does what its item does
 //! ([`Command::run`]), and where the item is not available it changes
 //! nothing and says the item's reason on the status line, as every other
 //! way to the command does ([`App::refused`]). Undo and Redo first settle
@@ -10,12 +10,12 @@
 
 use std::borrow::Cow;
 
-use eframe::egui::{self, Ui};
+use eframe::egui;
 
-use crate::app::{busy, no_files, no_project, App, MenuLayout};
+use crate::app::{busy, no_files, no_project, Act, App};
 use crate::i18n::s;
+use crate::menu::Menu;
 use crate::mixing::Mode;
-use crate::theme::Palette;
 
 /// A command of the File or the Edit menu, or Fit spline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,15 +49,6 @@ pub(crate) enum Command {
     RemoveAirfoil,
     Preferences,
     FitSpline,
-}
-
-/// What a menu shows, in order.
-pub(crate) enum Entry {
-    Command(Command),
-    /// The text of a submenu's entry, why it is not available, and what
-    /// it holds.
-    Submenu(&'static str, Option<&'static str>, fn(&mut App, &mut Ui)),
-    Rule,
 }
 
 /// `why` unless `ok`, as a reason.
@@ -311,37 +302,13 @@ impl App {
         }
         fitting
     }
+}
 
-    /// A menu of `entries`: each command's item drawn from it, not
-    /// available with its reason in its tooltip, and done when chosen.
-    pub(crate) fn command_menu(&mut self, ui: &mut Ui, p: &Palette, entries: &[Entry]) {
-        let texts: Vec<(Cow<'static, str>, &'static str)> = entries
-            .iter()
-            .filter_map(|entry| match entry {
-                Entry::Command(c) => Some((c.text(self), c.key(self.mode))),
-                Entry::Submenu(text, ..) => Some((Cow::Borrowed(*text), "")),
-                Entry::Rule => None,
-            })
-            .collect();
-        let listed: Vec<(&str, &str)> = texts.iter().map(|(text, key)| (text.as_ref(), *key)).collect();
-        let m = MenuLayout::of(ui, &listed);
-        let m = if entries.iter().any(|e| matches!(e, Entry::Submenu(..))) { m.with_submenus() } else { m };
-        let mut k = 0;
-        for entry in entries {
-            match entry {
-                Entry::Rule => super::menu_separator(ui),
-                Entry::Submenu(text, why, contents) => {
-                    self.submenu(ui, p, &m, text, *why, *contents);
-                    k += 1;
-                }
-                Entry::Command(c) => {
-                    let why = c.why_not(self);
-                    if m.item_why(ui, p, listed[k], why.as_deref()) {
-                        c.run(self, ui.ctx());
-                    }
-                    k += 1;
-                }
-            }
-        }
+impl Menu<Act> {
+    /// The menu with the items of `commands`: each command's item drawn
+    /// from it, not available with its reason in its tooltip, and done when
+    /// chosen.
+    pub(crate) fn commands(self, app: &mut App, commands: &[Command]) -> Self {
+        commands.iter().fold(self, |menu, &c| menu.act(c.text(app), c.key(app.mode), move |app, ctx| c.run(app, ctx)).why_not(c.why_not(app)))
     }
 }

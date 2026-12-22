@@ -88,7 +88,6 @@ impl Deleted {
     /// Edit > Restore's item for it, its access key marked ("Restore 3
     /// &deleted runs"), the name's own `&` doubled: one message a
     /// language, so the key falls on the right word.
-    #[allow(dead_code)] // For the Edit menu (app.rs).
     pub(crate) fn restore_label(&self) -> String {
         match (self.runs.len(), self.airfoils.first()) {
             (0, Some(a)) => i18n::tf("runlog-restore-airfoil-menu", &[("name", a.outline.display_name().replace('&', "&&").into())]),

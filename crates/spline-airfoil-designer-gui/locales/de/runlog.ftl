@@ -391,17 +391,13 @@ runlog-menu-compare-search = Mit Suche { $search } vergleichen
 runlog-menu-align = Ausrichten
 runlog-menu-copy = Kopieren
 runlog-menu-delete = Löschen...
-runlog-menu-busy = Zuerst die Anpassung abbrechen (Esc)
 runlog-menu-unfitted = Das Profil hat keinen Lauf, aus dem sich Einstellungen laden lassen
 # Das Kontextmenü eines Spaltenkopfs.
-runlog-plot-as-x = Auf der x-Achse auftragen
-runlog-plot-as-y = Auf der y-Achse auftragen
-runlog-filter-column = Diese Spalte filtern...
-runlog-hide-column = Diese Spalte ausblenden
-runlog-run-column-always = Die Spalte „Lauf“ wird immer angezeigt
+runlog-plot-as-x = Auf der &x-Achse auftragen
+runlog-plot-as-y = Auf der &y-Achse auftragen
+runlog-filter-column = Diese Spalte &filtern...
+runlog-hide-column = Diese Spalte aus&blenden
 runlog-shown-columns-again = Über das Menü „Angezeigte Spalten“ darunter lässt sie sich wieder einblenden
-runlog-shown-columns = Angezeigte Spalten
-runlog-reset-column-order = Spaltenreihenfolge zurücksetzen
 
 ## Der Filter einer Spalte (ihre Auswahlliste)
 

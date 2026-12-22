@@ -12,6 +12,7 @@ use spline_airfoil_designer::mixing::is_cancelled;
 
 use crate::app::App;
 use crate::i18n;
+use crate::menu::{self, Menu};
 use crate::mix_sheet::place;
 use crate::report::{Notice, NoticeAction};
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -386,17 +387,8 @@ impl App {
         if items.len() > 1 {
             let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
             let button = place(ui, at.fit, ("mix_fit", key), |ui| widgets::named_icon_button(ui, &on_row, Glyph::ChevronDown, true, &fit_name, i18n::s("mixing-fit-tip")));
-            let mut picked = None;
-            egui::Popup::menu(&button).style(crate::app::menu_items_style(&p)).show(|ui| {
-                let entries: Vec<(&str, &str)> = items.iter().map(|(_, t)| (t.as_str(), "")).collect();
-                let m = crate::app::MenuLayout::of(ui, &entries);
-                for (k, entry) in entries.iter().enumerate() {
-                    if m.item(ui, &p, *entry, true, Some(Some(items[k].0) == fit)) {
-                        picked = Some(k);
-                    }
-                }
-            });
-            if let Some(k) = picked {
+            let choice = || Menu::choice(items.iter().map(|(_, text)| text.clone()), items.iter().position(|(run, _)| Some(*run) == fit));
+            if let Some(k) = menu::popup(egui::Popup::menu(&button), &p, choice) {
                 self.set_mix_runs(&[(i, items[k].0)]);
             }
         }

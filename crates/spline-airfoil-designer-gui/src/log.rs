@@ -16,9 +16,10 @@ use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 use spline_airfoil_designer::runs_table::Kind;
 
-use crate::app::{App, Command};
+use crate::app::{Act, App, Command};
 use crate::explorer::{Folders, Row};
 use crate::i18n;
+use crate::menu::{self, Menu};
 use crate::grid::{
     english_cells, hint, row_popup, tokens_kept, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value,
     Values, FILTER_MIN as LOG_FILTER_MIN, ROW,
@@ -411,19 +412,6 @@ impl RowCells {
             self.rows.retain(|_, (source, _, _)| source.alive());
         }
     }
-}
-
-/// What the row menu's item chosen does.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum RowAction {
-    Load,
-    Compare,
-    Copy,
-    Delete,
-    /// Adjust mix: the row's mix run opened in Mixing.
-    Adjust(u32),
-    /// Mix selected airfoils.
-    MixSelected,
 }
 
 /// What a box in the chart round no run says.
@@ -909,9 +897,6 @@ impl App {
         made.of_some(Row::Search(search.number), Made::Search(search, result, airfoil), || self.search_cells(search))
     }
 
-    /// The log's rows ([`Self::build_rows`]) and what is worked out from
-    /// them, made anew only when the project, the filters, the sorting or
-    /// the open searches changed.
     /// The run whose settings Enter in the log and Fit > Load settings
     /// load: the shown run's row where the log lists it (a closed search's,
     /// for its fit), else the one run selected.
@@ -934,6 +919,9 @@ impl App {
         shown.or(one)
     }
 
+    /// The log's rows ([`Self::build_rows`]) and what is worked out from
+    /// them, made anew only when the project, the filters, the sorting or
+    /// the open searches changed.
     pub(crate) fn table(&mut self) -> Rc<Table> {
         let key = TableKey {
             stamp: self.projects.stamp,
@@ -1243,36 +1231,23 @@ impl App {
         if let Some(row) = opened {
             self.explorer.menu_folder = row;
         }
-        let mut chosen = None;
-        egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::PointerFixed, ui.layer_id())
+        let popup = egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::PointerFixed, ui.layer_id())
             .kind(egui::PopupKind::Menu)
             .layout(Layout::top_down_justified(Align::Min))
-            .open_memory(opened.map(|_| egui::SetOpenCommand::Bool(true)))
-            .style(crate::app::menu_items_style(p))
-            .show(|ui| {
-                let items = [
-                    (Folders::Airfoils, true, "runlog-open-all-airfoils"),
-                    (Folders::Airfoils, false, "runlog-close-all-airfoils"),
-                    (Folders::Searches, true, "runlog-open-all-searches"),
-                    (Folders::Searches, false, "runlog-close-all-searches"),
-                ];
-                let items = if self.projects.searches().is_empty() { &items[..2] } else { &items[..] };
-                let entries: Vec<_> = items.iter().map(|&(_, _, text)| (i18n::s(text), "")).collect();
-                let m = crate::app::MenuLayout::of(ui, &entries);
-                for (k, (&(folders, open, _), &entry)) in items.iter().zip(&entries).enumerate() {
-                    if k == 2 {
-                        crate::app::menu_separator(ui);
-                    }
-                    let why = if open {
-                        self.all_open(folders).then(|| i18n::s("runlog-all-open"))
-                    } else {
-                        (self.any_open(folders) != Some(true)).then(|| i18n::s("runlog-all-closed"))
-                    };
-                    if m.item_why(ui, p, entry, why) {
-                        chosen = Some((folders, open));
-                    }
-                }
-            });
+            .open_memory(opened.map(|_| egui::SetOpenCommand::Bool(true)));
+        let all_folders = |menu: Menu<(Folders, bool)>, folders: Folders, open_all: &'static str, close_all: &'static str| {
+            menu.item(i18n::s(open_all), "", (folders, true))
+                .why_not(self.all_open(folders).then(|| i18n::s("runlog-all-open")))
+                .item(i18n::s(close_all), "", (folders, false))
+                .why_not((self.any_open(folders) != Some(true)).then(|| i18n::s("runlog-all-closed")))
+        };
+        let chosen = menu::popup(popup, p, || {
+            let menu = all_folders(Menu::new(), Folders::Airfoils, "runlog-open-all-airfoils", "runlog-close-all-airfoils");
+            if self.projects.searches().is_empty() {
+                return menu;
+            }
+            all_folders(menu.rule(), Folders::Searches, "runlog-open-all-searches", "runlog-close-all-searches")
+        });
         if let Some((folders, open)) = chosen {
             self.fold_all(folders, open);
             self.explorer.hold = self.explorer.menu_folder;
@@ -1837,33 +1812,17 @@ impl App {
     /// that "Compare with run 9412" (a run of the shown run's airfoil that
     /// is not shown) can add it: "Load settings  Enter", "Compare with run
     /// 9412", "Align", "Copy  Ctrl+C", then "Delete...  Delete".
-    fn row_context_menu(&mut self, response: &egui::Response, at: &dyn Fn(egui::Pos2) -> Option<Row>, table: &Table) {
+    fn row_context_menu(&mut self, response: &egui::Response, at: &dyn Fn(egui::Pos2) -> Option<Row>) {
         let menu_row = self.explorer.grid.menu_row_of(response, at);
         let p = self.palette.clone();
-        let chosen = row_popup(response, &p, menu_row, |ui, row| self.row_menu(ui, &p, row));
-        let Some(row) = menu_row else { return };
-        match chosen {
-            Some(RowAction::Load) => self.load_settings(row),
-            Some(RowAction::Compare) => self.click_run(row, &table.order, egui::Modifiers::COMMAND),
-            Some(RowAction::Copy) => {
-                let rows = if self.projects.selected.contains(&row) { self.projects.selected.clone() } else { BTreeSet::from([row]) };
-                self.copy_rows(&response.ctx, table, &rows);
-            }
-            Some(RowAction::Delete) => {
-                if !self.projects.selected.contains(&row) {
-                    self.select_run(row);
-                }
-                self.confirm_delete_runs();
-            }
-            Some(RowAction::Adjust(number)) => self.adjust_mix(number),
-            Some(RowAction::MixSelected) => self.mix_selected_airfoils(),
-            None => {}
+        if let Some(act) = row_popup(response, &p, menu_row, |row| self.row_menu(row)) {
+            act(self, &response.ctx);
         }
     }
 
-    /// The row menu's items for `row`; the one chosen.
-    fn row_menu(&mut self, ui: &mut Ui, p: &crate::theme::Palette, row: Row) -> Option<RowAction> {
-        let busy = self.fitting().then(|| i18n::s("runlog-menu-busy"));
+    /// The row menu of `row`.
+    fn row_menu(&mut self, row: Row) -> Menu<Act> {
+        let busy = self.fitting().then(crate::app::busy);
         let in_selection = self.projects.selected.contains(&row);
         // Compared: a run (or a search, through its fit) of the shown run's
         // airfoil, not shown and not yet selected.
@@ -1882,57 +1841,38 @@ impl App {
         // The bridges to Mixing: a mix run's row adjusts it; a row of the
         // selection mixes the selected airfoils.
         let mix = self.projects.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
-        let mix_selected = in_selection.then(|| self.mix_selected_why_not());
-        let keys = [i18n::shortcut("Enter"), i18n::shortcut("Ctrl+C"), i18n::shortcut("Delete")];
-        let mut entries = vec![(i18n::s("runlog-menu-load-settings"), keys[0].as_str())];
-        if let Some(text) = &compare {
-            entries.push((text.as_str(), ""));
-        }
-        if mix.is_some() {
-            entries.push((i18n::s("mixing-menu-adjust-row"), ""));
-        }
-        if mix_selected.is_some() {
-            entries.push((i18n::s("mixing-menu-mix-selected-row"), ""));
-        }
-        entries.extend([(i18n::s("runlog-menu-align"), ""), (i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
-        let m = crate::app::MenuLayout::of(ui, &entries).with_submenus();
-        let mut chosen = None;
         // An airfoil not fitted has no run to load the settings of, and a
         // mix no settings.
-        let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::s("runlog-menu-unfitted"));
-        let no_settings = self.mix_without_settings(row);
-        if m.item_why(ui, p, entries[0], busy.or(unfitted).or(no_settings.as_deref())) {
-            chosen = Some(RowAction::Load);
-        }
-        let mut k = 1;
-        if compare.is_some() {
-            if m.item_why(ui, p, entries[1], None) {
-                chosen = Some(RowAction::Compare);
-            }
-            k += 1;
+        let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::t("runlog-menu-unfitted"));
+        let load = busy.map(str::to_string).or(unfitted).or(self.mix_without_settings(row));
+        let mut menu = Menu::new().act(i18n::s("runlog-menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
+        if let Some(text) = compare {
+            menu = menu.act(text, "", move |app, _| {
+                let table = app.table();
+                app.click_run(row, &table.order, egui::Modifiers::COMMAND);
+            });
         }
         if let Some(number) = mix {
-            if m.item_why(ui, p, entries[k], None) {
-                chosen = Some(RowAction::Adjust(number));
-            }
-            k += 1;
+            menu = menu.act(i18n::s("mixing-menu-adjust-row"), "", move |app, _| app.adjust_mix(number));
         }
-        if let Some(why) = &mix_selected {
-            if m.item_why(ui, p, entries[k], why.as_deref()) {
-                chosen = Some(RowAction::MixSelected);
-            }
-            k += 1;
+        if in_selection {
+            menu = menu.act(i18n::s("mixing-menu-mix-selected-row"), "", |app, _| app.mix_selected_airfoils()).why_not(self.mix_selected_why_not());
         }
-        self.submenu(ui, p, &m, entries[k].0, busy, Self::align_row_menu);
-        k += 1;
-        if m.item_why(ui, p, entries[k], None) {
-            chosen = Some(RowAction::Copy);
-        }
-        crate::app::menu_separator(ui);
-        if m.item_why(ui, p, entries[k + 1], busy) {
-            chosen = Some(RowAction::Delete);
-        }
-        chosen
+        menu.submenu(i18n::s("runlog-menu-align"), self.align_row_menu(row))
+            .why_not(busy)
+            .act(i18n::s("runlog-menu-copy"), "Ctrl+C", move |app, ctx| {
+                let rows = if in_selection { app.projects.selected.clone() } else { BTreeSet::from([row]) };
+                let table = app.table();
+                app.copy_rows(ctx, &table, &rows);
+            })
+            .rule()
+            .act(i18n::s("runlog-menu-delete"), "Delete", move |app, _| {
+                if !in_selection {
+                    app.select_run(row);
+                }
+                app.confirm_delete_runs();
+            })
+            .why_not(busy)
     }
 
     /// The keys on the selected runs, in every view of the log, Edit's
@@ -2246,7 +2186,7 @@ impl App {
         let order = &table.order;
         // A right-click on a row: the row menu.
         for response in &drawn.responses {
-            self.row_context_menu(response, &|q| drawn.row_at(q).map(|i| order[i]), table);
+            self.row_context_menu(response, &|q| drawn.row_at(q).map(|i| order[i]));
         }
         self.folders_menu(ui, p, grid.with("folders_menu"), menu);
         LOG.hold_focus(ui, drawn.clicked.is_some() || drawn.toggle.is_some() || all);

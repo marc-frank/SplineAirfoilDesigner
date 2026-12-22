@@ -21,6 +21,7 @@ use crate::overlays::{
     chain_orientation, chord_of_curves, comb_reference, comb_values, data_curvature, orientation, polyline_stations, shown_sign, unit_chord_factor,
     Stations,
 };
+use crate::menu::{self, Menu};
 use crate::plots::MainPlot;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
@@ -1158,14 +1159,9 @@ impl Trace {
             self.menu_at = response.interact_pointer_pos().map(|q| station_at(q.x));
         }
         let mut show_on_profile = None;
-        response.context_menu(|ui| {
-            let entries = [(show_on_profile_label(), "")];
-            let m = crate::app::MenuLayout::of(ui, &entries);
-            if m.item(ui, p, entries[0], self.menu_at.is_some(), None) {
-                show_on_profile = self.menu_at;
-                ui.close();
-            }
-        });
+        if let Some(at) = self.menu_at {
+            show_on_profile = menu::popup(egui::Popup::context_menu(&response), p, || Menu::new().item(show_on_profile_label(), "", at));
+        }
         // The keys, while the trace has them (F6). Esc lets go of a pinned
         // hairline (egui keeps the focus for it then); with nothing
         // pinned it leaves the trace, as from any widget.
@@ -1858,16 +1854,7 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, names[quantity]));
     let response = response.on_hover_text(crate::i18n::s("trace-quantity-tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::widgets::alt_down_opens(ui, &response);
-    let mut chosen = None;
-    egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {
-        let entries: Vec<(&str, &str)> = names.iter().map(|q| (*q, "")).collect();
-        let m = crate::app::MenuLayout::of(ui, &entries);
-        for (k, entry) in entries.iter().enumerate() {
-            if m.item(ui, p, *entry, true, Some(k == quantity)) {
-                chosen = Some(k);
-            }
-        }
-    });
+    let chosen = menu::popup(egui::Popup::menu(&response), p, || Menu::choice(names, Some(quantity)));
     // The chevron once the menu is placed: egui's menu place, below, above
     // where there is no room.
     let popup_id = egui::Popup::default_response_id(&response);

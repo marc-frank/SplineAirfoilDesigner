@@ -35,6 +35,7 @@ mod logitech;
 #[cfg(target_os = "macos")]
 mod macos;
 mod measuring;
+mod menu;
 mod messages;
 mod mix_list;
 mod mix_rows;

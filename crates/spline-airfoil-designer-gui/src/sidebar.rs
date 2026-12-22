@@ -21,6 +21,7 @@ use crate::chain::{self, Junction};
 use crate::explorer::Row;
 use crate::fitting::Progress;
 use crate::job::LiveMode;
+use crate::menu::{self, Menu};
 use crate::settings::{FloatSweep, IntSweep, Settings};
 use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, FIT_AREA_CHOICE, SETTINGS_CHOICES, SETTINGS_LABELS};
 use crate::widgets::{self, Field, IntOptions};
@@ -1256,19 +1257,15 @@ impl App {
             // with why it is not available; with no project there are none.
             let more_ready = !self.projects.airfoils().is_empty();
             let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
-            let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
-            let entries = [(all.as_str(), ""), (selected.as_str(), "")];
+            let mut chosen = None;
             let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), Command::FitSpline.key(self.mode), reach, why.is_none(), fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
                 widgets::alt_down_opens(ui, more);
-                egui::Popup::menu(more)
-                    .style(crate::app::menu_items_style(&p))
-                    .align(FIT_MORE_PLACE.align)
-                    .align_alternatives(FIT_MORE_PLACE.alternatives.unwrap_or_default())
-                    .show(|ui| {
-                        let m = crate::app::MenuLayout::of(ui, &entries);
-                        self.fit_airfoils_items(ui, &p, &m, (entries[0], entries[1]));
-                    });
+                let popup = egui::Popup::menu(more).align(FIT_MORE_PLACE.align).align_alternatives(FIT_MORE_PLACE.alternatives.unwrap_or_default());
+                chosen = menu::popup(popup, &p, || self.fit_airfoils_items(Menu::new()));
             });
+            if let Some(act) = chosen {
+                act(self, ui.ctx());
+            }
             // The fit starts at the end of the frame, as for Ctrl+Enter:
             // the fields, drawn after this area, take what was typed into
             // them first.
