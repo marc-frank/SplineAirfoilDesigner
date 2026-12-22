@@ -96,24 +96,6 @@ fn platform() -> String {
 // ---------------------------------------------------------------------------
 // Files
 
-/// What a failed save's error says without its lead ("Save failed: ...",
-/// "Speichern fehlgeschlagen: ..."), so a window can put the reason in a
-/// sentence of its own: "Save failed: The disk is full." gives "The disk is
-/// full.". The lead of any language is taken off, as a save on another
-/// thread may speak another; a text without one is given as it is.
-pub fn save_failure_reason(error: &str) -> &str {
-    use crate::i18n::{active, tf, with_locale, Locale};
-    const MARK: &str = "\u{1}";
-    for locale in [active(), Locale::En, Locale::De, Locale::Pseudo] {
-        let framed = with_locale(locale, || tf("core-save-failed", &[("reason", MARK.into())]));
-        let Some((lead, tail)) = framed.split_once(MARK) else { continue };
-        if let Some(reason) = error.strip_prefix(lead).and_then(|r| r.strip_suffix(tail)) {
-            return reason;
-        }
-    }
-    error
-}
-
 /// Says why `path` cannot be written over, when it is read-only.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn check_writable(path: &Path) -> Result<()> {
@@ -248,24 +230,6 @@ mod tests {
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400)).unwrap();
         assert_ne!(FileMark::of(&path), Some(second), "as long, written at another time");
-    }
-
-    /// A failed save's reason loses its lead in every language, whichever
-    /// language the window is in; another text is kept as it is.
-    #[test]
-    fn a_failed_saves_reason_loses_its_lead_in_every_language() {
-        use crate::i18n::{with_locale, Locale};
-        let said = |locale| with_locale(locale, || v3::save_failed_text("The disk is full."));
-        for window in [Locale::En, Locale::De, Locale::Pseudo] {
-            for save in [Locale::En, Locale::De, Locale::Pseudo] {
-                let error = said(save);
-                assert_eq!(with_locale(window, || save_failure_reason(&error)), "The disk is full.", "{error}");
-            }
-        }
-        assert_eq!(said(Locale::En), "Save failed: The disk is full.");
-        assert_eq!(said(Locale::De), "Speichern fehlgeschlagen: The disk is full.");
-        assert_eq!(save_failure_reason("The disk is full."), "The disk is full.");
-        assert_eq!(save_failure_reason("Save failed:"), "Save failed:");
     }
 
     /// A project saved under the new extension opens again as it was, and

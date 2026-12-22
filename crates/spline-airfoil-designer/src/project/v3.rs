@@ -2259,7 +2259,7 @@ impl ProjectReader {
 /// Where a writer's bytes go, a chunk at a time: a file being saved (on
 /// the desktop [`super::FileSink`], in the browser the app's own), or
 /// memory (a `Vec<u8>`). A sink that cannot take a chunk says why, and
-/// the save fails with "Save failed: <why>".
+/// the save fails with that.
 pub trait Sink {
     fn write(&mut self, bytes: &[u8]) -> Result<()>;
 }
@@ -2866,9 +2866,9 @@ struct HeadOf {
 /// pointers, so the window may change the project meanwhile. A step
 /// ([`Self::advance`]) checks one unit with the reader's checks and writes
 /// it: the head, an airfoil's head, a run, or a search with its fits. A
-/// unit that the reader would refuse stops the writing with "Save failed:
-/// <place>: <problem>.", and [`Self::finish`] then gives the error instead
-/// of the sink.
+/// unit that the reader would refuse stops the writing with "<place>:
+/// <problem>.", and [`Self::finish`] then gives the error instead of the
+/// sink.
 pub struct ProjectWriter<S: Sink> {
     head: HeadOf,
     airfoils: Vec<Arc<ProjectAirfoil>>,
@@ -2888,23 +2888,6 @@ pub struct ProjectWriter<S: Sink> {
     buffer: Vec<u8>,
     sink: S,
     failed: Option<Error>,
-}
-
-/// "Save failed: {reason}", the error of every save that fails.
-fn save_failed(reason: &str) -> Error {
-    Error::new(save_failed_text(reason))
-}
-
-/// "Save failed: {reason}" in the active language: the text of a save
-/// that failed ([`super::save_failure_reason`] takes the lead off again).
-pub fn save_failed_text(reason: &str) -> String {
-    crate::i18n::tf("core-save-failed", &[("reason", reason.into())])
-}
-
-/// A sink that could not take a chunk fails the save as a unit the reader
-/// would refuse does: every error of the writer says that the save failed.
-fn sink_failed(e: Error) -> Error {
-    save_failed(&e.0)
 }
 
 /// The weight of a run or fit, for the progress: the floats it holds (its
@@ -2953,7 +2936,7 @@ impl<S: Sink> ProjectWriter<S> {
                     searches[a].push((s.clone(), vec![]));
                 }
                 None => {
-                    failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-save-search-airfoil-missing", &[("search", s.number.into())])));
+                    failed.get_or_insert_with(|| Error::new(crate::i18n::tf("core-save-search-airfoil-missing", &[("search", s.number.into())])));
                 }
             }
         }
@@ -2962,13 +2945,13 @@ impl<S: Sink> ProjectWriter<S> {
                 None => match index.get(&r.airfoil) {
                     Some(&a) => runs[a].push(r.clone()),
                     None => {
-                        failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-project-run-airfoil-missing", &[("run", r.number.into())])));
+                        failed.get_or_insert_with(|| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", r.number.into())])));
                     }
                 },
                 Some(s) => match slot.get(&s) {
                     Some(&(a, k)) => searches[a][k].1.push(r.clone()),
                     None => {
-                        failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-save-run-search-missing", &[("run", r.number.into()), ("search", s.into())])));
+                        failed.get_or_insert_with(|| Error::new(crate::i18n::tf("core-save-run-search-missing", &[("run", r.number.into()), ("search", s.into())])));
                     }
                 },
             }
@@ -3022,7 +3005,7 @@ impl<S: Sink> ProjectWriter<S> {
         }
         if self.buffer.len() >= CHUNK {
             if let Err(e) = self.sink.write(&self.buffer) {
-                self.failed.get_or_insert(sink_failed(e));
+                self.failed.get_or_insert(e);
                 self.next = Next::Done;
             }
             self.buffer.clear();
@@ -3037,7 +3020,7 @@ impl<S: Sink> ProjectWriter<S> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        self.sink.write(&self.buffer).map_err(sink_failed)?;
+        self.sink.write(&self.buffer)?;
         Ok(self.sink)
     }
 
@@ -3053,16 +3036,15 @@ impl<S: Sink> ProjectWriter<S> {
     }
 
     fn json(&mut self, value: &impl Serialize) -> Result<()> {
-        serde_json::to_writer(&mut self.buffer, value).map_err(|e| save_failed(&format!("{}.", super::said::serde_text(&e.to_string()))))
+        serde_json::to_writer(&mut self.buffer, value).map_err(|e| Error::new(format!("{}.", super::said::serde_text(&e.to_string()))))
     }
 
     fn step(&mut self) -> Result<()> {
-        let saving = |e: Error| save_failed(&e.0);
         match self.next {
             Next::Head => {
                 let head = &self.head;
                 for (key, value) in [("next_run", head.next_run), ("next_search", head.next_search)] {
-                    check_counter(key, value).map_err(|p| save_failed(&places::text(&crate::i18n::t("core-place-head"), &p)))?;
+                    check_counter(key, value).map_err(|p| Error::new(places::text(&crate::i18n::t("core-place-head"), &p)))?;
                 }
                 let texts = [("created", head.created.clone()), ("saved", head.saved.clone()), ("app", head.app.clone()), ("platform", head.platform.clone())];
                 let counters = [("next_run", head.next_run), ("next_search", head.next_search)];
@@ -3082,7 +3064,7 @@ impl<S: Sink> ProjectWriter<S> {
             Next::Airfoil(a) => {
                 let airfoil = self.airfoils[a].clone();
                 let outline = &airfoil.outline;
-                check_points(outline.coordinates.len()).map_err(|p| save_failed(&places::text(&self.airfoil_place(a), &p)))?;
+                check_points(outline.coordinates.len()).map_err(|p| Error::new(places::text(&self.airfoil_place(a), &p)))?;
                 self.buffer.extend_from_slice(if a == 0 { b"\n" } else { b",\n" });
                 self.json(&AirfoilHeadView {
                     name: &outline.name,
@@ -3103,7 +3085,7 @@ impl<S: Sink> ProjectWriter<S> {
                 let run = self.runs[a][k].clone();
                 let place = places::within(&self.airfoil_place(a), &places::run(run.number));
                 let airfoil = self.airfoils[a].clone();
-                let view = self.run_view(&run, &airfoil.outline.coordinates).map_err(|w| saving(w.at(&place)))?;
+                let view = self.run_view(&run, &airfoil.outline.coordinates).map_err(|w| w.at(&place))?;
                 self.buffer.extend_from_slice(if k == 0 { b"\n" } else { b",\n" });
                 self.json(&view)?;
                 self.written += weight_of(&run);
@@ -3183,21 +3165,20 @@ impl<S: Sink> ProjectWriter<S> {
 
     /// A search with its fits, checked as the reader checks it.
     fn write_search(&mut self, search: &Search, fits: &[Arc<Run>], points: &[Vec2], place: &str, first: bool) -> Result<()> {
-        let saving = |w: Wrong, place: &str| save_failed(&w.at(place).0);
-        self.numbers.search(search.number).map_err(|w| saving(w, place))?;
-        check_below(search.number, self.head.next_search, "next_search").map_err(|w| saving(w, place))?;
+        self.numbers.search(search.number).map_err(|w| w.at(place))?;
+        check_below(search.number, self.head.next_search, "next_search").map_err(|w| w.at(place))?;
         let (config, options) = (&search.spline_config, &search.optimization_config);
-        check_search_settings(config, options).map_err(|p| saving(Wrong::new("settings", p), place))?;
-        let settings = settings_view(config, options).map_err(|p| saving(Wrong::new("settings", p), place))?;
+        check_search_settings(config, options).map_err(|p| Wrong::new("settings", p).at(place))?;
+        let settings = settings_view(config, options).map_err(|p| Wrong::new("settings", p).at(place))?;
         if let Some(cut) = &search.cut {
-            check_cut(cut, points, config).map_err(|p| saving(Wrong::new("cut", p), place))?;
+            check_cut(cut, points, config).map_err(|p| Wrong::new("cut", p).at(place))?;
         }
         if fits.is_empty() {
-            return Err(saving(Wrong::new("", crate::i18n::t("core-check-no-fits")), place));
+            return Err(Wrong::new("", crate::i18n::t("core-check-no-fits")).at(place));
         }
         let o = &search.outcome;
         let counts = (|| Ok::<_, String>((whole("control_points", o.control_points)?, whole("fits", o.fits)?, whole("evaluations", o.evaluations)?)))();
-        let (control_points, fits_run, evaluations) = counts.map_err(|p| saving(Wrong::new("", p), place))?;
+        let (control_points, fits_run, evaluations) = counts.map_err(|p| Wrong::new("", p).at(place))?;
         let head = SearchView {
             number: search.number,
             date: &search.timestamp,
@@ -3219,9 +3200,9 @@ impl<S: Sink> ProjectWriter<S> {
         let mut views = Vec::with_capacity(fits.len());
         for fit in fits {
             let fit_place = places::within(place, &places::fit(fit.number));
-            views.push(self.fit_view(search, fit, points).map_err(|w| saving(w, &fit_place))?);
+            views.push(self.fit_view(search, fit, points).map_err(|w| w.at(&fit_place))?);
         }
-        check_ended_on(search, fits.iter().map(|f| &**f)).map_err(|w| saving(w, place))?;
+        check_ended_on(search, fits.iter().map(|f| &**f)).map_err(|w| w.at(place))?;
         self.buffer.extend_from_slice(if first { b"\n" } else { b",\n" });
         self.json(&head)?;
         self.buffer.pop();
