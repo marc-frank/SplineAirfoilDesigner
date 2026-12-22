@@ -308,8 +308,11 @@ mixing-menu-mix-selected = Ausgewählte Profile &mischen
 mixing-menu-adjust-row = Mischung bearbeiten
 mixing-menu-mix-selected-row = Ausgewählte Profile mischen
 mixing-adjust-why = Zuerst einen Mischungslauf anzeigen oder auswählen: „Mischung bearbeiten“ öffnet eine gespeicherte Mischung
-mixing-adjust-why-list = Zuerst eine Mischung in der Liste auswählen: „Mischung bearbeiten“ öffnet eine gespeicherte Mischung
 mixing-adjust-why-open = Diese Mischung ist auf dem Blatt
+# „Läufe“ in der Ansicht „Mischung“: eine weitere Mischung, und eine Kopie der in der Liste ausgewählten.
+mixing-menu-new = Neue &Mischung
+mixing-menu-duplicate-selected = Mischung dup&lizieren
+mixing-duplicate-why = Zuerst eine Mischung in der Liste auswählen
 mixing-select-first = Zuerst Profile oder Läufe in der Liste auswählen
 mixing-selected-no-fits = Die ausgewählten Profile haben noch keine Anpassungen zum Mischen: zuerst anpassen
 mixing-status-mixing =
