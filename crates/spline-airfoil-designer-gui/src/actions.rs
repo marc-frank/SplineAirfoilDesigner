@@ -286,6 +286,9 @@ pub struct Saving {
     path: PathBuf,
     /// The path becomes the project's file (Save project as).
     becomes: bool,
+    /// Over the project's file also where something else wrote it since
+    /// this window read it or last wrote it: the user said so.
+    replace: bool,
     /// The project's mark of its last change to be saved
     /// ([`crate::explorer::Projects::change`]) when the saving began: what
     /// changed since is not in the file.
@@ -2165,18 +2168,27 @@ impl App {
     ///
     /// A file that something else wrote since this window read it or last
     /// wrote it (another window, another program, a synchronised folder)
-    /// is saved over only when the user says so: the desktop asks before it
-    /// writes, the browser once the bytes are written and before they take
-    /// the file's place ([`Self::ask_to_replace_changed`]).
+    /// is saved over only when the user says so
+    /// ([`Self::ask_to_replace_changed`]): asked once the bytes are written
+    /// and before they take the file's place, as the file can change while
+    /// a question is open or the project is written; on the desktop also
+    /// before anything is written.
     pub fn save_project_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(path) = self.projects.path.clone().filter(|_| self.projects.file.is_some()) else {
             return self.save_project_as_then(then);
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.projects.seen.is_some_and(|seen| project::FileMark::of(&path).is_some_and(|now| now != seen)) {
+        if self.changed_elsewhere(&path) {
             return self.ask_to_replace_changed(path, then);
         }
         self.save_over(path, then, false);
+    }
+
+    /// Whether something else wrote the project's file `path` since this
+    /// window read it or last wrote it. A file that is gone is not changed.
+    /// Never in the browser, whose web/fs.js keeps its own marks and
+    /// answers [`SaveAnswer::Changed`].
+    fn changed_elsewhere(&self, path: &Path) -> bool {
+        self.projects.seen.is_some_and(|seen| project::FileMark::of(path).is_some_and(|now| now != seen))
     }
 
     /// Saves the project over its file `path`, a file of an older format
@@ -2335,11 +2347,10 @@ impl App {
     /// Saves the project to `path`: at once when it is written within a
     /// second, else in a dialog that shows how far the writing is and can
     /// cancel it. The file is of the project as it is now. `becomes`: the
-    /// path becomes the project's file. `replace`: the browser writes over
-    /// the file also where something else wrote it since this window read
-    /// it or last wrote it (the desktop asks before it begins). `then` goes
-    /// on once the file is written: at once, after the dialog, or when the
-    /// browser says it wrote it; not saved, nothing goes on.
+    /// path becomes the project's file. `replace`: over the file also where
+    /// something else wrote it since this window read it or last wrote it.
+    /// `then` goes on once the file is written: at once, after the dialog,
+    /// or when the browser says it wrote it; not saved, nothing goes on.
     fn begin_saving(&mut self, path: PathBuf, becomes: bool, replace: bool, then: Option<Box<dyn FnOnce(&mut App)>>) {
         if self.projects.file.is_none() {
             return;
@@ -2360,7 +2371,7 @@ impl App {
             self.saved_later.push(SavedLater { number, project: self.projects.id, change: self.projects.change, then: None });
         }
         let Some(file) = self.projects.file.as_mut() else { return };
-        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, change: self.projects.change, then };
+        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, replace, change: self.projects.change, then };
         // What is left of a save that will take under a second is written
         // now, but no faster than the file takes it: one the browser has
         // to catch up with goes on in the dialog.
@@ -2378,7 +2389,7 @@ impl App {
         if saving.given_up() {
             return self.set_status(i18n::s("actions-save-cancelled"));
         }
-        let Saving { writer, path, becomes, change, then } = saving;
+        let Saving { writer, path, becomes, replace, change, then } = saving;
         // A project the reader would refuse is not saved: the error says
         // where it is wrong ("Save failed: <place>: <problem>."). Nor is
         // one the file did not take ("Save failed: <why>").
@@ -2386,6 +2397,11 @@ impl App {
             Ok(sink) => sink,
             Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
+        // Before the bytes take the file's place, as the browser's page
+        // does (web/fs.js endSave).
+        if !becomes && !replace && self.changed_elsewhere(&path) {
+            return self.ask_to_replace_changed(path, then);
+        }
         match end_saving(sink) {
             // The browser saves it and says so later (`save_answered`):
             // what waits for the save waits for that answer.

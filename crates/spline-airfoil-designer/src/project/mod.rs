@@ -137,8 +137,8 @@ pub struct FileMark {
 
 impl FileMark {
     /// The file at `path` as it is now; none where there is no file or
-    /// the file system keeps no time of its last change.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// the file system keeps no time of its last change, and in the
+    /// browser.
     pub fn of(path: &Path) -> Option<FileMark> {
         let meta = std::fs::metadata(path).ok()?;
         Some(FileMark { modified: meta.modified().ok()?, len: meta.len() })

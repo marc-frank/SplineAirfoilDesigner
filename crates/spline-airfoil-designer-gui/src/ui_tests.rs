@@ -8046,6 +8046,69 @@ fn measures_that_arrive_during_a_save_leave_the_project_saved() {
     }
 }
 
+/// Another window writes the project's file while this one asks whether to
+/// convert its older format, or while this one writes the project a slice
+/// a frame: this one asks before it takes the file's place, and the file
+/// keeps what was written meanwhile unless Replace is pressed (review
+/// finding 805).
+#[test]
+fn a_file_changed_while_a_save_is_under_way_is_asked_about() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    const PYTHON: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("python.asfproj");
+    std::fs::write(&path, PYTHON).unwrap();
+    let names = || read_project(&path).airfoils.iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
+    let opened = |code: &str| {
+        let mut h = harness();
+        assert!(h.state_mut().open_project(&path));
+        h.state_mut().new_naca_airfoil(code, 41, true);
+        h.run_steps(2);
+        h
+    };
+    let save = |h: &mut Harness<'static, App>| {
+        h.state_mut().on_save_project();
+        h.run_steps(3);
+    };
+    let press = |h: &mut Harness<'static, App>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    };
+    let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message.contains("was changed by another window or program"));
+    let (mut a, mut b) = (opened("2408"), opened("4418"));
+    // a's question about the older format is open while b converts the file.
+    save(&mut a);
+    save(&mut b);
+    press(&mut b, "Convert python.asfproj");
+    assert!(b.state().dialog.is_none() && !b.state().projects.modified, "{}", b.state().status);
+    press(&mut a, "Convert python.asfproj");
+    assert!(asked(&a), "{}", a.state().status);
+    assert!(a.state().projects.modified);
+    assert!(names().contains(&"NACA 4418".into()) && !names().contains(&"NACA 2408".into()), "b's save stands: {:?}", names());
+    press(&mut a, "Replace python.asfproj");
+    assert!(a.state().dialog.is_none() && !a.state().projects.modified);
+    assert!(names().contains(&"NACA 2408".into()));
+    // Written a step a frame, the file changed before the end.
+    a.state_mut().new_naca_airfoil("6412", 41, true);
+    a.run_steps(2);
+    a.state_mut().file_slice = Duration::ZERO;
+    a.state_mut().on_save_project();
+    assert!(matches!(a.state().dialog, Some(Dialog::Saving(_))), "{}", a.state().status);
+    std::fs::write(&path, PYTHON).unwrap();
+    for _ in 0..10_000 {
+        if !matches!(a.state().dialog, Some(Dialog::Saving(_))) {
+            break;
+        }
+        a.run_steps(1);
+    }
+    assert!(asked(&a), "{}", a.state().status);
+    assert_eq!(std::fs::read(&path).unwrap(), PYTHON, "the file is as it was written meanwhile");
+    a.run_steps(2);
+    press(&mut a, "Cancel");
+    assert!(a.state().projects.modified && a.state().status == "Save cancelled");
+}
+
 /// The project that is open, opened again (Open recent) with changes not
 /// saved: Save writes them to its file, which then holds the project as it
 /// is, not what was read before the question. So the project stays open
