@@ -4972,3 +4972,31 @@ fn the_list_s_keys_start_from_the_mix_on_the_sheet() {
     h.run_steps(3);
     assert_eq!((stored(&mut h).0, selected(&h)), (second, vec![MixRow::Stored(second)]));
 }
+
+/// With the only fit of the project deleted, an airfoil chosen for the
+/// draft says on its name and its lock that there are no fits to mix
+/// (review finding 53).
+#[test]
+fn a_dimmed_airfoil_says_that_no_fit_is_left() {
+    let (mut h, keys) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let number = h.state().shown_run().expect("the fit's run");
+    h.state_mut().set_mode(Mode::Mixing);
+    assert!(h.state_mut().choose_airfoil(keys[0]));
+    h.run_steps(3);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(number));
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen.len(), 1);
+    assert_eq!(h.state().mix_group(), None);
+    let why = "No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)";
+    let column = h.state().mix.column_rect.unwrap();
+    for label in ["naca2412", "Lock the weight of naca2412"] {
+        let at = rects_of(&h, label).into_iter().find(|r| column.contains(r.center())).unwrap_or_else(|| panic!("no {label:?}"));
+        assert_eq!(tooltips_at(&mut h, at.center()), [why], "{label}");
+    }
+}
