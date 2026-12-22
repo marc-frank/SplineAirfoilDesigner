@@ -1633,7 +1633,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   first, empty whenever it opens) of 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
-  added is dimmed with its reason in its tooltip. It stays open while
+  added is dimmed with its reason in its tooltip. Enter adds the first
+  that can be and empties the search for the next. It stays open while
   airfoils are added, where it was when its button is no longer on
   screen (the invitation gone with the first airfoil, the column hidden).
   With the list of the mixes hidden, the status line's chevron that shows
