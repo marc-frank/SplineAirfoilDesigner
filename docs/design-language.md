@@ -164,7 +164,12 @@ the foot of the left gutter, "y/c" under the focus line. Another airfoil
 of about the size of the one before (neither twice the other) where the
 view shows it keeps the view; one elsewhere or of another size (in
 millimetres after a unit chord) is fitted.
-Autoscale leaves 16 points round the data. F6 or a click gives it the
+Autoscale leaves 16 points round the data, and with the comb on round its
+teeth, up to an airfoil half as large as without them. While the view
+follows its data it is fitted again when the comb is switched on or off,
+its quantity, law, scale or density changes, the frame is resized under it
+or its teeth need more room (`MainPlot::comb_room`); needing less they
+keep it, so the view does not move at each step of a fit. F6 or a click gives it the
 keys (nothing marks it, so nothing covers the plot): arrows pan 48 points, + and -
 zoom about the centre, 0 autoscales. Its keys are not typing: the
 window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the

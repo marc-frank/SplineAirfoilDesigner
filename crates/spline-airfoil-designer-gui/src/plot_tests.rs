@@ -62,6 +62,107 @@ fn drag(h: &mut Harness<'static, App>, button: egui::PointerButton, from: egui::
     h.run_steps(2);
 }
 
+/// How far the comb on screen comes to the profile's plot area's edges:
+/// the least distance of a tooth's end inside it, negative past it.
+fn comb_clearance(h: &Harness<'static, App>) -> f32 {
+    let plot = &h.state().main_plot;
+    let (frame, shown) = (profile_frame(h), plot.view.shown.unwrap());
+    let scale = f64::from(frame.width()) / shown.width();
+    let teeth = plot.comb_teeth.as_ref().expect("the comb");
+    let law = plot.comb.law;
+    let length = |value: f64| {
+        if plot.comb.auto {
+            let unit = f64::from(size::COMB_MEDIAN) / scale / law.length(teeth.reference, teeth.reference);
+            let most = if law == crate::plots::CombLaw::Linear { f64::from(size::COMB_CLIP) / scale } else { f64::INFINITY };
+            (unit * law.length(value, teeth.reference)).clamp(-most, most)
+        } else {
+            teeth.chord.length * plot.comb.height * law.length(value, 1.0)
+        }
+    };
+    teeth.sections.iter().flatten().fold(f32::INFINITY, |least, t| {
+        let tip = t.base + t.normal * length(t.value);
+        let x = frame.left() + ((tip.x - shown.min()[0]) * scale) as f32;
+        let y = frame.bottom() - ((tip.y - shown.min()[1]) * scale) as f32;
+        least.min(x - frame.left()).min(frame.right() - x).min(y - frame.top()).min(frame.bottom() - y)
+    })
+}
+
+/// While the comb is on, the view that follows its data has the whole comb
+/// in it with the margin round the data, the nose's long teeth too: as the
+/// comb is switched on, under either law and scale, in a small window, with
+/// the comb on before the fit, after another run is shown, and after
+/// Autoscale of a zoomed view. Switched off, the view is as without it; a
+/// view the user zoomed stays as it is (review finding 287).
+#[test]
+fn the_automatic_view_holds_the_comb() {
+    use crate::plots::CombLaw;
+    for (w, ht) in [(1500.0, 950.0), (1200.0, 1000.0)] {
+        let mut h = harness_of(w, ht);
+        fitted(&mut h, "2412", 10);
+        let without = h.state().main_plot.view.shown.unwrap();
+        let comb = |h: &mut Harness<'static, App>, on: bool, law: CombLaw, auto: bool| {
+            let plot = &mut h.state_mut().main_plot;
+            (plot.comb_on, plot.comb.law, plot.comb.auto) = (on, law, auto);
+            plot.refresh_comb();
+            h.run_steps(4);
+        };
+        let whole = |h: &Harness<'static, App>, when: &str| {
+            assert!(h.state().main_plot.view.follow, "{when} at {w}: the view follows");
+            let clear = comb_clearance(h);
+            assert!(clear >= size::AUTOSCALE_MARGIN - 1.0, "{when} at {w}: the comb comes to {clear} points of the edge");
+        };
+        for (law, auto) in [(CombLaw::Compressed, true), (CombLaw::Linear, true), (CombLaw::Compressed, false)] {
+            comb(&mut h, true, law, auto);
+            whole(&h, &format!("{law:?}, automatic {auto}"));
+            shot(&mut h, &format!("comb_{law:?}_{auto}_{w}"));
+        }
+        comb(&mut h, false, CombLaw::Compressed, true);
+        assert_eq!(h.state().main_plot.view.shown.unwrap(), without, "the comb off at {w}");
+        // A zoomed view is the user's, until it is autoscaled.
+        let at = profile_frame(&h).center();
+        wheel(&mut h, at, egui::Modifiers::NONE);
+        h.run_steps(2);
+        let zoomed = h.state().main_plot.view.shown.unwrap();
+        comb(&mut h, true, CombLaw::Compressed, true);
+        assert_eq!(h.state().main_plot.view.shown.unwrap(), zoomed, "zoomed at {w}");
+        double_click_at(&mut h, at.x, at.y);
+        h.run_steps(3);
+        whole(&h, "autoscaled");
+        // Another run of it, fitted with the comb on, and the first again.
+        fit(&mut h, 14);
+        whole(&h, "another fit");
+        h.state_mut().select_run(Row::Run(1));
+        h.run_steps(3);
+        whole(&h, "the first run again");
+        // The window made narrower.
+        h.set_size(egui::vec2(w - 150.0, ht));
+        h.run_steps(5);
+        whole(&h, "narrower");
+    }
+    // The comb on before the first fit.
+    let mut h = harness();
+    h.state_mut().main_plot.comb_on = true;
+    fitted(&mut h, "4415", 12);
+    assert!(h.state().main_plot.view.follow && comb_clearance(&h) >= size::AUTOSCALE_MARGIN - 1.0, "{}", comb_clearance(&h));
+}
+
+/// However long the comb's teeth are drawn (a fixed scale), the automatic
+/// view draws the airfoil at least half as large as without the comb.
+#[test]
+fn a_long_comb_leaves_the_airfoil_half_of_the_view() {
+    let mut h = harness();
+    fitted(&mut h, "2412", 10);
+    let plot = &mut h.state_mut().main_plot;
+    (plot.comb_on, plot.comb.auto, plot.comb.law, plot.comb.height) = (true, false, crate::plots::CombLaw::Linear, 1.0);
+    plot.refresh_comb();
+    h.run_steps(4);
+    let data = &h.state().main_plot.drawn.data;
+    let (left, right) = data.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), q| (l.min(q.x), r.max(q.x)));
+    let frame = profile_frame(&h);
+    let half = (frame.width() - 2.0 * size::AUTOSCALE_MARGIN) / 2.0;
+    assert!(right - left >= half * 0.95 && frame.expand(0.5).x_range().contains(left) && frame.expand(0.5).x_range().contains(right), "{left}..{right} in {frame:?}");
+}
+
 /// Every compared run whose line is in view has its label whole inside the
 /// plot area, 13 points or more from the next, wherever the profile is
 /// zoomed to: the lower side, the upper side, the nose and the trailing
