@@ -791,7 +791,7 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
                 first_is_row |= i == 0;
             }
             None if i == 0 => name = Some(name_of_line(first_line)),
-            None if !rows.is_empty() && content.chars().any(char::is_numeric) => skipped_lines.push(*line),
+            None if !rows.is_empty() && content.chars().any(|c| c.is_ascii_digit()) => skipped_lines.push(*line),
             None => {}
         }
     }
@@ -1471,10 +1471,10 @@ mod tests {
     /// is kept by its number, so the load window can say that it is left
     /// out: a letter O for a zero, a lone number, prose with a date after
     /// the points. Lines before the first point (the name, comments) and
-    /// lines without a digit are not (review finding 188).
+    /// lines without a digit (a fraction sign is none) are not (review finding 188).
     #[test]
     fn lines_with_digits_but_no_point_are_named() {
-        let a = parse("NACA 0012, 2nd try\nRe 100000\n1 0\n0.5 0.06\nO.0000 0.0000\n0.5 -0.06\nlower 2\n1 0\n0.25\nlower surface\nDrawn 9/11/14\n");
+        let a = parse("NACA 0012, 2nd try\nRe 100000\n1 0\n0.5 0.06\nO.0000 0.0000\n0.5 -0.06\nlower 2\n1 0\n0.25\nlower surface\nDrawn 9/11/14\n\u{bd} chord\n");
         assert_eq!(a.skipped_lines, [5, 7, 9, 11]);
         assert_eq!(a.coords.len(), 4);
         assert!(parse("t\n1 0\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n").skipped_lines.is_empty());
