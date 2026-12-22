@@ -1268,14 +1268,17 @@ impl App {
         self.tolerance_source = Some(source);
     }
 
-    /// Edit > Paste airfoil: a file on the clipboard, or coordinates as text.
+    /// Edit > Paste airfoil: files and folders on the clipboard, as a drop
+    /// of them opens, else its text ([`App::paste_text`]). In the browser
+    /// the text alone.
     pub fn on_paste(&mut self) {
         if self.refused(Command::Paste) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        match crate::parent::clipboard_text() {
-            Ok(text) => self.paste_text(&text),
+        match crate::parent::clipboard() {
+            Ok((files, text)) if files.is_empty() => self.paste_text(&text),
+            Ok((files, _)) => self.open_airfoil_paths(&files),
             Err(why) => self.fail(tf("actions-clipboard-unread", &[("reason", clause(&why).into())])),
         }
         // The browser answers later (crate::web::Incoming::Text or Failed).

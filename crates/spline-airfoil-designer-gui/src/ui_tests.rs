@@ -6003,6 +6003,61 @@ fn airfoils_long_to_read_are_read_behind_a_progress_bar() {
     assert_eq!(points(&threads), points(&at_once), "read as on one thread");
 }
 
+/// Files copied in a file manager are pasted as a drop of them opens:
+/// from the menu, and by Ctrl+V. The clipboard then holds no text, so the
+/// toolkit takes the key's press and says nothing of it: its release
+/// pastes. A press it told of, of text pasted already, pastes once
+/// (review finding 179).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn files_on_the_clipboard_are_pasted() {
+    use crate::parent::CLIPBOARD;
+    let (dir, [a, b, _]) = airfoil_folder();
+    let release = |h: &mut Harness<'static, App>, modifiers| {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::V, physical_key: None, pressed: false, repeat: false, modifiers });
+        h.run_steps(3);
+    };
+    let ctrl = egui::Modifiers::COMMAND;
+    let mut h = harness();
+    h.run_steps(2);
+    CLIPBOARD.set((vec![a.clone(), b], String::new()));
+    h.state_mut().on_paste();
+    h.run_steps(2);
+    assert_eq!(load_many_window(&h).files.len(), 2, "the menu's item");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    CLIPBOARD.set((vec![dir.path().to_path_buf()], String::new()));
+    release(&mut h, ctrl);
+    assert_eq!(load_many_window(&h).files.len(), 3, "a folder, by the keys");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    // Ctrl let go of before V.
+    CLIPBOARD.set((vec![a], String::new()));
+    h.input_mut().events.push(egui::Event::ModifiersChanged(ctrl));
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+    release(&mut h, egui::Modifiers::NONE);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::ReadReport(_))), "one file alone");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    // The release of a V pressed without Ctrl pastes nothing.
+    release(&mut h, egui::Modifiers::NONE);
+    assert!(h.state().dialog.is_none());
+    // Text the press pasted already is not pasted again by the release.
+    CLIPBOARD.set((Vec::new(), "no points".into()));
+    h.input_mut().events.push(egui::Event::Paste("no points".into()));
+    h.run_steps(2);
+    assert!(h.state().status.starts_with("No airfoil coordinates on the clipboard"), "{}", h.state().status);
+    h.state_mut().status.clear();
+    release(&mut h, ctrl);
+    assert_eq!(h.state().status, "");
+    // An empty clipboard says so.
+    CLIPBOARD.set((Vec::new(), String::new()));
+    release(&mut h, ctrl);
+    assert!(h.state().status.starts_with("No airfoil coordinates on the clipboard"), "{}", h.state().status);
+}
+
 /// Dropping several airfoil files, or a folder, opens them in the load
 /// window for several files.
 #[test]
