@@ -737,6 +737,9 @@ pub fn install(ctx: &egui::Context, temperature: i32) {
             ..egui::style::ScrollStyle::solid()
         };
         style.interaction.tooltip_delay = 0.4;
+        // Menus, lists, tooltips and popovers are there at once: egui
+        // fades every floating area in over this time.
+        style.animation_time = 0.0;
         style.text_styles = text_styles();
     });
 }

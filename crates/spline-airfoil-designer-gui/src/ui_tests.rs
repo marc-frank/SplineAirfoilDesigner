@@ -19003,3 +19003,19 @@ fn nothing_runs_over_the_autoscale_button_and_the_zoom_readout() {
     }
     shot(&mut h, "autoscale_over_the_marks");
 }
+
+
+/// Menus, lists, tooltips and popovers are there at once: the theme leaves
+/// egui no time to fade them in (review finding 337). Read off a bare
+/// context: the test windows set the time to 0 themselves.
+#[test]
+fn nothing_fades_in() {
+    let ctx = egui::Context::default();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        assert!(ctx.style_of(theme).animation_time > 0.0, "egui's own default");
+    }
+    crate::theme::install(&ctx, 0);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        assert_eq!(ctx.style_of(theme).animation_time, 0.0);
+    }
+}
