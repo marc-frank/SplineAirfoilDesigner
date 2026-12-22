@@ -163,8 +163,9 @@ pub struct App {
     pub trace_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
-    /// The title of the bar's menu that Alt and its letter opened: it has
-    /// the keys while the menu is open, and gives them up as it closes.
+    /// The title of the bar's menu that Alt and its letter opened: it takes
+    /// the keys as the menu opens (the arrows then move them to the menu's
+    /// items), and gives them up, if it still has them, as the menu closes.
     menu_by_key: Option<egui::Id>,
     /// Whether a text field had the keys as the last frame ended: Esc is
     /// then the field's, though egui has taken the focus away for it by the
