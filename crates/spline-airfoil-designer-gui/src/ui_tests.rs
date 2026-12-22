@@ -15801,25 +15801,55 @@ fn a_point_picked_with_the_report_folded_can_be_copied() {
     assert!(h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == &row)));
 }
 
-/// Touch releases also remove the pointer in the same frame.
+/// A finger's tap at `pos`: its release also removes the pointer, in the
+/// same frame.
+fn tap(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    for pressed in [true, false] {
+        let events = &mut h.input_mut().events;
+        events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        if !pressed { events.push(egui::Event::PointerGone); }
+        events.push(egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), pos, force: None,
+            phase: if pressed { egui::TouchPhase::Start } else { egui::TouchPhase::End },
+        });
+        h.step();
+    }
+    h.run_steps(2);
+}
+
+/// A tap on a run's dot in the runs chart selects and shows the run, as a
+/// click does.
+#[test]
+fn a_tap_shows_a_run_of_the_chart() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    let points = h.state().comparison.drawn_points.clone();
+    assert!(points.len() > 1);
+    let at = |h: &Harness<'static, App>| (h.state().shown_run(), h.state().projects.selected.iter().copied().collect::<Vec<_>>());
+    let mut clicked = Vec::new();
+    for tapped in [false, true] {
+        for (_, pos) in &points {
+            if tapped {
+                tap(&mut h, *pos);
+            } else {
+                click_at(&mut h, pos.x, pos.y);
+                h.run_steps(2);
+            }
+            clicked.push(at(&h));
+        }
+    }
+    let (clicks, taps) = clicked.split_at(points.len());
+    assert!(clicks.windows(2).any(|w| w[0] != w[1]), "the dots are of several runs");
+    assert_eq!(taps, clicks);
+}
+
+/// The profile and the trace take a tap as a click.
 #[test]
 fn a_tap_selects_a_point_without_hover() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
-    let tap = |h: &mut Harness<'static, App>, pos| {
-        for pressed in [true, false] {
-            let events = &mut h.input_mut().events;
-            events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
-            if !pressed { events.push(egui::Event::PointerGone); }
-            events.push(egui::Event::Touch {
-                device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), pos, force: None,
-                phase: if pressed { egui::TouchPhase::Start } else { egui::TouchPhase::End },
-            });
-            h.step();
-        }
-        h.run_steps(2);
-    };
     let at = h.state().main_plot.drawn.data[25];
     tap(&mut h, at);
     assert_eq!(h.state().probe.pinned(), Some(25));

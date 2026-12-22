@@ -2342,9 +2342,7 @@ impl MainPlot {
     /// (the probe; a click pins it), a compared run's line or label (its
     /// tooltip; a click shows it).
     fn hover(&mut self, ui: &mut Ui, p: &Palette, response: &Response, facts: &ProfileFacts, drawn: &mut Drawn) {
-        // On touch release the pointer is already gone, but the click
-        // still carries the position where the finger lifted.
-        let Some(at) = response.hover_pos().or_else(|| response.interact_pointer_pos().filter(|_| response.clicked())) else { return };
+        let Some(at) = pointed_at(response) else { return };
         let Some(transform) = drawn.transform else { return };
         let frame = *transform.frame();
         let painter = ui.painter_at(frame);
@@ -3123,7 +3121,7 @@ impl ComparisonPlot {
         }
         // The run under the pointer: its tooltip, and where runs are picked
         // a click selects it.
-        let near = response.hover_pos().and_then(|at| {
+        let near = pointed_at(&response).and_then(|at| {
             screen
                 .iter()
                 .filter(|(i, s)| *i < self.labels.len() && s.distance(at) <= PICK_RADIUS)
@@ -3151,6 +3149,12 @@ impl ComparisonPlot {
         });
         clicked.then_some(ChartPick::Clicked(near))
     }
+}
+
+/// Where a plot is pointed at. When a finger lifts, the pointer is already
+/// gone, but the click still carries the position where it lifted.
+fn pointed_at(response: &Response) -> Option<Pos2> {
+    response.hover_pos().or_else(|| response.interact_pointer_pos().filter(|_| response.clicked()))
 }
 
 /// A box select's fill: ink at this share.
