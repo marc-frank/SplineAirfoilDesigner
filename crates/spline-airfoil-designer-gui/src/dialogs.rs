@@ -17,7 +17,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_airfoil_designer::formatting::{format_count_with, number};
+use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -1709,7 +1709,7 @@ impl App {
     }
 
     /// The load window for several files: the list of them, the file
-    /// selected in it as the load window shows one, the boxes that place
+    /// selected in it as the load window shows one, the box that aligns
     /// them all; Load {n} airfoils, Cancel. The list takes the keys first;
     /// Enter loads, also on a check box.
     fn load_many_dialog(&mut self, ctx: &egui::Context, p: &Palette, many: &mut LoadMany) -> bool {
@@ -2405,8 +2405,8 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
                             &[("source", r.source.as_str().into()), ("count", i18n::count(points)), ("mistakes", i18n::count(m))],
                         ),
                     };
-                    let mistakes = if mistakes == 0 { String::new() } else { format_count_with(mistakes, "", "").trim_end().to_string() };
-                    FileLine { name: r.source.clone(), points: format_count_with(points, "", "").trim_end().to_string(), mistakes, tip, read: true }
+                    let mistakes = if mistakes == 0 { String::new() } else { i18n::grouped(mistakes) };
+                    FileLine { name: r.source.clone(), points: i18n::grouped(points), mistakes, tip, read: true }
                 }
                 Err(u) => FileLine { name: u.source.clone(), points: String::new(), mistakes: String::new(), tip: u.reason.clone(), read: false },
             })
@@ -3033,7 +3033,6 @@ mod tests {
     fn long_paths_and_names_are_cut_where_they_stay_readable() {
         use super::cut_name;
         use crate::fonts::layout_width;
-        use eframe::egui;
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let base = egui::FontId::proportional(crate::theme::typeface::BASE);
