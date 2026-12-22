@@ -399,15 +399,16 @@ impl App {
         let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), font, color);
         job.wrap = egui::text::TextWrapping::truncate_at_width((right - count_width - size::LABEL_GAP - at).max(0.0));
         let galley = ui.painter().layout_job(job);
+        let cut = galley.elided;
         ui.painter().galley(egui::pos2(at, row.center().y - galley.size().y / 2.0), galley, color);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-        match why {
-            Some(why) => {
-                response.on_hover_text(why);
-                false
-            }
-            None => response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked(),
+        let mut response = if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response };
+        // The whole name where it was cut, and why it cannot be added.
+        let tip = [cut.then_some(name), why.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("\n");
+        if !tip.is_empty() {
+            response = response.on_hover_text(tip);
         }
+        response.clicked()
     }
 
     /// Nothing chosen: the invitation, centred on the sheet: "Add airfoils
