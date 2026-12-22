@@ -1457,7 +1457,18 @@ impl<R: RowKey> Grid<R> {
                             ui.painter().rect_filled(row, 0.0, p.raised);
                         }
                         let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
-                        if widgets::checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color)).changed() {
+                        // The count at the right, before it the profile;
+                        // the name has the room these leave.
+                        let count = crate::fonts::layout_width(ui, &grouped(v.count), &FontId::proportional(typeface::BASE));
+                        let mut end = row.right() - size::CELL_PADDING - count - size::LABEL_GAP;
+                        let profile = outlines[k].as_ref().map(|outline| {
+                            let [pw, ph] = size::PROFILE;
+                            let at = Rect::from_min_size(egui::pos2(end - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
+                            end = at.left() - size::LABEL_GAP;
+                            (outline, at)
+                        });
+                        let most = end - cell.cursor().left();
+                        if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
                             keep(popup, false, &mut said);
                             if checked {
                                 popup.excluded.remove(&v.text);
@@ -1466,12 +1477,8 @@ impl<R: RowKey> Grid<R> {
                             }
                             said = Some(None);
                         }
-                        let count = grouped(v.count);
                         count_at(ui, row, v.count);
-                        if let Some(outline) = &outlines[k] {
-                            let w = crate::fonts::layout_width(ui, &count, &FontId::proportional(typeface::BASE));
-                            let [pw, ph] = size::PROFILE;
-                            let at = Rect::from_min_size(egui::pos2(row.right() - size::CELL_PADDING - w - size::LABEL_GAP - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
+                        if let Some((outline, at)) = profile {
                             crate::profiles::paint(ui.painter(), at, outline, p.pencil);
                         }
                     }

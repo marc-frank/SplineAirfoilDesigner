@@ -483,14 +483,26 @@ pub fn checkbox_width(ui: &Ui, text: &str) -> f32 {
 /// A checkbox that can show a bar: some of what it stands for checked. It
 /// is its 14 box and its text; the row it stands in is the control height.
 pub fn tristate_checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text: impl Into<RichText>) -> Response {
+    checkbox_in(ui, p, checked, partly, text.into(), f32::INFINITY)
+}
+
+/// A checkbox at most `most` wide: a longer text is cut with an ellipsis,
+/// and whole for a screen reader and on hover.
+pub fn cut_checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, text: impl Into<RichText>, most: f32) -> Response {
+    checkbox_in(ui, p, checked, false, text.into(), most)
+}
+
+fn checkbox_in(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text: RichText, most: f32) -> Response {
     const BOX: f32 = size::CHECK_BOX;
-    let text: RichText = text.into();
     let state = state(ui);
     let enabled = state == State::Live;
     let width = checkbox_width(ui, text.text());
+    let cut = width > most;
+    let width = width.min(most);
     let color = if enabled { p.ink } else { p.disabled };
     let name = text.text().to_string();
-    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+    let wrap = if cut { egui::TextWrapMode::Truncate } else { egui::TextWrapMode::Extend };
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(wrap), width - BOX - size::LABEL_GAP, egui::TextStyle::Body);
     let height = galley.size().y.max(BOX);
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     // The pointer, Space and a screen reader's click check and clear it.
@@ -532,7 +544,12 @@ pub fn tristate_checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: b
         Glyph::Check.paint(ui.painter(), indicator.center(), BOX, p.sheet);
     }
     ui.painter().galley(egui::pos2(indicator.right() + size::LABEL_GAP, rect.center().y - galley.size().y / 2.0), galley, color);
-    response.on_hover_cursor(egui::CursorIcon::Default)
+    let response = response.on_hover_cursor(egui::CursorIcon::Default);
+    if cut {
+        response.on_hover_text(name)
+    } else {
+        response
+    }
 }
 
 /// A scroll bar in `track`, down it or (`sideways`) along it, for a view
