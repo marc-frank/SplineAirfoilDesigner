@@ -13,7 +13,7 @@ use crate::chain::largest_extent;
 use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
 use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
-use crate::linalg::pinv;
+use crate::linalg::CompleteOrthogonal;
 use crate::{bail, Result, Vec2};
 
 /// Analytic NACA 4-digit section parameterized by `σ = √x`, which makes the
@@ -206,9 +206,12 @@ fn window_residuals(points: &[Vec2]) -> Vec<f64> {
             continue;
         }
         let v = DMatrix::from_fn(WINDOW, DEGREE + 1, |i, j| x[i].powi(j as i32));
-        let hat = &v * pinv(&v, 1e-15);
-        let fitted: f64 = (0..WINDOW).map(|k| hat[(half, k)] * y[k]).sum();
-        let leverage = (1.0 - hat[(half, half)]).max(1e-12);
+        // The polynomials fitted to the points and to 1 at the centre alone:
+        // at the centre, where x is 0, their constant terms.
+        let sides = DMatrix::from_fn(WINDOW, 2, |i, k| if k == 0 { y[i] } else { f64::from(i == half) });
+        let polynomials = CompleteOrthogonal::new(&v, 1e-15).solve(&sides);
+        let (fitted, hat) = (polynomials[(0, 0)], polynomials[(0, 1)]);
+        let leverage = (1.0 - hat).max(1e-12);
         residuals.push(((y[half] - fitted) / leverage.sqrt()).abs());
     }
     residuals

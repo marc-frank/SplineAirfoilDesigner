@@ -12,7 +12,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::basis::{basis_matrix, distinct, linspace, runs};
 use crate::curve::BSpline;
-use crate::linalg::{lstsq, matrix_to_points};
+use crate::linalg::{matrix_to_points, CompleteOrthogonal};
 use crate::numfmt::{exponent_upper, shortest};
 use crate::quadrature::{gauss_legendre, on_interval};
 use crate::{bail, Error, Result, Vec2};
@@ -658,7 +658,8 @@ fn remove_knot(curve: &BSpline, u: f64) -> Option<BSpline> {
     let a = basis_matrix(&x, &new_t, k, 0);
     let target = curve.points(&x);
     let b = DMatrix::from_fn(x.len(), 2, |i, c| target[i][c]);
-    let mut control = matrix_to_points(&lstsq(&a, &b));
+    let cutoff = f64::EPSILON * a.nrows().max(a.ncols()) as f64;
+    let mut control = matrix_to_points(&CompleteOrthogonal::new(&a, cutoff).solve(&b));
     let candidate = BSpline { degree: k, knots: new_t.clone(), control_points: control.clone() };
     let check = linspace(new_t[0], new_t[new_t.len() - 1], 20 * new_t.len());
     let scale = target.iter().fold(1.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
@@ -714,6 +715,35 @@ mod tests {
         for v in linspace(0.0, 1.0, 11) {
             let feet = crate::diagnostics::project(&[a.point(v), b.point(v)], &merged);
             assert!(feet.iter().all(|(_, d)| *d < 1e-9));
+        }
+    }
+
+    /// The knot of a junction joined with C3 keeps the multiplicity that
+    /// continuity needs, degree - 3, at a high degree too. (Two Bezier
+    /// sections of degree 26 kept it at 26, which some CAD programs split
+    /// the curve at: the pseudo-inverse times the right-hand side lost more
+    /// digits than the test of a removed knot allows.)
+    #[test]
+    fn a_merged_junction_keeps_the_multiplicity_its_continuity_needs() {
+        for degree in [5, 26, 30] {
+            // One curve cut in two by knots inserted to the degree.
+            let points = (0..=degree).map(|i| i as f64 / degree as f64).map(|x| Vec2::new(x, 0.3 * (3.0 * x).sin())).collect();
+            let mut whole = BSpline::uniform(degree, points).unwrap();
+            for _ in 0..degree {
+                whole = whole.insert_knot(0.5).unwrap();
+            }
+            let half = |knots: Vec<f64>, points: &[Vec2]| BSpline::new(degree, knots, points.to_vec()).unwrap();
+            let ends = |a: f64, b: f64| [vec![a; degree + 1], vec![b; degree + 1]].concat();
+            let (a, mut b) = (half(ends(0.0, 0.5), &whole.control_points[..=degree]), half(ends(0.5, 1.0), &whole.control_points[degree..]));
+            // The fourth derivative jumps, the first three agree.
+            b.control_points[4].y += 0.01;
+            let merged = merge_curves(&[a.clone(), b.clone()]).unwrap();
+            let inside = merged.knots[degree + 1..merged.knots.len() - degree - 1].len();
+            assert_eq!(inside, degree - 3, "degree {degree}");
+            for v in linspace(0.0, 0.5, 11) {
+                let feet = crate::diagnostics::project(&[a.point(v), b.point(0.5 + v)], &merged);
+                assert!(feet.iter().all(|(_, d)| *d < 1e-9), "degree {degree}: {feet:?}");
+            }
         }
     }
 }
