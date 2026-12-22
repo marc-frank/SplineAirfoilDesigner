@@ -359,7 +359,10 @@ impl App {
             };
             crate::profiles::paint(ui.painter(), at.profile, &outline, color);
         }
-        let why_out = (!active).then(|| self.mix_group().map(|g| self.group_words("mixing-unfitted-row", g, &[])).unwrap_or_default());
+        let why_out = (!active).then(|| match self.mix_group() {
+            Some(group) => self.group_words("mixing-unfitted-row", group, &[]),
+            None => i18n::t("mixing-why-no-fits"),
+        });
         let marked = active && facts.off_chord;
         let items = self.fit_items(i);
         let mut room = at.name;
