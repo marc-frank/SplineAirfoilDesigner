@@ -10488,6 +10488,55 @@ fn load_settings_keeps_the_runs_junctions() {
     assert!(h.query_by_label(&format!("Same as run {number}")).is_some());
 }
 
+/// Undo brings back what the rules changed with a setting: the end of a
+/// degree sweep cut for few control points, and the degree a junction's
+/// own continuity raised (review finding 62).
+#[test]
+fn undo_brings_back_what_the_rules_cut() {
+    let undone = |start: &dyn Fn(&mut crate::settings::Settings), change: &dyn Fn(&mut crate::settings::Settings)| {
+        let mut h = harness();
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        let steps = [start, change].map(|f| {
+            h.state_mut().as_one_step(|app| f(&mut app.settings));
+            h.run_steps(2);
+            let s = &h.state().settings;
+            (s.degree.values(), s.control_points.value.value, s.junction_specs())
+        });
+        // Twice, as a redo and an undo store what they restored.
+        for k in [0, 1, 0] {
+            if k == 0 {
+                h.state_mut().undo();
+            } else {
+                h.state_mut().redo();
+            }
+            h.run_steps(2);
+            let s = &h.state().settings;
+            assert_eq!((s.degree.values(), s.control_points.value.value, s.junction_specs()), steps[k]);
+        }
+        steps
+    };
+    let steps = undone(
+        &|s| {
+            s.control_points.value.set(20);
+            s.degree.value.set(3);
+            s.degree.toggle(true);
+            s.degree.end.set(8);
+        },
+        &|s| s.control_points.value.set(6),
+    );
+    assert_eq!((&steps[0].0, &steps[1].0), (&(3..=8).collect(), &(3..=5).collect()));
+    let steps = undone(
+        &|s| {
+            s.continuity = 1;
+            s.degree.value.set(2);
+            s.control_points.value.set(12);
+        },
+        &|s| s.set_junction(0, Some("G3")),
+    );
+    assert_eq!((&steps[0].0, &steps[1].0), (&vec![2], &vec![3]));
+}
+
 /// Saves the settings column's head row and state line when
 /// `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
 fn head_shot(h: &mut Harness<'static, App>, name: &str) {
