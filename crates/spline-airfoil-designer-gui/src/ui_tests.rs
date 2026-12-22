@@ -8804,6 +8804,11 @@ fn bezier_sections_are_fitted_and_searched() {
         assert_eq!(fits.iter().filter(within).map(|r| r.spline_config.degree).min(), Some(result.spline_config.degree));
         assert_eq!(app.fit().unwrap().degree, result.spline_config.degree);
         assert_eq!(search.outcome.control_points, result.spline_config.degree + 1);
+        // Its row says the degree of that fit, not the one it started from.
+        let cells = app.search_cells(search).unwrap();
+        let cell = |name: &str| cells[crate::runs::column_named(name).unwrap()].1.clone();
+        assert_ne!(result.spline_config.degree, search.spline_config.degree);
+        assert_eq!((cell("Degree"), cell("Control points")), (result.result.degree.to_string(), (result.result.degree + 1).to_string()));
     }
     shot(&mut h, "b_bezier_search");
     // A run's settings bring the option back.
@@ -20620,4 +20625,28 @@ fn the_temperature_slider_is_neutral_near_its_middle() {
     std::thread::sleep(Duration::from_millis(80));
     h.run_steps(2);
     assert_eq!(h.state().temperature, -6, "farther off it is the pointer's value");
+}
+
+/// A search's row says in Converged whether the fit it ended on converged,
+/// as the report does; that it missed its tolerance is said by its lamp
+/// (review finding 29).
+#[test]
+fn a_search_that_missed_its_tolerance_says_its_fit_converged() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 11, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let app = h.state();
+    let search = app.projects.searches().last().unwrap();
+    assert!(!search.outcome.met && !search.outcome.cancelled, "{}", search.outcome.message);
+    assert!(app.projects.search_result(search).unwrap().result.converged, "the fit it ended on converged");
+    let cells = app.search_cells(search).unwrap();
+    assert_eq!(cells[crate::runs::column_named("Converged").unwrap()].1, "yes");
+    assert_eq!(crate::runs::search_attention(search), Some(crate::runs::Attention::Missed));
 }
