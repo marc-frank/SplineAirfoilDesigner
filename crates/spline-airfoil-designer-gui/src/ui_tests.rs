@@ -1933,7 +1933,7 @@ fn the_report_has_tables_of_the_points() {
     let first = h.get_by_label(rows[0].join(" ").as_str()).rect();
     let second = h.get_by_label(rows[1].join(" ").as_str()).rect();
     let table_top = h.state().explorer.points_rect.top();
-    assert!((first.top() - table_top - 23.0).abs() < 1.0, "{first:?} in a table from {table_top}");
+    assert!((first.top() - table_top - (crate::plain_table::HEAD + 1.0)).abs() < 1.0, "{first:?} in a table from {table_top}");
     assert!((second.top() - first.bottom()).abs() < 0.5);
     shot(&mut h, "e_coordinates");
     // As text: the heads, then a line a point, tab separated.
@@ -11750,7 +11750,8 @@ fn the_key_covers_none_of_the_curve() {
     // Zoomed in on the nose, the curve crosses every corner.
     h.set_size(egui::vec2(911.0, 512.0));
     h.run_steps(3);
-    h.state_mut().main_plot.view.fit(Some(egui_plot::PlotBounds::from_min_max([-0.045, -0.0025], [0.055, 0.0225])));
+    // (The user's zoom: the automatic range would keep room for the comb.)
+    h.state_mut().main_plot.put_back(Some(egui_plot::PlotBounds::from_min_max([-0.045, -0.0025], [0.055, 0.0225])));
     h.run_steps(3);
     let drawn = &h.state().main_plot.drawn;
     assert_eq!((drawn.key.len(), drawn.key_rect), (2, None));
