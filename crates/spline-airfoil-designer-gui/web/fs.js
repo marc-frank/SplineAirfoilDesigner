@@ -16,7 +16,11 @@
   // told of them.) F1 opens the app's Keyboard shortcuts, where the browser
   // would open its own help in a new tab. F6 gives the keys to the profile,
   // then the trace, where the browser would move the focus to its address
-  // bar and the arrows with it.
+  // bar and the arrows with it. Alt and the underlined letter of a menu of
+  // the app's bar opens that menu, where the browser would open its own or
+  // go to its address bar while a field is typed in (else the toolkit keeps
+  // them); which letters those are the app says, as they change with its
+  // language (crate::web::set_menu_letters).
   const OWN = { r: [false], e: [false, true], b: [false], o: [true], f: [false] };
   window.addEventListener(
     "keydown",
@@ -26,6 +30,10 @@
         event.preventDefault();
       }
       if ((event.key === "F1" || event.key === "F6") && !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) {
+        event.preventDefault();
+      }
+      const letters = window.splineAirfoilDesignerMenuLetters || [];
+      if (event.altKey && !(event.ctrlKey || event.metaKey) && letters.includes(event.key.toLowerCase())) {
         event.preventDefault();
       }
     },

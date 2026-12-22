@@ -668,6 +668,22 @@ pub fn decimal_sign() -> Option<String> {
     })
 }
 
+/// The letters that open the menus of the bar with Alt: web/fs.js keeps
+/// them from the browser.
+pub fn set_menu_letters(letters: &[String]) {
+    thread_local! {
+        static LAST: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    if LAST.with(|l| *l.borrow() == letters) {
+        return;
+    }
+    LAST.with(|l| *l.borrow_mut() = letters.to_vec());
+    if let Some(window) = web_sys::window() {
+        let list: js_sys::Array = letters.iter().map(|l| JsValue::from_str(l)).collect();
+        let _ = js_sys::Reflect::set(&window, &"splineAirfoilDesignerMenuLetters".into(), &list);
+    }
+}
+
 /// Whether leaving the page loses work ([`crate::leaving`]):
 /// the page then asks first (index.html listens for `beforeunload`).
 pub fn set_unsaved(unsaved: bool) {

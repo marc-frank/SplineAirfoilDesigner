@@ -1340,6 +1340,8 @@ impl App {
         // Alt). Its title takes the keys: a field being typed in lets go of
         // them and takes what was typed before an item acts, and the arrows
         // move in the menu, not in the log behind it.
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_menu_letters(&titles.iter().filter_map(|(title, _)| menu::access_key_code(title)).map(|key| key.name().to_lowercase()).collect::<Vec<_>>());
         for (title, button) in &titles {
             let pressed = menu::access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
             if pressed {

@@ -193,3 +193,17 @@ test("the clipboard's text, or a rejection where there is none to read", async (
   assert.strictEqual(await page(new Map(), { navigator: { clipboard: { readText } } }).files.readClipboard(), "0 1");
   await assert.rejects(page().files.readClipboard());
 });
+
+test("the page keeps the letters of the app's menus with Alt, and no other", () => {
+  const p = page();
+  const kept = (key, held = { altKey: true }) => {
+    let prevented = false;
+    p.listeners.keydown({ key, ...held, preventDefault: () => (prevented = true) });
+    return prevented;
+  };
+  assert.ok(!kept("d"));
+  p.window.splineAirfoilDesignerMenuLetters = ["d", "b"];
+  assert.ok(kept("d") && kept("B"));
+  assert.ok(!kept("f") && !kept("Tab") && !kept("d", {}));
+  assert.ok(!kept("d", { altKey: true, ctrlKey: true }), "AltGr writes a character");
+});
