@@ -831,9 +831,8 @@ impl Dice {
             .iter()
             .map(|points| match free {
                 true => {
-                    let mut knots: Vec<f64> = (0..points.len() + degree + 1).map(|_| self.finite()).collect();
-                    knots.sort_by(f64::total_cmp);
-                    knots
+                    let interior: Vec<f64> = (degree + 1..points.len()).map(|_| 1e-3 + 0.998 * self.unit()).collect();
+                    bspline_varpro::clamped_knots(degree, &interior)
                 }
                 false => bspline_varpro::open_uniform_knots(degree, points.len()).unwrap(),
             })
@@ -1601,6 +1600,11 @@ fn every_refusal_names_its_place() {
     let first_run = "{\"number\":1,\"date\"";
     let search = "\"searches\":[\n{";
     let cases: Vec<(String, &str)> = vec![
+        // A knot too many at the end (review finding 209).
+        (
+            golden_edit("{\"number\":5,", "0.4731", "1.0"),
+            "Airfoil 2 (wedge10), search 1, fit 5 curve: section 1 is no curve of degree 3 (Interior knots must lie strictly inside (0, 1).).",
+        ),
         // Integers are whole numbers, without a fraction or an exponent.
         (golden_edit("\"next_run\"", "8", "8.0"), "Head next_run: invalid type: floating point `8.0`, expected a whole number."),
         (
@@ -1804,7 +1808,7 @@ fn every_refusal_names_its_place() {
         ),
         (
             golden_edit("{\"number\":4,", "\"curve\":{\"degree\":3", "\"curve\":{\"degree\":4"),
-            "Airfoil 2 (wedge10), search 1, fit 4 curve: section 1 is no curve of degree 4 (Knot vector length must be control points + degree + 1.).",
+            "Airfoil 2 (wedge10), search 1, fit 4 curve: section 1 is no curve of degree 4 (Number of control points (4) must be greater than degree (4).).",
         ),
         (
             golden_edit(first_run, "\"points\":[[", "\"points\":[[1.0,"),
@@ -2173,10 +2177,10 @@ fn what_goes_without_saying_is_filled_as_fitting_fills_it() {
     let fit = p.run(4).unwrap();
     assert!(same_bits(&fit.result.section_knots[0], &bspline_varpro::open_uniform_knots(3, 4).unwrap()));
     let mut q = p.clone();
-    let knot = &mut Arc::make_mut(&mut q.runs[3]).result.section_knots[0][4];
+    let knot = &mut Arc::make_mut(&mut q.runs[0]).result.section_knots[0][4];
     *knot = f64::from_bits(knot.to_bits() - 1);
     let text = String::from_utf8(project_bytes(&q).unwrap()).unwrap();
-    assert!(text.contains("{\"number\":4,\"curve\":{\"degree\":3,\"points\":[[1.0,0.0,-0.21,0.0904,-0.21,-0.0904,1.0,0.0]],\"knots\":[[0.0,0.0,0.0,0.0,0.9999999999999999,1.0,1.0,1.0]]},"));
+    assert!(text.contains(",\"knots\":[[0.0,0.0,0.0,0.0,0.49999999999999994,1.0,1.0,1.0,1.0],[0.0,0.0,0.0,0.0,0.5,1.0,1.0,1.0,1.0]]},"));
     assert_eq!(read(text.as_bytes()).unwrap(), q);
     // A fit's settings are its search's, with the count and degree of its
     // curve and no tolerance, as a search gives them to each fit it keeps.

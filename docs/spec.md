@@ -174,7 +174,7 @@ Example: `open_uniform_knots(3, 5) = [0, 0, 0, 0, 0.5, 1, 1, 1, 1]`.
 
 **`interior_knots(t, p) = t[p+1 : len(t)-p-1]`**.
 
-**`validate_knots(t, p)`** (library; required for every knot vector given to the VarPro problem). Raise `ValueError` with the quoted message when:
+**`validate_knots(t, p)`** (library; required for every knot vector given to the VarPro problem, and in the application of every run of a project file). Raise `ValueError` with the quoted message when:
 
 | Condition | Message |
 |---|---|
@@ -184,7 +184,7 @@ Example: `open_uniform_knots(3, 5) = [0, 0, 0, 0, 0.5, 1, 1, 1, 1]`.
 | interior knots exist and first `<= 0` or last `>= 1` | `"Interior knots must lie strictly inside (0, 1)."` |
 | an interior value repeated more than `p` times | `"Interior knot multiplicity must not exceed the degree."` |
 
-There is one knot check `[D8]`: `BSplineCurve2D` (6.1) uses `validate_knots` too, plus the length test `len(t) == n + p + 1`. The application has no separate, weaker `validate_knot_vector`.
+There is one knot check `[D8]`: `BSplineCurve2D` (6.1) uses `validate_knots` too, plus the length test `len(t) == n + p + 1`. The application has no separate, weaker `validate_knot_vector`. [Rust: `BSpline::new` asks less: more control points than the degree (`Number of control points ({n}) must be greater than degree ({p}).`), `n + p + 1` knots, in order. The library's curves may lie on any domain, clamped or not. The application's check of a run, `FitResult::check`, asks both of every section, `BSpline::new` and then `validate_knots`: a run on other knots cannot be mixed, and only a damaged or edited file holds one.]
 
 **`averaged_knots(t, n, p)`** (exported, not used by the application): `m = len(t)`; if `n <= p` raise `ValueError("Control-point count must exceed the degree.")`; with `k = n - p - 1`, if `k == 0` return `clamped_knots(p)`. `ratio = m / (n - p)`; for `j = 1..k`: `i = floor(j·ratio)`, `α = j·ratio - i`, `i = clip(i, 1, m-1)`, value `(1-α) t[i-1] + α t[i]`. Clip values to `[1e-9, 1 - 1e-9]`, apply running maximum, then `_limit_multiplicity`: for every distinct value occurring more than `p` times (with sorted distinct values `v` and the run at index `r`), `low = (v[r-1]+v[r])/2` (or 0 for the first), `high = (v[r]+v[r+1])/2` (or 1 for the last), and the run's `c` entries become `low + (high-low)·i/(c+1)` for `i = 1..c`.
 
@@ -503,7 +503,7 @@ Fields: `section_control_points` (list of lists of `(x, y)`; tuples converted to
 
 ### 6.1 `BSplineCurve2D(degree, control_points, knot_vector=None)`
 
-- Control points stored as float tuples. Without knots: `open_uniform_knots(p, n)`. With knots `[D8]`: `len(t) == n + p + 1`, else `ValueError("Knot vector length must be control points + degree + 1.")` (the text 14.2 uses); then `validate_knots(t, p)` (2.1), whose `ValueError` passes through.
+- Control points stored as float tuples. Without knots: `open_uniform_knots(p, n)`. With knots `[D8]`: `len(t) == n + p + 1`, else `ValueError("Knot vector length must be control points + degree + 1.")` (the text 14.2 uses); then `validate_knots(t, p)` (2.1), whose `ValueError` passes through. [Rust: `BSpline::new` does not call `validate_knots`; `FitResult::check` does (2.1).]
 - `parameter_range = (t[p], t[-p-1])`.
 - `evaluate(u)` -> `(x, y)`; `evaluate_array(u)` -> `(xs, ys)`; evaluation does not extrapolate (outside the domain gives NaN).
 - `sample(m=100)`: `evaluate_array(linspace(0, 1, m))`.
@@ -1352,7 +1352,7 @@ A fit has `number`, `curve` and `outcome` (required) and `settings`, `transform`
 
 The reader (`v3::ProjectReader`) reads in steps, one unit a step: a member of the head, a member of an airfoil's head, a run, or a search with its fits. A unit is found by a scan that looks only at brackets and strings, so where the lines break does not matter, and is decoded once from its own slice into typed records. The progress is the share of the bytes read. The reader checks each unit as it comes, against its airfoil's points where it is a run or search, and stops at the first error in the order of the file; nothing is opened then. Within a unit, a value of the wrong type is found first wherever it is, then the checks of its number, settings, cut, curve, transform, mix, history and report, in that order. At the end the numbers are held to `next_run` and `next_search` (the head may give them after the runs). A format-3 file is never repaired, renumbered or shortened on reading.
 
-It checks: JSON well formed; types, names and strict integers; duplicate keys; required keys; the settings validated; the cut against the outline's point count and the settings; the section counts; every section a curve of its knots (`section {k} is no curve of degree {d} (...)`); the lengths of the history's and the report's lists, then the report's `worst_point` and the point of its `run_back` among the airfoil's points; a search's tolerance; non-empty fits; `ended_on` among the search's own fits; a mix's sources, their weights and none its own run; unique numbers; numbers below the counters. At the end, after the counters, a mix's source naming a run the file does not hold is read as one of no known run (15.4).
+It checks: JSON well formed; types, names and strict integers; duplicate keys; required keys; the settings validated; the cut against the outline's point count and the settings; the section counts; every section a curve of its knots, which are clamped on 0 to 1 (`section {k} is no curve of degree {d} (...)`, by the checks of 2.1); the lengths of the history's and the report's lists, then the report's `worst_point` and the point of its `run_back` among the airfoil's points; a search's tolerance; non-empty fits; `ended_on` among the search's own fits; a mix's sources, their weights and none its own run; unique numbers; numbers below the counters. At the end, after the counters, a mix's source naming a run the file does not hold is read as one of no known run (15.4).
 
 Errors name their place, following the nesting:
 
@@ -2394,7 +2394,7 @@ Test suites covering these rules: `tests/` (application) and `packages/bspline-v
 6. **Direct LSQ junction type.** Always parametric; the G row of the Continuity matrix is not available and the configuration's geometric flag is false for Direct LSQ.
 7. **Continuity labels.** Shown as `C0..C3` or `G0..G3` by the type (19.6); the stored value is always the `ContinuityMode` name `G0..G3`.
 8. **Retired fields (resolved, `[D6]`).** `smoothing_factor`, `early_stop_patience` and `relative_tolerance` are gone from the model and from batch naming. In old project files they are unknown keys and ignored (15.9).
-9. **Two knot checks (resolved, `[D8]`).** `BSplineCurve2D` uses the library's `validate_knots` (2.1, 6.1). Every knot vector the application produced passed both checks, so no existing file is rejected.
+9. **Two knot checks (resolved, `[D8]`).** `BSplineCurve2D` uses the library's `validate_knots` (2.1, 6.1). Every knot vector the application produced passed both checks, so no existing file is rejected. [Rust: the application's one check is `FitResult::check` (2.1).]
 10. **Curve objects.** `FitResult.curves()` returns `BSplineCurve2D` (no SciPy attributes); everything passed to the library uses `scipy_curves(result)`.
 11. **About (resolved, `[D5]`).** Help > About shows the version (19.3), not `v1.0`.
 12. **Comb chord vs deviation chord.** The comb scales by the x extent of the fitted curves (sampled), the deviation by the x extent of the data points (19.14.3, 19.14.5). [Rust: the comb takes the chord of 12.3 [Rust] of the sampled curves, from the leading edge to the trailing-edge midpoint, whatever their place and tilt; the deviation is drawn by no chord (a multiple of its size, or against the tolerance), and the tolerance and deviations it names are in chords of the data.]
