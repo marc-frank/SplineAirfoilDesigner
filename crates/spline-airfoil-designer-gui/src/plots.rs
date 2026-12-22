@@ -1255,7 +1255,7 @@ pub struct Drawn {
     pub(crate) curve: Vec<Vec<Pos2>>,
     /// The junction chips: where, their text and tooltip.
     pub chips: Vec<(Rect, String, String, bool)>,
-    /// The key's lines and where it stands.
+    /// The key's lines and where it stands; none, no corner was free.
     pub key: Vec<String>,
     pub key_rect: Option<Rect>,
     /// The worst point's target, and its callout where shown.
@@ -1297,6 +1297,37 @@ pub struct Drawn {
     pub id: Option<egui::Id>,
     /// The layers that drew something, back to front.
     pub layers: Vec<&'static str>,
+}
+
+impl Drawn {
+    /// Of the `places` a label can stand, the one with the least of the
+    /// curve and the data under it, the first of those with as little: which
+    /// one, and how much is under it, in points along the curve (a data
+    /// point as wide as its ring). A place that meets another label or the
+    /// floating `notice` counts as covering all, so it is taken only where
+    /// every one does.
+    fn clearest(&self, places: &[Rect], notice: Option<Rect>) -> Option<(usize, f32)> {
+        let labels = self.chips.iter().map(|c| c.0).chain(self.compared_labels.iter().map(|l| l.0)).chain(self.callout.iter().map(|c| c.0));
+        let taken: Vec<Rect> = labels.chain(self.key_rect).chain(notice).collect();
+        let under = |r: &Rect| {
+            if taken.iter().any(|t| t.intersects(*r)) {
+                return f32::INFINITY;
+            }
+            let along = |w: &[Pos2]| clip_segment(w[0], w[1], *r).map_or(0.0, |(t0, t1)| (t1 - t0) * w[0].distance(w[1]));
+            let curve: f32 = self.curve.iter().flat_map(|s| s.windows(2)).map(along).sum();
+            curve + size::DATA_RING * self.data.iter().filter(|q| r.contains(**q)).count() as f32
+        };
+        let mut least: Option<(usize, f32)> = None;
+        for (i, under) in places.iter().map(under).enumerate() {
+            if least.is_none_or(|(_, l)| under < l) {
+                least = Some((i, under));
+            }
+            if under == 0.0 {
+                break;
+            }
+        }
+        least
+    }
 }
 
 /// The main plot, the profile: the data, the fit and its overlays, drawn
@@ -1383,7 +1414,7 @@ pub struct MainPlot {
     /// Counts every change of the data points.
     data_stamp: u64,
     /// A notice floating over the frame's top left: the data stays below
-    /// it, and the key out of its way.
+    /// it, and the key and the callout out of its way.
     pub notice: Option<Rect>,
     /// What the last frame drew.
     pub drawn: Drawn,
@@ -1852,6 +1883,31 @@ impl MainPlot {
         self.tolerance_length().or_else(|| self.largest_deviation()).filter(|r| r.is_finite() && *r > 0.0)
     }
 
+    /// The key's line of the comb's scale, where the comb is drawn.
+    fn comb_key(&self) -> Option<String> {
+        let teeth = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty())?;
+        let law = if self.comb.law == CombLaw::Compressed { "compressed" } else { "linear" };
+        let scale = if self.comb.auto { "automatic" } else { "fixed" };
+        let args = [("law", law.into()), ("scale", scale.into()), ("height", number(self.comb.height, "g").into())];
+        (teeth.reference > 0.0 || !self.comb.auto).then(|| crate::i18n::tf("plots-key-comb", &args))
+    }
+
+    /// `tip`, the tooltip of the comb's toggle, with the key's line of its
+    /// scale under it where the profile had no free corner for the key.
+    pub fn comb_tip(&self, tip: &str) -> String {
+        self.tip_with(tip, self.comb_key())
+    }
+
+    /// [`Self::comb_tip`] of the deviation's toggle.
+    pub fn deviation_tip(&self, tip: &str) -> String {
+        self.tip_with(tip, self.deviation_key(!self.tolerance_line.is_empty()))
+    }
+
+    fn tip_with(&self, tip: &str, line: Option<String>) -> String {
+        let left_out = !self.drawn.key.is_empty() && self.drawn.key_rect.is_none();
+        line.filter(|_| left_out).map_or(tip.to_string(), |line| format!("{tip}\n{line}"))
+    }
+
     /// The key's line of the deviation scale, where it is in use: the
     /// deviation is shown, or the tolerance line.
     fn deviation_key(&self, tolerance_drawn: bool) -> Option<String> {
@@ -2017,9 +2073,8 @@ impl MainPlot {
                 paint_target(&c.painter, p, at, worst.beyond);
                 drawn.worst = Some(at);
                 drawn.layers.push("worst point");
-                if worst.beyond {
-                    let rect = callout(&c.painter, p, c.frame(), at, &worst.callout);
-                    drawn.callout = Some((rect, worst.callout.clone()));
+                if worst.beyond && c.frame().contains(at) {
+                    self.callout(&c.painter, p, c.frame(), at, &worst.callout, &mut drawn);
                 }
                 // Zoomed with it out of view: a triangle at the plot
                 // area's edge points to it.
@@ -2050,23 +2105,11 @@ impl MainPlot {
         }
         Self::paint_chips(c, p, &drawn.chips);
         // The key: a line for each scale in use.
-        if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()) {
-            let law = if self.comb.law == CombLaw::Compressed { "compressed" } else { "linear" };
-            let scale = if self.comb.auto { "automatic" } else { "fixed" };
-            if teeth.reference > 0.0 || !self.comb.auto {
-                let args = [("law", law.into()), ("scale", scale.into()), ("height", number(self.comb.height, "g").into())];
-                drawn.key.push(crate::i18n::tf("plots-key-comb", &args));
-            }
-        }
-        if let Some(line) = self.deviation_key(!drawn.tolerance_line.is_empty()) {
-            drawn.key.push(line);
-        }
-        if let Some(note) = self.compared_note.as_ref().filter(|_| !self.compared.is_empty()) {
-            drawn.key.push(note.clone());
-        }
+        drawn.key.extend(self.comb_key());
+        drawn.key.extend(self.deviation_key(!drawn.tolerance_line.is_empty()));
+        drawn.key.extend(self.compared_note.as_ref().filter(|_| !self.compared.is_empty()).cloned());
         if !drawn.key.is_empty() {
-            let avoid: Vec<Rect> = drawn.callout.as_ref().map(|(r, _)| *r).into_iter().chain(self.notice).collect();
-            drawn.key_rect = Some(paint_key(&c.painter, p, c.frame(), &drawn.key, &drawn.data, &drawn.curve, &avoid, zoomed));
+            drawn.key_rect = self.paint_key(&c.painter, p, c.frame(), &drawn, zoomed);
         }
         drawn
     }
@@ -2256,6 +2299,73 @@ impl MainPlot {
         }
     }
 
+    /// The callout of the worst point at `target`, a place in `frame`:
+    /// Micro ink on a sheet halo with a 1-point leader to the target's
+    /// ring, beside it or over or under it by a multiple of the ring's
+    /// clearance, the nearest first, at its right, its left or its middle,
+    /// all as far as the frame has room: the place [`Drawn::clearest`]
+    /// finds. `drawn` keeps where it stands.
+    fn callout(&self, painter: &egui::Painter, p: &Palette, frame: Rect, target: Pos2, text: &str, drawn: &mut Drawn) {
+        let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
+        let pad = EVec2::new(size::CONTROL_GAP, 2.0);
+        let box_size = galley.size() + 2.0 * pad;
+        let off = size::WORST_RING / 2.0 + size::WORST_TICK + size::LABEL_GAP;
+        // Over it (`down` below 0), beside it (0) or under it.
+        let place = |across: f32, down: f32| {
+            let half = box_size / 2.0;
+            let x = (target.x + across * (off + half.x)).min(frame.right() - half.x).max(frame.left() + half.x);
+            Rect::from_center_size(Pos2::new(x, target.y + down * off + down.clamp(-1.0, 1.0) * half.y), box_size)
+        };
+        let mut places: Vec<Rect> = (0..=(frame.height() / off) as i32)
+            .flat_map(|step| [-step, step])
+            .flat_map(|down| [1.0, -1.0, 0.0].map(|across| place(across, down as f32)))
+            .filter(|r| frame.contains_rect(*r) && r.distance_to_pos(target) > size::WORST_RING / 2.0 + size::WORST_TICK)
+            .collect();
+        if places.is_empty() {
+            // A frame too small for it.
+            places.push(place(1.0, -1.0));
+        }
+        let Some((i, _)) = drawn.clearest(&places, self.notice) else { return };
+        let rect = places[i];
+        let near = rect.clamp(target);
+        let ring = target + (near - target).normalized() * (size::WORST_RING / 2.0);
+        painter.line_segment([ring, near], Stroke::new(Line::Thin.width(), p.pencil));
+        painter.rect_filled(rect, 0.0, p.sheet);
+        painter.galley(rect.min + pad, galley, p.ink);
+        drawn.callout = Some((rect, text.to_string()));
+    }
+
+    /// The key: its lines in Micro pencil on a sheet halo, in the first
+    /// corner of the frame (from the top right) with nothing of the curve,
+    /// the data, the other labels or a floating notice under it, nor the
+    /// autoscale icon while zoomed. Where it stands; none, and nothing
+    /// drawn, with no corner free: the toggles say its lines then
+    /// ([`Self::comb_tip`]).
+    fn paint_key(&self, painter: &egui::Painter, p: &Palette, frame: Rect, drawn: &Drawn, zoomed: bool) -> Option<Rect> {
+        let font = egui::FontId::proportional(typeface::MICRO);
+        let galleys: Vec<_> = drawn.key.iter().map(|l| painter.layout_no_wrap(l.clone(), font.clone(), p.pencil)).collect();
+        let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
+        let pad = EVec2::new(size::CONTROL_GAP, 2.0);
+        let size = EVec2::new(width, typeface::MICRO_LINE * galleys.len() as f32) + 2.0 * pad;
+        let inset = frame.shrink(size::CONTROL_GAP);
+        let corners = [
+            Rect::from_min_size(Pos2::new(inset.right() - size.x, inset.top()), size),
+            Rect::from_min_size(inset.left_top(), size),
+            Rect::from_min_size(inset.right_bottom() - size, size),
+            Rect::from_min_size(Pos2::new(inset.left(), inset.bottom() - size.y), size),
+        ];
+        let corners = if zoomed { &corners[..3] } else { &corners[..] };
+        let (i, _) = drawn.clearest(corners, self.notice).filter(|(_, under)| *under == 0.0)?;
+        let rect = corners[i];
+        painter.rect_filled(rect, 0.0, p.sheet);
+        for (k, galley) in galleys.into_iter().enumerate() {
+            // Right-aligned in a right corner, left-aligned in a left one.
+            let x = if rect.center().x > frame.center().x { rect.right() - pad.x - galley.size().x } else { rect.left() + pad.x };
+            painter.galley(Pos2::new(x, rect.top() + pad.y + k as f32 * typeface::MICRO_LINE), galley, p.pencil);
+        }
+        Some(rect)
+    }
+
     /// The hover: of the marks within their reach the nearest wins (a ring
     /// or a point measured from its edge), and
     /// marks within `HOVER_TIE` of each other are one place, taken in this
@@ -2341,8 +2451,7 @@ impl MainPlot {
                 let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) else { return };
                 // Its callout, where it is not always shown.
                 if !worst.beyond {
-                    let rect = callout(&painter, p, frame, target, &worst.callout);
-                    drawn.callout = Some((rect, worst.callout.clone()));
+                    self.callout(&painter, p, frame, target, &worst.callout, drawn);
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 drawn.worst_clicked = response.clicked();
@@ -2560,63 +2669,6 @@ fn paint_target(painter: &egui::Painter, p: &Palette, at: Pos2, beyond: bool) {
     for d in [EVec2::X, -EVec2::X, EVec2::Y, -EVec2::Y] {
         painter.line_segment([at + d * r, at + d * (r + size::WORST_TICK)], stroke);
     }
-}
-
-/// A callout: Micro ink on a sheet halo beside `target`, on the side that
-/// keeps it inside `frame`, with a 1-point leader to the target's ring.
-/// Where it stands.
-fn callout(painter: &egui::Painter, p: &Palette, frame: Rect, target: Pos2, text: &str) -> Rect {
-    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
-    let pad = EVec2::new(size::CONTROL_GAP, 2.0);
-    let box_size = galley.size() + 2.0 * pad;
-    let off = size::WORST_RING / 2.0 + size::WORST_TICK + size::LABEL_GAP;
-    let candidates = [EVec2::new(1.0, -1.0), EVec2::new(-1.0, -1.0), EVec2::new(1.0, 1.0), EVec2::new(-1.0, 1.0)];
-    let place = |d: EVec2| {
-        let corner = target + d * off;
-        let min = Pos2::new(if d.x > 0.0 { corner.x } else { corner.x - box_size.x }, if d.y > 0.0 { corner.y } else { corner.y - box_size.y });
-        (d, Rect::from_min_size(min, box_size))
-    };
-    let (d, rect) = candidates.into_iter().map(place).find(|(_, r)| frame.contains_rect(*r)).unwrap_or_else(|| place(candidates[0]));
-    let ring = target + d.normalized() * (size::WORST_RING / 2.0);
-    let near = Pos2::new(if d.x > 0.0 { rect.left() } else { rect.right() }, if d.y > 0.0 { rect.top() } else { rect.bottom() });
-    painter.line_segment([ring, near], Stroke::new(Line::Thin.width(), p.pencil));
-    painter.rect_filled(rect, 0.0, p.sheet);
-    painter.galley(rect.min + pad, galley, p.ink);
-    rect
-}
-
-/// The key: its lines in Micro pencil on a sheet halo, in the corner of
-/// the frame with the fewest marks under it (the top right first), never
-/// over the callout or a floating notice, nor over the autoscale icon
-/// while zoomed.
-#[allow(clippy::too_many_arguments)]
-fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String], data: &[Pos2], curve: &[Vec<Pos2>], avoid: &[Rect], zoomed: bool) -> Rect {
-    let font = egui::FontId::proportional(typeface::MICRO);
-    let galleys: Vec<_> = lines.iter().map(|l| painter.layout_no_wrap(l.clone(), font.clone(), p.pencil)).collect();
-    let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
-    let pad = EVec2::new(size::CONTROL_GAP, 2.0);
-    let size = EVec2::new(width, typeface::MICRO_LINE * lines.len() as f32) + 2.0 * pad;
-    let inset = frame.shrink(size::CONTROL_GAP);
-    let corners = [
-        Rect::from_min_size(Pos2::new(inset.right() - size.x, inset.top()), size),
-        Rect::from_min_size(inset.left_top(), size),
-        Rect::from_min_size(inset.right_bottom() - size, size),
-        Rect::from_min_size(Pos2::new(inset.left(), inset.bottom() - size.y), size),
-    ];
-    let marks = |r: &Rect| data.iter().chain(curve.iter().flatten().step_by(4)).filter(|q| r.contains(**q)).count();
-    let rect = corners
-        .iter()
-        .enumerate()
-        .filter(|(i, r)| avoid.iter().all(|a| !a.intersects(**r)) && !(zoomed && *i == 3))
-        .min_by_key(|(i, r)| (marks(r), *i))
-        .map_or(corners[0], |(_, r)| *r);
-    painter.rect_filled(rect, 0.0, p.sheet);
-    for (k, galley) in galleys.into_iter().enumerate() {
-        // Right-aligned in a right corner, left-aligned in a left one.
-        let x = if rect.center().x > frame.center().x { rect.right() - pad.x - galley.size().x } else { rect.left() + pad.x };
-        painter.galley(Pos2::new(x, rect.top() + pad.y + k as f32 * typeface::MICRO_LINE), galley, p.pencil);
-    }
-    rect
 }
 
 /// A legend swatch: what a toggle of the legend strip draws, 16 x 12. On,

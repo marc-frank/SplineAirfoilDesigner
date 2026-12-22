@@ -4284,7 +4284,7 @@ fn a_project_opens_with_the_settings_of_its_last_fit() {
 /// Rests the pointer on `at` (points) past the tooltips' delay: the texts
 /// of the tooltips shown, the first on top, none reaching past its tooltip
 /// or the window.
-fn tooltips_at(h: &mut Harness<'static, App>, at: egui::Pos2) -> Vec<String> {
+pub(crate) fn tooltips_at(h: &mut Harness<'static, App>, at: egui::Pos2) -> Vec<String> {
     h.input_mut().events.push(egui::Event::PointerGone);
     h.run_steps(3);
     h.input_mut().events.push(egui::Event::PointerMoved(at));
