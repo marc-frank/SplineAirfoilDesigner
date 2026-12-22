@@ -2259,11 +2259,7 @@ impl App {
         let rect = shown.response.rect;
         self.mix.column_rect = Some(rect);
         self.sidebar_rect = Rect::NOTHING;
-        self.remember_width(ui.ctx(), "panels/sidebar_width", rect.width());
-        if widgets::edge_double_clicked(ui.ctx(), rect, rect.right()) {
-            self.reset_sidebar = true;
-            ui.ctx().request_repaint();
-        }
+        self.column_edge(ui, rect);
     }
 
     /// The state line: "3 airfoils, degree 3, 2 sections".
