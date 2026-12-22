@@ -641,10 +641,18 @@ pub fn load_settings(key: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
 }
 
-pub fn save_settings(key: &str, value: &str) {
-    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let _ = storage.set_item(key, value);
-    }
+pub fn save_settings(key: &str, value: &str) -> Result<(), String> {
+    storage()?.set_item(key, value).map_err(|e| why(&e))
+}
+
+/// Forgets the settings stored under `key`.
+pub fn remove_settings(key: &str) -> Result<(), String> {
+    storage()?.remove_item(key).map_err(|e| why(&e))
+}
+
+fn storage() -> Result<web_sys::Storage, String> {
+    let window = web_sys::window().ok_or_else(|| crate::i18n::t("actions-web-no-window"))?;
+    window.local_storage().map_err(|e| why(&e))?.ok_or_else(|| crate::i18n::t("actions-web-no-storage"))
 }
 
 /// Whether the browser asks for reduced motion (`prefers-reduced-motion:

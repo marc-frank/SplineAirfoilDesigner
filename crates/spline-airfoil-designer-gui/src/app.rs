@@ -549,40 +549,32 @@ impl App {
         }
     }
 
-    /// Writes the display choices when one changed.
+    /// A line of the message log for each trouble with the settings kept:
+    /// they could not be read or written, or were damaged.
+    fn say_settings_troubles(&mut self) {
+        use crate::store::Trouble;
+        for trouble in self.store.take_troubles() {
+            let (id, args) = match trouble {
+                Trouble::NotRead(e) => ("actions-settings-not-read", ("reason", crate::i18n::clause(&spline_airfoil_designer::said::io_error(e).0).into())),
+                Trouble::NotWritten(why) => ("actions-settings-not-written", ("reason", crate::i18n::clause(&why).into())),
+                Trouble::PutAside(name) => ("actions-settings-put-aside", ("name", name.into())),
+            };
+            self.log_error(crate::i18n::tf(id, &[args]));
+        }
+    }
+
+    /// Writes the display choices that changed, in one write of the settings
+    /// file.
     fn save_display(&mut self) {
         let d = self.display();
-        if self.saved_display.as_ref() == Some(&d) {
-            return;
-        }
-        // One write of the settings file for all of them.
+        let Some(was) = self.saved_display.replace(d.clone()).filter(|was| *was != d) else { return };
         self.store.set_many(|s| {
-            s.set_bool("display/curve", d.curve);
-            s.set_int("display/curve_density", d.curve_density as i64);
-            s.set_bool("display/polygon", d.polygon);
-            s.set_bool("display/knots", d.knots);
-            s.set_bool("display/extrema", d.extrema);
-            s.set_bool("display/comb", d.comb);
-            s.set_int("display/comb_quantity", d.comb_quantity as i64);
-            s.set_bool("display/comb_linear", d.comb_linear);
-            s.set_bool("display/comb_auto", d.comb_auto);
-            s.set_float("display/comb_height", d.comb_height);
-            s.set_int("display/comb_density", d.comb_density as i64);
-            s.set_bool("display/deviation", d.deviation);
-            s.set_bool("display/deviation_auto", d.deviation_auto);
-            s.set_float("display/deviation_scale", d.deviation_scale);
-            s.set_bool("display/trace_deviation", d.trace_deviation);
-            s.set_bool("display/trace_curvature", d.trace_curvature);
-            s.set_bool("display/trace_last", d.trace_last);
-            s.set_bool("display/trace_data_curvature", d.trace_data_curvature);
-            s.set_bool("display/mix_sources", d.mix_sources);
-            s.set_int("display/live", d.live as i64);
-            s.set_int("display/loss_x", d.loss_x as i64);
-            s.set_int("display/loss_log", d.loss_log as i64);
-            s.set_string("display/runs_x", d.runs_x);
-            s.set_string("display/runs_y", d.runs_y);
+            for ((key, value), (_, was)) in d.kept().into_iter().zip(was.kept()) {
+                if value != was {
+                    s.set_value(key, value);
+                }
+            }
         });
-        self.saved_display = Some(d);
     }
 
     pub fn fitting(&self) -> bool {
@@ -1698,6 +1690,39 @@ struct Display {
     runs_y: &'static str,
 }
 
+impl Display {
+    /// Each choice with the key it is kept under.
+    fn kept(&self) -> [(&'static str, serde_json::Value); 24] {
+        let d = self;
+        [
+            ("display/curve", d.curve.into()),
+            ("display/curve_density", d.curve_density.into()),
+            ("display/polygon", d.polygon.into()),
+            ("display/knots", d.knots.into()),
+            ("display/extrema", d.extrema.into()),
+            ("display/comb", d.comb.into()),
+            ("display/comb_quantity", d.comb_quantity.into()),
+            ("display/comb_linear", d.comb_linear.into()),
+            ("display/comb_auto", d.comb_auto.into()),
+            ("display/comb_height", d.comb_height.into()),
+            ("display/comb_density", d.comb_density.into()),
+            ("display/deviation", d.deviation.into()),
+            ("display/deviation_auto", d.deviation_auto.into()),
+            ("display/deviation_scale", d.deviation_scale.into()),
+            ("display/trace_deviation", d.trace_deviation.into()),
+            ("display/trace_curvature", d.trace_curvature.into()),
+            ("display/trace_last", d.trace_last.into()),
+            ("display/trace_data_curvature", d.trace_data_curvature.into()),
+            ("display/mix_sources", d.mix_sources.into()),
+            ("display/live", d.live.into()),
+            ("display/loss_x", d.loss_x.into()),
+            ("display/loss_log", d.loss_log.into()),
+            ("display/runs_x", d.runs_x.into()),
+            ("display/runs_y", d.runs_y.into()),
+        ]
+    }
+}
+
 // The reasons and tips below in English, as the tests name them; the
 // functions after them say them in the active language.
 
@@ -1888,6 +1913,7 @@ impl eframe::App for App {
         self.settle_settings();
         self.save_settings();
         self.save_display();
+        self.say_settings_troubles();
         drop(settle);
         // What a key or a button asked for, now that the column's fields
         // have taken what was typed into them (the frame drawn next, at
