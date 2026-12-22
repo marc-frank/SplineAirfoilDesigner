@@ -22986,6 +22986,42 @@ fn plotting_a_column_from_its_head_shows_the_chart() {
     assert_eq!(h.state().explorer.x_axis, crate::runs::XAxis::Column(column));
 }
 
+/// The head of the report's Solver group closes and opens it at once
+/// while a fit runs, and what it was left at is what the fit's end shows.
+/// Review finding 119.
+#[test]
+fn the_solver_group_closes_at_once_while_a_fit_runs() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-12;
+    }
+    h.run_steps(3);
+    h.state_mut().set_report_tab(0);
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    let chart = |h: &Harness<'static, App>| h.state().convergence_seen.is_some();
+    let click = |h: &mut Harness<'static, App>| {
+        let column = h.state().regions.report.expect("the report column");
+        let head = h.query_all_by_label("Solver").map(|n| n.rect()).find(|r| column.contains_rect(*r)).expect("the group's head");
+        click_at(h, head.center().x, head.center().y);
+        h.run_steps(2);
+    };
+    assert!(h.state().fitting() && chart(&h), "open by default");
+    click(&mut h);
+    assert!(h.state().fitting() && !chart(&h) && !h.state().group_open("Solver"), "closed at once");
+    click(&mut h);
+    assert!(h.state().fitting() && chart(&h) && h.state().group_open("Solver"), "open again");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    h.run_steps(3);
+    assert!(h.state().group_open("Solver"), "and after the fit");
+}
+
 /// + and - on the profile add to the zoom that still glides, as the wheel
 /// does: two presses in a row zoom as far as two apart, + followed at once
 /// by - comes back, and the repeats of a held key add a small step each.

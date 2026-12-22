@@ -586,7 +586,8 @@ the design):
    300 at the least width), so it ends on the same right edge.
 3. **The convergence chart stays viewable after a fit.** It is the first
    thing in the report column's Solver group, open by default, for every
-   run (from its stored loss history), and live while fitting. Only a
+   run (from its stored loss history), and live while fitting (closed, the
+   group stays closed then too, its values in its head). Only a
    stored mix, which nothing solved, has no Solver group.
 
 `every_settings_control_ends_on_one_right_edge` checks the first rule in

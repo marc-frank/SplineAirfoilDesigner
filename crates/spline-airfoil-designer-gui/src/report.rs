@@ -1088,10 +1088,11 @@ impl App {
                 facts.push(fact(t("plots-fact-rms-error"), number(error, ".3e")));
                 facts.push(fact(t("plots-fact-time"), format_duration(seconds)));
             }
+            let summary = facts.iter().map(|f| format!("{} {}", f.label, f.value)).collect::<Vec<_>>().join(", ");
             return Content {
                 title: t("plots-report-fitting"),
                 what: Some(t("plots-report-fitting-what")),
-                groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None, caution: None }],
+                groups: vec![Group { name: "Solver", summary, facts, chart: Chart::Convergence, lead: None, caution: None }],
                 ..Default::default()
             };
         }
@@ -1416,7 +1417,7 @@ impl App {
         let width = ui.available_width().max(0.0);
         for group in &c.groups {
             ui.add_space(size::INSET);
-            let mut open = if self.fitting() { true } else { self.group_open(group.name) };
+            let mut open = self.group_open(group.name);
             if group_head(ui, &p, group, &mut open, width) {
                 self.set_group_open(group.name, open);
             }
