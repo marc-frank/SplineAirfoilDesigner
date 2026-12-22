@@ -5147,3 +5147,21 @@ fn a_zoomed_mix_plot_is_fitted_to_a_mix_it_would_not_show() {
     let shown = view.shown.unwrap();
     assert!(view.follow && shown.min()[0] < 0.0 && shown.max()[0] > 249.0, "{shown:?}");
 }
+
+/// The row the keys are at gone from the list by a filter, Enter opens the
+/// mix that has the focus border, not the hidden one, and the filter stays.
+/// Review finding 114.
+#[test]
+fn enter_opens_no_mix_a_filter_hides() {
+    let (mut h, [_, second, third]) = three_mixes();
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.grid.current, Some(MixRow::Stored(second)), "moved without opening");
+    h.state_mut().mix.grid.filters.text = "0.70".into();
+    h.run_steps(3);
+    assert_eq!(listed_mixes(&h), [third]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, third);
+    assert_eq!(h.state().mix.grid.filters.text, "0.70");
+}
