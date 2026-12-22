@@ -5071,3 +5071,49 @@ fn a_name_cut_in_the_add_list_is_whole_on_hover() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0]]);
 }
+
+/// A view of the Mixing profile the user zoomed stays for another mix of
+/// about the same size in it, and is fitted to one it would not show: of
+/// airfoils in millimetres after a unit chord (review finding 41).
+#[test]
+fn a_zoomed_mix_plot_is_fitted_to_a_mix_it_would_not_show() {
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+    let (mut h, unit) = three_airfoils();
+    h.state_mut().zoom_ms = 0;
+    for (name, code) in [("one", "2412"), ("two", "4415")] {
+        let coordinates = Naca4::new(code, true).unwrap().points(41).iter().map(|p| *p * 250.0).collect();
+        let outline = spline_airfoil_designer::geometry::Outline { coordinates, filename: format!("{name}.dat"), name: name.into(), precision: 6 };
+        assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)));
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().new_naca_airfoil("0015", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let keys: Vec<AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).filter(|k| !unit.contains(k)).collect();
+    h.state_mut().set_mode(Mode::Mixing);
+    another(&mut h, &unit[..2]);
+    let frame = crate::plots::profile_frame(h.state().regions.profile, h.state().mix.plot.left_gutter());
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(frame.right() - 30.0, frame.center().y)));
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 9.0),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(3);
+    let zoomed = h.state().mix.plot.view.shown.unwrap();
+    assert!(!h.state().mix.plot.view.follow);
+    another(&mut h, &[unit[0], keys[2]]);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.plot.view.shown.unwrap(), zoomed, "a mix of about the size stays in the user's view");
+    another(&mut h, &keys[..2]);
+    h.run_steps(3);
+    let view = &h.state().mix.plot.view;
+    let shown = view.shown.unwrap();
+    assert!(view.follow && shown.min()[0] < 0.0 && shown.max()[0] > 249.0, "{shown:?}");
+}

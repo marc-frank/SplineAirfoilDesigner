@@ -5191,6 +5191,8 @@ fn file_mistakes_are_reported_before_loading() {
         assert!(!r.view.follow);
     }
     h.run_steps(4);
+    let zoomed = load_window(&h).view.zoom_readout.clone();
+    assert!(zoomed.as_deref().is_some_and(|z| z.starts_with("Zoomed ") && !z.starts_with("Zoomed out")), "against the whole airfoil: {zoomed:?}");
     shot(&mut h, "r_file_mistakes_zoomed");
     if let Some(Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
         r.toggle_selected(1);

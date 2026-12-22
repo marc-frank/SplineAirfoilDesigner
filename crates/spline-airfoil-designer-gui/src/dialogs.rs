@@ -354,8 +354,7 @@ impl ReadReport {
         }
         let pad = |lo: f64, hi: f64| (lo - 0.1 * (hi - lo), hi + 0.1 * (hi - lo));
         let ((x0, x1), (y0, y1)) = (pad(b.min()[0], b.max()[0]), pad(b.min()[1], b.max()[1]));
-        self.view.fit(Some(egui_plot::PlotBounds::from_min_max([x0, y0], [x1, y1])));
-        self.view.follow = false;
+        self.view.show_part(egui_plot::PlotBounds::from_min_max([x0, y0], [x1, y1]), self.frame());
     }
 
     /// How it loads with the corrections chosen and the alignment.
