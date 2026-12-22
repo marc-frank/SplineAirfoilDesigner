@@ -2246,19 +2246,21 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
 
 /// The load window's body: what was read; where the reader found mistakes,
 /// the table of them with a check box each; the preview of the points where
-/// they show, ringing those the checked corrections remove; and the box
-/// that aligns the airfoil. Clicking a row zooms the preview to it; clicking
-/// it again shows the whole airfoil.
-/// `focus`: Align to data takes the focus as the window opens (a file without
-/// mistakes in the window for one file).
-fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, focus: bool) {
+/// they show, ringing those the checked corrections remove; in the window
+/// for one file (`alone`) the box that aligns the airfoil, which takes the
+/// focus as the window opens where the file has no mistakes; and the note
+/// on its chord. Clicking a row zooms the preview to it; clicking it again
+/// shows the whole airfoil.
+fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, alone: bool) {
     const PREVIEW_MIN: f32 = 104.0;
     const PREVIEW_MAX: f32 = 280.0;
     report.place();
-    // The note under the preview (two lines), the box with the note under
-    // it, then the buttons.
+    // The note under the preview (two lines), the box and the note on the
+    // chord (with several files the box last, a gap before it), then the
+    // buttons.
     let note_height = 2.0 * typeface::MICRO_LINE;
-    let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE;
+    let apart = if alone { 0.0 } else { size::INSET };
+    let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE + apart;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
     if report.has_mistakes() {
         mistakes_table(ui, p, report, after, PREVIEW_MIN);
@@ -2327,23 +2329,27 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     }
     group_gap(ui);
 
-    // Aligned or not: by default where the file has it.
-    if focus && !report.has_mistakes() {
+    // Aligned or not: by default where the file has it. The box of several
+    // files is not this file's.
+    if !alone {
+        muted(ui, p, &chord_words(report.loads()));
+        return;
+    }
+    if !report.has_mistakes() {
         focus_here(ui, report.title());
     }
     let before = report.align;
-    align_row(ui, p, &mut report.align);
+    align_row(ui, p, &mut report.align, i18n::s("dialogs-align"), i18n::s("dialogs-align-tip"));
     if report.align != before {
         report.place();
     }
     note(ui, p, &chord_words(report.loads()), false);
 }
 
-/// The row that aligns the airfoils to their data as they load, under the
-/// label Points.
-fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool) {
-    let tip = i18n::s("dialogs-align-tip");
-    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, i18n::s("dialogs-align")).on_hover_text(tip));
+/// The row under the label Points whose box, `text`, aligns the airfoil or
+/// the airfoils to their data as they load.
+fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool, text: &str, tip: &str) {
+    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, text).on_hover_text(tip));
 }
 
 /// What the chord of the points that load is: "The chord is 250 long and
@@ -2364,8 +2370,9 @@ fn chord_words(points: &[Vec2]) -> String {
 
 /// The body of the load window for several files: the list at the left, as
 /// tall as the column beside it; in that column the file selected as the
-/// load window shows one file (what was read, its mistakes, its preview),
-/// or why it could not be read, and the box that aligns every file.
+/// load window shows one file (what was read, its mistakes, its preview,
+/// its chord), or why it could not be read. Under both, the box that aligns
+/// every file.
 fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u64) {
     // The list keeps 6 rows under its head at least.
     let least = size::CONTROL_HEIGHT + 6.0 * size::ROW_HEIGHT;
@@ -2380,8 +2387,7 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-                let mut align = many.align;
-                let selected = many.selected;
+                let (align, selected) = (many.align, many.selected);
                 match many.files.get_mut(selected) {
                     Some(Ok(report)) => {
                         if report.align != align {
@@ -2390,17 +2396,13 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
                         }
                         // Each file its own table and preview.
                         ui.push_id(("load_many", selected), |ui| read_report_content(ui, p, report, motion_ms, false));
-                        align = report.align;
                     }
                     Some(Err(unread)) => {
                         let reason = unread.reason.trim_end().trim_end_matches('.');
                         sentence(ui, p, &i18n::tf("dialogs-unread", &[("reason", reason.into())]));
-                        group_gap(ui);
-                        align_row(ui, p, &mut align);
                     }
                     None => {}
                 }
-                many.align = align;
                 ui.min_rect().height()
             })
             .inner
@@ -2412,6 +2414,8 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
         many.column = column;
         ui.ctx().request_repaint();
     }
+    group_gap(ui);
+    align_row(ui, p, &mut many.align, i18n::s("dialogs-align-all"), i18n::s("dialogs-align-all-tip"));
 }
 
 /// The list of the load window for several files: per file its name, its

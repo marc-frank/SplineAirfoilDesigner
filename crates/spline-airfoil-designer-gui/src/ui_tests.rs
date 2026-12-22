@@ -5487,11 +5487,10 @@ fn several_files_wait_in_one_load_window() {
         m.report_mut().unwrap().accept[0] = false;
     }
     h.run_steps(2);
-    // c.dat: why it is not loaded, and the box that places the others.
+    // c.dat: why it is not loaded.
     h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("No coordinates in c.dat: the file needs x y pairs, one point per line. It is not loaded; the other files are.").is_some());
-    assert!(h.query_by_label("Normalize and align to data").is_some());
     shot(&mut h, "s_load_many_unread");
     // Up moves the selection while the list has the keys; b keeps its checks.
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
@@ -5499,8 +5498,15 @@ fn several_files_wait_in_one_load_window() {
     let many = load_many_window(&h);
     assert_eq!(many.selected, 1, "Up selects b.dat");
     assert_eq!(many.report().unwrap().accept, [false], "b.dat keeps its own checks");
-    // Align to data places every file.
-    h.get_by_label("Normalize and align to data").click();
+    // The box that places every file is worded for all of them and stands
+    // under the list and the file shown beside it, whose chord is noted
+    // there (review finding 28).
+    assert!(h.query_by_label("Normalize and align to data").is_none(), "no box of one file");
+    let all = rects_of(&h, "Normalize and align all airfoils to data")[0];
+    let last_row = h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").rect();
+    let chord = h.get_by_label_contains("The chord is ").rect();
+    assert!(all.top() > last_row.bottom() && all.top() > chord.bottom() && all.left() < chord.left(), "{all:?} {last_row:?} {chord:?}");
+    h.get_by_label("Normalize and align all airfoils to data").click();
     h.run_steps(3);
     assert!(load_many_window(&h).align);
     let b_loads = load_many_window(&h).report().unwrap().loads().to_vec();
