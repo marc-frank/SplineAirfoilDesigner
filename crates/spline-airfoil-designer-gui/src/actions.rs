@@ -1264,10 +1264,23 @@ impl App {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        self.paste_text(&arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default());
-        // The browser answers later (crate::web::Incoming::Text).
+        match crate::parent::clipboard_text() {
+            Ok(text) => self.paste_text(&text),
+            Err(why) => self.fail(tf("actions-clipboard-unread", &[("reason", clause(&why).into())])),
+        }
+        // The browser answers later (crate::web::Incoming::Text or Failed).
         #[cfg(target_arch = "wasm32")]
         crate::web::read_clipboard();
+    }
+
+    /// Puts `text` on the clipboard; false, and the status says why, where
+    /// it could not be.
+    pub(crate) fn copy(&mut self, ctx: &eframe::egui::Context, text: String) -> bool {
+        let copied = crate::parent::copy_text(ctx, text);
+        if let Err(why) = &copied {
+            self.fail(tf("actions-copy-failed", &[("reason", clause(why).into())]));
+        }
+        copied.is_ok()
     }
 
     /// Pastes `text`: a file path, or coordinates.

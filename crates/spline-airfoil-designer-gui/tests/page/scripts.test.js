@@ -187,3 +187,9 @@ test("a download that cannot be made fails its save", () => {
   assert.strictEqual(p.files.writeChunk(token, Buffer.from("x")), 0);
   assert.throws(() => p.files.endSave(token), /no memory/);
 });
+
+test("the clipboard's text, or a rejection where there is none to read", async () => {
+  const readText = async () => "0 1";
+  assert.strictEqual(await page(new Map(), { navigator: { clipboard: { readText } } }).files.readClipboard(), "0 1");
+  await assert.rejects(page().files.readClipboard());
+});

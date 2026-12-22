@@ -604,11 +604,11 @@ pub fn read_dropped(dropped: Vec<eframe::egui::DroppedFileHandle>, folders: Vec<
 
 /// Reads the clipboard's text (the browser may ask the user first).
 pub fn read_clipboard() {
-    let Some(window) = web_sys::window() else { return };
-    let promise = window.navigator().clipboard().read_text();
-    wasm_bindgen_futures::spawn_local(async move {
-        let text = wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|v| v.as_string()).unwrap_or_default();
-        deliver(Incoming::Text(text));
+    wasm_bindgen_futures::spawn_local(async {
+        deliver(match call("readClipboard", vec![]).await {
+            Ok(text) => Incoming::Text(text.as_string().unwrap_or_default()),
+            Err(_) => Incoming::Failed(crate::i18n::t("actions-web-clipboard-unread")),
+        });
     });
 }
 

@@ -82,6 +82,18 @@ mod native {
         arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(clipboard_refused)
     }
 
+    /// The clipboard's text, empty where it holds none.
+    pub fn clipboard_text() -> Result<String, String> {
+        text_or_why(arboard::Clipboard::new().and_then(|mut c| c.get_text()))
+    }
+
+    fn text_or_why(read: Result<String, arboard::Error>) -> Result<String, String> {
+        match read {
+            Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+            read => read.map_err(clipboard_refused),
+        }
+    }
+
     /// Why the clipboard could not be used.
     fn clipboard_refused(error: arboard::Error) -> String {
         match error {
@@ -96,12 +108,30 @@ mod native {
             file_dialog(self.parent.as_ref())
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::text_or_why;
+
+        /// A clipboard that holds no text reads as empty; one that cannot
+        /// be read says why.
+        #[test]
+        fn a_clipboard_that_cannot_be_read_says_why() {
+            assert_eq!(text_or_why(Ok("0 1".into())), Ok("0 1".into()));
+            assert_eq!(text_or_why(Err(arboard::Error::ContentNotAvailable)), Ok(String::new()));
+            assert_eq!(text_or_why(Err(arboard::Error::ClipboardOccupied)), Err("Another program is using the clipboard".into()));
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    /// Puts `text` on the clipboard (through the page).
+    /// Puts `text` on the clipboard (through the page). A page not served
+    /// over https has none.
     pub fn copy_text(ctx: &eframe::egui::Context, text: String) -> Result<(), String> {
+        if !web_sys::window().is_some_and(|w| w.is_secure_context()) {
+            return Err(crate::i18n::t("actions-web-no-clipboard"));
+        }
         ctx.copy_text(text);
         Ok(())
     }
