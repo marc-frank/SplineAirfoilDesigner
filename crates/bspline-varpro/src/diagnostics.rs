@@ -611,7 +611,7 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
         max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
         for j in peaks(&slopes, noise) {
             let (lo, hi) = bracket(grid, j);
-            max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi));
+            max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi).1);
         }
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
@@ -798,26 +798,7 @@ fn speed_minima(curve: &BSpline, a: f64, b: f64) -> Vec<f64> {
         if !(s[j] < s[j - 1] && s[j] <= s[j + 1]) {
             continue;
         }
-        // Golden section on [u_{j-1}, u_{j+1}], which brackets it.
-        let (mut lo, mut hi) = (u[j - 1], u[j + 1]);
-        let ratio = 0.5 * (5f64.sqrt() - 1.0);
-        let (mut x1, mut x2) = (hi - ratio * (hi - lo), lo + ratio * (hi - lo));
-        let (mut f1, mut f2) = (speed(x1), speed(x2));
-        for _ in 0..80 {
-            if f1 <= f2 {
-                (hi, x2, f2) = (x2, x1, f1);
-                x1 = hi - ratio * (hi - lo);
-                f1 = speed(x1);
-            } else {
-                (lo, x1, f1) = (x1, x2, f2);
-                x2 = lo + ratio * (hi - lo);
-                f2 = speed(x2);
-            }
-            if hi - lo <= 4.0 * f64::EPSILON * (1.0 + hi.abs()) {
-                break;
-            }
-        }
-        found.push(0.5 * (lo + hi));
+        found.push(largest_between(|u| -speed(u), u[j - 1], u[j + 1]).0);
     }
     found
 }
@@ -920,19 +901,19 @@ fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>, noise: f64) -
     (samples, values)
 }
 
-/// The largest value of `f` in `(lo, hi)`, by golden section: of a peak
-/// of `f` there, the top. It narrows the bracket to a 1e-10 part, or as
+/// Where `f` is largest in `(lo, hi)`, by golden section, and its value
+/// there: of a peak of `f` there, the top. It narrows the bracket to a 1e-10 part, or as
 /// far as the parameters between its ends allow (a short knot span's
 /// steps are a few roundings of the parameter wide).
-fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> (f64, f64) {
     const SHARE: f64 = 0.618_033_988_749_894_9;
     if !(lo < hi) {
-        return f64::NEG_INFINITY;
+        return (lo, f64::NEG_INFINITY);
     }
     let (mut a, mut b) = (lo, hi);
     let (mut c, mut d) = (b - SHARE * (b - a), a + SHARE * (b - a));
     let (mut fc, mut fd) = (f(c), f(d));
-    let mut largest = fc.max(fd);
+    let mut largest = (c, fc);
     while b - a > 1e-10 * (hi - lo) && a < c && c < d && d < b {
         if fc >= fd {
             (b, d, fd) = (d, c, fc);
@@ -943,7 +924,11 @@ fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
             d = a + SHARE * (b - a);
             fd = f(d);
         }
-        largest = largest.max(fc).max(fd);
+        for (u, value) in [(c, fc), (d, fd)] {
+            if value > largest.1 {
+                largest = (u, value);
+            }
+        }
     }
     largest
 }
