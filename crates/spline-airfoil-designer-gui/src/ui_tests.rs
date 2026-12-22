@@ -23328,3 +23328,26 @@ fn a_menu_item_s_tooltip_covers_no_other_item() {
         assert!(!tip[0].intersects(*item), "{:?} covers the item at {item:?}", tip[0]);
     }
 }
+
+/// Clear all filters is available where it changes something: also where
+/// only Invert filter is on, whose "Not" stands among the filter's tokens.
+/// Review finding 127.
+#[test]
+fn clear_all_filters_clears_an_inverted_filter_of_nothing() {
+    let mut h = small_project(1500.0, 1100.0);
+    h.state_mut().explorer.grid.filters.invert = true;
+    h.state_mut().filters_changed();
+    h.run_steps(3);
+    let at = head_at(&h, crate::runs::RMS_DEVIATION_COLUMN);
+    right_click_at(&mut h, at);
+    assert!(crate::key_owner_tests::available(&h, "Clear all filters"), "in the head's menu");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+    h.run_steps(3);
+    assert!(crate::key_owner_tests::available(&h, "Clear all filters"), "in Runs");
+    let at = rects_of(&h, "Clear all filters")[0].center();
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    assert!(!h.state().explorer.grid.filters.invert, "cleared");
+}

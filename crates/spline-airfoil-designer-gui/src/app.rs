@@ -1486,7 +1486,7 @@ impl App {
                 *(if mixing { &mut app.mix.grid.focus_filter } else { &mut app.explorer.grid.focus_filter }) = true;
             })
             .act(s("menu-clear-filters"), "", |app, _| app.change_filters(|filters| filters.clear()))
-            .why_not(unless(filters.is_set(), s("window-no-filter-set")))
+            .why_not(filters.clear_why_not())
             .act(s("menu-invert-filter"), "", |app, _| app.change_filters(|filters| filters.invert = !filters.invert))
             .check(filters.invert)
             .rule();

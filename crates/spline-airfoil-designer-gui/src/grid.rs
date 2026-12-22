@@ -1104,7 +1104,7 @@ impl<R: RowKey> Grid<R> {
             grid.filters.clear();
             Some(HeadAsked::Changed)
         }))
-        .why_not((!self.filters.is_set()).then(|| i18n::s("window-no-filter-set")))
+        .why_not(self.filters.clear_why_not())
         .rule()
         .item(i18n::s("runlog-hide-column"), "", Box::new(move |grid, store| {
             grid.set_hidden(store, column, true);
