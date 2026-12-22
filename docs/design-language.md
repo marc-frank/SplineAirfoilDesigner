@@ -1011,7 +1011,8 @@ action, measured and drawn by `Menu::show`.
   A pressed item has the selected fill.
   Separators are 1-point rules with 4 above and below.
 - **Not available**: the text, shortcut and underline in `disabled`, and
-  the reason in the tooltip ("Cancel the fit first (Esc)", "Select runs
+  the reason in the tooltip, which stands beside the menu, level with
+  the item, and covers no other item ("Cancel the fit first (Esc)", "Select runs
   in the log first"; in a browser without folder access "Needs Chrome or
   Edge, which can open folders and files directly"). Items that change
   data are not available while a fit runs, Fit spline among them, with

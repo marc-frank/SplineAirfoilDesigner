@@ -23309,3 +23309,22 @@ fn the_raised_item_of_a_menu_is_the_one_enter_chooses() {
     let raised = h.state().palette.raised;
     assert!(fills(&h).iter().any(|(r, c)| *c == raised && r.contains(align.center()) && r.height() < 30.0), "Align stays raised while its submenu is open");
 }
+
+/// The tooltip of a menu's item stands beside the menu: it covers no other
+/// item, also none the pointer goes to next. Review finding 98.
+#[test]
+fn a_menu_item_s_tooltip_covers_no_other_item() {
+    let mut h = small_project(1500.0, 1100.0);
+    h.state_mut().projects.selected.clear();
+    key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+    h.run_steps(3);
+    let items: Vec<egui::Rect> = ["Clear all filters", "Invert filter", "Adjust mix", "Mix selected airfoils"].iter().map(|i| rects_of(&h, i)[0]).collect();
+    hover_at(&mut h, items[0].center());
+    h.run_steps(60);
+    shot(&mut h, "menu_tooltip");
+    let tip = rects_of(&h, "No filter is set");
+    assert_eq!(tip.len(), 1, "the reason in its tooltip");
+    for item in &items {
+        assert!(!tip[0].intersects(*item), "{:?} covers the item at {item:?}", tip[0]);
+    }
+}
