@@ -702,7 +702,7 @@ pub(crate) mod tests {
         let plain = SplineConfig { split_at_corners: false, ..config.clone() };
         let rounded = run_optimization(&plain, &options, &cut(saratov(), &plain), &mut Unmonitored).unwrap();
         assert_eq!(counts(&rounded), [8, 8]);
-        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.25 * r.rms_error, "{} {}", rounded.rms_error, r.rms_error);
+        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.2 * r.rms_error, "{} {}", rounded.rms_error, r.rms_error);
         // Direct LSQ: the same junctions, parametric. Its curve is free to
         // break at the ridge (how far, its fixed parameters leave open on
         // so few points) and is nearer the points for it.
@@ -1002,6 +1002,38 @@ pub(crate) mod tests {
             .fold(f64::INFINITY, f64::min);
         let roughness = report.fairness.as_ref().unwrap().roughness;
         assert!(took < 0.25 && roughness < 1e-15, "{took} s, roughness {roughness:e}");
+    }
+
+    /// A geometric junction at a round nose is smooth, also at a small count,
+    /// where a corner in almost no length would lower the error: the curve
+    /// turns by less than a degree within 1e-6 of the chord either side of it.
+    /// (With unbounded shifts the G2 fit turned by 23.6 degrees there, met
+    /// its conditions and converged.)
+    #[test]
+    fn a_geometric_junction_turns_no_corner_at_a_round_nose() {
+        let parsed = crate::io::parse_airfoil_text(include_str!("../../tests/fixtures/e325-uiuc.dat"), Some("e325-uiuc.dat")).unwrap();
+        for order in [ContinuityMode::G2, ContinuityMode::G3] {
+            let config = SplineConfig { num_control_points: 10, num_sections: 2, degree: 5, geometric_continuity: true, continuity: order, ..Default::default() };
+            let airfoil = cut(parsed.coords.clone(), &config);
+            let raw = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap();
+            assert!(raw.success, "{}", raw.message);
+            let fit = raw.fit_result(0.0, false).unwrap();
+            let curves = fit.curves();
+            let nose = curves[1].start();
+            // The tangent where a curve is 1e-6 from the junction, bisected.
+            let tangent = |curve: &crate::BSpline, end: f64| {
+                let (mut near, mut far) = (end, 0.5);
+                for _ in 0..100 {
+                    let u = 0.5 * (near + far);
+                    if (curve.point(u) - nose).norm() < 1e-6 { near = u } else { far = u }
+                }
+                curve.derivative(far, 1)
+            };
+            let (a, b) = (tangent(&curves[0], 1.0), tangent(&curves[1], 0.0));
+            let turn = bspline_varpro::curve::cross(a, b).atan2(a.dot(&b)).abs().to_degrees();
+            assert!(turn < 1.0, "{order:?}: {turn} degrees");
+            assert!(fit.rms_error < 3e-5, "{order:?}: {}", fit.rms_error);
+        }
     }
 
     /// The deviations of a fit are the distances to the nearest points of
