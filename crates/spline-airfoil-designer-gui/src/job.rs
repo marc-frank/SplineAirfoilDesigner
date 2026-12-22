@@ -165,13 +165,14 @@ struct Progress {
 
 impl Monitor for Progress {
     fn update(&mut self, u: &Update) -> bool {
-        if self.live.cancelled() {
-            return true;
-        }
+        // A fit that is reported is finished, also after Cancel.
         if u.kind == UpdateKind::Refit {
             let counts = u.control_points.iter().map(Vec::len).collect();
             self.live.refits.lock().unwrap().push(Refit { counts, error: u.error });
-            return false;
+            return self.live.cancelled();
+        }
+        if self.live.cancelled() {
+            return true;
         }
         self.iteration += 1;
         self.live.evaluations.store(u.evaluations, Ordering::Relaxed);
@@ -637,5 +638,20 @@ mod tests {
         assert_eq!(refits.iter().map(|r| r.counts.clone()).collect::<Vec<_>>(), [vec![11, 11], vec![13, 12]]);
         assert_eq!(refits.iter().map(Refit::point).collect::<Vec<_>>(), [[11.0, 1e-4], [13.0, 1e-4]]);
         assert_eq!(live.evaluations(), 3);
+    }
+
+    /// A fit of a search that is reported once Cancel was pressed is finished:
+    /// it is counted among the search's fits, and the search is still asked to
+    /// stop.
+    #[test]
+    fn a_fit_reported_after_cancel_is_counted() {
+        let live = Live::new("naca2412", LiveMode::Moderate);
+        let mut monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let points = vec![vec![Vec2::zeros(); 5]];
+        let mut report = || monitor.update(&Update { kind: UpdateKind::Refit, control_points: &points, knots: &[], degree: 3, error: 1e-3, evaluations: 7, fit: None });
+        assert!(!report());
+        live.cancel.store(true, Ordering::Relaxed);
+        assert!(report());
+        assert_eq!(live.refits(), vec![Refit { counts: vec![5], error: 1e-3 }; 2]);
     }
 }

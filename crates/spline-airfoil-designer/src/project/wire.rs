@@ -653,10 +653,12 @@ mod tests {
         assert_eq!(whole.clone().holding(Some(&OwnedUpdate { degree: 99, ..whole.clone() })), whole);
     }
 
-    /// Sends every update as the worker does, and stops the fit at its
-    /// first step after `refits` finished fits of a search.
+    /// Sends every update as the worker does, and stops a search after
+    /// `refits` finished fits: at the report of the last of them
+    /// (`at_report`), else at the first step after it.
     struct StopAfter {
         refits: usize,
+        at_report: bool,
         finished: usize,
         sent: Vec<String>,
     }
@@ -666,7 +668,7 @@ mod tests {
             self.sent.push(update(u));
             if u.kind == UpdateKind::Refit {
                 self.finished += 1;
-                return false;
+                return self.at_report && self.finished == self.refits;
             }
             self.finished >= self.refits
         }
@@ -677,7 +679,8 @@ mod tests {
     /// arrived the very result the search gives when it is stopped: of a
     /// Bezier search (whose fits each have their own degree) and of a
     /// B-spline search, going up from a count that misses the tolerance and
-    /// down from one within it.
+    /// down from one within it. The fit whose report the stop answers is
+    /// finished and is kept.
     #[test]
     fn a_stopped_search_is_rebuilt_from_its_updates() {
         use crate::optimize::stopped_search;
@@ -688,11 +691,11 @@ mod tests {
         let cases = [(&bezier, 1e-6, false), (&bspline, 1e-7, false), (&bspline, 2e-3, true)];
         for (config, tolerance, down) in cases {
             let options = OptimizationConfig { tolerance: Some(tolerance), ..Default::default() };
-            for refits in [1, 2, 3] {
-                let mut monitor = StopAfter { refits, finished: 0, sent: vec![] };
+            for (refits, at_report) in [(1, false), (2, false), (3, false), (1, true), (2, true), (3, true)] {
+                let mut monitor = StopAfter { refits, at_report, finished: 0, sent: vec![] };
                 let stopped = run_optimization(config, &options, &airfoil, &mut monitor).unwrap();
                 let search = stopped.search.clone().expect("a search");
-                assert_eq!((search.message.as_str(), search.fits), (bspline_varpro::STOPPED, refits), "stopped after {refits} fits");
+                assert_eq!((search.message.as_str(), search.fits), (bspline_varpro::STOPPED, refits), "stopped after {refits} fits, at the report {at_report}");
                 assert_eq!(search.met, down, "a fit within the tolerance only going down");
                 let mut arrived = Arrived::default();
                 for text in &monitor.sent {
@@ -722,7 +725,7 @@ mod tests {
         let tolerance = 2.5e-3;
         let options = OptimizationConfig { tolerance: Some(tolerance), ..Default::default() };
         for (refits, count, met) in [(1, 10, false), (2, 9, false), (3, 8, true)] {
-            let mut monitor = StopAfter { refits, finished: 0, sent: vec![] };
+            let mut monitor = StopAfter { refits, at_report: false, finished: 0, sent: vec![] };
             let stopped = run_optimization(&SplineConfig::default(), &options, &airfoil, &mut monitor).unwrap();
             let search = stopped.search.clone().expect("a search");
             assert!(search.deviation <= tolerance, "{refits} fits: {}", search.deviation);
