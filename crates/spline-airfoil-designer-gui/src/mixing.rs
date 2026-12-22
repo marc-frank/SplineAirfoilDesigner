@@ -1652,10 +1652,9 @@ impl App {
     /// The mix as the File menu's exports write it in Mixing, a name typed
     /// taken first: of an entry its run, as the project stores it and
     /// Fitting writes it (aligned where it is aligned); of a draft the fit
-    /// and outline the project would store, named by the mix; with its
-    /// junctions' continuity. Why not, where there is no mix to write or
-    /// the entry is another.
-    pub(crate) fn mix_export(&mut self) -> Result<(FitResult, AirfoilData, Option<Vec<String>>), String> {
+    /// and outline the project would store, named by the mix. Why not, where
+    /// there is no mix to write or the entry is another.
+    pub(crate) fn mix_export(&mut self) -> Result<(Run, AirfoilData), String> {
         self.take_name();
         if let Some(why) = self.mix_why_not() {
             return Err(why);
@@ -1663,14 +1662,13 @@ impl App {
         let file = self.projects.file.as_ref();
         if let Some((file, run)) = file.zip(self.mix.entry).and_then(|(f, e)| f.run(e.run).map(|r| (f, r))) {
             let airfoil = file.sections_of(run).map_err(|e| e.to_string())?;
-            return Ok((run.shown_result().into_owned(), airfoil, run.curve_continuity()));
+            return Ok((run.clone(), airfoil));
         }
         let name = self.mix_name();
         let (outline, run) = self.stored_mix(&name)?;
         let cut = run.cut.as_ref().ok_or_else(|| i18n::t("mixing-needs-two"))?;
         let airfoil = outline.with_cut(cut, run.spline_config.split()).map_err(|e| e.to_string())?;
-        let continuity = run.curve_continuity();
-        Ok((run.result, airfoil, continuity))
+        Ok((run, airfoil))
     }
 
     /// The mix as a step of its history keeps it.
