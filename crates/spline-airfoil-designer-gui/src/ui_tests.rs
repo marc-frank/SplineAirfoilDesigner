@@ -23192,3 +23192,33 @@ fn the_profiles_zoom_keys_add_to_the_running_zoom() {
     let ratio = width(&h) / near;
     assert!((ratio / factor(3.0 + 4.0 * crate::plots::REPEAT_NOTCHES) - 1.0).abs() < 1e-3, "{ratio}");
 }
+
+/// The letters of a submenu opened over its menu are the submenu's: also
+/// one that an item of the menu under it has (Edit's C is Copy, Align's is
+/// Align to curve; Ansicht's A is the log, Verlauf's the deviation). Review
+/// finding 76.
+#[test]
+fn a_letter_chooses_in_the_submenu_that_is_open() {
+    use spline_airfoil_designer::project::AlignTo;
+    let (mut h, ids) = naca_airfoils(&["2412"]);
+    let press = |h: &mut Harness<'static, App>, keys: &[egui::Key]| {
+        key(h, keys[0], egui::Modifiers::ALT);
+        h.run_steps(3);
+        for &letter in &keys[1..] {
+            key(h, letter, egui::Modifiers::NONE);
+            h.run_steps(4);
+        }
+    };
+    press(&mut h, &[egui::Key::E, egui::Key::A, egui::Key::C]);
+    let align = h.state().projects.airfoils().iter().find(|a| a.key == ids[0]).unwrap().align;
+    assert_eq!(align, Some(AlignTo::Curve), "Edit, Align, Align to curve");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "chosen, the menus closed");
+    h.state_mut().set_language(crate::i18n::Language::German);
+    h.run_steps(3);
+    let (on, log) = (h.state().trace.is_on(crate::trace::Channel::Deviation), h.state().explorer_visible);
+    press(&mut h, &[egui::Key::N, egui::Key::V, egui::Key::A]);
+    let app = h.state();
+    let now = (app.trace.is_on(crate::trace::Channel::Deviation), app.explorer_visible);
+    h.state_mut().set_language(crate::i18n::Language::English);
+    assert_eq!(now, (!on, log), "Ansicht, Verlauf, Abweichung; the log as it was");
+}
