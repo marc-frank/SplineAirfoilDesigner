@@ -686,32 +686,33 @@ impl ExplorerState {
 
 }
 
-/// The Points tab's tables: a line's height, and what a cell adds to its
-/// text (a gap on each side).
+/// What a cell of the Points tab's tables adds to its text (a gap on each
+/// side).
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
-const ROW_HEIGHT: f32 = 28.0;
 
 /// Tables of points in their box: a band of column heads that stays in
 /// view, and under it a row a point, its numbers in tabular digits and
 /// right-aligned in columns as wide as their widest text; where there are
 /// several tables, each under its title, a caption. Only the rows in view
-/// are laid out. The row under the pointer is in the hover grey, as in the
-/// run table. A click selects a cell and a Shift-click all the cells from
-/// the selection's first to that one (in the selection grey); a click
-/// beside the columns takes the whole row. Returns whether the selection
-/// was edited (including clearing it) and the row under the pointer.
+/// are laid out, banded in threes from the first of each table, the row
+/// under the pointer in the hover grey, as in the run table. A click
+/// selects a cell and a Shift-click all the cells from the selection's
+/// first to that one (in the selection grey); a click beside the columns
+/// takes the whole row. Returns whether the selection was edited
+/// (including clearing it) and the row under the pointer.
 fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>, probe: Option<usize>) -> (bool, Option<usize>) {
     let mut clicked = false;
     let mut hovered = None;
     // The lines under the heads: a title, or a point.
     enum Line<'a> {
         Title(&'a str),
-        Point(&'a [String]),
+        /// Its place in its table, and its cells.
+        Point(usize, &'a [String]),
     }
     let lines: Vec<Line> = table
         .tables
         .iter()
-        .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().map(|row| Line::Point(row))))
+        .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().enumerate().map(|(k, row)| Line::Point(k, row))))
         .collect();
     let text = egui::FontId::proportional(crate::theme::typeface::BASE);
     let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
@@ -733,7 +734,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     let full = ui.available_rect_before_wrap();
     let background = ui.interact(full, ui.scope_id().with(("points_background", table.noun)), Sense::CLICK);
     ui.spacing_mut().item_spacing.y = 0.0;
-    let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), ROW_HEIGHT), Sense::hover());
+    let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), size::ROW_HEIGHT), Sense::hover());
     for (head, right) in table.heads.iter().zip(&rights) {
         ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.pencil);
     }
@@ -742,13 +743,13 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     let mut area = egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]);
     if let Some(line) = scroll_to {
         // The line in the middle of the view.
-        area = area.vertical_scroll_offset((line as f32 * ROW_HEIGHT - (ui.available_height() - ROW_HEIGHT) / 2.0).max(0.0));
+        area = area.vertical_scroll_offset((line as f32 * size::ROW_HEIGHT - (ui.available_height() - size::ROW_HEIGHT) / 2.0).max(0.0));
     }
-    area.show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
+    area.show_rows(ui, size::ROW_HEIGHT, lines.len(), |ui, range| {
         for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
-            let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-            let row = match line {
-                Line::Point(row) => row,
+            let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::ROW_HEIGHT), Sense::click());
+            let (place, row) = match line {
+                Line::Point(place, row) => (*place, row),
                 Line::Title(title) => {
                     // A caption in sentence case, at the foot of its line:
                     // it belongs to the rows under it.
@@ -762,8 +763,8 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if response.hovered() {
                 hovered = Some(index);
             }
-            if response.hovered() || probe == Some(index) {
-                ui.painter().rect_filled(rect, 0.0, p.hover);
+            if let Some(fill) = crate::grid::row_fill(p, place, false, response.hovered() || probe == Some(index)) {
+                ui.painter().rect_filled(rect, 0.0, fill);
             }
             // With the keys, the row's outline in the edge grey, as a field's.
             if response.has_focus() {
