@@ -19588,3 +19588,49 @@ fn f6_gives_no_keys_to_a_plot_that_is_not_drawn() {
         assert!(h.ctx.memory(|m| m.has_focus(list)), "{mode:?}: the keys stay with the list");
     }
 }
+
+/// A key that steps the pinned point out of a zoomed trace takes the
+/// stretch in view along, as wide as it was, so the hairline and its
+/// readout stay on screen; a step inside the stretch leaves it, and so
+/// does a point pinned elsewhere. Review finding 122.
+#[test]
+fn the_zoomed_trace_follows_a_point_stepped_with_the_keys() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(2);
+    let id = h.state().trace.drawn.id.unwrap();
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run_steps(2);
+    let press = |h: &mut Harness<'static, App>, k: egui::Key| {
+        key(h, k, egui::Modifiers::NONE);
+        h.run_steps(2);
+        h.state().trace.drawn.clone()
+    };
+    let nose = press(&mut h, egui::Key::Num2).view;
+    let width = nose.1 - nose.0;
+    assert!(nose.0 > 0.0 && nose.1 < 1.0, "{nose:?}");
+    for (k, end) in [(egui::Key::End, 1.0), (egui::Key::Home, 0.0)] {
+        let d = press(&mut h, k);
+        assert!(d.hairline.is_some() && d.readout.is_some() && d.pin.is_some(), "{k:?}: the point is in view: {:?}", d.view);
+        assert!((d.view.1 - d.view.0 - width).abs() < 1e-9, "{k:?}: as wide as it was: {:?}", d.view);
+        assert!(d.view.0 == end || (d.view.1 - end).abs() < 1e-9, "{k:?}: at the end {end}: {:?}", d.view);
+    }
+    // Inside the stretch a step leaves it; past its edge it moves on by as
+    // much as holds the point.
+    let start = h.state().trace.drawn.view;
+    assert_eq!(press(&mut h, egui::Key::ArrowRight).view, start);
+    let mut moved = false;
+    for _ in 0..60 {
+        let before = h.state().trace.drawn.view;
+        let d = press(&mut h, egui::Key::ArrowRight);
+        assert!(d.hairline.is_some(), "{:?}", d.view);
+        assert!((d.view.1 - d.view.0 - width).abs() < 1e-9);
+        moved |= d.view != before;
+    }
+    assert!(moved, "the steps reached past the stretch");
+    // Pinned in the profile or the table: the stretch stays.
+    let view = h.state().trace.drawn.view;
+    h.state_mut().probe.choose(Some((0, None)));
+    h.run_steps(2);
+    assert_eq!(h.state().trace.drawn.view, view);
+}

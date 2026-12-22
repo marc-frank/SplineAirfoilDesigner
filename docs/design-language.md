@@ -395,7 +395,10 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   chord there (from the Trace tab, the sheet turns to the profile). F6 a
   second time gives the trace the keys (in the Trace tab the first time),
   unmarked, as the profile: Left and Right step the pinned point, Home and End the first
-  and last, 0 to 3 the whole outline and the three stretches.
+  and last, 0 to 3 the whole outline and the three stretches. Zoomed in,
+  a step past the stretch in view takes it along, as wide as it is, just
+  far enough to hold the point (`Trace::follow`); a point pinned in the
+  profile or the Points table leaves it.
 - **States**: no airfoil, not drawn; before a fit "Fit the airfoil to
   measure each point's deviation along the outline." and the data's
   curvature; while fitting, each step's deviation as it comes, from its

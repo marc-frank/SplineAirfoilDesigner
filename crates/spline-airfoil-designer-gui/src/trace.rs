@@ -932,6 +932,22 @@ impl Trace {
         }
     }
 
+    /// Takes the stretch in view along to `station` where it lies outside:
+    /// as wide as it is, just far enough to hold it a twentieth of the
+    /// width inside, less only at an end of the outline.
+    fn follow(&mut self, station: f64, motion_ms: u64) {
+        let (lo, hi) = self.target();
+        let inside = (hi - lo) / 20.0;
+        let by = if station < lo {
+            station - inside - lo
+        } else if station > hi {
+            station + inside - hi
+        } else {
+            return;
+        };
+        self.go((lo + by, hi + by), motion_ms);
+    }
+
     /// The stretch in view (or that a glide heads for), to put back.
     pub fn view_back(&self) -> (f64, f64) {
         self.target()
@@ -1187,6 +1203,10 @@ impl Trace {
             }
             if let Some(to) = step {
                 probe.choose(to.map(at_station));
+                if let Some(station) = to.map(|i| measured.station[i]) {
+                    self.follow(station, motion_ms);
+                    ui.ctx().request_repaint();
+                }
             }
             for (k, digit) in [egui::Key::Num0, egui::Key::Num1, egui::Key::Num2, egui::Key::Num3].into_iter().enumerate() {
                 if key(digit) {
