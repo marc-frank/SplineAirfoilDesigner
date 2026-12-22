@@ -345,7 +345,8 @@ impl App {
             let width = LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            let (search, enter) = widgets::list_search(ui, &p, popup_id.with("search"), width, i18n::s("mixing-search"));
+            let search_id = popup_id.with("search");
+            let (search, enter) = widgets::list_search(ui, &p, search_id, width, i18n::s("mixing-search"));
             let found = self.found_airfoils(search);
             if found.is_empty() {
                 widgets::list_none(ui, &p, i18n::s("mixing-popup-none"));
@@ -354,6 +355,10 @@ impl App {
             let mut chosen = None;
             if enter {
                 chosen = found.iter().map(|&k| self.projects.airfoils()[k].key).find(|&key| self.mix_add_refusal(key).is_none());
+                // Added, its word gives way to the next one's.
+                if chosen.is_some() {
+                    ui.data_mut(|d| d.remove::<String>(search_id));
+                }
             }
             let height = size::CONTROL_HEIGHT * LIST_ROWS.min(found.len()) as f32;
             egui::ScrollArea::vertical().id_salt("mix_add_rows").max_height(height).auto_shrink([false, true]).show_rows(ui, size::CONTROL_HEIGHT, found.len(), |ui, range| {

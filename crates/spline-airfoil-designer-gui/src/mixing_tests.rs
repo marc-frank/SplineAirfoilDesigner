@@ -5199,6 +5199,30 @@ fn a_range_after_ctrl_a_begins_at_the_first_mix_selected() {
     assert_eq!(selected(&h), [second, third].map(MixRow::Stored));
 }
 
+/// Two airfoils are added with typing and Enter alone: the word that found
+/// the first is gone from the search, which keeps the keys. Where Enter
+/// adds nothing the word stays. Review finding 86.
+#[test]
+fn airfoils_are_added_with_typing_and_enter_alone() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    h.query_all_by_role_and_label(Role::Button, "Add airfoil").next().unwrap().click();
+    h.run_steps(3);
+    let mut chosen = vec![];
+    // 4415 has no fit to mix: its word stays, and the next is typed after it.
+    for (word, found) in [("2412", Some(keys[0])), ("0012", Some(keys[1])), ("4415", None), ("x", None)] {
+        h.input_mut().events.push(egui::Event::Text(word.into()));
+        h.run_steps(2);
+        key_enter(&mut h);
+        h.run_steps(2);
+        chosen.extend(found);
+        assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), chosen, "{word}");
+    }
+    let texts: Vec<String> = h.query_all_by_role(Role::TextInput).filter_map(|n| n.accesskit_node().value()).collect();
+    assert!(texts.iter().any(|t| t == "4415x"), "{texts:?}");
+}
+
 /// Show in project waits for a fit that runs, as it goes to Fitting: the
 /// button at the column's foot and the item of a row's menu are not
 /// available and say why. Review finding 116.
