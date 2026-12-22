@@ -23532,3 +23532,45 @@ fn a_notice_offers_a_tolerance_the_fit_meets() {
     assert_eq!(offered_of(&mut h, 0.9 * auto, Some(3.0 * auto)), [next(3.0 * auto)], "missed again by running back");
     assert_eq!(offered(&mut h, f64::INFINITY), []);
 }
+
+/// The report of a running fit counts as the job does, whatever the live
+/// preview draws: with Minimal, which draws no step, its evaluations, RMS
+/// error and time go on, and the convergence chart says when its steps are
+/// drawn in place of empty axes. Review finding 20.
+#[test]
+fn a_running_fit_s_report_counts_as_the_job_does() {
+    let mut h = harness_of(1500.0, 1100.0);
+    h.state_mut().new_naca_airfoil("2412", 161, true);
+    h.state_mut().set_live_mode(crate::job::LiveMode::Minimal);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    for _ in 0..20_000 {
+        if h.state().running.as_ref().is_some_and(|r| r.live().evaluations() > 3) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+        if h.state().running.is_none() {
+            h.step();
+        }
+    }
+    let live = h.state().running.as_ref().expect("still searching").live();
+    let before = live.evaluations();
+    let facts = h.state_mut().report_facts("Solver").unwrap();
+    let after = live.evaluations();
+    let said: usize = facts[0].1.parse().unwrap();
+    assert!(facts[0].0 == "Evaluations" && (before..=after).contains(&said) && said > 3, "{before} to {after}: {facts:?}");
+    assert_eq!(facts.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Evaluations", "RMS error", "Time"]);
+    h.step();
+    assert!(h.state().loss().is_empty(), "Minimal draws no step");
+    let hint = "The steps are drawn with the live preview, or when the fit ends";
+    assert_eq!(rects_of(&h, hint).len(), 1, "in place of the axes");
+    shot(&mut h, "convergence_hint");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    h.run_steps(3);
+    assert!(!h.state().loss().is_empty() && rects_of(&h, hint).is_empty(), "drawn as it ended");
+}

@@ -319,7 +319,7 @@ fn another_runs_convergence_chart_is_fitted() {
     h.state_mut().select_run(Row::Run(1));
     h.run_steps(3);
     let app = h.state();
-    let (_, _, error) = app.loss().last().unwrap();
+    let error = app.projects.run(1).unwrap().loss_history.last().unwrap().error;
     let shown = app.loss().view.shown.unwrap();
     assert!(app.loss().view.follow, "another run's");
     assert!((shown.min()[1]..=shown.max()[1]).contains(&error.log10()), "its last step {error} is in {shown:?}");

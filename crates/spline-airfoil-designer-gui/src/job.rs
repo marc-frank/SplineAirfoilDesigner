@@ -91,7 +91,7 @@ pub struct Live {
     drawn: Condvar,
     /// The finished fits of a tolerance search.
     refits: Mutex<Vec<Refit>>,
-    /// Evaluations of the fit running (of a search's, the one it is on).
+    /// Evaluations so far, a search's those of all its fits.
     evaluations: AtomicUsize,
 }
 
@@ -125,7 +125,8 @@ impl Live {
         self.refits.lock().unwrap().clone()
     }
 
-    /// How many evaluations the fit running has taken so far.
+    /// How many evaluations the job has taken so far, a search in all its
+    /// fits.
     pub fn evaluations(&self) -> usize {
         self.evaluations.load(Ordering::Relaxed)
     }

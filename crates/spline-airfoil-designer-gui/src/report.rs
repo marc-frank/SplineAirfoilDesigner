@@ -1132,9 +1132,10 @@ impl App {
     /// The report of the shown fit and its run.
     fn report_of_shown(&mut self) -> Content {
         if self.fitting() {
-            let last = self.loss().last();
-            let mut facts = vec![fact(t("plots-fact-evaluations"), self.loss().len().to_string())];
-            if let Some((_, seconds, error)) = last {
+            // From the job itself: the chart follows the live preview.
+            let live = self.running.as_ref().map(|r| r.live());
+            let mut facts = vec![fact(t("plots-fact-evaluations"), live.as_ref().map_or(0, |l| l.evaluations()).to_string())];
+            if let Some(&(_, seconds, error)) = live.map(|l| l.history()).unwrap_or_default().last() {
                 facts.push(fact(t("plots-fact-rms-error"), number(error, ".3e")));
                 facts.push(fact(t("plots-fact-time"), format_duration(seconds)));
             }

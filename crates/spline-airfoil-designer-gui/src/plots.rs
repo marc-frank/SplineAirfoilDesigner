@@ -2914,19 +2914,14 @@ impl LossPlot {
     }
 
     /// How many records it holds.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.data.len()
     }
 
     /// Whether it holds no record.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
-    }
-
-    /// The last record: `(iteration, seconds, error)`.
-    pub fn last(&self) -> Option<(usize, f64, f64)> {
-        self.data.last().copied()
     }
 
     fn points(&self) -> Vec<[f64; 2]> {
@@ -2948,9 +2943,7 @@ impl LossPlot {
         let (log_x, log_y) = (self.log_mode == 1 || self.log_mode == 3, self.log_mode >= 2);
         let x_label = if self.x_axis == 0 { crate::i18n::s("plots-loss-iterations") } else { crate::i18n::s("plots-loss-time") };
         let marker_pad = marker_pad(size::RUN_DOT, 0.0);
-        // Without a record there is nothing to number.
-        let ticks: Option<&[(f64, String)]> = self.data.is_empty().then_some(&[]);
-        Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: ticks, whole_x: self.x_axis == 0, y_ticks: ticks, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
+        Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: None, whole_x: self.x_axis == 0, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
     }
 
     /// Its height `width` wide: its y title whole and three major ticks
@@ -2959,7 +2952,14 @@ impl LossPlot {
         chart_height(ui, &self.view, &self.axes(), width)
     }
 
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
+    /// Draws it in `ui`; without a record `hint` in its middle.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, hint: &str) {
+        if self.is_empty() {
+            let response = ui.allocate_rect(ui.max_rect(), egui::Sense::hover());
+            centred_hint(ui.painter(), response.rect, hint, p.pencil, size::INSET);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));
+            return;
+        }
         let axes = self.axes();
         let (log_x, log_y) = (axes.log_x, axes.log_y);
         let points = self.points();
