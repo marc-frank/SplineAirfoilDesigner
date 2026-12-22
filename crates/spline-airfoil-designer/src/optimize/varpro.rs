@@ -159,12 +159,15 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
 /// A fit of a search: finished, or the one it was stopped in.
 struct Fitted {
     fit: SearchFit,
+    /// It was stopped part way, so it is not finished.
+    cut_short: bool,
     /// Where the data point farthest from the curve is along the chord
     /// (x/c).
     worst: f64,
     /// Where the first of the two points is between which the curve runs
     /// back on itself farthest ([`SearchFit::run_back`]; x/c).
     back_at: f64,
+    /// The search was asked to stop: in this fit, or at its report.
     stopped: bool,
 }
 
@@ -190,7 +193,7 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     // A fit cut short is not reported as finished.
     let stopped = cut_short || relay.refit(&fit);
     let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
-    Ok(Fitted { fit, worst, back_at, stopped })
+    Ok(Fitted { fit, cut_short, worst, back_at, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
@@ -281,11 +284,12 @@ fn search_counts(
 ) -> Result<RawResult> {
     let start = start.clamp(low, limit);
     let mut fits: Vec<Fitted> = Vec::new();
-    // Stopped: the fit it was in is the last of `fits`.
+    // Stopped: the last of `fits` is the fit it was cut short in, or was
+    // finished and answered with the stop.
     let stopped = |mut fits: Vec<Fitted>, relay: &Relay| {
-        let partial = fits.pop().map(|f| f.fit);
+        let partial = if fits.last().is_some_and(|f| f.cut_short) { fits.pop().map(|f| f.fit) } else { None };
         let finished = fits.into_iter().map(|f| f.fit).collect();
-        Ok(stopped_search(finished, partial, tolerance, relay.evaluations, began.elapsed().as_secs_f64()).expect("the fit it was stopped in"))
+        Ok(stopped_search(finished, partial, tolerance, relay.evaluations, began.elapsed().as_secs_f64()).expect("a fit, finished or not"))
     };
 
     // The fit the search ends on, with whether it met the tolerance and why
