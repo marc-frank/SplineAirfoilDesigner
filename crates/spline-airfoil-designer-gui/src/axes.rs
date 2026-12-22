@@ -114,7 +114,9 @@ fn power_of_ten(n: i64) -> String {
 
 /// Whether a log axis labels `values` (in decades) as powers of ten: when
 /// any label it shows would take the exponent form ("10⁻⁵"), all do
-/// ("10⁻⁴", not "0.0001"), so the axis has one style of label.
+/// ("10⁻⁴", not "0.0001"), so the axis has one style of label. With
+/// `decade_in_view` (a power of ten in view has its label) it labels the
+/// powers of ten alone.
 pub fn log_in_powers<'a>(values: impl IntoIterator<Item = &'a f64>, decade_in_view: bool) -> bool {
     values.into_iter().any(|&v| (!decade_in_view || (v - v.round()).abs() < 1e-9) && g(10f64.powf(v), 1).contains('e'))
 }
@@ -164,12 +166,6 @@ pub fn tick_strings(values: &[f64], spacing: Option<f64>, log: bool, decade_in_v
             text.replace('.', &point.to_string())
         })
         .collect()
-}
-
-/// Whether a log range holds a whole decade.
-pub fn decade_in_view(min: f64, max: f64) -> bool {
-    let (low, high) = if min <= max { (min, max) } else { (max, min) };
-    high.floor() >= low.ceil()
 }
 
 /// Which levels get labels: each level after the first only while the
@@ -299,7 +295,6 @@ mod tests {
         let levels = tick_values(-6.1, -4.6, 70.0, true);
         assert_eq!(levels.len(), 1);
         assert!(levels[0].values.iter().any(|v| (v + 5.0).abs() < 1e-12));
-        assert!(decade_in_view(-6.1, -4.6) && !decade_in_view(-5.9, -5.1));
     }
 
     /// An empty plot's x axis (0 to 1): the labels at the ends do not fit,

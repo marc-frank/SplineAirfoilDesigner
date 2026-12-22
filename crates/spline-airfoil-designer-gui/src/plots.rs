@@ -8,7 +8,7 @@
 //! order. Log axes plot `log10` of the values with decade labels. The
 //! wheel zooms about the cursor in a short glide.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec2};
+use eframe::egui::{self, Color32, Pos2, Rangef, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_airfoil_designer::analysis::{foot_points, FootPoints};
 use spline_airfoil_designer::geometry::{Chord, ChordFrame};
@@ -314,8 +314,6 @@ struct AxisTicks {
     levels: Vec<Vec<(f32, Option<String>)>>,
 }
 
-/// The ticks of an axis showing `range` on `length` pixels, or the given
-/// labels of a categorical axis.
 /// The least room between two labels of a categorical axis.
 const LABEL_GAP: f32 = 6.0;
 
@@ -327,6 +325,14 @@ enum TickSource<'a> {
     Auto { whole: bool },
 }
 
+/// Whether a tick label `extent` long centred at `at` along its axis keeps
+/// within `room`.
+fn fits_along(room: Rangef, at: f32, extent: f32) -> bool {
+    at - extent / 2.0 >= room.min - 0.5 && at + extent / 2.0 <= room.max + 0.5
+}
+
+/// The ticks of an axis showing `range` on `length` pixels, whose labels
+/// have the `room` along it, or the given labels of a categorical axis.
 fn axis_ticks(
     range: (f64, f64),
     length: f32,
@@ -334,8 +340,9 @@ fn axis_ticks(
     source: TickSource,
     to_screen: impl Fn(f64) -> f32,
     measure: impl Fn(&str) -> f32,
-    fits: impl Fn(f32, f32) -> bool,
+    room: Rangef,
 ) -> AxisTicks {
+    let fits = |at: f32, extent: f32| fits_along(room, at, extent);
     let levels: Vec<(Vec<f64>, Vec<String>)> = match source {
         // The labels of a categorical axis: of those in view, from the
         // first on, each that keeps clear of the one before it (thousands of
@@ -361,9 +368,12 @@ fn axis_ticks(
             return AxisTicks { levels: vec![kept.into_iter().map(|(v, s)| (to_screen(*v), Some(s.clone()))).collect()] };
         }
         TickSource::Auto { whole } => {
-            let decade = axes::decade_in_view(range.0, range.1);
             let levels = axes::tick_values(range.0, range.1, length as f64, log);
             let levels = if whole && !log { axes::whole_number_levels(levels, range.0, range.1) } else { levels };
+            // A log axis labels the powers of ten alone where one of them
+            // has room for its label; else the values between them too.
+            let label = |v: f64| axes::tick_strings(&[v], None, true, true, true).concat();
+            let decade = log && levels.iter().flat_map(|l| &l.values).any(|&v| (v - v.round()).abs() < 1e-9 && fits(to_screen(v), measure(&label(v))));
             // One style of label on a log axis: powers of ten for all where
             // any needs one.
             let powers = log && axes::log_in_powers(levels.iter().flat_map(|l| &l.values), decade);
@@ -413,12 +423,11 @@ fn axis_ticks(
 
 /// The tick labels of one axis of a framed chart: of the `upright` one left
 /// of the frame, right-aligned, else centred under it. One that does not fit
-/// along the frame, or would overlap one already drawn on the axis, is left
+/// in the `room` along its axis, or would overlap one already drawn on the axis, is left
 /// out: the levels come major first, so a major label never gives way.
 /// Returns how far they reach across the axis (the widest or the tallest)
 /// and the box of each.
-fn paint_tick_labels(painter: &egui::Painter, p: &Palette, frame: Rect, ticks: &AxisTicks, upright: bool, font: &egui::FontId, measure: impl Fn(&str) -> EVec2) -> (f32, Vec<Rect>) {
-    let along = if upright { frame.y_range() } else { frame.x_range() };
+fn paint_tick_labels(painter: &egui::Painter, p: &Palette, frame: Rect, (ticks, room): (&AxisTicks, Rangef), upright: bool, font: &egui::FontId, measure: impl Fn(&str) -> EVec2) -> (f32, Vec<Rect>) {
     let mut taken = axes::Taken::new(0.0);
     let (mut across, mut drawn) = (0.0f32, Vec::new());
     for (at, text) in ticks.levels.iter().flatten() {
@@ -426,7 +435,7 @@ fn paint_tick_labels(painter: &egui::Painter, p: &Palette, frame: Rect, ticks: &
         let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
         let size = galley.size();
         let half = if upright { (size.y * 0.8).ceil() / 2.0 } else { size.x / 2.0 };
-        if at - half < along.min - 0.5 || at + half > along.max + 0.5 || !taken.place(at - half, at + half) {
+        if !fits_along(room, *at, 2.0 * half) || !taken.place(at - half, at + half) {
             continue;
         }
         let (corner, extent) = if upright {
@@ -776,6 +785,11 @@ pub fn show_plot(
     // Label boxes as Qt measures them: every glyph hinted to whole pixels.
     let line = ui.painter().layout_no_wrap("0".to_string(), tick_font.clone(), p.pencil).size().y.ceil();
     let measure = |text: &str| EVec2::new(crate::fonts::layout_width(ui, text, &tick_font), line);
+    // The room of the labels along the framed axes: one at an end of the
+    // plot area reaches past it by half its size, where the margin holds
+    // that. Left of it the y axis's labels stand.
+    let x_room = Rangef::new(frame.left() - TICK_OFFSET[0], frame.right() + PLOT_MARGIN);
+    let y_room = Rangef::new(frame.top() - PLOT_MARGIN, frame.bottom() + AXIS_MARGIN + TICK_OFFSET[1] + LABEL_EXTENT);
     let x_ticks = if profile {
         profile_ticks((bounds.min()[0], bounds.max()[0]), frame.width(), |v| transform.position_from_point_x(v), |s| measure(s).x)
     } else {
@@ -786,8 +800,7 @@ pub fn show_plot(
         axes.x_ticks.map_or(TickSource::Auto { whole: axes.whole_x }, TickSource::Labels),
         |v| transform.position_from_point_x(v),
         |s| measure(s).x,
-        // With a grid, a label shows only within the plot's extent.
-        |x, w| x - w / 2.0 >= frame.left() - 0.5 && x + w / 2.0 <= frame.right() + 0.5,
+        x_room,
     )
     };
     let y_ticks = if profile {
@@ -800,7 +813,7 @@ pub fn show_plot(
         axes.y_ticks.map_or(TickSource::Auto { whole: axes.whole_y }, TickSource::Labels),
         |v| transform.position_from_point_y(v),
         |s| measure(s).y * 0.8,
-        |y, h| y - h / 2.0 >= frame.top() - 0.5 && y + h / 2.0 <= frame.bottom() + 0.5,
+        y_room,
     )
     };
 
@@ -846,7 +859,7 @@ pub fn show_plot(
     }
     #[cfg(test)]
     let mut drawn = ChartDrawn { outer: Some(outer), frame: Some(frame), ..ChartDrawn::default() };
-    let [y_labels, x_labels] = [(&y_ticks, true), (&x_ticks, false)].map(|(ticks, upright)| paint_tick_labels(&painter, p, frame, ticks, upright, &tick_font, &measure));
+    let [y_labels, x_labels] = [((&y_ticks, y_room), true), ((&x_ticks, x_room), false)].map(|(ticks, upright)| paint_tick_labels(&painter, p, frame, ticks, upright, &tick_font, &measure));
     #[cfg(test)]
     {
         drawn.y_labels = y_labels.1;
@@ -2832,7 +2845,9 @@ impl LossPlot {
         let (log_x, log_y) = (self.log_mode == 1 || self.log_mode == 3, self.log_mode >= 2);
         let x_label = if self.x_axis == 0 { crate::i18n::s("plots-loss-iterations") } else { crate::i18n::s("plots-loss-time") };
         let marker_pad = marker_pad(size::RUN_DOT, 0.0);
-        Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
+        // Without a record there is nothing to number.
+        let ticks: Option<&[(f64, String)]> = self.data.is_empty().then_some(&[]);
+        Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: ticks, whole_x: self.x_axis == 0, y_ticks: ticks, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
     }
 
     /// Its height `width` wide: its y title whole and three major ticks
@@ -3389,6 +3404,22 @@ mod tests {
                 assert!((drawn - f64::from(size::COMB_MEDIAN)).abs() < 1e-9, "{law:?}: the median is {drawn} points");
             }
         }
+    }
+
+    /// A log axis labels its powers of ten alone where one has room for its
+    /// label. One in view whose label has none leaves the values between
+    /// the powers theirs, so the axis is not without a number.
+    #[test]
+    fn a_log_axis_has_a_number_where_no_power_has_room() {
+        let labels = |room: Rangef| -> Vec<String> {
+            // From a little under 1e-4 to 6e-4, up 100 points.
+            let (lo, hi) = (-4.01, 6e-4f64.log10());
+            let to_screen = |v: f64| (100.0 * (v - lo) / (hi - lo)) as f32;
+            let ticks = axis_ticks((lo, hi), 100.0, true, TickSource::Auto { whole: false }, to_screen, |_| 10.0, room);
+            ticks.levels.into_iter().flatten().filter(|(at, _)| fits_along(room, *at, 10.0)).filter_map(|(_, text)| text).collect()
+        };
+        assert_eq!(labels(Rangef::new(-10.0, 110.0)), ["0.0001"]);
+        assert_eq!(labels(Rangef::new(0.0, 100.0)), ["0.0002", "0.0003", "0.0004", "0.0005"]);
     }
 
     /// The zoom readout and the profile's key read in the active

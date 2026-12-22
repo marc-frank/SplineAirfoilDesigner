@@ -1881,7 +1881,7 @@ Of a stored mix (13.7), whose points are points of its curve, the profile draws 
 
 In the report's Solver group, a point a record of the shown fit's history (19.16.7), against the `RMS error`. Under it `X axis` (`Iterations`, the default, or `Time`) and `Log scale` (`None`, `X`, `Y`, the default, or `Both`). A stored mix (13.7) has no Solver group: nothing solved it.
 
-Errors are floored at `1e-12`; of more than 100000 points (`MAX_PLOT_POINTS`) as many are drawn, spaced evenly. Changing the X axis or the scale fits the view. [Rust: so does another history taking the place of the one drawn (another run's, a search's); a history that goes on, as a running fit's does, or is shown again leaves a zoomed view as it is.]
+Errors are floored at `1e-12`; of more than 100000 points (`MAX_PLOT_POINTS`) as many are drawn, spaced evenly. Changing the X axis or the scale fits the view. [Rust: so does another history taking the place of the one drawn (another run's, a search's); a history that goes on, as a running fit's does, or is shown again leaves a zoomed view as it is. On a linear axis the iterations are ticked at whole numbers only, and without a record the axes have no numbers.]
 
 #### 19.14.7 Runs chart
 
