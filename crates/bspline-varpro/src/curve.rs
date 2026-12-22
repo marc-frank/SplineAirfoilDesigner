@@ -12,9 +12,14 @@ pub struct BSpline {
 }
 
 impl BSpline {
-    /// A curve; the knot count must be control points + degree + 1.
+    /// A curve; the knot count must be control points + degree + 1. The
+    /// knots may be on any domain, clamped or not
+    /// ([`crate::validate_knots`] is the check of a fit's).
     pub fn new(degree: usize, knots: Vec<f64>, control_points: Vec<Vec2>) -> Result<Self> {
-        if knots.len() != control_points.len() + degree + 1 || control_points.len() <= degree {
+        if control_points.len() <= degree {
+            crate::bail!("Number of control points ({}) must be greater than degree ({degree}).", control_points.len());
+        }
+        if knots.len() != control_points.len() + degree + 1 {
             crate::bail!("Knot vector length must be control points + degree + 1.");
         }
         // A NaN is in no order, so it is refused here too.

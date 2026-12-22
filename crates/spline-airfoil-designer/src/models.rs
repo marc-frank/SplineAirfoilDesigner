@@ -519,10 +519,12 @@ impl FitResult {
         &self.section_knots[i]
     }
 
-    /// Whether its control points and knots are curves of its degree. A
-    /// fit's are; a project file that was damaged or edited can hold a run
-    /// whose are not, and such a run cannot be drawn or measured
-    /// ([`Self::knots`] and [`Self::curves`] take them as they are).
+    /// Whether its control points and knots are curves of its degree, on
+    /// knots clamped on 0 to 1 as every fit's are
+    /// ([`bspline_varpro::validate_knots`]). A project file that was damaged
+    /// or edited can hold a run whose are not, and such a run cannot be
+    /// drawn, measured or mixed ([`Self::knots`] and [`Self::curves`] take
+    /// them as they are).
     pub fn check(&self) -> crate::Result<()> {
         let sections = self.section_control_points.len();
         if sections == 0 {
@@ -532,7 +534,8 @@ impl FitResult {
             crate::bail!("{}", crate::i18n::tf("core-curve-knot-vectors", &[("sections", crate::formatting::whole(sections as u64))]));
         }
         for (i, (points, knots)) in self.section_control_points.iter().zip(&self.section_knots).enumerate() {
-            BSpline::new(self.degree, knots.clone(), points.clone()).map_err(|e| {
+            let curve = BSpline::new(self.degree, knots.clone(), points.clone());
+            curve.and_then(|_| bspline_varpro::validate_knots(knots, self.degree)).map_err(|e| {
                 crate::Error::new(crate::i18n::tf(
                     "core-curve-section-degree",
                     &[
@@ -724,6 +727,33 @@ mod tests {
             assert!(same((&one(&set), options), (&one(&set), &free), Some(&[])), "{options:?}");
             assert!(!same((&one(&set), options), (&one(&set), &free), Some(&[corner(None)])), "{options:?}");
             assert!(!same((&set, options), (&set, &free), None), "{options:?}");
+        }
+    }
+
+    /// A curve of a project is one on clamped knots from 0 to 1, as every
+    /// fit makes: any other vector is refused with what is wrong with it
+    /// (review finding 209).
+    #[test]
+    fn a_curve_on_damaged_knots_is_refused() {
+        let said = |points: usize, knots: &[f64]| {
+            let mut fit = crate::project::model::tests::curve();
+            fit.section_control_points = vec![vec![Vec2::new(0.0, 0.0); points]];
+            fit.section_knots = vec![knots.to_vec()];
+            fit.check().err().map(|e| e.0)
+        };
+        assert_eq!(said(5, &[0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]), None);
+        for (points, knots, reason) in [
+            (5, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0][..], "Interior knots must lie strictly inside (0, 1)."),
+            (5, &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], "Interior knots must lie strictly inside (0, 1)."),
+            (5, &[0.0, 0.0, 0.0, 0.1, 0.5, 1.0, 1.0, 1.0, 1.0], "Knot vector must be clamped on [0, 1] (degree + 1 zeros and ones)."),
+            (5, &[0.0, 0.0, 0.0, 0.0, 0.5, 2.0, 2.0, 2.0, 2.0], "Knot vector must be clamped on [0, 1] (degree + 1 zeros and ones)."),
+            (5, &[0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, f64::INFINITY], "Knot vector needs at least 8 finite values."),
+            (5, &[0.0, 0.0, 0.0, 0.0, f64::NAN, 1.0, 1.0, 1.0, 1.0], "Knot vector must be nondecreasing."),
+            (8, &[0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0], "Interior knot multiplicity must not exceed the degree."),
+            (5, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], "Knot vector length must be control points + degree + 1."),
+            (3, &[0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0], "Number of control points (3) must be greater than degree (3)."),
+        ] {
+            assert_eq!(said(points, knots), Some(format!("section 1 is no curve of degree 3 ({reason})")), "{knots:?}");
         }
     }
 
