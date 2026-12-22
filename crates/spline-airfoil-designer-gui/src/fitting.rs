@@ -1081,10 +1081,11 @@ impl App {
         let made: Vec<&SweepPoint> = chart.made.iter().filter_map(|c| runs.iter().find(|r| r.combo == *c && !r.cancelled)).collect();
         let best = made.iter().map(|r| r.at).reduce(|best, at| if best[1] <= at[1] { best } else { at });
         let x_of = |combo: &[(Axis, AxisValue)]| combo.iter().find(|(a, _)| *a == chart.x_axis).map_or(0.0, |(_, v)| v.as_f64());
+        let done = |combo: &Combination| chart.failed.contains(combo) || made.iter().any(|r| r.combo == *combo);
         // A value along x is done when every fit there is.
         let mut planned: Vec<(f64, bool)> = Vec::new();
         for combo in &chart.planned {
-            let (x, done) = (x_of(combo), chart.failed.contains(combo) || made.iter().any(|r| r.combo == *combo));
+            let (x, done) = (x_of(combo), done(combo));
             match planned.iter_mut().find(|q| q.0 == x) {
                 Some(q) => q.1 &= done,
                 None => planned.push((x, done)),
@@ -1093,7 +1094,33 @@ impl App {
         let mut left_out: Vec<f64> = chart.left_out.iter().map(|c| x_of(c)).filter(|x| !planned.iter().any(|q| q.0 == *x)).collect();
         left_out.sort_by(f64::total_cmp);
         left_out.dedup();
-        let plan = crate::plots::SweepPlan { planned, left_out, best, x_column: chart.x_axis.column() };
+        // What each value along x says: its fits to come or made, or why it
+        // is left out.
+        let mut said: Vec<(f64, String)> = Vec::new();
+        for combo in chart.planned.iter().chain(&chart.left_out) {
+            let x = x_of(combo);
+            let Some(value) = combo.iter().find(|(a, _)| *a == chart.x_axis).map(|(_, v)| v.label()) else { continue };
+            if said.iter().any(|q| q.0 == x) {
+                continue;
+            }
+            let at = |c: &&Combination| x_of(c) == x;
+            let fits: Vec<&Combination> = chart.planned.iter().filter(at).collect();
+            let to_come = fits.iter().filter(|c| !done(c)).count();
+            let (id, number) = match (fits.len(), to_come) {
+                (0, _) => ("fitting-plan-left-out", 0),
+                (made, 0) => ("fitting-plan-made", made),
+                _ => ("fitting-plan-to-come", to_come),
+            };
+            // Too low a degree is the reason whatever the count is.
+            let refused = |c: &Combination| combination_configs(&chart.base, &chart.opt, c).0.validated().is_err();
+            let mut degrees = chart.left_out.iter().filter(at).map(refused);
+            let first = degrees.next();
+            let why = if first.is_some_and(|first| degrees.any(|d| d != first)) { "either" } else if first == Some(true) { "degree" } else { "count" };
+            let what = if chart.opt.tolerance.is_some() { "searches" } else { "fits" };
+            let args = [("setting", chart.x_axis.name().into()), ("value", value.into()), ("count", i18n::count(number)), ("what", what.into()), ("why", why.into())];
+            said.push((x, i18n::tf(id, &args)));
+        }
+        let plan = crate::plots::SweepPlan { planned, left_out, said, best, x_column: chart.x_axis.column() };
         let profile = self.projects.current.filter(|_| self.explorer.profiles).and_then(|key| self.projects.airfoil_arc(key)).cloned();
         let c = &mut self.comparison;
         c.x_label = chart.x_axis.name().into();

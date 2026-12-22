@@ -2988,6 +2988,9 @@ pub struct SweepPlan {
     /// their degree and junctions, or too low a degree for their
     /// continuity) and fitted at no other setting.
     pub left_out: Vec<f64>,
+    /// What each value says under the pointer: how many fits are to come
+    /// there or made, or why it is left out.
+    pub said: Vec<(f64, String)>,
     /// The best fit of the sweep so far.
     pub best: Option<[f64; 2]>,
     /// The log's column of the setting along x, which the chart's
@@ -3083,10 +3086,12 @@ impl ComparisonPlot {
         let (series, exceptions, cancelled, shown, plan) = (&self.series, &self.exceptions, &self.cancelled, self.shown, self.plan.as_ref());
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
         let mut best_label = None;
+        let mut marks: Vec<(Pos2, &str)> = Vec::new();
         let response = show_plot(ui, p, "comparison_plot", &mut self.view, &axes, motion_ms, |c| {
             screen = points.iter().enumerate().filter_map(|(i, q)| c.screen(*q).filter(|s| c.frame().contains(*s)).map(|s| (i, s))).collect();
             if let Some(plan) = plan {
                 paint_plan(c, p, plan);
+                marks = plan.said.iter().filter_map(|(x, text)| Some((plan_mark(c, *x)?, text.as_str()))).collect();
             }
             // As in the main plot: the tolerance as a phantom line.
             if let Some(y) = tolerance.zip(points.first()).and_then(|(t, q)| c.screen([q[0], t])).map(|s| s.y) {
@@ -3161,7 +3166,15 @@ impl ComparisonPlot {
                 .filter(|(i, s)| *i < self.labels.len() && s.distance(at) <= PICK_RADIUS)
                 .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
                 .map(|&(i, _)| i)
-        })?;
+        });
+        let Some(near) = near else {
+            // With no run there, the plan's mark under it says what it is.
+            let at = response.hover_pos()?;
+            let marks = marks.iter().map(|(q, text)| (q.distance(at), text)).filter(|(d, _)| *d <= PICK_RADIUS);
+            let (_, text) = marks.min_by(|a, b| a.0.total_cmp(&b.0))?;
+            response.on_hover_text_at_pointer(*text);
+            return None;
+        };
         if picks {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -3194,6 +3207,12 @@ fn pointed_at(response: &Response) -> Option<Pos2> {
 /// A box select's fill: ink at this share.
 const BOX_FILL: f32 = 0.06;
 
+/// Where the plan marks the value `x`, on its baseline; none out of view.
+fn plan_mark(c: &Canvas, x: f64) -> Option<Pos2> {
+    let frame = c.frame();
+    c.screen_x(x).filter(|x| frame.x_range().contains(*x)).map(|x| Pos2::new(x, frame.bottom() - size::PLAN_BASELINE))
+}
+
 /// The sweep plan along the chart's bottom: a dashed pencil baseline, a
 /// ring at each x value fitted (a dot once done), a cross at each left out.
 fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
@@ -3201,8 +3220,7 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
     let y = frame.bottom() - size::PLAN_BASELINE;
     let thin = Stroke::new(Line::Thin.width(), p.pencil);
     Line::Dashed.draw(&c.painter, &[Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)], thin);
-    let inside = |x: f64| c.screen_x(x).filter(|x| frame.x_range().contains(*x)).map(|x| Pos2::new(x, y));
-    for at in plan.left_out.iter().filter_map(|&x| inside(x)) {
+    for at in plan.left_out.iter().filter_map(|&x| plan_mark(c, x)) {
         // On the sheet, as the rings are: the dashes stop short of it.
         c.painter.rect_filled(Rect::from_center_size(at, EVec2::splat(size::PLAN_CROSS_KNOCKOUT)), 0.0, p.sheet);
         let h = size::PLAN_CROSS / 2.0;
@@ -3211,7 +3229,7 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
     }
     let r = size::PLAN_RING / 2.0;
     for &(x, done) in &plan.planned {
-        let Some(at) = inside(x) else { continue };
+        let Some(at) = plan_mark(c, x) else { continue };
         // On the sheet, so the dashes do not run through a ring.
         c.painter.circle_filled(at, r, p.sheet);
         if done {

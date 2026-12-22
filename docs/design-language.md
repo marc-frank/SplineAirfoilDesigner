@@ -1417,7 +1417,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   that failed too; each cross stands on a sheet square so the baseline's
   dashes do not run through it; the best fit so far is ringed in ink
   (11, 1.5) and labelled "lowest RMS deviation" in Micro ink on a sheet
-  halo, 8 to its right (to its left at the frame's edge).
+  halo, 8 to its right (to its left at the frame's edge). Each mark has a
+  tooltip: "Degree 5: 3 fits to come", "Degree 5: 3 fits made" (tolerance
+  searches in a sweep of those), or "Degree 8: left out, too few control
+  points" (or "too low a degree for the continuity"); where a run's point is
+  under the pointer too, the tooltip is the run's.
   A sweep stopped before its end keeps its chart, rings filled as far as
   it got, until a setting changes; a ring empties where one of its runs is
   deleted, and the best is that of the runs left.

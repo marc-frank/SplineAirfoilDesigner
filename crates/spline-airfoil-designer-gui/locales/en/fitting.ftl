@@ -133,6 +133,33 @@ fitting-sweep-left-out = Left out { $count ->
         [one] { $count } combination
        *[other] { $count } combinations
     } with too few control points for their degree and junctions, or too low a degree for their continuity.
+# The tooltips of the plan's marks in the runs chart; $setting is the setting
+# along x ("Degree") and $value its value there.
+fitting-plan-to-come = { $setting } { $value }: { $what ->
+        [searches] { $count ->
+            [one] { $count } tolerance search
+           *[other] { $count } tolerance searches
+        }
+       *[fits] { $count ->
+            [one] { $count } fit
+           *[other] { $count } fits
+        }
+    } to come
+fitting-plan-made = { $setting } { $value }: { $what ->
+        [searches] { $count ->
+            [one] { $count } tolerance search
+           *[other] { $count } tolerance searches
+        }
+       *[fits] { $count ->
+            [one] { $count } fit
+           *[other] { $count } fits
+        }
+    } made
+fitting-plan-left-out = { $setting } { $value }: left out, { $why ->
+        [degree] too low a degree for the continuity
+        [count] too few control points
+       *[either] too few control points or too low a degree for the continuity
+    }
 fitting-sweep-failed = { $count } failed.
 fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions, or too low a degree for its continuity
 
