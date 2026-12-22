@@ -170,13 +170,14 @@ impl<R: RowKey> Grid<R> {
         }
         let focused = ui.memory(|m| m.has_focus(spec.focus()));
         let current = self.focus_place(list, shown);
+        let menu = self.menu_place(ui.ctx(), list);
         let columns_area = Rect::from_min_max(heads.min, viewport.max);
         let mut drawn = egui::Vec2::ZERO;
         let mut hovered = None;
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let run_at = |x: f32, offset: f32| column_at(lefts, x - viewport.left() + offset);
-        let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0) && linked != Some(i), hovered == Some(i) || linked == Some(i));
+        let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0) && linked != Some(i), menu.or(hovered) == Some(i) || linked == Some(i));
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
             scroll_pinned(ui, area, viewport);
             drawn = visible.min.to_vec2();

@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::ui_tests::{append_runs, click_at, drag, key, rects_of, run_cell};
+use crate::ui_tests::{append_runs, click_at, drag, fills, key, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -323,4 +323,49 @@ fn a_filter_s_token_closes_its_open_drop_down() {
         key(&mut h, egui::Key::Escape, NONE);
         h.run_steps(2);
     }
+}
+
+/// While a row's menu is open its row has the hover fill, wherever the
+/// pointer is, in the rows and in the Columns view; not once it is closed.
+/// Review finding 110.
+#[test]
+fn the_row_a_menu_is_for_has_the_hover_fill() {
+    let mut h = three_fits();
+    let hover = h.state().palette.hover;
+    let filled = |h: &Harness<'static, App>, at: egui::Pos2| fills(h).iter().any(|(r, color)| *color == hover && r.contains(at));
+    let table = h.state().explorer.grid.table_rect;
+    // Two runs, in a cell of each.
+    let row = |h: &Harness<'static, App>, n: &str| egui::pos2(table.left() + 40.0, run_cell(h, n).expect("its row").center().y);
+    let (first, second) = (row(&h, "1"), row(&h, "2"));
+    menu_at(&mut h, first, second, &filled);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let below = h.state().explorer.grid.table_rect.top() + crate::grid::HEAD + 30.0;
+    let column = |h: &Harness<'static, App>, n: &str| {
+        let heads = rects_of(h, n).into_iter().find(|r| table.contains(r.center()) && r.top() < table.top() + crate::grid::HEAD);
+        egui::pos2(heads.expect("its head").center().x, below)
+    };
+    let (first, second) = (column(&h, "1"), column(&h, "2"));
+    menu_at(&mut h, first, second, &filled);
+}
+
+/// A right-click on the row at `first`, the pointer then over the one at
+/// `second`, which is not filled; then Esc.
+fn menu_at(h: &mut Harness<'static, App>, first: egui::Pos2, second: egui::Pos2, filled: &dyn Fn(&Harness<'static, App>, egui::Pos2) -> bool) {
+    h.input_mut().events.push(egui::Event::PointerMoved(first));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(button(first, egui::PointerButton::Secondary, pressed, NONE));
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::PointerMoved(second));
+    h.run_steps(2);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the menu is open");
+    assert!(filled(h, first) && !filled(h, second), "the menu's row alone is filled");
+    key(h, egui::Key::Escape, NONE);
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 300.0)));
+    h.run_steps(2);
+    assert!(!filled(h, first), "the menu is closed");
 }

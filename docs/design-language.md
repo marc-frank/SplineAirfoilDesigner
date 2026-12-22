@@ -1193,7 +1193,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   rule, under "Selected: 3 airfoils", the headings in pencil
   (`Menu::heading`), the choice all of a group have checked.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
-  ...), no rules; selected wins over hover, which wins over the band. The
+  ...), no rules; selected wins over hover, which wins over the band.
+  While a row's menu is open that row has the hover fill, not the one
+  under the pointer. The
   gutter has the shown run's 2-point ink bar at its left edge
   (`SHOWN_BAR`) and a 10-point lamp (`runs::Attention`): a filled
   triangle for a tolerance missed (a run's own, or a search's), a hollow
