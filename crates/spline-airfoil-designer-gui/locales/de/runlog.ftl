@@ -385,6 +385,7 @@ runlog-all-open = Es sind schon alle aufgeklappt
 runlog-all-closed = Es sind schon alle zugeklappt
 runlog-only-differences = Nur Unterschiede
 runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läufe gleich sind
+runlog-no-differences = Diese Läufe unterscheiden sich in den angezeigten Spalten nicht.
 # Das Kontextmenü einer Zeile (Rechtsklick auf einen Lauf).
 runlog-menu-load-settings = Einstellungen laden
 runlog-menu-compare-run = Mit Lauf { $run } vergleichen

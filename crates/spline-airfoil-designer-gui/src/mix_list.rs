@@ -95,6 +95,7 @@ pub(crate) static MIXES: Spec = Spec {
         unused_tip: "mixing-none-tip",
         reset_tip: "mixing-reset-columns-tip",
         only_differences_tip: "mixing-only-differences-tip",
+        no_differences: "mixing-no-differences",
     },
 };
 

@@ -157,6 +157,7 @@ mixing-view-tip = Switch between Rows (R) and Columns (P)
 mixing-view-rows-tip = Table with one row per mix (R; press P to pivot to Columns)
 mixing-view-columns-tip = Pivoted table with one column per mix (P; press P again for Rows)
 mixing-only-differences-tip = Hide the rows that say the same for every mix shown
+mixing-no-differences = These mixes do not differ in the columns shown.
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.

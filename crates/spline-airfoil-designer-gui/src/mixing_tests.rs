@@ -3228,6 +3228,12 @@ fn the_list_pivots_to_a_column_a_mix() {
     assert!(h.state().store.bool("mixes/only_differences", false) && !h.state().explorer.grid.only_differences);
     assert_eq!(rows(&h), all.iter().copied().filter(|&c| differs[c]).collect::<Vec<_>>());
     assert!(rows(&h).contains(&MADE_COLUMN));
+    // One stored mix listed has no other to differ from.
+    h.state_mut().mix.grid.filters.excluded.insert(RUN_COLUMN, [second, third].map(|n| n.to_string()).into());
+    h.run_steps(3);
+    assert_eq!(rows(&h), all);
+    h.state_mut().mix.grid.filters.clear();
+    h.run_steps(3);
     // A new mix is a column before the others.
     h.state_mut().new_mix();
     h.run_steps(3);
