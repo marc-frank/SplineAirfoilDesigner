@@ -409,6 +409,14 @@ fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
     spot_of(airfoil, at).at()
 }
 
+/// Where junction `k` of `airfoil`'s cut is ("at the nose", "at x 0.300,
+/// upper side").
+pub(crate) fn junction_place(airfoil: &AirfoilData, k: usize) -> Option<String> {
+    // On a point of the outline, or inserted between two.
+    let at = airfoil.junctions.get(k).filter(|_| airfoil.junction_point(k).is_some())?;
+    Some(place_of(airfoil, at))
+}
+
 /// Where junction `k` of a chain of `sections` is, whose outline `points`
 /// has it at `index`, in the words of [`place_of`]: the middle one of an
 /// even number is the nose.
@@ -796,7 +804,7 @@ impl App {
                     Some(tf(id, &[("continuity", label.as_str().into()), ("jump", number(by, ".2e").into()), mix_arg(run)]))
                 });
                 JunctionFact {
-                    at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
+                    at: airfoil.and_then(|a| junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string()),
                     fitted: label,
                     corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
                     measured: rows.get(k).cloned(),
@@ -804,18 +812,6 @@ impl App {
                 }
             })
             .collect()
-    }
-
-    /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
-    /// upper side"), when the airfoil on screen is cut as the fit is.
-    pub(crate) fn junction_place(&self, sections: usize, k: usize) -> Option<String> {
-        let airfoil = self.airfoil()?;
-        if airfoil.num_sections() != sections {
-            return None;
-        }
-        // On a point of the outline, or inserted between two.
-        let at = airfoil.junctions.get(k).filter(|_| airfoil.junction_point(k).is_some())?;
-        Some(place_of(airfoil, at))
     }
 
     /// The cancelled tolerance search that ended on `run`.
