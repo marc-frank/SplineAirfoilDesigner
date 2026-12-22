@@ -12922,7 +12922,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
 
 /// Copies of run 1 appended to the project as new runs (as a job of
 /// several fits that finishes appends its runs).
-fn append_runs(h: &mut Harness<'static, App>, count: usize) {
+pub(crate) fn append_runs(h: &mut Harness<'static, App>, count: usize) {
     let app = h.state_mut();
     let file = app.projects.file.as_mut().unwrap();
     let first = (*file.runs[0]).clone();

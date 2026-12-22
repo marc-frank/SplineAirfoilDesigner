@@ -432,7 +432,7 @@ impl App {
         };
         let (reveal, mut asked) = self.mixes_keys(ui, &list, matches!(laid, LaidTable::Columns(_)), laid.page());
         let reveal = reveal.or_else(|| self.mix.grid.take_reveal(order));
-        let shown = self.mix.row_shown.and_then(|row| list.places.get(&row).copied());
+        let shown = self.mix_place_shown(&list);
         let draw = Draw { list: &list, selected: &self.mix.selected, shown, linked: None, reveal, scroll: None };
         let mut look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
         let drawn = match &laid {
@@ -476,6 +476,11 @@ impl App {
         }
     }
 
+    /// The place in `list` of the mix on the sheet.
+    fn mix_place_shown(&self, list: &MixList) -> Option<usize> {
+        self.mix.row_shown.and_then(|row| list.places.get(&row).copied())
+    }
+
     /// The keys that choose the list's view and reach its filter, the log's:
     /// R the rows, P from them to the columns and back (not with Alt, nor
     /// with a menu open: `window_key`), Ctrl+F or / the filter. Whether one
@@ -504,6 +509,7 @@ impl App {
             return (None, None);
         }
         let order = &list.order;
+        let shown = self.mix_place_shown(list);
         if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) && list.shown > 0 {
             self.mix.selected = order.iter().copied().filter(|row| *row != MixRow::Draft).collect();
             self.mix.grid.anchor = order.first().copied();
@@ -512,10 +518,10 @@ impl App {
             return (None, Some(Asked::Key(Command::Copy)));
         }
         if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
-            return (None, self.mix.grid.current.map(Asked::Open));
+            return (None, self.mix.grid.focus_place(list, shown).map(|i| Asked::Open(order[i])));
         }
         let click = |app: &mut Self, i: usize, modifiers| app.mix.grid.click(&mut app.mix.selected, order[i], order, modifiers, |_| false);
-        match self.mix.grid.moved(ui, order, across, page) {
+        match self.mix.grid.moved(ui, list, shown, across, page) {
             Some(Move::Pick(i)) => {
                 click(self, i, egui::Modifiers::COMMAND);
                 (None, None)

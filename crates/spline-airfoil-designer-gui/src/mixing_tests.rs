@@ -4959,3 +4959,16 @@ fn the_count_of_the_mixes_shortens_before_it_goes_and_explains_itself() {
     assert_eq!(seen, ["full", "short", "none"]);
     assert_eq!(tip, ["3 mixes in the project. 2 rows are selected."]);
 }
+
+/// The keys start from the row with the focus border in the list of the
+/// mixes too: with no current row, that is the mix on the sheet, and Down
+/// opens the one below it. Review finding 80.
+#[test]
+fn the_list_s_keys_start_from_the_mix_on_the_sheet() {
+    let (mut h, [_, second, third]) = three_mixes();
+    assert_eq!(listed_mixes(&h)[..2], [third, second]);
+    h.state_mut().mix.grid.current = None;
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!((stored(&mut h).0, selected(&h)), (second, vec![MixRow::Stored(second)]));
+}

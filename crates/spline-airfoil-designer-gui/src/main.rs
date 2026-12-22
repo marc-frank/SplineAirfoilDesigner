@@ -19,6 +19,8 @@ mod explorer;
 mod fitting;
 mod fonts;
 mod grid;
+#[cfg(test)]
+mod grid_tests;
 mod history;
 mod i18n;
 mod job;
