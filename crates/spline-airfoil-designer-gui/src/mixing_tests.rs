@@ -17,7 +17,7 @@ use crate::explorer::Row;
 use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
-use crate::ui_tests::{click_at, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
+use crate::ui_tests::{click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
@@ -55,14 +55,14 @@ fn switching_modes() {
     h.run_steps(3);
     assert_eq!(h.state().mode, Mode::Mixing);
     assert_eq!(h.state().store.string("panels/mode", ""), "mixing");
-    assert!(h.state().mix.column_rect.is_some() && h.state().sidebar_rect == egui::Rect::NOTHING);
+    assert!(h.state().sidebar_rect.is_positive() && h.query_by_label("Fit spline").is_none(), "the mix column in the settings' place");
     assert!(h.query_by_label("Add airfoils to mix").is_some(), "the invitation");
     assert!(h.query_all_by_label("No project yet: open the airfoils to mix first (Ctrl+O)").count() > 0, "why Add airfoil is not available");
     shot(&mut h, "mixing_empty");
     key(&mut h, egui::Key::Num1, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(h.state().mode, Mode::Fitting);
-    assert!(h.state().sidebar_rect.width() > 0.0 && h.state().mix.column_rect.is_none());
+    assert!(h.state().sidebar_rect.is_positive() && h.query_by_label("Fit spline").is_some(), "the settings column");
     key(&mut h, egui::Key::Num2, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(h.state().mode, Mode::Mixing);
@@ -92,7 +92,7 @@ fn the_body_is_known_in_mixing() {
     assert!(regions.body.is_positive() && regions.sheet.is_positive() && regions.body.contains_rect(regions.sheet), "{regions:?}");
     // The sheet over the table, as Fitting's over the log.
     assert!(regions.log.is_some_and(|log| log.is_positive() && log.top() >= regions.sheet.bottom()), "{regions:?}");
-    let column = h.state().mix.column_rect.unwrap();
+    let column = h.state().sidebar_rect;
     assert!((regions.body.left() - column.right()).abs() < 1.0, "the body beside the mix column: {regions:?} {column:?}");
     assert!(regions.column_fits, "the report column fits at 1500 wide, as in Fitting");
     h.set_size(egui::vec2(1100.0, 700.0));
@@ -1132,7 +1132,7 @@ fn the_mixing_view_keeps_the_rules() {
     }
     // The column: the group's dropdown and the name in the control
     // column, equally wide, ending where Show in project does.
-    let column = h.state().mix.column_rect.unwrap();
+    let column = h.state().sidebar_rect;
     let combo = rect_of(&h, "Spline group");
     let name = h.get_by_role_and_label(Role::TextInput, "Name").rect();
     let ppp = h.ctx.pixels_per_point();
@@ -1160,7 +1160,7 @@ fn the_mixing_view_keeps_the_rules() {
     assert!(short.height() < chart.height(), "{short:?} {chart:?}");
     let (combo, add) = (rect_of(&h, "Spline group"), rect_of(&h, "Show in project"));
     assert!((combo.right() - add.right()).abs() < 0.5, "no scroll bar: {combo:?} {add:?}");
-    let column = h.state().mix.column_rect.unwrap();
+    let column = h.state().sidebar_rect;
     let facts = rects_of(&h, "Max thickness").into_iter().find(|r| column.contains_rect(*r)).unwrap();
     assert!(facts.bottom() < add.top(), "the facts in view over the foot: {facts:?} {add:?}");
     h.set_size(egui::vec2(1500.0, 950.0));
@@ -1181,7 +1181,7 @@ fn the_mixing_view_keeps_the_rules() {
         let r = h.get_by_role_and_label(Role::TextInput, &format!("Weight of {n}")).rect();
         egui::Rect::from_min_max((r.min.to_vec2() / ppp).to_pos2(), (r.max.to_vec2() / ppp).to_pos2())
     }));
-    let (hide, add_icon, column) = (rect_of(&h, "Hide the sidebar"), rect_of(&h, "Add airfoil"), h.state().mix.column_rect.unwrap());
+    let (hide, add_icon, column) = (rect_of(&h, "Hide the sidebar"), rect_of(&h, "Add airfoil"), h.state().sidebar_rect);
     assert!((add_icon.left() - hide.left()).abs() < 0.5 && (add_icon.right() - hide.right()).abs() < 0.5, "Add airfoil in the slot: {add_icon:?} {hide:?}");
     for k in 0..3 {
         assert!((removes[k].right() - hide.right()).abs() < 0.5, "remove ends on the slot's edge: {:?} {hide:?}", removes[k]);
@@ -1312,7 +1312,7 @@ fn the_spline_dropdown_is_not_cut() {
             h.ctx.set_zoom_factor(zoom);
             h.run_steps(4);
             let least = crate::theme::SettingsGrid::of(&h.ctx).sidebar_min();
-            let column = h.state().mix.column_rect.unwrap();
+            let column = h.state().sidebar_rect;
             assert!((column.width() - least).abs() < 1.0, "the least width is the default: {column:?} {least}");
             let said: Vec<String> = texts_in(&h, place(&h, name)).into_iter().map(|t| t.0).collect();
             assert_eq!(said, [closed], "{language:?} at zoom {zoom}");
@@ -4392,7 +4392,7 @@ fn a_long_mix_name_is_whole_on_hover() {
                 h.state_mut().mix.name = name.clone();
                 h.run_steps(4);
                 let least = crate::theme::SettingsGrid::of(&h.ctx).sidebar_min();
-                let column = h.state().mix.column_rect.unwrap();
+                let column = h.state().sidebar_rect;
                 assert!((column.width() - least).abs() < 1.0, "the least width: {column:?} {least}");
                 let field = place(&h, label);
                 assert_eq!(tooltips_at(&mut h, field.center()), [name.clone(), tip.clone()], "{case}");
@@ -4484,16 +4484,6 @@ fn a_stored_mix_shown_has_no_deviation() {
         (r.profile, r.legend, r.trace, r.log, toggles)
     };
     let channels = |h: &Harness<'static, App>| h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>();
-    let copied = |h: &mut Harness<'static, App>| {
-        let ctx = h.ctx.clone();
-        assert!(h.state_mut().copy_report(&ctx));
-        h.step();
-        let text = h.output().platform_output.commands.iter().find_map(|c| match c {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            _ => None,
-        });
-        text.expect("the report copied")
-    };
     let show = |h: &mut Harness<'static, App>, run: u32| {
         h.state_mut().select_run(Row::Run(run));
         h.run_steps(4);
@@ -4505,7 +4495,7 @@ fn a_stored_mix_shown_has_no_deviation() {
         assert_eq!(h.state().verdict().is_none(), mix);
         assert_eq!(h.state_mut().report_facts("Deviation").is_none(), mix);
         assert_eq!(h.query_all_by_label_contains("Max deviation ").count() == 0, mix, "the report's sentence");
-        let text = copied(h);
+        let text = copied_report(h);
         assert_eq!(!text.contains("deviation") && !text.contains("ounding"), mix, "{text}");
         assert!(text.contains("Degree\t"), "{text}");
         assert_eq!(in_legend(h, "Deviation").is_none(), mix);
@@ -4929,7 +4919,7 @@ fn a_lit_row_is_raised_on_the_frame() {
     h.run_steps(3);
     assert_eq!(h.state().mix.hovered, Some(1));
     let weight = rect_of(&h, "Weight of naca0012");
-    let row = egui::Rect::from_min_max(egui::pos2(h.state().mix.column_rect.unwrap().left() + 4.0, weight.top()), lock.right_bottom());
+    let row = egui::Rect::from_min_max(egui::pos2(h.state().sidebar_rect.left() + 4.0, weight.top()), lock.right_bottom());
     assert!(filled(&h, row, p.raised), "the row is raised");
     assert!(filled(&h, lock, p.selected), "its lock, on, a step further");
 }
@@ -5031,7 +5021,7 @@ fn a_dimmed_airfoil_says_that_no_fit_is_left() {
     assert_eq!(h.state().mix.chosen.len(), 1);
     assert_eq!(h.state().mix_group(), None);
     let why = "No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)";
-    let column = h.state().mix.column_rect.unwrap();
+    let column = h.state().sidebar_rect;
     for label in ["naca2412", "Lock the weight of naca2412"] {
         let at = rects_of(&h, label).into_iter().find(|r| column.contains(r.center())).unwrap_or_else(|| panic!("no {label:?}"));
         assert_eq!(tooltips_at(&mut h, at.center()), [why], "{label}");
@@ -5089,9 +5079,9 @@ fn the_chart_gives_way_only_where_that_keeps_the_column_from_scrolling() {
         let height = 900.0 - 0.3 * (step % 4) as f32 - 10.0 * (step / 4) as f32;
         h.set_size(egui::vec2(1100.0, height));
         h.run_steps(3);
-        let (content, view) = h.state().mix.scrolled;
-        if content > view {
-            assert_eq!(chart(&h), full, "{content} in {view} at {height}: full height in a column that scrolls");
+        let spare = h.state().mix.spare;
+        if spare < 0.0 {
+            assert_eq!(chart(&h), full, "{spare} left at {height}: full height in a column that scrolls");
             scrolls += 1;
         } else {
             gave_way += usize::from(chart(&h) < full);

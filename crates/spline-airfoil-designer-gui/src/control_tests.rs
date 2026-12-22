@@ -370,7 +370,7 @@ fn a_double_click_over_the_columns_edge_is_the_dialogs() {
         h.run_steps(3);
         h.state_mut().set_mode(mode);
         h.run_steps(3);
-        let column = |h: &Harness<'static, App>| h.state().mix.column_rect.filter(|_| mode == Mode::Mixing).unwrap_or(h.state().sidebar_rect);
+        let column = |h: &Harness<'static, App>| h.state().sidebar_rect;
         let default = column(&h).width();
         let edge = column(&h).right();
         drag(&mut h, egui::pos2(edge, 350.0), egui::pos2(edge + 40.0, 350.0));

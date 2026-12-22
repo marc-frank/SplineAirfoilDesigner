@@ -263,7 +263,7 @@ fn radii_come_from_the_tokens() {
 /// and every row of the settings column takes its parts from it: the
 /// sidebar lays its rows out only through `Form::row`, which checks that
 /// the label is among those the grid is measured from and places the row
-/// by `SettingsGrid::row`, and its choices only through `choice`. Only
+/// by `SettingsGrid::row` (in `column::settings_row`, as Mixing's rows), and its choices only through `choice`. Only
 /// sweep toggles stand in a row's trailing slot. The window tests check
 /// the edges themselves: every settings control ends on one right edge,
 /// and Fit spline is the last control, under Live preview.
@@ -276,7 +276,9 @@ fn the_settings_grid_measures_the_sidebar() {
     for gone in ["form_row(", "check_row(", "add_sized(", "ui.horizontal("] {
         assert!(!sidebar.contains(gone), "sidebar.rs lays a row out by hand with {gone}");
     }
-    assert!(sidebar.contains("fn row(") && sidebar.contains("SETTINGS_LABELS.contains(&label)") && sidebar.contains("self.grid.row("));
+    assert!(sidebar.contains("fn row(") && sidebar.contains("SETTINGS_LABELS.contains(&label)") && sidebar.contains("settings_row(ui, &self.p, &self.grid,"));
+    let column = sources().into_iter().find(|(n, _)| n == "column.rs").unwrap().1;
+    assert!(body(&column, "settings_row").contains("grid.row("));
     assert!(sidebar.contains("fn choice<") && sidebar.contains("SETTINGS_CHOICES.iter().any("));
     // What stands in a row's slot: sweep toggles (the top rows also hold
     // the button that hides the column and Open).

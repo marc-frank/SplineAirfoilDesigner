@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use eframe::egui;
 use serde_json::{json, Map, Value};
 
 /// The app's id: the folder of its settings and of eframe's own state
@@ -113,6 +114,27 @@ impl Store {
 
     pub fn set_int(&mut self, key: &str, value: i64) {
         self.set(key, json!(value));
+    }
+
+    /// The size kept under `key` of a part of the window: what its rule was
+    /// dragged to; none, its default.
+    pub fn size(&self, key: &str) -> Option<f32> {
+        Some(self.float(key, -1.0) as f32).filter(|size| *size > 0.0)
+    }
+
+    /// Gives `size`, kept under `key`, what was done to `rule`, the rule
+    /// that sizes a part of the window ([`crate::widgets::drag_rule`]):
+    /// dragged, `dragged_to` of the pointer, kept once it is let go; a
+    /// double-click puts the default back.
+    pub fn follow_rule(&mut self, key: &str, size: &mut Option<f32>, rule: &egui::Response, dragged_to: impl FnOnce(egui::Pos2) -> f32) {
+        if rule.double_clicked() {
+            *size = None;
+            self.set_float(key, -1.0);
+        } else if let Some(at) = rule.interact_pointer_pos().filter(|_| rule.dragged()) {
+            *size = Some(dragged_to(at));
+        } else if let Some(size) = size.filter(|_| rule.drag_stopped()) {
+            self.set_float(key, f64::from(size));
+        }
     }
 
     pub fn float(&self, key: &str, default: f64) -> f64 {
