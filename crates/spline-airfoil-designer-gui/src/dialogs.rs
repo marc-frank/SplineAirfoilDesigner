@@ -2728,16 +2728,10 @@ pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, sh
             changed |= widgets::segmented(ui, p, &mut settings.auto, &scales, width);
         });
         form_row(ui, p, i18n::s("dialogs-fixed-scale"), !settings.auto, |ui| {
-            let mut h = settings.height;
-            let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, ".4f");
-            let parse = |t: &str| widgets::parse_scientific(t);
-            let step = |v: f64, k: i32| v + 0.01 * k as f64;
-            let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
             let tip = i18n::s("dialogs-overlay-comb-scale-tip");
             ui.add_enabled_ui(!settings.auto, |ui| {
-                changed |= widgets::number_field(ui, p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
+                changed |= widgets::scientific_field(ui, p, "comb_height", &mut settings.height, COMB_HEIGHTS, 0.01, Field::new(width, tip));
             });
-            settings.height = h;
         });
         form_row(ui, p, i18n::s("dialogs-density"), true, |ui| {
             changed |= widgets::int_field(ui, p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, i18n::s("dialogs-comb-teeth-tip")), IntOptions::default())
