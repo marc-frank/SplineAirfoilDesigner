@@ -113,6 +113,16 @@ fn write_kept(path: &Path, text: &str) -> Result<(), String> {
     crate::web::save_settings(&path.to_string_lossy(), text)
 }
 
+/// What tells a recent file from another: its path, in lower case where the
+/// system's file names do not tell case apart (Windows, macOS).
+fn recent_key(path: &str) -> String {
+    if cfg!(any(windows, target_os = "macos")) {
+        path.to_lowercase()
+    } else {
+        path.to_string()
+    }
+}
+
 impl Store {
     pub fn open() -> Self {
         #[cfg(not(target_arch = "wasm32"))]
@@ -335,7 +345,7 @@ impl Store {
             if files.len() == RECENT_FILES {
                 break;
             }
-            if keys.insert(full.to_lowercase()) {
+            if keys.insert(recent_key(&full)) {
                 files.push(full);
             }
         }
@@ -344,8 +354,8 @@ impl Store {
 
     pub fn remove_recent(&mut self, path: &str) {
         self.refresh_recent();
-        let key = path.to_lowercase();
-        let files: Vec<String> = self.recent_files().into_iter().filter(|f| f.to_lowercase() != key).collect();
+        let key = recent_key(path);
+        let files: Vec<String> = self.recent_files().into_iter().filter(|f| recent_key(f) != key).collect();
         self.set_recent_files(&files);
     }
 }
@@ -459,5 +469,20 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         store.set_int("naca_points", 42);
         assert_eq!(said(&mut store), ["not read"]);
+    }
+
+    /// Two files whose names differ only in case are two files where the
+    /// system's file names tell case apart, and one on Windows and macOS.
+    #[test]
+    fn recent_files_differ_by_case_where_files_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = at(&dir.path().join("settings.json"));
+        let [upper, lower] = ["E387.dat", "e387.dat"].map(|n| dir.path().join(n).to_string_lossy().into_owned());
+        store.add_recents([std::path::Path::new(&upper)]);
+        store.add_recents([std::path::Path::new(&lower)]);
+        let one = cfg!(any(windows, target_os = "macos"));
+        assert_eq!(store.recent_files(), if one { vec![lower.clone()] } else { vec![lower.clone(), upper.clone()] });
+        store.remove_recent(&upper);
+        assert_eq!(store.recent_files(), if one { vec![] } else { vec![lower] });
     }
 }
