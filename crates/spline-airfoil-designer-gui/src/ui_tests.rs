@@ -12709,13 +12709,14 @@ fn the_log_has_its_keys_tokens_and_columns() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(log_has_keys(&h), "from an empty field Esc returns to the log");
-    // Ctrl+A: every row; Enter loads the shown run's settings.
+    // Ctrl+A: every row; Enter, which loads the one selected run's
+    // settings, says so; with run 2 selected it loads them.
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(h.state().projects.selected.len(), h.state_mut().table().order.len());
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert!(h.state().status.starts_with("Applied the settings of run 5 "), "{}", h.state().status);
+    assert_eq!(h.state().status, "Select one run in the log to load its settings");
     h.state_mut().select_run(Row::Run(2));
     h.run_steps(2);
     h.state_mut().settings.control_points.value.set(30);
@@ -13702,16 +13703,23 @@ fn the_menus_name_their_steps_and_say_why_not() {
     key(&mut h, egui::Key::C, egui::Modifiers::NONE);
     finish(&mut h);
     assert!(!h.state().fitting());
-    // Load settings loads what Enter in the log loads: the shown run's,
-    // with no run selected.
+    // Load settings loads what Enter in the log loads, the selected run's:
+    // not available with a run shown and none selected.
+    let load = |h: &mut Harness<'static, App>| {
+        h.run_steps(2);
+        assert!(h.state().shown_run().is_some());
+        key(h, egui::Key::I, egui::Modifiers::ALT);
+        h.run_steps(2);
+        let available = h.query_all_by_label("Load settings").any(|n| !n.accesskit_node().is_disabled());
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        available
+    };
     h.state_mut().projects.selected.clear();
-    h.run_steps(2);
-    assert!(h.state().shown_run().is_some());
-    key(&mut h, egui::Key::I, egui::Modifiers::ALT);
-    h.run_steps(2);
-    assert!(h.query_all_by_label("Load settings").any(|n| !n.accesskit_node().is_disabled()), "Fit > Load settings is available");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
+    assert!(!load(&mut h), "none selected");
+    h.state_mut().projects.selected = [Row::Run(1)].into();
+    h.state_mut().settings.control_points.value.set(40);
+    assert!(load(&mut h), "run 1 selected, its settings not in the fields");
 }
 
 /// A run that needs the user says so in the report, under the verdict,
@@ -19633,4 +19641,89 @@ fn the_zoomed_trace_follows_a_point_stepped_with_the_keys() {
     h.state_mut().probe.choose(Some((0, None)));
     h.run_steps(2);
     assert_eq!(h.state().trace.drawn.view, view);
+}
+
+/// Load settings loads the run selected in the log in all its four places,
+/// also while another run is shown: the settings column's icon, the log's,
+/// Enter in the log and Fit > Load settings. The tooltips name that run,
+/// and where there is nothing to load each says why. Review finding 88.
+#[test]
+fn load_settings_loads_the_selected_run_everywhere() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    let fit = |h: &mut Harness<'static, App>, degree: usize| {
+        h.state_mut().settings.degree.value.set(degree);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(h);
+        h.run_steps(2);
+    };
+    fit(&mut h, 5);
+    h.state_mut().select_run(Row::Run(1));
+    fit(&mut h, 4);
+    assert_eq!((h.state().shown_run(), h.state().projects.selected.iter().copied().collect::<Vec<_>>()), (Some(2), vec![Row::Run(1)]));
+    let degree = |h: &Harness<'static, App>| h.state().settings.degree.value.value;
+    let icons = |h: &Harness<'static, App>| h.query_all_by_label("Load settings").map(|n| (n.rect().center(), !n.accesskit_node().is_disabled())).collect::<Vec<_>>();
+    let enter = |h: &mut Harness<'static, App>| {
+        h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+        h.run_steps(1);
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(2);
+    };
+    // Both icons say of the pointer's place what `why` says.
+    let say = |h: &mut Harness<'static, App>, why: &str| {
+        for (at, _) in icons(h) {
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.run_steps(40);
+            assert!(h.query_by_label(why).is_some(), "the icon at {at:?} says {why:?}");
+        }
+    };
+    let tip = "Load the settings of run 1, selected in the log, into the fields (Enter in the log)";
+    for place in 0..4 {
+        fit(&mut h, 4);
+        h.state_mut().projects.selected = [Row::Run(1)].into();
+        h.run_steps(2);
+        assert_eq!((h.state().shown_run(), degree(&h)), (Some(2), 4));
+        let at = icons(&h);
+        assert!(at.len() == 2 && at.iter().all(|i| i.1), "{at:?}");
+        if place == 0 {
+            say(&mut h, tip);
+        }
+        match place {
+            0 | 1 => click_at(&mut h, at[place].0.x, at[place].0.y),
+            2 => enter(&mut h),
+            _ => {
+                key(&mut h, egui::Key::I, egui::Modifiers::ALT);
+                h.run_steps(2);
+                key(&mut h, egui::Key::L, egui::Modifiers::NONE);
+            }
+        }
+        h.run_steps(2);
+        assert_eq!((degree(&h), h.state().shown_run()), (5, Some(1)), "place {place}: run 1's settings: {}", h.state().status);
+    }
+    // Nothing to load: every place says why.
+    let nothing = |h: &mut Harness<'static, App>, why: &str| {
+        assert!(icons(h).iter().all(|i| !i.1), "not available: {why}");
+        h.state_mut().set_status("");
+        say(h, why);
+        enter(h);
+        assert_eq!(h.state().status, why);
+        key(h, egui::Key::I, egui::Modifiers::ALT);
+        h.run_steps(2);
+        assert_eq!(icons(h).iter().map(|i| i.1).collect::<Vec<_>>(), [false; 3], "Fit > Load settings with the icons");
+        key(h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    };
+    nothing(&mut h, "The fields hold the settings of run 1");
+    h.state_mut().settings.degree.value.set(3);
+    h.state_mut().projects.selected.clear();
+    h.run_steps(2);
+    assert!(h.state().shown_run().is_some());
+    nothing(&mut h, "Select one run in the log to load its settings");
+    h.state_mut().projects.selected = [Row::Run(1), Row::Run(2)].into();
+    h.run_steps(2);
+    nothing(&mut h, "Select one run in the log to load its settings");
+    assert_eq!(degree(&h), 3, "nothing was loaded");
 }

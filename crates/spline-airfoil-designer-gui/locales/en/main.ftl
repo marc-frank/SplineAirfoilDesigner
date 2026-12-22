@@ -247,7 +247,6 @@ log-clear-filters-tip = Clear filter text, tokens, and column filters
 log-hide = Hide the project explorer (Ctrl+Shift+E)
 log-copy-runs-tip = Copy selected runs with column headers as tab-separated text (Ctrl+C)
 log-delete-runs-tip = Delete selected runs (Delete). Use Edit > Restore deleted runs to undo.
-log-load-settings-tip = Load the selected run's settings into the sidebar (Enter or double-click)
 log-view-rows-tip = Table with one row per run (R; press P to pivot to Columns)
 log-view-columns-tip = Pivoted table with one column per run (P; press P again for Rows)
 log-view-chart-tip = Scatter plot of runs along two chosen columns (C)

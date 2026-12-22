@@ -138,7 +138,7 @@ runlog-applied-run = Einstellungen von Lauf { $run } übernommen ({ $optimizer }
         [one] { $sections } Abschnitt
        *[other] { $sections } Abschnitte
     })
-runlog-select-run-to-load = Einen Lauf auswählen, um seine Einstellungen zu laden
+runlog-select-run-to-load = Einen einzelnen Lauf im Laufprotokoll auswählen, um seine Einstellungen zu laden
 
 ## Die Angaben einer Toleranzsuche in der Gruppe „Suche“ des Berichts
 

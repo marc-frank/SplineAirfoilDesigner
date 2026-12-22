@@ -1396,20 +1396,16 @@ impl App {
     /// Cancel, Load settings, Restore default settings and Live preview.
     fn fit_menu(&mut self) -> Menu<Act> {
         let fitting = self.fitting();
-        // Enter in the log loads the settings; in Mixing it opens a mix.
+        // Enter in the log does the same; in Mixing it opens a mix.
         // Load settings and Restore default settings set the settings
         // column, which Mixing does not show.
         let in_fitting = self.mode == Mode::Fitting;
         let load_key = if in_fitting { "Enter" } else { "" };
         let fitting_only = unless(in_fitting, s("menu-fitting-only"));
-        // The run Enter in the log loads the settings of.
-        let target = self.settings_row();
-        let load = if fitting && in_fitting {
-            Some(busy().into())
-        } else {
-            let mix = target.and_then(|row| self.mix_without_settings(row));
-            fitting_only.map(Cow::Borrowed).or(mix.map(Cow::Owned)).or(unless(target.is_some(), s("window-select-run-first")).map(Cow::Borrowed))
-        };
+        let load = self.settings_to_load();
+        let load_tip = self.load_settings_tip(&load);
+        let target = load.as_ref().ok().copied();
+        let load_why_not = fitting_only.map(str::to_string).or(load.err());
         let live = ["window-live-minimal", "window-live-moderate", "window-live-detailed"].map(s);
         let live = Menu::choice(live, LiveMode::ALL.iter().position(|mode| *mode == self.live_mode));
         let menu = Menu::new().commands(self, &[Command::FitSpline]);
@@ -1422,7 +1418,8 @@ impl App {
                     app.load_settings(row);
                 }
             })
-            .why_not(load)
+            .tip(load_tip)
+            .why_not(load_why_not)
             .act(s("menu-restore-defaults"), "", |app, _| app.restore_default_settings())
             .why_not(fitting_only.or(self.restore_defaults_why_not()))
             .rule()

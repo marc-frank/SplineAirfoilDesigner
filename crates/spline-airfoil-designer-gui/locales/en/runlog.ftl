@@ -126,7 +126,7 @@ runlog-cancel-to-show-airfoil = Cancel the fit (Esc) to show another airfoil
 runlog-cancel-to-show-run = Cancel the fit (Esc) to show another run
 runlog-applied-search = Applied the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections } sections)
 runlog-applied-run = Applied the settings of run { $run } ({ $optimizer }, degree { $degree }, { $count } control points, { $sections } sections)
-runlog-select-run-to-load = Select a run to load its settings
+runlog-select-run-to-load = Select one run in the log to load its settings
 
 ## The facts of a tolerance search in the report's Search group
 
