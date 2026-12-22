@@ -5165,3 +5165,48 @@ fn enter_opens_no_mix_a_filter_hides() {
     assert_eq!(stored(&mut h).0, third);
     assert_eq!(h.state().mix.grid.filters.text, "0.70");
 }
+
+/// Adjust mix in the menu of the row whose mix is on the sheet is not
+/// available and says why; on another row it is. Review finding 115.
+#[test]
+fn adjust_mix_says_that_the_mix_is_on_the_sheet() {
+    let (mut h, [_, second, third]) = three_mixes();
+    for (number, available) in [(third, false), (second, true)] {
+        click_row(&mut h, MixRow::Stored(number), egui::PointerButton::Secondary, egui::Modifiers::NONE);
+        let item = h.query_all_by_role_and_label(Role::Button, "Adjust mix").last().expect("the item");
+        assert_eq!(!item.accesskit_node().is_disabled(), available, "run {number}");
+        let at = item.rect().center();
+        if !available {
+            assert_eq!(tooltips_at(&mut h, at), ["This mix is on the sheet"]);
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+}
+
+/// Show in project waits for a fit that runs, as it goes to Fitting: the
+/// button at the column's foot and the item of a row's menu are not
+/// available and say why. Review finding 116.
+#[test]
+fn show_in_project_waits_for_the_fit() {
+    let (mut h, [first, ..]) = three_mixes();
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-12;
+    }
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    assert!(h.state().fitting(), "{}", h.state().status);
+    let button = h.get_by_role_and_label(Role::Button, "Show in project");
+    assert!(button.accesskit_node().is_disabled(), "the column's button");
+    let at = button.rect().center();
+    assert_eq!(tooltips_at(&mut h, at), [crate::app::busy()]);
+    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    assert!(h.state().fitting());
+    let item = h.query_all_by_role_and_label(Role::Button, "Show in project").last().expect("the item");
+    assert!(item.accesskit_node().is_disabled(), "the row's menu");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+}

@@ -57,7 +57,7 @@ use crate::i18n;
 use crate::mix_list::MixRow;
 use crate::radar;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid};
-use crate::widgets;
+use crate::widgets::{self, Tip};
 
 /// The window's mode: fitting splines to airfoils, or mixing their fits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1099,12 +1099,18 @@ impl App {
         i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])
     }
 
+    /// Why Show in project is not available: a fit that runs has Fitting's
+    /// sheet.
+    pub(crate) fn show_in_project_why_not(&self) -> Option<&'static str> {
+        self.fitting().then(crate::app::busy)
+    }
+
     /// Show in project: run `number`, the mix as the project holds it, in
     /// Fitting, its row selected and in view in the log, which is shown
     /// where it was hidden; filters that hide the row are cleared.
     pub fn show_in_project(&mut self, number: u32) {
-        if self.fitting() {
-            return self.set_status(crate::app::busy());
+        if let Some(why) = self.show_in_project_why_not() {
+            return self.set_status(why);
         }
         let row = crate::explorer::Row::Run(number);
         self.set_mode(Mode::Fitting);
@@ -2434,8 +2440,10 @@ impl App {
             }
         }
         if let Some(e) = entry {
-            let show = widgets::push_button_sized(ui, &p, true, i18n::s("mixing-show-in-project"), reach);
-            if show.on_hover_text(i18n::tf("mixing-show-in-project-tip", &[("run", e.run.into())])).clicked() {
+            let why = self.show_in_project_why_not();
+            let show = widgets::push_button_sized(ui, &p, why.is_none(), i18n::s("mixing-show-in-project"), reach);
+            let tip = why.map_or_else(|| i18n::tf("mixing-show-in-project-tip", &[("run", e.run.into())]), str::to_string);
+            if show.tip(&tip).clicked() {
                 asked = Some(AreaAction::Show(e.run));
             }
         }
