@@ -2841,7 +2841,10 @@ fn the_mix_is_exported() {
     assert_eq!(parsed.read_points.len(), 81);
     h.state_mut().on_save_spline();
     let degree = h.state_mut().current_mix().unwrap().unwrap().fit.degree;
-    let spline = dir.path().join(format!("{stem}.deg{degree}.spline.dat"));
+    // Named as Fitting names the run it would be.
+    let (run, _) = h.state_mut().mix_export().unwrap();
+    let (n, s) = (run.spline_config.num_control_points, run.spline_config.num_sections);
+    let spline = dir.path().join(format!("{stem}.deg{degree}.n{n}.s{s}.C3.mix.spline.dat"));
     let read = spline_airfoil_designer::io::parse_spline_data(&spline).unwrap_or_else(|e| panic!("{e:?}: {}", h.state().status));
     assert_eq!((read.name.as_str(), read.degree), (name.as_str(), Some(degree)));
     assert_eq!(read.continuity, Some(vec!["C3".to_string()]), "the mix of C3 fits is C3");
@@ -2876,7 +2879,8 @@ fn the_mix_is_exported() {
 }
 
 /// In Mixing the exports of a stored mix write its run as the project
-/// stores it, as Fitting writes that run: aligned in the project, aligned.
+/// stores it, as Fitting writes that run: aligned in the project, aligned,
+/// and under the same names (review finding 199).
 /// Where the mix on the sheet is not its run (an airfoil it mixed is gone),
 /// they wait for Update mix and say so; updated, they write the run
 /// (review finding 185).
@@ -2898,7 +2902,9 @@ fn the_exports_of_mixing_write_the_stored_run() {
     assert_eq!(h.state_mut().mix_in_project(), Some(number), "aligned, the run is the mix still");
     let saved = |h: &Harness<'static, App>| {
         let status = h.state().status.clone();
-        std::fs::read_to_string(status.strip_prefix("Saved ").unwrap_or_else(|| panic!("{status}"))).unwrap()
+        let path = status.strip_prefix("Saved ").unwrap_or_else(|| panic!("{status}")).to_string();
+        let text = std::fs::read_to_string(&path).unwrap();
+        (path, text)
     };
     let write = |h: &mut Harness<'static, App>| {
         h.state_mut().save_airfoil(41);
@@ -2927,7 +2933,8 @@ fn the_exports_of_mixing_write_the_stored_run() {
     // Updated, they write the run as it is now.
     h.state_mut().update_mix();
     h.run_steps(2);
-    let (fit, airfoil, _) = h.state_mut().mix_export().unwrap();
+    let (exported, airfoil) = h.state_mut().mix_export().unwrap();
+    let fit = exported.shown_result().into_owned();
     let file = h.state().projects.file.as_ref().unwrap();
     let run = file.run(number).unwrap();
     assert_eq!(run.mix.as_ref().map(Vec::len), Some(2), "updated");

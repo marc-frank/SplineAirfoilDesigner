@@ -1823,7 +1823,7 @@ impl App {
         let (name, run, mix) = self.exported_words();
         // The chord the lengths of the airfoil written are given in.
         let chord = if self.mode == crate::mixing::Mode::Mixing {
-            self.mix_export().ok().map(|(_, airfoil, _)| airfoil.chord_frame().length)
+            self.mix_export().ok().map(|(_, airfoil)| airfoil.chord_frame().length)
         } else {
             self.airfoil().map(|a| a.chord_frame().length)
         };

@@ -1338,14 +1338,15 @@ impl App {
         }
     }
 
-    /// The fit File's exports write and its airfoil: in Fitting the fit
-    /// on screen; in Mixing the mix as the project stores it, or of a
-    /// draft would ([`App::mix_export`]). Why not, where there is none.
-    fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
+    /// The fit File's exports write, its airfoil and the run it is of: in
+    /// Fitting the fit on screen, of no run where the project does not hold
+    /// it; in Mixing the mix as the project stores it, or of a draft would
+    /// ([`App::mix_export`]). Why not, where there is none.
+    fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData, Option<Run>), String> {
         match self.mode {
-            crate::mixing::Mode::Mixing => self.mix_export().map(|(fit, airfoil, _)| (fit, airfoil)),
+            crate::mixing::Mode::Mixing => self.mix_export().map(|(run, airfoil)| (run.shown_result().into_owned(), airfoil, Some(run))),
             crate::mixing::Mode::Fitting => match (self.fit().cloned(), self.airfoil().cloned()) {
-                (Some(fit), Some(airfoil)) => Ok((fit, airfoil)),
+                (Some(fit), Some(airfoil)) => Ok((fit, airfoil, self.shown().cloned())),
                 _ => Err(i18n::t("actions-no-fit-to-save")),
             },
         }
@@ -1357,7 +1358,7 @@ impl App {
             return;
         }
         let airfoil = match self.exported() {
-            Ok((_, airfoil)) => airfoil,
+            Ok((_, airfoil, _)) => airfoil,
             Err(why) => return self.set_status(why),
         };
         let default = 20.max(airfoil.coordinates.len().div_ceil(2));
@@ -1365,44 +1366,34 @@ impl App {
     }
 
     pub fn save_airfoil(&mut self, per_side: usize) {
-        let Ok((fit, airfoil)) = self.exported() else { return };
+        let Ok((fit, airfoil, _)) = self.exported() else { return };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
         let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
         self.save_text_as(Words::Save, i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make);
     }
 
-    /// File > Save spline: in Fitting of the fit on screen, in Mixing of
-    /// the mix, named by it, with the continuity the run says its curve
-    /// has.
+    /// File > Save spline: of the fit on screen, in Mixing of the mix.
     pub fn on_save_spline(&mut self) {
         if self.refused(Command::SaveSpline) {
             return;
         }
-        if self.mode == crate::mixing::Mode::Mixing {
-            return match self.mix_export() {
-                Ok((fit, airfoil, continuity)) => {
-                    let default = format!("{}.deg{}.spline.dat", file_stem(&airfoil.name, "mix"), fit.degree);
-                    self.save_spline(&fit, airfoil.name, continuity, &default);
-                }
-                Err(why) => self.set_status(why),
-            };
-        }
-        let (Some(fit), Some(airfoil)) = (self.fit().cloned(), self.airfoil().cloned()) else {
-            return self.set_status(i18n::s("actions-no-fit-to-save"));
+        let (fit, airfoil, run) = match self.exported() {
+            Ok(exported) => exported,
+            Err(why) => return self.set_status(why),
         };
         let stem = file_stem(airfoil.file_base(), "airfoil");
-        let default = match self.shown() {
+        let default = match &run {
             Some(run) => run_output_name(&stem, run),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
                 (Ok(config), Ok(options)) => output_name(&stem, &config, &options, false, LoadFrame::default()),
                 _ => format!("{stem}.deg{}.spline.dat", fit.degree),
             },
         };
-        // A label a junction of the curve: of the run on screen, the
-        // continuity it was fitted with; of a fit the project does not
+        // A label a junction of the curve: of a run, the continuity its
+        // curve has; of a fit the project does not
         // hold, what the settings give the airfoil on screen. None where
         // they do not count the curve's junctions.
-        let continuity = match self.shown() {
+        let continuity = match &run {
             Some(run) => run.curve_continuity(),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
                 (Ok(config), Ok(options)) => Some(self.junction_labels(&config, &options)),
@@ -1411,14 +1402,8 @@ impl App {
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
-        self.save_spline(&fit, name, continuity, &default);
-    }
-
-    /// Asks where to save the spline of `fit`, proposing `default`, and
-    /// writes it.
-    fn save_spline(&mut self, fit: &FitResult, name: String, continuity: Option<Vec<String>>, default: &str) {
         let filter = (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"][..]);
-        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-spline"), default, filter, |_| spline_text(fit, name, continuity));
+        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-spline"), &default, filter, |_| spline_text(&fit, name, continuity));
     }
 
     /// File > Save splines of the selected runs: a spline file of each
@@ -1633,7 +1618,7 @@ impl App {
     }
 
     pub fn export_cad(&mut self, choice: CadChoice) {
-        let Ok((fit, airfoil)) = self.exported() else { return };
+        let Ok((fit, airfoil, _)) = self.exported() else { return };
         self.store.set_int("cad_format", choice.format as i64);
         self.store.set_string("cad_units", choice.units);
         self.store.set_float("cad_scale", choice.scale);
