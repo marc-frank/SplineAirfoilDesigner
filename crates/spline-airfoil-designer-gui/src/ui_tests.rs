@@ -18391,7 +18391,9 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
 /// Where spline files of the selected runs are in the folder already,
 /// Save splines of the selected runs asks once: Skip existing, the
 /// default, writes the others; Replace writes over them; Cancel writes
-/// nothing.
+/// nothing. Where every file is there, nothing would be left to save:
+/// Skip existing is not offered and Cancel is the default (review finding
+/// 201).
 #[test]
 fn saving_splines_asks_before_replacing_files() {
     use crate::dialogs::Dialog;
@@ -18429,11 +18431,12 @@ fn saving_splines_asks_before_replacing_files() {
     assert_eq!(std::fs::read_to_string(&old).unwrap(), "old", "skipped");
     assert!(gone.exists(), "written again");
 
-    // All three there: Cancel writes nothing.
+    // All three there: Enter cancels, and nothing is written.
     save(&mut h);
-    assert!(h.state().dialog.is_some());
-    h.get_by_label("Cancel").click();
+    assert!(h.query_by_label("Replace 3 files").is_some() && h.query_by_label("Skip existing").is_none());
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
+    assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Save cancelled");
     assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
 
@@ -18449,6 +18452,37 @@ fn saving_splines_asks_before_replacing_files() {
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old");
     assert_eq!(h.state().status, format!("Saved 3 splines to {}", dir.path().display()));
     assert_ne!(std::fs::read_to_string(&old).unwrap(), "old", "replaced");
+}
+
+/// A folder that can be written but not listed: each file is asked for by
+/// its name, so the question comes before those there are replaced (review
+/// finding 200).
+#[cfg(windows)]
+#[test]
+fn a_folder_that_cannot_be_listed_is_asked_for_each_spline_file() {
+    use crate::dialogs::Dialog;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = naca_airfoils(&["2412", "0012"]);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    h.state_mut().projects.selected = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
+    let save = |h: &mut Harness<'static, App>| {
+        let plan = h.state_mut().spline_plan();
+        h.state_mut().save_splines_to(plan, dir.path().to_path_buf());
+        h.run_steps(3);
+    };
+    save(&mut h);
+    let gone = std::fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap().path();
+    std::fs::remove_file(&gone).unwrap();
+    // Nobody may list it (`RD`) until the denial is taken off again.
+    let icacls = |args: [&str; 2]| assert!(std::process::Command::new("icacls").arg(dir.path()).args(args).output().unwrap().status.success());
+    icacls(["/deny", "*S-1-1-0:(RD)"]);
+    let listed = std::fs::read_dir(dir.path()).is_ok();
+    save(&mut h);
+    icacls(["/remove:d", "*S-1-1-0"]);
+    assert!(!listed, "the folder cannot be listed");
+    let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked: {}", h.state().status) };
+    assert!(c.message.contains("is already in") && c.message.ends_with("Replace it, or skip it and save the others?"), "{}", c.message);
 }
 
 /// Many spline files are written behind a progress bar, as a project is

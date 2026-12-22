@@ -83,7 +83,8 @@ pub struct Confirm {
     pub other: Option<Reply>,
     /// The button Enter answers with: mostly the accept button; Cancel
     /// before replacing a file (as Qt's question defaulted to No); Skip
-    /// existing (the other) before saving splines where files are already.
+    /// existing (the other) before saving splines where some of the files
+    /// are there already.
     pub default: Choice,
     pub cancelled: String,
     /// What the button pressed does: never asked with [`Choice::Cancel`].

@@ -1587,20 +1587,28 @@ impl App {
     /// What is in the folder is listed once: a file of a name is there
     /// where the listing has the name, or has it in other case and the
     /// folder takes it for the name (Windows and macOS tell names apart
-    /// whatever their case).
+    /// whatever their case). A folder that cannot be listed to its end is
+    /// asked for each name; a file it does not tell of counts as there.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save_splines_to(&mut self, plan: SplinePlan, folder: PathBuf) {
-        let listed: Vec<String> = std::fs::read_dir(&folder).map_or_else(|_| Vec::new(), |entries| entries.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect());
-        let exact: std::collections::HashSet<&str> = listed.iter().map(String::as_str).collect();
-        let lower: std::collections::HashSet<String> = listed.iter().map(|n| n.to_lowercase()).collect();
-        let there = plan.names().map(|n| exact.contains(n) || (lower.contains(&n.to_lowercase()) && folder.join(n).exists())).collect();
+        let listed: std::io::Result<Vec<String>> = std::fs::read_dir(&folder).and_then(|entries| entries.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect());
+        let exists = |n: &str| folder.join(n).try_exists().unwrap_or(true);
+        let there = match &listed {
+            Ok(listed) => {
+                let exact: std::collections::HashSet<&str> = listed.iter().map(String::as_str).collect();
+                let lower: std::collections::HashSet<String> = listed.iter().map(|n| n.to_lowercase()).collect();
+                plan.names().map(|n| exact.contains(n) || (lower.contains(&n.to_lowercase()) && exists(n))).collect()
+            }
+            Err(_) => plan.names().map(exists).collect(),
+        };
         let folder = SplineFolder { shown: folder.display().to_string(), path: folder };
         self.ask_and_save_splines(plan, folder, there);
     }
 
     /// Writes the planned splines into `folder`; where some are there
     /// already (`there`, one per file) it asks once first: Replace them,
-    /// Skip existing (the default) or Cancel.
+    /// Skip existing (the default) or Cancel. Where all are there, skipping
+    /// would save nothing: Replace or Cancel (the default).
     pub(crate) fn ask_and_save_splines(&mut self, plan: SplinePlan, folder: SplineFolder, there: Vec<bool>) {
         let k = there.iter().filter(|&&t| t).count();
         if k == 0 {
@@ -1619,9 +1627,10 @@ impl App {
             1 => Reply::naming(&first, "actions-replace-named", "actions-replace-file"),
             _ => Reply::new(tf("actions-replace-files", &[("count", count(k))])),
         };
+        let some_new = k < n;
         self.dialog = Some(Dialog::Confirm(Confirm {
-            other: Some(Reply::new(i18n::t("actions-skip-existing"))),
-            default: Choice::Other,
+            other: some_new.then(|| Reply::new(i18n::t("actions-skip-existing"))),
+            default: if some_new { Choice::Other } else { Choice::Cancel },
             cancelled: i18n::t("actions-save-cancelled"),
             ..Confirm::new(i18n::t("actions-save-splines-title"), message, accept.destructive(), move |app, choice| {
                 app.write_splines(plan, folder, &there, choice == Choice::Accept);
