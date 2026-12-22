@@ -102,7 +102,7 @@ pub enum NoticeAction {
     ShowPoint(usize),
     /// Sets the tolerance to a value the fit already meets.
     UseTolerance(f64),
-    /// Sets Auto tolerance, which is never below the data's rounding.
+    /// Sets Auto tolerance, which the fit already meets.
     UseAutoTolerance,
     /// Fits the cancelled run's settings again: a search's, where the run
     /// was one fit of a search.
@@ -171,7 +171,8 @@ pub struct Notice {
 }
 
 /// The next value of the 1-2-5 series at or above `v`: 8.24e-06 gives
-/// 1e-05, 1.2e-06 gives 2e-06.
+/// 1e-05, 1.2e-06 gives 2e-06. A value without a step (zero, infinite or no
+/// number) comes back as it is.
 pub fn next_125(v: f64) -> f64 {
     if !(v.is_finite() && v > 0.0) {
         return v;
@@ -824,9 +825,9 @@ impl App {
 
     /// The notices of the shown fit (Logbook 7.3 item 5), each with the
     /// fixes known to work: a tolerance below the data's rounding (Use
-    /// Auto tolerance), a tolerance missed (Show the point, Use the next
-    /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
-    /// again).
+    /// Auto tolerance, where the fit meets it), a tolerance missed (Show the
+    /// point, Use the next 1-2-5 step the fit meets as the tolerance, never
+    /// below the rounding), a cancelled fit (Fit again).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -849,12 +850,19 @@ impl App {
         let judged = search.is_some() || reported.as_ref().is_none_or(|(row, r)| row.is_some() || r.search.is_none());
         let tolerance = self.tolerance_of(report, run).filter(|_| judged);
         let floor = report.precision_floor.filter(|f| *f > 0.0);
-        if let (Some((t, _)), Some(floor)) = (tolerance, floor) {
+        // A fit meets a tolerance offered as a search judges it: its curve
+        // runs back on itself by no more either.
+        let run_back = self.runs_back(report).map_or(0.0, |(_, distance, _)| distance);
+        if let (Some((t, metric)), Some(floor)) = (tolerance, floor) {
             if t < floor {
+                // Auto's tolerance, where the fit meets it. Where it misses
+                // it, the miss offers one it meets.
+                let auto = self.auto_tolerance().map(|(auto, _)| auto);
+                let auto = auto.filter(|&auto| report.meets(auto, metric) && run_back <= auto);
                 let args = [("tolerance", short(t).into()), ("decimals", self.file_decimals().into()), ("rounding", number(floor, ".2e").into())];
                 notices.push(Notice {
                     text: tf("plots-notice-below-rounding", &args),
-                    actions: vec![(crate::i18n::t("plots-use-auto-tolerance"), NoticeAction::UseAutoTolerance)],
+                    actions: auto.map(|auto| (tf("plots-use-auto-tolerance", &[("tolerance", short(auto).into())]), NoticeAction::UseAutoTolerance)).into_iter().collect(),
                 });
             }
         }
@@ -898,9 +906,9 @@ impl App {
             if let Some(i) = point {
                 actions.push((crate::i18n::t("plots-show-point"), NoticeAction::ShowPoint(i)));
             }
-            let next = next_125(reached);
-            // Only where the fit meets it and it is above the rounding.
-            if next > t && next >= reached && floor.is_none_or(|f| next >= f) {
+            // The next step the fit meets, at or above the rounding.
+            let next = next_125(reached.max(run_back).max(floor.unwrap_or(0.0)));
+            if next.is_finite() {
                 actions.push((tf("plots-use-tolerance", &[("tolerance", short(next).into())]), NoticeAction::UseTolerance(next)));
             }
             notices.push(Notice { text, actions });

@@ -14754,12 +14754,29 @@ fn a_notice_says_what_to_do_next() {
     let profile = h.state().regions.profile;
     assert!(profile.contains_rect(floating), "over the profile: {floating:?} in {profile:?}");
     clear_of_the_notice(&h, "1500 x 950");
-    // The first notice floats: here the rounding, which the miss follows from.
+    // The first notice that offers something floats: here the miss, as the
+    // fit would miss Auto's tolerance too and the rounding's offers none.
     assert!(texts[0].starts_with("The tolerance 1e-09 is below the rounding of the file's 6 decimals"), "{texts:?}");
-    assert!(h.query_by_label("Use Auto tolerance").is_some());
+    assert!(h.state().auto_tolerance().unwrap().0 < reached && notices[0].actions.is_empty(), "{:?}", notices[0]);
     shot(&mut h, "n_notice_floating");
-    h.get_by_label("Use Auto tolerance").click();
+    // With a fit that meets Auto's tolerance the rounding's floats, its
+    // button saying the value it sets.
+    h.state_mut().new_naca_airfoil("2412", 23, true);
+    {
+        let app = h.state_mut();
+        (app.settings.tolerance_goal, app.settings.auto_tolerance, app.settings.tolerance) = (true, false, 1e-9);
+        app.settings.optimizer = OptimizerType::VarPro;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
     h.run_steps(3);
+    let auto = h.state().auto_tolerance().unwrap().0;
+    let label = format!("Use Auto tolerance, {}", spline_airfoil_designer::formatting::number(auto, ".3g"));
+    shot(&mut h, "n_notice_floating_auto");
+    h.get_by_label(&label).click();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.tolerance, auto);
     assert!(h.state().settings.auto_tolerance && h.state().settings.tolerance_goal);
     h.state_mut().set_report_column(true);
     h.run_steps(2);
@@ -23471,4 +23488,47 @@ fn the_verdict_has_the_lamp_the_log_gives_the_run() {
     h.run_steps(4);
     let verdict = h.state().verdict().unwrap();
     assert_eq!((verdict.lamp, verdict.short.as_str()), (Some(crate::theme::Glyph::LampMissed), "Failed"));
+}
+
+/// A notice offers only what works. Auto's tolerance is offered where the
+/// shown fit meets it; where it would be missed again, the missed tolerance
+/// offers the next round one the fit meets, above the rounding. A curve
+/// that runs back on itself by more than a tolerance misses it, as a search
+/// judges it. A fit without a finite deviation is offered none. Review
+/// findings 43, 44.
+#[test]
+fn a_notice_offers_a_tolerance_the_fit_meets() {
+    use crate::report::NoticeAction;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 161, true);
+    {
+        let app = h.state_mut();
+        (app.settings.tolerance_goal, app.settings.auto_tolerance, app.settings.tolerance) = (false, false, 1e-9);
+        app.settings.control_points.value.set(12);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let auto = h.state().auto_tolerance().unwrap().0;
+    let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
+    // The run as a tolerance fit with a deviation of `reached`, running
+    // back on itself by `back`.
+    let offered_of = |h: &mut Harness<'static, App>, reached: f64, back: Option<f64>| {
+        let shown = h.state().shown_run().unwrap();
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let run = std::sync::Arc::make_mut(file.runs.iter_mut().find(|r| r.number == shown).unwrap());
+        run.optimization_config.tolerance = Some(1e-9);
+        let report = run.result.report.as_mut().unwrap();
+        (report.tolerance, report.max_deviation, report.run_back) = (Some(1e-9), reached, Some(back.map(|back| (5, back))));
+        let report = report.clone();
+        h.state_mut().keep_report(report);
+        h.state().notices().into_iter().flat_map(|n| n.actions).map(|(_, a)| a).filter(|a| matches!(a, NoticeAction::UseAutoTolerance | NoticeAction::UseTolerance(_))).collect::<Vec<_>>()
+    };
+    let offered = |h: &mut Harness<'static, App>, reached: f64| offered_of(h, reached, None);
+    let next = |v: f64| NoticeAction::UseTolerance(crate::report::next_125(v));
+    assert_eq!(offered(&mut h, 0.9 * auto), [NoticeAction::UseAutoTolerance, next(0.9 * auto)]);
+    assert_eq!(offered(&mut h, 1.1 * auto), [next(1.1 * auto)], "Auto's would be missed again");
+    assert_eq!(offered(&mut h, 0.5 * floor)[1..], [next(floor)], "no tolerance below the rounding");
+    assert_eq!(offered_of(&mut h, 0.9 * auto, Some(3.0 * auto)), [next(3.0 * auto)], "missed again by running back");
+    assert_eq!(offered(&mut h, f64::INFINITY), []);
 }
