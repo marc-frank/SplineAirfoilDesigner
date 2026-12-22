@@ -2789,7 +2789,6 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
     assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
     assert_eq!(app.status, "Mixing 3 airfoils");
-    assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("Only available in Fitting"));
     // Only an unfitted airfoil selected: nothing to mix.
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();
@@ -4827,8 +4826,8 @@ fn a_short_sheet_has_the_trace_as_a_tab() {
 /// In Mixing the menu items of what only Fitting shows (its airfoil, the
 /// log's selection, the settings column, the report) are not available,
 /// also with runs selected in the log, and Ctrl+R does what Fit report
-/// does there: nothing. Save splines of the selected runs and Adjust mix
-/// act on the mix selected in the list of the mixes. Review finding 140.
+/// does there: nothing. Save splines of the selected runs acts on the mix
+/// selected in the list of the mixes. Review finding 140.
 #[test]
 fn mixing_s_menu_items_act_on_what_mixing_shows() {
     let (mut h, numbers) = three_mixes();
@@ -4846,7 +4845,6 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
         (egui::Key::I, "Load settings"),
         (egui::Key::I, "Restore default settings"),
         (egui::Key::I, fit_selected.as_str()),
-        (egui::Key::R, "Mix selected airfoils"),
         (egui::Key::V, "Fit report"),
     ];
     for (menu, item) in items {
@@ -4861,7 +4859,6 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     assert!(!h.state().report_column, "Ctrl+R showed no report column");
     let plan: Vec<String> = h.state_mut().spline_plan().names().map(String::from).collect();
     assert!(plan.len() == 1 && plan[0].contains(".mix."), "Save splines writes the mix selected in the list, not the log's runs: {plan:?}");
-    assert_eq!(h.state().mix_run_target(), Some(numbers[1]), "Adjust mix opens the mix selected");
     assert!(h.state().projects.runs().len() > fits.len(), "nothing was removed");
     // Align's group for the selection aligns the mix selected in the list,
     // not the runs selected in the log.
@@ -4873,10 +4870,9 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     h.run_steps(2);
     assert_eq!(fits.iter().map(|&n| aligned(&h, n)).collect::<Vec<_>>(), before, "the runs selected in the log stay as they were");
     assert_eq!(aligned(&h, numbers[1]), Some(AlignTo::Curve), "the mix selected in the list is aligned: {}", h.state().status);
-    // With no mix selected in the list, Adjust mix says what it takes there.
+    // With no mix selected in the list Save splines says what it takes
+    // there, whatever runs the log has selected.
     h.state_mut().mix.selected.clear();
-    assert_eq!(h.state().adjust_why_not().as_deref(), Some("Select one mix in the list first: Adjust mix opens a stored mix"));
-    // Save splines, too, whatever runs the log has selected.
     assert_eq!(h.state().projects.selected.len(), fits.len(), "the log's selection stays");
     let save = crate::app::Command::SaveSplines.why_not(h.state_mut());
     assert_eq!(save.as_deref(), Some("Select mixes in the list first"));
@@ -5341,4 +5337,38 @@ fn a_handle_with_the_keys_leaves_the_window_its_own() {
     h.run_steps(3);
     assert_eq!(h.state().mode, Mode::Fitting);
     assert!(!focused(&h));
+}
+
+
+/// In Mixing the Runs menu makes mixes: New mix, not available while the
+/// open mix is a draft, and Duplicate mix, a copy of the one stored mix
+/// selected in the list; the bridges to Mixing are Fitting's items. Review
+/// finding 95.
+#[test]
+fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
+    let (mut h, numbers) = three_mixes();
+    h.state_mut().mix.selected = [MixRow::Stored(numbers[1])].into_iter().collect();
+    h.run_steps(3);
+    let available = |h: &mut Harness<'static, App>, item: &str| {
+        key(h, egui::Key::R, egui::Modifiers::ALT);
+        h.run_steps(2);
+        assert_eq!(h.query_all_by_role_and_label(Role::Button, "Adjust mix").count() + h.query_all_by_role_and_label(Role::Button, "Mix selected airfoils").count(), 0);
+        let available = crate::key_owner_tests::available(h, item);
+        key(h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+        available
+    };
+    let runs = h.state().projects.runs().len();
+    menu_item(&mut h, "Runs", "Duplicate mix");
+    let copy = h.state().mix.entry.expect("the copy is open").run;
+    assert_eq!(h.state().projects.runs().len(), runs + 1);
+    let weights = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().mix.as_ref().unwrap().iter().map(|s| s.weight).collect::<Vec<_>>();
+    assert_eq!(weights(&h, copy), weights(&h, numbers[1]), "a copy of the mix selected");
+    h.state_mut().mix.selected = numbers[..2].iter().map(|&n| MixRow::Stored(n)).collect();
+    h.run_steps(2);
+    assert!(!available(&mut h, "Duplicate mix"), "two selected");
+    assert!(available(&mut h, "New mix"));
+    menu_item(&mut h, "Runs", "New mix");
+    assert!(h.state().mix.entry.is_none(), "a draft");
+    assert!(!available(&mut h, "New mix"), "a draft is a new mix already");
 }

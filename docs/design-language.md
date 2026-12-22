@@ -1094,7 +1094,9 @@ action, measured and drawn by `Menu::show`.
   default settings", or while a fit runs), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
-  (F8, Shift+F8; disabled with "No run needs attention"), Rows, Columns
+  (F8, Shift+F8; disabled with "No run needs attention"), Adjust mix and
+  Mix selected airfoils (in Mixing New mix and Duplicate mix, the one mix
+  selected in the list, in their place), Rows, Columns
   and Chart (R, P, C; P pivots between Rows and Columns), Only
   differences (the Columns view's), Shown columns (the column heads' menu
   has it too); what acts on the table shows it where it is hidden; View: Fit report, Sidebar,

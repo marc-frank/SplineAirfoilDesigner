@@ -1470,8 +1470,9 @@ impl App {
     /// Runs: the log's filter, the runs that need attention, the bridges
     /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
     /// its columns. In Mixing the filter, the Rows and Columns views and the
-    /// columns are the list of the mixes', and what only the log has is not
-    /// available. What acts on the table shows it where it is hidden.
+    /// columns are the list of the mixes', New mix and Duplicate mix stand
+    /// in the bridges' place, and what only the log has is not available.
+    /// What acts on the table shows it where it is hidden.
     fn runs_menu(&mut self) -> Menu<Act> {
         let mixing = self.mode == Mode::Mixing;
         let in_fitting = unless(!mixing, s("menu-fitting-only"));
@@ -1496,17 +1497,29 @@ impl App {
             .on_table(s("menu-prev-attention"), "Shift+F8", |app, _| app.next_attention(false))
             .why_not(attention)
             .rule();
-        // The bridges to Mixing: the mix run shown or selected, adjusted; the
-        // selected airfoils, mixed.
-        let menu = menu
-            .act(s("mixing-menu-adjust"), "", |app, _| {
+        let menu = if mixing {
+            // Another mix: an empty one, or a copy of the one selected.
+            let selected = self.one_picked_mix();
+            menu.act(s("mixing-menu-new"), "", |app, _| app.new_mix())
+                .why_not(self.new_mix_why_not())
+                .act(s("mixing-menu-duplicate-selected"), "", move |app, _| {
+                    if let Some(number) = selected {
+                        app.duplicate_mix(number);
+                    }
+                })
+                .why_not(unless(selected.is_some(), s("mixing-duplicate-why")))
+        } else {
+            // The bridges to Mixing: the mix run shown or selected, adjusted;
+            // the selected airfoils, mixed.
+            menu.act(s("mixing-menu-adjust"), "", |app, _| {
                 if let Some(number) = app.mix_run_target() {
                     app.adjust_mix(number);
                 }
             })
             .why_not(self.adjust_why_not())
             .act(s("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils())
-            .why_not(self.mix_selected_why_not());
+            .why_not(self.mix_selected_why_not())
+        };
         let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
         let show_view = |k: usize| {
             move |app: &mut App, _: &egui::Context| {

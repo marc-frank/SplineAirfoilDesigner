@@ -323,9 +323,8 @@ impl App {
     /// the log: in Fitting the log's selection, which holds only rows the
     /// log lists (`App::keep_listed`), in its order as it was made last; in Mixing the stored mixes
     /// selected in the list of the mixes as it was drawn last, each its run
-    /// (the draft has none). What File > Save splines of the selected runs,
-    /// Edit > Align's group for the selection and, in Mixing, Runs > Adjust
-    /// mix act on.
+    /// (the draft has none). What File > Save splines of the selected runs
+    /// and Edit > Align's group for the selection act on.
     pub(crate) fn selected_on_screen(&self) -> Vec<crate::explorer::Row> {
         use crate::explorer::Row;
         match self.mode {
@@ -345,6 +344,15 @@ impl App {
     pub(crate) fn picked_mixes(&mut self) -> Vec<MixRow> {
         let list = self.listed_mixes(Duration::ZERO);
         list.order.iter().copied().filter(|row| self.mix.selected.contains(row)).collect()
+    }
+
+    /// The one stored mix selected in the list, which Runs > Duplicate mix
+    /// copies.
+    pub(crate) fn one_picked_mix(&mut self) -> Option<u32> {
+        match self.picked_mixes()[..] {
+            [row] => row.number(),
+            _ => None,
+        }
     }
 
     /// The stored mix that takes the place of the one on the sheet where
@@ -586,10 +594,8 @@ impl App {
             if widgets::named_icon_button(ui, &p, Glyph::Delete, why.is_none(), i18n::s("mixing-menu-delete"), &tip).clicked() {
                 app.delete_mix_rows(&picked);
             }
-            // A draft is a new mix already.
-            let new = app.mix.entry.is_some();
-            let tip = i18n::s(if new { "mixing-new-tip" } else { "mixing-new-why" });
-            if widgets::named_icon_button(ui, &p, Glyph::Plus, new, i18n::s("mixing-new"), tip).clicked() {
+            let why = app.new_mix_why_not();
+            if widgets::named_icon_button(ui, &p, Glyph::Plus, why.is_none(), i18n::s("mixing-new"), why.unwrap_or(i18n::s("mixing-new-tip"))).clicked() {
                 app.new_mix();
             }
         });

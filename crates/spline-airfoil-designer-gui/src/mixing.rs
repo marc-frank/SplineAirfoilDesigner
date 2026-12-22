@@ -1341,16 +1341,10 @@ impl App {
         self.refresh_comparison();
     }
 
-    /// The run Runs > Adjust mix opens: the selected row's (one row
-    /// selected) where it is a mix, else the shown run where it is one. In
-    /// Mixing the one stored mix selected in the list of the mixes.
+    /// The run Runs > Adjust mix opens, an item of Fitting: the selected
+    /// row's (one row selected) where it is a mix, else the shown run where
+    /// it is one.
     pub fn mix_run_target(&self) -> Option<u32> {
-        if self.mode == Mode::Mixing {
-            return match self.selected_on_screen()[..] {
-                [Row::Run(number)] => Some(number),
-                _ => None,
-            };
-        }
         let mut selected = self.projects.selected.iter();
         let row = match (selected.next(), selected.next()) {
             (Some(&row), None) => Some(row),
@@ -1366,12 +1360,9 @@ impl App {
         self.projects.runs().iter().rev().filter(|r| r.is_mix()).map(|r| (r.number, self.projects.airfoil_name(r.airfoil).to_string())).collect()
     }
 
-    /// Why Adjust mix is not available: no mix run selected or shown; in
-    /// Mixing, not one mix selected in the list of the mixes, the only
-    /// thing it takes there.
+    /// Why Adjust mix is not available: no mix run selected or shown.
     pub fn adjust_why_not(&self) -> Option<String> {
-        let why = if self.mode == Mode::Mixing { "mixing-adjust-why-list" } else { "mixing-adjust-why" };
-        self.mix_run_target().is_none().then(|| i18n::t(why))
+        self.mix_run_target().is_none().then(|| i18n::t("mixing-adjust-why"))
     }
 
     /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
@@ -1544,13 +1535,9 @@ impl App {
         }
     }
 
-    /// Why Mix selected airfoils is not available: in Mixing, which does
-    /// not show the log whose selection it takes; nothing selected; or
-    /// none of the selected airfoils has a fit.
+    /// Why Mix selected airfoils, an item of Fitting, is not available:
+    /// nothing selected, or none of the selected airfoils has a fit.
     pub fn mix_selected_why_not(&mut self) -> Option<String> {
-        if self.mode == Mode::Mixing {
-            return Some(i18n::t("menu-fitting-only"));
-        }
         if self.projects.selected.is_empty() {
             return Some(i18n::t("mixing-select-first"));
         }
@@ -1627,6 +1614,11 @@ impl App {
         });
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
+    }
+
+    /// Why New mix is not available: a draft is a new mix already.
+    pub(crate) fn new_mix_why_not(&self) -> Option<&'static str> {
+        self.mix.entry.is_none().then(|| i18n::s("mixing-new-why"))
     }
 
     /// New mix: another entry of the list, empty until airfoils are added;
