@@ -862,11 +862,12 @@ fn widget_has_keys(ui: &Ui) -> bool {
 
 /// A dialog in a window of its own, `width` wide; its height follows the
 /// content. Its first frame measures it, hidden; then it shows, centred on
-/// the main window, and takes the keys. From then on its top stays where
-/// it is and it grows downward, moving up only as far as it must to stay
-/// over the main window. A modal one stays in front of the main window
-/// (which takes no input behind it, so a click there brings the dialog
-/// back to the front); one asked for again comes to the front.
+/// the main window, and takes the keys. From then on it stays where the
+/// user puts it and grows downward, moving up only by what of its growth
+/// would reach past the main window's lower end ([`moved_up`]). A modal
+/// one stays in front of the main window (which takes no input behind it,
+/// so a click there brings the dialog back to the front); one asked for
+/// again comes to the front.
 fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let width = spec.width;
     let placed_id = placed_id(spec.key);
@@ -888,7 +889,9 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         Some(placed) => {
             let builder = builder.with_inner_size([width, placed.height]).with_visible(!main_minimized);
             match placed.at {
-                // The place is in the main window's points; the dialog's
+                // Until it is shown, the place it opens at, and none after:
+                // a place asked for would take it back from where the user
+                // dragged it. It is in the main window's points; the dialog's
                 // window takes it in its own, which differ on a monitor of
                 // another scale.
                 Some(at) => builder.with_position(at * scale_ratio(main_scale, placed.scale)),
@@ -932,8 +935,19 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         let next = match placed {
             // Measured: centred on the main window, shown from the next frame.
             None => Placed { at: centred_on(main_inner, main_outer, egui::vec2(width, height)), height, shown: false, scale },
-            Some(placed) => Placed { at: placed.at.map(|at| kept_over(at, height, main_inner, main_outer)), height, shown: !main_minimized, scale },
+            Some(placed) => Placed { at: placed.at.filter(|_| main_minimized), height, shown: !main_minimized, scale },
         };
+        if let Some(grows) = placed.filter(|placed| placed.at.is_none()).map(|placed| height - placed.height) {
+            let (inner, outer) = ui.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            if let (Some(inner), Some(outer), Some(main)) = (inner, outer, main_outer) {
+                // The main window's place in the dialog window's points.
+                let main = main * scale_ratio(main_scale, scale);
+                let up = moved_up(outer, height + outer.height() - inner.height(), grows, main);
+                if up > 0.0 {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::OuterPosition(outer.min - egui::vec2(0.0, up)));
+                }
+            }
+        }
         if placed != Some(next) {
             ui.ctx().data_mut(|d| d.insert_temp(placed_id, next));
             ui.ctx().request_repaint();
@@ -965,8 +979,8 @@ pub fn raise_modal(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(raise_modal_id(), true));
 }
 
-/// Where a dialog in a window of its own was placed as it opened: its
-/// outer top left (where the main window's place is known), the height
+/// A dialog in a window of its own: the outer top left it opens at, until
+/// it is shown (where the main window's place is known), the height
 /// measured, and whether it has been shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Placed {
@@ -987,15 +1001,13 @@ fn scale_ratio(main: Option<f32>, dialog: Option<f32>) -> f32 {
     }
 }
 
-/// A dialog's outer top left `at` kept as it is, or moved up as far as a
-/// dialog `height` tall must move to end over the main window (whose inner
-/// and outer rectangles are given), but not above its top.
-fn kept_over(at: egui::Pos2, height: f32, main_inner: Option<egui::Rect>, main_outer: Option<egui::Rect>) -> egui::Pos2 {
-    let (Some(inner), Some(outer)) = (main_inner, main_outer) else { return at };
-    // The dialog's frame is taken to be as tall as the main window's.
-    let frame = inner.top() - outer.top();
-    let lowest = outer.bottom() - height - frame;
-    egui::pos2(at.x, at.y.min(lowest).max(outer.top()))
+/// How far up a dialog's window at `outer`, `height` tall with its frame
+/// once it has grown by `grows`, moves to end no lower than the main
+/// window at `main`: by no more than it grows, so that one the user put
+/// past that end stays as far past it, and not above the main window's top.
+fn moved_up(outer: egui::Rect, height: f32, grows: f32, main: egui::Rect) -> f32 {
+    let past = outer.top() + height - main.bottom();
+    past.min(grows).min(outer.top() - main.top()).max(0.0)
 }
 
 /// The outer position that centres a window of `inner` size on the main
