@@ -32,8 +32,7 @@ pub fn num(v: f64) -> String {
 
 /// The spline file of `stem` fitted with these settings, read in `frame`:
 /// every setting as the fit reads it ([`OptimizationConfig::as_used`]) is
-/// named uniformly, default or not, so two different fits never write the
-/// same file and names never depend on default values
+/// named uniformly, default or not, so names never depend on default values
 /// (`naca0012.deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12.spline.dat`,
 /// `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`,
 /// `naca0012.deg5.n10.s2.C3.corners.lsq.centripetal.knots-uniform.spline.dat`:
