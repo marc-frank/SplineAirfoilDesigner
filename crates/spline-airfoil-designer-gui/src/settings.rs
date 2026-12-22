@@ -375,8 +375,9 @@ impl Settings {
         self.varpro() && self.tolerance_goal
     }
 
+    /// Whether the next fit, or a step of its sweep, has junctions.
     pub fn has_junctions(&self) -> bool {
-        self.sections.value.value > 1
+        self.sections.ends().into_iter().any(|sections| sections > 1)
     }
 
     pub fn view(&self, fitting: bool) -> View {
@@ -1393,6 +1394,26 @@ mod tests {
             let mut s = Settings::default();
             s.restore(&Values::from_json(&kept, &s.values()));
             assert_eq!((s.junction_specs(), s.junction_overrides()), (specs.map(str::to_string).to_vec(), own.to_vec()), "{text:?}");
+        }
+    }
+
+    /// A sweep of the sections has junctions whichever of its ends is one
+    /// section, so its steps of two and three sections optimize the
+    /// junction positions (review finding 59).
+    #[test]
+    fn a_sections_sweep_from_one_optimizes_the_junctions_of_its_steps() {
+        for (start, end) in [(1, 3), (3, 1)] {
+            let mut s = Settings { optimize_junctions: true, ..Settings::default() };
+            s.sections.value.set(start);
+            assert_eq!(s.has_junctions(), start > 1);
+            s.sections.toggle(true);
+            s.sections.end.set(end);
+            assert!(s.has_junctions() && s.view(false).junction_controls_enabled, "{start} to {end}");
+            let (base, opt) = (s.spline_config().unwrap(), s.optimization_config().unwrap());
+            for combo in combinations(&sweep_axes(&s)) {
+                let (c, o) = combination_configs(&base, &opt, &combo);
+                assert!(o.optimize_le_position || c.num_sections == 1, "{start} to {end}: {combo:?}");
+            }
         }
     }
 
