@@ -4,7 +4,7 @@ use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::{largest_extent, one_point, shared_junctions};
 use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
 pub use bspline_varpro::airfoil::Chord;
-pub use bspline_varpro::corners::{corners, Corner, Place};
+pub use bspline_varpro::corners::{corners, split_at, Corner, Place};
 
 use crate::models::SplineConfig;
 use crate::{bail, BSpline, Result, Vec2};
@@ -366,31 +366,6 @@ fn offset(places: Vec<Place>, base: usize) -> Vec<Place> {
             Place::Inserted { after, point } => Place::Inserted { after: base + after, point },
         })
         .collect()
-}
-
-/// Sections of ordered points cut at `places` (in order, inside the
-/// points): a junction on a point ends one section and starts the next on
-/// it; an inserted junction ends one section on the point before it and
-/// starts the next on the point after it, so they share no point. The
-/// sections hold the points alone; a fit joins them at an inserted point
-/// as at a shared one.
-pub fn split_at(points: &[Vec2], places: &[Place]) -> Vec<Vec<Vec2>> {
-    // No points, no sections (and no last point to end one at).
-    if points.is_empty() {
-        return Vec::new();
-    }
-    let mut sections = Vec::with_capacity(places.len() + 1);
-    let mut start = 0;
-    for place in places {
-        let (end, next) = match *place {
-            Place::Point(j) => (j, j),
-            Place::Inserted { after, .. } => (after, after + 1),
-        };
-        sections.push(points[start..=end].to_vec());
-        start = next;
-    }
-    sections.push(points[start..].to_vec());
-    sections
 }
 
 /// Splits Selig-ordered coordinates into `count` sections; returns the

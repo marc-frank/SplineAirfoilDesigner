@@ -107,18 +107,29 @@ pub fn clear_corners(points: &[Vec2], decimals: Option<i32>) -> Vec<usize> {
     corners(points, decimals).iter().filter(|c| !c.sparse).map(|c| c.index).collect()
 }
 
-/// Sections of ordered points joined at the given indices (increasing, not
-/// the first or last point): each junction point ends one section and
-/// starts the next.
-pub fn split_at(points: &[Vec2], junctions: &[usize]) -> Vec<Vec<Vec2>> {
+/// Sections of ordered points cut at `places` (in order, inside the
+/// points): a junction on a point ends one section and starts the next on
+/// it; an inserted junction ends one section on the point before it and
+/// starts the next on the point after it, so they share no point. The
+/// sections hold the points alone; a fit joins them at an inserted point
+/// as at a shared one.
+pub fn split_at(points: &[Vec2], places: &[Place]) -> Vec<Vec<Vec2>> {
     // No points, no sections (and no last point to end one at).
     if points.is_empty() {
         return Vec::new();
     }
-    let mut bounds = vec![0];
-    bounds.extend_from_slice(junctions);
-    bounds.push(points.len() - 1);
-    bounds.windows(2).map(|w| points[w[0]..=w[1]].to_vec()).collect()
+    let mut sections = Vec::with_capacity(places.len() + 1);
+    let mut start = 0;
+    for place in places {
+        let (end, next) = match *place {
+            Place::Point(j) => (j, j),
+            Place::Inserted { after, .. } => (after, after + 1),
+        };
+        sections.push(points[start..=end].to_vec());
+        start = next;
+    }
+    sections.push(points[start..].to_vec());
+    sections
 }
 
 /// Ordered points cut into sections at their clear corners, to be joined
@@ -126,7 +137,7 @@ pub fn split_at(points: &[Vec2], junctions: &[usize]) -> Vec<Vec<Vec2>> {
 /// corners. `decimals` as [`corners`] takes them.
 pub fn split_at_corners(points: &[Vec2], decimals: Option<i32>) -> (Vec<Vec<Vec2>>, Vec<usize>) {
     let at = clear_corners(points, decimals);
-    (split_at(points, &at), at)
+    (split_at(points, &at.iter().map(|&i| Place::Point(i)).collect::<Vec<_>>()), at)
 }
 
 /// At least `count` points on the smoothest curve through `points`, the
