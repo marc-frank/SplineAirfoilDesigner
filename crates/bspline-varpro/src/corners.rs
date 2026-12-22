@@ -39,7 +39,10 @@ pub const SPARSE_CORNER_SPACING: f64 = 0.01;
 pub const SHARP_CORNER_MEET: f64 = 0.5;
 
 /// The corners of ordered points (not within two points of the ends: a
-/// corner is read from two points on each side), before any fit.
+/// corner is read from two points on each side), before any fit. A point
+/// written several times in a row is one point, whose index is that of its
+/// first copy (as in [`farthest_place`]): the step between two copies has
+/// no direction to read a turn from.
 ///
 /// Rounded coordinates count for what they can show: the turn at a point
 /// less what rounding alone can make of it, against the turns beside it
@@ -53,12 +56,14 @@ pub const SHARP_CORNER_MEET: f64 = 0.5;
 /// they are read from the points ([`precision_floor`]), which points turned
 /// or scaled after they were rounded no longer show.
 pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
+    let first_copies: Vec<usize> = (0..points.len()).filter(|&i| i == 0 || points[i] != points[i - 1]).collect();
+    let points: Vec<Vec2> = first_copies.iter().map(|&i| points[i]).collect();
     let n = points.len();
     if n < 7 {
         return vec![];
     }
-    let size = outline_size(points);
-    let floor = precision_floor(points, decimals);
+    let size = outline_size(&points);
+    let floor = precision_floor(&points, decimals);
     let turn = |i: usize| {
         let (u, v) = (points[i] - points[i - 1], points[i + 1] - points[i]);
         cross(u, v).atan2(u.dot(&v)).abs().to_degrees()
@@ -76,8 +81,8 @@ pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
             let beside = (turn(i - 1) + doubt(i - 1)).max(turn(i + 1) + doubt(i + 1));
             (at >= CORNER_TURN && at >= CORNER_RATIO * beside).then(|| {
                 let spacing = (points[i] - points[i - 1]).norm().max((points[i + 1] - points[i]).norm());
-                let sharp = sides_meet(points, i) <= SHARP_CORNER_MEET * spacing;
-                Corner { index: i, turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * size && !sharp }
+                let sharp = sides_meet(&points, i) <= SHARP_CORNER_MEET * spacing;
+                Corner { index: first_copies[i], turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * size && !sharp }
             })
         })
         .collect()
@@ -709,6 +714,36 @@ mod tests {
         // No corners: one section.
         let smooth = Naca4::new("2412", true).unwrap().points(41);
         assert_eq!(split_at_corners(&smooth, None).0, [smooth.clone()]);
+    }
+
+    /// A point written several times in a row is one point: the corners are
+    /// those of the points without the copies, each at the first copy of
+    /// its point, whichever way the points run, rounded or not. (Unrounded and
+    /// in Selig order, a round nose listed twice was a corner of 180 degrees;
+    /// rounded, a sharp nose listed twice was none.)
+    #[test]
+    fn a_point_listed_twice_is_one_point() {
+        let rounded = |pts: &[Vec2]| -> Vec<Vec2> { pts.iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect() };
+        let round = Naca4::new("0012", true).unwrap().points(81);
+        let kinked = wedge(0.005, Some(0.75));
+        for (points, expected) in [(&round, 0), (&kinked, 2)] {
+            for points in [points.clone(), rounded(points), reversed(points), rounded(&reversed(points))] {
+                let once = corners(&points, None);
+                assert_eq!(once.len(), expected);
+                // Every point twice, and the nose alone up to four times.
+                let twice: Vec<Vec2> = points.iter().flat_map(|&p| [p, p]).collect();
+                let doubled: Vec<Corner> = once.iter().map(|c| Corner { index: 2 * c.index, ..*c }).collect();
+                assert_eq!(corners(&twice, None), doubled);
+                let nose = points.len() / 2;
+                for copies in 1..4 {
+                    let mut more = points.clone();
+                    more.splice(nose..nose, vec![points[nose]; copies]);
+                    let moved = |i: usize| if i > nose { i + copies } else { i };
+                    let expected: Vec<Corner> = once.iter().map(|c| Corner { index: moved(c.index), ..*c }).collect();
+                    assert_eq!(corners(&more, None), expected);
+                }
+            }
+        }
     }
 
     /// The points a section of very few points is fitted to: its own, with
