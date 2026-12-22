@@ -1856,7 +1856,9 @@ The design's section 7.7. Every dialog is built from one kit:
   and closing the window cancel, closing it as its Close or Cancel button
   does: a number typed is taken first (Preferences keeps it), and it
   closes also while a field holds a text it cannot read, which goes
-  with the dialog.
+  with the dialog. Page Up and Page Down scroll a long text (the release
+  notes, the font licence, the list of shortcuts) by what is in view less a
+  row; Home and End go to its ends, unless a text field has the caret.
 - **Not modal.** Preferences and Keyboard shortcuts leave the main window
   live, so the theme is judged on the window itself: no scrim. Their keys
   are theirs only while they have them: Enter presses Close and Esc

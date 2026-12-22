@@ -397,6 +397,8 @@ keys-dialog-accept = Standardschaltfläche auslösen
 keys-dialog-cancel = Abbrechen und Dialog schließen
 keys-dialog-tab = Nächstes oder vorheriges Bedienelement
 keys-dialog-space = Fokussierte Schaltfläche drücken oder Kontrollkästchen umschalten
+keys-dialog-page = In einem langen Text oder einer Liste seitenweise blättern
+keys-dialog-ends = Zum Anfang oder Ende eines langen Textes oder einer Liste (nicht beim Tippen)
 keys-dialog-copy-mistake = Hervorgehobenen Dateifehler kopieren
 
 keys-group-prefs-temp = Optionen: Farbtemperatur

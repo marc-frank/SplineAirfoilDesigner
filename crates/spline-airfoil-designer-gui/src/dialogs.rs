@@ -1247,7 +1247,9 @@ fn document_frame(p: &Palette) -> egui::Frame {
 /// leaves over the `below` that stands under it, `most` at most and
 /// [`size::DIALOG_TEXT_MIN`] at least, from its first frame on; shorter
 /// where its content is. `at_top`: it shows its top, whatever is asked to
-/// scroll into view.
+/// scroll into view. While the dialog has the keys, Page Up and Page Down
+/// move it by what is in view less a row, and Home and End to its ends,
+/// unless a text field has the caret, whose keys these are.
 fn scrolled(ui: &mut Ui, frame: egui::Frame, below: f32, most: f32, at_top: bool, add: impl FnOnce(&mut Ui)) {
     let left = room(ui) - ui.min_rect().height() - below - frame.total_margin().sum().y;
     let height = left.clamp(size::DIALOG_TEXT_MIN, most);
@@ -1255,7 +1257,20 @@ fn scrolled(ui: &mut Ui, frame: egui::Frame, below: f32, most: f32, at_top: bool
     if at_top {
         area = area.vertical_scroll_offset(0.0);
     }
-    frame.show(ui, |ui| area.show(ui, add));
+    let ours = ui.data(|d| d.get_temp(enter_ours_id())).unwrap_or(true);
+    let ends = ours && !ui.ctx().text_edit_focused();
+    frame.show(ui, |ui| {
+        area.show(ui, |ui| {
+            add(ui);
+            let (page, all) = (height - size::ROW_HEIGHT, ui.min_rect().height());
+            let keys = [(egui::Key::PageUp, ours, page), (egui::Key::PageDown, ours, -page), (egui::Key::Home, ends, all), (egui::Key::End, ends, -all)];
+            for (key, takes, by) in keys {
+                if takes && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                    ui.scroll_with_delta_animation(egui::vec2(0.0, by), egui::style::ScrollAnimation::none());
+                }
+            }
+        })
+    });
 }
 
 /// A group head inside a dialog: Base Bold, 26 tall; the rect of its row,
