@@ -367,22 +367,22 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
 /// finished, whole ([`stopped_search`]: the fewest control points that
 /// meet the tolerance, else the closest, as its result, the others as its
 /// earlier fits); where it finished none, the fit it was in, as the search's
-/// only fit. That fit, and a fit of a fixed count, is the last step that
-/// came whole, after `iterations` iterations; as a search's fit, its count
+/// only fit. That fit, and a fit of a fixed count, is the best step that
+/// came whole ([`wire::Arrived::best_step`]), after `iterations` iterations; as a search's fit, its count
 /// is the most control points of a section and its deviations and run-back
 /// are those its report measures. An error before the first step.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arrived: &wire::Arrived, iterations: usize, elapsed: f64) -> Result<Outcome> {
     let before_first_step = || spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"));
-    // The last step that came whole: its curves with their own numbers.
-    let step = arrived.last_step().map(|u| RawResult {
+    // The best step that came whole: its curves with their own numbers.
+    let step = arrived.best_step().map(|u| RawResult {
         section_control_points: u.control_points.clone(),
         degree: u.degree,
         section_knots: Some(u.knots.clone()),
         error: u.error,
         rms_error: u.error,
         iterations,
-        evaluations: u.evaluations,
+        evaluations: arrived.evaluations(),
         success: false,
         stopped: true,
         // What the library says of a fit stopped on the desktop, so a

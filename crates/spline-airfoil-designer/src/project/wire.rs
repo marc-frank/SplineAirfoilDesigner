@@ -215,7 +215,8 @@ impl OwnedUpdate {
 pub struct Arrived {
     /// The latest update, as shown.
     last: Option<OwnedUpdate>,
-    /// The latest evaluation that came with its curves.
+    /// Of the evaluations of the fit going on that came with their
+    /// curves, the one of the lowest error.
     step: Option<OwnedUpdate>,
     /// The fits a tolerance search finished, whole, in the order they ran.
     finished: Vec<SearchFit>,
@@ -224,9 +225,12 @@ pub struct Arrived {
 impl Arrived {
     /// Takes an update as it arrived and gives it as it is shown: one
     /// without curves holding the last ones ([`OwnedUpdate::holding`]).
-    /// A refit's finished fit is kept.
+    /// A refit's finished fit is kept, and the fit after it starts with
+    /// no step.
     pub fn take(&mut self, mut arrived: OwnedUpdate) -> OwnedUpdate {
-        if arrived.kind == UpdateKind::Evaluation && !arrived.control_points.is_empty() {
+        if arrived.kind == UpdateKind::Refit {
+            self.step = None;
+        } else if !arrived.control_points.is_empty() && self.step.as_ref().is_none_or(|s| arrived.error.total_cmp(&s.error).is_lt()) {
             self.step = Some(arrived.clone());
         }
         if let Some(fit) = arrived.fit.take() {
@@ -249,12 +253,12 @@ impl Arrived {
         self.last.as_ref().map_or(0, |u| u.evaluations)
     }
 
-    /// The last step of the fit that came whole: its curves with the
-    /// error and the evaluations of those very curves. What a fit that
-    /// is ended mid-way is kept as; an update shown since may hold
-    /// these curves with the numbers of a later step, or of the next
-    /// fit of a search.
-    pub fn last_step(&self) -> Option<&OwnedUpdate> {
+    /// The best step of the fit going on: of its evaluations that came
+    /// with their curves the one of the lowest error, with the error and
+    /// the evaluations of those very curves. What a fit that is ended
+    /// mid-way is kept as, as the library keeps the best state of a fit
+    /// it stops: a trial step can be worse than the one before it.
+    pub fn best_step(&self) -> Option<&OwnedUpdate> {
         self.step.as_ref()
     }
 }
@@ -616,13 +620,16 @@ mod tests {
         }
         run_optimization(&config, &options, &airfoil, &mut Both(&mut whole, &mut every)).unwrap();
         let mut arrived = Arrived::default();
-        assert!(arrived.last_step().is_none());
+        assert!(arrived.best_step().is_none());
         let mut steps = std::collections::BTreeSet::new();
         for (thin, full) in whole.0.iter().zip(&every.0) {
             let (Message::Update(thin), Message::Update(full)) = (parse(thin).unwrap(), parse(full).unwrap()) else { panic!("updates") };
             let shown = arrived.take(thin);
             assert_eq!((shown.error, shown.evaluations), (full.error, full.evaluations), "shown with the numbers that arrived");
-            let step = arrived.last_step().expect("the first update comes whole");
+            let Some(step) = arrived.best_step() else {
+                assert!(!arrived.finished().is_empty(), "the first update comes whole");
+                continue;
+            };
             assert_eq!(step.kind, UpdateKind::Evaluation);
             let sent_whole = every.0.iter().filter_map(|t| match parse(t).unwrap() {
                 Message::Update(u) => Some(u),
@@ -653,6 +660,44 @@ mod tests {
         let whole = last.clone().unwrap();
         assert_eq!(whole.clone().holding(None), whole);
         assert_eq!(whole.clone().holding(Some(&OwnedUpdate { degree: 99, ..whole.clone() })), whole);
+    }
+
+    /// A fit whose worker is ended keeps the step a fit stopped there on
+    /// the desktop keeps: the best so far, also where the last one was a
+    /// trial that made the error larger. Its evaluations are those of the
+    /// whole fit, as the desktop counts them.
+    #[test]
+    fn a_fit_ended_mid_way_keeps_its_best_step() {
+        struct StopAt(usize, Vec<OwnedUpdate>);
+        impl Monitor for StopAt {
+            fn update(&mut self, u: &Update) -> bool {
+                let Message::Update(sent) = parse(&update(u)).unwrap() else { panic!("an update") };
+                self.1.push(sent);
+                self.1.len() >= self.0
+            }
+        }
+        let coords = bspline_varpro::airfoil::Naca4::new("4424", true).unwrap().points(18);
+        let airfoil = AirfoilData::new(coords, 2, "naca4424", "NACA 4424", 6).unwrap();
+        let config = SplineConfig { num_control_points: 9, ..SplineConfig::default() };
+        let options = OptimizationConfig { smoothing_weight: 0.0, ..Default::default() };
+        let mut worse = 0;
+        for stop in 1..=20 {
+            let mut monitor = StopAt(stop, vec![]);
+            let desktop = run_optimization(&config, &options, &airfoil, &mut monitor).unwrap();
+            let mut arrived = Arrived::default();
+            let last = monitor.1.last().unwrap().error;
+            for u in monitor.1 {
+                arrived.take(u);
+            }
+            let kept = arrived.best_step().unwrap();
+            worse += usize::from(last > kept.error);
+            assert!((kept.error - desktop.error).abs() <= 1e-9 * desktop.error, "stopped at step {stop}: {} and {}", kept.error, desktop.error);
+            for (a, b) in kept.control_points.iter().flatten().zip(desktop.section_control_points.iter().flatten()) {
+                assert!((a - b).norm() < 1e-6, "stopped at step {stop}");
+            }
+            assert_eq!(arrived.evaluations(), desktop.evaluations);
+        }
+        assert!(worse > 0, "some step was worse than one before it");
     }
 
     /// Sends every update as the worker does, and stops a search after
