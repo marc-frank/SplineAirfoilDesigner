@@ -222,10 +222,14 @@ plots-status-tolerance-set = Toleranz auf { $tolerance } gesetzt: für einen Lau
 plots-status-tolerance-auto = Toleranz auf „Automatisch“ gesetzt ({ $tolerance }): für einen Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
 
 # Das Ergebnis: seine Kurzform und sein Satz. $metric ist max-at (mit
-# $place), max oder rms; $case des einfachen Ergebnisses ist plain, at,
+# $place), max oder rms, bei verfehlter Toleranz auch back (mit $place):
+# Die Kurve läuft um $deviation auf sich selbst zurück.
+# -and-not-converged folgt auf beide, wenn die Anpassung nicht
+# konvergierte. $case des einfachen Ergebnisses ist plain, at,
 # rounded oder at-rounded.
 plots-verdict-failed = Fehlgeschlagen
 plots-verdict-failed-full = Die Anpassung ist fehlgeschlagen: { $reason }.
+plots-verdict-no-deviation = Die Anpassung ist fehlgeschlagen: Ihre Kurve hat keine endliche Abweichung von den Punkten.
 plots-verdict-cancelled = Abgebrochen
 plots-verdict-cancelled-full =
     { $count ->
@@ -244,8 +248,11 @@ plots-verdict-missed-full =
     { $metric ->
         [max-at] Toleranz { $tolerance } verfehlt: maximale Abweichung { $deviation } { $place }.
         [max] Toleranz { $tolerance } verfehlt: maximale Abweichung { $deviation }.
+        [back] Toleranz { $tolerance } verfehlt: Die Kurve läuft um { $deviation } auf sich selbst zurück ({ $place }).
        *[rms] RMS-Toleranz { $tolerance } verfehlt: RMS-Abweichung { $deviation }.
     }
+plots-verdict-and-not-converged = { $verdict }, nicht konvergiert
+plots-verdict-and-not-converged-full = Der Löser hat vor der Konvergenz angehalten.
 plots-verdict-not-converged = Nicht konvergiert
 plots-verdict-not-converged-full = Der Löser hat vor der Konvergenz angehalten: maximale Abweichung { $deviation }.
 plots-verdict-max = Maximale Abweichung { $deviation }

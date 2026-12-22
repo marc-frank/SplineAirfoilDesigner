@@ -21674,6 +21674,10 @@ fn a_search_missed_by_its_run_back_names_it() {
     let status = h.state().status.clone();
     assert!(status.contains(&format!(", runs back on itself by {distance}, missed 8e-06, in ")), "{status}");
     let notices = h.state().notices();
+    // The verdict too: missed, by the run-back.
+    let verdict = h.state().verdict().unwrap();
+    assert_eq!((verdict.lamp, verdict.short.as_str()), (Some(crate::theme::Glyph::LampMissed), format!("Missed 8e-06: {distance}").as_str()));
+    assert!(verdict.full.contains(&format!("the curve runs back on itself by {distance} near ")), "{}", verdict.full);
     let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 8e-06. ")).expect("the notice");
     assert!(missed.text.contains(&format!("control points, runs back on itself by {distance} near ")), "{}", missed.text);
     let Some((_, crate::report::NoticeAction::ShowPoint(i))) = missed.actions.first() else { panic!("{:?}", missed.actions) };
@@ -23383,4 +23387,88 @@ fn what_runs_does_to_the_table_shows_it() {
         choose(mode, &["Shown columns", "Reset column order"]);
         choose(mode, &["Rows"]);
     }
+}
+
+/// Shows `run` with its own row selected, as a click on it does.
+fn click_run(h: &mut Harness<'static, App>, run: u32) {
+    h.state_mut().select_run(Row::Run(run));
+    h.run_steps(4);
+    assert_eq!(h.state().shown_run(), Some(run));
+}
+
+/// The report says that a search ended on a fit, and missed its tolerance,
+/// of that fit alone: an earlier fit of a search that met its tolerance is
+/// one of its fits, without a notice; and where the fit a search ended on
+/// is deleted, the last one left stands for the search in its row, but the
+/// report does not say the search ended on it. Review finding 18.
+#[test]
+fn only_the_fit_a_search_ended_on_is_said_to_be_it() {
+    let (mut h, search, _) = a_search_and_a_fit();
+    let found = |h: &Harness<'static, App>| h.state().projects.search(search).unwrap().clone();
+    let ended = found(&h).ended_on.unwrap();
+    assert!(found(&h).outcome.met);
+    let first = h.state().projects.runs().iter().find(|r| r.search == Some(search)).unwrap().clone();
+    let report = first.result.report.as_ref().unwrap();
+    assert!(first.number != ended && report.max_deviation > 1e-5, "an earlier fit, off by more than the tolerance");
+    click_run(&mut h, first.number);
+    assert_eq!(h.state().notices(), [], "an earlier fit of a search that met its tolerance");
+    let what = h.state_mut().report_what().unwrap();
+    assert!(what.starts_with(&format!("One of the fits of tolerance search {search}:")), "{what}");
+    // The fit it ended on deleted, and the search's row clicked.
+    h.state_mut().delete_rows(&[Row::Run(ended)].into_iter().collect(), false);
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(4);
+    let what = h.state_mut().report_what().unwrap();
+    assert!(what.starts_with(&format!("One of the fits of tolerance search {search}:")), "{what}");
+    assert!(h.state().notices().iter().all(|n| !n.text.contains("ended on")), "{:?}", h.state().notices());
+}
+
+/// The report's verdict has the lamp the log gives the row it is of: none
+/// for an earlier fit of a search, whose words still compare it with the
+/// search's tolerance; the one of a fit that did not converge, though it
+/// keeps within the tolerance, which the words both say; and a run without
+/// a finite deviation is failed in both. Review finding 19.
+#[test]
+fn the_verdict_has_the_lamp_the_log_gives_the_run() {
+    use crate::runs::{run_attention, Attention};
+    use std::sync::Arc;
+    let (mut h, search, own) = a_search_and_a_fit();
+    let first = h.state().projects.runs().iter().find(|r| r.search == Some(search)).unwrap().number;
+    let log = |h: &Harness<'static, App>, run: u32| run_attention(h.state().projects.run(run).unwrap()).map(Attention::glyph);
+    click_run(&mut h, first);
+    let verdict = h.state().verdict().unwrap();
+    assert_eq!((verdict.lamp, log(&h, first)), (None, None));
+    assert!(verdict.short.starts_with("Missed 1e-05: "), "{}", verdict.short);
+    // A run as the project holds it, changed.
+    let change = |h: &mut Harness<'static, App>, change: &dyn Fn(&mut spline_airfoil_designer::project::Run)| {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let run = file.runs.iter_mut().find(|r| r.number == own).unwrap();
+        change(Arc::make_mut(run));
+        click_run(h, first);
+        click_run(h, own);
+        h.state().verdict().unwrap()
+    };
+    let verdict = change(&mut h, &|run| {
+        run.result.converged = false;
+        run.optimization_config.tolerance = Some(1.0);
+        run.result.report.as_mut().unwrap().tolerance = Some(1.0);
+    });
+    assert_eq!((verdict.lamp, log(&h, own)), (Some(crate::theme::Glyph::LampNotConverged), Some(crate::theme::Glyph::LampNotConverged)));
+    assert_eq!(verdict.short, "Within 1, not converged");
+    assert!(verdict.full.starts_with("Within tolerance 1: ") && verdict.full.ends_with(". The solver stopped before converging."), "{}", verdict.full);
+    let verdict = change(&mut h, &|run| run.result.report.as_mut().unwrap().max_deviation = f64::INFINITY);
+    assert_eq!((verdict.lamp, log(&h, own)), (Some(crate::theme::Glyph::Cross), Some(crate::theme::Glyph::Cross)));
+    assert_eq!((verdict.short.as_str(), verdict.full.as_str()), ("Failed", "The fit failed: its curve has no finite deviation from the points."));
+    assert_eq!(h.state().notices(), [], "the verdict says it");
+    // So it is of a search's row, with the search's lamp.
+    let file = h.state_mut().projects.file.as_mut().unwrap();
+    let found = Arc::make_mut(file.searches.iter_mut().find(|s| s.number == search).unwrap());
+    found.outcome.met = false;
+    let ended = found.ended_on.unwrap();
+    let run = file.runs.iter_mut().find(|r| r.number == ended).unwrap();
+    Arc::make_mut(run).result.report.as_mut().unwrap().max_deviation = f64::INFINITY;
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(4);
+    let verdict = h.state().verdict().unwrap();
+    assert_eq!((verdict.lamp, verdict.short.as_str()), (Some(crate::theme::Glyph::LampMissed), "Failed"));
 }
