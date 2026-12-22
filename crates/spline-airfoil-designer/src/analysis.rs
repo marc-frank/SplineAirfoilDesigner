@@ -86,8 +86,8 @@ pub struct JunctionSize {
     pub curvature_slope: f64,
 }
 
-/// What [`Report::adopt`] took: a curvature measure or the worst point
-/// (what a log of runs shows), the shape.
+/// What [`Report::adopt`] took: a curvature measure, the worst point or
+/// the run-back (what a log of runs shows), the shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Adopted {
     pub curvature: bool,
