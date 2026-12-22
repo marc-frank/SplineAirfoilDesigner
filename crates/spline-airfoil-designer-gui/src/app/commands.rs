@@ -130,8 +130,8 @@ impl Command {
         match self {
             Command::Open => "Ctrl+O",
             Command::OpenProject => "Ctrl+Shift+O",
-            Command::NewNaca => super::browsers_own("Ctrl+N"),
-            Command::NewProject => super::browsers_own("Ctrl+Shift+N"),
+            Command::NewNaca => crate::keys::shown("Ctrl+N"),
+            Command::NewProject => crate::keys::shown("Ctrl+Shift+N"),
             Command::SaveProject => "Ctrl+S",
             Command::SaveProjectAs => "Ctrl+Shift+S",
             Command::ExportCad => "Ctrl+E",

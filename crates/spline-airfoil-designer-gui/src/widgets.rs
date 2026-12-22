@@ -342,7 +342,8 @@ pub fn push_button_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// A secondary button `width` wide with its text at the left and its key
-/// at the right in pencil: the empty window's ways to start.
+/// at the right in pencil, where this copy of the app has it
+/// ([`crate::keys::shown`]): the empty window's ways to start.
 pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
     let painter = ui.painter();
@@ -363,7 +364,7 @@ pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -
     let middle = rect.center().y;
     let font = FontId::proportional(typeface::BASE);
     painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, font.clone(), p.ink);
-    painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(key), font, p.pencil);
+    painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(crate::keys::shown(key)), font, p.pencil);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

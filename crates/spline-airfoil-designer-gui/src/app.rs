@@ -39,16 +39,6 @@ const WEB: bool = cfg!(target_arch = "wasm32");
 #[cfg(test)]
 pub(crate) const SAVE_SPLINES: &str = "Save splines of the selected runs...";
 
-/// A shortcut a browser keeps to itself (a new window): no page is told of
-/// the keys, so the browser version's menu does not name it.
-fn browsers_own(shortcut: &'static str) -> &'static str {
-    if WEB {
-        ""
-    } else {
-        shortcut
-    }
-}
-
 /// Whether files and folders can be kept and written back: always on the
 /// desktop, in Chrome and Edge in the browser (recent files, folders).
 fn keeps_files() -> bool {
@@ -1586,9 +1576,9 @@ impl App {
         });
         Menu::new()
             // The modes, the one shown checked.
-            .item(Mode::Fitting.menu_item(), browsers_own("Ctrl+1"), mode(Mode::Fitting))
+            .item(Mode::Fitting.menu_item(), crate::keys::shown("Ctrl+1"), mode(Mode::Fitting))
             .check(!mixing)
-            .item(Mode::Mixing.menu_item(), browsers_own("Ctrl+2"), mode(Mode::Mixing))
+            .item(Mode::Mixing.menu_item(), crate::keys::shown("Ctrl+2"), mode(Mode::Mixing))
             .check(mixing)
             .rule()
             // The report is Fitting's: Mixing has none.

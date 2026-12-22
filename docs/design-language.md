@@ -1023,8 +1023,8 @@ action, measured and drawn by `Menu::show`.
   command's (the Airfoil block's Open, the settings column's Fit spline,
   the sheet's Export and its menu) is not available where the item is
   not, its reason in the tooltip; while a fit runs, Cancel stands in Fit
-  spline's place. The browser's menus name the shortcuts the page
-  receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
+  spline's place. The browser's menus and its empty window name the
+  shortcuts the page receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
   (Ctrl+N, Ctrl+Shift+N).
 - **Access keys**: one key per item of a menu, a letter (a key the
