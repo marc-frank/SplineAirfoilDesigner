@@ -516,8 +516,9 @@ impl App {
         let order = &list.order;
         let shown = self.mix_place_shown(list);
         if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) && list.shown > 0 {
-            self.mix.selected = order.iter().copied().filter(|row| *row != MixRow::Draft).collect();
-            self.mix.grid.anchor = order.first().copied();
+            let mixes = || order.iter().copied().filter(|row| *row != MixRow::Draft);
+            self.mix.selected = mixes().collect();
+            self.mix.grid.anchor = mixes().next();
         }
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             return (None, Some(Asked::Key(Command::Copy)));

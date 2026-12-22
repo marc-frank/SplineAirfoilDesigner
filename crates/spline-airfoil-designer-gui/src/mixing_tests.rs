@@ -5184,6 +5184,21 @@ fn adjust_mix_says_that_the_mix_is_on_the_sheet() {
     }
 }
 
+/// Ctrl+A leaves the draft out, and so does the Shift+click after it: the
+/// range begins at the first mix selected. Review finding 131.
+#[test]
+fn a_range_after_ctrl_a_begins_at_the_first_mix_selected() {
+    let (mut h, [first, second, third]) = three_mixes();
+    h.state_mut().new_mix();
+    h.run_steps(3);
+    assert_eq!(listed(&h)[0], MixRow::Draft);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(selected(&h), [first, second, third].map(MixRow::Stored));
+    click_row(&mut h, MixRow::Stored(second), egui::PointerButton::Primary, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [second, third].map(MixRow::Stored));
+}
+
 /// Show in project waits for a fit that runs, as it goes to Fitting: the
 /// button at the column's foot and the item of a row's menu are not
 /// available and say why. Review finding 116.
