@@ -81,12 +81,26 @@
     return [{ description, accept: { "application/octet-stream": extensions.map((e) => "." + e) } }];
   }
 
-  // Each file the page read or wrote, by id, as it was then: the time it
-  // last changed and its size. A save over a file that something else wrote
-  // since (another tab, another program) leaves it as it is unless it
-  // replaces it (beginSave, endSave).
+  // Each file the page read or wrote, by id, as it was then: its handle,
+  // the time it last changed and its size. A save over a file that something
+  // else wrote since (another tab, another program) leaves it as it is
+  // unless it replaces it (beginSave, endSave).
   const seen = new Map();
-  const note = (id, file) => seen.set(id, { modified: file.lastModified, size: file.size });
+
+  async function note(id, h) {
+    const file = await h.getFile();
+    seen.set(id, { handle: h, modified: file.lastModified, size: file.size });
+    return file;
+  }
+
+  // The save picker chose the file `h`, which Chrome and Edge emptied: the
+  // page's marks of that file, under the ids it has already, are of it as
+  // it is now. Nothing else wrote it.
+  async function emptied(h) {
+    for (const [id, was] of seen) {
+      if (await was.handle.isSameEntry(h).catch(() => false)) await note(id, h).catch(() => seen.delete(id));
+    }
+  }
 
   async function changedSince(id, h) {
     const was = seen.get(id);
@@ -96,8 +110,7 @@
   }
 
   async function read(id, h) {
-    const file = await h.getFile();
-    note(id, file);
+    const file = await note(id, h);
     return { id, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
   }
 
@@ -241,6 +254,7 @@
           .showSaveFilePicker({ id: "airfoils", suggestedName: name, types: types(description, extensions) })
           .then(async (h) => {
             save.emptied = h.name;
+            await emptied(h);
             if (save.state) return null;
             save.id = await keep(h);
             save.handle = h;
@@ -325,7 +339,7 @@
         } catch (e) {
           throw failed(String((e && e.message) || e));
         }
-        await save.handle.getFile().then((file) => note(save.id, file), () => seen.delete(save.id));
+        await note(save.id, save.handle).catch(() => seen.delete(save.id));
         return { id: save.id, name: save.name };
       });
     },
