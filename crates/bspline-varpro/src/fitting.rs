@@ -631,6 +631,41 @@ mod tests {
         }
     }
 
+    /// The parameters a caller gives are where the fit starts, as one array
+    /// of the chain or one per section.
+    #[test]
+    fn a_fit_starts_from_the_parameters_given_in_either_form() {
+        let sections = naca2412_in_two();
+        let run = |initial_parameters: Option<Parameters>, max_nfev| {
+            fit(&sections, &[9, 10], 5, &FitOptions { initial_parameters, max_nfev, ..Default::default() }, &mut crate::Silent)
+        };
+        let forms = |exponent: f64| {
+            let local: Vec<Vec<f64>> = sections.iter().map(|s| crate::centripetal_parameters(s, exponent)).collect();
+            [Parameters::Chain(crate::chain::chain_parameters(&local, &sections)), Parameters::Sections(local)]
+        };
+        let apart = |a: &FitResult, b: &FitResult| a.parameters.iter().zip(&b.parameters).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        // One evaluation leaves the parameters where they start.
+        let default = run(None, Some(1)).unwrap();
+        for given in forms(CENTRIPETAL) {
+            assert!(apart(&run(Some(given), Some(1)).unwrap(), &default) < 1e-12);
+        }
+        let [chain, local] = forms(1.0);
+        let Parameters::Chain(chord) = &chain else { unreachable!() };
+        let first = run(Some(chain.clone()), Some(1)).unwrap();
+        assert!(first.parameters.iter().zip(chord).all(|(a, b)| (a - b).abs() < 1e-12));
+        assert!(apart(&first, &default) > 1e-2);
+        // Both forms of one start end on the same fit, a better one.
+        let (a, b) = (run(Some(chain), None).unwrap(), run(Some(local), None).unwrap());
+        assert_eq!((a.nfev, a.rms_error, &a.parameters), (b.nfev, b.rms_error, &b.parameters));
+        assert!(a.success && a.rms_error < 0.1 * first.rms_error, "{} {}", a.rms_error, first.rms_error);
+        for (wrong, message) in [
+            (Parameters::Chain(vec![0.0, 2.0]), "Chain parameters need one value per point"),
+            (Parameters::Sections(vec![vec![0.0, 1.0]; 2]), "Parameters must match each section"),
+        ] {
+            assert!(run(Some(wrong), None).unwrap_err().0.starts_with(message));
+        }
+    }
+
     /// A fit at the points' spacing is the solve of a fit's first
     /// evaluation, which starts from the centripetal parameters.
     #[test]

@@ -115,6 +115,25 @@ def test_fixed_count_fit_with_continuity_per_junction(naca2412):
     assert fit.rms_error < 1e-4
 
 
+def test_a_fit_starts_from_the_parameters_given_in_either_form(naca2412):
+    sections = bv.split_sections(naca2412, 2)
+    # Chord-length parameters, where the default is centripetal.
+    local = []
+    for section in sections:
+        lengths = [0.0]
+        for a, b in zip(section, section[1:]):
+            lengths.append(lengths[-1] + math.dist(a, b))
+        local.append([v / lengths[-1] for v in lengths[:-1]] + [1.0])
+    # The junction's point is one point of the chain.
+    chain = local[0] + [1.0 + v for v in local[1][1:]]
+    default = bv.fit(sections, 10, max_nfev=1)
+    by_section = bv.fit(sections, 10, max_nfev=1, initial_parameters=local)
+    by_chain = bv.fit(sections, 10, max_nfev=1, initial_parameters=chain)
+    assert by_section.rms_error == pytest.approx(by_chain.rms_error, rel=1e-9)
+    assert by_section.rms_error != pytest.approx(default.rms_error, rel=1e-3)
+    assert bv.fit_to_tolerance(sections, 1e-4, initial_parameters=local).success
+
+
 def test_refine_keeps_the_curve(naca2412):
     fit = bv.fit(bv.split_sections(naca2412, 2), 10, degree=5)
     finer = [sorted(list(k) + [0.05, 0.5, 0.95]) for k in fit.knots]
@@ -471,6 +490,8 @@ def test_an_interrupt_ends_a_fit(naca2412, fitted):
     (lambda s: bv.fit(s, 3), r"degree \+ 1"),
     (lambda s: bv.fit(s, 10, continuity="X9"), "Invalid continuity"),
     (lambda s: bv.fit(s, 10, knots="random"), "uniform"),
+    (lambda s: bv.fit(s, 10, initial_parameters=[0.0, 2.0]), "one value per point"),
+    (lambda s: bv.fit(s, 10, initial_parameters=[[0.0, 1.0], [0.0, 1.0]]), "match each section"),
 ])
 def test_bad_input_raises_value_error(naca2412, call, message):
     with pytest.raises(ValueError, match=message):
