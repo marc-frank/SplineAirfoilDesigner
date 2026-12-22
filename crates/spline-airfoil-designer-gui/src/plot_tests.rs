@@ -567,3 +567,32 @@ fn a_run_shown_on_an_empty_sheet_is_not_marked_as_zoomed() {
     h.run_steps(3);
     assert!(h.state().main_plot.view.follow && whole(&h));
 }
+
+/// While several airfoils are fitted the junctions have the chips they have
+/// while one is: the continuity fitted and the place (review finding 46).
+#[test]
+fn the_junctions_have_chips_while_several_airfoils_are_fitted() {
+    let (mut h, _) = crate::ui_tests::naca_airfoils(&["2412", "4415"]);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.state_mut().settings.control_points.value.set(40);
+    h.run_steps(2);
+    let chips = |h: &mut Harness<'static, App>| {
+        let mut seen = vec![];
+        for _ in 0..3000 {
+            h.step();
+            if !h.state().fitting() {
+                break;
+            }
+            seen.extend(h.state().main_plot.drawn.chips.iter().map(|(_, text, tip, _)| (text.clone(), tip.clone())));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        seen.dedup();
+        seen
+    };
+    h.state_mut().on_fit();
+    let one = chips(&mut h);
+    assert_eq!(one, [("C3".to_string(), "Junction at the nose, fitted C3".to_string())]);
+    h.run_steps(3);
+    h.state_mut().fit_airfoils(false);
+    assert_eq!(chips(&mut h), one);
+}

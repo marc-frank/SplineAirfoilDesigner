@@ -134,6 +134,13 @@ impl Running {
         labels.into_iter().enumerate().map(|(k, l)| (l, j.cut.seams.get(k).is_some_and(|s| s.corner))).collect()
     }
 
+    /// `outline`, that of the airfoil being fitted, cut as the fit running
+    /// now has it.
+    pub fn cut(&self, outline: &Outline) -> Option<AirfoilData> {
+        let (Running::Fit(j) | Running::Sweep(j, _) | Running::Airfoils(j, _)) = self;
+        outline.with_cut(&j.cut, j.config.split()).ok()
+    }
+
     pub fn live(&self) -> Arc<Live> {
         match self {
             Running::Fit(j) | Running::Sweep(j, _) | Running::Airfoils(j, _) => j.live.clone(),

@@ -1021,16 +1021,11 @@ impl App {
                 }
             }
         }
-        // The junctions' places are those of the airfoil on screen, not of
-        // the one of several that is being fitted.
-        if self.running.as_ref().is_some_and(|r| r.of_several().is_some()) {
-            return facts;
-        }
         // While a fit runs its junctions are those it is fitted with.
-        if let Some(running) = self.running.as_ref().filter(|_| self.fitting()) {
-            let junctions = running.junctions();
-            for (k, (label, corner)) in junctions.iter().enumerate() {
-                let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
+        if let Some(running) = &self.running {
+            let cut = self.stored_outline().and_then(|outline| running.cut(outline));
+            for (k, (label, corner)) in running.junctions().iter().enumerate() {
+                let at = cut.as_ref().and_then(|a| crate::report::junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string());
                 facts.junctions.push(crate::plots::JunctionChip::new(&at, label, *corner, None, false, None));
             }
             return facts;
