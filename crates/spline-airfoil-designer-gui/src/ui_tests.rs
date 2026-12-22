@@ -18949,3 +18949,57 @@ fn a_legend_toggle_that_is_off_is_raised_under_the_pointer() {
     hover_at(&mut h, toggle.center());
     assert!(fills(&h).iter().any(|(r, c)| *c == raised && (r.center() - toggle.center()).length() < 1.0), "{toggle:?}");
 }
+
+
+/// The autoscale button and the zoom readout stand over the grid and every
+/// mark of the plot, and no junction chip stands under them (review finding
+/// 330).
+#[test]
+fn nothing_runs_over_the_autoscale_button_and_the_zoom_readout() {
+    let mut h = small_project(1500.0, 950.0);
+    assert!(h.state().fit().unwrap().section_control_points.len() > 1);
+    h.state_mut().main_plot.show_polygon = true;
+    h.run_steps(3);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(6);
+    let check = |h: &Harness<'static, App>, said: &str| {
+        let plot = &h.state().main_plot;
+        let button = plot.view.autoscale_at.expect("zoomed");
+        let readout = plot.view.zoom_readout.clone().expect("zoomed");
+        let shapes = &h.output().shapes;
+        let is_text = |s: &egui::Shape| matches!(s, egui::Shape::Text(t) if t.galley.text() == readout);
+        let words = shapes.iter().position(|s| is_text(&s.shape)).expect("the readout");
+        let icon = shapes.iter().position(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect.width() < 30.0 && r.fill != egui::Color32::TRANSPARENT && (r.rect.center() - button).length() < 0.5)).expect("the button");
+        let egui::Shape::Text(text) = &shapes[words].shape else { unreachable!() };
+        let corner = egui::Rect::from_center_size(button, egui::Vec2::splat(22.0)).union(text.galley.rect.translate(text.pos.to_vec2()));
+        // What is drawn between the two and after them: the button's own
+        // glyph and border, the axes and the tooltips; no line of the plot.
+        let profile = h.state().regions.profile;
+        let later = shapes[icon.min(words)..].iter().filter(|s| {
+            let long = match &s.shape {
+                egui::Shape::Path(_) | egui::Shape::LineSegment { .. } => s.shape.visual_bounding_rect().width() > 40.0 || s.shape.visual_bounding_rect().height() > 40.0,
+                _ => false,
+            };
+            long && profile.contains_rect(s.clip_rect) && s.shape.visual_bounding_rect().intersects(corner)
+        });
+        assert_eq!(later.count(), 0, "{said}: lines over the button or the readout");
+        for (rect, text, ..) in &plot.drawn.chips {
+            assert!(!rect.intersects(corner), "{said}: the chip {text} at {rect:?} under the corner {corner:?}");
+        }
+    };
+    check(&h, "zoomed to the worst point");
+    // The nose's junction dragged into the corner.
+    let nose = h.state().main_plot.data().len() / 2;
+    for (dx, dy) in [(0.0, 0.0), (20.0, -10.0), (40.0, 0.0), (60.0, -20.0), (90.0, 4.0)] {
+        h.state_mut().main_plot.show_place(nose, 0.3);
+        h.run_steps(4);
+        let from = h.state().regions.profile.center();
+        let chip = h.state().main_plot.drawn.chips[0].0.center();
+        let to = h.state().main_plot.view.autoscale_at.unwrap() + egui::vec2(dx, dy);
+        drag(&mut h, from, from + (to - chip));
+        h.run_steps(4);
+        assert!(!h.state().main_plot.drawn.chips.is_empty(), "the nose's chip is in view");
+        check(&h, &format!("the nose's chip dragged to {dx}, {dy} of the button"));
+    }
+    shot(&mut h, "autoscale_over_the_marks");
+}
