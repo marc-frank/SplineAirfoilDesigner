@@ -1000,11 +1000,9 @@ impl App {
         if let Some(why) = self.no_mix_why() {
             return Some(why);
         }
-        // (What a drag changes is stored when it ends, and a name typed
-        // when the field lets go of the keys, or by the export first.)
-        let entry = self.mix.entry.filter(|_| !self.mix.dragging)?;
-        let held = if self.name_pending() { self.mix_unchanged_but_name(entry) } else { self.mix_unchanged(entry) };
-        (!held).then(|| i18n::tf("mixing-export-update", &[("run", entry.run.into())]))
+        // (An export takes a name typed first.)
+        let entry = self.mix.entry?;
+        (!self.holds_mix_shown(entry)).then(|| i18n::tf("mixing-export-update", &[("run", entry.run.into())]))
     }
 
     /// Why there is no mix to store ([`Self::mix_why_not`]), a running fit
@@ -1079,6 +1077,13 @@ impl App {
     #[cfg(test)]
     pub fn mix_in_project(&mut self) -> Option<u32> {
         self.mix.entry.filter(|&e| self.mix_unchanged(e)).map(|e| e.run)
+    }
+
+    /// Whether the project holds the mix on the sheet as `entry`, what is
+    /// being changed aside: a drag is stored when it ends, a name typed when
+    /// its field lets go of the keys.
+    fn holds_mix_shown(&mut self, entry: Entry) -> bool {
+        self.mix.dragging || if self.name_pending() { self.mix_unchanged_but_name(entry) } else { self.mix_unchanged(entry) }
     }
 
     /// Whether the mix is its entry as the project has it: its sources,
@@ -2469,8 +2474,7 @@ impl App {
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
         let why = self.no_mix_why();
         let entry = self.mix.entry;
-        // (What a drag changes is stored when it ends.)
-        let held = entry.filter(|&e| self.mix.dragging || (why.is_none() && self.mix_unchanged(e)));
+        let held = entry.filter(|&e| why.is_none() && self.holds_mix_shown(e));
         if let Some(e) = held {
             let words = self.in_project_words(e.run);
             let indent = size::CHECK_BOX + size::CONTROL_GAP;

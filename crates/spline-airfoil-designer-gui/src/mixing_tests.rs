@@ -1874,6 +1874,26 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_airfoil_is_gone() {
     }
 }
 
+/// While a name is typed for a stored mix nothing else of it differs: the
+/// column's foot goes on saying where the project holds it, and offers no
+/// Update mix.
+#[test]
+fn a_name_being_typed_keeps_the_foot() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let words = format!("In the project as run {number}, {}", name_of(&h, number));
+    assert!(h.query_by_label(&words).is_some());
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("R".into()));
+    h.run_steps(2);
+    assert!(h.state().name_pending());
+    assert!(h.query_by_label(&words).is_some(), "only a name not taken yet differs");
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
+    key_enter(&mut h);
+    assert!(h.query_by_label(&format!("In the project as run {number}, R")).is_some());
+}
+
 /// Duplicate mix takes a name being typed first, as every step of the mix
 /// does, and numbers the copy from it: the first has the name typed, the
 /// copy that name numbered, and no two airfoils share a name (review
