@@ -1352,12 +1352,12 @@ pub fn holds_unreadable(ctx: &egui::Context, layer: egui::LayerId) -> bool {
 /// A text that a field could read two ways, with a separator of thousands
 /// or with a decimal sign: one sign, a point or a comma, with exactly
 /// three digits after it, after a first group of one to three digits that
-/// does not begin with 0 (`1,000`, `2.500`, `-12,345`, `1.000e3`, and in
-/// `1,000 ms`). Its two numbers as they are written to read one way:
-/// without the sign (`1000`), and with the decimal sign the app writes,
-/// the zeros at its end dropped, or a zero added where three decimals
-/// would still read two ways (`1`, `2.5`, `12.3450`). An exponent stays
-/// with both.
+/// does not begin with 0 (`1,000`, `2.500`, `-12,345`, and in `1,000 ms`).
+/// With an exponent after them (`2.345e-05`) the digits read one way, as
+/// decimals. Its two numbers as they are written to read one way: without
+/// the sign (`1000`), and with the decimal sign the app writes, the zeros
+/// at its end dropped, or a zero added where three decimals would still
+/// read two ways (`1`, `2.5`, `12.3450`).
 pub fn thousands_or_ones(text: &str) -> Option<(String, String)> {
     let t = text.trim();
     let minus = if t.starts_with('-') { "-" } else { "" };
@@ -1370,23 +1370,17 @@ pub fn thousands_or_ones(text: &str) -> Option<(String, String)> {
     let t = t[first.len()..].strip_prefix(['.', ','])?;
     let three = &t[..digits(t)];
     let after = &t[three.len()..];
-    if three.len() != 3 || after.starts_with(['.', ',']) {
+    if three.len() != 3 || after.starts_with(['.', ',', 'e', 'E']) {
         return None;
     }
-    // An exponent written whole stays with both numbers.
-    let exponent = after
-        .strip_prefix(['e', 'E'])
-        .map(|e| e.strip_prefix(['+', '-']).unwrap_or(e))
-        .filter(|e| digits(e) > 0)
-        .map_or("", |e| &after[..after.len() - e.len() + digits(e)]);
     let decimals = three.trim_end_matches('0');
     let point = decimal_point();
     let ones = match decimals.len() {
-        0 => format!("{minus}{first}{exponent}"),
-        3 => format!("{minus}{first}{point}{decimals}0{exponent}"),
-        _ => format!("{minus}{first}{point}{decimals}{exponent}"),
+        0 => format!("{minus}{first}"),
+        3 => format!("{minus}{first}{point}{decimals}0"),
+        _ => format!("{minus}{first}{point}{decimals}"),
     };
-    Some((format!("{minus}{first}{three}{exponent}"), ones))
+    Some((format!("{minus}{first}{three}"), ones))
 }
 
 /// A spin box: a text field holding a number, with step arrows inside its
@@ -2799,9 +2793,8 @@ mod tests {
         assert_eq!(thousands_or_ones("2.500"), two("2500", "2.5"));
         assert_eq!(thousands_or_ones(" -12,345 "), two("-12345", "-12.3450"));
         assert_eq!(thousands_or_ones("+1,000"), two("1000", "1"));
-        assert_eq!(thousands_or_ones("1,000e-3"), two("1000e-3", "1e-3"));
         assert_eq!(thousands_or_ones("1,000 ms"), two("1000", "1"));
-        for one_way in ["1000", "0,500", ",500", "0.001", "1234,567", "1,0000", "1,00", "2,5", "1,000,000", "1.000,5", "abc", ""] {
+        for one_way in ["1000", "0,500", ",500", "0.001", "1234,567", "1,0000", "1,00", "2,5", "1,000,000", "1.000,5", "1,000e-3", "2.345e-05", "1.000E-05", "1.000e3", "abc", ""] {
             assert_eq!(thousands_or_ones(one_way), None, "{one_way:?}");
         }
     }
