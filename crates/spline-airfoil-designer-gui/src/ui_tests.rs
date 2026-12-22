@@ -1553,8 +1553,8 @@ fn a_filter_glyph_closes_its_open_drop_down() {
 /// it is now, with `then` to go on once it is saved.
 pub(crate) fn browser_save(h: &mut Harness<'static, App>, number: u64, then: Option<Box<dyn FnOnce(&mut App)>>) {
     let app = h.state_mut();
-    let (project, stamp) = (app.projects.id, app.projects.stamp);
-    app.saved_later.push(crate::actions::SavedLater { number, project, stamp, then });
+    let (project, change) = (app.projects.id, app.projects.change);
+    app.saved_later.push(crate::actions::SavedLater { number, project, change, then });
 }
 
 /// A save the browser finishes in its own time: the project is saved, and
@@ -1628,7 +1628,7 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
     assert!(h.state().projects.path.is_none() && h.state().projects.modified);
     // The old project's file was changed by something else meanwhile: said,
     // not asked, as the open project would be saved over it.
-    h.state_mut().saved_later.push(SavedLater { number: 2, project: old, stamp: 0, then: None });
+    h.state_mut().saved_later.push(SavedLater { number: 2, project: old, change: 0, then: None });
     h.state_mut().save_answered(2, SaveAnswer::Changed("fsa/1/old.asfproj".into()));
     assert!(h.state().dialog.is_none() && h.state().saved_later.is_empty());
     assert_eq!(h.state().status, "old.asfproj was not saved: another window or program changed it since it was opened or last saved here.");
@@ -7993,6 +7993,57 @@ fn a_mark_far_off_does_not_shrink_the_preview() {
     // A stray point near the outline shows with it.
     let (near, _) = shown("0.5 0.4\n");
     assert!(near.max()[1] >= 0.4, "{near:?}");
+}
+
+/// The background measuring hands the project curvature measures while a
+/// save of it is written, or waits for the browser's answer: they do not
+/// make the project unsaved, so the save leaves it saved. A change made
+/// meanwhile does (review finding 850).
+#[test]
+fn measures_that_arrive_during_a_save_leave_the_project_saved() {
+    use crate::dialogs::Dialog;
+    const PYTHON: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("python.asfproj");
+    std::fs::write(&path, PYTHON).unwrap();
+    for (later, change) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut h = harness();
+        assert!(h.state_mut().open_project(&path));
+        assert!(h.state().measuring.as_ref().is_some_and(|m| !m.begun()), "the runs lack measures");
+        // A change to save.
+        h.state_mut().new_naca_airfoil("2408", 41, true);
+        assert!(h.state().projects.modified);
+        h.state_mut().projects.path = Some(dir.path().join(format!("{later}{change}.splineairfoil")));
+        h.state_mut().projects.seen = None;
+        h.state_mut().projects.file.as_mut().unwrap().read_version = Some(spline_airfoil_designer::project::v3::FORMAT_VERSION.into());
+        let saving = if later {
+            browser_save(&mut h, 1, None);
+            None
+        } else {
+            h.state_mut().file_slice = Duration::ZERO;
+            h.state_mut().on_save_project();
+            let Some(Dialog::Saving(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
+            Some(saving)
+        };
+        let stamp = h.state().projects.stamp;
+        let ctx = h.ctx.clone();
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        while h.state().measuring.is_some() {
+            assert!(std::time::Instant::now() < deadline, "measured in time");
+            h.run_steps(1);
+            h.state_mut().tick_measuring(&ctx);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_ne!(h.state().projects.stamp, stamp, "the measures arrived");
+        if change {
+            h.state_mut().new_naca_airfoil("4418", 41, true);
+        }
+        match saving {
+            Some(saving) => h.state_mut().finish_saving(saving),
+            None => h.state_mut().save_answered(1, crate::actions::SaveAnswer::Written("fsa/1/p.splineairfoil".into())),
+        }
+        assert_eq!(h.state().projects.modified, change, "later {later}, changed {change}: {}", h.state().status);
+    }
 }
 
 /// The project that is open, opened again (Open recent) with changes not

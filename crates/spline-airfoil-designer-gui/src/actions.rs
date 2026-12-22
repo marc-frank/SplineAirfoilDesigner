@@ -286,9 +286,10 @@ pub struct Saving {
     path: PathBuf,
     /// The path becomes the project's file (Save project as).
     becomes: bool,
-    /// The project's stamp when the saving began: what changed since is
-    /// not in the file.
-    stamp: u64,
+    /// The project's mark of its last change to be saved
+    /// ([`crate::explorer::Projects::change`]) when the saving began: what
+    /// changed since is not in the file.
+    change: u64,
     /// What goes on once the project is saved: the action that asked
     /// whether to save first.
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
@@ -356,9 +357,10 @@ pub struct SavedLater {
     pub number: u64,
     /// The project saved ([`crate::explorer::Projects::id`]).
     pub project: u64,
-    /// The project's stamp when the saving began: what changed since is
-    /// not in the file.
-    pub stamp: u64,
+    /// The project's mark of its last change to be saved
+    /// ([`crate::explorer::Projects::change`]) when the saving began: what
+    /// changed since is not in the file.
+    pub change: u64,
     /// The action that asked whether to save first.
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
 }
@@ -2355,10 +2357,10 @@ impl App {
         // window shows by then.
         #[cfg(target_arch = "wasm32")]
         if let Some(number) = sink.number() {
-            self.saved_later.push(SavedLater { number, project: self.projects.id, stamp: self.projects.stamp, then: None });
+            self.saved_later.push(SavedLater { number, project: self.projects.id, change: self.projects.change, then: None });
         }
         let Some(file) = self.projects.file.as_mut() else { return };
-        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then };
+        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, change: self.projects.change, then };
         // What is left of a save that will take under a second is written
         // now, but no faster than the file takes it: one the browser has
         // to catch up with goes on in the dialog.
@@ -2376,7 +2378,7 @@ impl App {
         if saving.given_up() {
             return self.set_status(i18n::s("actions-save-cancelled"));
         }
-        let Saving { writer, path, becomes, stamp, then } = saving;
+        let Saving { writer, path, becomes, change, then } = saving;
         // A project the reader would refuse is not saved: the error says
         // where it is wrong ("Save failed: <place>: <problem>."). Nor is
         // one the file did not take ("Save failed: <why>").
@@ -2406,7 +2408,7 @@ impl App {
                 self.saved_in_current_format();
                 // A project that changed while it was written (a fit
                 // ended) holds what the file does not.
-                if self.projects.stamp == stamp {
+                if self.projects.change == change {
                     self.projects.modified = false;
                 }
                 self.set_status(saved(&path));
@@ -2433,18 +2435,18 @@ impl App {
         // Of the open project: how it was when the saving began, and what
         // waits for the save. A save of another project leaves this one
         // as it is.
-        let ours = later.filter(|l| l.project == self.projects.id).map(|l| (l.stamp, l.then));
+        let ours = later.filter(|l| l.project == self.projects.id).map(|l| (l.change, l.then));
         match answer {
             SaveAnswer::Written(path) => {
                 self.store.add_recent(&path);
                 self.set_status(tf("window-saved", &[("name", file_name(&path).into())]));
-                let Some((stamp, then)) = ours else { return };
+                let Some((change, then)) = ours else { return };
                 if number > self.projects.written {
                     self.projects.written = number;
                     self.projects.path = Some(path);
                 }
                 self.saved_in_current_format();
-                if self.projects.stamp == stamp {
+                if self.projects.change == change {
                     self.projects.modified = false;
                 }
                 if let Some(then) = then.filter(|_| !self.has_unsaved()) {
