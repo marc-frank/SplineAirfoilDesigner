@@ -1117,8 +1117,9 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The menu Shown columns (Runs', a head's): the columns in their first
-    /// order, each shown or hidden, scrolled where the window is too low for
-    /// them all, and under them Reset column order, always in view.
+    /// order, each shown or hidden, the menu staying open, scrolled where the
+    /// window is too low for them all, and under them Reset column order,
+    /// always in view.
     pub fn shown_columns_menu(&self) -> Menu<GridAct<R>> {
         let columns = (self.spec.order)().into_iter().fold(Menu::new(), |menu: Menu<GridAct<R>>, column| {
             let shows = !self.hidden.contains(&column);
@@ -1128,7 +1129,7 @@ impl<R: RowKey> Grid<R> {
             });
             menu.item((self.spec.label)(column).replace('&', "&&"), "", hide).check(shows).why_not(always_shows(column))
         });
-        self.with_reset(columns.scrolls().rule())
+        self.with_reset(columns.list().rule())
     }
 
     /// `menu` with Reset column order.

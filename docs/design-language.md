@@ -1212,7 +1212,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   axis and Plot as y axis (which show the Chart), Filter this column, Clear all filters (not
   available with "No filter is set"), Hide this column (never Run), Shown
   columns (the menu of Runs > Shown columns: each column checked while it
-  shows, the list scrolled where the window is too low, over Reset column
+  shows, the menu staying open as columns are chosen, so several are
+  shown or hidden in turn, the list scrolled where the window is too low, over Reset column
   order) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
