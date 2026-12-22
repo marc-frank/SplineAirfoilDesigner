@@ -10923,6 +10923,74 @@ fn a_miss_shows_its_worst_point() {
     shot(&mut h, "p4_miss");
 }
 
+/// How much of the airfoil lies under a label at `rect`: the places of the
+/// curve, taken along its lines however far apart its points are, and the
+/// data points.
+fn covered(h: &Harness<'static, App>, rect: egui::Rect) -> usize {
+    let drawn = &h.state().main_plot.drawn;
+    let along = |w: &[egui::Pos2]| (0..=50).map(|k| w[0].lerp(w[1], k as f32 / 50.0)).filter(|q| rect.contains(*q)).count();
+    drawn.curve.iter().flat_map(|s| s.windows(2)).map(along).sum::<usize>() + drawn.data.iter().filter(|q| rect.contains(**q)).count()
+}
+
+/// The callout of a miss stands where nothing of the curve and the data
+/// lies under it, and off the junction's chip, with the worst point at the
+/// middle of either side, at the nose and at the trailing edge.
+#[test]
+fn the_callout_covers_none_of_the_curve() {
+    for (w, ht, code) in [(1500.0, 950.0, "2412"), (1100.0, 700.0, "4415"), (911.0, 512.0, "2412"), (911.0, 512.0, "4415")] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil(code, 41, true);
+        {
+            let s = &mut h.state_mut().settings;
+            (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        let found = h.state().fit().unwrap().report.as_ref().unwrap().worst_point.unwrap();
+        let n = h.state().main_plot.data_len();
+        for worst in [found, 0, 2, n / 4, n / 2 - 3, n / 2, n / 2 + 3, 3 * n / 4, n - 3, n - 1] {
+            h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().worst_point = Some(worst);
+            h.run_steps(3);
+            let drawn = &h.state().main_plot.drawn;
+            let (rect, _) = drawn.callout.clone().expect("the callout of a miss");
+            assert!(h.state().regions.profile.contains_rect(rect), "{code} {worst} at {w}: {rect:?}");
+            assert_eq!(covered(&h, rect), 0, "{code} {worst} at {w}: {rect:?}");
+            assert!(drawn.chips.iter().all(|c| !c.0.intersects(rect)), "{code} {worst} at {w}: {rect:?}");
+        }
+    }
+}
+
+/// The key of the scales stands only in a corner of the frame with nothing
+/// of the curve, the data or another label under it. With none free it is
+/// left out, and the toggles of the comb and the deviation say its lines on
+/// hover.
+#[test]
+fn the_key_covers_none_of_the_curve() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    let toggle = |h: &Harness<'static, App>, name: &str| {
+        let strip = h.state().regions.legend;
+        rects_of(h, name).into_iter().find(|r| strip.contains(r.center())).unwrap().center()
+    };
+    let said = |h: &mut Harness<'static, App>, name: &str| {
+        let at = toggle(h, name);
+        crate::mixing_tests::tooltips_at(h, at).join("\n")
+    };
+    let rect = h.state().main_plot.drawn.key_rect.expect("a corner is free");
+    assert_eq!(covered(&h, rect), 0);
+    assert!(!said(&mut h, "Curvature comb").contains("Comb compressed"), "the key says it");
+    // Zoomed in on the nose, the curve crosses every corner.
+    h.set_size(egui::vec2(911.0, 512.0));
+    h.run_steps(3);
+    h.state_mut().main_plot.view.fit(Some(egui_plot::PlotBounds::from_min_max([-0.045, -0.0025], [0.055, 0.0225])));
+    h.run_steps(3);
+    let drawn = &h.state().main_plot.drawn;
+    assert_eq!((drawn.key.len(), drawn.key_rect), (2, None));
+    let (comb, deviation) = (said(&mut h, "Curvature comb"), said(&mut h, "Deviation"));
+    assert!(comb.ends_with("\nComb compressed, automatic scale"), "{comb}");
+    assert!(deviation.ends_with("\nDeviation against the tolerance: the phantom line is 2e-05"), "{deviation}");
+}
+
 /// The deviation, the tolerance line, the key and the worst point judge
 /// the shown run against one tolerance, its own: the next fit's tolerance
 /// typed in the settings column, or another goal chosen, changes none of
@@ -14136,7 +14204,8 @@ fn loading_an_airfoil_again_aligns_what_was_not() {
 }
 
 /// The floating notice covers none of the airfoil: its points and curve
-/// are below it, and the plot's key is out of its way.
+/// are below it, the plot's key and the worst point's callout are out of
+/// its way, and the key is off the curve.
 fn clear_of_the_notice(h: &Harness<'static, App>, at: &str) {
     let notice = h.state().regions.notice.unwrap_or_else(|| panic!("a floating notice at {at}"));
     let drawn = &h.state().main_plot.drawn;
@@ -14144,7 +14213,10 @@ fn clear_of_the_notice(h: &Harness<'static, App>, at: &str) {
     assert!(!marks.is_empty(), "the airfoil is drawn at {at}");
     let top = marks.iter().map(|q| q.y).fold(f32::INFINITY, f32::min);
     assert!(top > notice.bottom(), "the airfoil's top {top} is below the notice's bottom {} at {at}", notice.bottom());
-    assert!(drawn.key_rect.is_none_or(|k| !k.intersects(notice)), "the key {:?} clear of the notice {notice:?} at {at}", drawn.key_rect);
+    for label in drawn.key_rect.into_iter().chain(drawn.callout.as_ref().map(|c| c.0)) {
+        assert!(!label.intersects(notice), "{label:?} clear of the notice {notice:?} at {at}");
+    }
+    assert!(drawn.key_rect.is_none_or(|k| covered(h, k) == 0), "the key {:?} off the curve at {at}", drawn.key_rect);
 }
 
 /// In a window too low for a notice over the airfoil, the notice does not

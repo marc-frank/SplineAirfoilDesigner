@@ -2910,9 +2910,10 @@ pub const COMB_DENSITIES: (usize, usize) = (5, 2000);
 pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
     use crate::plots::CombLaw;
     let mut settings = plot.comb;
+    let tip = plot.comb_tip(i18n::s("dialogs-overlay-comb-tip"));
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-comb"),
-        tooltip: i18n::s("dialogs-overlay-comb-tip"),
+        tooltip: &tip,
         arrow_tooltip: i18n::s("dialogs-overlay-comb-settings"),
         id: "comb_settings",
         swatch: crate::plots::Swatch::Comb,
@@ -2989,9 +2990,10 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
 pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
     let mut scale = plot.deviation_scale;
     let mut auto = plot.deviation_auto;
+    let tip = plot.deviation_tip(i18n::s("dialogs-overlay-deviation-tip"));
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-deviation"),
-        tooltip: i18n::s("dialogs-overlay-deviation-tip"),
+        tooltip: &tip,
         arrow_tooltip: i18n::s("dialogs-overlay-deviation-settings"),
         id: "deviation_settings",
         swatch: crate::plots::Swatch::Deviation,
