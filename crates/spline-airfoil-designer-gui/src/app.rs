@@ -1471,7 +1471,7 @@ impl App {
     /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
     /// its columns. In Mixing the filter, the Rows and Columns views and the
     /// columns are the list of the mixes', and what only the log has is not
-    /// available.
+    /// available. What acts on the table shows it where it is hidden.
     fn runs_menu(&mut self) -> Menu<Act> {
         let mixing = self.mode == Mode::Mixing;
         let in_fitting = unless(!mixing, s("menu-fitting-only"));
@@ -1481,30 +1481,24 @@ impl App {
             (&self.explorer.grid.filters, self.explorer.grid.columns_view, self.explorer.grid.only_differences)
         };
         let menu = Menu::new()
-            .act(s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F", move |app, _| {
-                app.set_explorer_visible(true);
+            .on_table(s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F", move |app, _| {
                 *(if mixing { &mut app.mix.grid.focus_filter } else { &mut app.explorer.grid.focus_filter }) = true;
             })
-            .act(s("menu-clear-filters"), "", |app, _| app.change_filters(|filters| filters.clear()))
+            .on_table(s("menu-clear-filters"), "", |app, _| app.change_filters(|filters| filters.clear()))
             .why_not(filters.clear_why_not())
-            .act(s("menu-invert-filter"), "", |app, _| app.change_filters(|filters| filters.invert = !filters.invert))
+            .on_table(s("menu-invert-filter"), "", |app, _| app.change_filters(|filters| filters.invert = !filters.invert))
             .check(filters.invert)
             .rule();
         let attention = in_fitting.or(unless(self.has_attention(), crate::log::no_attention()));
-        let to_attention = |forward: bool| {
-            act(move |app, _| {
-                app.set_explorer_visible(true);
-                app.next_attention(forward);
-            })
-        };
         let menu = menu
-            .item(s("menu-next-attention"), "F8", to_attention(true))
+            .on_table(s("menu-next-attention"), "F8", |app, _| app.next_attention(true))
             .why_not(attention)
-            .item(s("menu-prev-attention"), "Shift+F8", to_attention(false))
+            .on_table(s("menu-prev-attention"), "Shift+F8", |app, _| app.next_attention(false))
             .why_not(attention)
-            .rule()
-            // The bridges to Mixing: the mix run shown or selected, adjusted;
-            // the selected airfoils, mixed.
+            .rule();
+        // The bridges to Mixing: the mix run shown or selected, adjusted; the
+        // selected airfoils, mixed.
+        let menu = menu
             .act(s("mixing-menu-adjust"), "", |app, _| {
                 if let Some(number) = app.mix_run_target() {
                     app.adjust_mix(number);
@@ -1512,26 +1506,25 @@ impl App {
             })
             .why_not(self.adjust_why_not())
             .act(s("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils())
-            .why_not(self.mix_selected_why_not())
-            .rule();
+            .why_not(self.mix_selected_why_not());
         let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
         let show_view = |k: usize| {
-            act(move |app, _| {
-                app.set_explorer_visible(true);
+            move |app: &mut App, _: &egui::Context| {
                 if mixing {
                     app.mix.grid.set_columns_view(&mut app.store, k == 1);
                 } else {
                     app.set_log_view(k);
                 }
-            })
+            }
         };
         let menu = menu
-            .item(s("menu-rows"), "R", show_view(0))
+            .rule()
+            .on_table(s("menu-rows"), "R", show_view(0))
             .check(view == 0)
-            .item(s("menu-columns"), "P", show_view(1))
+            .on_table(s("menu-columns"), "P", show_view(1))
             .check(view == 1)
             // The Chart is the runs' alone.
-            .item(s("menu-chart"), "C", show_view(2))
+            .on_table(s("menu-chart"), "C", show_view(2))
             .check(view == 2)
             .why_not(in_fitting)
             .rule();
@@ -1544,10 +1537,7 @@ impl App {
         let menu = folders.into_iter().fold(menu, |menu, (folders, open_all, close_all, none)| {
             let open = self.any_open(folders);
             let why = in_fitting.or(unless(view != 2, s("menu-rows-columns-only"))).or(unless(open.is_some(), s(none)));
-            menu.act(s(if open == Some(true) { close_all } else { open_all }), "", move |app, _| {
-                app.set_explorer_visible(true);
-                app.fold_all(folders, open == Some(false));
-            })
+            menu.on_table(s(if open == Some(true) { close_all } else { open_all }), "", move |app, _| app.fold_all(folders, open == Some(false)))
             .why_not(why)
         });
         let columns = if mixing {
@@ -1556,7 +1546,7 @@ impl App {
             grid_menu(self.explorer.grid.shown_columns_menu(), |app| (&mut app.explorer.grid, &mut app.store))
         };
         menu.rule()
-            .act(s("menu-only-differences"), "", move |app, _| {
+            .on_table(s("menu-only-differences"), "", move |app, _| {
                 if mixing {
                     app.mix.grid.set_only_differences(&mut app.store, !only_differences);
                 } else {
@@ -1777,12 +1767,24 @@ impl Menu<Act> {
     pub(crate) fn act(self, text: impl Into<Cow<'static, str>>, key: &'static str, does: impl FnOnce(&mut App, &egui::Context) + 'static) -> Self {
         self.item(text, key, act(does))
     }
+
+    /// An item that does `does` to the table of the mode, the log or the
+    /// list of the mixes, which is shown first where it is hidden: what it
+    /// changes is seen.
+    fn on_table(self, text: impl Into<Cow<'static, str>>, key: &'static str, does: impl FnOnce(&mut App, &egui::Context) + 'static) -> Self {
+        self.act(text, key, move |app, ctx| {
+            app.set_explorer_visible(true);
+            does(app, ctx);
+        })
+    }
 }
 
-/// A menu of the grid that `of` finds, as one of the window's.
+/// A menu of the grid that `of` finds, as one of the window's, the grid
+/// shown first where it is hidden ([`Menu::on_table`]).
 fn grid_menu<R: RowKey>(menu: Menu<GridAct<R>>, of: fn(&mut App) -> (&mut Grid<R>, &mut Store)) -> Menu<Act> {
     menu.map(&|does| {
         act(move |app, _| {
+            app.set_explorer_visible(true);
             let (grid, store) = of(app);
             does(grid, store);
         })

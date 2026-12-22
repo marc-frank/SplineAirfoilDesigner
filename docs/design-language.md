@@ -1097,7 +1097,7 @@ action, measured and drawn by `Menu::show`.
   (F8, Shift+F8; disabled with "No run needs attention"), Rows, Columns
   and Chart (R, P, C; P pivots between Rows and Columns), Only
   differences (the Columns view's), Shown columns (the column heads' menu
-  has it too); View: Fit report, Sidebar,
+  has it too); what acts on the table shows it where it is hidden; View: Fit report, Sidebar,
   Project explorer, Trace, Report column; Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
   desktop), About

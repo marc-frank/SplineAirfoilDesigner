@@ -23351,3 +23351,36 @@ fn clear_all_filters_clears_an_inverted_filter_of_nothing() {
     h.run_steps(3);
     assert!(!h.state().explorer.grid.filters.invert, "cleared");
 }
+
+/// What the Runs menu does to the table shows the table where it is hidden,
+/// in both modes: no item changes what is not seen. Review finding 94.
+#[test]
+fn what_runs_does_to_the_table_shows_it() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 1100.0);
+    let mut choose = |mode: crate::mixing::Mode, items: &[&str]| {
+        h.state_mut().set_mode(mode);
+        h.state_mut().explorer.grid.filters.invert = true;
+        h.state_mut().mix.grid.filters.invert = true;
+        h.state_mut().set_explorer_visible(false);
+        h.run_steps(4);
+        key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+        h.run_steps(3);
+        for item in items {
+            h.query_all_by_role_and_label(egui::accesskit::Role::Button, item).last().unwrap_or_else(|| panic!("no {item}")).click();
+            h.run_steps(5);
+        }
+        assert!(h.state().explorer_visible, "{mode:?}: {items:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    };
+    for mode in [crate::mixing::Mode::Fitting, crate::mixing::Mode::Mixing] {
+        choose(mode, &["Clear all filters"]);
+        choose(mode, &["Invert filter"]);
+        choose(mode, &["Columns"]);
+        choose(mode, &["Only differences"]);
+        choose(mode, &["Shown columns", "Reset column order"]);
+        choose(mode, &["Rows"]);
+    }
+}
