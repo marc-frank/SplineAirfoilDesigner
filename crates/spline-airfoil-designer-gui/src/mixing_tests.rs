@@ -4742,6 +4742,28 @@ fn the_trace_shows_the_mix() {
     assert!(h.state().regions.trace.is_none() && h.query_by_label(crate::sheet::HIDE_TRACE).is_none());
 }
 
+/// While a weight is dragged the trace keeps the shape it measured for up
+/// to a tenth of a second; once the shape is measured anew the lines of the
+/// airfoils mixed stand on its stations too (review finding 315).
+#[test]
+fn the_sources_lines_follow_the_shape_after_a_drag() {
+    let mut h = three_mixed();
+    let at = hold_handle(&mut h, "naca4415");
+    // Until a step kept the shape of an earlier one.
+    for k in 5..40 {
+        h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(3.0 * k as f32, 2.0 * k as f32)));
+        h.step();
+        if !h.state().mix.trace.shape_is_current() {
+            break;
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    h.run_steps(3);
+    let trace = &h.state().mix.trace;
+    assert!(trace.drawn.compared_lines == 3 && trace.shape_is_current());
+    assert!(trace.compared_is_current(), "the sources' lines on the stations of the mix's shape");
+}
+
 /// A source's curvature in the trace stands beside the mix's at the places
 /// mixed: of one airfoil mixed alone the two lines are one.
 #[test]

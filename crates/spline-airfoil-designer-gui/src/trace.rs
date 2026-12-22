@@ -824,8 +824,8 @@ pub struct Trace {
     measured: Option<Measured>,
     sampled: Option<Sampled>,
     /// The compared runs' lines, and what they were measured for: the
-    /// compared runs, the shape and the quantity.
-    compared: Option<((usize, Key, usize), Vec<ComparedLines>)>,
+    /// compared runs, the points (with the quantity) and the shape.
+    compared: Option<((usize, Key, Key), Vec<ComparedLines>)>,
     compared_values: Option<ComparedValues>,
     /// How often the outline's shape was measured (the tests read it).
     pub shapes: usize,
@@ -866,6 +866,17 @@ impl Trace {
     #[cfg(test)]
     pub fn shape_is_current(&self) -> bool {
         self.measured.as_ref().is_some_and(|m| m.shape == m.key)
+    }
+
+    /// Whether the compared runs' lines stand on the stations of the shape
+    /// drawn (the tests read it).
+    #[cfg(test)]
+    pub fn compared_is_current(&self) -> bool {
+        let (Some(m), Some(values), Some((_, lines))) = (&self.measured, &self.compared_values, &self.compared) else { return false };
+        values.of.iter().zip(&values.runs).zip(lines).all(|((run, values), line)| {
+            let fresh = ComparedLines::of(run, m, values);
+            fresh.deviation == line.deviation && fresh.curvature == line.curvature
+        })
     }
 
     /// The channels wanted, top to bottom.
@@ -1220,7 +1231,7 @@ impl Trace {
         }
         // The compared runs' lines, measured anew with them or the shape.
         // (A mix's, while the profile shows them.)
-        let compared_key = (std::rc::Rc::as_ptr(&plot.compared) as usize, measured.key, quantity);
+        let compared_key = (std::rc::Rc::as_ptr(&plot.compared) as usize, measured.key, measured.shape);
         if plot.compared.is_empty() || !plot.show_compared {
             (self.compared, self.compared_values) = (None, None);
         } else if self.compared.as_ref().is_none_or(|(k, _)| *k != compared_key) {
