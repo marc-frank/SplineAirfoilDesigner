@@ -706,6 +706,7 @@ impl Settings {
     /// again. A sweep turned off keeps its range for its next turn on.
     pub fn apply_configs(&mut self, c: &SplineConfig, o: &OptimizationConfig) {
         self.stop_sweeps();
+        self.release_limits();
         self.optimizer = o.optimizer;
         self.tolerance_goal = o.tolerance.is_some();
         if let Some(t) = o.tolerance {
@@ -756,8 +757,20 @@ impl Settings {
         }
     }
 
-    /// Sets every value in order, then runs the rules (limits may clamp).
+    /// Takes back the limits the rules set for the values there are
+    /// ([`Self::keep_curve_valid`], steps 3 and 4), before other values
+    /// come: the rules then set them anew for those.
+    fn release_limits(&mut self) {
+        self.degree.value.min = 1;
+        self.control_points.value.min = 2;
+        for sweep in [&mut self.degree, &mut self.control_points, &mut self.sections] {
+            (sweep.end.min, sweep.end.max) = (sweep.value.min, sweep.value.max);
+        }
+    }
+
+    /// Sets every value, then runs the rules, which may adjust them.
     pub fn restore(&mut self, v: &Values) {
+        self.release_limits();
         self.optimizer = v.optimizer;
         self.tolerance_goal = v.tolerance_goal;
         self.auto_tolerance = v.auto_tolerance;
@@ -1381,6 +1394,25 @@ mod tests {
             s.restore(&Values::from_json(&kept, &s.values()));
             assert_eq!((s.junction_specs(), s.junction_overrides()), (specs.map(str::to_string).to_vec(), own.to_vec()), "{text:?}");
         }
+    }
+
+    /// A run's settings load as they are, whatever limits the settings
+    /// before them had: a junction set to C3 alone keeps the degree at 3 or
+    /// more, and a run of degree 2 still loads as one (review finding 62).
+    #[test]
+    fn a_runs_settings_are_not_cut_by_the_limits_before_them() {
+        let mut run = Settings { continuity: 1, ..Settings::default() };
+        run.degree.value.set(2);
+        run.control_points.value.set(4);
+        run.optimizer_changed();
+        let (c, o) = (run.spline_config().unwrap(), run.optimization_config().unwrap());
+        assert_eq!((c.degree, c.num_control_points), (2, 4));
+        let mut s = Settings { continuity: 1, ..Settings::default() };
+        s.set_junction(0, Some("C3"));
+        s.optimizer_changed();
+        assert_eq!((s.degree.value.min, s.control_points.value.min), (3, 5));
+        s.apply_configs(&c, &o);
+        assert_eq!(s.spline_config().unwrap(), c);
     }
 
     /// A junction set on its own keeps its continuity while Continuity
