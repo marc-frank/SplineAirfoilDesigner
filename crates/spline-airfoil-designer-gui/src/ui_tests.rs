@@ -4143,6 +4143,28 @@ fn a_number_that_cannot_be_read_stays_where_the_keys_go() {
     assert!(!h.state().projects.runs().is_empty() && h.state().status.starts_with("Fitted "), "{}", h.state().status);
 }
 
+/// A number with an exponent reads one way, also with three decimals, as
+/// the report writes a tolerance: Tab takes 2.345e-05 typed into Max
+/// deviation, with a comma as with a point (review finding 64).
+#[test]
+fn a_number_with_an_exponent_and_three_decimals_is_taken() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+    }
+    for (text, tolerance) in [("2.345e-05", 2.345e-5), ("1.000e-05", 1e-5), ("2,345e-05", 2.345e-5)] {
+        h.state_mut().settings.tolerance = 1e-4;
+        h.run_steps(2);
+        type_over(&mut h, "Max deviation", text);
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(h.state().settings.tolerance, tolerance, "{text}");
+    }
+}
+
 /// A number field that is not available keeps nothing typed, as a field
 /// off the screen: 1,000 kept in Max deviation after Tab goes once Goal's
 /// Fixed count makes the field not available. The field shows its value
