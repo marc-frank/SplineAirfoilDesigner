@@ -6123,7 +6123,7 @@ fn a_project_holds_several_airfoils() {
     // The list shows an airfoil with its latest fit.
     h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
-    assert_eq!(h.state().status, "Showing naca0012 (81 points), run 3");
+    assert_eq!(h.state().shown_run(), Some(3));
     assert_eq!(h.state().fit().unwrap().section_counts(), vec![12, 12]);
     // The same airfoil opened again is the one the project holds.
     h.state_mut().new_naca_airfoil("2412", 41, true);
@@ -6618,7 +6618,6 @@ fn airfoils_are_folders_of_their_runs() {
     h.run_steps(3);
     assert_eq!(h.state().projects.current, Some(ids[2]));
     assert_eq!(h.state().shown_run(), None);
-    assert!(h.state().status.starts_with("Showing naca4415 ") && h.state().status.ends_with("not fitted yet"), "{}", h.state().status);
     // Right opens a row to its runs, indented; Left on a run goes up, and
     // again closes.
     h.state_mut().select_run(Row::Airfoil(ids[0]));
@@ -20514,4 +20513,24 @@ fn the_chord_line_of_a_nose_between_two_points_is_the_axis() {
         let (low, high) = ends.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), q| (l.min(q.y), h.max(q.y)));
         assert!(high - low < 0.05, "{listed}: the chord line leans by {} points", high - low);
     }
+}
+
+/// The status line says what happened, not what is on screen: an airfoil
+/// without runs clicked in the log, then a run of another airfoil, leave no
+/// sentence there about the first (review finding 3).
+#[test]
+fn the_status_line_names_no_airfoil_that_left_the_screen() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let before = h.state().status.clone();
+    h.state_mut().select_run(Row::Airfoil(keys[2]));
+    h.run_steps(3);
+    assert_eq!((h.state().projects.current, h.state().shown_run()), (Some(keys[2]), None), "the airfoil without runs is shown");
+    h.state_mut().explorer.open_airfoils = keys.iter().copied().collect();
+    h.run_steps(3);
+    let cell = run_cell(&h, "1").expect("run 1 in the log");
+    click_at(&mut h, cell.center().x, cell.center().y);
+    assert_eq!((h.state().projects.current, h.state().shown_run()), (Some(keys[0]), Some(1)), "a run of another airfoil is shown");
+    assert_eq!(h.state().status, before, "neither click is said");
 }
