@@ -20534,3 +20534,41 @@ fn the_status_line_names_no_airfoil_that_left_the_screen() {
     assert_eq!((h.state().projects.current, h.state().shown_run()), (Some(keys[0]), Some(1)), "a run of another airfoil is shown");
     assert_eq!(h.state().status, before, "neither click is said");
 }
+
+/// A search and the fit it ended on, both selected, are one run compared:
+/// one curve, by the run's own row, and counted once, on the shown airfoil
+/// as on another. Either row under the pointer lights the curve (review
+/// finding 26).
+#[test]
+fn a_search_and_the_fit_it_ended_on_are_compared_once() {
+    let (mut h, search, own) = a_search_and_a_fit();
+    let ended_on = {
+        let p = &h.state().projects;
+        p.search_result(p.search(search).unwrap()).unwrap().number
+    };
+    h.state_mut().toggle_search(search, true);
+    h.state_mut().select_run(Row::Run(own));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for row in [Row::Search(search), Row::Run(ended_on)] {
+        h.state_mut().click_run(row, &order, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(3);
+    let app = h.state_mut();
+    assert_eq!(app.shown_run(), Some(own));
+    let rows: Vec<Row> = app.comparing.rows.iter().map(|(r, _)| *r).collect();
+    assert_eq!((rows, app.comparing.total), (vec![Row::Run(ended_on)], 1));
+    assert_eq!(app.main_plot.compared.len(), 1, "one curve");
+    for (row, lit) in [(Row::Search(search), Some(0)), (Row::Run(ended_on), Some(0)), (Row::Run(own), None)] {
+        app.explorer.grid.hovered_row = Some(row);
+        assert_eq!(app.compared_ink(), lit, "{row:?}");
+    }
+    // Both selected beside a run of another airfoil: one run not drawn.
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().projects.selected = [Row::Search(search), Row::Run(ended_on)].into();
+    h.run_steps(2);
+    assert_eq!((h.state().comparing.total, h.state().comparing.other_airfoils), (0, 1));
+}

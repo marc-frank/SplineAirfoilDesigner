@@ -1,6 +1,7 @@
 //! Comparing runs (explorer design, section 21). The compared runs are the
 //! selected rows other than the shown run that hold a fit of the shown
-//! run's airfoil: runs, and searches through the fit they ended on. At
+//! run's airfoil: runs, and searches through the fit they ended on; where
+//! that fit's own row is selected too, it is that one run. At
 //! most three are drawn beside the shown run, the three nearest its row in
 //! the log (on a tie the one above); selecting is comparing, so there is
 //! no command of its own, and "Stop comparing" (Esc) selects the shown run
@@ -9,6 +10,7 @@
 //! them and the runs compared over the shown run's report
 //! ([`App::selection_line`]).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -36,9 +38,9 @@ pub struct Comparing {
     /// The compared rows drawn, in the log's order, with their names
     /// ("run 9410", "search 3").
     pub rows: Vec<(Row, String)>,
-    /// The compared rows in all, drawn or not.
+    /// The compared runs in all, drawn or not.
     pub total: usize,
-    /// Selected rows of other airfoils: not compared.
+    /// Selected runs of other airfoils: not compared.
     pub other_airfoils: usize,
     /// The shown run's number, where one is shown.
     pub shown: Option<u32>,
@@ -149,7 +151,10 @@ impl App {
             .and_then(|_| self.shown_place(&table))
             .or_else(|| self.explorer.grid.current.and_then(|c| table.places.get(&c).copied()))
             .unwrap_or(0);
-        let mut candidates: Vec<(usize, Row)> = vec![];
+        // By run, as two rows can hold one: a run's own row, which the
+        // selection has before the searches', names it.
+        let mut candidates: BTreeMap<u32, (usize, Row)> = BTreeMap::new();
+        let mut others: BTreeSet<u32> = BTreeSet::new();
         if let Some(airfoil) = self.plotted() {
             for &row in &self.projects.selected {
                 // An airfoil's row stands for its runs, not for one run.
@@ -161,15 +166,16 @@ impl App {
                     continue;
                 }
                 if run.airfoil != airfoil {
-                    comparing.other_airfoils += 1;
+                    others.insert(run.number);
                     continue;
                 }
                 if let Some(&place) = table.places.get(&row) {
-                    candidates.push((place, row));
+                    candidates.entry(run.number).or_insert((place, row));
                 }
             }
         }
-        comparing.total = candidates.len();
+        (comparing.total, comparing.other_airfoils) = (candidates.len(), others.len());
+        let mut candidates: Vec<(usize, Row)> = candidates.into_values().collect();
         // The nearest the shown row; on a tie the one above.
         candidates.sort_by_key(|&(place, _)| (place.abs_diff(at), place));
         candidates.truncate(DRAWN);
@@ -319,11 +325,13 @@ impl App {
         Some(line.join("; "))
     }
 
-    /// The compared run drawn in ink: the one whose row is under the
-    /// pointer in the log.
+    /// The compared run drawn in ink: the one a row under the pointer in
+    /// the log holds, its own or that of the search that ended on it.
     pub(crate) fn compared_ink(&self) -> Option<usize> {
-        let row = self.explorer.grid.hovered_row?;
-        self.comparing.rows.iter().position(|(r, _)| *r == row)
+        let row = self.explorer.grid.hovered_row.filter(|row| !matches!(row, Row::Airfoil(_)))?;
+        let number = |row: Row| self.projects.run_of_row(row).map(|r| r.number);
+        let hovered = number(row)?;
+        self.comparing.rows.iter().position(|(r, _)| number(*r) == Some(hovered))
     }
 }
 
