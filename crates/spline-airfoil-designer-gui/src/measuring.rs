@@ -4,8 +4,9 @@
 //! keeps them all, so a project saved by this version opens with nothing to
 //! measure. One of an older file may lack some (the inflections, the
 //! junctions' sizes, the worst point, how far the curve runs back on
-//! itself) or hold curvature measures of an older measuring, which are taken again (`FairnessReport::version`), and
-//! the import of formats 1 and 2, and the reading of format 3.0, leave out
+//! itself), or the whole report, which the first pass makes as a fit's is
+//! made, or hold curvature measures of an older measuring, which are taken
+//! again (`FairnessReport::version`), and the import of formats 1 and 2, and the reading of format 3.0, leave out
 //! the curvature measures and the shape, which they took otherwise
 //! ([`spline_airfoil_designer::project`]'s import and format 3's reader).
 //! The log sorts and filters by them, so they are measured once the project
@@ -42,9 +43,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use web_time::Instant;
 
-use spline_airfoil_designer::analysis::{Adopted, Report};
+use spline_airfoil_designer::analysis::{fit_report_for, Adopted, Report};
+use spline_airfoil_designer::geometry::AirfoilData;
+use spline_airfoil_designer::models::{FitResult, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run};
-use spline_airfoil_designer::BSpline;
 
 /// How often the long pass gives what it measured so far to the project.
 const DELIVER_EVERY: Duration = Duration::from_secs(5);
@@ -60,40 +62,75 @@ const FRAMES_BEFORE: u8 = 3;
 const FRAME_SHARE: Duration = Duration::from_millis(6);
 
 /// A run to measure, as it was when the measuring began: its number, its
-/// airfoil and its curve, which tell it from a run fitted again since, its
-/// report, and its airfoil's points. Copied from the run, not shared with
-/// it (see the module's description).
+/// airfoil and its curve, which tell it from a run fitted again since, and
+/// what is measured of it. Copied from the run, not shared with it (see the
+/// module's description).
 struct Item {
     number: u32,
     airfoil: AirfoilKey,
-    points: Arc<ProjectAirfoil>,
-    degree: usize,
-    curves: Vec<BSpline>,
-    report: Report,
+    result: FitResult,
+    lacks: Lacks,
+}
+
+/// What a run lacks.
+enum Lacks {
+    /// Some measures of its report, taken on its airfoil's points.
+    Measures(Arc<ProjectAirfoil>),
+    /// Its report: made as a fit's is, on the run's own cut and against
+    /// the tolerance it was fitted to.
+    Report(Box<AirfoilData>, Option<f64>, ToleranceMetric),
 }
 
 impl Item {
-    fn of(run: &Run, airfoil: Arc<ProjectAirfoil>) -> Option<Self> {
-        Some(Item {
-            number: run.number,
-            airfoil: run.airfoil,
-            points: airfoil,
-            degree: run.result.degree,
-            curves: run.result.curves(),
-            report: run.result.report.clone()?,
-        })
+    /// What there is to measure of `run`, a run of `project`; `None` where
+    /// it lacks nothing.
+    fn of(project: &ProjectFile, run: &Run) -> Option<Self> {
+        let lacks = match &run.result.report {
+            Some(report) if report.lacks_curvature() || report.lacks_shape() => {
+                let at = project.airfoils.binary_search_by_key(&run.airfoil, |a| a.key).ok()?;
+                Lacks::Measures(project.airfoils[at].clone())
+            }
+            Some(_) => return None,
+            None => {
+                let options = project.options_of(run);
+                Lacks::Report(Box::new(project.fitted_sections_of(run).ok()?), options.tolerance, options.tolerance_metric)
+            }
+        };
+        Some(Item { number: run.number, airfoil: run.airfoil, result: run.result.clone(), lacks })
+    }
+
+    /// The run's report with what `pass` measures of it: the curvature
+    /// measures (0; of a run without a report the whole of it) or the shape
+    /// (1). `None` where the run lacks nothing of that pass.
+    fn measure(&self, pass: usize) -> Option<Report> {
+        match &self.lacks {
+            Lacks::Measures(airfoil) => {
+                let mut report = self.result.report.clone()?;
+                if pass == 0 && report.lacks_curvature() {
+                    report.complete(&airfoil.outline.coordinates, &self.result.curves(), self.result.degree, false);
+                } else if pass == 1 && report.lacks_shape() {
+                    report.measure_shape(&self.result.curves());
+                } else {
+                    return None;
+                }
+                Some(report)
+            }
+            Lacks::Report(airfoil, tolerance, metric) if pass == 0 => {
+                Some(fit_report_for(&airfoil.sections, &self.result, Some(airfoil.precision), *tolerance, *metric))
+            }
+            _ => None,
+        }
     }
 
     /// Whether `run` is the run it was copied from, its curve as it was:
     /// one fitted again since is not.
     fn is(&self, run: &Run) -> bool {
-        let r = &run.result;
+        let (r, was) = (&run.result, &self.result);
         run.number == self.number
             && run.airfoil == self.airfoil
-            && r.degree == self.degree
-            && r.section_control_points.len() == self.curves.len()
-            && r.section_knots.len() == self.curves.len()
-            && self.curves.iter().zip(&r.section_control_points).zip(&r.section_knots).all(|((c, p), k)| c.control_points == *p && c.knots == *k)
+            && r.degree == was.degree
+            && r.section_control_points == was.section_control_points
+            && r.section_knots == was.section_knots
     }
 }
 
@@ -120,15 +157,7 @@ impl Work {
             return false;
         }
         let (pass, i) = (task / n, task % n);
-        let item = &self.items[i];
-        let lacks = if pass == 0 { item.report.lacks_curvature() } else { item.report.lacks_shape() };
-        if lacks {
-            let mut report = item.report.clone();
-            if pass == 0 {
-                report.complete(&item.points.outline.coordinates, &item.curves, item.degree, false);
-            } else {
-                report.measure_shape(&item.curves);
-            }
+        if let Some(report) = self.items[i].measure(pass) {
             self.measured.lock().unwrap().push((i, report));
         }
         self.finished[pass].fetch_add(1, Ordering::Release);
@@ -166,12 +195,7 @@ impl Measuring {
     /// after the window's next few frames ([`Self::poll`]); `None` when
     /// none lacks any.
     pub fn start(project: &ProjectFile) -> Option<Self> {
-        let items: Vec<Item> = project
-            .runs
-            .iter()
-            .filter(|r| r.result.report.as_ref().is_some_and(|report| report.lacks_curvature() || report.lacks_shape()))
-            .filter_map(|r| Item::of(r, project.airfoils[project.airfoils.binary_search_by_key(&r.airfoil, |a| a.key).ok()?].clone()))
-            .collect();
+        let items: Vec<Item> = project.runs.iter().filter_map(|r| Item::of(project, r)).collect();
         if items.is_empty() {
             return None;
         }
@@ -270,11 +294,17 @@ impl Measuring {
                 Ok(k) => Some(&mut runs[k]),
                 Err(_) => aside.as_mut().and_then(|a| a.get_mut(&item.number)).map(|r| &mut **r),
             };
-            let Some(run) = run.filter(|r| item.is(r) && r.result.report.is_some()) else { continue };
+            let Some(run) = run.filter(|r| item.is(r)) else { continue };
             // The project's run is its own: this changes it in place (or,
             // where the log holds it weakly, moves it, uncopied).
             let was = Arc::as_ptr(run);
-            let these = Arc::make_mut(run).result.report.as_mut().expect("has a report").adopt(&report);
+            let these = match &mut Arc::make_mut(run).result.report {
+                Some(own) => own.adopt(&report),
+                none => {
+                    *none = Some(report);
+                    Adopted { curvature: true, shape: true }
+                }
+            };
             if !these.curvature && Arc::as_ptr(run) != was {
                 moved.push((was, run.clone()));
             }

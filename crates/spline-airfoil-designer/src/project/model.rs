@@ -557,23 +557,35 @@ impl ProjectFile {
         self.runs.iter().map(|r| &**r).filter(move |r| r.search == Some(search))
     }
 
-    /// The airfoil a run fitted, cut as it was for the fit: at the run's
-    /// own cut, which is never placed again; for a run of an older file
-    /// whose cut is not known, as its settings cut it. Of a transformed run
-    /// ([`Run::transform`]), mapped by its transform, as its curve is shown
-    /// ([`Run::shown_result`]).
+    /// The airfoil a run fitted ([`Self::fitted_sections_of`]); of a
+    /// transformed run ([`Run::transform`]) mapped by its transform, as its
+    /// curve is shown ([`Run::shown_result`]).
     pub fn sections_of(&self, run: &Run) -> Result<AirfoilData> {
-        let airfoil = self
-            .airfoil(run.airfoil)
-            .ok_or_else(|| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", run.number.into())])))?;
-        let cut = match &run.cut {
-            Some(cut) => airfoil.outline.with_cut(cut, run.spline_config.split()),
-            None => airfoil.outline.cut(run.spline_config.split()),
-        }?;
+        let cut = self.fitted_sections_of(run)?;
         Ok(match &run.transform {
             Some(t) => cut.transformed(&t.chord),
             None => cut,
         })
+    }
+
+    /// The settings a run was made with: of a fit of a search the search's,
+    /// whose tolerance its report is measured against.
+    pub fn options_of<'a>(&'a self, run: &'a Run) -> &'a OptimizationConfig {
+        run.search.and_then(|s| self.search(s)).map_or(&run.optimization_config, |s| &s.optimization_config)
+    }
+
+    /// The airfoil a run fitted, cut as it was for the fit, whatever the
+    /// run's transform: at the run's own cut, which is never placed again;
+    /// for a run of an older file whose cut is not known, as its settings
+    /// cut it.
+    pub fn fitted_sections_of(&self, run: &Run) -> Result<AirfoilData> {
+        let airfoil = self
+            .airfoil(run.airfoil)
+            .ok_or_else(|| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", run.number.into())])))?;
+        match &run.cut {
+            Some(cut) => airfoil.outline.with_cut(cut, run.spline_config.split()),
+            None => airfoil.outline.cut(run.spline_config.split()),
+        }
     }
 }
 
