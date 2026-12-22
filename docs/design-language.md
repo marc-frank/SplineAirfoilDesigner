@@ -676,11 +676,11 @@ the window, at 342 and at 420 with every kind of row showing, and
   with the matrix and "Same as Continuity (G3)"; a fit starting closes
   it. Past the width, a last chip "+4 more" lists the rest (only the
   chips that fit are laid out, so thousands of junctions cost no more).
-  The Per junction setting always holds one valid entry a junction, or
-  none for "as Continuity"; an entry that is Continuity's follows it, and
-  a section count resizes it, under either optimizer. A change that sets
-  the entries themselves (a run's settings loaded) keeps them as set;
-  text the chain cannot show is neither restored nor fitted.
+  The Per junction setting holds for each junction a continuity of its
+  own or none: one with none follows Continuity, and one set apart stays
+  as set while Continuity changes, also where the two are equal, until
+  "Same as Continuity". A section count resizes it, under either
+  optimizer: a new junction follows Continuity.
 - **Sweeps**: the sweep icon in the slot; swept, "[start] to [end]"
   fills the control column. In a tolerance search the count's icon dims
   ("A tolerance search sets the count itself"). Turned off and on again,
