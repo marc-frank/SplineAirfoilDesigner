@@ -1548,7 +1548,9 @@ over the window in either focus state without changing mouse settings,
 matching Windows' scroll direction. A number field steps after a full
 physical notch of the main wheel.
 The settings sections open and close with a 120 ms cubic ease-out, or at
-once where the browser asks for reduced motion. Nothing else animates.
+once where the browser asks for reduced motion. Nothing else animates:
+menus, lists, tooltips and popovers are there at once (`theme::install`
+sets egui's `animation_time`, over which it would fade them in, to 0).
 
 ---
 
