@@ -267,6 +267,10 @@ pub struct SweepChart {
 pub(crate) struct SweepPoint {
     combo: Combination,
     pub(crate) at: [f64; 2],
+    /// Its number (of a search, the fit it ended on) and the control
+    /// points of its sections.
+    run: u32,
+    counts: Vec<usize>,
     cancelled: bool,
 }
 
@@ -608,8 +612,11 @@ impl App {
         c.y_ticks = None;
         c.tolerance = Some(tolerance);
         c.labels.clear();
-        let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);
-        c.set(points, unique, None, !first);
+        let one_each = points.windows(2).all(|w| w[0][0] != w[1][0]);
+        c.set(points, None, !first);
+        if one_each {
+            c.series = vec![(0..refits.len()).collect()];
+        }
         c.marked = vec![latest];
         self.explorer.forget_points();
     }
@@ -1058,7 +1065,15 @@ impl App {
         let swept: Vec<Axis> = chart.planned.iter().chain(&chart.left_out).next().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
         let runs = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
         let points: Vec<[f64; 2]> = runs.iter().map(|r| r.at).collect();
-        let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);
+        // A line for each value of the settings swept beside the one along x.
+        let others = |i: usize| runs[i].combo.iter().filter(|(a, _)| *a != chart.x_axis);
+        let mut series: Vec<Vec<usize>> = Vec::new();
+        for i in 0..runs.len() {
+            match series.iter_mut().find(|s| others(s[0]).eq(others(i))) {
+                Some(line) => line.push(i),
+                None => series.push(vec![i]),
+            }
+        }
         // The sweep's own runs, in its order, as far as the project holds
         // them; the best is the first of the lowest.
         let made: Vec<&SweepPoint> = chart.made.iter().filter_map(|c| runs.iter().find(|r| r.combo == *c && !r.cancelled)).collect();
@@ -1077,6 +1092,7 @@ impl App {
         left_out.sort_by(f64::total_cmp);
         left_out.dedup();
         let plan = crate::plots::SweepPlan { planned, left_out, best, x_column: chart.x_axis.column() };
+        let profile = self.projects.current.filter(|_| self.explorer.profiles).and_then(|key| self.projects.airfoil_arc(key)).cloned();
         let c = &mut self.comparison;
         c.x_label = chart.x_axis.name().into();
         c.y_label = i18n::t("fitting-axis-rms-deviation");
@@ -1085,8 +1101,14 @@ impl App {
         c.ticks = None;
         c.y_ticks = None;
         c.tolerance = None;
-        c.labels.clear();
-        c.set(points, unique, Some(plan), self.explorer.follow.active());
+        c.set(points, Some(plan), self.explorer.follow.active());
+        c.series = series;
+        c.airfoils = vec![profile; runs.len()];
+        let named = crate::explorer::in_sentence(&c.y_label);
+        c.labels = crate::plots::Labels::new(runs.len(), move |i| {
+            let r = &runs[i];
+            crate::explorer::point_words(r.run, &r.counts, &named, spline_airfoil_designer::formatting::format_error(r.at[1]))
+        });
         c.marked.clear();
         self.explorer.forget_points();
     }
@@ -1114,21 +1136,23 @@ impl App {
         let mut points: Vec<SweepPoint> = Vec::new();
         // A tolerance sweep compares searches (each as its settings and the
         // fit it ended on); a fixed-count sweep, runs.
-        let searches: Vec<Run>;
-        let candidates: Vec<&Run> = if opt.tolerance.is_some() {
-            searches = self.projects.searches().iter().filter_map(|s| self.projects.search_as_run(s, false)).collect();
-            searches.iter().collect()
+        let searches: Vec<(u32, Run)>;
+        let candidates: Vec<(u32, &Run)> = if opt.tolerance.is_some() {
+            let p = &self.projects;
+            searches = p.searches().iter().filter_map(|s| Some((p.search_result(s)?.number, p.search_as_run(s, false)?))).collect();
+            searches.iter().map(|(number, run)| (*number, run)).collect()
         } else {
-            self.projects.runs().iter().map(|r| &**r).collect()
+            self.projects.runs().iter().map(|r| (r.number, &**r)).collect()
         };
-        for run in candidates.into_iter().filter(|r| self.projects.of_current(r.airfoil) && !r.is_mix()) {
+        for (number, run) in candidates.into_iter().filter(|(_, r)| self.projects.of_current(r.airfoil) && !r.is_mix()) {
             let combo: Combination = swept.iter().map(|&a| (a, setting(run, a))).collect();
             let (step, step_opt) = combination_configs(base, opt, &combo);
             let seams = run.cut.as_ref().map(|cut| cut.seams.as_slice());
             if !same_fit_settings((&step, &step_opt), (&run.spline_config, &run.optimization_config), seams) {
                 continue;
             }
-            let point = SweepPoint { at: [setting(run, axis).as_f64(), run.result.rms_deviation()], cancelled: run.result.cancelled, combo };
+            let at = [setting(run, axis).as_f64(), run.result.rms_deviation()];
+            let point = SweepPoint { combo, at, run: number, counts: run.result.section_counts(), cancelled: run.result.cancelled };
             match points.iter_mut().find(|p| p.combo == point.combo) {
                 Some(earlier) => *earlier = point,
                 None => points.push(point),
