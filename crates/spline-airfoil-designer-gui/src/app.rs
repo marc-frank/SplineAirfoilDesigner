@@ -1187,27 +1187,24 @@ impl App {
     /// one the app opens, the status line says why.
     fn dropped_files(&mut self, ctx: &egui::Context) {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
-        let Some(first) = files.first() else { return };
-        if self.refused_while_fitting(crate::i18n::s("window-drop-busy-open-file")) {
+        if files.is_empty() || self.refused_while_fitting(crate::i18n::s("window-drop-busy-open-file")) {
             return;
         }
         // The browser hands a folder over as a file by its name; web/fs.js
         // read what is in it as it was dropped, and names it.
         #[cfg(target_arch = "wasm32")]
         let folders = crate::web::take_dropped_folders();
-        #[cfg(target_arch = "wasm32")]
-        let folder = |p: &std::path::Path| folders.iter().any(|f| std::path::Path::new(&f.name) == p);
-        #[cfg(not(target_arch = "wasm32"))]
-        let folder = |p: &std::path::Path| p.is_dir();
-        let opens = |f: &egui::DroppedFileHandle| folder(f.path()) || crate::actions::openable(f.path());
-        if !files.iter().any(opens) {
-            // As Open says of a file of another type.
-            self.fail(crate::actions::cannot_open_type(&crate::actions::extension(first.path())));
-            return;
-        }
         // The browser reads the files later and hands them over (crate::web).
         #[cfg(target_arch = "wasm32")]
-        crate::web::read_dropped(files, folders);
+        {
+            let folder = |p: &std::path::Path| folders.iter().any(|f| std::path::Path::new(&f.name) == p);
+            if !files.iter().any(|f| folder(f.path()) || crate::actions::openable(f.path())) {
+                // As Open says of a file of another type.
+                self.fail(crate::actions::cannot_open_type(&crate::actions::extension(files[0].path())));
+                return;
+            }
+            crate::web::read_dropped(files, folders);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

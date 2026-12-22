@@ -2330,9 +2330,35 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     }
     let other = dir.path().join("made_up.txt");
     std::fs::write(&other, "1 0\n0 0\n1 0\n").unwrap();
-    again.state_mut().open_path(&other);
+    again.state_mut().open_airfoil_paths(&[other]);
     again.run_steps(2);
     assert_eq!(again.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
+}
+
+/// A project opened under another extension (Open project's All files) is
+/// among the recent files, and opens from there too: a file that is no
+/// airfoil by its name is read as a project, by its content (review
+/// finding 202).
+#[test]
+fn a_project_of_another_extension_opens_from_the_recent_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("library.asfproj.bak");
+    let (h, _) = naca_airfoils(&["2412"]);
+    save_project(h.state().projects.file.as_ref().unwrap(), &project);
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&project));
+    let recent = h.state().store.recent_files()[0].clone();
+    assert!(recent.ends_with("library.asfproj.bak"), "{recent}");
+    h.state_mut().on_new_project();
+    assert!(h.state().projects.file.is_none());
+    h.state_mut().open_path(std::path::Path::new(&recent));
+    h.run_steps(2);
+    assert_eq!(h.state().projects.path.as_deref(), Some(project.as_path()), "{}", h.state().status);
+    // One that is neither says why.
+    let notes = dir.path().join("notes.bak");
+    std::fs::write(&notes, "notes").unwrap();
+    h.state_mut().open_path(&notes);
+    assert!(h.state().status.starts_with("Cannot open notes.bak: "), "{}", h.state().status);
 }
 
 /// Each file picker starts in the folder it was last used in, whatever the
