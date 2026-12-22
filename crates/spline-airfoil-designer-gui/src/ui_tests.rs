@@ -1935,7 +1935,7 @@ fn the_report_has_tables_of_the_points() {
     let first = h.get_by_label(rows[0].join(" ").as_str()).rect();
     let second = h.get_by_label(rows[1].join(" ").as_str()).rect();
     let table_top = h.state().explorer.points_rect.top();
-    assert!((first.top() - table_top - 29.0).abs() < 1.0, "{first:?} in a table from {table_top}");
+    assert!((first.top() - table_top - 23.0).abs() < 1.0, "{first:?} in a table from {table_top}");
     assert!((second.top() - first.bottom()).abs() < 0.5);
     shot(&mut h, "e_coordinates");
     // As text: the heads, then a line a point, tab separated.
@@ -19043,4 +19043,32 @@ fn a_tab_that_is_not_current_is_in_pencil() {
     assert_eq!(color(&h, "Mixing", mixing), Some(pencil), "the other");
     hover_at(&mut h, mixing.center());
     assert_eq!(color(&h, "Mixing", mixing), Some(ink), "under the pointer");
+}
+
+
+/// The rows of the Points tab are the other tables': 22 tall and banded in
+/// threes, counted from the first of each table (review finding 348).
+#[test]
+fn the_points_table_is_banded_as_the_others() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_report_tab(1);
+    let band = h.state().palette.band;
+    for (kind, table) in [(0, 1), (1, 2)] {
+        h.state_mut().set_point_kind(kind);
+        h.run_steps(3);
+        let tables = h.state_mut().point_table(table).tables.clone();
+        let fills = fills(&h);
+        let shown = h.state().explorer.points_rect;
+        let mut seen = 0;
+        for (k, row) in tables.iter().flat_map(|(_, rows)| rows.iter().enumerate()) {
+            // (The first point of a section may read as another's: the same place in both.)
+            for rect in rects_of(&h, &row.join(" ")).into_iter().filter(|r| shown.contains_rect(*r)) {
+                assert!((rect.height() - crate::theme::size::ROW_HEIGHT).abs() < 0.5, "{rect:?}");
+                let banded = fills.iter().any(|(r, c)| *c == band && (r.center() - rect.center()).length() < 0.5);
+                assert_eq!(banded, (k / 3) % 2 == 1, "row {k} of its table");
+                seen += 1;
+            }
+        }
+        assert!(seen > 8, "{seen}");
+    }
 }
