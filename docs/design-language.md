@@ -871,9 +871,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   first notice floats over the profile, inside its axes at the top left
   (level 1, at most 520 wide with its frame, `NOTICE_MAX_WIDTH`, its text
   cut at three lines and whole on hover; not shown where it would leave
-  its text less than `NOTICE_MIN_WIDTH`, nor where the plot's frame is
-  too short to hold it whole, so it never covers the legend strip or the
-  trace, `report::notice_height`). It never pushes the plot: the
+  its text less than `NOTICE_MIN_WIDTH`, nor where it is too tall, whole
+  and with its margins, for the upper half of the plot's frame,
+  `report::notice_height`, `plots::notice_room`: the airfoil has the other
+  half). It never pushes the plot: the
   frame and axes stay, and the profile's automatic range keeps the
   notice's band clear above the airfoil (`View::clear_below`), so it
   covers none of the curve. A view the user zoomed or panned (or Show the
