@@ -1478,7 +1478,7 @@ impl App {
                 if all.auto {
                     // The settings column shows it, with a fixed count too.
                     self.quiet = true;
-                    self.set_auto_tolerance(spline_airfoil_designer::analysis::default_tolerance_and_source(&outline.coordinates, outline.precision));
+                    self.set_auto_tolerance(crate::actions::auto_tolerance_of(&outline.coordinates, outline.precision));
                     self.accept_settings_quietly();
                     opt.tolerance = opt.tolerance.map(|_| self.settings.tolerance);
                 }

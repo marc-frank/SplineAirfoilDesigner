@@ -808,6 +808,13 @@ pub(crate) fn keep_load_align(store: &mut crate::store::Store, align: bool) {
     }
 }
 
+/// The tolerance Auto gives an airfoil of these points and decimals, and
+/// where it came from: never below 1e-9.
+pub(crate) fn auto_tolerance_of(points: &[spline_airfoil_designer::Vec2], precision: i32) -> (f64, ToleranceSource) {
+    let (tolerance, source) = default_tolerance_and_source(points, precision);
+    (tolerance.max(1e-9), source)
+}
+
 impl App {
     /// File > Open, Ctrl+O, the side bar's Open and the empty window's
     /// first button: any file the app opens, an airfoil or a project;
@@ -1271,15 +1278,22 @@ impl App {
         if !self.settings.auto_tolerance {
             return;
         }
-        let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
-        if let Some((points, precision)) = stored.or_else(|| self.airfoil().map(|a| (&a.coordinates, a.precision))) {
-            self.set_auto_tolerance(default_tolerance_and_source(points, precision));
+        if let Some(auto) = self.auto_tolerance() {
+            self.set_auto_tolerance(auto);
         }
     }
 
-    /// The tolerance Auto gives an airfoil, and where it came from.
+    /// The tolerance Auto gives the airfoil on screen, and where it came
+    /// from.
+    pub(crate) fn auto_tolerance(&self) -> Option<(f64, ToleranceSource)> {
+        let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
+        let (points, precision) = stored.or_else(|| self.airfoil().map(|a| (&a.coordinates, a.precision)))?;
+        Some(auto_tolerance_of(points, precision))
+    }
+
+    /// Takes the tolerance Auto gives an airfoil ([`auto_tolerance_of`]).
     pub(crate) fn set_auto_tolerance(&mut self, (tolerance, source): (f64, ToleranceSource)) {
-        self.settings.tolerance = tolerance.max(1e-9);
+        self.settings.tolerance = tolerance;
         self.tolerance_source = Some(source);
     }
 

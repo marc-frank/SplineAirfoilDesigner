@@ -591,13 +591,13 @@ impl App {
         self.trace_rule(ui, line, sheet, rect.bottom(), sized);
     }
 
-    /// The shown run's first notice over the top-left margin of `profile`:
-    /// level 1 (sheet, a rule outline, 4 corners, the level-1 shadow), at
-    /// most 520 wide and three lines, whole on hover. Where it stands: the
+    /// The shown run's first notice that offers something, over the top-left
+    /// margin of `profile`: level 1 (sheet, a rule outline, 4 corners, the
+    /// level-1 shadow), at most 520 wide and three lines, whole on hover. Where it stands: the
     /// profile keeps the data below it. None where the profile is too
     /// narrow or too short to hold it whole.
     fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
-        let notice = self.notices().into_iter().next()?;
+        let notice = self.notices().into_iter().find(|n| !n.actions.is_empty())?;
         let p = self.palette.clone();
         let margin = size::INSET;
         // At most 520 wide with its frame: the frame's margins and rule

@@ -912,7 +912,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
     the curve runs back between) and shows it on the profile, [Use 1e-05
     as the tolerance] sets the next 1-2-5 step the fit already meets
     (never below the data's rounding);
-  - a tolerance below the data's rounding: [Use Auto tolerance];
+  - a tolerance below the data's rounding: [Use Auto tolerance,
+    3.05e-04], with the value Auto sets, only where the shown fit meets
+    it: where it does not, the missed tolerance offers one it does;
   - a cancelled fit: [Fit again], which loads its settings (the
     search's, for a fit of a search) and fits them.
 
@@ -958,7 +960,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   and [Use Auto tolerance] set the shown run's settings (its search's,
   for a fit of a search) with that tolerance, as one undo step, so that
   the next fit is that run again. With the report column folded the
-  first notice floats over the profile, inside its axes at the top left
+  first notice that offers something floats over the profile, inside its axes at the top left
   (level 1, at most 520 wide with its frame, `NOTICE_MAX_WIDTH`, its text
   cut at three lines and whole on hover; not shown where it would leave
   its text less than `NOTICE_MIN_WIDTH`, nor where it is too tall, whole
