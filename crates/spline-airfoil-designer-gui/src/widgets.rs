@@ -624,7 +624,15 @@ fn scroll_thumb(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, offse
     let color = if response.hovered() || response.dragged() { p.edge } else { p.scroll_thumb };
     ui.painter().rect_filled(handle, control_radius(), color);
     if response.dragged() {
-        return Some(ThumbMove::Dragged((offset + along(response.drag_delta()) * range / travel).clamp(0.0, range)));
+        // The thumb stays where the pointer took it, also after the pointer
+        // was past the bar's end.
+        let grip = response.id.with("grip");
+        if let Some(pressed) = ui.input(|i| i.pointer.press_origin()).filter(|_| response.drag_started()) {
+            ui.data_mut(|d| d.insert_temp(grip, along(pressed - handle.min)));
+        }
+        let grip: f32 = ui.data(|d| d.get_temp(grip)).unwrap_or_default();
+        let to = along(response.interact_pointer_pos()? - inner.min) - grip;
+        return Some(ThumbMove::Dragged((to * range / travel).clamp(0.0, range)));
     }
     if track_response.clicked() {
         let at = along(track_response.interact_pointer_pos()?.to_vec2());
@@ -2769,6 +2777,43 @@ mod tests {
         let egui::Shape::Vec(parts) = &field else { panic!("{field:?}") };
         let egui::Shape::Rect(frame) = &parts[0] else { panic!("{field:?}") };
         assert_eq!((frame.stroke.color, frame.stroke.width), (shape.stroke.color, shape.stroke.width));
+    }
+
+    /// Dragging a scroll bar's thumb keeps it where the pointer took it: past
+    /// the end and back, it moves again only once the pointer is back at the
+    /// place it was taken by. Review finding 123.
+    #[test]
+    fn a_thumb_dragged_past_its_end_and_back_stays_under_the_pointer() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(true));
+        let p = Palette::new(true, 0);
+        // A thumb of 50 in a track of 200: 150 to travel for an offset of 600.
+        let (content, view) = (800.0, 200.0);
+        for sideways in [false, true] {
+            let mut offset = 100.0;
+            let at = |along: f32| if sideways { egui::pos2(along, 4.0) } else { egui::pos2(4.0, along) };
+            let frame = |offset: &mut f32, events: Vec<egui::Event>| {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(400.0))), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let track = egui::Rect::from_min_max(egui::Pos2::ZERO, if sideways { egui::pos2(200.0, 8.0) } else { egui::pos2(8.0, 200.0) });
+                    if let Some(to) = scroll_bar(ui, &p, egui::Id::unique(("bar", sideways)), track, *offset, content, view, sideways) {
+                        *offset = to;
+                    }
+                });
+                out.textures_delta.clear();
+            };
+            let button = |along: f32, pressed| egui::Event::PointerButton { pos: at(along), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            // The thumb from 25 to 75, taken at 35.
+            frame(&mut offset, vec![egui::Event::PointerMoved(at(35.0))]);
+            frame(&mut offset, vec![egui::Event::PointerMoved(at(35.0))]);
+            frame(&mut offset, vec![button(35.0, true)]);
+            assert!((offset - 100.0).abs() < 1e-3, "{offset}");
+            for (along, wanted) in [(60.0, 200.0), (160.0, 600.0), (260.0, 600.0), (200.0, 600.0), (160.0, 600.0), (110.0, 400.0), (-50.0, 0.0), (5.0, 0.0), (35.0, 100.0)] {
+                frame(&mut offset, vec![egui::Event::PointerMoved(at(along))]);
+                assert!((offset - wanted).abs() < 1e-2, "the pointer at {along}: {offset}, not {wanted}");
+            }
+            frame(&mut offset, vec![button(35.0, false)]);
+        }
     }
 
     #[test]
