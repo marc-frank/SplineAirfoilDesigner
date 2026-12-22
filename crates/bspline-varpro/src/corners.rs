@@ -88,15 +88,11 @@ fn cross(u: Vec2, v: Vec2) -> f64 {
 }
 
 /// How far from point `i` the lines through the two points before it and
-/// the two after it meet (infinite when they are parallel).
+/// the two after it meet (not a finite number when they are parallel).
 fn sides_meet(points: &[Vec2], i: usize) -> f64 {
     let (a, r) = (points[i - 1], points[i - 1] - points[i - 2]);
     let (b, s) = (points[i + 1], points[i + 1] - points[i + 2]);
-    let den = cross(r, s);
-    if den.abs() < 1e-15 {
-        return f64::INFINITY;
-    }
-    (a + cross(b - a, s) / den * r - points[i]).norm()
+    (a + cross(b - a, s) / cross(r, s) * r - points[i]).norm()
 }
 
 /// Indices of the corners sections can be joined at: the ones the points
@@ -668,6 +664,13 @@ mod tests {
         let turned: Vec<Vec2> =
             kinked.iter().map(|p| Vec2::new(250.0 * (cos * p.x - sin * p.y), 250.0 * (sin * p.x + cos * p.y) + 40.0)).collect();
         assert_eq!(clear_corners(&turned, None), found);
+        // Points far apart for their size, where only the lines through the
+        // sides tell a sharp corner, in units so small that the area two
+        // steps span is below 1e-20: no limit in the units of the points.
+        let coarse = wedge(0.05, None);
+        let tiny: Vec<Vec2> = coarse.iter().map(|p| p * 0.5f64.powi(32)).collect();
+        assert_eq!(clear_corners(&coarse, None), [20]);
+        assert_eq!(clear_corners(&tiny, None), [20]);
         // Cut there, every section starts where the one before ends.
         let (sections, at) = split_at_corners(&kinked, None);
         assert_eq!((sections.len(), &at), (3, &found));
