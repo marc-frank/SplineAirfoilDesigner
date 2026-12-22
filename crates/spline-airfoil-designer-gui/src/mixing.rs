@@ -168,6 +168,8 @@ pub struct Snapshot {
     /// Which mix it is: another one with each mix opened, duplicated or
     /// begun.
     named: usize,
+    /// Whether the mix came on the sheet by Duplicate mix.
+    duplicated: bool,
     /// How many of [`MixState::stores`] were taken: the step from a state
     /// to one of another count takes those between them.
     stored: usize,
@@ -221,6 +223,8 @@ pub struct MixState {
     /// Which mix it is (a step's `named`), and how many there were.
     named: usize,
     mixes: usize,
+    /// Whether it came on the sheet by Duplicate mix.
+    duplicated: bool,
     /// What the steps of the history stored in the project or deleted from
     /// it, in their order, to take back and again; none, of steps the
     /// history no longer holds.
@@ -323,6 +327,7 @@ impl MixState {
             name: String::new(),
             named: 0,
             mixes: 0,
+            duplicated: false,
             stores: vec![],
             stored: 0,
             last: None,
@@ -630,11 +635,10 @@ fn opens(from: &Snapshot, to: &Snapshot) -> bool {
 fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
     let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", count.into())]);
     if to.named != from.named {
-        let set = |s: &Snapshot| s.chosen.iter().map(|c| (c.airfoil, c.run, c.weight.to_bits(), c.locked)).collect::<Vec<_>>();
         return match (added, to.entry) {
             _ if to.chosen.is_empty() && to.missing.is_empty() => i18n::t("mixing-step-new"),
             (false, Some(entry)) => i18n::tf("mixing-step-adjust", &[("run", entry.run.into())]),
-            (true, _) if set(from) == set(to) => i18n::t("mixing-step-duplicate"),
+            _ if to.duplicated => i18n::t("mixing-step-duplicate"),
             _ => i18n::t("mixing-step-airfoils"),
         };
     }
@@ -1468,6 +1472,7 @@ impl App {
                     app.store_taken(step);
                     app.mix_run_put(key, copy);
                     app.load_mix(copy);
+                    app.mix.duplicated = true;
                     app.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", copy.into())]));
                 }
                 Err(e) => app.fail(i18n::tf("mixing-status-failed", &[("error", e.to_string().into())])),
@@ -1653,7 +1658,7 @@ impl App {
         m.chosen.clear();
         m.missing.clear();
         m.name.clear();
-        (m.entry, m.hovered) = (None, None);
+        (m.entry, m.hovered, m.duplicated) = (None, None, false);
         m.mixes += 1;
         m.named = m.mixes;
     }
@@ -1686,7 +1691,7 @@ impl App {
     fn mix_snapshot(&self) -> Snapshot {
         let m = &self.mix;
         let (chosen, missing, name) = (m.chosen.clone(), m.missing.clone(), m.name.trim().to_string());
-        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, stored: m.stored, last: m.last }
+        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, duplicated: m.duplicated, stored: m.stored, last: m.last }
     }
 
     /// Another project opened, or a new one: the mix, its name and its
@@ -1925,10 +1930,11 @@ impl App {
     /// project: an airfoil it names may be gone since, and where its entry
     /// is, the mix is a draft.
     fn restore_mix(&mut self, state: Snapshot) {
-        let Snapshot { chosen, group, entry, missing, name, named, stored, last } = state;
+        let Snapshot { chosen, group, entry, missing, name, named, duplicated, stored, last } = state;
         let m = &mut self.mix;
         (m.chosen, m.group, m.entry, m.missing) = (chosen, group, entry, missing);
-        (m.name, m.named, m.stored, m.last) = (name, named, stored, last);
+        (m.name, m.named, m.duplicated) = (name, named, duplicated);
+        (m.stored, m.last) = (stored, last);
         (m.hovered, m.index, m.waits) = (None, None, false);
         if entry.is_some_and(|e| !self.holds_mix(e)) {
             self.mix.entry = None;

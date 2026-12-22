@@ -1894,6 +1894,34 @@ fn a_name_being_typed_keeps_the_foot() {
     assert!(h.query_by_label(&format!("In the project as run {number}, R")).is_some());
 }
 
+/// Duplicate mix is named so in Edit whatever mix was on the sheet, and
+/// Mix selected airfoils so where it mixes what the sheet did.
+#[test]
+fn undo_names_a_duplicate_of_a_mix_not_on_the_sheet() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (first, _) = stored(&mut h);
+    let second = another(&mut h, &keys[..2]);
+    row_menu(&mut h, first, "Duplicate mix");
+    h.run_steps(2);
+    assert!(![first, second].contains(&h.state().mix.entry.unwrap().run));
+    assert_eq!(h.state().mix_undo_text(), "&Undo duplicate mix");
+    h.state_mut().mix_undo();
+    h.run_steps(2);
+    assert_eq!(h.state().mix.entry.unwrap().run, second);
+    assert_eq!(h.state().mix_redo_text(), "&Redo duplicate mix");
+    h.state_mut().mix_redo();
+    h.run_steps(2);
+    assert_eq!(h.state().mix_undo_text(), "&Undo duplicate mix");
+    for airfoils in [&keys[..2], &keys[..2]] {
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().projects.selected = airfoils.iter().map(|&k| Row::Airfoil(k)).collect();
+        h.state_mut().mix_selected_airfoils();
+        h.run_steps(2);
+        assert_eq!(h.state().mix_undo_text(), "&Undo mix selected airfoils");
+    }
+}
+
 /// Duplicate mix takes a name being typed first, as every step of the mix
 /// does, and numbers the copy from it: the first has the name typed, the
 /// copy that name numbered, and no two airfoils share a name (review
