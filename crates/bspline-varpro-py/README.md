@@ -35,7 +35,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `split_at_corners(points, decimals=None)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
 | `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
 | `default_tolerance(points, decimals=None, per_chord=False)` | The tolerance the data support, in the units of the points (as `fit` and `fit_to_tolerance` take it) or, with `per_chord`, in chords of the airfoil (as `fit_airfoil` takes it) |
-| `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`continuity="C3"`, which a mix keeps; `corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance); a search that misses the tolerance returns its closest fit with `success` false and the search's message. Points in any units, place and tilt; as in the app, its tolerance (by default the data's own), `rms_error`, `max_deviation` and the message's place are in chords of the airfoil |
+| `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`continuity="C3"`, which a mix keeps; `corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance; `metric="rms"`: the tolerance limits the RMS deviation instead of the largest, `"max"`; `fix_junctions=False`: the junction positions are fitted, as with the app's Optimize positions); a search that misses the tolerance returns its closest fit with `success` false and the search's message. Points in any units, place and tilt; as in the app, its tolerance (by default the data's own), `rms_error`, `max_deviation` and the message's place are in chords of the airfoil |
 | `fit(sections, control_points, ...)` | A fit with fixed control-point counts |
 | `fit_to_tolerance(sections, tolerance, ...)` | The library's tolerance search, for any chain of sections: the fewest control points of each section, by itself, with free knots (`knots="uniform"`: evenly spaced), between the `initial_control_points` it starts from and `max_control_points`; a search that misses the tolerance returns its closest fit with `success` false |
 | `mix(fits, weights, align=False)` | The fits mixed by weights (at least 0, adding up to 1): each section the weighted sum of the fits' sections, exactly, on the union of their knots (so fits of one degree and section count with different knots mix), each listed in Selig order (counterclockwise) and mixed where it lies, as the app mixes airfoils; with `align`, each placed on its own chord first; a mix of fits joined `C1` to `C3` is joined so too, of `G1` to `G3` fits only the junction point is sure |
@@ -54,5 +54,8 @@ to (1, 0), as the app's Align to curve does) and
 unit chord, the chord in `units`). Files are named by strings or `pathlib` paths. Points come back as NumPy arrays;
 Ctrl+C (in a notebook, Interrupt) ends a running fit;
 `continuity` is one spec for all junctions (`"G2"`) or one per junction
-(`["G2", "C1"]` or `"G2, C1"`). Tests: `pytest crates/bspline-varpro-py/tests` after
+(`["G2", "C1"]` or `"G2, C1"`);
+with `knots="free"`, `min_knot_gap=0.05` is the smallest spacing of the
+knots, as a fraction of a section (at most half a section shared evenly
+among its knot spans), in all three fitting functions. Tests: `pytest crates/bspline-varpro-py/tests` after
 `maturin develop`.
