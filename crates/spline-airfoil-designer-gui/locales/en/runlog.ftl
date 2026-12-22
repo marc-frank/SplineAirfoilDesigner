@@ -352,6 +352,7 @@ runlog-all-open = They are all open
 runlog-all-closed = They are all closed
 runlog-only-differences = Only differences
 runlog-only-differences-tip = Hide the rows that say the same for every run shown
+runlog-no-differences = These runs do not differ in the columns shown.
 # The row menu (a right-click on a run).
 runlog-menu-load-settings = Load settings
 runlog-menu-compare-run = Compare with run { $run }

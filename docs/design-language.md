@@ -1316,7 +1316,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   menu that shows and hides them is Shown columns, so the Runs menu has
   no two entries of one name. Rows that agree in every run
   shown are pencil, rows that differ ink; Only differences, in the
-  corner, hides the first (kept). The shown run's column has the ink bar
+  corner, hides the first (kept) where at least two runs are listed: one
+  run, or airfoils' rows alone, differ from nothing and keep every row.
+  Where it hides every row, "These runs do not differ in the columns
+  shown." stands in their place, in pencil. The shown run's column has the ink bar
   along its top and its number in bold; lamps sit in the run's head.
   Folders are columns: an airfoil's ("2 runs" in pencil) and a search's
   have the 12 chevron before their name in the head ("Show the runs of

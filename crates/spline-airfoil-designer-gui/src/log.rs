@@ -99,6 +99,7 @@ pub(crate) static LOG: Spec = Spec {
         unused_tip: "runlog-not-used-tip",
         reset_tip: "log-reset-columns-tip",
         only_differences_tip: "runlog-only-differences-tip",
+        no_differences: "runlog-no-differences",
     },
 };
 

@@ -106,6 +106,8 @@ pub(crate) struct Texts {
     pub unused_tip: &'static str,
     pub reset_tip: &'static str,
     pub only_differences_tip: &'static str,
+    /// What stands in place of the rows where Only differences hides all.
+    pub no_differences: &'static str,
 }
 
 impl Spec {
@@ -1580,6 +1582,8 @@ pub(crate) struct List<R> {
     pub places: HashMap<R, usize>,
     /// Per column: the rows do not all say the same.
     pub differs: Vec<bool>,
+    /// How many rows count for it.
+    pub compared: usize,
     /// The column filters' tokens, by column.
     pub tokens: BTreeMap<usize, String>,
     /// Rows that need attention, for the ruler's ticks.
@@ -1614,6 +1618,7 @@ impl<R: RowKey> List<R> {
         // In one pass along the rows (each row's cells are together).
         let mut differs = vec![false; spec.columns];
         let mut before: Option<&Cells> = None;
+        let mut counted = 0;
         for (row, cells) in &rows {
             let compared = compared(row);
             for (c, (_, text)) in cells.iter().enumerate() {
@@ -1621,6 +1626,7 @@ impl<R: RowKey> List<R> {
             }
             if compared {
                 before = Some(cells);
+                counted += 1;
             }
         }
         List {
@@ -1628,6 +1634,7 @@ impl<R: RowKey> List<R> {
             order,
             places,
             differs,
+            compared: counted,
             tokens,
             attention: Vec::new(),
             ruler: Default::default(),

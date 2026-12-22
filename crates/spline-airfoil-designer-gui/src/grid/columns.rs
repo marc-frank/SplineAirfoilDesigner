@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
-use super::{name_cell, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
+use super::{hint, name_cell, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
@@ -31,6 +31,8 @@ pub(crate) struct LaidColumns {
     /// The table's columns, here the rows, and where each begins, the last
     /// ending where they do.
     settings: Vec<usize>,
+    /// Only differences hides them all.
+    agree: bool,
     tops: Vec<f32>,
     /// Where each run's column begins, and the last ends.
     pub lefts: Rc<Vec<f32>>,
@@ -63,9 +65,12 @@ impl<R: RowKey> Grid<R> {
         let (pinned, rest) = self.shown_columns();
         self.begin_heads();
         let mut settings: Vec<usize> = pinned.into_iter().chain(rest).filter(|&c| c != RUN_COLUMN).collect();
-        if self.only_differences {
+        // One run, or none, has no other to differ from.
+        let only = self.only_differences && list.compared >= 2;
+        if only {
             settings.retain(|&c| list.differs[c]);
         }
+        let agree = only && settings.is_empty();
         let widths = self.widths(ui, list, inset, profiles, false);
         let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING + corner;
         let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
@@ -93,7 +98,7 @@ impl<R: RowKey> Grid<R> {
         let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
         let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
         let viewport = Rect::from_min_max(egui::pos2((body.left() + names).min(right), body.top()), egui::pos2(right, bottom));
-        LaidColumns { settings, tops, lefts, profiles, names, area, head, body, content, bars, viewport }
+        LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport }
     }
 
     /// Where each run's column begins: as wide as its widest cell (the
@@ -137,7 +142,7 @@ impl<R: RowKey> Grid<R> {
     /// The Columns view, as `laid`. Only the runs' columns in view are
     /// drawn.
     pub fn show_columns(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &LaidColumns, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
-        let LaidColumns { settings, tops, lefts, profiles, names, area, head, body, content, bars, viewport } = laid;
+        let LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport } = laid;
         let (profiles, names, area, head, body, content, bars, viewport) = (*profiles, *names, *area, *head, *body, *content, *bars, *viewport);
         let Draw { list, selected, shown, linked, reveal, scroll } = draw;
         let spec = self.spec;
@@ -371,6 +376,9 @@ impl<R: RowKey> Grid<R> {
                 self.scroll_to[axis] = Some(to);
                 ui.ctx().request_repaint();
             }
+        }
+        if *agree {
+            hint(ui, viewport, viewport, i18n::s(spec.texts.no_differences), p.pencil);
         }
         let after = (viewport.left() + content.x - drawn.x).clamp(viewport.left(), viewport.right());
         RowsDrawn {

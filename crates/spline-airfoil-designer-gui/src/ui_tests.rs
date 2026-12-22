@@ -20792,3 +20792,35 @@ fn a_cell_has_its_tooltip_in_rows_and_in_columns() {
         assert_eq!(h.state().shown_run(), Some(number));
     }
 }
+
+/// Only differences, kept from the last session, hides nothing where fewer
+/// than two runs are listed, and where the runs listed agree in every
+/// column shown the log says so (review finding 13).
+#[test]
+fn only_differences_leaves_no_empty_box() {
+    use egui_kittest::kittest::Queryable;
+    let agree = "These runs do not differ in the columns shown.";
+    let shown = |h: &Harness<'static, App>| h.state().explorer.grid.sections.iter().map(|s| s.0).collect::<Vec<_>>();
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let all = shown(&h);
+    assert!(all.contains(&crate::runs::AIRFOIL_COLUMN) && all.len() > 5);
+    h.state_mut().set_only_differences(true);
+    h.run_steps(3);
+    assert_eq!(shown(&h), all, "one run");
+    assert!(h.query_by_label(agree).is_none());
+    // A second run just like it.
+    append_runs(&mut h, 1);
+    h.run_steps(3);
+    assert!(shown(&h).is_empty());
+    assert!(h.query_by_label(agree).is_some());
+    // With the airfoil closed no run is listed, only its row.
+    h.state_mut().explorer.open_airfoils.clear();
+    h.run_steps(3);
+    assert_eq!(shown(&h), all, "the airfoil's row alone");
+    assert!(h.query_by_label(agree).is_none());
+}

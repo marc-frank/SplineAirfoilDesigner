@@ -161,6 +161,7 @@ mixing-view-tip = Zwischen Zeilen (R) und Spalten (P) wechseln
 mixing-view-rows-tip = Tabelle mit einer Zeile je Mischung (R; mit P zur Spaltenansicht transponieren)
 mixing-view-columns-tip = Transponierte Tabelle mit einer Spalte je Mischung (P; erneut P für die Zeilenansicht)
 mixing-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Mischungen gleich sind
+mixing-no-differences = Diese Mischungen unterscheiden sich in den angezeigten Spalten nicht.
 mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
