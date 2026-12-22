@@ -233,7 +233,9 @@ deviation, in the tooltip or in the trace's Deviation channel. The title row rea
 compared with run 9410 and run 9411" (past three "compared with 3 of 7
 selected runs", narrow ", 2 compared"; its tooltip names those drawn and
 the selected runs of other airfoils), with a Stop comparing x icon before
-Export ("Stop comparing (Esc)"), which selects the shown run alone. Esc:
+Export ("Stop comparing (Esc)"), which selects the shown run alone; while
+a fit runs, when the selected runs stay beside the live curve and Esc
+cancels the fit, there is no icon. Esc:
 a popup closes, else the fit is cancelled, else a pinned probe is let
 go, else comparing stops. With several rows selected the Report tab
 stays the shown run's report (the run the plots show; while a fit runs,

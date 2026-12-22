@@ -717,7 +717,9 @@ impl App {
                 self.copy_icon(ui);
             }
             self.export_menu(ui, i18n::s("sheet-export-tip"));
-            if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
+            // While a fit runs the selected runs stay beside the live curve,
+            // and Esc is Cancel's.
+            if self.comparing.any() && !self.fitting() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
                 self.stop_comparing();
             }
         });
