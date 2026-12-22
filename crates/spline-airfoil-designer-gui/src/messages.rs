@@ -221,7 +221,7 @@ impl App {
             ui.add_space(size::CONTROL_GAP);
         }
         let color = if kind == Kind::Ordinary { p.pencil } else { p.ink };
-        ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
+        ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate());
     }
 
     /// The message log's icon (three lines): with the count of errors not

@@ -1576,11 +1576,8 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
             );
             job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
             let galley = ui.painter().layout_job(job);
-            let cut = galley.elided;
-            let response = ui.add(egui::Label::new(galley).selectable(rows.is_none()));
-            if cut {
-                response.on_hover_text(&notice.text);
-            }
+            // (Cut short, the label says the whole text on hover.)
+            ui.add(egui::Label::new(galley).selectable(rows.is_none()));
             if !notice.actions.is_empty() {
                 // Rows of whole buttons, as many to a row as fit: laid out
                 // here, so a measuring pass gets the same rows.

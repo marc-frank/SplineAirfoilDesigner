@@ -4877,3 +4877,39 @@ fn a_lit_row_is_raised_on_the_frame() {
     assert!(filled(&h, row, p.raised), "the row is raised");
     assert!(filled(&h, lock, p.selected), "its lock, on, a step further");
 }
+
+/// A text cut short at the end of its last line is whole on hover once,
+/// and one that is whole on screen has no tooltip: the status line and the
+/// line above Fit spline, each cut and whole, and the mix column's state
+/// line, whole (review finding 50).
+#[test]
+fn a_line_cut_short_is_whole_on_hover_once() {
+    let (mut h, _) = three_airfoils();
+    h.set_size(egui::vec2(1000.0, 800.0));
+    let status = "word ".repeat(80);
+    h.state_mut().set_status(status.trim());
+    h.run_steps(3);
+    let said = |h: &mut Harness<'static, App>, text: &str| {
+        let at = rect_of(h, text).left_center() + egui::vec2(4.0, 0.0);
+        tooltips_at(h, at)
+    };
+    assert_eq!(said(&mut h, status.trim()), [status.trim()], "the status line, cut short");
+    let plan = h.state().plan_line();
+    assert_eq!(said(&mut h, &plan), Vec::<String>::new(), "whole on screen: {plan}");
+    // Each of 36 junctions named: more than the line's rows hold.
+    h.state_mut().settings.sections.value.set(37);
+    h.run_steps(2);
+    h.state_mut().settings.per_junction = ["G2", "G1"].repeat(18).join(", ");
+    h.run_steps(2);
+    let long = h.state().plan_line();
+    assert!(long.contains("G2, G1, G2"), "{long}");
+    assert_eq!(said(&mut h, &long), [long.as_str()], "cut at its last row");
+    let short = "word";
+    h.state_mut().set_status(short);
+    h.run_steps(2);
+    assert_eq!(said(&mut h, short), Vec::<String>::new());
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let line = h.state().mix_state_line();
+    assert_eq!(said(&mut h, &line), Vec::<String>::new(), "whole on screen: {line}");
+}
