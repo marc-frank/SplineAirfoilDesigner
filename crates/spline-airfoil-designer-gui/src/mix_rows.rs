@@ -93,7 +93,10 @@ impl App {
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-airfoils"));
         let why = self.add_airfoil_why_not();
         let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-add-airfoil-tip"));
-        let add = crate::sidebar::place(ui, head.slot, "mix_add", |ui| widgets::named_icon_button(ui, &p, Glyph::Plus, why.is_none(), i18n::s("mixing-add-airfoil"), &tip));
+        let add = crate::sidebar::place(ui, head.slot, "mix_add", |ui| {
+            let open = egui::Popup::is_id_open(ui.ctx(), crate::mix_sheet::add_list_id());
+            widgets::popover_icon_button(ui, &p, Glyph::Plus, why.is_none(), open, 0.0, i18n::s("mixing-add-airfoil"), &tip)
+        });
         self.mix.add_button = Some(add);
         let (left, right) = (head.label.left(), head.slot.right());
         if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
@@ -422,18 +425,12 @@ impl App {
             Some(why) => Some(why.clone()),
             None => (!facts.may_lock).then(|| i18n::t("mixing-lock-refused")),
         };
-        let clicked = place(ui, at.lock, ("mix_lock", key), |ui| match &refused {
-            Some(why) => widgets::named_icon_button(ui, &on_row, Glyph::Lock, false, &lock_name, why),
-            None => {
-                let tip = if locked { i18n::s("mixing-unlock-tip") } else { i18n::s("mixing-lock-tip") };
-                widgets::named_icon_toggle(ui, &on_row, Glyph::Lock, locked, &lock_name, tip)
-            }
-        })
-        .clicked();
+        let lock_tip = refused.as_deref().unwrap_or(i18n::s(if locked { "mixing-unlock-tip" } else { "mixing-lock-tip" }));
+        let clicked = place(ui, at.lock, ("mix_lock", key), |ui| widgets::named_icon_toggle(ui, &on_row, Glyph::Lock, refused.is_none(), locked, &lock_name, lock_tip)).clicked();
         if Self::remove_button(ui, &on_row, at.remove, &c.name, ("mix_remove", key)) {
             Some(RowAction::Remove)
         } else {
-            (clicked && refused.is_none()).then_some(RowAction::Lock(!locked))
+            clicked.then_some(RowAction::Lock(!locked))
         }
     }
 

@@ -60,6 +60,13 @@ impl Shape {
     }
 }
 
+/// The Add airfoil list: one whichever button opened it (the invitation's,
+/// then the column's once an airfoil is chosen), so it stays open
+/// meanwhile.
+pub(crate) fn add_list_id() -> egui::Id {
+    egui::Id::unique("mix_add_list")
+}
+
 impl App {
     /// Starts a frame of the Mixing view: the mix brought up to date with
     /// the project, and this frame's changes and pointer not yet seen.
@@ -332,9 +339,7 @@ impl App {
     /// can be.
     fn add_list(&mut self, ui: &mut Ui, button: Option<&egui::Response>) {
         let p = self.palette.clone();
-        // One list whichever button opened it (the invitation's, then the
-        // column's once an airfoil is chosen), so it stays open meanwhile.
-        let popup_id = egui::Id::unique("mix_add_list");
+        let popup_id = add_list_id();
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         let (popup, anchor) = match (button, self.mix.add_anchor) {
             (Some(button), _) => (egui::Popup::from_toggle_button_response(button), button.rect),
