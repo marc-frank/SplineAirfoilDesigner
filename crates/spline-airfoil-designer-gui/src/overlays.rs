@@ -5,7 +5,7 @@ use spline_airfoil_designer::analysis::FootPoints;
 use spline_airfoil_designer::geometry::ChordFrame;
 use spline_airfoil_designer::bspline_varpro::airfoil::{cumulative, interp, ArcTable};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
-use spline_airfoil_designer::bspline_varpro::curve::{cross, curvature_and_derivatives, right_normal};
+use spline_airfoil_designer::bspline_varpro::curve::{cross, curvature, curvature_and_derivatives, right_normal};
 use spline_airfoil_designer::{BSpline, Vec2};
 
 /// Samples of the grid a section's teeth are spaced on, at least.
@@ -238,9 +238,7 @@ impl Stations {
             .map(|curve| {
                 cumulative(curve, samples, 2, |d| {
                     let v = d[1].norm();
-                    let cubed = v * v * v;
-                    let kappa = if cubed <= 1e-12 { 0.0 } else { cross(d[1], d[2]) / cubed };
-                    [if v.is_finite() { v } else { 0.0 }, if kappa.is_finite() { kappa.abs() * v } else { 0.0 }]
+                    [v, curvature(d[1], d[2]).abs() * v].map(|rate| if rate.is_finite() { rate } else { 0.0 })
                 })
             })
             .collect();
@@ -524,6 +522,17 @@ mod tests {
                     assert!((f.normal - r.normal).norm() < 1e-9, "{quantity}: the outward normal");
                 }
             }
+        }
+    }
+
+    /// The teeth stand at the same places in any units: a curve drawn 1e-5
+    /// times as large has its share of them at the nose too.
+    #[test]
+    fn the_teeth_stand_alike_at_any_scale() {
+        for curve in cambered() {
+            let small = BSpline { control_points: curve.control_points.iter().map(|p| p * 1e-5).collect(), ..curve.clone() };
+            let (large, small) = (comb_parameters(&curve, 40), comb_parameters(&small, 40));
+            assert!(large.iter().zip(&small).all(|(a, b)| (a - b).abs() < 1e-9), "{large:?} {small:?}");
         }
     }
 
