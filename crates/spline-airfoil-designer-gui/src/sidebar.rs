@@ -30,7 +30,7 @@ use crate::job::LiveMode;
 use crate::menu::{self, Menu};
 use crate::settings::{FloatSweep, IntSweep, Settings};
 use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, FIT_AREA_CHOICE, SETTINGS_CHOICES, SETTINGS_LABELS};
-use crate::widgets::{self, Field, IntOptions};
+use crate::widgets::{self, Field, IntOptions, Tip};
 use crate::i18n;
 
 /// The tooltip of the Airfoil block's Open button: it opens either kind of
@@ -127,14 +127,14 @@ impl Form {
             let shown = crate::i18n::label(label);
             ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, shown, FontId::proportional(typeface::BASE), color);
             if !tip.is_empty() {
-                ui.interact(band, ui.make_persistent_id(("label", label)), Sense::hover()).on_hover_text(tip).on_disabled_hover_text(tip);
+                ui.interact(band, ui.make_persistent_id(("label", label)), Sense::hover()).tip(tip);
             }
         }
         if let Some((_, used)) = self.ticks.iter().find(|(k, _)| *k == key) {
             let [w, h] = size::DIFF_TICK;
             let gap = Rect::from_x_y_ranges(band.right()..=band.right() + size::LABEL_GAP, band.y_range());
             ui.painter().rect_filled(Rect::from_center_size(gap.center(), Vec2::new(w, h)), 0.0, p.ink);
-            ui.interact(gap, ui.make_persistent_id(("tick", key)), Sense::hover()).on_hover_text(used).on_disabled_hover_text(used);
+            ui.interact(gap, ui.make_persistent_id(("tick", key)), Sense::hover()).tip(used);
         }
         self.rows.push((label.to_string(), row));
         row
@@ -952,10 +952,10 @@ impl App {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
-                    let tip = if target_why.is_empty() { crate::i18n::s("sidebar-tol-auto-derived-tip") } else { target_why };
+                    let tip = widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-derived-tip"));
                     widgets::derived_value(ui, &p, &text, row.control.width(), tip);
                 } else {
-                    widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), tolerance_tip));
+                    widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), widgets::why_or(target_why, tolerance_tip)));
                 }
             });
         });
@@ -965,7 +965,7 @@ impl App {
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).on_hover_text(crate::i18n::s("sidebar-tol-auto-tip"));
+                widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).tip(widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-tip")));
             });
         });
         let auto = s.auto_tolerance;
@@ -1058,7 +1058,7 @@ impl App {
         sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, crate::i18n::s("sidebar-count-tip"));
         let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
         place(ui, row.control, "bezier", |ui| {
-            widgets::checkbox(ui, &p, &mut s.bezier, crate::i18n::s("label-single-span")).on_hover_text(crate::i18n::s("sidebar-bezier-tip"));
+            widgets::checkbox(ui, &p, &mut s.bezier, crate::i18n::s("label-single-span")).tip(crate::i18n::s("sidebar-bezier-tip"));
         });
         sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", crate::i18n::s("sidebar-sections-tip"));
         // The continuity matrix: a cell sets the order and the kind.
@@ -1119,10 +1119,10 @@ impl App {
         let row = form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
         let tip = crate::i18n::s("sidebar-corners-tip");
         place(ui, row.control, "corners", |ui| {
-            widgets::checkbox(ui, &p, &mut s.corners, crate::i18n::s("label-join-g0")).on_hover_text(tip);
+            widgets::checkbox(ui, &p, &mut s.corners, crate::i18n::s("label-join-g0")).tip(tip);
         });
         if let Some((found, found_tip)) = cut.as_ref().map(|c| &c.corners).filter(|c| !c.0.is_empty()) {
-            form.note(ui, found, true).on_hover_text(found_tip);
+            form.note(ui, found, true).tip(found_tip);
         }
     }
 
@@ -1164,7 +1164,7 @@ impl App {
             let tip = if view.free_knots { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
             let row = form.row(ui, "Knot spacing", "knot_gap", view.free_knots, tip, size::CONTROL_HEIGHT);
             place(ui, row.control, "knot_gap", |ui| {
-                ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width()));
+                ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
             let default = OptimizationConfig::default().smoothing_weight;
@@ -1198,7 +1198,7 @@ impl App {
         let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
             ui.add_enabled_ui(view.has_junctions, |ui| {
-                widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).on_hover_text(crate::i18n::s("sidebar-optimize-junctions-tip"));
+                widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).tip(widgets::why_or(tip, crate::i18n::s("sidebar-optimize-junctions-tip")));
             });
         });
     }
@@ -1513,12 +1513,12 @@ pub(crate) fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui
 }
 
 /// The Knot spacing field: three decimals, 0 to 0.5 in steps of 0.01.
-fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32) {
+fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32, why_not: &str) {
     let format = |v: f64| spline_airfoil_designer::formatting::number(v, ".3f");
     let parse = |t: &str| widgets::parse_scientific(t).map(|v| (v * 1000.0).round() / 1000.0);
     let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
     let fmt = widgets::NumberFormat { format: &format, parse: &parse, step: &step };
-    let tooltip = i18n::s("window-knot-gap-tip");
+    let tooltip = widgets::why_or(why_not, i18n::s("window-knot-gap-tip"));
     widgets::number_field(ui, p, "knot_gap", value, (0.0, 0.5), Field::new(width, tooltip), &fmt);
 }
 

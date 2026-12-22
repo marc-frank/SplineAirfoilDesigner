@@ -614,8 +614,7 @@ the window, at 342 and at 420 with every kind of row showing, and
     and Auto's note. With Direct LSQ, Goal and Target dim and say "A
     tolerance search needs VarPro LM (Optimizer)" over the label and the
     control alike; with a fixed count Target, the tolerance and Auto say
-    "Only a tolerance search has a target and a tolerance: choose
-    Tolerance (Goal)".
+    "Available only when Goal is set to Tolerance", alike.
   - Curve: Degree, Control points (Start count in a search), Bézier,
     Sections, Continuity (the matrix), Per junction (the chain, VarPro
     LM), Corners and its note.
@@ -1812,6 +1811,9 @@ The design's section 7.7. Every dialog is built from one kit:
 - **No emoji, no bullets or middle dots** as separators: use a comma.
 - Every icon button has a tooltip saying what it does, with its shortcut in
   brackets.
+- A control that is not available or locked keeps a tooltip: why, where a
+  reason is known, else what it does (`widgets::Tip`, `why_or`). egui
+  shows `on_hover_text` over an enabled widget only.
 
 ---
 

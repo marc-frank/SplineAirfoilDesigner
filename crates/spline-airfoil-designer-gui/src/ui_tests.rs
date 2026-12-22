@@ -14719,7 +14719,7 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
 }
 
 /// The rectangles the last frame stroked: where, how thick, in what colour.
-fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
+pub(crate) fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
