@@ -1375,7 +1375,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   pencil under it; Keep matching (Enter) and Add matching (Shift+Enter);
   "All values" (tristate) with its count; then the values in rows of 22,
   ten before it scrolls, each with how many rows hold it, "Not used"
-  among them, profiles in the Airfoil column's. Esc or a click outside
+  among them, profiles in the Airfoil column's; a value too long for the
+  room before these is cut with an ellipsis and whole on hover. Esc or a click outside
   closes it.
 - **Empty**: without a project "Every fit is kept here as a run, to
   compare, reload and save as a project."; with an airfoil and no runs the

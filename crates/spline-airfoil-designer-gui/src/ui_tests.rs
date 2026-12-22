@@ -20715,3 +20715,42 @@ fn a_fit_cancelled_before_it_starts_leaves_the_run_on_its_sections() {
     assert_eq!(h.state().airfoil().unwrap().cut(), cut);
     assert_sheet_shows_run(&h, 1);
 }
+
+/// A name too long for its row in a column's drop-down is cut before the
+/// airfoil's profile and the count; its check box keeps the whole name for
+/// a screen reader and shows it on hover. A name that fits is not shown
+/// again (review finding 11).
+#[test]
+fn a_long_name_in_a_column_s_drop_down_ends_before_its_profile() {
+    use crate::theme::size;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let long = "Wortmann FX 63-137 smoothed, with a trailing edge of 0.4 percent";
+    let mut h = harness_of(1500.0, 950.0);
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    for name in [long, "e387"] {
+        h.state_mut().set_airfoil(outline(points.clone(), name, name, 6), "", "Loaded", false);
+        h.run_steps(2);
+    }
+    let column = crate::runs::AIRFOIL_COLUMN;
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(4);
+    let boxed = |h: &Harness<'static, App>, name: &str| {
+        let b = h.get_by_role_and_label(egui::accesskit::Role::CheckBox, name).accesskit_node().bounding_box().unwrap();
+        egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))
+    };
+    let edge = rects_of(&h, "Add matching")[0].right();
+    let name = boxed(&h, long);
+    let profile = edge - size::CELL_PADDING - size::LABEL_GAP - size::PROFILE[0];
+    assert!(name.right() < profile, "{name:?} ends before the profile at {profile}");
+    shot(&mut h, "popup_long_name");
+    for (which, shown) in [(long, true), ("e387", false)] {
+        let before = h.query_all_by_label(which).count();
+        let at = boxed(&h, which).center();
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(700));
+        h.run_steps(4);
+        assert_eq!(h.query_all_by_label(which).count() > before, shown, "{which} on hover");
+    }
+}
