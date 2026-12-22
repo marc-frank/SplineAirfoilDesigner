@@ -21484,3 +21484,101 @@ fn the_traces_axis_rule_leaves_the_curvature_scale_clear() {
     let wide: Vec<f32> = level.iter().filter(|(q, _)| q[1].x - q[0].x > area.width() - 2.0 && (q[0].y - axis.top()).abs() < 3.0).map(|(q, _)| q[0].y).collect();
     assert_eq!(wide, [axis.top() + 0.5], "one line under the channel");
 }
+
+/// The labels of the trace's station axis are placed by rank, each where it
+/// keeps 14 points from those placed: none is left out that had room beside
+/// the ones drawn, so the stretched nose is numbered on both sides (review
+/// finding 292).
+#[test]
+fn no_label_of_the_traces_axis_is_left_out_that_has_room() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let gap = crate::theme::size::TRACE_LABEL_GAP;
+    for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (1200.0, 900.0)] {
+        h.set_size(egui::vec2(w, ht));
+        for view in [(0.0, 1.0), (0.3, 0.7), (0.0, 0.5)] {
+            h.state_mut().trace.put_back(view, 0);
+            h.run_steps(4);
+            shot(&mut h, &format!("trace_axis_labels_{w}_{}", view.0));
+            let d = h.state().trace.drawn.clone();
+            let axis = d.axis.unwrap();
+            let row = egui::Rect::from_min_max(egui::pos2(d.channels[0].2.left() - 1.0, axis.top()), egui::pos2(axis.right(), axis.top() + 14.0));
+            let placed: Vec<egui::Rect> = crate::mixing_tests::texts_in(&h, row).into_iter().filter(|(t, _)| t.parse::<f64>().is_ok()).map(|t| t.1).collect();
+            assert_eq!(placed.len(), d.labels.len(), "{placed:?} for {:?}", d.labels);
+            for (left, right) in &d.labels_dropped {
+                assert!(placed.iter().any(|p| p.left() < right + gap && p.right() + gap > *left), "{left}..{right} had room at {w}, {view:?}: {:?}", d.labels);
+            }
+        }
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().trace.put_back((0.0, 1.0), 0);
+    h.run_steps(4);
+    let labels = h.state().trace.drawn.labels.clone();
+    let nose = labels.iter().position(|l| l.1 == "0").unwrap();
+    for side in [&labels[..nose], &labels[nose + 1..]] {
+        let near = side.iter().filter(|l| l.1.parse::<f64>().unwrap() < 0.2).count();
+        assert!(near >= 2, "the nose numbered on both sides: {labels:?}");
+    }
+}
+
+/// Zoomed between two of its listed values the trace's x/c axis has round
+/// values of the stretch in view, each where the outline passes it, and the
+/// curvature scale those of its range; the whole outline keeps the lists
+/// (review finding 313).
+#[test]
+fn a_zoomed_trace_keeps_numbers_on_its_axes() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().new_naca_airfoil("4424", 61, true);
+    h.run_steps(2);
+    let listed = ["0", "0.002", "0.01", "0.02", "0.05", "0.1", "0.2", "0.4", "0.6", "0.8", "1"];
+    for fitted in [false, true] {
+        if fitted {
+            h.state_mut().on_fit();
+            finish(&mut h);
+        }
+        h.state_mut().trace.put_back((0.0, 1.0), 0);
+        h.run_steps(3);
+        let d = h.state().trace.drawn.clone();
+        assert!(d.labels.iter().all(|l| listed.contains(&l.1.as_str())), "{:?}", d.labels);
+        for view in [(0.05, 0.2), (0.12, 0.13), (0.85, 0.86), (0.498, 0.502), (0.3, 0.3001)] {
+            h.state_mut().trace.put_back(view, 0);
+            h.run_steps(3);
+            shot(&mut h, &format!("trace_zoomed_axes_{}_{fitted}", view.0));
+            let d = h.state().trace.drawn.clone();
+            assert!(d.labels.len() >= 2, "{view:?}, fitted {fitted}: {:?}", d.labels);
+            assert!(d.scale.len() >= 2, "{view:?}, fitted {fitted}: the curvature scale {:?}", d.scale);
+            // Between two points the numbers are between theirs.
+            let app = h.state();
+            let data = app.airfoil().as_ref().unwrap().coordinates.clone();
+            let frame = spline_airfoil_designer::geometry::ChordFrame::of(&data);
+            let area = d.channels[0].2;
+            for (x, text) in &d.labels {
+                let v: f64 = text.parse().unwrap();
+                let s = view.0 + f64::from((x - area.left()) / area.width()) * (view.1 - view.0);
+                let stations: Vec<f64> = (0..data.len()).map(|i| app.trace.station_of(i, &app.main_plot).unwrap()).collect();
+                let after = stations.iter().position(|q| *q >= s).unwrap().max(1);
+                let (a, b) = (frame.along(data[after - 1]), frame.along(data[after]));
+                assert!(v >= a.min(b) - 2e-3 && v <= a.max(b) + 2e-3, "{text} at station {s}, between {a} and {b}");
+            }
+        }
+        // Round each listed place the numbers only rise or only fall: the
+        // listed and the round ones are read from the same outline.
+        let area = d.channels[0].2;
+        for (x, text) in d.labels.iter().filter(|l| l.1 != "0") {
+            let s = f64::from((x - area.left()) / area.width());
+            h.state_mut().trace.put_back((s - 5e-5, s + 5e-5), 0);
+            h.run_steps(2);
+            let near = h.state().trace.drawn.labels.clone();
+            let values: Vec<f64> = near.iter().map(|l| l.1.parse().unwrap()).collect();
+            let rising = values.windows(2).filter(|w| w[1] > w[0]).count();
+            let falling = values.windows(2).filter(|w| w[1] < w[0]).count();
+            assert!(values.len() > 1 && rising.max(falling) == values.len() - 1, "round {text}, fitted {fitted}: {near:?}");
+            assert!(near.iter().any(|l| l.1 == *text), "round {text}, fitted {fitted}: {near:?}");
+        }
+    }
+}
