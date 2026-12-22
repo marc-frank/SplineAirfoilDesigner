@@ -46,8 +46,21 @@ pub const GUI_FILES: &[FtlFile] = &[
     ftl!("mixing.ftl"),
 ];
 
+/// The window's `.ftl` files as this copy of the app reads them. The
+/// shortcuts are the Command key's in the Mac app (`Modifiers::COMMAND`)
+/// and Ctrl's elsewhere; the files name Ctrl, which the Mac app replaces
+/// here by that key's name, so every text and every shortcut shown
+/// ([`shortcut`]) names the key the app takes. A page in a Mac's browser
+/// takes both keys and names Ctrl.
+fn files(mac: bool) -> Vec<FtlFile> {
+    let named = |text: &'static str, ctrl, command| if mac { &*text.replace(ctrl, command).leak() } else { text };
+    GUI_FILES.iter().map(|f| FtlFile { name: f.name, en: named(f.en, "Ctrl", "Cmd"), de: named(f.de, "Strg", "Befehl") }).collect()
+}
+
+static FILES: std::sync::LazyLock<Vec<FtlFile>> = std::sync::LazyLock::new(|| files(cfg!(target_os = "macos")));
+
 thread_local! {
-    static CATALOG: Catalog = Catalog::new(&[GUI_FILES, CORE_FILES]);
+    static CATALOG: Catalog = Catalog::new(&[&FILES, CORE_FILES]);
 }
 
 /// The user's saved language preference.
@@ -146,8 +159,9 @@ pub fn s(id: &'static str) -> &'static str {
 
 /// A shortcut in the active language's key names: "Ctrl+Shift+S" is
 /// "Strg+Umschalt+S" in German. Keys are joined by "+", shortcuts by ", ";
-/// other names (letters, F8, Alt) stay. Prose around keys ("Ctrl+Y or
-/// Ctrl+Shift+Z", "Shift with a move") belongs in a message instead.
+/// other names (letters, F8, Alt) stay; the Mac app shows Ctrl as Cmd
+/// ([`files`]). Prose around keys ("Ctrl+Y or Ctrl+Shift+Z", "Shift with a
+/// move") belongs in a message instead.
 pub fn shortcut(text: &str) -> String {
     text.split(", ").map(|chord| chord.split('+').map(key_name).collect::<Vec<_>>().join("+")).collect::<Vec<_>>().join(", ")
 }
@@ -417,6 +431,26 @@ mod tests {
         set_language(Language::German);
         assert_eq!(active(), Locale::Pseudo);
         assert_eq!(outside_markers(&format!("{}: 3", t("label-degree"))), ": 3");
+    }
+
+    /// The Mac app names the Command key wherever the others name Ctrl, as
+    /// every shortcut is that key's there: in the texts and as the name of
+    /// the key alone. Review finding 82.
+    #[test]
+    fn the_mac_app_names_the_command_key() {
+        let mac = files(true);
+        for file in &mac {
+            assert!(!file.en.contains("Ctrl") && !file.de.contains("Strg"), "{}", file.name);
+        }
+        let catalog = Catalog::new(&[&mac, CORE_FILES]);
+        let says = |locale, id| catalog.format(locale, id, None);
+        assert_eq!(says(Locale::En, "i18n-key-ctrl"), "Cmd");
+        assert_eq!(says(Locale::En, "window-no-fit"), "Fit a spline first (Cmd+Enter)");
+        assert_eq!(says(Locale::De, "i18n-key-ctrl"), "Befehl");
+        assert_eq!(says(Locale::De, "window-no-fit"), "Zuerst einen Spline anpassen (Befehl+Eingabe)");
+        for (file, as_it_is) in files(false).iter().zip(GUI_FILES) {
+            assert_eq!((file.en, file.de), (as_it_is.en, as_it_is.de), "Ctrl on the others");
+        }
     }
 
     #[test]
