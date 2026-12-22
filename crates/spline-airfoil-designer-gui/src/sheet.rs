@@ -807,15 +807,15 @@ impl App {
     }
 
     /// The Export icon and its menu: the three ways out for the shown fit
-    /// (in Mixing, the mix), File's Export CAD, Save spline and Save
-    /// airfoil ([`Command`]). Where they are not available it is dimmed,
+    /// (in Mixing, the mix), File's, in its order
+    /// ([`Command::EXPORTS`]). Where they are not available it is dimmed,
     /// its tooltip their reason; else `tip` says what it does.
     pub(crate) fn export_menu(&mut self, ui: &mut Ui, tip: &str) {
         let p = self.palette.clone();
         let why = Command::ExportCad.why_not(self);
         let button = widgets::named_icon_button(ui, &p, Glyph::Export, why.is_none(), i18n::s("window-export"), why.as_deref().unwrap_or(tip));
         let popup = egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END);
-        if let Some(act) = menu::popup(popup, &p, || Menu::new().commands(self, &[Command::ExportCad, Command::SaveSpline, Command::SaveAirfoil])) {
+        if let Some(act) = menu::popup(popup, &p, || Menu::new().commands(self, Command::EXPORTS)) {
             act(self, ui.ctx());
         }
     }
