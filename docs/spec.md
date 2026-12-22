@@ -2063,7 +2063,7 @@ In the log Ctrl+C copies the selected rows: the heads of the columns in the orde
 | 6 | `Knot spacing` `[D22]` | `min_knot_gap` | `.3g` | | | VarPro with free knots | `Smallest spacing of the free knots, as a fraction of a section` |
 | 7 | `Parameterization` | the stored value with `_` replaced by a space, then Python `str.capitalize()` (`Centripetal`, `Arc length`) | | | | Direct LSQ | |
 | 8 | `Grow points` | bool | | | | VarPro | [Rust: no such column; the table has 37, 26 to 37 below.] |
-| 9 | `Degree` | degree | | | | | |
+| 9 | `Degree` | degree | | | | | [Rust: a search's row: of the fit it ended on, as its control points are; a search of Bézier sections changes both] |
 | 10 | `Control points` | configured count | | | | | `Control points per section as set (the start count of a tolerance goal)` |
 | 11 | `Sections` | sections | | | | | |
 | 12 | `Continuity` | `G0`..`G3` (enum name) [Rust: the label as set: `C0`..`C3` where the type is parametric and for every Direct LSQ run; of junctions set one by one theirs, one label where all have it, else joined by `, `] | | | | sections > 1 | |
@@ -2079,7 +2079,7 @@ In the log Ctrl+C copies the selected rows: the heads of the columns in the orde
 | 21 | `Iterations` | `num_iterations` | | | yes | [Rust: not a mix] | |
 | 22 | `Evaluations` | `num_evaluations` | | | yes | [Rust: not a mix] | |
 | 23 | `Time` | elapsed seconds | duration | yes | yes | [Rust: not a mix] | |
-| 24 | `Converged` | bool | | | | [Rust: not a mix] | |
+| 24 | `Converged` | bool | | | | [Rust: not a mix; a search's row: of the fit it ended on, whether or not the search met its tolerance, which its lamp says] | |
 | 25 | `Date` | `timestamp[:16]` with `T` replaced by a space [Rust: sorted by the instant the date names, by its UTC offset where it has one, else as local time (15.6)] | | | | | |
 | 26 | `Worst point` [Rust] | where `max_deviation` is (12.3): the x/c of `points[worst_point]` along the chord (12.3 [Rust]; `.3f`) and its side, `0.570, upper` / `0.570, lower`, or `nose`; sorted by the x/c | | | | not a mix | `Where the max deviation is: the x/c of the point farthest from the curve, along the chord, and its side` |
 | 27 | `Curvature extrema` [Rust] | report value (12.2) | | | | degree >= 2 | `The peaks and dips of the curvature along the curve (wiggles)` |

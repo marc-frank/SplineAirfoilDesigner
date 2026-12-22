@@ -283,16 +283,16 @@ impl Projects {
         ended_on.or_else(|| self.runs().iter().rfind(|r| r.search == Some(search.number)))
     }
 
-    /// A search as a run: its settings, the fit it ended on, and the
-    /// search's own effort and outcome. `reached`: the control points it
-    /// reached (its row) rather than its start count (its settings).
+    /// A search as a run: its settings, the fit it ended on (which
+    /// converged or not, whether or not the search met its tolerance), and
+    /// the search's own effort and whether it was cancelled. `reached`: the
+    /// control points and the degree of that fit (its row) rather than those
+    /// it started from (its settings); a search of Bézier sections changes
+    /// both.
     pub fn search_as_run(&self, search: &Search, reached: bool) -> Option<Run> {
         let mut run = self.search_result(search)?.clone();
         let outcome = &search.outcome;
-        run.spline_config = search.spline_config.clone();
-        if reached {
-            run.spline_config.num_control_points = outcome.control_points;
-        }
+        run.spline_config = if reached { search.derived_fit_settings(&run.result).0 } else { search.spline_config.clone() };
         run.optimization_config = search.optimization_config.clone();
         run.timestamp = search.timestamp.clone();
         run.number = search.number;
@@ -302,7 +302,6 @@ impl Projects {
         r.num_iterations = outcome.fits;
         r.num_evaluations = outcome.evaluations;
         r.elapsed_seconds = outcome.seconds;
-        r.converged = outcome.met;
         r.cancelled = outcome.cancelled;
         Some(run)
     }
