@@ -2879,7 +2879,7 @@ fn the_curvature_points_are_marked() {
 /// the comb drawn with each.
 #[test]
 fn acceleration_and_jerk_are_exact_beside_the_knots() {
-    use crate::overlays::{chain_orientation, comb_parameters, comb_values, shown_sign, unit_chord_factor};
+    use crate::overlays::{chain_orientation, comb_parameters, comb_values, shown_sign};
     use spline_airfoil_designer::bspline_varpro::basis::linspace;
     use spline_airfoil_designer::Vec2;
     let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
@@ -2938,7 +2938,7 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
             h.run_steps(3);
             let plot = &h.state().main_plot;
             let teeth = plot.comb_teeth.clone().unwrap();
-            let unit = shown_sign(chain_orientation(&curves), quantity) * unit_chord_factor(teeth.chord, quantity);
+            let unit = shown_sign(chain_orientation(&curves), quantity) * teeth.chord.curvature_factor(quantity);
             for (k, section) in teeth.sections.iter().enumerate() {
                 let places = comb_parameters(&curves[k], plot.comb.density);
                 let largest = places.iter().fold(0.0, |m: f64, &u| m.max((exact(&curves[k], u, quantity) * unit).abs()));
@@ -20412,4 +20412,35 @@ fn a_zoom_under_a_notice_is_as_wide_as_without_it() {
     assert!((shown.width() - 0.1).abs() < 1e-3, "a tenth of the chord: {}", shown.width());
     let at = h.state().main_plot.drawn.probe.expect("the point's ring");
     assert!((at - free(&h).center()).length() < 1.5, "{at:?} in the middle of {:?}", free(&h));
+}
+
+/// The chord line of a symmetric outline whose nose is between two points,
+/// as far from the trailing edge each, is its axis, whichever end the
+/// points are listed from: the chord x/c is measured along (review finding
+/// 456).
+#[test]
+fn the_chord_line_of_a_nose_between_two_points_is_the_axis() {
+    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+    points.remove(40);
+    let back = points.iter().rev().copied().collect();
+    for (listed, points) in [("over the upper side first", points), ("over the lower side first", back)] {
+        let mut h = harness();
+        h.state_mut().set_airfoil(outline(points, "", "nose between", 6), "", "Loaded", false);
+        h.run_steps(4);
+        let app = h.state();
+        let frame = crate::plots::profile_frame(app.regions.profile, app.main_plot.left_gutter());
+        // The dashes of the chord line: in rule, inside the plot's frame.
+        let rule = app.palette.rule;
+        let mut ends: Vec<egui::Pos2> = vec![];
+        for s in h.output().shapes.iter().filter(|s| frame.expand(1.0).contains_rect(s.clip_rect)) {
+            if let egui::Shape::LineSegment { points, stroke } = &s.shape {
+                if stroke.color == rule {
+                    ends.extend(points);
+                }
+            }
+        }
+        assert!(ends.len() > 10, "{listed}: the chord line is drawn");
+        let (low, high) = ends.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), q| (l.min(q.y), h.max(q.y)));
+        assert!(high - low < 0.05, "{listed}: the chord line leans by {} points", high - low);
+    }
 }

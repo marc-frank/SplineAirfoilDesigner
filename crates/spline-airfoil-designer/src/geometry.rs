@@ -3,11 +3,11 @@
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::shared_junctions;
 use bspline_varpro::corners::{clear_corners, farthest_place, smoothest_between};
-pub use bspline_varpro::airfoil::{chord_length, Chord};
+pub use bspline_varpro::airfoil::Chord;
 pub use bspline_varpro::corners::{corners, Corner, Place};
 
 use crate::models::SplineConfig;
-use crate::{bail, Result, Vec2};
+use crate::{bail, BSpline, Result, Vec2};
 
 /// How a tie between two points for a junction is settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,10 +81,23 @@ impl ChordFrame {
     /// round). Points with no chord (too few, or all at the trailing-edge
     /// midpoint) are measured as they are.
     pub fn of(points: &[Vec2]) -> ChordFrame {
-        match Chord::of(points) {
-            Some(chord) => ChordFrame { length: chord.length(), chord: Some(chord) },
-            None => ChordFrame::UNIT,
-        }
+        ChordFrame::on(Chord::of(points))
+    }
+
+    /// The chord frame of fitted curves, a chain in Selig order (either way
+    /// round), on their own chord ([`Chord::of_curves`]); without one, as
+    /// they are.
+    pub fn of_curves(curves: &[BSpline]) -> ChordFrame {
+        ChordFrame::on(Chord::of_curves(curves))
+    }
+
+    fn on(chord: Option<Chord>) -> ChordFrame {
+        chord.map_or(ChordFrame::UNIT, |c| ChordFrame { length: c.length(), chord })
+    }
+
+    /// The chord itself; none of points or curves without one.
+    pub fn chord(&self) -> Option<Chord> {
+        self.chord
     }
 
     /// Whether `points` lie at unit chord and level, so that their axes
