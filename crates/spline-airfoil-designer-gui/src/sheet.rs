@@ -540,10 +540,10 @@ impl App {
         if width < size::NOTICE_MIN_WIDTH {
             return None;
         }
-        // Whole inside the plot's frame, or not at all: it never covers the
-        // legend strip or the trace below the profile.
+        // Whole in its half of the plot's frame, or not at all: the airfoil
+        // has the rest, and the legend strip and the trace are not covered.
         let tall = crate::report::notice_height(ui, &notice, width, Some(3)) + 2.0 * (pad + 1.0);
-        if tall > area.height() - 2.0 * margin {
+        if margin + tall + size::CONTROL_GAP > crate::plots::notice_room(area) {
             return None;
         }
         let at = area.min + egui::vec2(margin, margin);

@@ -14147,6 +14147,40 @@ fn clear_of_the_notice(h: &Harness<'static, App>, at: &str) {
     assert!(drawn.key_rect.is_none_or(|k| !k.intersects(notice)), "the key {:?} clear of the notice {notice:?} at {at}", drawn.key_rect);
 }
 
+/// In a window too low for a notice over the airfoil, the notice does not
+/// float: at the least size of the window, in English and in German, where
+/// its text is longer, nothing covers the airfoil just fitted. As the window
+/// grows it floats from where it and the airfoil each have half of the frame.
+#[test]
+fn a_notice_leaves_the_airfoil_half_of_the_profile() {
+    for language in [crate::i18n::Language::English, crate::i18n::Language::German] {
+        let [w, least] = crate::theme::size::MIN_WINDOW;
+        let mut h = harness_of(w, least);
+        h.state_mut().set_language(language);
+        h.state_mut().new_naca_airfoil("4415", 41, true);
+        {
+            let s = &mut h.state_mut().settings;
+            (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        assert!(!h.state().notices().is_empty());
+        assert_eq!(h.state().regions.notice, None, "{language:?}");
+        let mut floated = false;
+        for ht in (420..=900).step_by(40) {
+            h.set_size(egui::vec2(w, ht as f32));
+            h.run_steps(4);
+            if h.state().regions.notice.is_some() {
+                clear_of_the_notice(&h, &format!("{language:?} {ht}"));
+                floated = true;
+            }
+        }
+        assert!(floated, "{language:?}");
+        h.state_mut().set_language(crate::i18n::Language::English);
+    }
+}
+
 /// A fit cancelled before it ended says so, with [Fit again], which fits
 /// its settings again.
 #[test]
@@ -14307,10 +14341,15 @@ fn the_status_line_menus_and_notices_in_their_states() {
         shot(&mut h, &format!("p7_{size}_log_errors"));
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
-        // The report column folded: the notice floats over the profile.
+        // The report column folded: the notice floats over the profile where
+        // half of the profile holds it.
         h.state_mut().set_report_column(false);
         h.run_steps(3);
-        clear_of_the_notice(&h, &size);
+        if ht == 950.0 {
+            clear_of_the_notice(&h, &size);
+        } else {
+            assert_eq!(h.state().regions.notice, None, "at {size}");
+        }
         shot(&mut h, &format!("p7_{size}_floating"));
         h.state_mut().set_report_column(true);
         h.run_steps(2);

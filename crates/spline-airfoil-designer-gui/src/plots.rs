@@ -440,6 +440,13 @@ pub fn profile_frame(outer: Rect, left: f32) -> Rect {
     Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
 }
 
+/// How far down from the top of the profile's `frame` a floating notice may
+/// reach, the gap under it included: the other half is the airfoil's, which
+/// is fitted below the notice.
+pub fn notice_room(frame: Rect) -> f32 {
+    frame.height() / 2.0
+}
+
 /// Shows a framed plot and returns its response; `paint` draws the items.
 pub fn show_plot(
     ui: &mut Ui,
@@ -501,7 +508,7 @@ pub fn show_plot(
     // its band clear, in every view the user has not zoomed or panned
     // (those fit their data again when the band changes); a view the user
     // moved is theirs, and its autoscale keeps the band clear.
-    let clear_top = if profile { view.clear_below.map_or(0.0, |y| (y - frame.top()).clamp(0.0, frame.height() / 2.0).round()) } else { 0.0 };
+    let clear_top = if profile { view.clear_below.map_or(0.0, |y| (y - frame.top()).max(0.0).round()) } else { 0.0 };
     if (clear_top - view.clear_top).abs() >= 1.0 {
         view.clear_top = clear_top;
         if !view.moved && view.home.is_some() {
