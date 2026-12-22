@@ -671,11 +671,14 @@ pub(super) fn decode_optimization_config(json: &Json, place: &str) -> Result<(Op
     let default_placement = if tolerance.is_none() { "uniform" } else { "free" };
     let knot_placement: KnotPlacement =
         placement_from_value(part.text_or("knot_placement", default_placement)?).map_err(|e| part.error(e.0.trim_end_matches('.')))?;
+    // Constrained LSQ was Direct LSQ with arc-length parameters, and its
+    // files have no key that says so.
+    let default_parameterization = if stored.eq_ignore_ascii_case("constrained-lsq") { "arc_length" } else { "centripetal" };
     let config = OptimizationConfig {
         optimizer,
         optimize_le_position: part.bool_or("optimize_le_position", false)?,
         smoothing_weight: part.float_or("smoothing_weight", 1e-3)?,
-        parameterization: Parameterization::from_value(part.text_or("parameterization", "centripetal")?).map_err(|e| part.error(e.0))?,
+        parameterization: Parameterization::from_value(part.text_or("parameterization", default_parameterization)?).map_err(|e| part.error(e.0))?,
         tolerance,
         tolerance_metric: ToleranceMetric::from_value(part.text_or("tolerance_metric", "max_deviation")?).map_err(|e| part.error(e.0))?,
         knot_placement,

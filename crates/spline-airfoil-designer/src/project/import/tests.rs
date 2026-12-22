@@ -9,7 +9,7 @@ use super::*;
 use crate::analysis::{fit_report, Report};
 use crate::geometry::tests::saratov;
 use crate::geometry::{Place, Seam};
-use crate::models::{IterationRecord, Junction, ToleranceMetric};
+use crate::models::{IterationRecord, Junction, OptimizationConfig, ToleranceMetric};
 use crate::project::v3::{open, project_bytes, Opened, FORMAT_VERSION};
 use crate::project::legacy::{format2::project_text, number_runs, parse_project};
 use crate::Vec2;
@@ -480,6 +480,39 @@ fn a_curve_that_is_none_is_an_error_at_its_place() {
         import.finish().unwrap_err().0,
         "Airfoil 1 (naca0012), run 1 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.)."
     );
+}
+
+/// [`V2`] with a change, imported.
+fn v2_with(change: impl Fn(&mut serde_json::Value)) -> Result<LoadedProject> {
+    let mut json: serde_json::Value = serde_json::from_slice(V2).unwrap();
+    change(&mut json);
+    let Ok(Opened::Older(import)) = open(json.to_string().into_bytes()) else { panic!("not to the import") };
+    import.finish()
+}
+
+/// Constrained LSQ was Direct LSQ with arc-length parameters, which its
+/// files do not say: its runs are shown with them. A run of Direct LSQ that
+/// does not say was centripetal (review finding 211).
+#[test]
+fn a_constrained_lsq_run_has_arc_length_parameters() {
+    use crate::models::{OptimizerType, Parameterization};
+    for (stored, given, parameterization) in [
+        ("constrained-lsq", None, Parameterization::ArcLength),
+        ("Constrained-LSQ", None, Parameterization::ArcLength),
+        ("constrained-lsq", Some("centripetal"), Parameterization::Centripetal),
+        ("direct-lsq", None, Parameterization::Centripetal),
+        ("direct-lsq", Some("arc_length"), Parameterization::ArcLength),
+    ] {
+        let loaded = v2_with(|j| {
+            let options = j["optimization_runs"][1]["optimization_config"].as_object_mut().unwrap();
+            options.insert("optimizer".into(), stored.into());
+            options.remove("parameterization");
+            options.extend(given.map(|g| ("parameterization".to_string(), g.into())));
+        })
+        .unwrap();
+        let options = &run(&loaded.project, 2).optimization_config;
+        assert_eq!((options.optimizer, options.parameterization), (OptimizerType::DirectLsq, parameterization), "{stored} {given:?}");
+    }
 }
 
 /// A continuity that is none of G0 to G3, which the reader of before reads
