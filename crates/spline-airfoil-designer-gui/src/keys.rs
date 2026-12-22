@@ -138,6 +138,8 @@ pub const GROUPS: [Group; 13] = [
             ("keys-dialog-cancel", "Esc"),
             ("keys-dialog-tab", "Tab, Shift+Tab"),
             ("keys-dialog-space", "Space"),
+            ("keys-dialog-page", "Page Down, Page Up"),
+            ("keys-dialog-ends", "Home, End"),
             ("keys-dialog-copy-mistake", "Ctrl+C"),
         ],
     },

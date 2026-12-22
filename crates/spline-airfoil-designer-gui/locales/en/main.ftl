@@ -396,6 +396,8 @@ keys-dialog-accept = Activate default button
 keys-dialog-cancel = Cancel and close dialog
 keys-dialog-tab = Next or previous control
 keys-dialog-space = Press focused button or toggle checkbox
+keys-dialog-page = Scroll a long text or list by a page
+keys-dialog-ends = Scroll a long text or list to its start or end (not while typing)
 keys-dialog-copy-mistake = Copy the highlighted file mistake
 
 keys-group-prefs-temp = Preferences: theme temperature

@@ -15453,6 +15453,52 @@ fn the_menu_brings_keyboard_shortcuts_to_the_front() {
     assert_eq!(choose(), filter);
 }
 
+/// Page Down and Page Up move a dialog's scrolled text by what is in view,
+/// Home and End to its ends unless a text field has the caret, whose keys
+/// they are: the list of shortcuts, the font licence and the release
+/// notes. Review finding 102.
+#[test]
+fn the_keys_scroll_a_dialog_s_text() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    let first = format!("{}: Ctrl+O", crate::i18n::s("keys-open-any"));
+    let notes = "- A line of the notes\n".repeat(80);
+    let release = crate::update::Release { version: "9.9.9".into(), notes, file: None };
+    let update = crate::dialogs::Dialog::Update(crate::update::UpdateDialog { release, download: None, failed: None });
+    for (dialog, text) in [(None, first.as_str()), (Some(crate::dialogs::Dialog::About { licence: true }), "SIL OPEN FONT LICENSE"), (Some(update), "A line of the notes")] {
+        let list = dialog.is_none();
+        match dialog {
+            Some(dialog) => h.state_mut().dialog = Some(dialog),
+            None => h.state_mut().shortcuts_to_front(),
+        }
+        h.run_steps(6);
+        let top = |h: &Harness<'static, App>| h.query_all_by_label_contains(text).next().expect(text).rect().top();
+        let mut at = |k: egui::Key| {
+            key(&mut h, k, egui::Modifiers::NONE);
+            h.run_steps(3);
+            top(&h)
+        };
+        let start = at(egui::Key::PageUp);
+        if list {
+            assert_eq!(at(egui::Key::End), start, "End is the filter's, which has the caret");
+        }
+        let down = at(egui::Key::PageDown);
+        assert!(down < start - 100.0, "{text}: Page Down {start} to {down}");
+        assert_eq!(at(egui::Key::PageUp), start, "{text}: Page Up");
+        if list {
+            // On to Close.
+            at(egui::Key::Tab);
+        }
+        let end = at(egui::Key::End);
+        assert!(end < down, "{text}: End {end}");
+        assert_eq!(at(egui::Key::PageDown), end, "{text}: no further than the end");
+        assert_eq!(at(egui::Key::Home), start, "{text}: Home");
+        (h.state_mut().dialog, h.state_mut().shortcuts) = (None, None);
+        h.run_steps(2);
+    }
+}
+
 /// F1 opens Keyboard shortcuts, which finds a key by its action or the
 /// key itself, and leaves the window live; F1 again closes it.
 #[test]
