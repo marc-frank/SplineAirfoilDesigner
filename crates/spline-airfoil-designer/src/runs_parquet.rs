@@ -359,7 +359,7 @@ mod tests {
         for (i, row) in reader.get_row_iter(None).unwrap().enumerate() {
             let row = row.unwrap();
             for (name, field) in row.get_column_iter() {
-                if ["Max deviation", "RMS deviation", "Worst point", "Worst point side"].contains(&name.as_str()) {
+                if ["Max deviation", "RMS deviation", "Worst point", "Worst point side", "Runs back"].contains(&name.as_str()) {
                     assert!(i != mix || matches!(field, Field::Null), "{name}: {field:?}");
                 }
             }

@@ -63,6 +63,8 @@ impl Cell {
 enum Format {
     Plain,
     Spec(&'static str),
+    /// [`Self::Spec`], a value of 0 said as "0".
+    OrZero(&'static str),
     /// The largest of this measure at the run's junctions. The text of a
     /// run's cell ([`row`]) says 0 where it cannot be told from zero, as the
     /// report does ([`Report::resolved_junctions`]); the cell keeps it as
@@ -228,7 +230,7 @@ fn junction_caution(r: &Run, _of: Of) -> Cell {
     fairness(r, jumps, Cell::Bool)
 }
 
-pub const COLUMNS: [Column; 36] = [
+pub const COLUMNS: [Column; 37] = [
     Column {
         name: "Run",
         tooltip: "Order in which the runs were done; a number stays when other runs are deleted",
@@ -570,6 +572,15 @@ Per junction of a run that had one says so",
         value: |r, _| alignment(r.aligned_to()),
         applies: always,
     },
+    Column {
+        name: "Runs back",
+        tooltip: "How far the curve runs back on itself between two neighbouring points at most, in chords (0: it runs forward), which the deviations at the points do not show",
+        log: true,
+        format: Format::OrZero(".2e"),
+        kind: Kind::Real,
+        value: |r, _| measured(r, |report| report.run_back, |back| Cell::Float(back.map_or(0.0, |(_, distance)| distance))),
+        applies: deviates,
+    },
 ];
 
 /// The Alignment cell of a run, or of an airfoil's row, aligned to `to`.
@@ -592,7 +603,7 @@ const _: () = assert!(matches!(COLUMNS[ALIGNMENT_COLUMN].name.as_bytes(), b"Alig
 
 /// The order of the columns of a log with no order of its own saved:
 /// results first (Logbook section 7.4), then how the run was made.
-pub const DEFAULT_ORDER: [&str; 36] = [
+pub const DEFAULT_ORDER: [&str; 37] = [
     "Run",
     "Airfoil",
     "Max deviation",
@@ -606,6 +617,7 @@ pub const DEFAULT_ORDER: [&str; 36] = [
     "Converged",
     "Time",
     "Worst point",
+    "Runs back",
     "Curvature extrema",
     "Inflections",
     "Max curvature",
@@ -687,6 +699,7 @@ fn shown(name: &str) -> (&'static str, &'static str) {
         "Junction Δκ" => ("core-column-junction-curvature-jump", "core-column-junction-curvature-jump-tip"),
         "Junction Δ dκ/ds" => ("core-column-junction-slope-jump", "core-column-junction-slope-jump-tip"),
         "Junction caution" => ("core-column-junction-caution", "core-column-junction-caution-tip"),
+        "Runs back" => ("core-column-runs-back", "core-column-runs-back-tip"),
         "Alignment" => ("core-column-alignment", "core-column-alignment-tip"),
         _ => unreachable!("a column of COLUMNS: {name}"),
     }
@@ -722,7 +735,7 @@ impl Column {
             (Cell::Bool(b), _) => crate::i18n::t(if *b { "core-cell-yes" } else { "core-cell-no" }),
             (Cell::Float(v), Format::Duration) => format_duration(*v),
             (Cell::Float(v), Format::Spec(spec)) => number(*v, spec),
-            (Cell::Float(v), Format::Junctions(spec, _)) => jump_text(*v, spec),
+            (Cell::Float(v), Format::Junctions(spec, _) | Format::OrZero(spec)) => jump_text(*v, spec),
             (Cell::Int(i), _) => i.to_string(),
             (Cell::Float(v), Format::Plain) => crate::bspline_varpro::numfmt::shortest(*v),
             (Cell::Text(t), _) | (Cell::Keyed(_, t), _) => t.clone(),
@@ -798,7 +811,7 @@ mod tests {
         let fit = Run { mix: None, ..(**mix).clone() };
         let of = Of::airfoil(project.airfoil(mix.airfoil));
         let solver = ["Iterations", "Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
-        let measured = ["Max deviation", "RMS deviation", "Worst point"];
+        let measured = ["Max deviation", "RMS deviation", "Worst point", "Runs back"];
         for column in &COLUMNS {
             let (of_mix, of_fit) = (column.cell(mix, of), column.cell(&fit, of));
             if solver.contains(&column.name) || measured.contains(&column.name) {

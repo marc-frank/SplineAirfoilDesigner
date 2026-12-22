@@ -7762,7 +7762,7 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     std::fs::write(&path, PYTHON).unwrap();
     let mut h = harness();
     assert!(h.state_mut().open_project(&path));
-    let named = ["Curvature extrema", "Inflections", "Max curvature", "Roughness", "Junction gap", "Junction Δκ", "Junction caution", "Worst point"]
+    let named = ["Curvature extrema", "Inflections", "Max curvature", "Roughness", "Junction gap", "Junction Δκ", "Junction caution", "Worst point", "Runs back"]
         .map(|name| crate::runs::column_named(name).unwrap_or_else(|| panic!("{name}")));
     let cells = |h: &mut Harness<'static, App>| -> Vec<Vec<Cell>> {
         // The runs' rows (the airfoil's folder has no measures of its own).
@@ -7784,7 +7784,7 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     h.run_steps(2);
     let after = cells(&mut h);
     assert!(after.iter().all(|row| row.iter().all(|c| *c != Cell::Blank)), "{after:?}");
-    assert!(after.iter().all(|row| matches!(row[6], Cell::Bool(_)) && matches!(row[7], Cell::Keyed(..))), "{after:?}");
+    assert!(after.iter().all(|row| matches!(row[6], Cell::Bool(_)) && matches!(row[7], Cell::Keyed(..)) && matches!(row[8], Cell::Float(_))), "{after:?}");
     assert!(!h.state().projects.modified, "measures do not make the project unsaved");
     // Each run's report has every measure, as a fit of this version has.
     for run in h.state().projects.runs() {
@@ -7821,7 +7821,7 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
         h.run_steps(3);
     }
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("\"curvature_slope\":[") && text.contains("\"worst_point\":") && text.contains("\"shape\":{"));
+    assert!(text.contains("\"curvature_slope\":[") && text.contains("\"worst_point\":") && text.contains("\"run_back\":") && text.contains("\"shape\":{"));
     let mut again = harness();
     assert!(again.state_mut().open_project(&path));
     again.run_steps(2);
@@ -20095,7 +20095,7 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
         }
     }
     assert!(back > 1e-2, "{back}");
-    let (point, distance) = h.state().report_panel.as_ref().and_then(|p| p.run_back).expect("the report finds it");
+    let (point, distance) = run.result.report.as_ref().unwrap().run_back.flatten().expect("the run keeps it");
     assert!(distance > 1e-2 && point > h.state().airfoil.as_ref().unwrap().coordinates.len() / 2, "{point} {distance}");
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
@@ -20139,6 +20139,13 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.run_steps(4);
-    assert_eq!(h.state().report_panel.as_ref().map(|p| p.run_back), Some(None));
-    assert!(!painted_texts(&h).iter().any(|t| t == "Runs back"));
+    let forward = h.state().projects.runs().last().cloned().unwrap();
+    assert_eq!(forward.result.report.as_ref().unwrap().run_back, Some(None));
+    assert!(!painted_texts(&h).iter().any(|t| t.starts_with("after the point at x")));
+    // The log says the same of both runs, from what the runs keep.
+    let column = crate::runs::column_named("Runs back").unwrap();
+    let table = h.state_mut().table();
+    let cell = |number: u32| &table.rows.iter().find(|(row, _)| *row == Row::Run(number)).expect("its row").1[column];
+    assert_eq!(*cell(run.number), (crate::runs::Cell::Float(distance), spline_airfoil_designer::formatting::number(distance, ".2e")));
+    assert_eq!(*cell(forward.number), (crate::runs::Cell::Float(0.0), "0".to_string()));
 }

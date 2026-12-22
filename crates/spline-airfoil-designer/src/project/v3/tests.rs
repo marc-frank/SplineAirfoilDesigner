@@ -107,6 +107,7 @@ fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64
         worst_point: deviations.1,
         rms_deviation: deviations.2,
         section_max_deviation: deviations.3.to_vec(),
+        run_back: Some(None),
         control_points: 0,
         section_control_points: vec![],
         section_interior_knots: vec![],
@@ -266,6 +267,9 @@ fn golden() -> ProjectFile {
         &run2.optimization_config,
     ));
 
+    // Written before how far the curve runs back was kept.
+    run2.result.report.as_mut().unwrap().run_back = None;
+
     let mut run3 = plain(3, &wedge, "2026-12-07T10:35:51.020871+01:00", settings(5, 2, ContinuityMode::G2, OptimizerType::VarPro), cut(&[4], &[4]));
     run3.result = fitted(
         vec![points(&[1.0, 0.0, 0.74, 0.0262, 0.5, 0.0538, 0.24, 0.0251, 0.0, 0.0]), points(&[0.0, 0.0, 0.24, -0.0251, 0.5, -0.0538, 0.74, -0.0262, 1.0, 0.0])],
@@ -283,6 +287,7 @@ fn golden() -> ProjectFile {
         &run3.optimization_config,
     ));
     sized(&mut run3, &[[4.31, 210.7]]);
+    run3.result.report.as_mut().unwrap().run_back = Some(Some((5, 0.0021)));
 
     let (spline_config, mut optimization_config) = settings(4, 1, ContinuityMode::G3, OptimizerType::VarPro);
     optimization_config.tolerance = Some(0.0005);
@@ -409,12 +414,14 @@ fn golden() -> ProjectFile {
 
 /// The project the golden file of format 3 holds: the golden project
 /// without its mix, as release 0.3 saved it, its curvature measures of
-/// the first measuring.
+/// the first measuring and no run-back measured.
 fn golden3() -> ProjectFile {
     let p = golden();
     let first_measuring = |run: &Arc<Run>| {
         let mut run = run.as_ref().clone();
-        run.result.report.as_mut().and_then(|r| r.fairness.as_mut()).unwrap().version = 1;
+        let report = run.result.report.as_mut().unwrap();
+        report.run_back = None;
+        report.fairness.as_mut().unwrap().version = 1;
         Arc::new(run)
     };
     ProjectFile {
@@ -439,13 +446,15 @@ fn the_golden_file_reads_into_its_project_and_back() {
     // A report says where its worst point is and counts the inflections;
     // run 2's, written before it did, has neither, and is saved without.
     let report = |n: u32| p.run(n).unwrap().result.report.as_ref().unwrap();
+    // How far its curve runs back, null where it runs forward.
+    assert_eq!([1, 2, 3].map(|n| report(n).run_back), [Some(None), None, Some(Some((5, 0.0021)))]);
     let measures = |n: u32| (report(n).worst_point, report(n).fairness.as_ref().unwrap().inflections);
     assert_eq!(
         [1, 2, 3, 4, 5].map(measures),
         [(Some(3), Some(0)), (None, None), (Some(5), Some(0)), (Some(2), Some(2)), (Some(6), Some(0))]
     );
     let run2 = golden_text().lines().find(|l| l.starts_with("{\"number\":2,")).unwrap();
-    assert!(!run2.contains("worst_point") && !run2.contains("inflections"));
+    assert!(!run2.contains("worst_point") && !run2.contains("run_back") && !run2.contains("inflections"));
     // Its fits are runs of their search, in the order of their numbers.
     assert_eq!(p.fits_of(1).map(|r| r.number).collect::<Vec<_>>(), [4, 5]);
     assert_eq!(p.runs_of(AirfoilKey(2)).map(|r| r.number).collect::<Vec<_>>(), [3, 4, 5]);
@@ -940,6 +949,17 @@ impl Dice {
             },
             rms_deviation: self.float(),
             section_max_deviation: (0..sections).map(|_| self.float()).collect(),
+            run_back: match self.next() % 3 {
+                0 => {
+                    self.note("run-back absent");
+                    None
+                }
+                1 => {
+                    self.note("run-back null");
+                    Some(None)
+                }
+                _ => Some(Some((self.int(0, points - 1), self.float()))),
+            },
             control_points: 0,
             section_control_points: vec![],
             section_interior_knots: vec![],
@@ -1274,6 +1294,8 @@ fn random_projects_read_back_bit_for_bit() {
             "no cut",
             "per junction",
             "rms_error",
+            "run-back absent",
+            "run-back null",
             "sections other than the settings'",
             "shape absent",
             "shape null",
@@ -1825,6 +1847,10 @@ fn every_refusal_names_its_place() {
         (
             golden_edit("{\"number\":4,", "\"worst_point\":2", "\"worst_point\":4294967295"),
             "Airfoil 2 (wedge10), search 1, fit 4 report: 'worst_point' is point 4294967295, not one of an outline of 9 points.",
+        ),
+        (
+            golden_edit(first_run, "\"run_back\":null", "\"run_back\":{\"point\":9,\"distance\":0.1}"),
+            "Airfoil 1 (naca0012), run 1 report: 'run_back.point' is point 9, not one of an outline of 9 points.",
         ),
         (
             golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":9").replacen("[0.00071834,0.00069915]", "[0.00071834]", 1),

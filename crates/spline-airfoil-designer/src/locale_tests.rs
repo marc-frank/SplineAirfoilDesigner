@@ -17,6 +17,7 @@ fn report() -> Report {
         worst_point: Some(3),
         rms_deviation: 3.5e-5,
         section_max_deviation: vec![1.25e-4, 9.0e-5],
+        run_back: Some(Some((3, 2e-3))),
         control_points: 19,
         section_control_points: vec![10, 10],
         section_interior_knots: vec![4, 4],
@@ -90,7 +91,7 @@ fn english_is_as_it_was() {
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
     let r = report();
     assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
-    let text = r.text("e387", &[], false, &[]);
+    let text = r.text("e387", &[], false, None);
     for line in [
         "RMS tolerance\t1.000e-04 (met)",
         "Rounding error of the data\t3.50e-04 (tolerance is below the data rounding)",
@@ -131,12 +132,12 @@ fn search_messages_are_stored_in_english_and_read_back() {
 fn the_texts_come_from_the_catalog() {
     with_locale(Locale::Pseudo, || {
         let r = report();
-        for row in r.rows(&[]) {
+        for row in r.rows(None) {
             assert!(outside_markers(row.label).is_empty(), "{}", row.label);
         }
         let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic() && *c != 'e').collect::<String>();
         assert_eq!(letters(&r.summary_line()), "");
-        assert_eq!(letters(&r.text("", &[], false, &[])), "ΔκΔdκds");
+        assert_eq!(letters(&r.text("", &[], false, None)), "ΔκΔdκds");
         for column in &COLUMNS {
             assert!(outside_markers(column.label()).is_empty(), "{}", column.name);
             assert!(outside_markers(column.help()).is_empty(), "{}", column.name);
@@ -155,7 +156,7 @@ fn german_says_it_in_german() {
         assert_eq!(ToleranceMetric::MaxDeviation.label(), "Maximale Abweichung");
         assert_eq!(ToleranceMetric::MaxDeviation.name(), "Max deviation");
         let r = report();
-        assert!(r.text("e387", &[], false, &[]).lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387", &[], false, &[]));
+        assert!(r.text("e387", &[], false, None).lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387", &[], false, None));
         let finding =
             Finding { mistake: Mistake::Repeated { times: 1 }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
         assert_eq!(finding.description(), "Steht zweimal hintereinander");
