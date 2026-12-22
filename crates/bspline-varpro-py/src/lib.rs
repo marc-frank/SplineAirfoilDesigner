@@ -287,7 +287,7 @@ impl Fit {
         }
         out.set_item("junctions", junctions)?;
         let radius = airfoil::leading_edge_radius(&curves);
-        if curves.len() >= 2 && !radius.is_nan() {
+        if !radius.is_nan() {
             out.set_item("leading_edge_radius", radius)?;
         }
         if let Ok(shape) = airfoil::thickness_and_camber(&curves) {

@@ -87,6 +87,12 @@ def test_measure_reports_thickness_camber_and_junctions(naca2412):
     assert "worst_point" not in m
 
 
+def test_measure_gives_the_leading_edge_radius_of_one_section(naca2412):
+    # NACA 2412's is 1.1019 * 0.12^2 of its chord.
+    m = bv.fit_airfoil(naca2412, 1e-4, sections=1, decimals=6).measure()
+    assert m["leading_edge_radius"] == pytest.approx(0.0159, rel=0.1)
+
+
 def test_measure_gives_the_worst_point_of_the_points(naca2412):
     fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
     moved = list(naca2412)
