@@ -20479,11 +20479,13 @@ fn a_zoom_under_a_notice_is_as_wide_as_without_it() {
     assert_eq!(h.state().main_plot.view.zoom_readout.as_deref(), Some("Zoomed 20 times"));
     let at = h.state().main_plot.drawn.worst.expect("the worst point's target");
     assert!((at - free(&h).center()).length() < 1.5, "{at:?} in the middle of {:?}", free(&h));
-    // The trace shows the stations of the points in that view.
+    // The trace shows the stations of the points in that view, of the
+    // worst point's side (both sides are in it at this trailing edge).
+    let worst = h.state_mut().worst_point().unwrap();
     let inside = h.state().main_plot.data_in(&after);
     let (lo, hi) = h.state().trace.drawn.view;
     let app = h.state();
-    let stations: Vec<f64> = inside.iter().map(|&i| app.trace.station_of(i, &app.main_plot).unwrap()).collect();
+    let stations: Vec<f64> = inside.iter().filter(|&&i| (i > 40) == (worst > 40)).map(|&i| app.trace.station_of(i, &app.main_plot).unwrap()).collect();
     assert!(!stations.is_empty() && stations.iter().all(|s| (lo..=hi).contains(s)), "{stations:?} in {lo}..{hi}");
     // Show the point: a tenth of the chord, which is 1.
     let worst = h.state_mut().worst_point().unwrap();
@@ -21406,5 +21408,42 @@ fn a_compared_run_leaves_the_deviation_channel_where_it_leaves_the_scale() {
     for k in [0, 1] {
         let dashes = compared_dashes(&h, k);
         assert!(dashes.len() < 2000, "channel {k}: {} dashes", dashes.len());
+    }
+}
+
+/// For a worst point near a thin trailing edge the profile's view holds
+/// points of both sides, whose stations lie at the two ends of the axis: Z
+/// zooms the trace to the stretch round the worst point alone (review
+/// finding 314).
+#[test]
+fn z_zooms_the_trace_to_a_worst_point_near_a_thin_trailing_edge() {
+    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0006", true).unwrap().points(61);
+    for lower in [false, true] {
+        let k = points.iter().position(|q| q.x < 0.98).unwrap();
+        let k = if lower { points.len() - 1 - k } else { k };
+        let whole = points[k];
+        points[k].y += if lower { -0.002 } else { 0.002 };
+        let mut h = harness();
+        h.state_mut().set_motion(0, 0);
+        assert!(h.state_mut().set_airfoil(outline(points.clone(), "", "thin", 6), "", "Loaded", false));
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.run_steps(3);
+        let worst = h.state_mut().worst_point().unwrap();
+        assert!(points[worst].x > 0.95 && (worst > 61) == lower, "near the trailing edge: {:?}", points[worst]);
+        key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+        h.run_steps(4);
+        let app = h.state();
+        let inside = app.main_plot.data_in(&app.main_plot.view.shown.unwrap());
+        assert!(inside.iter().any(|&i| i < 61) && inside.iter().any(|&i| i > 61), "both sides in view: {inside:?}");
+        let (lo, hi) = app.trace.drawn.view;
+        let station = |i: usize| app.trace.station_of(i, &app.main_plot).unwrap();
+        assert!(hi - lo < 0.5 && (lo..=hi).contains(&station(worst)), "{lo}..{hi}, the worst at {}", station(worst));
+        for &i in inside.iter().filter(|&&i| (i > 61) == lower) {
+            assert!((lo..=hi).contains(&station(i)), "point {i} of the worst point's side in {lo}..{hi}");
+        }
+        shot(&mut h, &format!("trace_worst_at_the_trailing_edge_{lower}"));
+        points[k] = whole;
     }
 }
