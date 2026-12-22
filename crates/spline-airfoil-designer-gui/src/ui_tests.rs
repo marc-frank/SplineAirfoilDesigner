@@ -10827,6 +10827,54 @@ fn restore_default_settings_sets_every_field_back() {
     finish(&mut h);
 }
 
+/// A junction's popover stays open while its continuity is chosen, by the
+/// arrows, by a click and by Same as Continuity, each of which leaves the
+/// keys in it, and on a click between its cells or on its title; a click
+/// outside closes it. Review finding 99.
+#[test]
+fn a_junction_s_popover_stays_open_while_a_level_is_chosen() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().settings.geometric = true;
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let same = "Same as Continuity (G3)";
+    let set = |h: &Harness<'static, App>| {
+        assert!(h.query_by_label(same).is_some(), "the popover is open");
+        h.state().settings.per_junction[0].clone().unwrap_or_default()
+    };
+    h.get_by_label("Junction at the nose").focus();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(set(&h), "");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(1);
+    let matrix = focused(&h).expect("the matrix has the keys");
+    for spec in ["G2", "G1"] {
+        key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(set(&h), spec);
+        assert_eq!(focused(&h), Some(matrix), "the matrix keeps the keys");
+    }
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(set(&h), "");
+    assert_eq!(focused(&h), Some(matrix), "the button, no longer available, gives the matrix the keys");
+    // The title, over the matrix, then the cell C1 in the lower row.
+    click_at(&mut h, matrix.1.left() + 10.0, matrix.1.top() - 8.0);
+    h.run_steps(2);
+    assert_eq!(set(&h), "");
+    click_at(&mut h, matrix.1.left() + matrix.1.width() * 0.375, matrix.1.bottom() - 8.0);
+    h.run_steps(2);
+    assert_eq!(set(&h), "C1");
+    let profile = h.state().regions.profile.center();
+    click_at(&mut h, profile.x, profile.y);
+    h.run_steps(2);
+    assert!(h.query_by_label(same).is_none(), "a click outside closes it");
+}
+
 /// A junction popover closes when a fit starts: nothing in the settings
 /// column is edited while a fit runs.
 #[test]
