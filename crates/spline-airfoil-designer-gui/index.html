@@ -39,9 +39,6 @@
     addEventListener("beforeunload", (e) => {
       if (window.splineAirfoilDesignerUnsaved) { e.preventDefault(); e.returnValue = ""; }
     });
-    if ("serviceWorker" in navigator) {
-      addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-    }
   </script>
 </body>
 </html>

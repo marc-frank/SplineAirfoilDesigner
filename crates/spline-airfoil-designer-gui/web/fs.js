@@ -470,6 +470,12 @@
         keys.onsuccess = () => keys.result.filter((id) => !ids.includes(id) && !kept.has(id)).forEach((id) => s.delete(id));
       }).catch(() => {}),
 
+    // Registers web/sw.js for offline use, with the app's version in its
+    // address: each release is a worker of its own, with a cache of its own.
+    workOffline: (version) => {
+      if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?" + version).catch(() => {});
+    },
+
     // The clipboard's text; rejects where the browser does not allow
     // reading it, and on a page not served over https, which has none.
     readClipboard: async () => navigator.clipboard.readText(),

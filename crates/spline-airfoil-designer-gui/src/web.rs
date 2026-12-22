@@ -668,6 +668,12 @@ pub fn decimal_sign() -> Option<String> {
     })
 }
 
+/// Lets the browser keep the files of this version, to start the app from
+/// them offline (web/sw.js).
+pub fn work_offline() {
+    call_sync("workOffline", &[JsValue::from_str(spline_airfoil_designer::VERSION)]);
+}
+
 /// The letters that open the menus of the bar with Alt: web/fs.js keeps
 /// them from the browser.
 pub fn set_menu_letters(letters: &[String]) {

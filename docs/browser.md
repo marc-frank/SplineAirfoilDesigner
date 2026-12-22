@@ -66,5 +66,6 @@ In the browser:
   clipboard nor offline use, and Chrome and Edge no files in place.
 - The page asks before it is closed with unsaved runs or while the browser
   has yet to finish saving the project, works offline after one visit, and
-  can be installed as an app. It carries the same typeface as the desktop
+  can be installed as an app. Offline it is the last release that was kept
+  whole: a release whose files did not all arrive is not used. It carries the same typeface as the desktop
   app, B612 (SIL Open Font License), so it looks the same.
