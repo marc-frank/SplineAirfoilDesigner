@@ -52,7 +52,9 @@ pub struct Projects {
     /// project unsaved. Unlike [`Self::stamp`], the measures the background
     /// measuring hands the project leave it, as they do not make the
     /// project unsaved: a close accepted on it asks nothing again while it
-    /// is the same ([`App::left_behind`]).
+    /// is the same ([`App::left_behind`]), and a save leaves the project
+    /// saved where it is the same as when the save began
+    /// ([`crate::actions::Saving`]).
     pub change: u64,
 }
 
