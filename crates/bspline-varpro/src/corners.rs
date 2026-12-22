@@ -8,6 +8,7 @@
 //! needs.
 
 use crate::airfoil::{outline_size, precision_floor, ROUNDING};
+use crate::chain::{largest_extent, one_point};
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -377,9 +378,13 @@ pub fn rounding(points: &[Vec2]) -> f64 {
 /// their order ([`middle_place`]), which no listing order picks. The middle
 /// of copies apart that is no farther than the ends of the points is no
 /// leading edge: then the place is the copy nearest the middle of them all.
+/// No place is inserted between two points that are one to rounding
+/// ([`one_point`]), as sections that end and start on them share a point:
+/// it is the first of the two.
 ///
 /// The place is the same, with the same point bit for bit, whichever end the
-/// points are listed from, and is mirrored with them.
+/// points are listed from, and is mirrored with them (of points that are one
+/// it is the first listed, the same to rounding).
 pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     let tie = rounding(points).max(ROUNDING * from.norm());
     let same = |p: Vec2, q: Vec2| (p - q).norm() <= tie;
@@ -394,7 +399,8 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
         return Some(Place::Point(0));
     };
     let curve = Smoothest::new(points);
-    let middle = || middle_place(points, &curve, first, last);
+    let extent = largest_extent(points);
+    let middle = || middle_place(points, &curve, first, last, extent);
     if tied.iter().all(|&i| same(points[i], points[first])) {
         if last - first + 1 == tied.len() {
             return Some(Place::Point(first));
@@ -459,7 +465,7 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     }
     tops.dedup_by(|a, b| a.2 == b.2);
     let place_of = |g: usize, p: Vec2| -> Place {
-        if same(p, points[g]) {
+        if same(p, points[g]) || one_point(points[g], points[g + 1], extent) {
             Place::Point(g)
         } else if same(p, points[g + 1]) {
             Place::Point(g + 1)
@@ -477,13 +483,14 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
 /// The place in the middle of points `first` and `last` in their order: the
 /// point halfway between them, or, where that is between two points, the
 /// smoothest curve's point halfway along their gap (the first of the two
-/// where they coincide, one point listed twice). Listed the other way round
+/// where they are one point, [`one_point`], the same to rounding listed the
+/// other way round). Listed the other way round
 /// it is the same place, with the same point bit for bit: the place of tied
 /// points where the curve tells none, so that no listing order picks one of
 /// them.
-fn middle_place(points: &[Vec2], curve: &Smoothest, first: usize, last: usize) -> Place {
+fn middle_place(points: &[Vec2], curve: &Smoothest, first: usize, last: usize, extent: f64) -> Place {
     let (half, odd) = ((first + last) / 2, (first + last) % 2 == 1);
-    if !odd || points[half] == points[half + 1] {
+    if !odd || one_point(points[half], points[half + 1], extent) {
         Place::Point(half)
     } else {
         Place::Inserted { after: half, point: curve.at(half, 0.5) }
@@ -861,6 +868,18 @@ mod tests {
         let mut twice = with_nose.clone();
         twice.insert(80, with_nose[80]);
         assert_eq!(farthest_place(&twice, trailing_edge(&twice)), Some(Place::Point(80)));
+        // So are two a rounding error apart, as a generator writes the nose
+        // at the angles +π and -π: no place lies between them.
+        for y in [7.3e-18, -7.3e-18, 1e-13] {
+            let mut rounded = twice.clone();
+            (rounded[80].y, rounded[81].y) = (y, -y);
+            assert_eq!((rounded[80] - te).norm_squared(), (rounded[81] - te).norm_squared());
+            assert_eq!(farthest_place(&rounded, te), Some(Place::Point(80)), "{y}");
+        }
+        // Nor is the middle of a tie between two such points: it is the
+        // first of them.
+        let middle = points(&[[0.0, 0.0], [0.5, 0.3], [0.5, 0.3 + 1e-15], [1.0, 0.0]]);
+        assert_eq!(farthest_place(&middle, trailing_edge(&middle)), Some(Place::Point(1)));
         // Farthest points as far on either side of where the distance is
         // taken from have no ray between them: the middle of the two, the
         // same place listed either way (it was the first point, which

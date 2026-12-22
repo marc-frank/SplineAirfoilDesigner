@@ -13,17 +13,17 @@ use crate::reparam::Blocks;
 use crate::{bail, Result, Vec2};
 
 /// Whether each section after the first starts at the last point of the one
-/// before (equal within rounding of the data's extent).
+/// before ([`one_point`]).
 pub fn shared_junctions(sections: &[Vec<Vec2>]) -> Vec<bool> {
     let extent = largest_extent(sections.iter().flatten());
-    let tolerance = 1e-12 * extent.max(1e-300);
-    sections
-        .windows(2)
-        .map(|w| {
-            let d = w[0][w[0].len() - 1] - w[1][0];
-            d.x.abs().max(d.y.abs()) <= tolerance
-        })
-        .collect()
+    sections.windows(2).map(|w| one_point(w[0][w[0].len() - 1], w[1][0], extent)).collect()
+}
+
+/// Whether two points of data of this extent ([`largest_extent`]) are one
+/// point: equal within rounding, 1e-12 of the extent on each axis.
+pub fn one_point(a: Vec2, b: Vec2, extent: f64) -> bool {
+    let d = a - b;
+    d.x.abs().max(d.y.abs()) <= 1e-12 * extent.max(1e-300)
 }
 
 /// The largest per-axis range of a point set.
