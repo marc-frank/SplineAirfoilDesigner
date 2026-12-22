@@ -275,8 +275,9 @@ impl App {
         self.airfoil = Some(placed);
     }
 
-    /// A fit of a job starts: the profile's curve and the chart are its,
-    /// empty until its first step.
+    /// A job starts on an airfoil: the profile's curve and the chart are
+    /// empty until a step of it is drawn or a fit finishes. A further fit of
+    /// that airfoil leaves what is there until then too.
     pub(crate) fn show_job_starting(&mut self) {
         self.main_plot.clear_items();
         self.loss.reset();
@@ -285,6 +286,13 @@ impl App {
     /// The running job's latest curves and history.
     pub(crate) fn show_preview(&mut self, curves: Vec<spline_airfoil_designer::BSpline>, history: Vec<Record>) {
         self.main_plot.show_live_curves(curves);
+        self.loss.set_data(history);
+    }
+
+    /// A finished fit of a job over several airfoils: its curves, as the
+    /// airfoil is shown, and its history.
+    pub(crate) fn show_finished_step(&mut self, curves: Vec<spline_airfoil_designer::BSpline>, history: Vec<Record>) {
+        self.main_plot.show_curves(curves, false);
         self.loss.set_data(history);
     }
 

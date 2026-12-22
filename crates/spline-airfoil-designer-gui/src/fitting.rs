@@ -884,7 +884,7 @@ impl App {
         let names: Vec<Axis> = axes.iter().map(|(a, _)| *a).collect();
         let x_axis = sweep_x_axis(&axes).unwrap();
         let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
-        self.main_plot.clear_items();
+        self.show_job_starting();
         let names_text: Vec<&str> = names.iter().map(|a| a.in_sentence()).collect();
         let name = self.airfoil().map(|a| a.display_name()).unwrap_or_default();
         let args = [("count", count(combos.len())), ("name", name.into()), ("axes", i18n::and_all(&names_text).into())];
@@ -936,7 +936,6 @@ impl App {
             },
             None => return self.finish_sweep(*sweep),
         };
-        self.show_job_starting();
         let live = Live::new(airfoil.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Sweep(job, sweep));
@@ -1419,6 +1418,7 @@ impl App {
                     Some(chord) => self.main_plot.set_data(&outline.coordinates.iter().map(|p| chord.place(*p)).collect::<Vec<_>>()),
                     None => self.main_plot.set_data(&outline.coordinates),
                 }
+                self.show_job_starting();
                 (all.current, all.step, all.failed_here) = (Some((outline, opt)), 0, false);
             }
             if all.step >= all.combos.len() {
@@ -1433,7 +1433,6 @@ impl App {
             let (config, opt) = combination_configs(&all.base, opt, combo);
             match outline.cut(config.split()) {
                 Ok(airfoil) => {
-                    self.show_job_starting();
                     let live = Live::new(airfoil.display_name(), self.live_mode);
                     let job = FitJob::start(config, opt, airfoil, live);
                     self.running = Some(Running::Airfoils(job, all));
@@ -1494,7 +1493,7 @@ impl App {
                     Ok(kept) => {
                         all.last = Some(key);
                         let chord = self.chord_while_fitting(Some(key));
-                        self.main_plot.show_curves(placed_curves(outcome.fit.curves(), chord.as_ref()), false);
+                        self.show_finished_step(placed_curves(outcome.fit.curves(), chord.as_ref()), log.history().collect());
                         // The airfoil on screen shows its best fit at the end.
                         let rms = outcome.fit.rms_deviation();
                         let run = kept.map(Kept::run).filter(|_| self.projects.of_current(key));

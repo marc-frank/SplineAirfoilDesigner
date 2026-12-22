@@ -1799,7 +1799,7 @@ A sweep runs when Fit is pressed with at least one sweep widget sweeping. Axes, 
    1. cancel requested: mark cancelled, stop;
    2. `label` = `"{name} {value}"` pairs joined by `", "` (floats as `number(v, '.5g')`);
    3. airfoil: the current one if its section count matches, else re-split a copy;
-   4. clear plot items, `reset_iteration_tracking()`, reset the loss plot, new logger, `LiveProgress` with prefix `"Sweep {i}/{T} | {label} | "`;
+   4. clear plot items, `reset_iteration_tracking()`, reset the loss plot, new logger, `LiveProgress` with prefix `"Sweep {i}/{T} | {label} | "`; [Rust: the curve and the convergence chart are cleared as the sweep starts, not before each of its fits: those of a finished fit stay until the next step drawn or the next fit that finishes, so with Minimal each finished curve shows while the next fit runs. Fit all airfoils (19.18) does the same with the fits of one airfoil, and clears both as it goes on to another.]
    5. run the fit in the background (as 19.12.1 step 6) and show the loss;
    6. a fit exists: store the earlier fits of a tolerance search `[D23]` (19.16.4), then `add_optimization_run(..., replot=False)`; if not cancelled, append `(values, fit)` to the sweep results; any exception: traceback printed, counted as failed;
    7. a cancelled fit marks the sweep cancelled; a finished fit becomes the current fit, is plotted with its comb, and the sweep comparison is redrawn (exceptions printed only);
