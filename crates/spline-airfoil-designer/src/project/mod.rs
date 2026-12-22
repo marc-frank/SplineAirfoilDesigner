@@ -13,7 +13,7 @@
 use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::{Error, Result};
+use crate::{said::io_error, Result};
 
 pub mod import;
 mod legacy;
@@ -127,11 +127,6 @@ impl FileMark {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn io_error(e: std::io::Error) -> Error {
-    Error::new(e.to_string())
-}
-
 /// A file being saved, a chunk at a time, so that the whole text of a
 /// large project is never held in memory. The chunks go to a temporary
 /// file beside the target (`.<name>.XXXXXX.tmp`, of a long name its start),
@@ -151,7 +146,14 @@ impl FileSink {
     pub fn create(path: &Path) -> Result<Self> {
         check_writable(path)?;
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let temp = tempfile::Builder::new().prefix(&temp_prefix(path)).suffix(".tmp").tempfile_in(dir).map_err(io_error)?;
+        // Opened here, not by `tempfile_in`, whose error names the hidden
+        // file and holds the system's code no more; as there, on Unix the
+        // file is its owner's alone.
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let temp = tempfile::Builder::new().prefix(&temp_prefix(path)).suffix(".tmp").make_in(dir, |p| options.open(p)).map_err(io_error)?;
         Ok(FileSink { temp, path: path.to_path_buf() })
     }
 

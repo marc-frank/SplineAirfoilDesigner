@@ -225,7 +225,7 @@ fn int(cell: &Cell) -> Option<i64> {
 /// and writes its runs to `parquet` in the default order; returns how many
 /// rows. The Python module's `runs_table`.
 pub fn project_to_parquet(path: &Path, parquet: &Path) -> Result<usize> {
-    let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+    let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{}: {}", path.display(), crate::said::io_error(e))))?;
     let project = crate::project::v3::open(bytes)?.finish()?.project;
     save(&project, &default_order(), parquet)
 }

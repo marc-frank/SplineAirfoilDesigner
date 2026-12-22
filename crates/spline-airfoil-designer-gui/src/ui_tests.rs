@@ -7736,6 +7736,44 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     std::fs::set_permissions(&path, permissions).unwrap();
 }
 
+/// Why the system refused a file is said in the window's language, whatever
+/// the system's, without its error number and without the name of the
+/// temporary file a project is written to.
+#[test]
+fn a_file_the_system_refuses_says_why_in_the_windows_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    // The project's folder is gone.
+    h.state_mut().projects.path = Some(dir.path().join("gone").join("held.splineairfoil"));
+    h.state_mut().on_save_project();
+    assert_eq!(h.state().status, "Could not save held.splineairfoil: the file or folder was not found. The file on disk is unchanged.");
+    // Another program holds the project's file, or an airfoil's.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |name: &str, share: u32| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "held").unwrap();
+            (std::fs::OpenOptions::new().read(true).share_mode(share).open(&path).unwrap(), path)
+        };
+        const SHARE_READ: u32 = 1;
+        let (_held, path) = hold("held.splineairfoil", SHARE_READ);
+        h.state_mut().projects.path = Some(path.clone());
+        h.state_mut().on_save_project();
+        assert_eq!(
+            h.state().status,
+            "Could not save held.splineairfoil: access is denied, for want of permission or because another program uses it. The file on disk is unchanged."
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "held");
+        let (_held, path) = hold("held.dat", 0);
+        h.state_mut().open_path(&path);
+        assert_eq!(h.state().status, "Cannot open held.dat: another program is using the file");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "no temporary file is left");
+    }
+}
+
 /// A project of an older version opens at once, its runs' curvature
 /// measures, junction sizes and shapes not measured: their columns are
 /// blank. They are measured in the background and fill the columns, which

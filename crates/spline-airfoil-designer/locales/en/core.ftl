@@ -277,6 +277,16 @@ core-search-reason-rounds = Within max_iterations.
 
 ## Project files: places, errors and warnings (project)
 
+# Why the system refused to read or write a file: a reason that follows a
+# colon ("Cannot open a.dat: the disk is full"), so without a full stop.
+core-io-not-found = The file or folder was not found
+core-io-denied = Access is denied, for want of permission or because another program uses it
+core-io-in-use = Another program is using the file
+core-io-disk-full = The disk is full
+core-io-write-protected = The disk is write-protected
+core-io-network = The network path cannot be reached
+# Any other reason; $text is the system's own text, in its own language.
+core-io-other = The system reports: { $text }
 # A file that cannot be replaced.
 core-file-read-only = { $path } is read-only.
 core-project-no-run-number = The project has no number left to give a new run.

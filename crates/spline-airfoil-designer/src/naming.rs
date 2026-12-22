@@ -15,7 +15,7 @@ use bspline_varpro::KnotPlacement;
 use crate::io::LoadFrame;
 use crate::models::{OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::project::Run;
-use crate::{Error, Result};
+use crate::Result;
 
 /// A number for a file name, the same in every locale: small ones as
 /// `1e-4` or `2.5e-5`, others with three significant digits.
@@ -155,7 +155,7 @@ pub fn numbered(names: &[String]) -> Vec<String> {
 /// The airfoil files of a folder (not recursive), sorted by name: names
 /// ending in `.dat` that are not spline files.
 pub fn airfoil_files(folder: &Path) -> Result<Vec<String>> {
-    let entries = std::fs::read_dir(folder).map_err(|e| Error::new(e.to_string()))?;
+    let entries = std::fs::read_dir(folder).map_err(crate::said::io_error)?;
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())

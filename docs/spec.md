@@ -2308,6 +2308,7 @@ At the column's foot, above its bottom edge, a line says where the mix is. Where
 | Project of a newer major version | `ValueError`: `... is not supported. Please update the application.` shown as above |
 | Project read-only on save | status `Save failed: {path} is read-only.` [Rust: as in 19.16.3]; error chime; the file is untouched |
 | Save, export or report fails | status `Save failed: {e}` / `Export failed: {e}` / `Report failed: {e}`; error chime |
+| [Rust] The system refuses a file or folder | the reason is said in the app's language, without the system's error number or the name of a temporary file: `The file or folder was not found`, `Access is denied, for want of permission or because another program uses it`, `Another program is using the file`, `The disk is full`, `The disk is write-protected`, `The network path cannot be reached`; any other `The system reports: {the system's text}` (`said::io_error`) |
 | Batch file fails | counted as failed; status `[{i}/{T}] Failed: {file} - {e}`; error chime; the batch continues [Rust: no batch; an airfoil that Fit all cannot fit is said in the message log and the job goes on (19.18)] |
 | Drawing error during a live preview | swallowed (the plot keeps the last good state); background tick errors are printed |
 

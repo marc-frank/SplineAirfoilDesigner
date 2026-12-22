@@ -323,6 +323,16 @@ core-search-reason-rounds = Toleranz innerhalb von max_iterations nicht erreicht
 
 ## Projektdateien: Stellen, Fehler und Warnungen (project)
 
+# Warum das System eine Datei nicht lesen oder schreiben ließ: ein Grund,
+# der einem Doppelpunkt folgt, daher ohne Punkt.
+core-io-not-found = Die Datei oder der Ordner wurde nicht gefunden
+core-io-denied = Der Zugriff ist verweigert, weil die Berechtigung fehlt oder ein anderes Programm darauf zugreift
+core-io-in-use = Ein anderes Programm verwendet die Datei
+core-io-disk-full = Der Datenträger ist voll
+core-io-write-protected = Der Datenträger ist schreibgeschützt
+core-io-network = Der Netzwerkpfad ist nicht erreichbar
+# Jeder andere Grund; $text ist der Text des Systems in dessen Sprache.
+core-io-other = Das System meldet: { $text }
 # Eine Datei, die nicht ersetzt werden kann.
 core-file-read-only = { $path } ist schreibgeschützt.
 core-project-no-run-number = Das Projekt hat keine Nummer mehr für einen neuen Lauf.

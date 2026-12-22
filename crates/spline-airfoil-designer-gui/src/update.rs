@@ -246,6 +246,11 @@ fn said(failed: Failed, stderr: &[u8]) -> String {
     }
 }
 
+/// Why the system refused something, as a reason within a sentence.
+fn refused(error: std::io::Error) -> String {
+    i18n::clause(&spline_airfoil_designer::said::io_error(error).0)
+}
+
 /// The text at `url`.
 fn fetch(url: &str) -> Result<String, String> {
     let curl = quiet("curl")
@@ -340,7 +345,7 @@ impl Download {
         let status = match self.tool.try_wait() {
             Ok(None) => return None,
             Ok(Some(status)) => status,
-            Err(e) => return Some(Err(e.to_string())),
+            Err(e) => return Some(Err(refused(e))),
         };
         if !status.success() {
             let mut said_so = Vec::new();
@@ -355,7 +360,7 @@ impl Download {
             return Some(Err(i18n::tf("fitting-update-bytes", &args)));
         }
         let _ = std::fs::remove_file(&self.path);
-        Some(std::fs::rename(&self.part, &self.path).map(|()| self.path.clone()).map_err(|e| e.to_string()))
+        Some(std::fs::rename(&self.part, &self.path).map(|()| self.path.clone()).map_err(refused))
     }
 }
 
@@ -385,7 +390,7 @@ fn open(path: &Path, kind: Kind) -> Result<(), String> {
             quiet("xdg-open").arg(path.parent().unwrap_or(Path::new("."))).spawn()
         }
     };
-    started.map(|_| ()).map_err(|e| e.to_string())
+    started.map(|_| ()).map_err(refused)
 }
 
 /// Opens the page of the latest release in the browser.
@@ -402,7 +407,7 @@ pub fn open_address(address: &str) -> Result<(), String> {
     } else {
         quiet("xdg-open").arg(address).spawn()
     };
-    started.map(|_| ()).map_err(|e| e.to_string())
+    started.map(|_| ()).map_err(refused)
 }
 
 /// What the window knows of updates.

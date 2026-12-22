@@ -79,7 +79,15 @@ mod native {
             ctx.copy_text(text);
             return Ok(());
         }
-        arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())
+        arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(clipboard_refused)
+    }
+
+    /// Why the clipboard could not be used.
+    fn clipboard_refused(error: arboard::Error) -> String {
+        match error {
+            arboard::Error::ClipboardOccupied => crate::i18n::t("actions-clipboard-in-use"),
+            e => spline_airfoil_designer::said::system(&e.to_string()),
+        }
     }
 
     impl App {
