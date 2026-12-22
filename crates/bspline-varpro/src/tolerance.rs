@@ -28,11 +28,13 @@
 //! 7 and 9, the 9 on whichever surface was listed second.
 
 use crate::basis::{clamped_knots, distinct, interior_knots, num_control_points, open_uniform_knots};
-use crate::chain::{chain_data, chain_deviations, groups, Parameters};
+use crate::chain::{chain_data, groups, Parameters};
 use crate::constraints::minimum_control_points;
+use crate::diagnostics::distance_to_curves;
 use crate::fitting::{
     start_parameters, validate_sections, validate_settings, ChainOptions, FitResult, KnotPlacement, Setup, LM_TOLERANCE, MIN_KNOT_GAP,
 };
+use crate::linalg::median;
 use crate::{bail, Observer, Result, Vec2, STOPPED};
 
 /// Smallest knot span an insertion of free knots may create, however small
@@ -180,19 +182,8 @@ fn take_best_tied(trials: &mut Vec<Trial>, tie: f64) -> Vec<Trial> {
     tied
 }
 
-fn median(values: &[f64]) -> f64 {
-    let mut v = values.to_vec();
-    v.sort_by(f64::total_cmp);
-    let n = v.len();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        0.5 * (v[n / 2 - 1] + v[n / 2])
-    }
-}
-
 fn max_deviation(data: &[Vec2], result: &FitResult) -> f64 {
-    chain_deviations(data, &result.curves()).into_iter().fold(f64::NEG_INFINITY, f64::max)
+    distance_to_curves(data, &result.curves()).into_iter().fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// `knots` with the `new` interior values added.
@@ -430,7 +421,7 @@ pub fn fit_to_tolerance(
         if deviation <= tolerance {
             break None;
         }
-        let devs = chain_deviations(&data, &fitted.curves());
+        let devs = distance_to_curves(&data, &fitted.curves());
         knots.clone_from(&fitted.knots);
         let mut inserted = false;
         let mut narrow = false;
@@ -542,7 +533,7 @@ pub fn fit_to_tolerance(
         // knot is left to try.
         let mut rank = 0;
         loop {
-            let devs = chain_deviations(&data, &kept.0.curves());
+            let devs = distance_to_curves(&data, &kept.0.curves());
             let counts = kept.0.num_control_points();
             let steps: Vec<(usize, Vec<f64>)> = groups(&kept.0.parameters, num_sections)
                 .into_iter()

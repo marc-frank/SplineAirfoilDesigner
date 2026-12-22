@@ -12,6 +12,7 @@
 pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
+use bspline_varpro::curve::right_normal;
 use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project, resolved_junctions, JunctionMeasure};
 use bspline_varpro::{interior_knots, BSpline};
 
@@ -223,9 +224,9 @@ pub fn fit_report_for(
     let (distances, deviation) = deviations(&data, &curves);
     // A point no curve comes near (a diverged fit) is infinitely far, as
     // the library measures it for the tolerance search
-    // ([`bspline_varpro::chain::chain_deviations`]): the fit misses every
-    // tolerance. It has no worst point all the same, as no distance is a
-    // number to place one at.
+    // ([`bspline_varpro::diagnostics::distance_to_curves`]): the fit misses
+    // every tolerance. It has no worst point all the same, as no distance is
+    // a number to place one at.
     let distance: Vec<f64> = deviation.iter().map(|&d| if d.is_nan() { f64::INFINITY } else { frame.per_chord(d) }).collect();
     let section_max_deviation = section_points(sections, curves.len(), &distances, &deviation)
         .iter()
@@ -701,10 +702,7 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
         let on = (running..curves.len()).find(|&s| near(s)).unwrap_or(best);
         let (foot, distance) = candidates[on];
         // The right-hand normals of every curve whose foot is this one.
-        let right = |s: usize| {
-            let tangent = curves[s].derivative(parameters[i][s], 1);
-            Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300)
-        };
+        let right = |s: usize| right_normal(curves[s].derivative(parameters[i][s], 1));
         let side: Vec2 = (0..curves.len())
             .filter(|&s| near(s) && (candidates[s].0 - foot).norm() <= tie)
             .map(right)
@@ -1135,7 +1133,7 @@ mod tests {
         assert_eq!((r.worst_point, r.fairness.as_ref().unwrap().inflections), (None, Some(0)));
         // It lacks nothing to measure: no worst point is there to find.
         assert!(!r.lacks_curvature());
-        let searched = bspline_varpro::chain::chain_deviations(&chain_data(&airfoil.sections), &fit.curves());
+        let searched = bspline_varpro::diagnostics::distance_to_curves(&chain_data(&airfoil.sections), &fit.curves());
         assert!(searched.iter().all(|&d| d == f64::INFINITY));
         assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));
         assert_eq!(r.section_max_deviation, [f64::INFINITY; 2]);

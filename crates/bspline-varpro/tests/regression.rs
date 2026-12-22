@@ -506,9 +506,9 @@ fn twice_the_points_of_an_outline_give_the_same_curve() {
     let samples = |curves: &[bspline_varpro::BSpline]| -> Vec<Vec2> {
         curves.iter().flat_map(|c| (0..=1000).map(move |i| c.point(i as f64 / 1000.0))).collect()
     };
-    let apart = bspline_varpro::chain::chain_deviations(&samples(&one), &other)
+    let apart = bspline_varpro::diagnostics::distance_to_curves(&samples(&one), &other)
         .into_iter()
-        .chain(bspline_varpro::chain::chain_deviations(&samples(&other), &one))
+        .chain(bspline_varpro::diagnostics::distance_to_curves(&samples(&other), &one))
         .fold(0.0, f64::max);
     assert!(apart < 2e-7, "{apart:e}");
 }

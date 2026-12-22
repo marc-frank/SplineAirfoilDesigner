@@ -13,7 +13,7 @@ use crate::chain::largest_extent;
 use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
 use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
-use crate::linalg::CompleteOrthogonal;
+use crate::linalg::{median, CompleteOrthogonal};
 use crate::{bail, Result, Vec2};
 
 /// Analytic NACA 4-digit section parameterized by `σ = √x`, which makes the
@@ -98,8 +98,7 @@ pub fn decimal_places(points: &[Vec2]) -> Option<i32> {
 /// points, the measure holds its remainder besides the noise, which
 /// [`noise_share`] tells apart.
 pub fn noise_level(points: &[Vec2]) -> f64 {
-    let mut residuals = window_residuals(points);
-    robust_sigma(&mut residuals)
+    robust_sigma(&window_residuals(points))
 }
 
 /// [`noise_level`] of the points taken every `step`-th one: the residuals
@@ -114,7 +113,7 @@ fn noise_level_every(points: &[Vec2], step: usize) -> Option<f64> {
         let run: Vec<Vec2> = points.iter().skip(first).step_by(step).copied().collect();
         residuals.extend(window_residuals(&run));
     }
-    (!residuals.is_empty()).then(|| robust_sigma(&mut residuals))
+    (!residuals.is_empty()).then(|| robust_sigma(&residuals))
 }
 
 /// How many times the measure of every point the measure of every other
@@ -171,14 +170,12 @@ pub fn noise_share(points: &[Vec2]) -> f64 {
 
 /// 1.4826 times the median of the absolute residuals: the standard
 /// deviation of normal noise; 0 without residuals.
-fn robust_sigma(residuals: &mut [f64]) -> f64 {
+fn robust_sigma(residuals: &[f64]) -> f64 {
     if residuals.is_empty() {
-        return 0.0;
+        0.0
+    } else {
+        1.4826 * median(residuals)
     }
-    residuals.sort_by(f64::total_cmp);
-    let n = residuals.len();
-    let median = if n % 2 == 1 { residuals[n / 2] } else { 0.5 * (residuals[n / 2 - 1] + residuals[n / 2]) };
-    1.4826 * median
 }
 
 /// The leverage-corrected absolute residual at the centre of every window
