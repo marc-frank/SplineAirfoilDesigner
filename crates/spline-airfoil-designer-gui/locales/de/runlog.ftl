@@ -403,6 +403,8 @@ runlog-menu-unfitted = Das Profil hat keinen Lauf, aus dem sich Einstellungen la
 runlog-plot-as-x = Auf der &x-Achse auftragen
 runlog-plot-as-y = Auf der &y-Achse auftragen
 runlog-filter-column = Diese Spalte &filtern...
+# Die Ecke der Spaltenansicht: „Nach Lauf sortieren“, in der Liste der Mischungen „Nach Nummer sortieren“.
+runlog-sort-by = &Nach { $column } sortieren
 runlog-hide-column = Diese Spalte aus&blenden
 runlog-shown-columns-again = Über das Menü „Angezeigte Spalten“ darunter lässt sie sich wieder einblenden
 

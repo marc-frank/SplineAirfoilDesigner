@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
 use super::{hint, name_cell, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
+use crate::menu;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -333,17 +334,21 @@ impl<R: RowKey> Grid<R> {
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
             ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
         }
-        // The corner: Only differences.
+        // The corner: Only differences, and on a right-click, over the box
+        // too, the menu of the run numbers, whose row has no name to click.
         let corner = Rect::from_min_max(head.min, egui::pos2(viewport.left(), head.bottom()));
+        let ground = ui.interact(corner, grid.with("corner"), Sense::CLICK);
         let mut corner_ui = ui.new_child(egui::UiBuilder::new().max_rect(corner.shrink2(egui::vec2(size::CELL_PADDING, 0.0))).layout(Layout::left_to_right(Align::Center)));
         corner_ui.set_clip_rect(corner.intersect(ui.clip_rect()));
         let mut only = self.only_differences;
         let tip = i18n::s(spec.texts.only_differences_tip);
-        if widgets::checkbox(&mut corner_ui, p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).changed() {
+        let only_box = widgets::checkbox(&mut corner_ui, p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip);
+        if only_box.changed() {
             self.set_only_differences(store, only);
         }
+        let corner_menu = egui::Popup::context_menu(&ground.union(only_box));
+        let mut asked = menu::popup(corner_menu, p, || self.corner_menu(corner)).and_then(|does| does(self, store));
         // The rows' names, as heads: a click sorts, the funnel filters.
-        let mut asked = None;
         let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), viewport.bottom()));
         for (k, &c) in settings.iter().enumerate() {
             let rect = Rect::from_min_size(egui::pos2(body.left(), body.top() + tops[k] - drawn.y), egui::vec2(names, tops[k + 1] - tops[k]));

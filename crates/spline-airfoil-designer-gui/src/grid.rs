@@ -1061,20 +1061,35 @@ impl<R: RowKey> Grid<R> {
             if x >= button.left() {
                 self.toggle_popup(column, anchor);
             } else {
-                let (c, asc) = self.sort;
-                self.sort = (column, if c == column { !asc } else { true });
-                asked = Some(HeadAsked::Changed);
+                asked = Some(self.sort_by(column));
             }
         }
-        match menu::popup(egui::Popup::context_menu(&response), p, || self.head_menu(column, anchor)) {
+        match menu::popup(egui::Popup::context_menu(&response), p, || self.head_menu(Menu::new(), column, anchor)) {
             Some(does) => does(self, store).or(asked),
             None => asked,
         }
     }
 
-    /// The menu of `column`'s head, whose drop-down opens at `anchor`.
-    fn head_menu(&self, column: usize, anchor: Rect) -> Menu<GridAct<R>> {
-        let mut menu: Menu<GridAct<R>> = Menu::new();
+    /// Sorts by `column`, or where the table is sorted by it already, the
+    /// other way round.
+    fn sort_by(&mut self, column: usize) -> HeadAsked {
+        let (by, ascending) = self.sort;
+        self.sort = (column, by != column || !ascending);
+        HeadAsked::Changed
+    }
+
+    /// The menu of the Columns view's corner, which stands for the head of
+    /// the run numbers, whose own row holds the numbers: to sort by them,
+    /// as a click on another column's name does, and what a head's menu has.
+    fn corner_menu(&self, corner: Rect) -> Menu<GridAct<R>> {
+        let column = i18n::clause((self.spec.label)(RUN_COLUMN));
+        let sort: Menu<GridAct<R>> = Menu::new().item(i18n::tf("runlog-sort-by", &[("column", column.into())]), "", Box::new(|grid, _| Some(grid.sort_by(RUN_COLUMN))));
+        self.head_menu(sort.rule(), RUN_COLUMN, corner)
+    }
+
+    /// `menu` with the items of the menu of `column`'s head, whose
+    /// drop-down opens at `anchor`.
+    fn head_menu(&self, mut menu: Menu<GridAct<R>>, column: usize, anchor: Rect) -> Menu<GridAct<R>> {
         if self.spec.plotted {
             menu = menu
                 .item(i18n::s("runlog-plot-as-x"), "", Box::new(move |_, _| Some(HeadAsked::PlotAsX(column))))

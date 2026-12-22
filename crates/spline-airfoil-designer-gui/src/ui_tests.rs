@@ -14337,7 +14337,7 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
 }
 
 /// A right-click at a point.
-fn right_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+pub(crate) fn right_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     h.run_steps(1);
     for pressed in [true, false] {
@@ -21103,6 +21103,38 @@ fn a_double_click_with_no_settings_to_load_says_why() {
     assert_eq!(h.state().status, "Cancel the fit first (Esc)");
     h.state_mut().cancel_now();
     finish(&mut h);
+}
+
+/// In the Columns view the runs' numbers have no head beside the other
+/// columns' names: the corner's menu sorts by them again and filters them,
+/// over the box Only differences too, and in the list of the mixes names
+/// its own column. Review finding 111.
+#[test]
+fn the_corner_of_the_columns_view_sorts_and_filters_by_run() {
+    use crate::runs::{RMS_DEVIATION_COLUMN, RUN_COLUMN};
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let first = h.state_mut().table().order.clone();
+    h.state_mut().explorer.grid.sort = (RMS_DEVIATION_COLUMN, true);
+    h.run_steps(2);
+    assert_ne!(h.state_mut().table().order, first);
+    let corner = h.state().explorer.grid.table_rect.min;
+    let only = rects_of(&h, "Only differences")[0].center();
+    for at in [corner + egui::vec2(3.0, 3.0), only] {
+        h.state_mut().explorer.grid.sort = (RMS_DEVIATION_COLUMN, true);
+        right_click_at(&mut h, at);
+        h.get_by_label("Sort by run").click();
+        h.run_steps(3);
+        assert_eq!(h.state().explorer.grid.sort, (RUN_COLUMN, true));
+        assert_eq!(h.state_mut().table().order, first);
+    }
+    assert!(!h.state().explorer.grid.only_differences, "the right-click checked no box");
+    right_click_at(&mut h, only);
+    h.get_by_label("Filter this column...").click();
+    h.run_steps(3);
+    assert!(h.state().explorer.grid.popup.as_ref().is_some_and(|popup| popup.column == RUN_COLUMN), "the numbers' drop-down");
 }
 
 /// Load settings loads the run selected in the log in all its four places,

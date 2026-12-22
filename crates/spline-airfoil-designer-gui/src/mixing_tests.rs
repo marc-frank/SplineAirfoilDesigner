@@ -3175,6 +3175,21 @@ fn the_list_s_columns_are_kept() {
     assert_eq!(h.state().mix.grid.order, (MIXES.order)());
 }
 
+/// The corner of the list's Columns view has the menu of the log's, which
+/// sorts by the mixes' numbers. Review finding 111.
+#[test]
+fn the_corner_of_the_list_sorts_by_number() {
+    let (mut h, [first, second, third]) = three_mixes();
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.state_mut().mix.grid.sort = (MADE_COLUMN, true);
+    h.run_steps(3);
+    let corner = h.state().mix.grid.table_rect.min + egui::vec2(3.0, 3.0);
+    crate::ui_tests::right_click_at(&mut h, corner);
+    h.get_by_label("Sort by number").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.list.as_ref().unwrap().order, [first, second, third].map(MixRow::Stored));
+}
+
 /// P pivots the list as it does the log: a column a mix, its sheet's mix
 /// the same, the airfoils it is made of a line each. Left and Right and a
 /// click open a mix, Only differences leaves the rows that differ, R and
