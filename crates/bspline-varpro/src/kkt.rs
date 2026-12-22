@@ -170,7 +170,7 @@ mod tests {
     use crate::airfoil::Naca4;
     use crate::basis::SparseRows;
     use crate::chain::{initial_chain_parameters, locate};
-    use crate::constraints::{ChainConstraints, End, Junction};
+    use crate::constraints::{ChainConstraints, Junction};
     use crate::{open_uniform_knots, Vec2, CENTRIPETAL};
 
     /// NACA 2412, 81 points a side cut at the nose, `n` control points a
@@ -180,8 +180,8 @@ mod tests {
             Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
         let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
         let knots: Vec<Vec<f64>> = sections.iter().map(|_| open_uniform_knots(5, n).unwrap()).collect();
-        let junctions = vec![Junction::new(3, true, true).unwrap()];
-        let chain = ChainConstraints::new(&sections, &knots, 5, junctions, End::default(), End::default(), CENTRIPETAL).unwrap();
+        let junctions = vec![Junction::new(3, true).unwrap()];
+        let chain = ChainConstraints::new(&sections, &knots, 5, junctions, true, true, CENTRIPETAL).unwrap();
         let constraints = chain.build(&chain.initial_params());
         let u = initial_chain_parameters(&sections);
         let basis = SparseRows::new(&u, &knots, &[0, n, 2 * n], 5, 0, |v| locate(v, 2));
@@ -244,8 +244,8 @@ mod tests {
         let sections: Vec<Vec<Vec2>> = ends.windows(2).map(|w| points[w[0]..=w[1]].to_vec()).collect();
         let s = sections.len();
         let knots: Vec<Vec<f64>> = sections.iter().map(|_| open_uniform_knots(1, n).unwrap()).collect();
-        let junctions = vec![Junction::new(0, false, fixed).unwrap(); s - 1];
-        let chain = ChainConstraints::new(&sections, &knots, 1, junctions, End::default(), End::default(), CENTRIPETAL).unwrap();
+        let junctions = vec![Junction::new(0, false).unwrap(); s - 1];
+        let chain = ChainConstraints::new(&sections, &knots, 1, junctions, fixed, true, CENTRIPETAL).unwrap();
         let constraints = chain.build(&chain.initial_params());
         let u = initial_chain_parameters(&sections);
         let offsets: Vec<usize> = (0..=s).map(|i| i * n).collect();

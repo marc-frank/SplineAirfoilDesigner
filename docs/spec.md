@@ -527,7 +527,7 @@ For a clamped curve, `C^(r)(1)` depends only on `P[-r-1:]` and `C^(r)(0)` only o
 
 ### 7.2 Junction specs
 
-`Junction(order=1, geometric=True, fixed=True, tangent=None)`; `label = ("G" if geometric else "C") + str(order)`. `End(fixed=True, tangent=None)`.
+`Junction(order=1, geometric=True, fixed=True, tangent=None)`; `label = ("G" if geometric else "C") + str(order)`. `End(fixed=True, tangent=None)`. [Rust: a `Junction` is its order and kind alone, `Junction::new(order, geometric)`, and there is no `End`: whether the junctions are pinned to the points their sections share, and whether the chain's two ends interpolate its first and last point, are one setting each for the whole chain, `fix_junctions` and `fix_ends` of `ChainOptions`, `VarProProblem::new` and `ChainConstraints::new`.]
 
 `parse_junction(spec, fixed=True)`: a `Junction` passes through; an integer (not bool) `k` -> `Junction(k, geometric=False, fixed)`; a 2-character string with first letter in `CGcg` and a digit -> geometric iff the letter is `G`/`g`; anything else: `ValueError("Invalid continuity {spec!r}; use e.g. 'G2', 'C1', 2 or a Junction.")`. Order outside `0..3`: `ValueError("Continuity order must be between 0 and 3.")`.
 

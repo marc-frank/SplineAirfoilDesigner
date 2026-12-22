@@ -23,7 +23,7 @@ fn varpro_g3_fixed_count() {
     let sections = naca2412();
     assert_eq!(default_tolerance(&sections.concat(), Some(6)), 1e-6);
     let options = FitOptions {
-        chain: ChainOptions { continuity: Continuity::All(Junction::new(3, true, true).unwrap()), ..ChainOptions::default() },
+        chain: ChainOptions { continuity: Continuity::All(Junction::new(3, true).unwrap()), ..ChainOptions::default() },
         knot_placement: KnotPlacement::Uniform,
         ..FitOptions::default()
     };
@@ -50,7 +50,7 @@ fn a_symmetric_outline_gets_a_symmetric_curve() {
     for (geometric, fixed) in [(true, true), (false, true), (true, false), (false, false)] {
         for order in 0..=3 {
             let chain = ChainOptions {
-                continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()),
+                continuity: Continuity::All(Junction::new(order, geometric).unwrap()),
                 fix_junctions: fixed,
                 ..ChainOptions::default()
             };
@@ -78,7 +78,7 @@ fn a_short_section_is_fitted_alike_at_any_scale() {
     let shift = Vec2::new(-300.0, 50.0);
     let moved: Vec<Vec2> = points.iter().map(|p| p * 1000.0 + shift).collect();
     for (order, geometric) in [(0, false), (2, false), (2, true)] {
-        let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), ..ChainOptions::default() };
+        let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric).unwrap()), ..ChainOptions::default() };
         let options = FitOptions { chain, ..FitOptions::default() };
         let one = fit(&cut(&points), &[15, 6, 15], 5, &options, &mut Silent).unwrap();
         let other = fit(&cut(&moved), &[15, 6, 15], 5, &options, &mut Silent).unwrap();
@@ -116,7 +116,7 @@ fn the_direction_of_the_points_does_not_matter() {
     for fixed in [true, false] {
         for order in 1..=3 {
             let chain = ChainOptions {
-                continuity: Continuity::All(Junction::new(order, true, true).unwrap()),
+                continuity: Continuity::All(Junction::new(order, true).unwrap()),
                 fix_junctions: fixed,
                 ..ChainOptions::default()
             };
@@ -164,7 +164,7 @@ fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
     let sections: Vec<Vec<Vec2>> = (0..4).map(|s| points[25 * s..=25 * (s + 1)].to_vec()).collect();
     for fixed in [true, false] {
         for order in 1..=3 {
-            let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, true, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
+            let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
             for (max_nfev, bound) in [(Some(5), 1e-9), (None, if order == 3 { 1e-7 } else { 1e-5 })] {
                 let result = fit(&sections, &[12; 4], 5, &FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() }, &mut Silent).unwrap();
                 let flat: Vec<Vec2> = result.control_points.iter().flatten().copied().collect();
@@ -185,7 +185,7 @@ fn sections_that_share_no_point_are_fitted_alike_from_either_end() {
     let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
     let fit_cut = |p: &[Vec2], at: usize, fixed: bool| {
         let chain = ChainOptions {
-            continuity: Continuity::All(Junction::new(1, true, true).unwrap()),
+            continuity: Continuity::All(Junction::new(1, true).unwrap()),
             fix_junctions: fixed,
             ..ChainOptions::default()
         };
@@ -200,7 +200,7 @@ fn sections_that_share_no_point_are_fitted_alike_from_either_end() {
 }
 
 fn g2(smoothing: f64) -> ChainOptions {
-    ChainOptions { continuity: Continuity::All(Junction::new(2, true, true).unwrap()), smoothing, ..ChainOptions::default() }
+    ChainOptions { continuity: Continuity::All(Junction::new(2, true).unwrap()), smoothing, ..ChainOptions::default() }
 }
 
 /// Fits of the outline `code`, 81 points a side, two sections of `count`
@@ -209,7 +209,7 @@ fn free_knots_against_uniform(code: &str, count: usize, order: usize, geometric:
     let points: Vec<Vec2> = Naca4::new(code, true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
     let fit_with = |knot_placement| {
-        let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), ..ChainOptions::default() };
+        let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric).unwrap()), ..ChainOptions::default() };
         fit(&sections, &[count, count], 5, &FitOptions { chain, knot_placement, ..FitOptions::default() }, &mut Silent).unwrap()
     };
     let (uniform, free) = (fit_with(KnotPlacement::Uniform), fit_with(KnotPlacement::Free));
@@ -344,7 +344,7 @@ fn naca_cut(code: &str, per_side: usize) -> (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) {
 /// A free-knot fit of two sections, its junction pinned to the point they
 /// share or fitted.
 fn free_knot_fit(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: bool, fixed: bool, max_nfev: Option<usize>) -> bspline_varpro::FitResult {
-    let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
+    let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
     let options = FitOptions { chain, knot_placement: KnotPlacement::Free, max_nfev, ..FitOptions::default() };
     fit(sections, &[count, count], 5, &options, &mut Silent).unwrap()
 }
@@ -450,7 +450,7 @@ fn knots_apart(one: &[f64], other: &[f64]) -> f64 {
 #[test]
 fn a_symmetric_outline_gets_a_symmetric_tolerance_search() {
     let (forward, backward) = naca_cut("0012", 61);
-    let g3 = Continuity::All(Junction::new(3, true, true).unwrap());
+    let g3 = Continuity::All(Junction::new(3, true).unwrap());
     for (placement, count) in [(KnotPlacement::Uniform, 8), (KnotPlacement::Free, 7)] {
         let one = search_to(&forward, 1e-5, g3.clone(), placement);
         let other = search_to(&backward, 1e-5, g3.clone(), placement);
@@ -499,7 +499,7 @@ fn twice_the_points_of_an_outline_give_the_same_curve() {
     let fit_with = |per_side: usize| {
         let points = Naca4::new("2412", true).unwrap().points(per_side);
         let sections = vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()];
-        let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true, true).unwrap()), ..ChainOptions::default() };
+        let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true).unwrap()), ..ChainOptions::default() };
         fit(&sections, &[15, 15], 5, &FitOptions { chain, ..FitOptions::default() }, &mut Silent).unwrap().curves()
     };
     let (one, other) = (fit_with(81), fit_with(161));

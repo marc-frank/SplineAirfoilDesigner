@@ -76,18 +76,14 @@ pub struct Junction {
     pub order: usize,
     /// Geometric `G^k` (true) or parametric `C^k` (false).
     pub geometric: bool,
-    /// Pin the junction to the data point its sections share. Sections
-    /// that share no point have no point to pin it to: their junction is
-    /// fitted either way.
-    pub fixed: bool,
 }
 
 impl Junction {
-    pub fn new(order: usize, geometric: bool, fixed: bool) -> Result<Self> {
+    pub fn new(order: usize, geometric: bool) -> Result<Self> {
         if order > 3 {
             bail!("Continuity order must be between 0 and 3.");
         }
-        Ok(Junction { order, geometric, fixed })
+        Ok(Junction { order, geometric })
     }
 }
 
@@ -100,28 +96,15 @@ impl fmt::Display for Junction {
 impl FromStr for Junction {
     type Err = Error;
 
-    /// `"G2"` (geometric) or `"C1"` (parametric), case-insensitive; fixed.
+    /// `"G2"` (geometric) or `"C1"` (parametric), case-insensitive.
     fn from_str(spec: &str) -> Result<Self> {
         let mut chars = spec.chars();
         match (chars.next().map(|c| c.to_ascii_uppercase()), chars.next(), chars.next()) {
             (Some(kind @ ('C' | 'G')), Some(digit), None) if digit.is_ascii_digit() => {
-                Junction::new(digit.to_digit(10).unwrap() as usize, kind == 'G', true)
+                Junction::new(digit.to_digit(10).unwrap() as usize, kind == 'G')
             }
             _ => bail!("Invalid continuity {spec:?}; use e.g. 'G2' or 'C1'."),
         }
-    }
-}
-
-/// Conditions at the start or end of the whole chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct End {
-    /// Interpolate the first / last data point.
-    pub fixed: bool,
-}
-
-impl Default for End {
-    fn default() -> Self {
-        End { fixed: true }
     }
 }
 
@@ -232,8 +215,8 @@ pub struct Constraints {
 pub struct ChainConstraints {
     degree: usize,
     junctions: Vec<Junction>,
-    start: End,
-    end: End,
+    fix_junctions: bool,
+    fix_ends: bool,
     offsets: Vec<usize>,
     /// First and last data point of every section.
     ends: Vec<(Vec2, Vec2)>,
@@ -250,7 +233,11 @@ impl ChainConstraints {
     /// The constraints of sections whose points are parameterized with
     /// exponent `parameterization` ([`centripetal_parameters`]: 0.5
     /// centripetal, 1 chord length), which sets each section's interval.
-    /// A section whose points all coincide is an error.
+    /// A section whose points all coincide is an error. `fix_junctions`
+    /// pins each junction to the data point its sections share; sections
+    /// that share no point have none to pin it to, so their junction is
+    /// fitted either way. `fix_ends` interpolates the chain's first and
+    /// last point.
     ///
     /// [`centripetal_parameters`]: crate::centripetal_parameters
     pub fn new(
@@ -258,8 +245,8 @@ impl ChainConstraints {
         knots: &[Vec<f64>],
         degree: usize,
         junctions: Vec<Junction>,
-        start: End,
-        end: End,
+        fix_junctions: bool,
+        fix_ends: bool,
         parameterization: f64,
     ) -> Result<Self> {
         if junctions.len() + 1 != sections.len() {
@@ -302,8 +289,8 @@ impl ChainConstraints {
         Ok(ChainConstraints {
             degree,
             junctions,
-            start,
-            end,
+            fix_junctions,
+            fix_ends,
             offsets,
             ends: sections.iter().map(|s| (s[0], s[s.len() - 1])).collect(),
             shared: shared_junctions(sections),
@@ -409,12 +396,10 @@ impl ChainConstraints {
             derivatives.push(drow);
         };
         let last = self.ends.len() - 1;
-        if self.start.fixed {
+        if self.fix_ends {
             let mut row = new_row();
             self.place(table, &mut row, 0, 0, false, 1.0);
             add(row, self.ends[0].0, vec![]);
-        }
-        if self.end.fixed {
             let mut row = new_row();
             self.place(table, &mut row, last, 0, true, 1.0);
             add(row, self.ends[last].1, vec![]);
@@ -428,7 +413,7 @@ impl ChainConstraints {
             // Pinned to the point both sections hold. Between sections that
             // share no point, the last point of one or the first of the other
             // would make that section the reference: there is none to pin to.
-            if jn.fixed && self.shared[j] {
+            if self.fix_junctions && self.shared[j] {
                 let mut row = new_row();
                 self.place(table, &mut row, a, 0, true, 1.0);
                 add(row, self.ends[a].1, vec![]);
@@ -578,10 +563,9 @@ mod tests {
         second[0] = first[9];
         let backwards = |s: &[Vec2]| s.iter().rev().copied().collect::<Vec<_>>();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
-        let junction = vec![Junction::new(3, true, false).unwrap()];
-        let free = End { fixed: false };
-        let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
-        let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction, free, free, CENTRIPETAL).unwrap();
+        let junction = vec![Junction::new(3, true).unwrap()];
+        let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), false, false, CENTRIPETAL).unwrap();
+        let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction, false, false, CENTRIPETAL).unwrap();
         let control: Vec<f64> = (0..18).map(|i| ((i * i * 7 + 3) % 11) as f64 - 0.37 * i as f64).collect();
         let listed_back: Vec<f64> = control.iter().rev().copied().collect();
         let (a, b, c) = (0.3, -0.2, 0.15);
@@ -606,7 +590,6 @@ mod tests {
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
         let control: Vec<f64> = (0..18).map(|i| ((i * i * 7 + 3) % 11) as f64 - 0.37 * i as f64).collect();
         let listed_back: Vec<f64> = control.iter().rev().copied().collect();
-        let free = End { fixed: false };
         // The difference of the derivatives of order `r`.
         let plain = |r: usize| {
             let (end, start) = end_derivative_coefficients(&knots[0], 5, r).unwrap();
@@ -618,13 +601,13 @@ mod tests {
         let rho = parameter_measure(&first, CENTRIPETAL) / parameter_measure(&second, CENTRIPETAL);
         assert!((rho - 1.0).abs() > 0.3, "{rho}");
         for order in 1..=3 {
-            let junction = vec![Junction::new(order, false, false).unwrap()];
-            let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
+            let junction = vec![Junction::new(order, false).unwrap()];
+            let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), false, false, CENTRIPETAL).unwrap();
             let rows = forward.build(&[]).c;
             for r in 1..=order {
                 assert!(rows.row(r).iter().zip(&plain(r)).all(|(a, b)| a == b), "C{order} order {r}");
             }
-            let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
+            let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction.clone(), false, false, CENTRIPETAL).unwrap();
             let one = forward.build(&[]).c * DMatrix::from_column_slice(18, 1, &control);
             let other = reverse.build(&[]).c * DMatrix::from_column_slice(18, 1, &listed_back);
             assert_eq!(one.nrows(), order + 1);
@@ -648,13 +631,13 @@ mod tests {
         let first = line(0.0, 10, 0.1);
         let second = line(0.9, 10, 0.1);
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 3];
-        let junctions = vec![Junction::new(2, false, true).unwrap(); 2];
+        let junctions = vec![Junction::new(2, false).unwrap(); 2];
         for scale in [1.0, 1000.0] {
             let sections: Vec<Vec<Vec2>> = [first.clone(), vec![first[9]; 2], second.clone()]
                 .iter()
                 .map(|s| s.iter().map(|p| p * scale).collect())
                 .collect();
-            let error = ChainConstraints::new(&sections, &knots, 5, junctions.clone(), End::default(), End::default(), CENTRIPETAL);
+            let error = ChainConstraints::new(&sections, &knots, 5, junctions.clone(), true, true, CENTRIPETAL);
             assert_eq!(error.unwrap_err().to_string(), "Section 1 has no length: its points all coincide.");
         }
     }
@@ -666,9 +649,8 @@ mod tests {
         let first: Vec<Vec2> = (0..10).map(|i| Vec2::new(1.0 - i as f64 / 9.0, 0.1 * (i as f64).sin())).collect();
         let mut second: Vec<Vec2> = (0..14).map(|i| Vec2::new(i as f64 / 13.0, -0.05 * (i as f64).cos())).collect();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
-        let pinned = vec![Junction::new(1, true, true).unwrap()];
-        let free = End { fixed: false };
-        let rows = |sections: &[Vec<Vec2>]| ChainConstraints::new(sections, &knots, 5, pinned.clone(), free, free, CENTRIPETAL).unwrap().build(&[0.0]);
+        let pinned = vec![Junction::new(1, true).unwrap()];
+        let rows = |sections: &[Vec<Vec2>]| ChainConstraints::new(sections, &knots, 5, pinned.clone(), true, false, CENTRIPETAL).unwrap().build(&[0.0]);
         let apart = rows(&[first.clone(), second.clone()]);
         // The common point and the order-1 row.
         assert_eq!(apart.c.nrows(), 2);
@@ -688,7 +670,7 @@ mod tests {
         sections[1][0] = sections[0][9];
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
         let chain =
-            ChainConstraints::new(&sections, &knots, 5, vec![Junction::new(3, true, true).unwrap()], End::default(), End::default(), CENTRIPETAL)
+            ChainConstraints::new(&sections, &knots, 5, vec![Junction::new(3, true).unwrap()], true, true, CENTRIPETAL)
                 .unwrap();
         // Small shifts, and shifts far into their range, where they bend.
         for theta in [vec![0.3, -0.2, 0.15], vec![0.3, -120.0, 8000.0]] {

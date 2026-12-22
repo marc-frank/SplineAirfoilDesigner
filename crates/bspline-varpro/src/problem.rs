@@ -34,7 +34,7 @@ use crate::basis::{
     derivatives_of, energy_rows, energy_rule, find_span, nonempty_spans, num_control_points, span_energy_rows, validate_knots, SparseRows,
 };
 use crate::chain::{chain_data, chain_parameters, locate};
-use crate::constraints::{ChainConstraints, Constraints, End, Junction};
+use crate::constraints::{ChainConstraints, Constraints, Junction};
 use crate::dual::{seeded, Dual};
 use crate::kkt::KktSolver;
 use crate::linalg::{matrix_to_points, points_to_matrix};
@@ -208,7 +208,8 @@ impl VarProProblem {
         knots: Vec<Vec<f64>>,
         degree: usize,
         junctions: Vec<Junction>,
-        ends: (End, End),
+        fix_junctions: bool,
+        fix_ends: bool,
         parameterization: f64,
         fairing: (usize, f64),
         regularization: f64,
@@ -222,7 +223,7 @@ impl VarProProblem {
             validate_knots(k, degree)?;
         }
         let data = chain_data(sections);
-        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1, parameterization)?;
+        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, fix_junctions, fix_ends, parameterization)?;
         let total = constraints.total_controls();
         let theta = constraints.initial_params();
 
@@ -799,8 +800,8 @@ mod tests {
     fn jacobians_match_finite_differences() {
         let sections = sections();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
-        let junction = Junction::new(3, true, true).unwrap();
-        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
+        let junction = Junction::new(3, true).unwrap();
+        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], true, true, CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let mut u = problem.initial_parameters();
         // move off the centripetal start so the speed rows are active somewhere
         u[5] += 0.02;
@@ -833,8 +834,8 @@ mod tests {
     fn knot_jacobian_matches_finite_differences() {
         let sections = sections();
         let knots = vec![crate::clamped_knots(5, &[0.15, 0.3, 0.55, 0.8]), crate::clamped_knots(5, &[0.1, 0.35, 0.5, 0.75])];
-        let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
-        let problem = |knots: Vec<Vec<f64>>| VarProProblem::new(&sections, knots, 5, g3.clone(), ends, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
+        let g3 = vec![Junction::new(3, true).unwrap()];
+        let problem = |knots: Vec<Vec<f64>>| VarProProblem::new(&sections, knots, 5, g3.clone(), true, true, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
         let base = problem(knots.clone());
         let mut u = base.initial_parameters();
         u[5] += 0.02;
@@ -870,9 +871,9 @@ mod tests {
         let backward: Vec<Vec<Vec2>> = forward.iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
         let knots = vec![crate::clamped_knots(5, &[0.15, 0.3, 0.55, 0.8]), crate::clamped_knots(5, &[0.1, 0.35, 0.5, 0.75])];
         let mirrored: Vec<Vec<f64>> = knots.iter().rev().map(|k| k.iter().rev().map(|t| 1.0 - t).collect()).collect();
-        let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
+        let g3 = vec![Junction::new(3, true).unwrap()];
         let problem =
-            |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| VarProProblem::new(sections, knots, 5, g3.clone(), ends, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
+            |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| VarProProblem::new(sections, knots, 5, g3.clone(), true, true, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
         let (one, other) = (problem(&forward, knots), problem(&backward, mirrored));
         let mut u = one.initial_parameters();
         u[5] += 0.02;
@@ -919,7 +920,7 @@ mod tests {
     fn the_penalty_measures_the_curve() {
         let sections = sections();
         let problem = |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| {
-            VarProProblem::new(sections, knots, 5, vec![Junction::new(2, true, true).unwrap()], (End::default(), End::default()), CENTRIPETAL, (2, 1e-9), 0.0)
+            VarProProblem::new(sections, knots, 5, vec![Junction::new(2, true).unwrap()], true, true, CENTRIPETAL, (2, 1e-9), 0.0)
                 .unwrap()
         };
         let uniform = vec![open_uniform_knots(5, 9).unwrap(); 2];
@@ -977,8 +978,8 @@ mod tests {
         let curve: Vec<Vec2> = (0..6).map(|i| Vec2::new(i as f64 * 0.2, ((i * i * 3) % 5) as f64 * 0.1 - 0.17)).collect();
         let bezier = open_uniform_knots(5, 6).unwrap();
         let problem = |sections: &[Vec<Vec2>]| {
-            let junctions = vec![Junction::new(0, false, true).unwrap(); sections.len() - 1];
-            VarProProblem::new(sections, vec![bezier.clone(); sections.len()], 5, junctions, (End::default(), End::default()), CENTRIPETAL, (2, 1e-9), 0.0)
+            let junctions = vec![Junction::new(0, false).unwrap(); sections.len() - 1];
+            VarProProblem::new(sections, vec![bezier.clone(); sections.len()], 5, junctions, true, true, CENTRIPETAL, (2, 1e-9), 0.0)
                 .unwrap()
         };
         let whole = penalty(&problem(std::slice::from_ref(&points)), &points_to_matrix(&curve));
@@ -1006,7 +1007,7 @@ mod tests {
         // fit of a finely sampled airfoil.
         let points = Naca4::new("2412", true).unwrap().points(130);
         let knots = vec![open_uniform_knots(5, 40).unwrap()];
-        let problem = VarProProblem::new(&[points], knots, 5, vec![], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
+        let problem = VarProProblem::new(&[points], knots, 5, vec![], true, true, CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let u = problem.initial_parameters();
         let r = problem.residual(&u, &[]).0;
         let x = DMatrix::from_column_slice(r.len(), 1, r.as_slice());
@@ -1034,8 +1035,8 @@ mod tests {
     fn normal_equations_match_the_dense_jacobian() {
         let sections = sections();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
-        let junction = Junction::new(3, true, true).unwrap();
-        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
+        let junction = Junction::new(3, true).unwrap();
+        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], true, true, CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let mut u = problem.initial_parameters();
         u[5] += 0.02;
         u[30] -= 0.03;

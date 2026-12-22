@@ -33,7 +33,7 @@ mod tolerance;
 
 pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_uniform_knots, parameter_measure, validate_knots, CENTRIPETAL};
 pub use chain::Parameters;
-pub use constraints::{minimum_control_points, ChainConstraints, End, Junction};
+pub use constraints::{minimum_control_points, ChainConstraints, Junction};
 pub use curve::BSpline;
 pub use fitting::{fit, fit_at_spacing, ChainOptions, Continuity, FitOptions, FitResult, KnotPlacement, LM_TOLERANCE, MIN_KNOT_GAP};
 pub use tolerance::{fit_to_tolerance, ToleranceOptions};

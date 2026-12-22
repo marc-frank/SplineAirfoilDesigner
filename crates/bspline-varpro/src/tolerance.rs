@@ -716,7 +716,7 @@ mod tests {
             .iter()
             .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
             .collect();
-        let g3 = crate::Continuity::All(crate::Junction { order: 3, geometric: true, fixed: true });
+        let g3 = crate::Continuity::All(crate::Junction { order: 3, geometric: true });
         for (sections, continuity, knot_placement, tolerance, limited) in [
             (vec![points.clone()], crate::Continuity::Each(vec![]), KnotPlacement::Free, 1e-4, "section 1: 8 of at most 7"),
             (
@@ -759,7 +759,7 @@ mod tests {
     /// Uniform knots and geometric junctions of `order`, at the search's
     /// default smoothing.
     fn uniform(order: usize) -> ToleranceOptions {
-        let continuity = crate::Continuity::All(crate::Junction { order, geometric: true, fixed: true });
+        let continuity = crate::Continuity::All(crate::Junction { order, geometric: true });
         let chain = ChainOptions { continuity, ..ToleranceOptions::default().chain };
         ToleranceOptions { chain, knot_placement: KnotPlacement::Uniform, ..Default::default() }
     }
