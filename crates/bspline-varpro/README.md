@@ -73,7 +73,7 @@ control points of degree 5); new knots are not inserted closer than
 | `chain` | The data of a chain of sections, chain parameters, projection |
 | `constraints` | Junction and end constraints `C(θ) P = d` |
 | `reparam` | Softplus reparameterization of monotone parameters and of free knots |
-| `fitting` | `fit`, the variable-projection residual and Jacobian, with the knots kept or free in the loop |
+| `fitting` | `fit`, `fit_at_spacing` (one linear solve at the parameters of the points' spacing), the variable-projection residual and Jacobian, with the knots kept or free in the loop |
 | `tolerance` | `fit_to_tolerance`, knot growth |
 | `diagnostics` | Orthogonal projection, fairness, junction measures |
 | `airfoil` | NACA 4-digit, default tolerance, leading edge, thickness and camber, resampling (with the junctions among the points) |

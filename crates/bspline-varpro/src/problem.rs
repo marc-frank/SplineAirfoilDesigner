@@ -7,7 +7,7 @@
 //! ```
 //!
 //! is linear in `P`. `S` is the chain's parametric bending
-//! ([`bending_weights`]), the same for the same curve whatever its knots,
+//! ([`fairing_weights`]), the same for the same curve whatever its knots,
 //! and the smoothing `λ` weighs it against the mean squared distance of
 //! the `m` points. The ridge pulls towards the data centroid `c`, so a fit
 //! does not change when the data move.
@@ -32,9 +32,9 @@ use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{
     bending_rows, bending_rule, derivatives_of, find_span, nonempty_spans, num_control_points, span_bending_rows, stretching_rows,
-    validate_knots, SparseRows, CENTRIPETAL,
+    validate_knots, SparseRows,
 };
-use crate::chain::{chain_data, chain_parameters, initial_chain_parameters, locate};
+use crate::chain::{chain_data, chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
 use crate::dual::{seeded, Dual};
 use crate::kkt::KktSolver;
@@ -53,18 +53,18 @@ pub const ALPHA_PULL: f64 = 30.0;
 pub const SPEED_PULL: f64 = 1e-3;
 
 /// Change of log speed from one pair of points to the next, beyond its
-/// change in the centripetal parameters, that costs nothing.
+/// change in the parameters the points' spacing gives, that costs nothing.
 pub const SPEED_SLACK: f64 = 1.0;
 
-/// The bending penalty of a chain as rows `R_b`, section `s`'s
-/// [`bending_rows`] times `(T/T_s)^{3/2}` at its control points, so that
-/// `R_bᵀR_b = Σ_s (T/T_s)³ S_s` (block diagonal), with `S_s` the
-/// [`bending_energy_matrix`](crate::basis::bending_energy_matrix) of
-/// section `s`, `T_s` the interval its points take in their
-/// parameterization ([`ChainConstraints::measures`]: the centripetal one a
-/// VarPro fit starts from, Direct LSQ's own in the application, where it is
-/// the fairing that picks among curves that fit the points equally well)
-/// and `T` their sum.
+/// The fairing of a chain, its energy of the derivative of `order`: the
+/// bending of order 2, or the stretching of order 1.
+///
+/// The bending is given as rows `R_b`, section `s`'s [`bending_rows`] times
+/// `(T/T_s)^{3/2}` at its control points, so that `R_bᵀR_b = Σ_s (T/T_s)³
+/// S_s` (block diagonal), with `S_s` the
+/// [`bending_energy_matrix`](crate::basis::bending_energy_matrix) of section
+/// `s`, `T_s` the interval its points take in their parameterization
+/// ([`ChainConstraints::measures`]) and `T` their sum.
 ///
 /// `PᵀSP = ∫₀¹ |C''(τ)|² dτ` is the bending of the chain as one curve over
 /// a parameter `τ` that gives each section the share `T_s / T` of
@@ -86,19 +86,15 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// without smoothing, the geometric bending the same to five digits; the
 /// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
 /// where the measure puts 0.918, has 2.3 times the penalty.)
-pub fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
-    let sections: Vec<SparseRows> = knots.iter().map(|k| bending_rows(k, degree)).collect();
-    chain_rows(&sections, &section_scales(measures, 2), knots, degree)
-}
-
-/// The stretching `∫₀¹ |C'(τ)|² dτ` of the chain as one curve over the
-/// parameter `τ` of [`bending_weights`]: section `s`'s [`stretching_rows`]
-/// times `(T/T_s)^{1/2}`, with the measures and the units of the bending
-/// (the squared distances'). It is the fairing of a chain of degree 1,
-/// whose bending is zero.
-pub fn stretching_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
-    let sections: Vec<SparseRows> = knots.iter().map(|k| stretching_rows(k, degree)).collect();
-    chain_rows(&sections, &section_scales(measures, 1), knots, degree)
+///
+/// The stretching `∫₀¹ |C'(τ)|² dτ` is over the same parameter `τ`: section
+/// `s`'s [`stretching_rows`] times `(T/T_s)^{1/2}`, in the units of the
+/// bending (the squared distances'). It is the fairing of a chain of degree
+/// 1, whose bending is zero.
+fn fairing_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize, order: i32) -> DMatrix<f64> {
+    let rows = if order == 1 { stretching_rows } else { bending_rows };
+    let sections: Vec<SparseRows> = knots.iter().map(|k| rows(k, degree)).collect();
+    chain_rows(&sections, &section_scales(measures, order), knots, degree)
 }
 
 /// The sections' rows times their scales, side by side in the chain's
@@ -176,8 +172,8 @@ pub struct VarProProblem {
     offsets: Vec<usize>,
     regularization: f64,
     /// `mλS`, from the penalty rows.
-    bending_energy: Option<DMatrix<f64>>,
-    /// `R`: the weighted bending rows, then `√reg·I`.
+    fairing_energy: Option<DMatrix<f64>>,
+    /// `R`: the weighted fairing rows, then `√reg·I`.
     penalty_root: DMatrix<f64>,
     /// `RᵀR = mλS + reg·I`.
     penalty_gram: DMatrix<f64>,
@@ -191,6 +187,8 @@ pub struct VarProProblem {
     speed_pull: f64,
     speed_pairs: Vec<usize>,
     log_chords: Vec<f64>,
+    /// The parameters the points' spacing gives, which a fit starts from.
+    reference: Vec<f64>,
     speed_reference: Vec<f64>,
     cache: RefCell<Option<Solution>>,
 }
@@ -205,16 +203,23 @@ struct Layout {
 }
 
 impl VarProProblem {
-    /// A problem on one knot vector per section.
+    /// A problem on one knot vector per section, for points parameterized
+    /// with exponent `parameterization` ([`centripetal_parameters`]).
+    /// `fairing` is the order of its energy ([`fairing_weights`]) and the
+    /// smoothing `λ`; [`knot_jacobian`](Self::knot_jacobian) knows the
+    /// bending alone, order 2.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sections: &[Vec<Vec2>],
         knots: Vec<Vec<f64>>,
         degree: usize,
         junctions: Vec<Junction>,
         ends: (End, End),
-        smoothing: f64,
+        parameterization: f64,
+        fairing: (i32, f64),
         regularization: f64,
     ) -> Result<Self> {
+        let (order, smoothing) = fairing;
         let num_sections = sections.len();
         if knots.len() != num_sections {
             bail!("Need one knot vector per section.");
@@ -228,7 +233,7 @@ impl VarProProblem {
             offsets.push(offsets.last().unwrap() + num_control_points(k, degree));
         }
         let total = *offsets.last().unwrap();
-        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1, CENTRIPETAL)?;
+        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1, parameterization)?;
         let theta = constraints.initial_params();
 
         // The data term is a sum over the points and the penalty one term,
@@ -236,19 +241,19 @@ impl VarProProblem {
         // against the mean squared distance, and more points of the same
         // outline do not turn it down.
         let weight = smoothing * data.len() as f64;
-        // The penalty's root is its quadrature, `√(mλ (T/T_s)³ w_q) B''(u_q)`
-        // at every node of every span, then `√reg·I`, and `mλS` is built
-        // from the same rows.
-        let bending = (smoothing > 0.0).then(|| bending_weights(constraints.measures(), &knots, degree) * weight.sqrt());
-        let bending_energy = bending.as_ref().map(|rows| rows.transpose() * rows);
-        let bending_rows = bending.as_ref().map_or(0, DMatrix::nrows);
+        // The penalty's root is its quadrature, for the bending
+        // `√(mλ (T/T_s)³ w_q) B''(u_q)` at every node of every span, then
+        // `√reg·I`, and `mλS` is built from the same rows.
+        let rows = (smoothing > 0.0).then(|| fairing_weights(constraints.measures(), &knots, degree, order) * weight.sqrt());
+        let fairing_energy = rows.as_ref().map(|rows| rows.transpose() * rows);
+        let fairing_rows = rows.as_ref().map_or(0, DMatrix::nrows);
         let ridge = if regularization > 0.0 { total } else { 0 };
-        let mut penalty_root = DMatrix::zeros(bending_rows + ridge, total);
-        if let Some(rows) = &bending {
-            penalty_root.rows_mut(0, bending_rows).copy_from(rows);
+        let mut penalty_root = DMatrix::zeros(fairing_rows + ridge, total);
+        if let Some(rows) = &rows {
+            penalty_root.rows_mut(0, fairing_rows).copy_from(rows);
         }
         for i in 0..ridge {
-            penalty_root[(bending_rows + i, i)] = regularization.sqrt();
+            penalty_root[(fairing_rows + i, i)] = regularization.sqrt();
         }
         let bending_scales: Vec<f64> = if smoothing > 0.0 {
             section_scales(constraints.measures(), 2).iter().map(|f| f * weight.sqrt()).collect()
@@ -274,12 +279,12 @@ impl VarProProblem {
         // The data residual only sees the curve at the points, so a converged fit
         // can open one parameter gap into a bulge between two neighbours. Rows on
         // the change of log speed (gap over chord) beyond its change in the
-        // centripetal parameters and beyond SPEED_SLACK rule such bulges out.
+        // parameters of the points' spacing and beyond SPEED_SLACK rule such bulges out.
         // Coincident points and pairs across a junction are left out.
         let chords: Vec<f64> = data.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
         let largest = chords.iter().copied().fold(0.0, f64::max);
         let moving: Vec<bool> = chords.iter().map(|&c| c > 1e-12 * largest.max(1e-300)).collect();
-        let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, CENTRIPETAL)).collect();
+        let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, parameterization)).collect();
         let reference = chain_parameters(&local, sections);
         // A gap belongs to the section that holds both its points (a shared
         // junction point is in both); the step between sections that share
@@ -308,7 +313,7 @@ impl VarProProblem {
             theta,
             offsets,
             regularization,
-            bending_energy,
+            fairing_energy,
             penalty_gram: penalty_root.transpose() * &penalty_root,
             penalty_root,
             bending_scales,
@@ -320,9 +325,10 @@ impl VarProProblem {
             speed_pairs,
             log_chords,
             speed_reference: vec![],
+            reference,
             cache: RefCell::new(None),
         };
-        problem.speed_reference = problem.speed_change(&reference).0;
+        problem.speed_reference = problem.speed_change(&problem.reference).0;
         Ok(problem)
     }
 
@@ -365,9 +371,9 @@ impl VarProProblem {
         l.data + l.penalty + l.pull + l.speed
     }
 
-    /// Initial chain parameters: centripetal per section.
+    /// The chain parameters the points' spacing gives, per section.
     pub fn initial_parameters(&self) -> Vec<f64> {
-        initial_chain_parameters(&self.sections)
+        self.reference.clone()
     }
 
     /// Per-section slices of stacked control points.
@@ -387,7 +393,7 @@ impl VarProProblem {
         if !fresh {
             let n = self.block_matrix(u, 0);
             let mut a = n.gram();
-            if let Some(s) = &self.bending_energy {
+            if let Some(s) = &self.fairing_energy {
                 a += s;
             }
             let constraints = self.constraints.build(theta);
@@ -734,7 +740,7 @@ impl VarProProblem {
             }
         }
         let mut dr: Entries = vec![Vec::new(); columns];
-        if self.bending_energy.is_some() && p >= 2 {
+        if self.fairing_energy.is_some() && p >= 2 {
             let (nodes, weights) = bending_rule(p);
             for s in (0..sections).filter(|&s| first_column[s].is_some()) {
                 let scale = self.bending_scales[s];
@@ -813,7 +819,7 @@ impl VarProProblem {
 mod tests {
     use super::*;
     use crate::airfoil::Naca4;
-    use crate::open_uniform_knots;
+    use crate::{open_uniform_knots, CENTRIPETAL};
 
     fn sections() -> Vec<Vec<Vec2>> {
         let points = Naca4::new("2412", true).unwrap().points(21);
@@ -825,7 +831,7 @@ mod tests {
         let sections = sections();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
         let junction = Junction::new(3, true, true).unwrap();
-        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), 1e-3, 1e-12).unwrap();
+        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let mut u = problem.initial_parameters();
         // move off the centripetal start so the speed rows are active somewhere
         u[5] += 0.02;
@@ -859,7 +865,7 @@ mod tests {
         let sections = sections();
         let knots = vec![crate::clamped_knots(5, &[0.15, 0.3, 0.55, 0.8]), crate::clamped_knots(5, &[0.1, 0.35, 0.5, 0.75])];
         let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
-        let problem = |knots: Vec<Vec<f64>>| VarProProblem::new(&sections, knots, 5, g3.clone(), ends, 1e-9, 1e-12).unwrap();
+        let problem = |knots: Vec<Vec<f64>>| VarProProblem::new(&sections, knots, 5, g3.clone(), ends, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
         let base = problem(knots.clone());
         let mut u = base.initial_parameters();
         u[5] += 0.02;
@@ -897,7 +903,7 @@ mod tests {
         let mirrored: Vec<Vec<f64>> = knots.iter().rev().map(|k| k.iter().rev().map(|t| 1.0 - t).collect()).collect();
         let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
         let problem =
-            |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| VarProProblem::new(sections, knots, 5, g3.clone(), ends, 1e-9, 1e-12).unwrap();
+            |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| VarProProblem::new(sections, knots, 5, g3.clone(), ends, CENTRIPETAL, (2, 1e-9), 1e-12).unwrap();
         let (one, other) = (problem(&forward, knots), problem(&backward, mirrored));
         let mut u = one.initial_parameters();
         u[5] += 0.02;
@@ -944,7 +950,7 @@ mod tests {
     fn the_penalty_measures_the_curve() {
         let sections = sections();
         let problem = |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| {
-            VarProProblem::new(sections, knots, 5, vec![Junction::new(2, true, true).unwrap()], (End::default(), End::default()), 1e-9, 0.0)
+            VarProProblem::new(sections, knots, 5, vec![Junction::new(2, true, true).unwrap()], (End::default(), End::default()), CENTRIPETAL, (2, 1e-9), 0.0)
                 .unwrap()
         };
         let uniform = vec![open_uniform_knots(5, 9).unwrap(); 2];
@@ -1003,7 +1009,7 @@ mod tests {
         let bezier = open_uniform_knots(5, 6).unwrap();
         let problem = |sections: &[Vec<Vec2>]| {
             let junctions = vec![Junction::new(0, false, true).unwrap(); sections.len() - 1];
-            VarProProblem::new(sections, vec![bezier.clone(); sections.len()], 5, junctions, (End::default(), End::default()), 1e-9, 0.0)
+            VarProProblem::new(sections, vec![bezier.clone(); sections.len()], 5, junctions, (End::default(), End::default()), CENTRIPETAL, (2, 1e-9), 0.0)
                 .unwrap()
         };
         let whole = penalty(&problem(std::slice::from_ref(&points)), &points_to_matrix(&curve));
@@ -1031,7 +1037,7 @@ mod tests {
         // fit of a finely sampled airfoil.
         let points = Naca4::new("2412", true).unwrap().points(130);
         let knots = vec![open_uniform_knots(5, 40).unwrap()];
-        let problem = VarProProblem::new(&[points], knots, 5, vec![], (End::default(), End::default()), 1e-3, 1e-12).unwrap();
+        let problem = VarProProblem::new(&[points], knots, 5, vec![], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let u = problem.initial_parameters();
         let r = problem.residual(&u, &[]).0;
         let x = DMatrix::from_column_slice(r.len(), 1, r.as_slice());
@@ -1060,7 +1066,7 @@ mod tests {
         let sections = sections();
         let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
         let junction = Junction::new(3, true, true).unwrap();
-        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), 1e-3, 1e-12).unwrap();
+        let problem = VarProProblem::new(&sections, knots, 5, vec![junction], (End::default(), End::default()), CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let mut u = problem.initial_parameters();
         u[5] += 0.02;
         u[30] -= 0.03;

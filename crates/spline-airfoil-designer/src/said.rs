@@ -82,6 +82,7 @@ static ERRORS: LazyLock<Vec<Said>> = LazyLock::new(|| {
         said(r"Control-point count must be at least degree \+ 1\.", "core-lib-count-at-least", &[]),
         said(r"Smoothing weight must be finite and nonnegative\.", "core-lib-smoothing", &[]),
         said(r"Regularization must be finite and nonnegative\.", "core-lib-regularization", &[]),
+        said(r"Parameterization exponent must be finite and nonnegative\.", "core-lib-parameterization-exponent", &[]),
         said(r"max_nfev must be at least 1 or None\.", "core-lib-max-nfev", &[]),
         said(r"Need one knot vector per section\.", "core-lib-knot-vector-per-section", &[]),
         said(r"Tolerance must be positive\.", "core-search-tolerance-positive", &[]),
@@ -136,7 +137,7 @@ mod tests {
     use crate::i18n::{outside_markers, with_locale, Locale};
 
     /// One text of every error the list knows, as the library writes it.
-    const SAID: [&str; 48] = [
+    const SAID: [&str; 49] = [
         "Degree must be at least 1, got 0.",
         "Number of control points (3) must be greater than degree (5).",
         "Knot vector needs at least 8 finite values.",
@@ -169,6 +170,7 @@ mod tests {
         "Control-point count must be at least degree + 1.",
         "Smoothing weight must be finite and nonnegative.",
         "Regularization must be finite and nonnegative.",
+        "Parameterization exponent must be finite and nonnegative.",
         "max_nfev must be at least 1 or None.",
         "Need one knot vector per section.",
         "Tolerance must be positive.",
