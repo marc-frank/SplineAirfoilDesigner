@@ -182,6 +182,8 @@ impl<R: RowKey> Grid<R> {
             scroll_pinned(ui, area, viewport);
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
+            // Under the cells, so that theirs are the tooltips.
+            let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
             let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
             hovered = ui.ctx().pointer_hover_pos().filter(|_| over(columns_area)).and_then(|q| run_at(q.x, drawn.x));
             let first = lefts.partition_point(|&x| x <= visible.left()).saturating_sub(1).min(runs);
@@ -229,6 +231,7 @@ impl<R: RowKey> Grid<R> {
                                 let profile = Rect::from_min_size(egui::pos2(left, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
                                 let own = shown == Some(i) && !look.sums_up(i);
                                 crate::profiles::paint(ui.painter(), profile, &outline, if own { p.ink } else { p.pencil });
+                                ui.interact(profile, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
                             }
                         }
                         let name = if spec.name_max.is_finite() { widgets::elided(ui, text, &font, rect.width() - size::RUN_COLUMN_GAP + 1.0) } else { text.to_string() };
@@ -246,16 +249,17 @@ impl<R: RowKey> Grid<R> {
                 let line = Rect::from_min_size(egui::pos2(all.left() + lefts[i], all.top() + visible.center().y), egui::vec2(lefts[i + 1] - lefts[i], 0.0));
                 ui.scroll_to_rect(line, None);
             }
+            response
         });
         let offset = scrolled.state.clamped_offset();
         (self.scrolled, self.scrolled_across) = (offset.x, offset.y);
         self.offsets[1] = offset;
         self.hovered_row = hovered.and_then(|i| list.order.get(i).copied());
         // A click anywhere in a run's column, its head too, picks it.
-        let response = ui.interact(columns_area, grid.with("columns"), Sense::CLICK);
-        let pointed = || response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x));
-        let clicked = if response.clicked() { pointed().map(|i| (i, ui.input(|i| i.modifiers))) } else { None };
-        let double = if response.double_clicked() { pointed() } else { None };
+        let responses = vec![scrolled.inner, ui.interact(heads, grid.with("heads"), Sense::CLICK)];
+        let pointed = |response: &egui::Response| response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x));
+        let clicked = responses.iter().find(|r| r.clicked()).and_then(pointed).map(|i| (i, ui.input(|i| i.modifiers)));
+        let double = responses.iter().find(|r| r.double_clicked()).and_then(pointed);
         // The head row: the runs' numbers, the shown run's in bold under an
         // ink bar, each with its lamp; a folder (an airfoil, its run count
         // in pencil, or a search) with its chevron before its name, which
@@ -370,7 +374,7 @@ impl<R: RowKey> Grid<R> {
         }
         let after = (viewport.left() + content.x - drawn.x).clamp(viewport.left(), viewport.right());
         RowsDrawn {
-            responses: vec![response],
+            responses,
             clicked,
             double,
             toggle,

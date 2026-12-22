@@ -20754,3 +20754,41 @@ fn a_long_name_in_a_column_s_drop_down_ends_before_its_profile() {
         assert_eq!(h.query_all_by_label(which).count() > before, shown, "{which} on hover");
     }
 }
+
+/// The Columns view's cells have the tooltips the Rows' have: a dash says
+/// that the run did not use the setting, the airfoil's outline what it is
+/// (review finding 32). A click on a cell or a head still picks the run.
+#[test]
+fn a_cell_has_its_tooltip_in_rows_and_in_columns() {
+    let mut h = small_project(1500.0, 900.0);
+    let current = h.state().projects.current.unwrap();
+    h.state_mut().explorer.open_airfoils.insert(current);
+    h.state_mut().explorer.profiles = true;
+    for columns in [false, true] {
+        h.state_mut().explorer.grid.columns_view = columns;
+        h.run_steps(4);
+        let table = h.state().explorer.grid.table_rect;
+        let dash = rects_of(&h, "Not used").into_iter().find(|r| table.contains_rect(*r)).expect("a dash");
+        assert_eq!(crate::mixing_tests::tooltips_at(&mut h, dash.center()), ["Not used by this run"], "Columns: {columns}");
+        let name = rects_of(&h, "naca2412").into_iter().find(|r| table.contains_rect(*r)).expect("a name");
+        let outline = match columns {
+            true => egui::pos2(name.center().x, name.top() + crate::theme::size::CONTROL_GAP + 4.0),
+            false => egui::pos2(name.left() + crate::theme::size::CELL_PADDING + 6.0, name.center().y),
+        };
+        let tips = crate::mixing_tests::tooltips_at(&mut h, outline);
+        assert_eq!(tips, ["Miniature airfoil outline scaled to fit its cell (1.5x vertical stretch)"], "Columns: {columns}");
+    }
+    let runs: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == current && r.search.is_none()).map(|r| r.number).collect();
+    let table = h.state().explorer.grid.table_rect;
+    for (number, y) in [(runs[0], None), (runs[1], Some(table.top() + 150.0))] {
+        let head = rects_of(&h, &number.to_string())
+            .into_iter()
+            .filter(|r| table.contains_rect(*r))
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .expect("the run's head")
+            .center();
+        click_at(&mut h, head.x, y.unwrap_or(head.y));
+        h.run_steps(3);
+        assert_eq!(h.state().shown_run(), Some(number));
+    }
+}

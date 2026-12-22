@@ -1791,7 +1791,8 @@ pub(crate) struct Draw<'a, R> {
 
 /// What the rows drawn were asked, and where they are.
 pub(crate) struct RowsDrawn<R> {
-    /// The cells and the pinned columns, for the row menu.
+    /// The cells and the pinned columns, or the Columns view's cells and
+    /// heads, for the row menu.
     pub responses: Vec<egui::Response>,
     pub clicked: Option<(usize, egui::Modifiers)>,
     pub double: Option<usize>,
