@@ -100,7 +100,8 @@ impl Relay<'_> {
     }
 }
 
-fn chain_options(chain: &Chain, options: &OptimizationConfig, smoothing: f64) -> ChainOptions {
+/// The library's settings of the chain, whichever method solves it.
+pub(super) fn chain_options(chain: &Chain, options: &OptimizationConfig, smoothing: f64) -> ChainOptions {
     ChainOptions {
         continuity: Continuity::Each(chain.junctions.clone()),
         fix_junctions: !options.optimize_le_position,
@@ -112,7 +113,7 @@ fn chain_options(chain: &Chain, options: &OptimizationConfig, smoothing: f64) ->
 
 /// A fixed-count fit as a run: judged by its RMS error, of the airfoil's
 /// own points, in chords.
-fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawResult {
+pub(super) fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawResult {
     let rms = chain.frame.per_chord(chain.rms(result.rms_error, || {
         let (data, curves) = (chain_data(&chain.sections), result.curves());
         data.iter().zip(&result.parameters).map(|(d, &u)| (evaluate_chain(&curves, u, 0) - d).norm_squared()).collect()

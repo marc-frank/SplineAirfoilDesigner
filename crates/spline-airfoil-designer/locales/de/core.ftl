@@ -573,6 +573,7 @@ core-lib-count-per-section = Für jeden Abschnitt wird eine Anzahl von Kontrollp
 core-lib-count-at-least = Die Anzahl der Kontrollpunkte muss mindestens Grad + 1 sein.
 core-lib-smoothing = Das Glättungsgewicht muss endlich und nicht negativ sein.
 core-lib-regularization = Die Regularisierung muss endlich und nicht negativ sein.
+core-lib-parameterization-exponent = Der Exponent der Parametrisierung muss endlich und nicht negativ sein.
 core-lib-max-nfev = max_nfev muss mindestens 1 oder None sein.
 core-lib-knot-vector-per-section = Jeder Abschnitt braucht einen Knotenvektor.
 core-lib-max-iterations = max_iterations muss mindestens 1 sein.

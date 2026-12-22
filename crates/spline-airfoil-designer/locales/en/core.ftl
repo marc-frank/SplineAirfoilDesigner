@@ -495,6 +495,7 @@ core-lib-count-per-section = Need one control-point count per section.
 core-lib-count-at-least = Control-point count must be at least degree + 1.
 core-lib-smoothing = Smoothing weight must be finite and nonnegative.
 core-lib-regularization = Regularization must be finite and nonnegative.
+core-lib-parameterization-exponent = Parameterization exponent must be finite and nonnegative.
 core-lib-max-nfev = max_nfev must be at least 1 or None.
 core-lib-knot-vector-per-section = Need one knot vector per section.
 core-lib-max-iterations = max_iterations must be at least 1.

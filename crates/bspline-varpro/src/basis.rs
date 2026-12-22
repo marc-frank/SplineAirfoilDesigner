@@ -217,7 +217,7 @@ pub fn basis_matrix(u: &[f64], knots: &[f64], degree: usize, order: usize) -> DM
 /// A basis matrix stored by rows: each row has its `p + 1` possibly nonzero
 /// entries starting at a column.
 #[derive(Debug, Clone)]
-pub struct SparseRows {
+pub(crate) struct SparseRows {
     columns: usize,
     width: usize,
     starts: Vec<usize>,
@@ -320,7 +320,7 @@ impl SparseRows {
 /// the same for the same curve written on other knots. (It was scaled to
 /// trace `n`; the trace grows like `Σ 1/h³` as a knot span `h` shrinks, so
 /// free knots could lower the penalty of an unchanged curve by packing.)
-/// It is `RᵀR` of the [`bending_rows`].
+/// It is `RᵀR` of the rows `R` a fit weighs its bending by.
 pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
     bending_rows(knots, degree).gram()
 }
@@ -338,7 +338,7 @@ pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
 /// in the knots does, so reversed points ran another model. The rows are
 /// also smooth in the knots (basis, nodes and weights alike), where an
 /// eigen-root's derivative is singular wherever the energy is.
-pub fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
+pub(crate) fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
     let n = num_control_points(knots, degree);
     let width = degree + 1;
     let (mut starts, mut values) = (Vec::new(), Vec::new());
@@ -361,7 +361,7 @@ pub fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
 /// to measure: its least value puts control points that nothing else
 /// decides on the line between their neighbours, evenly in the parameter.
 /// Like [`bending_rows`], the rows have no preferred end.
-pub fn stretching_rows(knots: &[f64], degree: usize) -> SparseRows {
+pub(crate) fn stretching_rows(knots: &[f64], degree: usize) -> SparseRows {
     let n = num_control_points(knots, degree);
     let width = degree + 1;
     let (mut starts, mut values) = (Vec::new(), Vec::new());

@@ -2,7 +2,7 @@
 
 use nalgebra::{DMatrix, DVector};
 
-use crate::basis::open_uniform_knots;
+use crate::basis::{open_uniform_knots, CENTRIPETAL};
 use crate::chain::{initial_chain_parameters, validate_chain_parameters, Parameters};
 use crate::constraints::{End, Junction};
 use crate::lm::{levenberg_marquardt, Model, Status};
@@ -63,8 +63,7 @@ pub struct ChainOptions {
     /// knots and control-point count, and for any cut that is in step with
     /// the points' parameters. It is `L³ ∫κ² ds` only for a curve run at a
     /// steady speed: the fit moves the parameters, and the penalty measures
-    /// the change of the curve's speed as well as its bending
-    /// ([`bending_weights`](crate::problem::bending_weights)).
+    /// the change of the curve's speed as well as its bending.
     pub smoothing: f64,
     /// Ridge towards the data centroid that keeps the solve well posed.
     pub regularization: f64,
@@ -103,9 +102,18 @@ impl ChainOptions {
         Ok(self.junctions(num_sections)?.iter().map(|j| j.order).collect())
     }
 
+    /// The problem of a fit that starts from centripetal parameters, its
+    /// smoothing the weight of the bending.
     pub fn problem(&self, sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>, degree: usize) -> Result<VarProProblem> {
+        self.problem_of(sections, knots, degree, CENTRIPETAL, 2)
+    }
+
+    /// The problem of points parameterized with exponent `parameterization`,
+    /// the smoothing the weight of the energy of the derivative of `order`.
+    fn problem_of(&self, sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>, degree: usize, parameterization: f64, order: i32) -> Result<VarProProblem> {
         let end = End { fixed: self.fix_ends };
-        VarProProblem::new(sections, knots, degree, self.junctions(sections.len())?, (end, end), self.smoothing, self.regularization)
+        let (junctions, fairing) = (self.junctions(sections.len())?, (order, self.smoothing));
+        VarProProblem::new(sections, knots, degree, junctions, (end, end), parameterization, fairing, self.regularization)
     }
 }
 
@@ -221,6 +229,44 @@ pub fn fit(
     options: &FitOptions,
     observer: &mut dyn Observer,
 ) -> Result<FitResult> {
+    let chain = &options.chain;
+    let knots = uniform_knots(sections, counts, degree, chain)?;
+    if options.max_nfev == Some(0) {
+        bail!("max_nfev must be at least 1 or None.");
+    }
+    validate_min_knot_gap(options.min_knot_gap)?;
+    let u0 = start_parameters(options.initial_parameters.as_ref(), sections)?;
+    let setup = Setup { sections, degree, options: chain, max_nfev: options.max_nfev, min_knot_gap: options.min_knot_gap };
+    setup.refit(knots, &u0, None, options.knot_placement == KnotPlacement::Free, observer)
+}
+
+/// Least-squares fit of a chain at the parameters the points' spacing gives:
+/// `|ΔD|^parameterization` between neighbours, section by section (0.5
+/// centripetal, 1 chord length), which stay as they are.
+///
+/// It is one linear solve on uniform knots, the solve [`fit`] makes at every
+/// evaluation, so there is nothing to iterate or to stop. Geometric
+/// junctions keep the shape parameters a fit starts from. The smoothing
+/// weighs the bending as in [`fit`], and of a chain of degree 1, which does
+/// not bend, the stretching.
+pub fn fit_at_spacing(
+    sections: &[Vec<Vec2>],
+    counts: &[usize],
+    degree: usize,
+    parameterization: f64,
+    options: &ChainOptions,
+) -> Result<FitResult> {
+    let knots = uniform_knots(sections, counts, degree, options)?;
+    if !parameterization.is_finite() || parameterization < 0.0 {
+        bail!("Parameterization exponent must be finite and nonnegative.");
+    }
+    let problem = options.problem_of(sections, knots, degree, parameterization, if degree == 1 { 1 } else { 2 })?;
+    Ok(evaluated(&problem, problem.initial_parameters(), &problem.theta))
+}
+
+/// The uniform knots of a fit of `counts` control points, its data, counts
+/// and weights checked.
+fn uniform_knots(sections: &[Vec<Vec2>], counts: &[usize], degree: usize, options: &ChainOptions) -> Result<Vec<Vec<f64>>> {
     validate_sections(sections)?;
     if counts.len() != sections.len() {
         bail!("Need one control-point count per section.");
@@ -228,21 +274,31 @@ pub fn fit(
     if counts.iter().any(|&n| n < degree + 1) {
         bail!("Control-point count must be at least degree + 1.");
     }
-    let chain = &options.chain;
-    if !chain.smoothing.is_finite() || chain.smoothing < 0.0 {
+    if !options.smoothing.is_finite() || options.smoothing < 0.0 {
         bail!("Smoothing weight must be finite and nonnegative.");
     }
-    if !chain.regularization.is_finite() || chain.regularization < 0.0 {
+    if !options.regularization.is_finite() || options.regularization < 0.0 {
         bail!("Regularization must be finite and nonnegative.");
     }
-    if options.max_nfev == Some(0) {
-        bail!("max_nfev must be at least 1 or None.");
+    counts.iter().map(|&n| open_uniform_knots(degree, n)).collect()
+}
+
+/// The fit at `(u, θ)`, solved for in one evaluation.
+fn evaluated(problem: &VarProProblem, u: Vec<f64>, theta: &[f64]) -> FitResult {
+    let (_, p, rms) = problem.residual(&u, theta);
+    FitResult {
+        control_points: problem.split_control_points(&p),
+        parameters: u,
+        knots: problem.knots.clone(),
+        degree: problem.degree,
+        rms_error: rms,
+        nfev: 1,
+        success: true,
+        message: String::new(),
+        stopped: false,
+        theta: theta.to_vec(),
+        max_deviation: None,
     }
-    validate_min_knot_gap(options.min_knot_gap)?;
-    let knots = counts.iter().map(|&n| open_uniform_knots(degree, n)).collect::<Result<Vec<_>>>()?;
-    let u0 = start_parameters(options.initial_parameters.as_ref(), sections)?;
-    let setup = Setup { sections, degree, options: chain, max_nfev: options.max_nfev, min_knot_gap: options.min_knot_gap };
-    setup.refit(knots, &u0, None, options.knot_placement == KnotPlacement::Free, observer)
 }
 
 /// What every fit of one procedure shares: the data, degree, constraints,
@@ -275,21 +331,12 @@ impl Setup<'_> {
         let x0 = DVector::from_vec([&model.problem.blocks.eta(u), theta, &model.xi].concat());
         let solution = levenberg_marquardt(&mut model, x0, self.max_nfev, LM_TOLERANCE);
         let (eta, theta) = model.at(&solution.x);
-        let problem = &model.problem;
-        let u = problem.blocks.parameters(eta);
-        let (_, p, rms) = problem.residual(&u, theta);
         Ok(FitResult {
-            control_points: problem.split_control_points(&p),
-            parameters: u,
-            knots: problem.knots.clone(),
-            degree: problem.degree,
-            rms_error: rms,
             nfev: solution.nfev,
             success: solution.status.success(),
             message: solution.status.message().to_string(),
             stopped: solution.status == Status::Stopped,
-            theta: theta.to_vec(),
-            max_deviation: None,
+            ..evaluated(&model.problem, model.problem.blocks.parameters(eta), theta)
         })
     }
 }
@@ -576,6 +623,38 @@ mod tests {
             let options = FitOptions { knot_placement, ..Default::default() };
             let error = fit(&sections, &[9, 9], 5, &options, &mut crate::Silent).unwrap_err();
             assert_eq!(error.0, "Section 1 has no length: its points all coincide.");
+        }
+    }
+
+    /// A fit at the points' spacing is the solve of a fit's first
+    /// evaluation, which starts from the centripetal parameters.
+    #[test]
+    fn a_fit_at_the_spacing_is_the_first_evaluation_of_a_fit() {
+        let sections = naca2412_in_two();
+        for (order, geometric, fixed) in [(0, false, true), (2, false, true), (3, false, false), (3, true, true)] {
+            let continuity = Continuity::All(Junction { order, geometric, fixed });
+            let chain = ChainOptions { continuity, fix_junctions: fixed, ..Default::default() };
+            let one = fit_at_spacing(&sections, &[9, 10], 5, CENTRIPETAL, &chain).unwrap();
+            assert_eq!((one.nfev, one.success, one.stopped, one.message.as_str(), one.num_control_points()), (1, true, false, "", vec![9, 10]));
+            let first = fit(&sections, &[9, 10], 5, &FitOptions { chain, max_nfev: Some(1), ..Default::default() }, &mut crate::Silent).unwrap();
+            let apart = one.control_points.iter().flatten().zip(first.control_points.iter().flatten()).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+            assert!(apart < 1e-9, "order {order}, geometric {geometric}: {apart:e}");
+            assert!((one.rms_error - first.rms_error).abs() < 1e-9 * first.rms_error);
+        }
+    }
+
+    /// Its parameters are those of the exponent given, and an exponent that
+    /// gives none is an error.
+    #[test]
+    fn a_fit_at_the_spacing_takes_the_exponent_given() {
+        let sections = naca2412_in_two();
+        let at = |exponent: f64| fit_at_spacing(&sections, &[9, 9], 5, exponent, &ChainOptions::default());
+        let chords = crate::centripetal_parameters(&sections[1], 1.0);
+        for (u, t) in at(1.0).unwrap().parameters[20..].iter().zip(&chords) {
+            assert!((u - 1.0 - t).abs() < 1e-12);
+        }
+        for exponent in [f64::NAN, f64::INFINITY, -0.5] {
+            assert_eq!(at(exponent).unwrap_err().0, "Parameterization exponent must be finite and nonnegative.");
         }
     }
 }
