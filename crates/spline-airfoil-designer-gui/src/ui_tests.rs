@@ -23090,6 +23090,20 @@ fn the_tabs_ctrl_r_and_z_bring_the_sheet_into_view() {
     assert!(h.state().main_plot.drawn.worst.is_some() && h.state().trace.zoomed(), "zoomed to the worst point");
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     h.run_steps(3);
+    // Zoomed by the user before the fold, a second Z puts that view back.
+    h.state_mut().main_plot.show_place(0, 0.5);
+    h.run_steps(3);
+    let bounds = |h: &Harness<'static, App>| h.state().main_plot.view.shown.map(|b| (b.min(), b.max())).unwrap();
+    let before = bounds(&h);
+    fold(&mut h);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_ne!(bounds(&h), before, "at the worst point");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    let after = bounds(&h);
+    let near = |a: [f64; 2], b: [f64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() < 1e-3);
+    assert!(near(before.0, after.0) && near(before.1, after.1), "{before:?} -> {after:?}");
     // The tabs: the sheet's, also the one that is on, and the column's.
     let tab = |h: &mut Harness<'static, App>, name: &str, sheet: bool| {
         let column = h.state().regions.report;

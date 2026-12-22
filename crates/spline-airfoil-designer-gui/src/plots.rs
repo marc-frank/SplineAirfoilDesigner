@@ -1867,6 +1867,12 @@ impl MainPlot {
         bounds
     }
 
+    /// Not on screen, the sheet folded over it: nothing of it is drawn, and
+    /// its view stays known, for Z to put back.
+    pub fn not_drawn(&mut self) {
+        self.drawn = Drawn { transform: self.drawn.transform, ..Drawn::default() };
+    }
+
     /// The view as it is, to put back: none while it follows the data.
     pub fn view_back(&self) -> Option<PlotBounds> {
         if self.view.follow {
