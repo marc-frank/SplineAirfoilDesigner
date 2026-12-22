@@ -1779,7 +1779,8 @@ impl App {
     /// selecting, and Ctrl+Space then selects or deselects the run. Enter
     /// loads the selected run's settings ([`Self::settings_to_load`]). The
     /// run moved to, to scroll into view.
-    fn table_keys(&mut self, ui: &Ui, order: &[Row], columns_view: bool, page: usize) -> Option<usize> {
+    fn table_keys(&mut self, ui: &Ui, table: &Table, columns_view: bool, page: usize) -> Option<usize> {
+        let order = &table.order;
         if order.is_empty() || !self.explorer.grid.has_keys(ui) {
             return None;
         }
@@ -1791,7 +1792,8 @@ impl App {
             }
             return None;
         }
-        let current = self.explorer.grid.current.and_then(|c| order.iter().position(|x| *x == c));
+        let shown = self.shown_place(table);
+        let current = self.explorer.grid.focus_place(table, shown);
         // Right opens the current search or airfoil, Left closes it (or,
         // on a row inside one, goes up to it); in the Columns view, whose
         // runs go across, Down and Up.
@@ -1838,7 +1840,7 @@ impl App {
                 }
             }
         }
-        let to = match self.explorer.grid.moved(ui, order, columns_view, page)? {
+        let to = match self.explorer.grid.moved(ui, table, shown, columns_view, page)? {
             Move::Pick(i) => {
                 self.click_run(order[i], order, egui::Modifiers::COMMAND);
                 return None;
@@ -1930,7 +1932,7 @@ impl App {
         let laid = self.explorer.grid.lay(ui, &p, area, table, run_inset(table), profiles);
         let view = laid.viewport.height();
         let order = &table.order;
-        let reveal = self.table_keys(ui, order, false, laid.page()).or_else(|| self.explorer.grid.take_reveal(order));
+        let reveal = self.table_keys(ui, table, false, laid.page()).or_else(|| self.explorer.grid.take_reveal(order));
         // A batch's newest run: its row brought into view as it comes, while
         // the log follows the batch (a scroll bar dragged on this frame
         // first).
@@ -2003,7 +2005,7 @@ impl App {
         let laid = self.explorer.grid.lay_columns(ui, &p, area, table, &look, run_inset(table), profiles, corner);
         let (lefts, content, viewport) = (laid.lefts.clone(), laid.content, laid.viewport);
         let order = &table.order;
-        let reveal = self.table_keys(ui, order, true, 1).or_else(|| self.explorer.grid.take_reveal(order));
+        let reveal = self.table_keys(ui, table, true, 1).or_else(|| self.explorer.grid.take_reveal(order));
         // A batch's newest run: its column brought into view as it comes (a
         // scroll bar dragged on this frame first).
         let newest = self.newest_place(table);

@@ -324,6 +324,22 @@ impl<R: RowKey> Grid<R> {
         self.popup = None;
     }
 
+    /// The place in `list` of the row with the focus, which has the focus
+    /// border and which the keys move from: the current row, or where that
+    /// is not listed, the one `shown`.
+    pub fn focus_place(&self, list: &List<R>, shown: Option<usize>) -> Option<usize> {
+        self.current.and_then(|c| list.places.get(&c).copied()).or(shown)
+    }
+
+    /// The row a Shift-click or Shift-arrow selects from, of those listed
+    /// as `order`: the anchor, or where that is not listed, `row`, which
+    /// becomes it.
+    fn anchored(&mut self, order: &[R], row: R) -> R {
+        let anchor = self.anchor.filter(|a| order.contains(a)).unwrap_or(row);
+        self.anchor = Some(anchor);
+        anchor
+    }
+
     /// Scrolls the table sideways to `offset`, as its scroll bar does.
     #[cfg(test)]
     pub fn scroll_across_to(&mut self, offset: f32) {
@@ -409,7 +425,7 @@ impl<R: RowKey> Grid<R> {
     pub fn click(&mut self, selected: &mut BTreeSet<R>, row: R, order: &[R], modifiers: egui::Modifiers, opens_onto: impl Fn(usize) -> bool) {
         self.current = Some(row);
         if modifiers.shift {
-            let anchor = *self.anchor.get_or_insert(row);
+            let anchor = self.anchored(order, row);
             let (a, b) = (order.iter().position(|x| *x == anchor), order.iter().position(|x| *x == row));
             if let (Some(a), Some(b)) = (a, b) {
                 // A range covers what lies between its ends: an open
@@ -446,17 +462,19 @@ impl<R: RowKey> Grid<R> {
         has
     }
 
-    /// Where the keys move among `order` ([`Move`]), the rows having them:
+    /// Where the keys move from the row with the focus
+    /// ([`Self::focus_place`]) among the rows of `list` ([`Move`]):
     /// Up and Down (`sideways`: Left and Right) to the next row, Page Up and
     /// Page Down a `page` of rows, Ctrl+Home and Ctrl+End (there Home and
     /// End) to the first and last. Shift selects from the anchor to there;
     /// Ctrl moves without selecting, and Ctrl+Space then selects or
     /// deselects the row.
-    pub fn moved(&self, ui: &Ui, order: &[R], sideways: bool, page: usize) -> Option<Move> {
+    pub fn moved(&mut self, ui: &Ui, list: &List<R>, shown: Option<usize>, sideways: bool, page: usize) -> Option<Move> {
+        let order = &list.order;
         let (back, forward) = if sideways { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
         let last = order.len().checked_sub(1)?;
-        let current = self.current.and_then(|c| order.iter().position(|x| *x == c));
-        ui.input(|i| {
+        let current = self.focus_place(list, shown);
+        let to = ui.input(|i| {
             let m = i.modifiers;
             let jump = |key| i.key_pressed(key) && (sideways || m.command);
             // Without a current row, a move goes to the first.
@@ -481,7 +499,11 @@ impl<R: RowKey> Grid<R> {
             }
             let target = target?;
             Some(if m.command && !m.shift { Move::Current(target) } else { Move::To(target, egui::Modifiers { shift: m.shift, ..Default::default() }) })
-        })
+        });
+        if let (Some(Move::To(_, egui::Modifiers { shift: true, .. })), Some(from)) = (to, current) {
+            self.anchored(order, order[from]);
+        }
+        to
     }
 
     /// `rows` of `list` as text to paste into a sheet: the columns shown
@@ -685,7 +707,7 @@ impl<R: RowKey> Grid<R> {
             area_ = area_.vertical_scroll_offset(y.clamp(0.0, most.y));
         }
         let focused = ui.memory(|m| m.has_focus(self.spec.focus()));
-        let current = self.current.and_then(|c| list.places.get(&c).copied()).or(shown);
+        let current = self.focus_place(list, shown);
         let mut clicked: Option<(usize, egui::Modifiers)> = None;
         let mut double: Option<usize> = None;
         let mut hovered: Option<usize> = None;

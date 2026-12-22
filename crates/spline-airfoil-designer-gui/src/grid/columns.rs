@@ -169,7 +169,7 @@ impl<R: RowKey> Grid<R> {
             area_ = area_.vertical_scroll_offset(y.clamp(0.0, most.y));
         }
         let focused = ui.memory(|m| m.has_focus(spec.focus()));
-        let current = self.current.and_then(|c| list.places.get(&c).copied()).or(shown);
+        let current = self.focus_place(list, shown);
         let columns_area = Rect::from_min_max(heads.min, viewport.max);
         let mut drawn = egui::Vec2::ZERO;
         let mut hovered = None;

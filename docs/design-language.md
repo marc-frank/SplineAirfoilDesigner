@@ -1093,7 +1093,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   (in the browser too: `web/fs.js` keeps Ctrl+F from its Find bar), where
   Enter keeps it and returns (the Enter is the field's alone), Esc
   empties the field and then returns, and Backspace at its start takes
-  the last token back. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End,
+  the last token back. The
+  keys start from the focus row (below). Shift selects from the row
+  clicked last; where that is not listed, with the keys from the focus
+  row, and a Shift-click selects its row alone, from which the next one
+  selects. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End,
   Shift and Ctrl, Ctrl+Space, Right and Left on folders (searches and
   airfoils; Down and Up in the Columns view; with Ctrl all of them),
   Delete and
@@ -1192,7 +1196,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   pencil square for cancelled. A fit of a search is not judged by the
   search's tolerance. The shown run's number is bold; a closed search
   whose fit is shown stands for it. While the log has the keys the focus
-  row (in Columns, the focus column) has the focus border: a 1-point
+  row (in Columns, the focus column: the current one, the row clicked or
+  moved to last, or where that is not listed the shown run's) has the
+  focus border: a 1-point
   outline in the edge grey inside it. Search rows read "Search 3"
   after a 12 chevron (`ROW_CHEVRON`); their runs stand 12 in
   (`SEARCH_INDENT`). An airfoil is a folder too, always (the project

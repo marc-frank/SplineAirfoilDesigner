@@ -41,7 +41,7 @@ fn type_text(h: &mut Harness<'static, App>, text: &str) {
 
 /// naca2412 fitted with 8, 10 and 12 control points: runs 1, 2 and 3, the
 /// last shown.
-fn three_fits() -> Harness<'static, App> {
+pub(crate) fn three_fits() -> Harness<'static, App> {
     let (mut h, _) = naca_airfoils(&["2412"]);
     for n in [8usize, 10, 12] {
         h.state_mut().settings.control_points.value.set(n);
