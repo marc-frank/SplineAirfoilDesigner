@@ -17519,6 +17519,51 @@ fn a_tab_in_an_airfoil_s_name_moves_no_value() {
     assert_eq!((rows.len(), rows[0].len()), (2, rows[1].len()), "{rows:?}");
 }
 
+/// A run the file holds without a report is measured whole in the
+/// background, on its own cut and against its tolerance, or its search's:
+/// the report a fit makes. The log shows its measures and a save keeps
+/// them, and shown before that it has the same report at once (review
+/// finding 206).
+#[test]
+fn a_run_without_a_report_is_measured() {
+    let (h, _, _) = a_search_and_a_fit();
+    let mut project = h.state().projects.file.clone().unwrap();
+    drop(h);
+    let full: Vec<_> = project.runs.iter().map(|r| r.result.report.clone().unwrap()).collect();
+    assert!(full.iter().any(|r| r.tolerance.is_some()) && full.len() >= 2, "a search's fits among them");
+    for run in &mut project.runs {
+        std::sync::Arc::make_mut(run).result.report = None;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bare.splineairfoil");
+    std::fs::write(&path, spline_airfoil_designer::project::v3::project_bytes(&project).unwrap()).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&path));
+    assert!(h.state().measuring.as_ref().is_some_and(|m| m.len() == full.len()), "every run lacks its report");
+    // Shown before it is measured.
+    for (run, full) in project.runs.iter().zip(&full) {
+        h.state_mut().select_run(Row::Run(run.number));
+        assert!(h.state_mut().ensure_report_panel());
+        assert!(h.state().report_panel.as_ref().unwrap().report.same(full), "run {}", run.number);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while h.state().measuring.is_some() {
+        assert!(std::time::Instant::now() < deadline, "measured in time");
+        std::thread::sleep(Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    assert!(!h.state().projects.modified);
+    for (run, full) in h.state().projects.runs().iter().zip(&full) {
+        assert!(run.result.report.as_ref().unwrap().same(full), "run {}", run.number);
+        let cells = crate::runs::row(run, h.state().projects.of_row(run.airfoil));
+        assert!(!cells[crate::runs::column_named("Max deviation").unwrap()].1.is_empty());
+    }
+    h.state_mut().on_save_project();
+    let mut again = harness();
+    assert!(again.state_mut().open_project(&path));
+    assert!(again.state().measuring.is_none(), "nothing to measure");
+}
+
 /// A held key steps from an airfoil of more points to one of fewer while
 /// the trace keeps the shape it measured: the data's own curvature, drawn
 /// as dots, is the new airfoil's (it was the kept one's, whose points the

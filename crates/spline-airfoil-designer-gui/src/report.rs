@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report};
+use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -486,7 +486,7 @@ impl Content {
             let blocks: Vec<&[Fact]> = group.facts.chunk_by(|_, next| !next.head).collect();
             let heads = blocks[0][1..].iter().map(|f| f.label.as_str());
             lines.push(String::new());
-            lines.push(tab_row(std::iter::once(group_label(group.name).as_str()).chain(heads)));
+            lines.push(tab_row(std::iter::once(group_label(group.name)).chain(heads)));
             lines.extend(blocks.iter().map(|b| tab_row(std::iter::once(&b[0].label).chain(b[1..].iter().map(|f| &f.value)))));
         }
         lines.join("\n") + "\n"
@@ -676,7 +676,11 @@ impl App {
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
             lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
         } else {
-            let mut measured = spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, None, None);
+            // Against the tolerance the run was fitted to, as the background
+            // measuring makes the report of a run that has none.
+            let options = self.shown().zip(self.projects.file.as_ref()).map(|(run, file)| file.options_of(run));
+            let (tolerance, metric) = options.map_or((None, ToleranceMetric::MaxDeviation), |o| (o.tolerance, o.tolerance_metric));
+            let mut measured = fit_report_for(&airfoil.sections, fit, None, tolerance, metric);
             // The rounding is the file's, however the points are shown.
             measured.precision_floor = self.stored_outline().map(|o| precision_floor_in_chords(o.precision, o.chord_frame().length));
             report = Some(measured);

@@ -199,7 +199,7 @@ pub fn worst_point(r: &Run, of: Of) -> Option<(f64, Side)> {
 /// The worst point's place as the log writes it ("0.570, lower"), "nose"
 /// at the leading edge; sorted by x/c ([`worst_point`]).
 fn worst_place(r: &Run, of: Of) -> Cell {
-    let Some(report) = r.result.report.as_ref() else { return Cell::Empty };
+    let Some(report) = r.result.report.as_ref() else { return Cell::Blank };
     if let Some((x, side)) = worst_point(r, of) {
         let text = match side {
             Side::Upper => crate::i18n::tf("core-cell-worst-upper", &[("x", number(x, ".3f").into())]),
@@ -410,7 +410,7 @@ Per junction of a run that had one says so",
         log: true,
         format: Format::Spec(".3e"),
         kind: Kind::Real,
-        value: |r, _| opt_float(r.result.report.as_ref().map(|x| x.max_deviation)),
+        value: |r, _| measured(r, |x| Some(x.max_deviation), Cell::Float),
         applies: deviates,
     },
     Column {
@@ -419,7 +419,7 @@ Per junction of a run that had one says so",
         log: true,
         format: Format::Spec(".3e"),
         kind: Kind::Real,
-        value: |r, _| opt_float(r.result.report.as_ref().map(|x| x.rms_deviation)),
+        value: |r, _| measured(r, |x| Some(x.rms_deviation), Cell::Float),
         applies: deviates,
     },
     Column {
@@ -820,6 +820,20 @@ mod tests {
             } else if !["Optimizer", "Type"].contains(&column.name) {
                 assert_eq!(of_mix, of_fit, "{}", column.name);
             }
+        }
+    }
+
+    /// A fit whose report the file does not hold is not measured yet: its
+    /// deviations and its worst point are blank, as its other measures are,
+    /// not "not used".
+    #[test]
+    fn a_run_without_a_report_has_blank_measures() {
+        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let mut run = (**project.runs.iter().find(|r| !r.is_mix()).unwrap()).clone();
+        run.result.report = None;
+        for name in ["Max deviation", "RMS deviation", "Worst point", "Runs back"] {
+            let column = COLUMNS.iter().find(|c| c.name == name).unwrap();
+            assert_eq!(column.cell(&run, Of::airfoil(project.airfoil(run.airfoil))), Cell::Blank, "{name}");
         }
     }
 
