@@ -543,6 +543,8 @@ pub mod size {
     /// tall, and at least so tall where the window is short.
     pub const DIALOG_TEXT: f32 = 320.0;
     pub const DIALOG_TEXT_MIN: f32 = 96.0;
+    /// The list of keyboard shortcuts in its window: at most so tall.
+    pub const SHORTCUTS_LIST: f32 = 560.0;
     /// A dialog keeps this much of the main window's height free.
     pub const DIALOG_CLEARANCE: f32 = 48.0;
 
