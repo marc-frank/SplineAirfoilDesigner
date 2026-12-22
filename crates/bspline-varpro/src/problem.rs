@@ -7,7 +7,7 @@
 //! ```
 //!
 //! is linear in `P`. `S` is the chain's parametric bending
-//! ([`fairing_weights`]), the same for the same curve whatever its knots,
+//! ([`Fairing`]), the same for the same curve whatever its knots,
 //! and the smoothing `λ` weighs it against the mean squared distance of
 //! the `m` points. The ridge pulls towards the data centroid `c`, so a fit
 //! does not change when the data move.
@@ -15,7 +15,7 @@
 //! the KKT system for every `(u, θ)`, leaving a reduced problem in the
 //! outer variables whose residual `[N(u) P* - D ; R(P* - c)]`
 //! (`RᵀR = mλS + reg·I`) equals the inner objective. `R` is the energy's
-//! own quadrature, its second-derivative samples ([`bending_rows`]), and
+//! own quadrature, its second-derivative samples ([`energy_rows`]), and
 //! `S` is built from the same rows.
 //!
 //! The exact Jacobian with respect to `u` has a direct term (moving `u_j`
@@ -31,8 +31,7 @@ use std::cell::RefCell;
 use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{
-    bending_rows, bending_rule, derivatives_of, find_span, nonempty_spans, num_control_points, span_bending_rows, stretching_rows,
-    validate_knots, SparseRows,
+    derivatives_of, energy_rows, energy_rule, find_span, nonempty_spans, num_control_points, span_energy_rows, validate_knots, SparseRows,
 };
 use crate::chain::{chain_data, chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
@@ -59,12 +58,12 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// The fairing of a chain, its energy of the derivative of `order`: the
 /// bending of order 2, or the stretching of order 1.
 ///
-/// The bending is given as rows `R_b`, section `s`'s [`bending_rows`] times
-/// `(T/T_s)^{3/2}` at its control points, so that `R_bᵀR_b = Σ_s (T/T_s)³
-/// S_s` (block diagonal), with `S_s` the
-/// [`bending_energy_matrix`](crate::basis::bending_energy_matrix) of section
-/// `s`, `T_s` the interval its points take in their parameterization
-/// ([`ChainConstraints::measures`]) and `T` their sum.
+/// It is given as rows `R`, section `s`'s [`energy_rows`] times its scale
+/// `w (T/T_s)^{order - 1/2}` at its control points, with `w` the root of the
+/// energy's `weight`, `T_s` the interval the section's points take in their
+/// parameterization ([`ChainConstraints::measures`]) and `T` their sum.
+/// Of the bending, `RᵀR = weight Σ_s (T/T_s)³ S_s = weight S` (block
+/// diagonal), with `S_s` the Gram matrix of the section's rows.
 ///
 /// `PᵀSP = ∫₀¹ |C''(τ)|² dτ` is the bending of the chain as one curve over
 /// a parameter `τ` that gives each section the share `T_s / T` of
@@ -87,40 +86,37 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
 /// where the measure puts 0.918, has 2.3 times the penalty.)
 ///
-/// The stretching `∫₀¹ |C'(τ)|² dτ` is over the same parameter `τ`: section
-/// `s`'s [`stretching_rows`] times `(T/T_s)^{1/2}`, in the units of the
-/// bending (the squared distances'). It is the fairing of a chain of degree
-/// 1, whose bending is zero.
-fn fairing_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize, order: i32) -> DMatrix<f64> {
-    let rows = if order == 1 { stretching_rows } else { bending_rows };
-    let sections: Vec<SparseRows> = knots.iter().map(|k| rows(k, degree)).collect();
-    chain_rows(&sections, &section_scales(measures, order), knots, degree)
+/// The stretching `∫₀¹ |C'(τ)|² dτ` is over the same parameter `τ`, in the
+/// units of the bending (the squared distances'). It is the fairing of a
+/// chain of degree 1, whose bending is zero.
+struct Fairing {
+    /// The sections' rows times their scales, side by side in the chain's
+    /// control points.
+    rows: DMatrix<f64>,
+    /// Per section, the scale of its rows and the first of them.
+    sections: Vec<(f64, usize)>,
 }
 
-/// The sections' rows times their scales, side by side in the chain's
-/// control points.
-fn chain_rows(sections: &[SparseRows], scales: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
-    let total: usize = knots.iter().map(|k| num_control_points(k, degree)).sum();
-    let mut out = DMatrix::zeros(sections.iter().map(SparseRows::nrows).sum(), total);
+/// The [`Fairing`] of sections whose points take the intervals `measures`.
+fn fairing(measures: &[f64], knots: &[Vec<f64>], degree: usize, order: usize, weight: f64) -> Fairing {
+    let chain: f64 = measures.iter().sum();
+    let energy: Vec<SparseRows> = knots.iter().map(|k| energy_rows(k, degree, order)).collect();
+    let mut rows = DMatrix::zeros(energy.iter().map(SparseRows::nrows).sum(), energy.iter().map(SparseRows::ncols).sum());
+    let mut sections = Vec::with_capacity(knots.len());
     let (mut row, mut column) = (0, 0);
-    for ((rows, scale), k) in sections.iter().zip(scales).zip(knots) {
-        for i in 0..rows.nrows() {
-            let (start, values) = rows.row(i);
+    for (section, &measure) in energy.iter().zip(measures) {
+        let share = (chain / measure).powi(2 * order as i32 - 1).sqrt();
+        for i in 0..section.nrows() {
+            let (start, values) = section.row(i);
             for (c, v) in values.iter().enumerate() {
-                out[(row + i, column + start + c)] = scale * v;
+                rows[(row + i, column + start + c)] = share * v * weight.sqrt();
             }
         }
-        row += rows.nrows();
-        column += num_control_points(k, degree);
+        sections.push((share * weight.sqrt(), row));
+        row += section.nrows();
+        column += section.ncols();
     }
-    out
-}
-
-/// `(T/T_s)^{order - 1/2}` per section: the root of its weight in the
-/// chain for an energy of the derivative of that order.
-fn section_scales(measures: &[f64], order: i32) -> Vec<f64> {
-    let chain: f64 = measures.iter().sum();
-    measures.iter().map(|&measure| (chain / measure).powi(2 * order - 1).sqrt()).collect()
+    Fairing { rows, sections }
 }
 
 /// Everything solved at one `(u, θ)`.
@@ -177,10 +173,9 @@ pub struct VarProProblem {
     penalty_root: DMatrix<f64>,
     /// `RᵀR = mλS + reg·I`.
     penalty_gram: DMatrix<f64>,
-    /// Per section, the factor of its bending rows in `R`,
-    /// `√(mλ) (T/T_s)^{3/2}`, and the row they start at.
-    bending_scales: Vec<f64>,
-    bending_starts: Vec<usize>,
+    /// Per section, the scale of its fairing rows in `R` and the first of
+    /// them; none without smoothing.
+    fairing_sections: Vec<(f64, usize)>,
     center: Vec2,
     alpha_pull: f64,
     num_pull_rows: usize,
@@ -205,7 +200,7 @@ struct Layout {
 impl VarProProblem {
     /// A problem on one knot vector per section, for points parameterized
     /// with exponent `parameterization` ([`centripetal_parameters`]).
-    /// `fairing` is the order of its energy ([`fairing_weights`]) and the
+    /// `fairing` is the order of its energy ([`Fairing`]) and the
     /// smoothing `λ`; [`knot_jacobian`](Self::knot_jacobian) knows the
     /// bending alone, order 2.
     #[allow(clippy::too_many_arguments)]
@@ -216,7 +211,7 @@ impl VarProProblem {
         junctions: Vec<Junction>,
         ends: (End, End),
         parameterization: f64,
-        fairing: (i32, f64),
+        fairing: (usize, f64),
         regularization: f64,
     ) -> Result<Self> {
         let (order, smoothing) = fairing;
@@ -244,28 +239,16 @@ impl VarProProblem {
         // The penalty's root is its quadrature, for the bending
         // `√(mλ (T/T_s)³ w_q) B''(u_q)` at every node of every span, then
         // `√reg·I`, and `mλS` is built from the same rows.
-        let rows = (smoothing > 0.0).then(|| fairing_weights(constraints.measures(), &knots, degree, order) * weight.sqrt());
-        let fairing_energy = rows.as_ref().map(|rows| rows.transpose() * rows);
-        let fairing_rows = rows.as_ref().map_or(0, DMatrix::nrows);
+        let fairing = (smoothing > 0.0).then(|| self::fairing(constraints.measures(), &knots, degree, order, weight));
+        let fairing_energy = fairing.as_ref().map(|f| f.rows.transpose() * &f.rows);
+        let fairing_rows = fairing.as_ref().map_or(0, |f| f.rows.nrows());
         let ridge = if regularization > 0.0 { total } else { 0 };
         let mut penalty_root = DMatrix::zeros(fairing_rows + ridge, total);
-        if let Some(rows) = &rows {
-            penalty_root.rows_mut(0, fairing_rows).copy_from(rows);
+        if let Some(f) = &fairing {
+            penalty_root.rows_mut(0, fairing_rows).copy_from(&f.rows);
         }
         for i in 0..ridge {
             penalty_root[(fairing_rows + i, i)] = regularization.sqrt();
-        }
-        let bending_scales: Vec<f64> = if smoothing > 0.0 {
-            section_scales(constraints.measures(), 2).iter().map(|f| f * weight.sqrt()).collect()
-        } else {
-            vec![0.0; num_sections]
-        };
-        let mut bending_starts = vec![0];
-        if smoothing > 0.0 {
-            for k in &knots {
-                let rows = if degree >= 2 { nonempty_spans(k, degree).count() * bending_rule(degree).0.len() } else { 0 };
-                bending_starts.push(bending_starts.last().unwrap() + rows);
-            }
         }
         let center = data.iter().sum::<Vec2>() / data.len() as f64;
 
@@ -316,8 +299,7 @@ impl VarProProblem {
             fairing_energy,
             penalty_gram: penalty_root.transpose() * &penalty_root,
             penalty_root,
-            bending_scales,
-            bending_starts,
+            fairing_sections: fairing.map_or(vec![], |f| f.sections),
             center,
             alpha_pull,
             num_pull_rows,
@@ -740,20 +722,18 @@ impl VarProProblem {
             }
         }
         let mut dr: Entries = vec![Vec::new(); columns];
-        if self.fairing_energy.is_some() && p >= 2 {
-            let (nodes, weights) = bending_rule(p);
-            for s in (0..sections).filter(|&s| first_column[s].is_some()) {
-                let scale = self.bending_scales[s];
-                let mut row = self.bending_starts[s];
+        if p >= 2 {
+            let rule = energy_rule(p, 2);
+            for (s, &(scale, mut row)) in self.fairing_sections.iter().enumerate().filter(|(s, _)| first_column[*s].is_some()) {
                 for span in nonempty_spans(&self.knots[s], p) {
                     for knot in near(s, span) {
-                        let rows = span_bending_rows(&seeded(&self.knots[s], knot), p, span, &nodes, &weights);
+                        let rows = span_energy_rows(&seeded(&self.knots[s], knot), p, span, 2, &rule);
                         let column = column_of(s, knot).unwrap();
                         for (q, chunk) in rows.chunks_exact(width).enumerate() {
                             dr[column].push((row + q, self.offsets[s] + span - p, chunk.iter().map(|v| scale * v.d).collect()));
                         }
                     }
-                    row += nodes.len();
+                    row += rule.0.len();
                 }
             }
         }
@@ -911,7 +891,7 @@ mod tests {
         let v: Vec<f64> = u.iter().rev().map(|t| 2.0 - t).collect();
         let (theta, phi) = (vec![0.2, 0.1, -0.05], vec![-0.2, 0.1, 0.05]);
         let layout = one.layout();
-        let bending = one.bending_starts[2];
+        let bending = one.penalty_root.nrows() - one.total_controls();
         // Row of the reversed problem that holds a row of the forward one.
         let mirror = |row: usize| {
             if row < layout.data {
