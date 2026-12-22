@@ -265,13 +265,7 @@ impl App {
         let inner = egui::vec2(w - 2.0 * size::INSET - 2.0, h - 2.0 * size::INSET - 2.0);
         let mut copy = None;
         let area = egui::Area::new(egui::Id::unique("message_log")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
-            let frame = egui::Frame::new()
-                .fill(p.sheet)
-                .stroke(egui::Stroke::new(1.0, p.rule))
-                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
-                // The theme's level-1 elevation.
-                .shadow(ctx.global_style().visuals.popup_shadow)
-                .inner_margin(egui::Margin::same(size::INSET as i8));
+            let frame = widgets::popover_frame(ui.style(), size::INSET);
             frame.show(ui, |ui| {
                 ui.set_width(inner.x);
                 ui.set_height(inner.y);

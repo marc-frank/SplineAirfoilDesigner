@@ -2756,11 +2756,10 @@ fn split_toggle(
         if arrow.clicked() {
             open = !open;
         }
-        let frame = egui::Frame::popup(ui.style()).inner_margin(0);
         let popup = egui::Popup::from_response(&arrow)
             .id(popup_id)
             .align(POPOVER_ALIGN)
-            .frame(frame)
+            .frame(widgets::popover_frame(ui.style(), size::INSET))
             .close_behavior(egui::PopupCloseBehavior::IgnoreClicks);
         // Until the popover was first laid out, where it opens is not
         // known, nor which way the arrow points: it is laid out once,
@@ -2773,11 +2772,7 @@ fn split_toggle(
             ui.ctx().request_repaint();
             popup.open(true).sizing_pass(true)
         };
-        popup.show(|ui| {
-            egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                changed = content(ui);
-            });
-        });
+        popup.show(|ui| changed = content(ui));
         ui.ctx().data_mut(|d| d.insert_temp(popup_id, open));
     });
     (toggled, changed)

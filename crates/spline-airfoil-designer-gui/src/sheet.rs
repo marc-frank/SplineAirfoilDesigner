@@ -638,12 +638,7 @@ impl App {
         let at = area.min + egui::vec2(margin, margin);
         let mut action = None;
         let area = egui::Area::new(egui::Id::unique("floating_notice")).order(egui::Order::Middle).fixed_pos(at).show(ui.ctx(), |ui| {
-            let frame = egui::Frame::new()
-                .fill(p.sheet)
-                .stroke(egui::Stroke::new(1.0, p.rule))
-                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
-                .shadow(ui.ctx().global_style().visuals.popup_shadow)
-                .inner_margin(egui::Margin::same(pad as i8));
+            let frame = widgets::popover_frame(ui.style(), pad);
             frame.show(ui, |ui| {
                 ui.set_max_width(width);
                 action = crate::report::notice_block(ui, &p, &notice, Some(3));

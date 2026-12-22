@@ -153,6 +153,13 @@ fn state(ui: &Ui) -> State {
     }
 }
 
+/// The frame of a popover, `margin` round its content: the sheet, a rule
+/// border, the menus' radius and the level-1 shadow, as the theme gives
+/// them (`Palette::visuals`).
+pub fn popover_frame(style: &egui::Style, margin: f32) -> egui::Frame {
+    egui::Frame::popup(style).inner_margin(margin)
+}
+
 /// A form row: the label column of the settings grid, then the field.
 pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
     let label_width = SettingsGrid::of(ui.ctx()).label;

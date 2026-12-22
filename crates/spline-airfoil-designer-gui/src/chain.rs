@@ -212,7 +212,7 @@ fn popover(ui: &mut Ui, live: bool, chip: &egui::Response, content: impl FnOnce(
         egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(chip));
         return;
     }
-    let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(size::INSET as i8));
+    let frame = widgets::popover_frame(ui.style(), size::INSET);
     egui::Popup::from_toggle_button_response(chip).frame(frame).show(|ui| {
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         content(ui);
