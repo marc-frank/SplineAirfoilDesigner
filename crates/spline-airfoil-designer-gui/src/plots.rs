@@ -160,6 +160,7 @@ impl View {
             self.pending = Some(b);
             self.home = Some(b);
         }
+        self.exact = None;
         self.glide = None;
         self.moved = false;
     }
@@ -253,6 +254,7 @@ impl View {
     pub fn autoscale(&mut self) {
         self.follow = true;
         self.moved = false;
+        self.exact = None;
         self.glide = None;
         if let Some(b) = self.home {
             self.pending = Some(b);
@@ -3488,6 +3490,21 @@ mod tests {
         assert_eq!(stays(&view), [true, false, false]);
         view.moved = true;
         assert_eq!(stays(&view), [true; 3]);
+    }
+
+    /// A zoom to a place asked for while the plot is not drawn (Z with the
+    /// trace's tab in front) is gone once the view goes back or is fitted.
+    #[test]
+    fn a_zoom_not_drawn_yet_does_not_outlive_its_view() {
+        let mut plot = MainPlot::default();
+        plot.set_data(&[Vec2::new(0.0, 0.0), Vec2::new(0.5, 0.1), Vec2::new(1.0, 0.0)]);
+        plot.zoom_on(1, 0.05);
+        assert!(plot.view.exact.is_some() && !plot.view.follow);
+        plot.put_back(None);
+        assert!(plot.view.exact.is_none() && plot.view.follow && plot.view.fits_next(), "back");
+        plot.zoom_on(1, 0.05);
+        plot.set_data(&[Vec2::new(0.0, 0.0), Vec2::new(125.0, 25.0), Vec2::new(250.0, 0.0)]);
+        assert!(plot.view.exact.is_none() && plot.view.follow && plot.view.fits_next(), "fitted to other data");
     }
 
     /// Autoscale shows the data last fitted again and follows it.
