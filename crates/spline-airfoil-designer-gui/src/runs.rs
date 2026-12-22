@@ -432,17 +432,17 @@ impl Matcher<'_> {
     /// none of, and leave it shown.
     pub fn shows_not_fitted(&self, cells: &[(Cell, String)]) -> bool {
         let own = self.columns.iter().any(|(c, _)| NOT_FITTED_COLUMNS.contains(c));
-        (self.terms.is_empty() && !own) || self.matches_not_fitted(cells) != self.filters.invert
+        (self.words().next().is_none() && !own) || self.matches_not_fitted(cells) != self.filters.invert
     }
 
     /// Whether the row of an airfoil not fitted passes those filters.
     pub fn matches_not_fitted(&self, cells: &[(Cell, String)]) -> bool {
-        self.words_match(cells) && self.columns.iter().filter(|(c, _)| NOT_FITTED_COLUMNS.contains(c)).all(|(c, filter)| column_matches(*c, filter, cells))
+        self.words().all(|term| global_matches(term, cells, self.compared)) && self.columns.iter().filter(|(c, _)| NOT_FITTED_COLUMNS.contains(c)).all(|(c, filter)| column_matches(*c, filter, cells))
     }
 
-    /// Whether a row passes the words of the filter text alone.
-    fn words_match(&self, cells: &[(Cell, String)]) -> bool {
-        self.terms.iter().all(|term| global_matches(term, cells, self.compared))
+    /// The words of the filter text, without the comparisons still in it.
+    fn words(&self) -> impl Iterator<Item = &Term> {
+        self.terms.iter().filter(|term| !matches!(term, Term::Numeric { .. }))
     }
 }
 
