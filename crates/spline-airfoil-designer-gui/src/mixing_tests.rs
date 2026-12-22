@@ -3278,7 +3278,7 @@ fn several_mixes_are_copied_and_deleted() {
     let primary = egui::PointerButton::Primary;
     click_row(&mut h, MixRow::Stored(first), primary, ctrl);
     assert_eq!((selected(&h), stored(&mut h).0), (vec![MixRow::Stored(first), MixRow::Stored(third)], third));
-    assert!(h.query_by_label("3 mixes, 2 selected").is_some());
+    assert!(h.query_by_label("3 mixes").is_some() && h.query_by_label(", 2 selected").is_some());
     shot(&mut h, "mixing_list_several");
     h.input_mut().events.push(egui::Event::Copy);
     h.run_steps(1);
@@ -4912,4 +4912,31 @@ fn a_line_cut_short_is_whole_on_hover_once() {
     h.run_steps(3);
     let line = h.state().mix_state_line();
     assert_eq!(said(&mut h, &line), Vec::<String>::new(), "whole on screen: {line}");
+}
+
+/// The bar over the list of the mixes gives way as the log's does, being
+/// one bar: the count drops ", 2 selected" before it goes, and says on
+/// hover what each part counts (review finding 453).
+#[test]
+fn the_count_of_the_mixes_shortens_before_it_goes_and_explains_itself() {
+    let (mut h, numbers) = three_mixes();
+    h.state_mut().mix.selected = numbers[..2].iter().map(|&n| MixRow::Stored(n)).collect();
+    h.run_steps(3);
+    let mut seen: Vec<&str> = Vec::new();
+    let mut tip = Vec::new();
+    for width in (500..=1500).rev().step_by(20) {
+        h.set_size(egui::vec2(width as f32, 900.0));
+        h.run_steps(2);
+        let (full, short) = (says(&h, ", 2 selected"), says(&h, "3 mixes"));
+        let now = if full { "full" } else if short { "short" } else { "none" };
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+        if now == "short" && tip.is_empty() {
+            let at = rect_of(&h, "3 mixes").center();
+            tip = tooltips_at(&mut h, at);
+        }
+    }
+    assert_eq!(seen, ["full", "short", "none"]);
+    assert_eq!(tip, ["3 mixes in the project. 2 rows are selected."]);
 }

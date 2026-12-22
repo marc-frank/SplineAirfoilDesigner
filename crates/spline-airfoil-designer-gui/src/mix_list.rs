@@ -14,19 +14,19 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Ui, Vec2};
+use eframe::egui::{self, Align, Key, Layout, Rect, Ui, Vec2};
 use spline_airfoil_designer::formatting::{decimal_point, number as format_number};
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
 use crate::app::{App, Command};
-use crate::grid::{english_cells, row_popup, tokens_kept, Cells, Draw, List, Look, Move, RunInset, Spec, Texts, Values, FILTER_MIN};
+use crate::grid::{self, english_cells, row_popup, Cells, Draw, List, Look, Move, RunInset, Spec, Texts, Values};
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
 use crate::mixing::Shape;
 use crate::profiles::Outline;
 use crate::runs::{Cell, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
-use crate::theme::{size, typeface, Glyph};
+use crate::theme::{size, Glyph};
 use crate::widgets;
 
 /// How long a frame measures mixes at most (one at least): the others'
@@ -535,63 +535,39 @@ impl App {
         }
     }
 
-    /// The list's bar row, as the log's: "Mixes" in Base Bold, the filter
-    /// with its tokens, the count in pencil, the view (Rows or Columns), then
-    /// New mix, Delete and Copy for the selected mixes, and apart from them
-    /// the chevron that hides the list. As it narrows, the name gives way
-    /// first, then the view's segments become a dropdown, then the count
-    /// goes, then the tokens fold into one, so the filter keeps
-    /// [`FILTER_MIN`].
-    fn mixes_bar(&mut self, ui: &mut Ui, bar: Rect, list: &MixList) {
+    /// The list's bar row, the log's ([`grid::bar`]): "Mixes", the filter,
+    /// the count, the view (Rows or Columns), then New mix, Delete and Copy
+    /// for the selected mixes.
+    fn mixes_bar(&mut self, ui: &mut Ui, rect: Rect, list: &MixList) {
         let p = self.palette.clone();
-        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(bar.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
-        row.set_clip_rect(bar.intersect(ui.clip_rect()));
-        let ui = &mut row;
-        let gap = size::LABEL_GAP;
-        let title = RichText::new(i18n::s("mixing-mixes")).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink);
-        let title_width = crate::fonts::layout_width(ui, title.text(), &crate::fonts::bold_id(typeface::BASE)) + gap;
+        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(rect.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        row.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let (shown, total) = (("shown", i18n::count(list.shown)), ("count", i18n::count(list.total)));
+        let [text, tip] = match (list.total, self.mix.grid.filters.is_set()) {
+            (0, _) => Default::default(),
+            (_, true) => ["mixing-mixes-count-shown", "mixing-mixes-count-tip-shown"].map(|id| i18n::tf(id, &[shown.clone(), total.clone()])),
+            (_, false) => ["mixing-mixes-count", "mixing-mixes-count-tip"].map(|id| i18n::tf(id, &[total.clone()])),
+        };
         let selected = list.order.iter().filter(|row| self.mix.selected.contains(row)).count();
-        let mut count = match (list.total, self.mix.grid.filters.is_set()) {
-            (0, _) => String::new(),
-            (total, true) => i18n::tf("mixing-mixes-count-shown", &[("shown", list.shown.into()), ("count", total.into())]),
-            (total, false) => i18n::tf("mixing-mixes-count", &[("count", total.into())]),
+        let bar = grid::Bar {
+            name: i18n::t("mixing-mixes"),
+            name_tip: None,
+            count: grid::Count { text, tip, selected, missed: 0 },
+            tokens: &list.tokens,
+            views: &[(0, i18n::s("tab-rows"), i18n::s("mixing-view-rows-tip")), (1, i18n::s("tab-columns"), i18n::s("mixing-view-columns-tip"))],
+            view: usize::from(self.mix.grid.columns_view),
+            dropdown: ("mixes_view", i18n::s("mixing-view"), i18n::s("mixing-view-tip")),
+            icons: 3,
+            hide: i18n::s("mixing-hide-table"),
         };
-        if selected >= 2 {
-            count += &format!(", {}", i18n::tf("runlog-count-selected", &[("count", i18n::count(selected))]));
-        }
-        let count_width = if count.is_empty() { 0.0 } else { crate::fonts::layout_width(ui, &count, &FontId::proportional(typeface::BASE)) + gap };
-        let tokens = self.mix.grid.tokens(&list.tokens);
-        let tokens_width: f32 = tokens.iter().map(|t| widgets::token_width(ui, t.text(), true) + size::CONTROL_GAP).sum();
-        // What the filter and its tokens have, its "not" icon after it.
-        let icons = 4.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP + gap;
-        let all = ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP - gap - icons - gap;
-        let labels = [i18n::s("tab-rows"), i18n::s("tab-columns")];
-        let segments = widgets::segmented_by_labels_width(ui, &labels);
-        let dropdown = widgets::combo_width(ui, &labels);
-        // The name, the view as segments, the count.
-        let ways = [(true, true, true), (false, true, true), (false, false, true), (false, false, false)];
-        let room = |(title, whole, count): (bool, bool, bool)| {
-            all - if title { title_width } else { 0.0 } - if whole { segments } else { dropdown } - if count { count_width } else { 0.0 }
-        };
-        let shows = ways.into_iter().find(|&w| room(w) - tokens_width >= FILTER_MIN).unwrap_or((false, false, false));
-        let folded = tokens.len() - tokens_kept(ui, &tokens, room(shows) - FILTER_MIN);
-        ui.spacing_mut().item_spacing.x = gap;
-        if shows.0 {
-            ui.add(egui::Label::new(title).selectable(false));
-        }
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, i18n::s("mixing-hide-table")).clicked() {
-                self.set_explorer_visible(false);
-            }
-            ui.add_space(gap - size::CONTROL_GAP);
-            let picked = self.picked_mixes();
+        // (The list is made anew of the filters as it is asked for next.)
+        let asked = grid::bar(self, |app| &mut app.mix.grid, &mut row, &p, bar, |app, ui| {
+            let picked = app.picked_mixes();
             let copy = widgets::copy_button(ui, &p, !picked.is_empty(), i18n::s("mixing-copy-tip"));
-            if copy.clicked() && self.copy_mixes(ui.ctx(), &picked.iter().copied().collect()) {
+            if copy.clicked() && app.copy_mixes(ui.ctx(), &picked.iter().copied().collect()) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
-            let why = self.delete_mixes_why_not(&picked);
+            let why = app.delete_mixes_why_not(&picked);
             let tip = match picked.as_slice() {
                 [MixRow::Draft] => "mixing-discard-tip",
                 [_] => "mixing-delete-tip",
@@ -599,37 +575,21 @@ impl App {
             };
             let tip = why.clone().unwrap_or_else(|| i18n::t(tip));
             if widgets::named_icon_button(ui, &p, Glyph::Delete, why.is_none(), i18n::s("mixing-menu-delete"), &tip).clicked() {
-                self.delete_mix_rows(&picked);
+                app.delete_mix_rows(&picked);
             }
             // A draft is a new mix already.
-            let new = self.mix.entry.is_some();
+            let new = app.mix.entry.is_some();
             let tip = i18n::s(if new { "mixing-new-tip" } else { "mixing-new-why" });
             if widgets::named_icon_button(ui, &p, Glyph::Plus, new, i18n::s("mixing-new"), tip).clicked() {
-                self.new_mix();
+                app.new_mix();
             }
-            ui.add_space(gap - size::CONTROL_GAP);
-            let mut view = usize::from(self.mix.grid.columns_view);
-            let items = [(0, labels[0], i18n::s("mixing-view-rows-tip")), (1, labels[1], i18n::s("mixing-view-columns-tip"))];
-            let chose = if shows.1 {
-                widgets::segmented_by_labels(ui, &p, &mut view, &items)
-            } else {
-                widgets::named_combo(ui, &p, "mixes_view", i18n::s("mixing-view"), &mut view, &labels, 0.0, i18n::s("mixing-view-tip"))
-            };
-            if chose {
-                self.mix.grid.set_columns_view(&mut self.store, view == 1);
-            }
-            if shows.2 && !count.is_empty() {
-                ui.add_space(gap - size::CONTROL_GAP);
-                ui.add(egui::Label::new(RichText::new(count).color(p.pencil)).selectable(false));
-            }
-            ui.add_space(gap - size::CONTROL_GAP);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                // (The list is made anew of the filters as it is asked for next.)
-                self.mix.grid.filter_tokens(ui, &p, &tokens, folded);
-                self.mix.grid.filter_field(ui, &p);
-            });
         });
+        if asked.hide {
+            self.set_explorer_visible(false);
+        }
+        if let Some(view) = asked.view {
+            self.mix.grid.set_columns_view(&mut self.store, view == 1);
+        }
     }
 
     /// The menu of `row`: what there is to do with its mix, then Copy and

@@ -112,6 +112,20 @@ mixing-mixes-count-shown =
         [one] { $count } Mischung
        *[other] { $count } Mischungen
     }
+# Der Tooltip der Anzahl, ein Satz (mit Filtern der zweite).
+mixing-mixes-count-tip =
+    { $count ->
+        [one] { $count } Mischung
+       *[other] { $count } Mischungen
+    } im Projekt.
+mixing-mixes-count-tip-shown =
+    { $shown } von { $count ->
+        [one] { $count } Mischung
+       *[other] { $count } Mischungen
+    } im Projekt { $shown ->
+        [one] passt
+       *[other] passen
+    } zu den Filtern.
 # In der Spalte „Lauf“: die Mischung auf dem Blatt, noch nicht im Projekt.
 mixing-draft = Entwurf
 # Die Tooltips des Papierkorbs in der Leiste der Liste: für eine gespeicherte Mischung, für mehrere, für den Entwurf, ohne Mischung im Projekt, ohne Auswahl.

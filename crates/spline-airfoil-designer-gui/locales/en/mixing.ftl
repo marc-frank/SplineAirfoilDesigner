@@ -111,6 +111,17 @@ mixing-mixes-count-shown =
         [one] { $count } mix
        *[other] { $count } mixes
     }
+# The count's tooltip, a sentence (with filters set, the second).
+mixing-mixes-count-tip =
+    { $count ->
+        [one] { $count } mix
+       *[other] { $count } mixes
+    } in the project.
+mixing-mixes-count-tip-shown =
+    { $shown ->
+        [one] { $shown } mix passes
+       *[other] { $shown } mixes pass
+    } the filters, of { $count } in the project.
 # In the Run column: the mix on the sheet, not in the project yet.
 mixing-draft = Draft
 # The tooltips of the bin in the list's bar: of a stored mix, of several, of the draft, with no mix in the project, with none selected.

@@ -1061,7 +1061,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   take it away). Tooltips say what the icon does with its key, the detail
   on a second line ("Delete the selected runs (Delete)", then "Edit >
   Restore deleted runs brings them back."). The filter
-  keeps `LOG_FILTER_MIN` (240): as the row narrows the name goes first,
+  keeps `FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts and
   goes, and only then do the first tokens fold into one "3 more" token
   (listing them on hover). View > Project explorer, Ctrl+Shift+E and the
@@ -1493,7 +1493,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   (`grid.rs`, filled by `mix_list.rs` as `log.rs` fills it with the runs):
   heads, rows, sort, filter, column menus, selection, keys and scroll bars
   are one component, so a change to one is a change to both, the Columns
-  view (`grid/columns.rs`) with them. A bar row (30, frame) in the log's
+  view (`grid/columns.rs`) and the bar (`grid/bar.rs`: what gives way as
+  it narrows, the count's words and tooltip) with them. A bar row (30,
+  frame) in the log's
   order: Mixes in Base Bold, the filter with its tokens, the count in
   pencil, the view (Rows, Columns; a dropdown where it is narrow), then for
   the selected mixes New mix (`Plus`), Delete mix
