@@ -562,6 +562,39 @@ fn a_constrained_lsq_run_has_arc_length_parameters() {
     }
 }
 
+/// Release 0.2 in the browser stored a cancelled Bezier search with the
+/// degree it was set to, not the one it had reached: its curve tells the
+/// degree, which its settings then have too, with a warning. The other runs
+/// of the project open with it (review finding 212).
+#[test]
+fn a_run_of_another_degree_than_its_settings_has_that_of_its_curve() {
+    let mut old = older();
+    let reached = |degree: usize, old: &mut legacy::ProjectFile| {
+        let mut run = old.runs[0].clone();
+        let points: Vec<Vec2> = (0..=degree).map(|i| Vec2::new(1.0 - i as f64 / degree as f64, 0.06)).collect();
+        run.result.section_control_points = vec![points; 2];
+        run.result.section_knots = crate::models::open_uniform_sections(degree, &run.result.section_control_points).unwrap();
+        run.result.cancelled = true;
+        run.spline_config = SplineConfig { degree: 5, num_control_points: 6, bezier: true, ..run.spline_config };
+        run.optimization_config.tolerance = Some(1e-4);
+        run.number = 0;
+        old.runs.push(run);
+    };
+    reached(7, &mut old);
+    reached(5, &mut old);
+    number_runs(&mut old.runs, 0);
+    let (loaded, _) = imported(project_text(&old).as_bytes());
+    assert_eq!(
+        loaded.warnings,
+        ["Run 2: its curve is of degree 7 with 8 control points per section, its settings said degree 5 and 6; they are now those of the curve."]
+    );
+    let p = &loaded.project;
+    let counts = |n: u32| (run(p, n).result.degree, run(p, n).spline_config.degree, run(p, n).spline_config.num_control_points);
+    assert_eq!([counts(1), counts(2), counts(3)], [(3, 3, 4), (7, 7, 8), (5, 5, 6)]);
+    assert!(run(p, 2).spline_config.bezier && run(p, 2).optimization_config.tolerance == Some(1e-4));
+    saved_and_read(p);
+}
+
 /// A continuity that is none of G0 to G3, which the reader of before reads
 /// as G1 without a word, is G1 still, with a warning that names the run or
 /// the search.

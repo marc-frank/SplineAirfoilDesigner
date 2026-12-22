@@ -346,6 +346,7 @@ core-import-search-no-fits = Suche { $search } hat keine Anpassungen; sie wird a
 core-import-fit-other-airfoil = Lauf { $run } war eine Anpassung der Suche { $search } an einem anderen Profil; er ist jetzt ein eigenständiger Lauf, ohne die Toleranz seiner Suche.
 core-import-search-end-missing = Suche { $search } endete mit einer Anpassung, die sie nicht enthält; angezeigt wird ihre letzte Anpassung.
 core-import-fit-other-cut = Lauf { $run } war eine Anpassung der Suche { $search } auf einem anderen Schnitt; er ist jetzt ein eigenständiger Lauf, ohne die Toleranz seiner Suche.
+core-import-degree = Lauf { $run }: Seine Kurve ist vom Grad { $degree } mit { $count } Kontrollpunkten je Abschnitt, seine Einstellungen nannten Grad { $given } und { $asked }; sie sind jetzt die der Kurve.
 core-import-report = Lauf { $run }: Sein Bericht passt nicht zu seiner Kurve; er wird ausgelassen.
 core-import-cut-unknown = Lauf { $run }: Die Datei gibt nicht an, wie sein Profil für ihn geschnitten wurde; er wird mit dem Schnitt aus seinen Einstellungen dargestellt.
 # Was der JSON-Leser zu einer Projektdatei sagt. Namen und Werte ($name,
