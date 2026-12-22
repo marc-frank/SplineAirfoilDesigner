@@ -20897,3 +20897,84 @@ fn a_finished_fit_of_a_cancelled_search_is_no_cancelled_fit() {
     assert!(report.max_deviation < 2.5e-3 && report.run_back.flatten().is_some_and(|(_, back)| back > 2.5e-3));
     assert_eq!(what(&mut h), "Tolerance search 3 was cancelled. Of the fits it finished, this one comes closest to 0.0025.");
 }
+
+/// Opens the column popup of `column`, types `condition` and leaves it
+/// there, not entered.
+fn type_condition(h: &mut Harness<'static, App>, column: usize, condition: &str) {
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(3);
+    h.input_mut().events.push(egui::Event::Text(condition.into()));
+    h.run_steps(2);
+}
+
+/// A condition typed in a column popup filters the log once the popup is
+/// left: a click outside and a sort button keep it as Enter does, Esc drops
+/// it (review finding 12).
+#[test]
+fn leaving_the_column_popup_keeps_the_condition_typed() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    let all = h.state_mut().table().passed;
+    let said = |h: &Harness<'static, App>| h.state().explorer.grid.filters.said.get(&column).cloned();
+    for sort in [false, true] {
+        type_condition(&mut h, column, "<1e-12");
+        assert_eq!((said(&h), h.state_mut().table().passed), (None, all), "still being typed");
+        if sort {
+            h.get_by_role_and_label(Role::Button, "Sort descending").click();
+        } else {
+            let at = h.state().explorer.grid.table_rect.left_bottom() + egui::vec2(20.0, -20.0);
+            click_at(&mut h, at.x, at.y);
+        }
+        h.run_steps(3);
+        assert!(!h.state().explorer.grid.popup_open(), "sort: {sort}");
+        assert_eq!(said(&h).as_deref(), Some("<1e-12"), "sort: {sort}");
+        assert_eq!(h.state_mut().table().passed, 0, "sort: {sort}");
+        h.state_mut().clear_filters();
+        h.run_steps(3);
+    }
+    assert_eq!(h.state().explorer.grid.sort, (column, false));
+    type_condition(&mut h, column, "<1e-12");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!h.state().explorer.grid.popup_open());
+    assert!(!h.state().explorer.grid.filters.is_set(), "Esc drops it");
+    // Clear filter drops it too.
+    type_condition(&mut h, column, "<1e-3");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("<1e-12".into()));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Clear filter").click();
+    h.run_steps(3);
+    assert!(!h.state().explorer.grid.popup_open() && !h.state().explorer.grid.filters.is_set());
+}
+
+/// A second condition kept on a column joins the first, whether or not the
+/// first rules anything out yet: both must hold, for the runs to come too,
+/// and the token says both (review finding 31).
+#[test]
+fn a_second_condition_joins_the_first() {
+    use egui_kittest::kittest::Queryable;
+    for (first, second, token) in [("<1", ">1e-12", "Max deviation < 1 > 1e-12"), ("<1e-12", "<1", "Max deviation < 1e-12 < 1")] {
+        let mut h = small_project(1500.0, 950.0);
+        let column = crate::runs::column_named("Max deviation").unwrap();
+        for condition in [first, second] {
+            type_condition(&mut h, column, condition);
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            h.run_steps(2);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run_steps(3);
+        }
+        assert_eq!(h.state().explorer.grid.filters.said.get(&column), Some(&format!("{first} {second}")));
+        assert!(h.query_by_label(token).is_some(), "{token}");
+        // Unchecking a value makes the filter the values left.
+        h.state_mut().explorer.grid.open_popup(column, egui::Rect::from_min_size(egui::pos2(600.0, 300.0), egui::Vec2::ZERO));
+        h.run_steps(3);
+        h.get_by_label("All values").click();
+        h.run_steps(3);
+        assert_eq!(h.state().explorer.grid.filters.said.get(&column), None);
+    }
+}
