@@ -1846,6 +1846,7 @@ The aspect ratio is locked 1:1; the axis titles are `x/c` and `y/c` where the ai
 - The curve is, per section, the curve at the Density setting's parameter values (19.14.1); the control polygon, per section, its control points.
 - Knots: for each section, the curve points at the distinct values of its knot vector.
 - [Rust: the chord line is the chord of the data, and of a run aligned to its curve (19.16) the chord of that curve.]
+- [Rust: while the view follows its data its range also holds the curvature comb, when that is on, as far as the airfoil stays at least half as large as without it.]
 - Every plot keeps the data bounds it last fitted; zooming or panning (of the mouse buttons the primary one alone drags it) stops it following its data, and then an autoscale button sits in the plot's lower left corner; it, or a double-click, shows those bounds again and follows the data.
 
 The profile, trace and Points table share one probe. A click or tap on a data point, curve or trace station selects its row. A table click keeps the chosen cells and pins the last point of the range. Each selected data point is marked in both plots. Another point replaces the pin. A blank click or Escape clears the selection when no text field, popup or popover owns the key. A change of run keeps the station at the nearest available point, even when the trace is folded. Control rows select control points separately. Ctrl+C copies the selected cells, including a row picked in a plot while the table is folded away.

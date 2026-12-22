@@ -61,6 +61,13 @@ pub struct View {
     pub clear_below: Option<f32>,
     /// The points at the frame's top the last automatic range kept clear.
     clear_top: f32,
+    /// The profile: the points on each side of the data (left, right, below,
+    /// above) its comb takes, and the settings the comb is drawn with in a
+    /// frame of this size; none while it is off ([`MainPlot::comb_room`]).
+    comb: Option<(CombSettings, EVec2)>,
+    comb_room: [f32; 4],
+    /// The same as the last automatic range kept clear.
+    comb_kept: (Option<(CombSettings, EVec2)>, [f32; 4]),
     /// The user zoomed or panned since the range was last fitted: the view
     /// is the user's.
     moved: bool,
@@ -117,6 +124,9 @@ impl Default for View {
             in_page: false,
             clear_below: None,
             clear_top: 0.0,
+            comb: None,
+            comb_room: [0.0; 4],
+            comb_kept: (None, [0.0; 4]),
             moved: false,
             box_select: false,
             boxing: false,
@@ -567,26 +577,39 @@ pub fn show_plot(
             view.autoscale();
         }
     }
-    let range = |lo: f64, hi: f64, pixels: f32, above: f32, below: f32| {
+    // The profile's comb: a view that follows its data is fitted again when
+    // the comb is switched on or off or drawn another way, or the frame is
+    // resized under it, and when its teeth need more room than was kept.
+    // Room they no longer need stays until then, so that the view does not
+    // move at each step of a running fit.
+    let grown = view.comb_room.iter().zip(view.comb_kept.1).any(|(need, kept)| *need >= kept + 1.0);
+    if view.follow && (view.comb != view.comb_kept.0 || grown) {
+        view.pending = view.pending.or(view.home);
+    }
+    if view.pending.is_some() {
+        view.comb_kept = (view.comb, view.comb_room);
+    }
+    let [left, right, under, over] = view.comb_room;
+    let range = |lo: f64, hi: f64, pixels: f32, below: f32, above: f32| {
         if profile {
             // The data with a fixed margin of points round it, and the
-            // band kept clear above it.
+            // room kept clear on either side of it.
             let margin = f64::from(size::AUTOSCALE_MARGIN);
-            let above = f64::from(above);
-            let inner = (f64::from(pixels) - 2.0 * margin - above).max(1.0);
+            let (below, above) = (margin + f64::from(below), margin + f64::from(above));
+            let inner = (f64::from(pixels) - below - above).max(1.0);
             if hi <= lo {
                 return axes::padded(lo, hi, 0.0);
             }
-            let d = (hi - lo) / inner * margin;
-            return (lo - d, hi + d + (hi - lo) / inner * above);
+            let per_point = (hi - lo) / inner;
+            return (lo - per_point * below, hi + per_point * above);
         }
         let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
         axes::padded(lo - (pad + f64::from(below)) * px, hi + pad * px, axes::auto_padding(pixels as f64))
     };
     let exact = view.exact.take();
     let pending = view.pending.take().map(|b| {
-        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), 0.0, 0.0);
-        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), clear_top, view.clear_bottom);
+        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), left, right);
+        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), under + view.clear_bottom, over + clear_top);
         // With equal scales the range has the frame's shape. The axis with
         // room to spare is widened to it here; left to the plot, the height
         // is cut to the width about its middle, and what was asked for at
@@ -1873,6 +1896,35 @@ impl MainPlot {
         self.tolerance_length().or_else(|| self.largest_deviation()).filter(|r| r.is_finite() && *r > 0.0)
     }
 
+    /// The points on each side (left, right, below, above) of data within
+    /// `home` that the comb's teeth reach past it in the automatic view in
+    /// `frame`, `top` points of whose top are a notice's. However long the
+    /// teeth, they leave the airfoil at least half as large as it is
+    /// without the comb.
+    fn comb_room(&self, home: &PlotBounds, frame: Rect, top: f32) -> [f32; 4] {
+        let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on) else { return [0.0; 4] };
+        let inner = [frame.width(), frame.height() - top.max(0.0)].map(|room| f64::from((room - 2.0 * size::AUTOSCALE_MARGIN).max(1.0)));
+        let (min, max) = (home.min(), home.max());
+        // The least scale the view can have: half of the one without the
+        // comb. Teeth of a length on screen reach the farthest past the
+        // data there.
+        let least = (0..2).map(|k| inner[k] / (max[k] - min[k])).fold(f64::INFINITY, f64::min) / 2.0;
+        if !(least > 0.0 && least.is_finite()) {
+            return [0.0; 4];
+        }
+        let length = tooth_length(teeth, &self.comb, least);
+        let Some(tips) = bounds_of(teeth.sections.iter().flatten().map(|t| xy(&(t.base + t.normal * length(t.value).0)))) else { return [0.0; 4] };
+        let [x, y] = [0, 1].map(|k| {
+            let past = [min[k] - tips.min()[k], tips.max()[k] - max[k]].map(|v| v.max(0.0));
+            let both = past[0] + past[1];
+            // Teeth of a fixed scale grow with the view.
+            let scale = if self.comb.auto { least } else { inner[k] / (max[k] - min[k] + both) };
+            let share = ((inner[k] - (max[k] - min[k]) * least) / (both * scale)).min(1.0);
+            past.map(|v| (v * scale * share) as f32)
+        });
+        [x[0], x[1], y[0], y[1]]
+    }
+
     /// The key's line of the comb's scale, where the comb is drawn.
     fn comb_key(&self) -> Option<String> {
         let teeth = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty())?;
@@ -1938,6 +1990,9 @@ impl MainPlot {
         };
         let mut view = std::mem::take(&mut self.view);
         view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
+        let frame = profile_frame(ui.available_rect_before_wrap(), view.gutter_left);
+        view.comb = self.comb_on.then_some((self.comb, frame.size()));
+        view.comb_room = view.home.map_or([0.0; 4], |home| self.comb_room(&home, frame, view.clear_below.map_or(0.0, |y| y - frame.top())));
         let zoomed = !view.follow;
         let mut drawn = Drawn::default();
         let response = show_plot(ui, p, self.name, &mut view, &axes, motion_ms, |c| drawn = self.paint(c, p, facts, zoomed));
@@ -2576,14 +2631,25 @@ fn comb_scale(teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> (f64, f
     (if unit > 0.0 { f64::from(size::COMB_MEDIAN) / scale / unit } else { 0.0 }, reference)
 }
 
+/// The length a tooth of a value is drawn, in the units of the data, at
+/// `scale` points a unit, and whether it is cut there: in the linear law at
+/// the automatic scale at the clip.
+fn tooth_length(teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> impl Fn(f64) -> (f64, bool) {
+    let law = settings.law;
+    let (factor, reference) = comb_scale(teeth, settings, scale);
+    let clip = if settings.auto && law == CombLaw::Linear { f64::from(size::COMB_CLIP) / scale } else { f64::INFINITY };
+    move |value| {
+        let length = factor * law.length(value, reference);
+        (length.clamp(-clip, clip), length.abs() > clip)
+    }
+}
+
 /// The comb: teeth along the normal at the law and scale chosen; in the
 /// linear law at the automatic scale a tooth longer than the clip ends
 /// open, a gap before a short cap, and the envelope breaks there. The
 /// number of teeth cut.
 fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> usize {
-    let law = settings.law;
-    let (factor, reference) = comb_scale(teeth, settings, scale);
-    let clip = (settings.auto && law == CombLaw::Linear).then(|| f64::from(size::COMB_CLIP) / scale);
+    let length_of = tooth_length(teeth, settings, scale);
     let gap = f64::from(size::COMB_CLIP_GAP) / scale;
     let cap = f64::from(size::COMB_CAP) / scale / 2.0;
     let mut cut = 0;
@@ -2592,25 +2658,20 @@ fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSetting
         let mut caps: Vec<[Vec2; 2]> = Vec::new();
         let mut envelopes: Vec<Vec<[f64; 2]>> = vec![vec![]];
         for t in section {
-            let length = factor * law.length(t.value, reference);
-            match clip {
-                Some(most) if length.abs() > most => {
-                    let sign = length.signum();
-                    lines.push([t.base, t.base + t.normal * (sign * (most - gap))]);
-                    let end = t.base + t.normal * (sign * most);
-                    let across = Vec2::new(-t.normal.y, t.normal.x) * cap;
-                    caps.push([end - across, end + across]);
-                    if envelopes.last().is_some_and(|e| !e.is_empty()) {
-                        envelopes.push(vec![]);
-                    }
-                    cut += 1;
+            let (length, clipped) = length_of(t.value);
+            let tip = t.base + t.normal * length;
+            if clipped {
+                lines.push([t.base, tip - t.normal * (length.signum() * gap)]);
+                let across = Vec2::new(-t.normal.y, t.normal.x) * cap;
+                caps.push([tip - across, tip + across]);
+                if envelopes.last().is_some_and(|e| !e.is_empty()) {
+                    envelopes.push(vec![]);
                 }
-                _ => {
-                    let tip = t.base + t.normal * length;
-                    lines.push([t.base, tip]);
-                    if let Some(e) = envelopes.last_mut() {
-                        e.push(xy(&tip));
-                    }
+                cut += 1;
+            } else {
+                lines.push([t.base, tip]);
+                if let Some(e) = envelopes.last_mut() {
+                    e.push(xy(&tip));
                 }
             }
         }
