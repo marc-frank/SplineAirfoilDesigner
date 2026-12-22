@@ -637,7 +637,7 @@ pub fn decimal_sign() -> Option<String> {
     })
 }
 
-/// Whether leaving the page loses work ([`crate::app::App::leaving_loses_work`]):
+/// Whether leaving the page loses work ([`crate::leaving`]):
 /// the page then asks first (index.html listens for `beforeunload`).
 pub fn set_unsaved(unsaved: bool) {
     thread_local! {

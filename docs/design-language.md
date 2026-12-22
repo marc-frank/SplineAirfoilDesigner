@@ -928,13 +928,16 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   Enter says the same on the status line ("Run 5 is a mix and has no fit
   settings"). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
-  as for Ctrl+Enter; so does a field that Ctrl+B (the left column's) or
+  as for Ctrl+Enter, Ctrl+E, Ctrl+O, Ctrl+Shift+O, Ctrl+N and
+  Ctrl+Shift+N, for files dropped on the window and for the window's
+  close; so does a field that Ctrl+B (the left column's) or
   Ctrl+1 and Ctrl+2 (the mode's) take off the screen, while one that
   stays keeps the focus. A button or an icon clicked beside a field (Fit
   spline, Restore default settings, Load settings, Equal weights, a mix
   row's lock, Add to project, Update mix, Show in project) acts once the
   field has committed its text, so the field writes nothing back over
-  what the button set, and what it stores has the text. Enter or
+  what the button set, and what it stores has the text; a screen
+  reader's click does as the mouse's. Enter or
   Ctrl+Enter on a text a number field cannot read does nothing but keep
   it there (Field, below): no default button, no fit; and while a field
   holds such a text, the fits do nothing (a field of the window's

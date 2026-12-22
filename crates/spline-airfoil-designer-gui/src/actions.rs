@@ -1808,7 +1808,8 @@ impl App {
     /// and in the browser a save of the project it has yet to answer
     /// ([`SavedLater`]): leaving the page gives it up, and a file the save
     /// picker chose, which the browser emptied when it was chosen, stays
-    /// empty.
+    /// empty. A weight typed and not taken yet counts beside these
+    /// ([`Self::weight_typed`]).
     pub fn leaving_loses_work(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
