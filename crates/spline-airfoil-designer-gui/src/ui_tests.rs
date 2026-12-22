@@ -22962,3 +22962,26 @@ fn the_logs_count_is_of_every_row_that_needs_attention() {
         assert_eq!(h.state_mut().table().walk.len(), 1);
     }
 }
+
+/// Plot as x axis and Plot as y axis in a column head's menu show the
+/// chart they change, from the Rows and from the Columns view. Review
+/// finding 112.
+#[test]
+fn plotting_a_column_from_its_head_shows_the_chart() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 1100.0);
+    let column = crate::runs::MAX_DEVIATION_COLUMN;
+    for (view, item) in [(0, "Plot as y axis"), (1, "Plot as x axis")] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        let at = head_at(&h, column);
+        right_click_at(&mut h, at);
+        h.get_by_label(item).click();
+        h.run_steps(3);
+        assert!(h.state().explorer.chart, "{item} from view {view} shows the chart");
+        assert!(h.query_by_label("X axis").is_some(), "its axes are on screen");
+        assert!(h.state().store.bool("explorer/chart", false), "kept as a choice of the view");
+    }
+    assert_eq!(h.state().explorer.y_column, column);
+    assert_eq!(h.state().explorer.x_axis, crate::runs::XAxis::Column(column));
+}
