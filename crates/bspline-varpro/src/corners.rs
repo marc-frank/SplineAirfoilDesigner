@@ -369,7 +369,9 @@ pub fn rounding(points: &[Vec2]) -> f64 {
 /// farthest points are its own ends, so that no ray leads between them; a
 /// ray the curve crosses only behind `from`; crossings as far at different
 /// points), the place is the middle of the first and the last tied point in
-/// their order ([`middle_place`]), which no listing order picks.
+/// their order ([`middle_place`]), which no listing order picks. The middle
+/// of copies apart that is no farther than the ends of the points is no
+/// leading edge: then the place is the copy nearest the middle of them all.
 ///
 /// The place is the same, with the same point bit for bit, whichever end the
 /// points are listed from, and is mirrored with them.
@@ -389,7 +391,20 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     let curve = Smoothest::new(points);
     let middle = || middle_place(points, &curve, first, last);
     if tied.iter().all(|&i| same(points[i], points[first])) {
-        return Some(if last - first + 1 == tied.len() { Place::Point(first) } else { middle() });
+        if last - first + 1 == tied.len() {
+            return Some(Place::Point(first));
+        }
+        // Copies with more than the nose between them (a whole surface, of
+        // points out of order) have no farthest place in their middle: then
+        // the copy nearest the middle of all the points, unless two are.
+        let ends = distance[0].max(distance[points.len() - 1]);
+        let off = |i: usize| (2 * i).abs_diff(points.len() - 1);
+        let nearest = tied.iter().map(|&i| off(i)).min();
+        let copies: Vec<usize> = tied.iter().copied().filter(|&i| Some(off(i)) == nearest).collect();
+        return Some(match (middle(), copies.as_slice()) {
+            (place, &[copy]) if !((place.point(points) - from).norm() > ends) => Place::Point(copy),
+            (place, _) => place,
+        });
     }
     let samples = gap_samples(first, last - 1);
     let far = |s: &(usize, f64)| (curve.at(s.0, s.1) - from).norm_squared();
@@ -904,6 +919,13 @@ mod tests {
         let te = trailing_edge(&apart);
         assert_eq!(farthest_place(&apart, te), Some(Place::Point(3)));
         assert_eq!(farthest_place(&reversed(&apart), te), Some(Place::Point(3)));
+        // The upper and the lower surface each listed from the nose: the
+        // middle of the two copies of it would lie on the upper surface.
+        let surfaces = points(&[[0.1, 0.1], [0.0, 0.0], [0.3, 0.06], [0.6, 0.04], [1.0, 0.0], [0.0, 0.0], [0.3, -0.06], [0.6, -0.04], [1.0, 0.0]]);
+        let te = trailing_edge(&surfaces);
+        assert_eq!(farthest_place(&surfaces, te), Some(Place::Point(5)));
+        assert_eq!(farthest_place(&reversed(&surfaces), te), Some(Place::Point(3)));
+        let te = trailing_edge(&apart);
         let together = [&apart[..3], &[apart[2]], &apart[5..]].concat();
         assert_eq!(farthest_place(&together, te), Some(Place::Point(2)));
         assert_eq!(farthest_place(&reversed(&together), te), Some(Place::Point(2)));
