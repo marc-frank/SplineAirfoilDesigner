@@ -678,8 +678,7 @@ fn roughness_and_halvings(curve: &BSpline) -> (f64, usize) {
         RoughnessPiece { a, b, left: left.0, right: right.0, error: (left.0 + right.0 - whole.0).abs(), rounding: whole.1 + left.1 + right.1 }
     };
     let mut pieces = BinaryHeap::new();
-    let breaks = distinct(&curve.knots[curve.degree..curve.knots.len() - curve.degree]);
-    for w in breaks.windows(2) {
+    for w in breakpoints(curve).windows(2) {
         let mut cuts = vec![w[0]];
         cuts.extend(speed_minima(curve, w[0], w[1]));
         cuts.push(w[1]);
