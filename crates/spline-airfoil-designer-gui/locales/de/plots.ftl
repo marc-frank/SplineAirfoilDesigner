@@ -76,6 +76,8 @@ plots-trace-inside = innen
 plots-trace-deviation = Abweichung
 plots-trace-deviation-last-step = Abweichung des letzten Schritts
 plots-trace-deviation-tip = Abweichung jedes Datenpunkts von der Kurve entlang der Kontur: nach oben, wenn der Punkt außerhalb der Kurve liegt, nach unten, wenn er innerhalb liegt.
+# While a fit runs: the largest deviation of the step drawn.
+plots-trace-largest = Größte Abweichung { $deviation }
 plots-trace-legend-rounding = Datenrundung { $rounding }
 plots-trace-legend-tolerance = Toleranz { $tolerance }
 plots-trace-legend-rms = RMS-Abweichung { $deviation }

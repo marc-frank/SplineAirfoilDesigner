@@ -75,6 +75,8 @@ plots-trace-inside = inside
 plots-trace-deviation = Deviation
 plots-trace-deviation-last-step = Deviation of the last step
 plots-trace-deviation-tip = Deviation of each data point from the curve, along the outline: up for a point outside the curve, down for one inside.
+# While a fit runs: the largest deviation of the step drawn.
+plots-trace-largest = Largest deviation { $deviation }
 plots-trace-legend-rounding = Data rounding { $rounding }
 plots-trace-legend-tolerance = Tolerance { $tolerance }
 plots-trace-legend-rms = RMS deviation { $deviation }

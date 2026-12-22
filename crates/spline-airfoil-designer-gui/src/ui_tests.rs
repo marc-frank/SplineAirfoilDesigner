@@ -11759,10 +11759,9 @@ fn the_trace_draws_a_fit() {
     assert_eq!(d.corridor.len(), 2);
     let (_, _, area) = d.channels[0];
     assert!(d.corridor.iter().all(|y| area.y_range().contains(*y)));
-    // The key names the tolerance, or gave way to the worst tag (detail
-    // plots 1.5) and the title's tooltip names it.
-    let key: Vec<&String> = d.legend.iter().chain(&d.legend_dropped).collect();
-    assert_eq!(key.iter().find(|l| l.starts_with("Tolerance")).map(|l| l.as_str()), Some("Tolerance 2e-05"), "{key:?}");
+    // The key names the tolerance beside the worst tag, left of it where
+    // the tag has the right end (review finding 319).
+    assert!(d.legend.iter().any(|l| l == "Tolerance 2e-05") && d.legend_dropped.is_empty(), "{:?}, dropped {:?}", d.legend, d.legend_dropped);
     assert!(d.worst.as_ref().is_some_and(|w| w.contains(" at x ")), "{:?}", d.worst);
     // The tag stands in the title line, clear of the title and the legend.
     let (_, title, _) = d.channels[0];
@@ -12269,6 +12268,10 @@ fn the_trace_is_live_while_fitting() {
     assert!(until_a_live_step(&mut h), "a step of the fixed count");
     let d = h.state().trace.drawn.clone();
     assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
+    // The scale follows the deviations, so the title line says the largest
+    // of the step drawn (review finding 318).
+    let largest = h.state_mut().main_plot.feet().unwrap().distance.iter().fold(0.0f64, |a, d| a.max(d.abs()));
+    assert_eq!(d.largest, Some(format!("Largest deviation {}", spline_airfoil_designer::formatting::number(largest, ".2e"))));
     // The junction keeps its chip while the fit runs: the continuity it
     // is fitted with.
     assert_eq!(d.junctions.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(), ["G3"]);
@@ -12276,6 +12279,7 @@ fn the_trace_is_live_while_fitting() {
     finish(&mut h);
     h.run_steps(2);
     assert!(h.state().trace.drawn.worst.is_some() && !h.state().trace.drawn.dashed);
+    assert_eq!(h.state().trace.drawn.largest, None, "the worst point's tag says it now");
     // A tolerance search: the corridor stays.
     {
         let app = h.state_mut();
@@ -15694,7 +15698,7 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     assert!(h.state().trace.drawn.hairline.is_some(), "the trace's hairline stands there");
     assert!(h.state().trace.drawn.readout.is_some());
     assert_eq!(h.state().explorer.points_probe, Some(i), "its row has the hover fill");
-    // The worst tag stands over its stem: the legend gives way to it.
+    // The worst tag stands over its stem; the legend takes its place after it.
     let (tag, stem) = (h.state().trace.drawn.worst_tag.expect("the worst tag"), h.state().trace.drawn.worst_stem.unwrap());
     assert!(tag.x_range().contains(stem), "the tag {tag:?} over its stem at {stem}");
     shot(&mut h, "p9_probe_hover_1500");
@@ -21581,4 +21585,109 @@ fn a_zoomed_trace_keeps_numbers_on_its_axes() {
             assert!(near.iter().any(|l| l.1 == *text), "round {text}, fitted {fitted}: {near:?}");
         }
     }
+}
+
+/// Nothing in a title line of the trace covers another thing there, or is
+/// cut through by an upright line (`trace::TitleLine`).
+fn title_lines_are_clear(h: &Harness<'static, App>, when: &str) {
+    let d = h.state().trace.drawn.clone();
+    for (channel, title, area) in &d.channels {
+        let mut texts = crate::mixing_tests::texts_in(h, title.shrink(2.0));
+        assert!(!texts.is_empty(), "{when}: the title");
+        // The curvature's title with its chevron.
+        if *channel == crate::trace::Channel::Curvature {
+            let k = texts.iter().position(|t| t.0 == "Curvature (κ)").expect("the title");
+            texts[k].1.max.x += crate::theme::size::GLYPH;
+        }
+        texts.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        for pair in texts.windows(2) {
+            assert!(pair[0].1.right() < pair[1].1.left(), "{when}: {:?} covers {:?}", pair[0], pair[1]);
+        }
+        let through: Vec<_> = lines_in(h, d.rect.unwrap().expand(1.0))
+            .into_iter()
+            .filter(|(q, _)| q[0].x == q[1].x && q[0].x > area.left() + 1.0 && q[0].y < title.center().y && q[1].y > title.center().y)
+            .collect();
+        assert!(through.is_empty(), "{when}: {through:?} through {title:?}");
+    }
+}
+
+/// The chip of a junction slides along the title line clear of the
+/// curvature's title, whose menu opens beside it, and of "Compressed
+/// scale"; the lines of the junction and the probe stay in the plot areas
+/// (review finding 316). With the deviation alone the chip shares its title
+/// line with the worst tag, the key and the readout.
+#[test]
+fn a_junctions_chip_leaves_the_title_line_readable() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().probe.pin = Some((61, None));
+    h.run_steps(3);
+    // The junction, at the nose: in the whole outline, at the left end of
+    // the view, at its right end and in its middle.
+    let nose = h.state().trace.station_of(60, &h.state().main_plot).unwrap();
+    let at_the_left = (nose - 0.003, nose + 0.2);
+    for curvature in [true, false] {
+        h.state_mut().trace.set(crate::trace::Channel::Curvature, curvature);
+        for (name, view) in [("whole", (0.0, 1.0)), ("left", at_the_left), ("right", (nose - 0.2, nose + 0.003)), ("middle", (nose - 0.05, nose + 0.05))] {
+            h.state_mut().trace.put_back(view, 0);
+            h.run_steps(3);
+            shot(&mut h, &format!("trace_chip_{curvature}_{name}"));
+            title_lines_are_clear(&h, &format!("{name}, curvature {curvature}"));
+            let d = h.state().trace.drawn.clone();
+            assert_eq!(d.junctions.len(), 1, "{name}");
+            assert_eq!(d.compressed.is_some(), curvature, "{name}");
+        }
+    }
+    h.state_mut().trace.set(crate::trace::Channel::Curvature, true);
+    h.state_mut().trace.put_back(at_the_left, 0);
+    h.run_steps(3);
+    let (_, title, area) = h.state().trace.drawn.channels[1];
+    let text = crate::mixing_tests::texts_in(&h, title).into_iter().find(|t| t.0 == "Curvature (κ)").unwrap().1;
+    assert!(h.state().trace.drawn.junctions[0].0.left() < area.left() + 160.0, "the junction beside the title");
+    click_at(&mut h, text.right() + crate::theme::size::GLYPH / 2.0, title.center().y);
+    h.run_steps(2);
+    assert!(!rects_of(&h, crate::overlays::QUANTITIES[1]).is_empty(), "the title's arrow opens its menu");
+}
+
+/// The probe's readout stands in the title line, beside the title, the
+/// worst tag and the key, and covers no stem; where the line has no room
+/// for it, in the half of the channel with the fewer tips under it (review
+/// finding 317).
+#[test]
+fn the_probes_readout_covers_no_stem() {
+    let mut h = traced(1500.0, 950.0, false, 41);
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(2);
+    for i in (0..81).step_by(8) {
+        h.state_mut().probe.pin = Some((i, None));
+        h.run_steps(2);
+        let d = h.state().trace.drawn.clone();
+        let (at, title) = (d.readout_at.expect("a readout"), d.channels[0].1);
+        assert!(title.y_range().contains(at.center().y) && at.bottom() <= title.bottom() + 0.5, "point {i}: {at:?} in {title:?}");
+        title_lines_are_clear(&h, &format!("point {i}"));
+        assert!(d.legend_dropped.is_empty(), "the key keeps its place");
+    }
+    shot(&mut h, "trace_readout");
+    // Too narrow for it beside the title and the tag.
+    h.set_size(egui::vec2(900.0, 1400.0));
+    h.run_steps(4);
+    let mut below = 0;
+    let mut beside = 0;
+    for i in 0..81 {
+        h.state_mut().probe.pin = Some((i, None));
+        h.run_steps(1);
+        let d = h.state().trace.drawn.clone();
+        let (at, area) = (d.readout_at.expect("a readout"), d.channels[0].2);
+        if at.top() < area.top() {
+            continue;
+        }
+        beside += 1;
+        below += usize::from(at.center().y > area.center().y);
+        let other = at.translate(egui::vec2(0.0, area.top() + area.bottom() - at.top() - at.bottom()));
+        let under = |r: egui::Rect| d.tips.iter().filter(|q| r.contains(**q)).count();
+        let tag = |r: egui::Rect| d.worst_tag.is_some_and(|t| t.intersects(r));
+        assert!((tag(at), under(at)) <= (tag(other), under(other)), "point {i}: {} tips under it, {} in the other half", under(at), under(other));
+    }
+    shot(&mut h, "trace_readout_narrow");
+    assert!(below > 0 && below < beside, "{below} of {beside} below");
 }
