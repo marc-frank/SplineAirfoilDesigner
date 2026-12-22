@@ -4761,15 +4761,16 @@ fn the_trace_shows_the_mix() {
 fn the_sources_lines_follow_the_shape_after_a_drag() {
     let mut h = three_mixed();
     let at = hold_handle(&mut h, "naca4415");
-    // Until a step kept the shape of an earlier one.
-    for k in 5..40 {
+    // A frame a sixtieth of a second of the window's clock after the last:
+    // the shape of an earlier step is kept.
+    for k in 5..9 {
+        let now = h.ctx.input(|i| i.time);
+        h.input_mut().time = Some(now + 1.0 / 60.0);
         h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(3.0 * k as f32, 2.0 * k as f32)));
         h.step();
-        if !h.state().mix.trace.shape_is_current() {
-            break;
-        }
     }
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    assert!(!h.state().mix.trace.shape_is_current(), "a shape kept");
+    h.input_mut().time = None;
     h.run_steps(3);
     let trace = &h.state().mix.trace;
     assert!(trace.drawn.compared_lines == 3 && trace.shape_is_current());

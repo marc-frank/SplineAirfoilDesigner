@@ -9,8 +9,9 @@
 //! screen (a finished fit's, or a running fit's last step) and their foot
 //! points, so it is the same on the desktop and in the browser.
 
+use std::time::Duration;
+
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as EVec2};
-use web_time::Instant;
 
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
@@ -105,7 +106,7 @@ const TICKS: [(f64, usize); 9] = [(0.4, 2), (0.2, 3), (0.6, 4), (0.8, 5), (0.1, 
 const LEAST_SPAN: f64 = 1e-4;
 /// The outline's shape, and with it the curvature line, is measured anew
 /// at most this often while a fit runs (ten times a second).
-const LIVE_SHAPE_MS: u128 = 100;
+const LIVE_SHAPE: Duration = Duration::from_millis(100);
 /// An axis with fewer of its listed ticks in view than this has round
 /// values of what is in view as well ([`round_values`]).
 const LEAST_TICKS: usize = 3;
@@ -497,10 +498,10 @@ type Key = (u64, usize, bool, bool);
 /// the live rate and a step costs no more than its foot points.
 struct Measured {
     /// What the points are of, and what the shape is of and when it was
-    /// measured.
+    /// measured, in seconds of the window's clock ([`egui::InputState::time`]).
     key: Key,
     shape: Key,
-    shaped: Instant,
+    shaped: f64,
     /// Each data point's station (its foot on the curve, or along the
     /// data before a fit), deviation (outward positive, in chords; none
     /// before a fit) and x/c (along the chord, [`ChordFrame::along`]).
@@ -539,7 +540,7 @@ impl Measured {
         Measured {
             key,
             shape: key,
-            shaped: Instant::now(),
+            shaped: 0.0,
             station: vec![],
             deviation: vec![],
             x,
@@ -559,24 +560,28 @@ impl Measured {
         }
     }
 
-    /// The profile's data and curves measured for `key`. While `live` (a
-    /// fit runs, or a held key steps) the shape of `previous` is kept for up to a tenth of a
-    /// second where it is of as many curves and the same choices; the
-    /// points are always placed anew. Whether the shape was measured anew.
-    fn of(plot: &mut MainPlot, key: Key, previous: Option<Measured>, live: bool) -> (Self, bool) {
+    /// Whether the shape's tenth of a second is up at `now`.
+    fn is_due(&self, now: f64) -> bool {
+        now - self.shaped >= LIVE_SHAPE.as_secs_f64()
+    }
+
+    /// The profile's data and curves measured for `key` at `now`. While
+    /// `live` (a fit runs, or a held key steps) the shape of `previous` is
+    /// kept for up to a tenth of a second where it is of as many curves and
+    /// the same choices; the points are always placed anew. Whether the
+    /// shape was measured anew.
+    fn of(plot: &mut MainPlot, key: Key, previous: Option<Measured>, live: bool, now: f64) -> (Self, bool) {
         let data = plot.data().to_vec();
         let n = data.len();
         let frame = ChordFrame::of(&data);
         let x: Vec<f64> = data.iter().map(|q| frame.along(*q)).collect();
         let curves = plot.curves().len();
         let feet = if curves == 0 { None } else { plot.feet().cloned().filter(|f| f.curve.len() == n) };
-        let Some(feet) = feet else { return (Self::of_data(&data, key, x, frame), true) };
+        let Some(feet) = feet else { return (Self { shaped: now, ..Self::of_data(&data, key, x, frame) }, true) };
         let same = |p: &Measured| (p.shape.1, p.shape.2, p.shape.3) == (key.1, key.2, key.3);
-        let kept = previous.filter(|p| {
-            live && !p.data_only && same(p) && p.curves.len() == curves && p.shaped.elapsed().as_millis() < LIVE_SHAPE_MS
-        });
+        let kept = previous.filter(|p| live && !p.data_only && same(p) && p.curves.len() == curves && !p.is_due(now));
         let fresh = kept.is_none();
-        let mut m = kept.unwrap_or_else(|| Self::shape_of(plot, key, x.clone()));
+        let mut m = kept.unwrap_or_else(|| Self { shaped: now, ..Self::shape_of(plot, key, x.clone()) });
         // The data's own curvature is the data's: a kept shape (a held key
         // steps to another airfoil, a fit runs) takes the new data's.
         if !fresh && key.3 {
@@ -1100,9 +1105,10 @@ impl Trace {
         // faster than a shape is measured), is measured anew once its tenth
         // of a second is up, and so after the key is let go.
         let held = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, repeat: true, .. })));
-        let shape_due = self.measured.as_ref().is_some_and(|m| m.shape != key && m.shaped.elapsed().as_millis() >= LIVE_SHAPE_MS);
+        let now = ui.input(|i| i.time);
+        let shape_due = self.measured.as_ref().is_some_and(|m| m.shape != key && m.is_due(now));
         if self.measured.as_ref().is_none_or(|m| m.key != key) || shape_due {
-            let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting || held);
+            let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting || held, now);
             self.shapes += usize::from(shaped);
             self.measured = Some(fresh);
         }
@@ -1118,7 +1124,7 @@ impl Trace {
             None => None,
         };
         if self.measured.as_ref().is_some_and(|m| m.shape != m.key) {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(LIVE_SHAPE_MS as u64));
+            ui.ctx().request_repaint_after(LIVE_SHAPE);
         }
     }
 
@@ -2225,7 +2231,7 @@ mod tests {
         let mut plot = MainPlot::default();
         plot.set_data(&data);
         plot.show_curves(vec![BSpline::uniform(4, upper).unwrap(), BSpline::uniform(4, lower).unwrap()], false);
-        let (m, _) = Measured::of(&mut plot, (0, 0, false, true), None, false);
+        let (m, _) = Measured::of(&mut plot, (0, 0, false, true), None, false, 0.0);
         let nose = m.axis.leading.expect("two sides");
         assert!((nose - 0.5).abs() < 1e-6, "{nose}");
     }
@@ -2308,7 +2314,7 @@ mod tests {
         assert!(data[i].norm() > 5e-3, "{:?}", data[i]);
         let mut plot = MainPlot::default();
         plot.set_data(&data);
-        let (m, _) = Measured::of(&mut plot, (1, 0, false, false), None, false);
+        let (m, _) = Measured::of(&mut plot, (1, 0, false, false), None, false, 0.0);
         assert_eq!(m.x[i], 0.0);
         assert_eq!(m.axis.leading, Some(m.station[i]));
         let trailing = ChordFrame::of(&data).along((data[0] + data[data.len() - 1]) / 2.0);
