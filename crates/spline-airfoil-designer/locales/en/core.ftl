@@ -300,6 +300,7 @@ core-import-search-no-fits = Search { $search } has no fits; it is left out.
 core-import-fit-other-airfoil = Run { $run } was a fit of search { $search } on another airfoil; it is now a run of its own, without its search's tolerance.
 core-import-search-end-missing = Search { $search } ended on a fit it does not hold; it shows its last fit.
 core-import-fit-other-cut = Run { $run } was a fit of search { $search } on another cut; it is now a run of its own, without its search's tolerance.
+core-import-report = Run { $run }: its report does not fit its curve; it is left out.
 core-import-cut-unknown = Run { $run }: the file does not tell how its airfoil was cut for it; it is drawn on the cut of its settings.
 # What the JSON reader says of a project file, as serde_json says it.
 # Names and values ($name, $value, $a, $b, $token) come with their quotes.

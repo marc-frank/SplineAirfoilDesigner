@@ -490,6 +490,53 @@ fn v2_with(change: impl Fn(&mut serde_json::Value)) -> Result<LoadedProject> {
     import.finish()
 }
 
+/// What no save could write is refused as the file is imported, at its
+/// place, not at the first save: the import holds runs and searches to the
+/// writer's checks (review findings 210, 216, 222).
+#[test]
+fn what_no_save_could_write_is_not_imported() {
+    type Change = fn(&mut serde_json::Value);
+    let huge = "more than a file holds";
+    let cases: [(Change, &str); 9] = [
+        (|j| j["optimization_runs"][0]["spline_config"]["num_control_points"] = 0.into(), "Airfoil 1 (naca0012), run 1 settings: 'control_points' must be at least 1, got 0."),
+        (|j| j["optimization_runs"][0]["result"]["num_iterations"] = 5_000_000_000_u64.into(), "Airfoil 1 (naca0012), run 1 outcome: 'iterations' is 5000000000, more than a file holds."),
+        (|j| j["optimization_runs"][6]["result"]["num_iterations"] = 5_000_000_000_u64.into(), "Airfoil 2 (wedge10), search 1, fit 6 outcome: 'iterations' is 5000000000, more than a file holds."),
+        (|j| j["tolerance_searches"][0]["spline_config"]["num_control_points"] = 0.into(), "Airfoil 2 (wedge10), search 1 settings: 'control_points' must be at least 1, got 0."),
+        (|j| j["tolerance_searches"][0]["evaluations"] = 5_000_000_000_u64.into(), "Airfoil 2 (wedge10), search 1: 'evaluations' is 5000000000, more than a file holds."),
+        // More sections than an outline of 9 points can be cut into, also
+        // where the fewest control points are asked for on the way.
+        (
+            |j| j["optimization_runs"][0]["spline_config"]["num_sections"] = u32::MAX.into(),
+            "Airfoil 1 (naca0012), run 1 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
+        ),
+        (
+            |j| {
+                let run = &mut j["optimization_runs"][4];
+                run["spline_config"]["num_sections"] = u32::MAX.into();
+                run["optimization_config"]["grow_control_points"] = true.into();
+            },
+            "Airfoil 1 (naca0012), run 4 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
+        ),
+        (|j| j["airfoils"][0]["junction_indices"][0] = 1.8446744073709552e19.into(), "Airfoil 1: 'junction_indices' is not a count."),
+        (|j| j["airfoils"][0]["junction_indices"][0] = i64::MAX.into(), "Airfoil 1: the junction indices do not split the coordinates."),
+    ];
+    assert_eq!(cases.iter().filter(|(_, said)| said.contains(huge)).count(), 3);
+    for (change, said) in cases {
+        assert_eq!(v2_with(change).err().map(|e| e.0).as_deref(), Some(said));
+    }
+}
+
+/// A report that is not of its run's curve is left out with a warning, and
+/// the project is saved without it (review finding 210).
+#[test]
+fn a_report_that_does_not_fit_its_curve_is_left_out() {
+    let loaded = v2_with(|j| j["optimization_runs"][0]["result"]["report"]["section_max_deviation"] = serde_json::json!([1e-4])).unwrap();
+    assert_eq!(loaded.warnings.iter().filter(|w| w.starts_with("Run 1:")).collect::<Vec<_>>(), ["Run 1: its report does not fit its curve; it is left out."]);
+    assert_eq!(run(&loaded.project, 1).result.report, None);
+    assert!(run(&loaded.project, 2).result.report.is_some());
+    saved_and_read(&loaded.project);
+}
+
 /// Constrained LSQ was Direct LSQ with arc-length parameters, which its
 /// files do not say: its runs are shown with them. A run of Direct LSQ that
 /// does not say was centripetal (review finding 211).

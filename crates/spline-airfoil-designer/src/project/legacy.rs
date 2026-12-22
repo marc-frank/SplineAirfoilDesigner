@@ -469,10 +469,12 @@ impl<'a> Part<'a> {
 
     pub(super) fn count_of(&self, key: &str, v: &Json) -> Result<usize> {
         match v {
-            Json::Int(i) if *i >= 0 => Ok(*i as usize),
-            Json::Float(f) if *f >= 0.0 && f.fract() == 0.0 => Ok(*f as usize),
-            _ => Err(self.error(crate::i18n::tf("core-json-not-count", &[("key", key.into())]))),
+            Json::Int(i) => usize::try_from(*i).ok(),
+            // Above 2^53 a float no longer tells one whole number from the next.
+            Json::Float(f) if (0.0..=9007199254740992.0).contains(f) && f.fract() == 0.0 => usize::try_from(*f as u64).ok(),
+            _ => None,
         }
+        .ok_or_else(|| self.error(crate::i18n::tf("core-json-not-count", &[("key", key.into())])))
     }
 
     pub(super) fn count(&self, key: &str) -> Result<usize> {
@@ -564,7 +566,7 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
         return Err(part.error(crate::i18n::tf("core-json-few-points", &[("key", "coordinates".into())])));
     }
     let inside = junctions.iter().all(|p| match *p {
-        Place::Point(j) => 1 <= j && j + 2 <= n,
+        Place::Point(j) => 1 <= j && j < n - 1,
         Place::Inserted { after, point } => after < n - 1 && point.x.is_finite() && point.y.is_finite(),
     });
     if !inside || junctions.windows(2).any(|w| w[1].order() <= w[0].order()) {
@@ -593,7 +595,7 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
             && seams.iter().zip(&junctions).all(|(s, p)| !s.corner || matches!(p, Place::Point(_)))
             && seams.iter().all(|s| s.corner || s.layout.is_some())
             && of_layout.windows(2).all(|w| w[0] < w[1])
-            && of_layout.iter().all(|&k| k + 1 < layout_sections);
+            && of_layout.iter().all(|&k| k < layout_sections.saturating_sub(1));
         if !fits {
             return Err(part.error(crate::i18n::t("core-json-corners-layout")));
         }

@@ -383,24 +383,31 @@ pub fn split_into_sections(coords: &[Vec2], count: usize) -> Result<(Vec<Vec<Vec
     split_by(coords, count, Ties::Between)
 }
 
-fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>)> {
+/// Whether an outline of `n` points can be cut into `count` sections: at
+/// least one, and each ends on a point of its own.
+pub(crate) fn check_sections(count: usize, n: usize) -> Result<()> {
     if count < 1 {
         bail!("{}", crate::i18n::tf("core-sections-at-least-one", &[("count", crate::formatting::whole(count as u64))]));
     }
-    let n = coords.len();
-    if n < count + 1 {
+    if n <= count {
         bail!(
             "{}",
             crate::i18n::tf(
                 "core-sections-too-few-points",
                 &[
-                    ("least", crate::formatting::whole((count + 1) as u64)),
+                    ("least", crate::formatting::whole(count as u64 + 1)),
                     ("count", crate::formatting::whole(count as u64)),
                     ("points", crate::formatting::whole(n as u64))
                 ]
             )
         );
     }
+    Ok(())
+}
+
+fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>)> {
+    check_sections(count, coords.len())?;
+    let n = coords.len();
     let extent = largest_extent(coords);
     let places = match count {
         1 => vec![],

@@ -238,7 +238,11 @@ impl SplineConfig {
     }
 
     pub fn minimum_control_points(&self) -> usize {
-        minimum_control_points(&self.junction_orders(), self.degree)
+        // Junctions not listed are all alike, so three sections ask for as
+        // much as any more of them: a count of any size, as a damaged file
+        // can hold, takes no list of its length.
+        let three = SplineConfig { num_sections: self.num_sections.min(3), ..self.clone() };
+        minimum_control_points(&three.junction_orders(), self.degree)
     }
 
     /// The continuity set, as its label: `G3`, or `C3` where it is
@@ -755,6 +759,15 @@ mod tests {
         ] {
             assert_eq!(said(points, knots), Some(format!("section 1 is no curve of degree 3 ({reason})")), "{knots:?}");
         }
+    }
+
+    /// The fewest control points of settings are those of their junctions,
+    /// however many sections they name: the count is not taken by writing
+    /// each junction out (review finding 216).
+    #[test]
+    fn the_fewest_control_points_are_the_same_for_any_section_count() {
+        let of = |num_sections| SplineConfig { num_sections, ..SplineConfig::default() }.minimum_control_points();
+        assert_eq!([of(1), of(2), of(3), of(4), of(u32::MAX as usize)], [6, 6, 8, 8, 8]);
     }
 
     #[test]
