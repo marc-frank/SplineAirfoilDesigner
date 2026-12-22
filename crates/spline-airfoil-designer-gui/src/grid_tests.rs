@@ -2,12 +2,13 @@
 //! the mixes share (`grid.rs`), in the real window.
 
 use eframe::egui;
+use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::ui_tests::{append_runs, drag, key, run_cell};
+use crate::ui_tests::{append_runs, click_at, drag, key, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -31,6 +32,21 @@ fn click_run(h: &mut Harness<'static, App>, number: u32, with: egui::PointerButt
 /// Where the head of `column` is.
 fn head(h: &Harness<'static, App>, column: usize) -> egui::Rect {
     h.state().explorer.grid.sections.iter().find(|s| s.0 == column).expect("its head").1
+}
+
+/// Where the funnel of the head of `column` is.
+fn funnel(h: &Harness<'static, App>, column: usize) -> egui::Pos2 {
+    let head = head(h, column);
+    egui::pos2(head.right() - crate::theme::size::FUNNEL_BOX / 2.0, head.center().y)
+}
+
+/// The column whose drop-down is open.
+fn open(h: &Harness<'static, App>) -> Option<usize> {
+    h.state().explorer.grid.popup.as_ref().map(|p| p.column)
+}
+
+fn has_keys(h: &Harness<'static, App>) -> bool {
+    h.ctx.memory(|m| m.has_focus(crate::log::table_focus()))
 }
 
 fn selected(h: &Harness<'static, App>) -> Vec<Row> {
@@ -115,6 +131,33 @@ fn esc_while_a_head_is_dragged_leaves_the_order() {
     h.input_mut().events.push(button(to, egui::PointerButton::Primary, false, NONE));
     h.run_steps(2);
     assert_eq!(h.state().explorer.grid.order, before);
+}
+
+/// A click in a column's drop-down, or in a row's menu, leaves the log the
+/// keys, also where that reaches above the log: once it is closed, the log
+/// has them. Review finding 104.
+#[test]
+fn a_click_in_a_drop_down_above_the_log_leaves_the_log_the_keys() {
+    let mut h = three_fits();
+    append_runs(&mut h, 12);
+    h.state_mut().log_height = Some(crate::theme::size::LOG_FIXED + 2.0 * crate::theme::size::ROW_HEIGHT);
+    h.run_steps(3);
+    let at = funnel(&h, crate::runs::RUN_COLUMN);
+    click_at(&mut h, at.x, at.y);
+    let top = h.state().explorer.grid.table_rect.top() - crate::theme::size::BAR_HEIGHT;
+    let sort = h.get_by_label("Sort descending").rect().center();
+    assert!(sort.y < top, "the drop-down's header, at {sort:?}, is above the log, which begins at {top}");
+    click_at(&mut h, sort.x, sort.y);
+    assert_eq!((open(&h), h.state().explorer.grid.sort), (None, (crate::runs::RUN_COLUMN, false)));
+    assert!(has_keys(&h), "the log has the keys");
+    // The newest run's menu, which has no room below its row.
+    click_run(&mut h, 15, egui::PointerButton::Secondary, NONE);
+    let row = run_cell(&h, "15").expect("its row").center();
+    let near = |at: &egui::Pos2| at.y < top && (*at - row).length() < 250.0;
+    let item = h.query_all_by_label("Load settings").map(|n| n.rect().center()).find(near).expect("the menu's item above the log");
+    click_at(&mut h, item.x, item.y);
+    assert!(!egui::Popup::is_any_open(&h.ctx) && h.state().status.starts_with("Applied the settings"), "{}", h.state().status);
+    assert!(has_keys(&h), "the log has the keys");
 }
 
 /// Shift+click where the row clicked last is gone, or a filter hides it,

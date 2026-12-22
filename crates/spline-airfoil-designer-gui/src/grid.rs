@@ -378,12 +378,15 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// Who has the keys: a click in the table's `rect` gives them back to
-    /// it, one elsewhere leaves them there; Esc returns them (`esc`: nothing
-    /// else takes it). A hidden table has no `rect` (`Rect::NOTHING`): every
-    /// click is elsewhere. Whether the click was in the table, where there
-    /// was one.
+    /// it, one elsewhere leaves them there, and one in a menu, a drop-down
+    /// or a modal dialog changes nothing, wherever that lies; Esc
+    /// returns them (`esc`: nothing else takes it). A hidden table has no
+    /// `rect` (`Rect::NOTHING`): every click on the window is elsewhere.
+    /// Whether the click was in the table, where there was one on the window.
     pub fn take_keys(&mut self, ctx: &egui::Context, rect: Rect, esc: bool) -> Option<bool> {
-        let inside = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos().is_some_and(|q| rect.contains(q))));
+        let pressed = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()));
+        let over = |q: egui::Pos2| ctx.layer_id_at(q).is_some_and(|layer| layer.order == egui::Order::Foreground);
+        let inside = pressed.filter(|at| !at.is_some_and(over)).map(|at| at.is_some_and(|q| rect.contains(q)));
         if let Some(inside) = inside {
             self.keys_elsewhere = !inside;
         }

@@ -1087,7 +1087,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   typing): after a click in it, at the start, after the filter's Enter
   or Esc, and after Esc anywhere a field gives them up; a click elsewhere
   leaves them there (a word selected in the report is what Ctrl+C copies)
-  until Esc. R and C choose Rows and Chart, and P pivots the table, Rows
+  until Esc, and a click in a menu, a drop-down or a modal dialog leaves
+  them where they were. R and C choose Rows and Chart, and P pivots the table, Rows
   to Columns and Columns back to Rows (from the Chart, Columns); Ctrl+F
   or / reach the filter
   (in the browser too: `web/fs.js` keeps Ctrl+F from its Find bar), where
@@ -1110,7 +1111,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   there, Delete and Ctrl+C are Edit's Delete and Copy, of the selected
   runs, and where the item is not available say its reason ("Select runs
   in the log first" with none selected); Ctrl+C only while the log holds
-  the keys (any click while it is hidden is elsewhere, until Esc); Ctrl+A
+  the keys (any click on the window while it is hidden is elsewhere, until
+  Esc); Ctrl+A
   waits for the log. F8 and Shift+F8, from anywhere but a field,
   select and show the next or previous row with an alert lamp, wrapping,
   in the order of the rows with the fits of closed searches in their

@@ -897,10 +897,10 @@ impl App {
     /// shown. None of them while Preferences or Keyboard shortcuts has the
     /// keys (`window_keys`).
     fn hidden_table_keys(&mut self, ctx: &egui::Context, window_keys: bool) {
-        // Hidden, the table has no place on screen: every press is outside
-        // it and takes its keys elsewhere, as a press outside the table
-        // shown does, until Esc or, once it is shown, a click in it returns
-        // them.
+        // Hidden, the table has no place on screen: every press on the
+        // window is outside it and takes its keys elsewhere, as a press
+        // outside the table shown does, until Esc or, once it is shown, a
+        // click in it returns them.
         let fitting_view = self.mode == crate::mixing::Mode::Fitting;
         if fitting_view {
             self.log_takes_keys(ctx, egui::Rect::NOTHING);
@@ -919,7 +919,7 @@ impl App {
         }
         // Ctrl+C is the table's unless the keys are elsewhere: with the
         // report's Points table, or where a press outside the table shown,
-        // or any press since it was hidden, left them (a word selected
+        // or on the window since it was hidden, left them (a word selected
         // there is what Ctrl+C copies).
         let elsewhere = if fitting_view { self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere } else { self.mix.grid.keys_elsewhere };
         if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
