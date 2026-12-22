@@ -271,6 +271,7 @@ pub(crate) struct SweepPoint {
     /// points of its sections.
     run: u32,
     counts: Vec<usize>,
+    /// It was cancelled, or it stands for a search that was.
     cancelled: bool,
 }
 
@@ -1065,10 +1066,11 @@ impl App {
         let swept: Vec<Axis> = chart.planned.iter().chain(&chart.left_out).next().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
         let runs = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
         let points: Vec<[f64; 2]> = runs.iter().map(|r| r.at).collect();
-        // A line for each value of the settings swept beside the one along x.
+        // A line for each value of the settings swept beside the one along
+        // x, none through a cancelled run or search.
         let others = |i: usize| runs[i].combo.iter().filter(|(a, _)| *a != chart.x_axis);
         let mut series: Vec<Vec<usize>> = Vec::new();
-        for i in 0..runs.len() {
+        for i in (0..runs.len()).filter(|&i| !runs[i].cancelled) {
             match series.iter_mut().find(|s| others(s[0]).eq(others(i))) {
                 Some(line) => line.push(i),
                 None => series.push(vec![i]),
@@ -1103,11 +1105,13 @@ impl App {
         c.tolerance = None;
         c.set(points, Some(plan), self.explorer.follow.active());
         c.series = series;
+        c.cancelled = runs.iter().enumerate().filter(|(_, r)| r.cancelled).map(|(i, _)| i).collect();
         c.airfoils = vec![profile; runs.len()];
         let named = crate::explorer::in_sentence(&c.y_label);
+        let cancelled = if chart.opt.tolerance.is_some() { "runlog-chart-point-search-cancelled" } else { "runlog-chart-point-cancelled" };
         c.labels = crate::plots::Labels::new(runs.len(), move |i| {
             let r = &runs[i];
-            crate::explorer::point_words(r.run, &r.counts, &named, spline_airfoil_designer::formatting::format_error(r.at[1]))
+            crate::explorer::point_words(if r.cancelled { cancelled } else { "runlog-chart-point" }, r.run, &r.counts, &named, spline_airfoil_designer::formatting::format_error(r.at[1]))
         });
         c.marked.clear();
         self.explorer.forget_points();

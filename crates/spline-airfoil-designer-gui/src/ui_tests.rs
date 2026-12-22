@@ -21268,3 +21268,91 @@ fn a_sweep_over_two_settings_joins_a_line_for_each_value_of_the_other() {
     assert!(h.state().projects.selected.is_empty() && h.state().shown_run() == shown);
     assert!(!h.state().comparison.view.box_select);
 }
+
+/// The runs chart along `x`, the RMS deviation up it.
+fn plot_rms_along(h: &mut Harness<'static, App>, x: crate::runs::XAxis) {
+    let app = h.state_mut();
+    app.explorer.x_axis = x;
+    app.explorer.y_column = crate::runs::column_named("RMS deviation").unwrap();
+    app.refresh_comparison();
+    h.run_steps(3);
+}
+
+/// A cancelled run is a point no line goes through, in the sweep's chart, the
+/// runs chart along a setting and the sorted one, and its tooltip says that it
+/// was cancelled (review finding 284).
+#[test]
+fn no_line_of_the_chart_joins_a_cancelled_run() {
+    use crate::runs::XAxis;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_log_view(2);
+    sweep_degrees(&mut h, 3, 6);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let app = h.state_mut();
+        let runs = &mut app.projects.file.as_mut().unwrap().runs;
+        let run = runs.iter_mut().find(|r| r.spline_config.degree == 5).unwrap();
+        std::sync::Arc::make_mut(run).result.cancelled = true;
+        app.projects.touch();
+        app.explorer.forget_points();
+    }
+    let cancelled = h.state().projects.runs().iter().find(|r| r.result.cancelled).unwrap().number;
+    let check = |h: &Harness<'static, App>, joins: &[f64]| {
+        let app = h.state();
+        assert_eq!(app.comparison.points.len(), 4, "every run is a point");
+        assert_eq!(joined(app), [joins]);
+        let said: Vec<String> = app.comparison.labels.iter().filter(|l| l.contains("cancelled")).collect();
+        assert!(matches!(&said[..], [one] if one.starts_with(&format!("Run {cancelled}, cancelled: 2 × "))), "{said:?}");
+    };
+    sweep_degrees(&mut h, 3, 6);
+    assert!(h.state().comparison.plan.is_some());
+    check(&h, &[3.0, 4.0, 6.0]);
+    shot(&mut h, "cancelled_in_the_sweeps_chart");
+    h.state_mut().settings.degree.toggle(false);
+    plot_rms_along(&mut h, XAxis::Column(crate::runs::column_named("Degree").unwrap()));
+    assert!(h.state().comparison.plan.is_none());
+    check(&h, &[3.0, 4.0, 6.0]);
+    shot(&mut h, "cancelled_in_the_runs_chart");
+    plot_rms_along(&mut h, XAxis::Sorted);
+    let rank = h.state().comparison.labels.iter().position(|l| l.contains("cancelled")).unwrap() as f64 + 1.0;
+    let others: Vec<f64> = (1..=4).map(f64::from).filter(|r| *r != rank).collect();
+    check(&h, &others);
+}
+
+/// In the chart of a sweep within a tolerance a point is a search: no line
+/// goes through a cancelled one, though the fit it ended on is a finished
+/// one, and its tooltip says that the search was cancelled (review finding
+/// 284). In the runs chart that fit is a point as any other.
+#[test]
+fn no_line_of_a_sweeps_chart_joins_a_cancelled_search() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_log_view(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-3);
+    }
+    h.run_steps(2);
+    sweep_degrees(&mut h, 4, 6);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let ended_on = {
+        let app = h.state_mut();
+        let searches = &mut app.projects.file.as_mut().unwrap().searches;
+        let search = std::sync::Arc::make_mut(searches.iter_mut().find(|s| s.spline_config.degree == 5).unwrap());
+        search.outcome.cancelled = true;
+        let ended_on = search.ended_on.unwrap();
+        app.projects.touch();
+        app.explorer.forget_points();
+        ended_on
+    };
+    assert!(!h.state().projects.run(ended_on).unwrap().result.cancelled);
+    sweep_degrees(&mut h, 4, 6);
+    let said = |h: &Harness<'static, App>| h.state().comparison.labels.iter().filter(|l| l.contains("cancelled")).collect::<Vec<String>>();
+    assert_eq!(h.state().comparison.points.len(), 3);
+    assert_eq!(joined(h.state()), [[4.0, 6.0]]);
+    assert!(matches!(&said(&h)[..], [one] if one.starts_with(&format!("Run {ended_on} of a cancelled search: "))), "{:?}", said(&h));
+    h.state_mut().settings.degree.toggle(false);
+    plot_rms_along(&mut h, crate::runs::XAxis::Sorted);
+    assert!(h.state().comparison.cancelled.is_empty() && said(&h).is_empty());
+}

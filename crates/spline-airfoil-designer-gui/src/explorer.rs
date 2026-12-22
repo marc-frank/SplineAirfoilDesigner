@@ -456,10 +456,11 @@ pub(crate) fn in_sentence(name: &str) -> String {
 
 /// What a run's point in the runs chart says when it is hovered: "Run 12:
 /// 2 × 30 control points, max deviation 8.71e-06", the control points as
-/// the readout writes them ("13, 12" where the sections differ).
-pub(crate) fn point_words(run: u32, counts: &[usize], quantity: &str, value: String) -> String {
+/// the readout writes them ("13, 12" where the sections differ). `id`: the
+/// message, which of a cancelled run or search says so.
+pub(crate) fn point_words(id: &str, run: u32, counts: &[usize], quantity: &str, value: String) -> String {
     let counts = crate::sidebar::count_text(counts);
-    i18n::tf("runlog-chart-point", &[("run", run.into()), ("counts", counts.into()), ("quantity", quantity.into()), ("value", value.into())])
+    i18n::tf(id, &[("run", run.into()), ("counts", counts.into()), ("quantity", quantity.into()), ("value", value.into())])
 }
 
 /// Decimals of a control point's coordinates in its table: as many as a
@@ -1441,9 +1442,13 @@ impl App {
         // cell's text for text, a number as a readout shows it.
         let texts = y_ticks.is_some();
         let named = in_sentence(crate::log::column_label(yc));
-        let said: Vec<(u32, crate::grid::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
+        // Each point's run as the project holds it.
+        let runs: Vec<Option<&Run>> = xy.iter().map(|(number, _)| projects.run(*number)).collect();
+        let cancelled: BTreeSet<usize> = runs.iter().enumerate().filter(|(_, r)| r.is_some_and(|r| r.result.cancelled)).map(|(i, _)| i).collect();
+        let said: Vec<(u32, bool, crate::grid::Cells, f64)> =
+            order.iter().enumerate().map(|(i, &k)| (rows[k].0, cancelled.contains(&i), rows[k].1.clone(), ys[k])).collect();
         c.labels = crate::plots::Labels::new(said.len(), move |i| {
-            let (number, cells, y) = &said[i];
+            let (number, cancelled, cells, y) = &said[i];
             let value = match (texts, y.fract() == 0.0) {
                 (true, _) => cells[yc].1.clone(),
                 (false, true) => format!("{y}"),
@@ -1453,7 +1458,8 @@ impl App {
                 Cell::Counts(counts) => counts,
                 _ => &[],
             };
-            point_words(*number, counts, &named, value)
+            let id = if *cancelled { "runlog-chart-point-cancelled" } else { "runlog-chart-point" };
+            point_words(id, *number, counts, &named, value)
         });
         c.ticks = ticks;
         c.y_ticks = y_ticks;
@@ -1463,13 +1469,12 @@ impl App {
         // Runs that differ only in the setting along x are a series (a
         // sweep's), and the fits of a search are one: each is joined by a
         // line. Along a result nothing is, and the runs sorted are one line.
+        // No line goes through a cancelled run.
         if x_axis == XAxis::Sorted {
-            c.series = vec![(0..xy.len()).collect()];
+            c.series = vec![(0..xy.len()).filter(|i| !cancelled.contains(i)).collect()];
         }
         let settings = crate::runs::setting_columns();
         let along_setting = x_column.filter(|c| settings.contains(c));
-        // Each point's run as the project holds it.
-        let runs: Vec<Option<&Run>> = xy.iter().map(|(number, _)| projects.run(*number)).collect();
         if let Some(xc) = along_setting {
             let _series = crate::perf::span("refresh.series");
             // A search's fits by its number; the other runs by their
@@ -1483,7 +1488,7 @@ impl App {
             };
             let mut searches: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
             let mut alike: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
-            for (i, &k) in order.iter().enumerate() {
+            for (i, &k) in order.iter().enumerate().filter(|(i, _)| !cancelled.contains(i)) {
                 match runs[i].map(|r| r.search) {
                     Some(Some(search)) => searches.entry(search).or_default().push(i),
                     Some(None) => alike.entry(rows[k].1[first].1.as_str()).or_default().push(i),
@@ -1502,6 +1507,7 @@ impl App {
             series.sort_unstable_by_key(|g| g[0]);
             c.series = series;
         }
+        c.cancelled = cancelled;
         c.exceptions = runs.iter().enumerate().filter(|(_, r)| r.and_then(crate::runs::run_attention).is_some_and(|a| a.alert())).map(|(i, _)| i).collect();
         drop(set_span);
         let outlines_span = crate::perf::span("refresh.outlines");
