@@ -1227,7 +1227,9 @@ impl App {
         if let Some(r) = &self.running {
             r.cancel();
         } else if self.preparing.take().is_some() {
-            // Not started yet: nothing to wait for.
+            // Not started yet: nothing to wait for. The airfoil, cut for the
+            // fit already, goes back as after a job that made nothing.
+            self.show_before();
             self.set_status(i18n::t("window-cancelled"));
         }
     }
