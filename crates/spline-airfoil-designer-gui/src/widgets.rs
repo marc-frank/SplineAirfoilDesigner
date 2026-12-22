@@ -154,19 +154,15 @@ fn state(ui: &Ui) -> State {
 }
 
 /// A form row: the label column of the settings grid, then the field.
-pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
-    form_row_of(ui, p, label, enabled, tooltip, field)
-}
-
-fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
     let label_width = SettingsGrid::of(ui.ctx()).label;
-    labelled_row(ui, p, label, label_width, enabled, tooltip, field)
+    labelled_row(ui, p, label, label_width, enabled, field)
 }
 
 /// A form row whose label column is `label_width` wide: a dialog's, 112
 /// (Logbook section 7.7). The label is Base ink, dimmed when the row is
 /// off; the field takes the rest of the row.
-pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
     let height = size::CONTROL_HEIGHT;
     // A horizontal layout starts as tall as an interactive item.
     let interact = ui.spacing().interact_size.y;
@@ -177,10 +173,9 @@ pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, 
             // A label of a control that is not available dims, also while
             // the whole form is locked (a fit runs).
             let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
-            response.tip(tooltip);
             field(ui)
         })
         .inner;
@@ -708,11 +703,10 @@ fn whole_on_hover(ui: &Ui, response: Response, shown: &str, room: f32) -> Respon
 }
 
 /// A one-line text field (a number field's frame, without the step
-/// chevrons); at most `limit` characters (0: any). A text or hint longer
-/// than the field is whole on hover; the hint is cut with an ellipsis,
-/// the text scrolls with the cursor.
-pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str, limit: usize) -> Response {
-    field_body(ui, p, id_salt, text, width, hint, limit, false).0
+/// chevrons). A text or hint longer than the field is whole on hover; the
+/// hint is cut with an ellipsis, the text scrolls with the cursor.
+pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str) -> Response {
+    field_body(ui, p, id_salt, text, width, hint, false).0
 }
 
 /// A text field with a clear button (a cross at the right while it holds
@@ -720,7 +714,7 @@ pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, wi
 /// empties the field (it may first use what it held), which has the keys
 /// then.
 pub fn clearable_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str) -> (Response, bool) {
-    field_body(ui, p, id_salt, text, width, hint, 0, true)
+    field_body(ui, p, id_salt, text, width, hint, true)
 }
 
 /// The frame of a text or number field: the field fill, a rule on three
@@ -779,7 +773,6 @@ fn field_body(
     text: &mut String,
     width: f32,
     hint: &str,
-    limit: usize,
     clearable: bool,
 ) -> (Response, bool) {
     const CLEAR: f32 = 20.0;
@@ -790,7 +783,7 @@ fn field_body(
     let edit_rect = if clearable { egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - CLEAR, outer.bottom())) } else { outer };
     let background = ui.painter().add(egui::Shape::Noop);
     let padding = size::CELL_PADDING;
-    let mut edit = TextEdit::singleline(text)
+    let edit = TextEdit::singleline(text)
         .id(ui.make_persistent_id(id_salt))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: padding as i8, right: padding as i8, top: 0, bottom: 0 }))
         .hint_text(RichText::new(hint).color(p.pencil))
@@ -798,9 +791,6 @@ fn field_body(
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(edit_rect.width() - 2.0 * padding)
         .min_size(edit_rect.size());
-    if limit > 0 {
-        edit = edit.char_limit(limit);
-    }
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
     let response = whole_on_hover(ui, response, if text.is_empty() { hint } else { text.as_str() }, edit_rect.width() - 2.0 * padding);
     select_on_focus(ui, &response, text.chars().count());
@@ -2770,7 +2760,7 @@ mod tests {
                     // The zoom is taken as the next frame begins.
                     for _ in 0..2 {
                         let mut out = ctx.run_ui(Default::default(), |ui| {
-                            text_field(ui, &p, "hint", &mut String::new(), width, hint, 0);
+                            text_field(ui, &p, "hint", &mut String::new(), width, hint);
                             too_long = field_too_long(ui, hint, width - 2.0 * size::CELL_PADDING);
                         });
                         out.textures_delta.clear();

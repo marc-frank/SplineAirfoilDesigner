@@ -10419,7 +10419,7 @@ fn every_control_shows_the_keys_as_a_field_does() {
             let mut open = true;
             w::section_head(ui, &p, rect, "Knots", &mut open, 120.0, ("", ""));
             w::named_combo(ui, &p, "combo", "Combo", &mut state.2, &["One", "Two"], 120.0, "");
-            w::text_field(ui, &p, "text", &mut state.4, 120.0, "", 0);
+            w::text_field(ui, &p, "text", &mut state.4, 120.0, "");
             let mut count = 3;
             w::int_field(ui, &p, "count", &mut count, (1, 9), w::Field::new(120.0, ""), w::IntOptions { suffix: "", zero: None, step: 1 });
             let mut words = "words".to_string();

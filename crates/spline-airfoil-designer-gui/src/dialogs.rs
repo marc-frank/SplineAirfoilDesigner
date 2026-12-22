@@ -1155,22 +1155,21 @@ fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, foc
 
 /// The sentence that says what is happening or being asked: Reading, ink,
 /// at most 440 wide (about 64 characters a line).
-fn sentence(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
-    sentence_in(ui, p, text, 0)
+fn sentence(ui: &mut Ui, p: &Palette, text: &str) {
+    sentence_in(ui, p, text, 0);
 }
 
 /// A sentence that keeps the room of `lines` lines however many it takes,
 /// so the form under it stays where it is as it changes (New NACA
 /// airfoil's, said as the digits are typed).
-fn sentence_in(ui: &mut Ui, p: &Palette, text: &str, lines: usize) -> egui::Response {
+fn sentence_in(ui: &mut Ui, p: &Palette, text: &str, lines: usize) {
     let width = ui.available_width().min(size::DIALOG_MEASURE);
     let text = RichText::new(text).size(typeface::READING).line_height(Some(typeface::READING_LINE)).color(p.ink);
     let room = egui::vec2(width, lines as f32 * typeface::READING_LINE);
     ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
         ui.set_min_size(room);
-        ui.add(egui::Label::new(text).wrap())
-    })
-    .inner
+        ui.add(egui::Label::new(text).wrap());
+    });
 }
 
 /// The gap between a dialog's groups: the sentence, the form, the buttons.
@@ -1179,24 +1178,18 @@ fn group_gap(ui: &mut Ui) {
 }
 
 /// A row of a dialog's form: the label in a column of 112, then the
-/// control, which `control_width` fills.
-fn row<R>(ui: &mut Ui, p: &Palette, label: &str, tooltip: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
-    widgets::labelled_row(ui, p, label, size::DIALOG_LABEL, true, tooltip, control)
+/// control, which has the rest of the row.
+fn row<R>(ui: &mut Ui, p: &Palette, label: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
+    widgets::labelled_row(ui, p, label, size::DIALOG_LABEL, true, control)
 }
 
-/// The width of a dialog's control column, in its row.
-fn control_width(ui: &Ui) -> f32 {
-    ui.available_width()
-}
-
-/// A note under a control: Micro, in pencil (alert for an error), 2 under
-/// it, in the control column.
-fn note(ui: &mut Ui, p: &Palette, text: &str, alert: bool) {
+/// A note under a control: Micro, in pencil, 2 under it, in the control
+/// column.
+fn note(ui: &mut Ui, p: &Palette, text: &str) {
     ui.add_space(2.0 - ui.spacing().item_spacing.y);
     ui.horizontal(|ui| {
         ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
-        let color = if alert { p.alert } else { p.pencil };
-        ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).line_height(Some(typeface::MICRO_LINE)).color(color)).wrap());
+        ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).line_height(Some(typeface::MICRO_LINE)).color(p.pencil)).wrap());
     });
 }
 
@@ -1589,11 +1582,11 @@ impl App {
                 let answer = open_dialog(ctx, &p, Spec::modal(i18n::s("dialogs-save-airfoil-title"), size::DIALOG_CONFIRM), |ui| {
                     sentence(ui, &p, &i18n::tf("dialogs-save-airfoil", &[("name", name.into()), mix]));
                     group_gap(ui);
-                    row(ui, &p, i18n::s("dialogs-points-per-side"), "", |ui| {
-                        let f = Field::new(control_width(ui), i18n::s("dialogs-points-per-side-tip"));
+                    row(ui, &p, i18n::s("dialogs-points-per-side"), |ui| {
+                        let f = Field::new(ui.available_width(), i18n::s("dialogs-points-per-side-tip"));
                         widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
                     });
-                    note(ui, &p, &points_note(*value), false);
+                    note(ui, &p, &points_note(*value));
                     group_gap(ui);
                     buttons(ui, &p, &[Button::new(i18n::s("dialogs-choose-file")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
                 });
@@ -1758,21 +1751,21 @@ impl App {
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
             naca_profile(ui, p, naca, valid);
             group_gap(ui);
-            row(ui, p, i18n::s("dialogs-naca-digits"), "", |ui| {
+            row(ui, p, i18n::s("dialogs-naca-digits"), |ui| {
                 let tip = i18n::s("dialogs-naca-digits-tip");
                 let width = widgets::spin_width(ui, &["0000"]);
-                widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "", 0).on_hover_text(tip);
+                widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "").on_hover_text(tip);
                 // Digits only, four at most: a pasted name with its digits keeps them.
                 if naca.code.chars().any(|c| !c.is_ascii_digit()) || naca.code.len() > 4 {
                     naca.code = naca.code.chars().filter(char::is_ascii_digit).take(4).collect();
                 }
             });
-            row(ui, p, i18n::s("dialogs-points-per-side"), "", |ui| {
-                let f = Field::new(control_width(ui), i18n::s("dialogs-points-per-side-tip"));
+            row(ui, p, i18n::s("dialogs-points-per-side"), |ui| {
+                let f = Field::new(ui.available_width(), i18n::s("dialogs-points-per-side-tip"));
                 widgets::int_field(ui, p, "naca_points", &mut naca.per_side, (10, NACA_POINTS), f, IntOptions::default());
             });
-            note(ui, p, &points_note(naca.per_side), false);
-            row(ui, p, i18n::s("dialogs-trailing-edge"), "", |ui| {
+            note(ui, p, &points_note(naca.per_side));
+            row(ui, p, i18n::s("dialogs-trailing-edge"), |ui| {
                 let items = [
                     (true, i18n::s("dialogs-naca-closed"), i18n::s("dialog-naca-closed-tip")),
                     (false, i18n::s("dialogs-naca-open"), i18n::s("dialog-naca-open-tip")),
@@ -1827,28 +1820,28 @@ impl App {
         let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-cad-title"), size::DIALOG_FORM), |ui| {
             sentence(ui, p, &what);
             group_gap(ui);
-            row(ui, p, i18n::s("dialogs-cad-format"), "", |ui| {
+            row(ui, p, i18n::s("dialogs-cad-format"), |ui| {
                 let items: Vec<(usize, &str, &str)> = CAD_FORMATS.iter().enumerate().map(|(k, f)| (k, f.0, f.1)).collect();
                 widgets::segmented_by_labels(ui, p, &mut choice.format, &items);
             });
             let (_, filter, suffix) = CAD_FORMATS[choice.format];
             let full = filter.split(" (").next().unwrap_or(filter);
-            note(ui, p, &i18n::tf("dialogs-cad-format-note", &[("format", full.into()), ("suffix", suffix.into())]), false);
-            row(ui, p, i18n::s("dialogs-cad-units"), "", |ui| {
+            note(ui, p, &i18n::tf("dialogs-cad-format-note", &[("format", full.into()), ("suffix", suffix.into())]));
+            row(ui, p, i18n::s("dialogs-cad-units"), |ui| {
                 let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, unit_label(u), "")).collect();
                 widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
             });
-            row(ui, p, i18n::s("dialogs-scale"), "", |ui| {
-                let f = Field::new(control_width(ui), i18n::s("dialog-cad-scale-tip"));
+            row(ui, p, i18n::s("dialogs-scale"), |ui| {
+                let f = Field::new(ui.available_width(), i18n::s("dialog-cad-scale-tip"));
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });
             if let Some(chord) = chord {
-                note(ui, p, &i18n::tf("dialogs-cad-multiplied", &[("factor", number(choice.scale / chord, ".4g").into())]), false);
+                note(ui, p, &i18n::tf("dialogs-cad-multiplied", &[("factor", number(choice.scale / chord, ".4g").into())]));
             }
-            widgets::labelled_row(ui, p, i18n::s("dialogs-cad-sections"), size::DIALOG_LABEL, true, "", |ui| {
+            row(ui, p, i18n::s("dialogs-cad-sections"), |ui| {
                 widgets::checkbox(ui, p, &mut choice.merge, i18n::s("dialogs-cad-merge")).on_hover_text(i18n::s("dialogs-cad-merge-tip"));
             });
-            widgets::labelled_row(ui, p, i18n::s("dialogs-trailing-edge"), size::DIALOG_LABEL, true, "", |ui| {
+            row(ui, p, i18n::s("dialogs-trailing-edge"), |ui| {
                 widgets::checkbox(ui, p, &mut choice.close_te, i18n::s("dialogs-cad-close-te"));
             });
             group_gap(ui);
@@ -1987,14 +1980,14 @@ impl App {
             };
             let appearance = group_head(ui, &p, crate::i18n::s("prefs-appearance"));
             focus_here(ui, title);
-            row(ui, &p, crate::i18n::s("prefs-mode"), "", |ui| {
+            row(ui, &p, crate::i18n::s("prefs-mode"), |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
                     .iter()
                     .map(|m| (*m, m.label(), if *m == ThemeMode::System { i18n::s("dialogs-prefs-mode-system-tip") } else { "" }))
                     .collect();
                 widgets::segmented_by_labels(ui, &p, &mut mode, &items);
             });
-            row(ui, &p, i18n::s("dialogs-prefs-temperature"), "", |ui| {
+            row(ui, &p, i18n::s("dialogs-prefs-temperature"), |ui| {
                 let cool = crate::i18n::s("prefs-cool");
                 let warm = crate::i18n::s("prefs-warm");
                 ui.label(RichText::new(cool).color(p.pencil));
@@ -2010,12 +2003,12 @@ impl App {
                 t if t < 0 => i18n::tf("dialogs-prefs-cool-by", &[("amount", (-t).to_string().into())]),
                 t => i18n::tf("dialogs-prefs-warm-by", &[("amount", t.to_string().into())]),
             };
-            note(ui, &p, &readout, false);
+            note(ui, &p, &readout);
             if reset(ui, appearance, crate::i18n::s("prefs-neutral"), crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
                 prefs.slider = 0;
                 prefs.pending = Some((0, Instant::now() - Duration::from_millis(100)));
             }
-            row(ui, &p, crate::i18n::s("prefs-language"), "", |ui| {
+            row(ui, &p, crate::i18n::s("prefs-language"), |ui| {
                 ui.push_id("language", |ui| {
                     let items: Vec<(crate::i18n::Language, &str, &str)> = crate::i18n::Language::ALL
                         .iter()
@@ -2027,12 +2020,12 @@ impl App {
             group_gap(ui);
             let motion = group_head(ui, &p, i18n::s("dialogs-prefs-motion"));
             let ms = IntOptions { step: 25, suffix: crate::i18n::s("prefs-ms-suffix"), zero: Some(crate::i18n::s("prefs-off")) };
-            row(ui, &p, crate::i18n::s("prefs-scrolling"), "", |ui| {
-                let f = Field::new(control_width(ui), i18n::s("dialogs-prefs-scroll-ms-tip"));
+            row(ui, &p, crate::i18n::s("prefs-scrolling"), |ui| {
+                let f = Field::new(ui.available_width(), i18n::s("dialogs-prefs-scroll-ms-tip"));
                 widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, ms);
             });
-            row(ui, &p, crate::i18n::s("prefs-zooming"), "", |ui| {
-                let f = Field::new(control_width(ui), i18n::s("dialogs-prefs-zoom-ms-tip"));
+            row(ui, &p, crate::i18n::s("prefs-zooming"), |ui| {
+                let f = Field::new(ui.available_width(), i18n::s("dialogs-prefs-zoom-ms-tip"));
                 widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, ms);
             });
             let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
@@ -2042,7 +2035,7 @@ impl App {
             }
             group_gap(ui);
             group_head(ui, &p, crate::i18n::s("prefs-runs"));
-            widgets::labelled_row(ui, &p, i18n::s("dialogs-prefs-profiles"), size::DIALOG_LABEL, true, "", |ui| {
+            row(ui, &p, i18n::s("dialogs-prefs-profiles"), |ui| {
                 widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("dialogs-prefs-profiles-tip"));
             });
             group_gap(ui);
@@ -2086,7 +2079,7 @@ impl App {
         let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, i18n::s("dialogs-shortcuts-title"), size::DIALOG_DOCUMENT).raised(raise), |ui| {
             // F1 in its own window closes it too.
             toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
-            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"), 0);
+            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"));
             group_gap(ui);
             let found = crate::keys::matching(&window.filter);
             let below = size::INSET + size::CONTROL_HEIGHT;
@@ -2190,13 +2183,13 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     group_gap(ui);
     sentence(ui, p, about_line());
     group_gap(ui);
-    row(ui, p, i18n::s("dialogs-licence"), "", |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
-    row(ui, p, i18n::s("dialogs-source"), "", |ui| {
+    row(ui, p, i18n::s("dialogs-licence"), |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
+    row(ui, p, i18n::s("dialogs-source"), |ui| {
         if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
             let _ = open_address(ui.ctx(), SOURCE);
         }
     });
-    row(ui, p, i18n::s("dialogs-fonts"), "", |ui| ui.label(RichText::new(i18n::s("dialogs-fonts-b612")).color(p.ink)));
+    row(ui, p, i18n::s("dialogs-fonts"), |ui| ui.label(RichText::new(i18n::s("dialogs-fonts-b612")).color(p.ink)));
     ui.horizontal(|ui| {
         ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
         if disclosure(ui, p, if *licence { i18n::s("dialogs-hide-licence") } else { i18n::s("dialogs-show-licence") }, *licence) {
@@ -2312,13 +2305,13 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     if report.align != before {
         report.place();
     }
-    note(ui, p, &chord_words(report.loads()), false);
+    note(ui, p, &chord_words(report.loads()));
 }
 
 /// The row under the label Points whose box, `text`, aligns the airfoil or
 /// the airfoils to their data as they load.
 fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool, text: &str, tip: &str) {
-    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, text).on_hover_text(tip));
+    row(ui, p, i18n::s("dialogs-points"), |ui| widgets::checkbox(ui, p, align, text).on_hover_text(tip));
 }
 
 /// What the chord of the points that load is: "The chord is 250 long and
@@ -2806,7 +2799,7 @@ pub fn curve_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, s
     };
     let (toggled, changed) = split_toggle(ui, p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
-        form_row(ui, p, i18n::s("dialogs-density"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-density"), true, |ui| {
             let fmt = |v: f64| format!("{}", v.round() as i64);
             let parse = |t: &str| widgets::parse_scientific(t).map(f64::round);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
@@ -2867,24 +2860,24 @@ pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, sh
     let (toggled, changed) = split_toggle(ui, p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, p, i18n::s("dialogs-quantity"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-quantity"), true, |ui| {
             changed |= widgets::named_combo(ui, p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &quantity_names(), width, "")
         });
-        form_row(ui, p, i18n::s("dialogs-law"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-law"), true, |ui| {
             let laws = [
                 (CombLaw::Compressed, i18n::s("dialogs-compressed"), i18n::s("dialogs-overlay-comb-compressed-tip")),
                 (CombLaw::Linear, i18n::s("dialogs-linear"), i18n::s("dialogs-overlay-comb-linear-tip")),
             ];
             changed |= widgets::segmented(ui, p, &mut settings.law, &laws, width);
         });
-        form_row(ui, p, i18n::s("dialogs-scale"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-scale"), true, |ui| {
             let scales = [
                 (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-comb-auto-tip")),
                 (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-comb-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, p, &mut settings.auto, &scales, width);
         });
-        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !settings.auto, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !settings.auto, |ui| {
             let mut h = settings.height;
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, ".4f");
             let parse = |t: &str| widgets::parse_scientific(t);
@@ -2896,7 +2889,7 @@ pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, sh
             });
             settings.height = h;
         });
-        form_row(ui, p, i18n::s("dialogs-density"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-density"), true, |ui| {
             changed |= widgets::int_field(ui, p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, i18n::s("dialogs-comb-teeth-tip")), IntOptions::default())
         });
         changed
@@ -2947,14 +2940,14 @@ pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: boo
     let (toggled, _) = split_toggle(ui, p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, p, i18n::s("dialogs-scale"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-scale"), true, |ui| {
             let scales = [
                 (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-deviation-auto-tip")),
                 (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-deviation-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, p, &mut auto, &scales, width);
         });
-        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !auto, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !auto, |ui| {
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, "g");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| step_1_2_5(v, k);

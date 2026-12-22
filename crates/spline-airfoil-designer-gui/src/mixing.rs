@@ -2350,7 +2350,7 @@ impl App {
         let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), &tip, size::CONTROL_HEIGHT);
         let hint = self.blended_mix_name();
         let mut name = self.mix.name.clone();
-        let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint, 0));
+        let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint));
         let label = i18n::s("mixing-label-name");
         // Named "Name" for a screen reader, not by its hint.
         field.widget_info(|| {
