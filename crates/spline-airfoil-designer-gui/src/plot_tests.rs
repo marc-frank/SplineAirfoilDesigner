@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
-use crate::ui_tests::{finish, harness, harness_of, hover_at, shot, small_project};
+use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, shot, small_project};
 
 /// An airfoil of 41 points a side fitted with `count` control points a
 /// section, without glides.
@@ -235,6 +235,33 @@ fn a_short_fits_convergence_chart_has_whole_steps_and_a_number() {
     assert_eq!(drawn.x_labels.len(), 1, "1 alone: {:?}", drawn.x_labels);
     assert!((drawn.x_labels[0].center().x - drawn.frame.unwrap().center().x).abs() < 1.0);
     assert!(!drawn.y_labels.is_empty());
+}
+
+/// The Thickness and camber chart glides as it is zoomed, for as long as
+/// Preferences sets (review finding 309).
+#[test]
+fn the_shape_chart_glides_as_it_is_zoomed() {
+    let mut h = harness_of(1500.0, 1400.0);
+    fitted(&mut h, "2412", 8);
+    h.state_mut().store.set_bool("report/open/Shape", true);
+    h.run_steps(4);
+    let width = |h: &Harness<'static, App>| h.state().report_panel.as_ref().unwrap().view.shown.unwrap().width();
+    let at = h.state().report_panel.as_ref().unwrap().view.drawn.frame.unwrap().center();
+    let mut ends = vec![];
+    for (ms, glides) in [(0, false), (650, true)] {
+        h.state_mut().zoom_ms = ms;
+        let whole = width(&h);
+        wheel(&mut h, at, egui::Modifiers::COMMAND);
+        let first = width(&h);
+        h.run_steps(200);
+        let end = width(&h);
+        assert!(first < whole && end < whole * 0.9, "{ms}: zoomed from {whole} over {first} to {end}");
+        assert_eq!(first > end * 1.01, glides, "{ms}: {whole}, {first}, {end}");
+        ends.push(end / whole);
+        double_click_at(&mut h, at.x, at.y);
+        h.run_steps(3);
+    }
+    assert!((ends[0] - ends[1]).abs() < 1e-3, "as far either way: {ends:?}");
 }
 
 /// A framed chart numbers its last grid line where the margin beside the

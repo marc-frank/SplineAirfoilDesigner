@@ -1464,7 +1464,7 @@ impl App {
                     panel.view.in_page = true;
                     if let Some(shape) = panel.shape.as_ref().and_then(Option::as_ref) {
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                        shape_plot(&mut child, &p, shape, &mut panel.view);
+                        shape_plot(&mut child, &p, shape, &mut panel.view, self.zoom_ms);
                     }
                 }
             }
