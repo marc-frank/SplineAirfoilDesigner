@@ -1157,7 +1157,7 @@ In this block, `<...>` is a value to fill in and the parenthesized text at the r
 
 `real(v)`: `s = repr(float(v)).upper()`; if `s` has `E`: split into mantissa and exponent, add `.` to the mantissa if missing, result `mantissa + "E" + str(int(exponent))` (`1e-07` -> `1.E-7`, `2.5e+16` -> `2.5E16`, `1e+16` -> `1.E16`; Python's `repr` switches to exponent form below `1e-4` and from `1e16`); else append `.` if `s` has none (never the case for a float's `repr`, so `3.0`, `0.5`, `123.25` are written as is).
 
-`string(text)`: `'` -> `''`, `\` -> `\\`, printable ASCII (32..126) kept, other characters up to U+FFFF -> `\X2\hhhh\X0\` (4 upper-case hex digits), above -> `\X4\hhhhhhhh\X0\`; wrapped in `'...'`. Each such character gets its own escape (`éé` -> `'\X2\00E9\X0\\X2\00E9\X0\'`).
+`string(text)`: `'` -> `''` [Rust: `\X\27`, the other form the standard allows: OpenCascade, which FreeCAD reads STEP with, ends a string at a doubled apostrophe before `)` or `,` and refuses the file], `\` -> `\\`, printable ASCII (32..126) kept, other characters up to U+FFFF -> `\X2\hhhh\X0\` (4 upper-case hex digits), above -> `\X4\hhhhhhhh\X0\`; wrapped in `'...'`. Each such character gets its own escape (`éé` -> `'\X2\00E9\X0\\X2\00E9\X0\'`).
 
 Entities, numbered from `#1` in this order:
 

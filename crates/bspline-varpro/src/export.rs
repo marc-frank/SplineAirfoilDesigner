@@ -114,13 +114,15 @@ pub fn step_real(v: f64) -> String {
     }
 }
 
-/// STEP string literal: `'` and `\` doubled, non-ASCII as `\X2\hhhh\X0\`.
+/// STEP string literal: `'` as `\X\27` (doubled, the standard's other form,
+/// OpenCascade ends the string at it before `)` or `,` and refuses the
+/// file), `\` doubled, non-ASCII as `\X2\hhhh\X0\`.
 pub fn step_string(text: &str) -> String {
     let mut out = String::from("'");
     for ch in text.chars() {
         let code = ch as u32;
         match ch {
-            '\'' => out.push_str("''"),
+            '\'' => out.push_str("\\X\\27"),
             '\\' => out.push_str("\\\\"),
             _ if (32..127).contains(&code) => out.push(ch),
             _ if code <= 0xFFFF => out.push_str(&format!("\\X2\\{code:04X}\\X0\\")),
@@ -694,7 +696,10 @@ mod tests {
 
     #[test]
     fn step_strings() {
-        assert_eq!(step_string("it's"), "'it''s'");
+        assert_eq!(step_string("it's"), "'it\\X\\27s'");
+        // Before ")" or ",", where OpenCascade ends the string at a doubled
+        // apostrophe.
+        assert_eq!(step_string("E387 ('C'), 2"), "'E387 (\\X\\27C\\X\\27), 2'");
         assert_eq!(step_string("éé"), "'\\X2\\00E9\\X0\\\\X2\\00E9\\X0\\'");
     }
 
