@@ -260,7 +260,7 @@ Entry points: `parse_airfoil_data(path)` reads the file (3.1) and calls `parse_a
 1. Remove leading `U+FEFF` characters from the start of the whole text (not per line). Split into lines (Python `splitlines`).
 2. For each line: `content = line.split("#", 1)[0].strip()`; keep the line when `content` is non-empty, as the pair `(content, line.strip())`.
 3. No kept line: return `(None, None, None, 0)`.
-4. `content_name = filename_name`; `name_line` = the full stripped text of the first kept line.
+4. `content_name = filename_name`; `name_line` = the full stripped text of the first kept line. [Rust: a name, from a line of the text or of a file's name, is kept on one line without tabs: each run of control characters, U+2028 and U+2029 in it is one space (`formatting::one_line`), so the head row of a spreadsheet, `x`, tab, `y`, names an airfoil `x y`. The name of a spline file (14.2), those a project file holds (15.3) and one typed for a mix are read so too.]
 
 ### 3.3 Number fields (`_number_fields(content)`)
 
@@ -2062,7 +2062,7 @@ The table is the log. How it looks, its keys and its menus: design-language.md, 
 
 A click on a cell selects it, a Shift-click all the cells from the one the selection began at to that one (a rectangle across and down, titles left out), a click beside the columns the whole row. From a click in the table until a click elsewhere the table has the keys: Ctrl+A selects every cell, Ctrl+C puts the selected cells on the clipboard, a line a row, tab separated across; status `Copied {n} value(s)`. Other points (another airfoil, another fit) clear the selection. The copy icon puts the heads and all the rows on the clipboard, a line each, tab separated (the control points a table after the other, each with its title line and the heads, an empty line between); status `Copied {n} points` or `Copied {n} control points`.
 
-In the log Ctrl+C copies the selected rows: the heads of the columns in the order shown, then a line a row, tab separated; status `Copied {n} run(s)` (rows of other kinds by their kind). Values outside the tables are text selected with the pointer (a double-click a word, a drag a stretch) and copied with Ctrl+C: the report's values and those of its junction table, the status line. In the window of a file's mistakes Ctrl+C copies the row shown in the preview: line, x, y and the mistake, tab separated.
+In the log Ctrl+C copies the selected rows: the heads of the columns in the order shown, then a line a row, tab separated (a cell's own tabs and line breaks are spaces, 3.2, as in every text copied so: `formatting::tab_row`); status `Copied {n} run(s)` (rows of other kinds by their kind). Values outside the tables are text selected with the pointer (a double-click a word, a drag a stretch) and copied with Ctrl+C: the report's values and those of its junction table, the status line. In the window of a file's mistakes Ctrl+C copies the row shown in the preview: line, x, y and the mistake, tab separated.
 
 #### 19.17.1 Columns
 

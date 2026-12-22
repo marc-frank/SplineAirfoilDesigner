@@ -21,6 +21,7 @@ use std::path::Path;
 use bspline_varpro::numfmt::{fixed, shortest};
 use bspline_varpro::open_uniform_knots;
 
+use crate::formatting::one_line;
 use crate::geometry::Chord;
 use crate::i18n;
 use crate::{bail, Result, Vec2};
@@ -1050,6 +1051,7 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
     for f in &mut cleanup.findings {
         f.line = Some(rows[order[f.index]].line);
     }
+    let name = name.map(|n| one_line(&n));
     let mut parsed = ParsedAirfoil { name, coords: vec![], precision: 0, cleanup, read_points: coords, read_written, read_precision, skipped_lines };
     // Every correction: the points the cleanup keeps, with their decimals,
     // where the file has them.
@@ -1200,7 +1202,7 @@ pub fn parse_spline_data(path: &Path) -> Result<SplineFile> {
         let parts: Vec<&str> = text.split_whitespace().collect();
         match (parts.first().and_then(|v| parse_number(v)), parts.get(1).and_then(|v| parse_number(v))) {
             (Some(x), Some(y)) => points.push(Vec2::new(x, y)),
-            _ if is_first => spline.name = name_of_line(text),
+            _ if is_first => spline.name = one_line(&name_of_line(text)),
             _ => {}
         }
     }
@@ -1217,7 +1219,7 @@ pub fn parse_spline_data(path: &Path) -> Result<SplineFile> {
     let first_line = first_line.unwrap_or_default();
     if spline.name.is_empty() && points.len() == expected + 1 && !first_line.starts_with('#') {
         // A name that reads as a point, like "0012 64": one point too many.
-        spline.name = first_line;
+        spline.name = one_line(&first_line);
         points.remove(0);
     }
     let mut offset = 0;
@@ -1996,6 +1998,22 @@ mod tests {
                 assert_eq!(a.read_points.len(), 2 * n + 1 + usize::from(!mark.is_empty()), "{n} {mark:?}");
             }
         }
+    }
+
+    /// A name is one line without tabs, whatever the text it is read from
+    /// holds: the head row "x, tab, y" of a spreadsheet, a file's name, a
+    /// name that reads as numbers.
+    #[test]
+    fn a_name_is_read_without_control_characters() {
+        let points = "1 0\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n";
+        let name = |text: &str, file: Option<&str>| parse_airfoil_text(&format!("{text}{points}"), file).unwrap().name;
+        assert_eq!(name("x\ty\n", None).as_deref(), Some("x y"));
+        assert_eq!(name("0012\t64\n", None).as_deref(), Some("0012 64"));
+        assert_eq!(name("", Some("wing\t\u{b}2\u{2028}\u{2029}a")).as_deref(), Some("wing 2 a"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.spline.dat");
+        std::fs::write(&path, "x\ty\n# degree 3\n1 0\n0.5 0.06\n0 0\n0.5 -0.06\n").unwrap();
+        assert_eq!(parse_spline_data(&path).unwrap().name, "x y");
     }
 
     #[test]

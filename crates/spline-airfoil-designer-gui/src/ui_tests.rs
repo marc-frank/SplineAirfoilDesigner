@@ -17480,6 +17480,45 @@ fn a_picker_opens_after_its_dialog_is_gone() {
     assert_eq!(h.state().status, "after", "two passes later");
 }
 
+/// Coordinates pasted from a spreadsheet with their head row: the airfoil
+/// is called "x y", without the tab between the two cells, and its run's
+/// row copied has each value under its head. A name with a tab or a line
+/// break that a project of another program brings is read so too (review
+/// finding 183).
+#[test]
+fn a_tab_in_an_airfoil_s_name_moves_no_value() {
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let lines: String = naca.iter().map(|q| format!("{:.6}\t{:.6}\n", q.x, q.y)).collect();
+    let mut h = harness();
+    h.state_mut().paste_text(&format!("x\ty\n{lines}"));
+    h.run_steps(3);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().airfoil().expect("loaded").name, "x y");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let copied_row = |h: &mut Harness<'static, App>| -> Vec<Vec<String>> {
+        let cell = run_cell(h, "1").expect("run 1 in the Run column");
+        click_at(h, cell.center().x, cell.center().y);
+        copied(h)[0].lines().map(|l| l.split('\t').map(String::from).collect()).collect()
+    };
+    let rows = copied_row(&mut h);
+    assert_eq!((rows.len(), rows[0].len()), (2, rows[1].len()), "{rows:?}");
+    assert_eq!(rows[1][1], "x y");
+    // From a project file.
+    let mut project = h.state().projects.file.clone().unwrap();
+    std::sync::Arc::make_mut(&mut project.airfoils[0]).outline.name = "a\tb\r\n0.5 0.5".into();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("made.splineairfoil");
+    std::fs::write(&path, spline_airfoil_designer::project::v3::project_bytes(&project).unwrap()).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert_eq!(h.state().airfoil().unwrap().name, "a b 0.5 0.5");
+    let rows = copied_row(&mut h);
+    assert_eq!((rows.len(), rows[0].len()), (2, rows[1].len()), "{rows:?}");
+}
+
 /// A held key steps from an airfoil of more points to one of fewer while
 /// the trace keeps the shape it measured: the data's own curvature, drawn
 /// as dots, is the new airfoil's (it was the kept one's, whose points the

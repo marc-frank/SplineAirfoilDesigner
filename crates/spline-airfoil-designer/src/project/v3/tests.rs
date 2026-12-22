@@ -5,6 +5,7 @@
 use serde::ser::SerializeMap;
 
 use super::*;
+use crate::formatting::one_line;
 use crate::analysis::fit_report_for;
 use crate::models::open_uniform_sections;
 use crate::project::model::tests::{curve, project, run};
@@ -695,7 +696,8 @@ impl Dice {
             2 => self.next() as i32,
             _ => self.int(0, 18) as i32,
         };
-        Outline { coordinates, filename: self.text(), name: self.text(), precision }
+        // Names are read on one line without tabs.
+        Outline { coordinates, filename: one_line(&self.text()), name: one_line(&self.text()), precision }
     }
 
     /// Valid settings, with a tolerance or without.
@@ -1013,7 +1015,7 @@ impl Dice {
         let raw: Vec<f64> = (0..n).map(|_| if self.one_in(5) { 0.0 } else { self.unit() + 0.01 }).collect();
         let sum: f64 = raw.iter().sum();
         let weights: Vec<f64> = if sum > 0.0 { raw.iter().map(|w| w / sum).collect() } else { vec![1.0 / n as f64; n] };
-        weights.into_iter().map(|weight| MixSource { run: None, name: self.text(), weight, locked: self.one_in(3) }).collect()
+        weights.into_iter().map(|weight| MixSource { run: None, name: one_line(&self.text()), weight, locked: self.one_in(3) }).collect()
     }
 
     /// The sources of the project's mixes name its runs, but their own;

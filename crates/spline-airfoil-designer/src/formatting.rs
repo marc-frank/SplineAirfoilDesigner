@@ -126,6 +126,31 @@ pub fn format_percentage(v: f64, precision: usize) -> String {
     number(100.0 * v, &format!(".{precision}f")) + "%"
 }
 
+/// `text` on one line without tabs: each run of control characters and of
+/// the other line breaks ([`crate::io::split_lines`]) is one space. A name is read so, whatever holds it (a pasted text, a file, a
+/// project): in a row copied for a spreadsheet a tab would begin the next
+/// cell, and in an airfoil file a line break the next line.
+pub fn one_line(text: &str) -> String {
+    let mut line = String::with_capacity(text.len());
+    let mut in_run = false;
+    for c in text.chars() {
+        let gap = c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+        if !gap {
+            line.push(c);
+        } else if !in_run {
+            line.push(' ');
+        }
+        in_run = gap;
+    }
+    line
+}
+
+/// Cells as a row of tab separated text, which pastes into a spreadsheet as
+/// these cells, whatever they hold ([`one_line`]).
+pub fn tab_row<S: AsRef<str>>(cells: impl IntoIterator<Item = S>) -> String {
+    cells.into_iter().map(|cell| one_line(cell.as_ref())).collect::<Vec<_>>().join("\t")
+}
+
 /// Every character outside `A-Z a-z 0-9 - _ .` becomes `_`.
 pub fn sanitize_filename(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect()

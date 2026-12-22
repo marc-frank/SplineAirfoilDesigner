@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 use eframe::egui::{self, Align, Layout, RichText, Sense, Ui};
 
+use spline_airfoil_designer::formatting::tab_row;
 use crate::app::App;
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
@@ -135,7 +136,7 @@ impl Messages {
     /// The messages shown, as text: a line each, its time, what it is and
     /// its text, tab separated, so they paste into a spreadsheet as cells.
     pub fn text(&self, errors_only: bool) -> String {
-        self.shown(errors_only).map(|m| format!("{}\t{}\t{}\n", m.time, m.kind.word(), m.text)).collect()
+        self.shown(errors_only).map(|m| tab_row([&m.time, m.kind.word(), &m.text]) + "\n").collect()
     }
 
     #[cfg(test)]
