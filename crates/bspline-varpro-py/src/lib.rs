@@ -6,10 +6,11 @@
 //! Points go in as any sequence of `(x, y)` rows (a NumPy array shaped
 //! `(n, 2)` included) and come back as NumPy arrays (as lists without NumPy).
 
+use std::ffi::CString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyUserWarning, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use varpro::{
@@ -393,7 +394,11 @@ impl Fit {
 
 /// Reads a Selig or Lednicer airfoil file: `(name, points, precision)`,
 /// the points in Selig order without the file's mistakes, and the decimal
-/// places of the coordinates. The points are where the file has them, in
+/// places of the coordinates. Points left out as mistakes (written again, a
+/// stray after the trailing edge, mistyped, far off) are said in a
+/// `UserWarning`, each mistake with its line (of several points the first,
+/// and how many more); with `correct` false every point stays, as the file
+/// has it. The points are where the file has them, in
 /// its units, unless `align` turns them about the leading edge (the point
 /// farthest from the trailing-edge midpoint) until the trailing-edge
 /// midpoint is exactly level with it, and `normalize` moves the leading
@@ -402,12 +407,28 @@ impl Fit {
 /// them: with both, the chord runs from (0, 0) to (1, 0) to the rounding
 /// of floating point, whatever the file.
 #[pyfunction]
-#[pyo3(signature = (path, normalize = false, align = false))]
-fn read_airfoil<'py>(py: Python<'py>, path: PathBuf, normalize: bool, align: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
+#[pyo3(signature = (path, normalize = false, align = false, correct = true))]
+fn read_airfoil<'py>(py: Python<'py>, path: PathBuf, normalize: bool, align: bool, correct: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
     let parsed = app::io::parse_airfoil_file(&path)
         .map_err(value_error)?
         .ok_or_else(|| value_error(format!("No coordinates in {}.", path.display())))?;
-    let (points, precision) = parsed.corrected(app::io::LoadFrame { normalize, align });
+    let frame = app::io::LoadFrame { normalize, align };
+    let (points, precision) = if correct { parsed.corrected(frame) } else { parsed.as_read(frame) };
+    if correct && parsed.cleanup.any() {
+        let line = |f: &app::io::Finding| {
+            let more = if f.removed() > 1 { format!(" and {} more", f.removed() - 1) } else { String::new() };
+            format!("line {}{more}: {}", f.line.unwrap_or_default(), f.description())
+        };
+        let lines: Vec<String> = parsed.cleanup.findings.iter().map(line).collect();
+        let removed = parsed.cleanup.removed();
+        let said = format!(
+            "{}: {removed} point{} removed as mistakes of the file ({}). correct=False keeps every point.",
+            path.display(),
+            if removed == 1 { "" } else { "s" },
+            lines.join("; ")
+        );
+        PyErr::warn(py, &py.get_type::<PyUserWarning>(), &CString::new(said)?, 1)?;
+    }
     Ok((parsed.name, point_array(py, &points)?, precision))
 }
 
