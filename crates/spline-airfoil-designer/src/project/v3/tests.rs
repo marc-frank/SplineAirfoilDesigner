@@ -459,7 +459,7 @@ fn the_golden_file_reads_into_its_project_and_back() {
 fn curvature_measures_without_a_version_are_of_the_first_measuring() {
     let versions = |p: &ProjectFile| -> Vec<u32> { p.runs.iter().filter_map(|r| Some(r.result.report.as_ref()?.fairness.as_ref()?.version)).collect() };
     assert!(versions(&golden()).iter().all(|&v| v == crate::analysis::FAIRNESS_VERSION));
-    let text = golden_text().replace("\"fairness\":{\"version\":2,", "\"fairness\":{");
+    let text = golden_text().replace("\"fairness\":{\"version\":3,", "\"fairness\":{");
     assert_ne!(text, golden_text());
     let p = read(text.as_bytes()).unwrap();
     assert!(!versions(&p).is_empty() && versions(&p).iter().all(|&v| v == 1), "{:?}", versions(&p));

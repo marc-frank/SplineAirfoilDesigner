@@ -449,19 +449,10 @@ pub struct Fairness {
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
     let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
-    let (nodes, weights) = gauss_legendre(8);
-    let mut roughness = 0.0;
+    let roughness = curves.iter().map(roughness).sum();
     let mut max_curvature_slope: f64 = 0.0;
     let noise = rounding_of_curvature(curves) / size_of(curves);
     for (curve, grid) in curves.iter().zip(&grids) {
-        let p = curve.degree;
-        let breaks = distinct(&curve.knots[p..curve.knots.len() - p]);
-        for w in breaks.windows(2) {
-            for (u, weight) in on_interval(&nodes, &weights, w[0], w[1]) {
-                let (_, slope) = slope_at(curve, u);
-                roughness += weight * slope * slope * curve.derivative(u, 1).norm();
-            }
-        }
         let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
         let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
         max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
@@ -488,6 +479,112 @@ fn size_of(curves: &[BSpline]) -> f64 {
 /// epsilons over its size.
 fn rounding_of_curvature(curves: &[BSpline]) -> f64 {
     1e3 * f64::EPSILON / size_of(curves)
+}
+
+/// How closely [`roughness`] takes its integral: the sum of the error
+/// estimates of its pieces within this share of the whole.
+const ROUGHNESS_ACCURACY: f64 = 1e-10;
+
+/// `∫(dκ/ds)² ds` over a curve, `(dκ/ds)² |C'|` integrated over its
+/// parameter, to about [`ROUGHNESS_ACCURACY`] of itself.
+///
+/// Where the curve slows down, as at a nose its fit pulls tight, `κ` and
+/// `dκ/ds` rise in a peak far narrower than a knot span, which a fixed
+/// rule per span does not resolve: it can miss most of the integral, by
+/// orders of magnitude. So every knot span is first cut where the speed
+/// `|C'|` has a minimum (a local minimum of 64 samples of `|C'|²` a span,
+/// placed by golden section between its neighbours), which puts each such
+/// peak on the end of a piece. Then the 8-point Gauss rule of each piece
+/// is compared with the rule on its two halves, and the piece whose two
+/// differ most is halved, until all the differences together are within
+/// the accuracy of the whole (or 10,000 halvings, as a curve with a cusp,
+/// where the speed is 0, has no finite integral). A curve that is no
+/// number gives no number.
+pub fn roughness(curve: &BSpline) -> f64 {
+    const MOST_HALVINGS: usize = 10_000;
+    let (nodes, weights) = gauss_legendre(8);
+    let rule = |a: f64, b: f64| -> f64 {
+        on_interval(&nodes, &weights, a, b)
+            .map(|(u, w)| {
+                let (_, slope) = slope_at(curve, u);
+                w * slope * slope * curve.derivative(u, 1).norm()
+            })
+            .sum()
+    };
+    // Each piece: its ends, its rule, and the rule on its two halves.
+    let piece = |a: f64, b: f64, whole: f64| -> (f64, f64, f64, f64, f64) {
+        let m = 0.5 * (a + b);
+        let (left, right) = (rule(a, m), rule(m, b));
+        (a, b, whole, left, right)
+    };
+    let mut pieces: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
+    let breaks = distinct(&curve.knots[curve.degree..curve.knots.len() - curve.degree]);
+    for w in breaks.windows(2) {
+        let mut cuts = vec![w[0]];
+        cuts.extend(speed_minima(curve, w[0], w[1]));
+        cuts.push(w[1]);
+        for c in cuts.windows(2).filter(|c| c[1] > c[0]) {
+            pieces.push(piece(c[0], c[1], rule(c[0], c[1])));
+        }
+    }
+    let error = |p: &(f64, f64, f64, f64, f64)| (p.3 + p.4 - p.2).abs();
+    for _ in 0..MOST_HALVINGS {
+        let total: f64 = pieces.iter().map(|p| p.3 + p.4).sum();
+        let errors: f64 = pieces.iter().map(error).sum();
+        if !(errors > ROUGHNESS_ACCURACY * total.abs()) {
+            return total;
+        }
+        let worst = (0..pieces.len()).fold(0, |b, i| if error(&pieces[i]) > error(&pieces[b]) { i } else { b });
+        let (a, b, _, left, right) = pieces.swap_remove(worst);
+        let m = 0.5 * (a + b);
+        if !(a < m && m < b) {
+            // Halved to the rounding of the parameter: as close as it gets.
+            pieces.push((a, b, left + right, left, right));
+            return pieces.iter().map(|p| p.3 + p.4).sum();
+        }
+        pieces.push(piece(a, m, left));
+        pieces.push(piece(m, b, right));
+    }
+    pieces.iter().map(|p| p.3 + p.4).sum()
+}
+
+/// The parameters in `(a, b)`, a knot span, where the speed `|C'|` of the
+/// curve has a local minimum: each local minimum of 64 samples of `|C'|²`
+/// inside the span, placed by golden section between its two neighbours.
+fn speed_minima(curve: &BSpline, a: f64, b: f64) -> Vec<f64> {
+    const SAMPLES: usize = 64;
+    let speed = |u: f64| curve.derivative(u, 1).norm_squared();
+    let u = linspace(a, b, SAMPLES + 1);
+    // Inside the span, from its left (the derivatives at its ends are
+    // those of the next span or the domain's end).
+    let s: Vec<f64> = u.iter().enumerate().map(|(i, &t)| if i == SAMPLES { curve.left_derivatives(t, 1)[1].norm_squared() } else { speed(t) }).collect();
+    let mut found = Vec::new();
+    for j in 1..SAMPLES {
+        if !(s[j] < s[j - 1] && s[j] <= s[j + 1]) {
+            continue;
+        }
+        // Golden section on [u_{j-1}, u_{j+1}], which brackets it.
+        let (mut lo, mut hi) = (u[j - 1], u[j + 1]);
+        let ratio = 0.5 * (5f64.sqrt() - 1.0);
+        let (mut x1, mut x2) = (hi - ratio * (hi - lo), lo + ratio * (hi - lo));
+        let (mut f1, mut f2) = (speed(x1), speed(x2));
+        for _ in 0..80 {
+            if f1 <= f2 {
+                (hi, x2, f2) = (x2, x1, f1);
+                x1 = hi - ratio * (hi - lo);
+                f1 = speed(x1);
+            } else {
+                (lo, x1, f1) = (x1, x2, f2);
+                x2 = lo + ratio * (hi - lo);
+                f2 = speed(x2);
+            }
+            if hi - lo <= 4.0 * f64::EPSILON * (1.0 + hi.abs()) {
+                break;
+            }
+        }
+        found.push(0.5 * (lo + hi));
+    }
+    found
 }
 
 /// The curvature of every curve on a grid of 64 steps per knot span (with
@@ -1355,6 +1452,51 @@ mod tests {
         assert!(junctions(&kinked)[0].tangent_angle > 1e-3);
         assert_eq!(fairness(&kinked).curvature_extrema, 0);
         assert!(curvature_extrema(&kinked).is_empty());
+    }
+
+    /// The roughness is the integral it names also where the curve nearly
+    /// stops and its curvature peaks far inside a span: the cubic
+    /// `x = u², y = u³ + εu`, `u` from -1 to 1, slows to `2ε` at `u = 0`,
+    /// where `κ` is `2/ε²`. Against a sum of 8-point rules on pieces that
+    /// halve towards the peak, 64 pieces between each two halvings; one
+    /// rule over the span, as the roughness was taken, is off by orders of
+    /// magnitude.
+    #[test]
+    fn the_roughness_is_its_integral_at_a_narrow_peak() {
+        let (nodes, weights) = gauss_legendre(8);
+        for epsilon in [1e-1, 1e-2, 1e-3] {
+            let points = [(1.0, -1.0 - epsilon), (-1.0 / 3.0, 1.0 - epsilon / 3.0), (-1.0 / 3.0, -1.0 + epsilon / 3.0), (1.0, 1.0 + epsilon)];
+            let cubic = BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+            let integrand = |u: f64| {
+                let (_, slope) = cubic.curvature_and_slope(u);
+                slope * slope * cubic.derivative(u, 1).norm()
+            };
+            let mut reference = 0.0;
+            for k in 1..=45 {
+                let (near, far) = (0.5f64.powi(k + 1), 0.5f64.powi(k));
+                for side in [-1.0, 1.0] {
+                    for i in 0..64 {
+                        let (a, b) = (near + (far - near) * i as f64 / 64.0, near + (far - near) * (i + 1) as f64 / 64.0);
+                        reference += on_interval(&nodes, &weights, 0.5 + side * a, 0.5 + side * b).map(|(u, w)| w.abs() * integrand(u)).sum::<f64>();
+                    }
+                }
+            }
+            let exact = roughness(&cubic);
+            assert!((exact - reference).abs() <= 1e-8 * reference, "ε {epsilon}: {exact:e} against {reference:e}");
+            assert_eq!(fairness(&[cubic.clone()]).roughness, exact);
+            let one_rule: f64 = on_interval(&nodes, &weights, 0.0, 1.0).map(|(u, w)| w * integrand(u)).sum();
+            if epsilon <= 1e-2 {
+                assert!(one_rule < 1e-2 * reference, "ε {epsilon}: one rule {one_rule:e}, {reference:e}");
+            }
+            // Listed the other way round, the same.
+            let back = cubic.reversed();
+            assert!((roughness(&back) - exact).abs() <= 1e-9 * exact);
+        }
+        // A straight line has none but rounding; a curve that is no
+        // number has none that is a number.
+        let line = BSpline::uniform(3, (0..6).map(|i| Vec2::new(i as f64 / 5.0, 0.3 * i as f64)).collect()).unwrap();
+        assert!(roughness(&line) < 1e-20, "{}", roughness(&line));
+        assert!(roughness(&BSpline::uniform(5, vec![Vec2::repeat(f64::NAN); 9]).unwrap()).is_nan());
     }
 
     #[test]

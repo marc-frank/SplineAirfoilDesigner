@@ -19951,7 +19951,8 @@ fn an_aligned_airfoil_is_described_with_the_decimals_of_its_file() {
 
 /// Auto on an exact airfoil of few points: the remainder of the noise
 /// measure's polynomial grows where the spacing doubles, so it is no noise,
-/// and the file's last decimal sets the tolerance, as with many points. A
+/// and the file's last decimal, or the size where the chord is a little
+/// longer than 1, sets the tolerance, as with many points. A
 /// NACA 4424 with 18 points a side had 4.08e-4, "Set by the noise of the
 /// points", where its points are exact to 1e-6 (review reproduction ac10).
 #[test]
@@ -19975,4 +19976,58 @@ fn auto_takes_no_coarse_spacing_for_noise() {
         assert!(source != Some(ToleranceSource::Noise) && (t * chord - 1e-6f64.max(1e-6 * chord)).abs() < 1e-15, "{per_side} a side: {t:e} {source:?}");
         assert!(h.query_by_label("Set by the noise of the points").is_none(), "{per_side} a side");
     }
+}
+
+/// A project opened has the curvature measures of its runs taken again
+/// where an older measuring took them, so that a column holds one kind of
+/// number: a roughness stored as the fixed rule per knot span took it
+/// (version 2), far from the
+/// integral at a tight nose, is shown and kept as measured now, at once in
+/// the report of the run shown and in the project once the background
+/// measuring ends, which leaves the project saved. The run lacks its shape
+/// too: the pass that measures it, after the curvature measures, does not
+/// bring the stored ones back.
+#[test]
+fn an_opened_project_has_its_curvature_measured_again() {
+    use crate::dialogs::Dialog;
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let mut project = h.state().projects.file.clone().unwrap();
+    let fresh = project.runs[0].result.report.clone().unwrap();
+    let exact = fresh.fairness.as_ref().unwrap().roughness;
+    let report = std::sync::Arc::make_mut(&mut project.runs[0]).result.report.as_mut().unwrap();
+    let stale = report.fairness.as_mut().unwrap();
+    (stale.version, stale.roughness) = (2, 1e-3 * exact);
+    (report.shape, report.shape_measured) = (None, false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stale.splineairfoil");
+    std::fs::write(&path, spline_airfoil_designer::project::v3::project_bytes(&project).unwrap()).unwrap();
+    drop(h);
+    let mut h = harness_of(1500.0, 950.0);
+    h.run_steps(2);
+    assert!(h.state_mut().open_project(&path));
+    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        h.step();
+    }
+    assert_eq!(h.state().projects.runs()[0].result.report.as_ref().unwrap().fairness.as_ref().unwrap().roughness, 1e-3 * exact, "as stored");
+    // Shown in the first frame, before the measuring begins (from the
+    // project's third frame).
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    h.step();
+    assert!(h.state().measuring.as_ref().is_some_and(|m| !m.begun()), "before the measuring begins");
+    let shown = h.state().fit().and_then(|f| f.report.as_ref()).and_then(|r| r.fairness.as_ref()).map(|f| f.roughness);
+    assert_eq!(shown, Some(exact), "the report of the run shown");
+    if let Some(m) = h.state_mut().measuring.as_mut() {
+        m.wait();
+    }
+    while h.state().measuring.is_some() {
+        h.step();
+    }
+    assert_eq!(h.state().projects.runs()[0].result.report.as_ref(), Some(&fresh));
+    assert!(!h.state().projects.modified);
 }

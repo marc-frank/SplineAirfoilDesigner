@@ -21,12 +21,15 @@ use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
 
 /// The version of the curvature measuring a report's curvature measures
-/// are taken with ([`FairnessReport::version`]): 2 since the peaks
-/// of the curvature and of its slope that the samples show are refined
-/// between the samples, the refined peaks of the curvature counted with
-/// the samples ([`bspline_varpro::diagnostics::fairness`]). Version 1 took the samples
-/// alone, and missed peaks narrower than a sample's step.
-pub const FAIRNESS_VERSION: u32 = 2;
+/// are taken with ([`FairnessReport::version`]): 3 since the roughness is
+/// the integral it names
+/// ([`bspline_varpro::diagnostics::roughness`]). Version 2 integrated every
+/// knot span with one fixed 8-point rule, which a narrow peak of the
+/// integrand at a tight nose escaped, at times by many powers of ten; it
+/// was the first to refine the peaks of the curvature and of its slope
+/// between the samples ([`bspline_varpro::diagnostics::fairness`]). Version 1
+/// took the samples alone, and missed peaks narrower than a sample's step.
+pub const FAIRNESS_VERSION: u32 = 3;
 
 /// Curvature measures of a fit of degree 2 or more.
 #[derive(Debug, Clone, PartialEq)]
@@ -150,14 +153,15 @@ pub struct ShapeReport {
 /// Quality measurements of a fit, every length in chords of its outline
 /// (the module's doc).
 ///
-/// Every measure is taken once, of the fit's curves and its outline's
-/// points: when the run is fitted ([`fit_report_for`]), or, for a report
-/// that lacks some (one of a file written before they were measured, or of
-/// the import of formats 1 and 2, which measured some otherwise), by
+/// Every measure is taken of the fit's curves and its outline's points:
+/// when the run is fitted ([`fit_report_for`]), or, for a report that
+/// lacks some (one of a file written before they were measured, or of the
+/// import of formats 1 and 2, which measured some otherwise), by
 /// [`Self::complete`]. A project file keeps them all, and reading it gives
-/// them back as they were written: a measure it holds is never taken
-/// again, one it lacks is measured. Nothing says which version measured
-/// them; what is there is the measure.
+/// them back as they were written. A measure it lacks is measured, and so
+/// are the curvature measures of an older version of their measuring
+/// ([`FairnessReport::version`]), the only measures that say which version
+/// took them; any other measure it holds is never taken again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub max_deviation: f64,
