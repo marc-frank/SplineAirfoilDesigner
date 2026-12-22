@@ -770,7 +770,8 @@ fn field_body(
 }
 
 /// The temperature slider: a 4-point groove from cool to warm and a
-/// 12-point round handle; values -100 to 100. With the keys, the handle's
+/// 12-point round handle; values -100 to 100. The pointer within 4 of the
+/// middle, dragged or clicked, gives neutral. With the keys, the handle's
 /// border in the edge grey; Left and Right step 5, Page Down and Page Up 25,
 /// Home and End go to the ends, 0 back to neutral.
 pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32) -> Response {
@@ -781,7 +782,8 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let mut wanted = None;
     if let Some(pos) = response.interact_pointer_pos().filter(|_| response.dragged() || response.clicked()) {
         let t = ((pos.x - span.start()) / (span.end() - span.start())).clamp(0.0, 1.0);
-        wanted = Some((-100.0 + 200.0 * t).round() as i32);
+        let v = (-100.0 + 200.0 * t).round() as i32;
+        wanted = Some(if v.abs() <= 4 { 0 } else { v });
     }
     if response.has_focus() {
         // The arrows are the slider's, not a move of the focus.

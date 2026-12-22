@@ -2143,7 +2143,7 @@ Python's `Batch convert` (a dialog over a source and a target folder that fitted
 
 Edit > `Preferences...` (Ctrl+,) opens one window that is not modal, titled `Preferences`. Asked for again while open, it comes to the front with Mode taking the keys. Everything in it applies as it changes and is kept (19.23):
 
-- Appearance: `Mode` (`System`, `Light`, `Dark`), `Temperature` from -100 (cool) to 100 (warm), with the reset icon `Neutral` (0; a drag snaps to 0 within 4 of it), and `Language`. What they do to the colours: design-language.md, "Theme setting".
+- Appearance: `Mode` (`System`, `Light`, `Dark`), `Temperature` from -100 (cool) to 100 (warm), with the reset icon `Neutral` (0; the pointer, dragged or clicked, snaps to 0 within 4 of it, the keys do not), and `Language`. What they do to the colours: design-language.md, "Theme setting".
 - Motion: how long a wheel step glides, `Scrolling` (350) and `Zooming` (650), each 0 (`Off`) to 1000 milliseconds in steps of 25, with the reset icon `Default`.
 - Runs: `Profiles`, whether the log shows each airfoil's outline.
 

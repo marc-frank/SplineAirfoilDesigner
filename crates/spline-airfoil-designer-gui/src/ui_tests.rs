@@ -20572,3 +20572,52 @@ fn a_search_and_the_fit_it_ended_on_are_compared_once() {
     h.run_steps(2);
     assert_eq!((h.state().comparing.total, h.state().comparing.other_airfoils), (0, 1));
 }
+
+/// The pointer within 4 of the temperature slider's middle gives neutral:
+/// held there, the window becomes neutral with the handle still down, and
+/// so it does by a click there; the keys still reach 5 (review finding 27).
+#[test]
+fn the_temperature_slider_is_neutral_near_its_middle() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().set_theme(None, Some(60));
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    let slider = |h: &Harness<'static, App>| {
+        let b = h.get_by_role(egui::accesskit::Role::Slider).accesskit_node().bounding_box().unwrap();
+        egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))
+    };
+    let rect = slider(&h);
+    // The handle, 12 wide, ends flush with the slider.
+    let at = |value: f32| egui::pos2(rect.center().x + value / 100.0 * (rect.width() / 2.0 - 6.0), rect.center().y);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.push(egui::Event::PointerMoved(at(60.0)));
+    h.run_steps(1);
+    h.input_mut().events.push(button(at(60.0), true));
+    h.run_steps(1);
+    for value in [30.0, 3.0] {
+        h.input_mut().events.push(egui::Event::PointerMoved(at(value)));
+        h.run_steps(1);
+    }
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(25));
+        h.run_steps(1);
+    }
+    assert_eq!(h.state().temperature, 0, "neutral while the handle is held");
+    h.input_mut().events.push(button(at(3.0), false));
+    h.run_steps(2);
+    // A click beside the middle, from a tint.
+    h.state_mut().preferences = None;
+    h.state_mut().set_theme(None, Some(60));
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    click_at(&mut h, at(-3.0).x, at(-3.0).y);
+    std::thread::sleep(Duration::from_millis(80));
+    h.run_steps(2);
+    assert_eq!(h.state().temperature, 0, "a click snaps as a drag does");
+    click_at(&mut h, at(-6.0).x, at(-6.0).y);
+    std::thread::sleep(Duration::from_millis(80));
+    h.run_steps(2);
+    assert_eq!(h.state().temperature, -6, "farther off it is the pointer's value");
+}
