@@ -27,14 +27,6 @@ pub const LM_TOLERANCE: f64 = 1e-8;
 /// Default smallest spacing of free knots, as a fraction of a section.
 pub const MIN_KNOT_GAP: f64 = 0.05;
 
-/// Checks a minimum knot gap: between 0 and 0.5.
-pub(crate) fn validate_min_knot_gap(gap: f64) -> Result<()> {
-    if !(gap.is_finite() && (0.0..=0.5).contains(&gap)) {
-        bail!("min_knot_gap must be between 0 and 0.5.");
-    }
-    Ok(())
-}
-
 /// Continuity at the junctions: one for all, or one per junction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Continuity {
@@ -201,6 +193,29 @@ pub(crate) fn validate_sections(sections: &[Vec<Vec2>]) -> Result<()> {
     Ok(())
 }
 
+/// Checks the weights of a chain's smoothing and regularization.
+fn validate_weights(options: &ChainOptions) -> Result<()> {
+    if !options.smoothing.is_finite() || options.smoothing < 0.0 {
+        bail!("Smoothing weight must be finite and nonnegative.");
+    }
+    if !options.regularization.is_finite() || options.regularization < 0.0 {
+        bail!("Regularization must be finite and nonnegative.");
+    }
+    Ok(())
+}
+
+/// Checks the settings [`fit`] and the tolerance search share.
+pub(crate) fn validate_settings(chain: &ChainOptions, max_nfev: Option<usize>, min_knot_gap: f64) -> Result<()> {
+    validate_weights(chain)?;
+    if max_nfev == Some(0) {
+        bail!("max_nfev must be at least 1 or None.");
+    }
+    if !(0.0..=0.5).contains(&min_knot_gap) {
+        bail!("min_knot_gap must be between 0 and 0.5.");
+    }
+    Ok(())
+}
+
 /// Starting chain parameters: the given ones, or centripetal per section.
 pub(crate) fn start_parameters(given: Option<&Parameters>, sections: &[Vec<Vec2>]) -> Result<Vec<f64>> {
     match given {
@@ -230,11 +245,8 @@ pub fn fit(
     observer: &mut dyn Observer,
 ) -> Result<FitResult> {
     let chain = &options.chain;
-    let knots = uniform_knots(sections, counts, degree, chain)?;
-    if options.max_nfev == Some(0) {
-        bail!("max_nfev must be at least 1 or None.");
-    }
-    validate_min_knot_gap(options.min_knot_gap)?;
+    let knots = uniform_knots(sections, counts, degree)?;
+    validate_settings(chain, options.max_nfev, options.min_knot_gap)?;
     let u0 = start_parameters(options.initial_parameters.as_ref(), sections)?;
     let setup = Setup { sections, degree, options: chain, max_nfev: options.max_nfev, min_knot_gap: options.min_knot_gap };
     setup.refit(knots, &u0, None, options.knot_placement == KnotPlacement::Free, observer)
@@ -256,7 +268,8 @@ pub fn fit_at_spacing(
     parameterization: f64,
     options: &ChainOptions,
 ) -> Result<FitResult> {
-    let knots = uniform_knots(sections, counts, degree, options)?;
+    let knots = uniform_knots(sections, counts, degree)?;
+    validate_weights(options)?;
     if !parameterization.is_finite() || parameterization < 0.0 {
         bail!("Parameterization exponent must be finite and nonnegative.");
     }
@@ -264,21 +277,15 @@ pub fn fit_at_spacing(
     Ok(evaluated(&problem, problem.initial_parameters(), &problem.theta))
 }
 
-/// The uniform knots of a fit of `counts` control points, its data, counts
-/// and weights checked.
-fn uniform_knots(sections: &[Vec<Vec2>], counts: &[usize], degree: usize, options: &ChainOptions) -> Result<Vec<Vec<f64>>> {
+/// The uniform knots of a fit of `counts` control points, its data and
+/// counts checked.
+fn uniform_knots(sections: &[Vec<Vec2>], counts: &[usize], degree: usize) -> Result<Vec<Vec<f64>>> {
     validate_sections(sections)?;
     if counts.len() != sections.len() {
         bail!("Need one control-point count per section.");
     }
     if counts.iter().any(|&n| n < degree + 1) {
         bail!("Control-point count must be at least degree + 1.");
-    }
-    if !options.smoothing.is_finite() || options.smoothing < 0.0 {
-        bail!("Smoothing weight must be finite and nonnegative.");
-    }
-    if !options.regularization.is_finite() || options.regularization < 0.0 {
-        bail!("Regularization must be finite and nonnegative.");
     }
     counts.iter().map(|&n| open_uniform_knots(degree, n)).collect()
 }

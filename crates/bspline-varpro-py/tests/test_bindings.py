@@ -324,7 +324,20 @@ def test_few_points_get_company_on_their_smoothest_curve():
     assert len(bv.smoothest_through([(0, 0), (1, 0), (2, 0)], 6)) == 7
 
 
+def test_fit_to_tolerance_keeps_its_limits(naca2412):
+    sections = bv.split_sections(naca2412, 2)
+    fit = bv.fit_to_tolerance(sections, 1e-4, knots="uniform")
+    assert fit.success and fit.max_deviation <= 1e-4
+    # A start above the limit begins at the limit, and a search that misses
+    # ends on its closest fit and says why.
+    fit = bv.fit_to_tolerance(sections, 1e-6, knots="uniform", initial_control_points=15, max_control_points=9)
+    assert not fit.success
+    assert fit.num_control_points == [9, 9]
+    assert "section 1: 10 of at most 9" in fit.message
+
+
 @pytest.mark.parametrize("call, message", [
+    (lambda s: bv.fit_to_tolerance(s, 1e-4, smoothing=-1.0), "Smoothing weight must be finite and nonnegative"),
     (lambda s: bv.fit(s, 3), r"degree \+ 1"),
     (lambda s: bv.fit(s, 10, continuity="X9"), "Invalid continuity"),
     (lambda s: bv.fit(s, 10, knots="random"), "uniform"),
