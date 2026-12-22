@@ -75,7 +75,8 @@ impl App {
 
     /// Draws the convergence chart in `ui`.
     pub(crate) fn draw_loss(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        self.loss.show(ui, p, self.zoom_ms);
+        let hint = crate::i18n::s(if self.fitting() { "plots-loss-hint-fitting" } else { "plots-loss-hint-none" });
+        self.loss.show(ui, p, self.zoom_ms, hint);
     }
 
     /// Sets what the convergence chart has along x and its log scales (as

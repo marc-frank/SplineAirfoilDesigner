@@ -52,6 +52,11 @@ plots-point-readout-deviation =
 plots-loss-iterations = Iterationen
 plots-loss-time = Zeit (s)
 plots-loss-rms-error = RMS-Fehler
+# An der Stelle des Konvergenzdiagramms: bei einer laufenden Anpassung,
+# deren Schritte die Live-Vorschau noch nicht gezeichnet hat, und bei einer
+# Anpassung ohne Aufzeichnung ihrer Schritte.
+plots-loss-hint-fitting = Die Schritte werden mit der Live-Vorschau gezeichnet, spätestens am Ende der Anpassung
+plots-loss-hint-none = Zu dieser Anpassung sind keine Schritte aufgezeichnet
 # Die Beschriftung der besten Anpassung im Plan einer Parametervariation.
 plots-best-label = kleinste RMS-Abweichung
 plots-shape-thickness = Dicke

@@ -51,6 +51,10 @@ plots-point-readout-deviation =
 plots-loss-iterations = Iterations
 plots-loss-time = Time (s)
 plots-loss-rms-error = RMS error
+# In place of the convergence chart: of a running fit whose steps the live
+# preview has not drawn, and of a fit that kept no record of them.
+plots-loss-hint-fitting = The steps are drawn with the live preview, or when the fit ends
+plots-loss-hint-none = This fit has no record of its steps
 # The best fit's label in a sweep's plan.
 plots-best-label = lowest RMS deviation
 plots-shape-thickness = Thickness
