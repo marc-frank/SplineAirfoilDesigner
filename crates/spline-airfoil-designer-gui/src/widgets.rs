@@ -1324,7 +1324,8 @@ pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> 
 /// What was typed into a numeric field and not yet taken: the text, the
 /// value it was typed over, the pass the field was last drawn in, whether
 /// it had the keys then, and whether the field found the text unreadable
-/// when it was to take it (until it is edited). It is the field's only
+/// when it was to take it (until it is edited), and whether a menu or a
+/// window over the field has the keys meanwhile. It is the field's only
 /// while that value stays and the field is drawn live pass after pass
 /// ([`number_body`]).
 #[derive(Clone)]
@@ -1334,6 +1335,7 @@ struct EditBuffer {
     pass: u64,
     keys: bool,
     refused: bool,
+    lent: bool,
 }
 
 /// The number fields that keep a text they cannot read (Enter, Tab or a
@@ -1570,7 +1572,7 @@ fn number_body(
     // field lets go of the keys, as if it had them (a screen reader may set
     // the text of a field without them).
     if response.changed() {
-        typed = Some(EditBuffer { text: text.clone(), over: *value, pass, keys: true, refused: false });
+        typed = Some(EditBuffer { text: text.clone(), over: *value, pass, keys: true, refused: false, lent: false });
     }
     if response.has_focus() {
         let (up, down, tab) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Tab)));
@@ -1592,6 +1594,10 @@ fn number_body(
         if !b.keys {
             // Without the keys since it kept a text it cannot read: the text
             // stays as it is, and keys pressed elsewhere are not its own.
+            // A menu had them and closed: they are the field's again.
+            if b.lent && ui.memory(|m| m.focused().is_none()) {
+                response.request_focus();
+            }
             typed = Some(b);
         } else {
             // The field let go of the keys.
@@ -1629,9 +1635,10 @@ fn number_body(
     }
     let mut refused = typed.as_ref().is_some_and(|b| b.refused);
     let keys = response.has_focus();
+    let over = crate::dialogs::layer_with_keys(ui.ctx()).map(|layer| layer != ui.layer_id());
     ui.data_mut(|d| match &typed {
         Some(b) => {
-            d.insert_temp(buffer_id, EditBuffer { pass, keys, ..b.clone() });
+            d.insert_temp(buffer_id, EditBuffer { pass, keys, lent: over.unwrap_or(b.lent), ..b.clone() });
         }
         None => d.remove::<EditBuffer>(buffer_id),
     });
