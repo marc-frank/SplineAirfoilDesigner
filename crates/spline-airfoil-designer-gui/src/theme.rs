@@ -8,7 +8,7 @@
 //! alternate sections), alert is "this needs you". This module is the only
 //! place colours, fonts and sizes are defined.
 
-use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Margin, Pos2, Shadow, Shape, Stroke, TextStyle, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Margin, Pos2, Rect, Shadow, Shape, Stroke, TextStyle, Vec2};
 
 /// Light or dark mode choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -930,12 +930,35 @@ impl Line {
         }
     }
 
-    /// Draws `path` in `stroke` with this line's pattern, whose first
-    /// point lies `start` points along the whole line: the pattern is
-    /// anchored at the line's beginning, so it keeps its phase when a line
-    /// is drawn in pieces and does not crawl as the view pans.
-    pub fn draw(self, painter: &egui::Painter, path: &[Pos2], stroke: Stroke, start: f32) {
-        painter.extend(self.shapes(path, stroke, start));
+    /// Draws `path` in `stroke` with this line's pattern. Only its part
+    /// inside the painter's clip is drawn: zoomed far in, a line is
+    /// millions of points long, too long to cut into dashes. The pattern is
+    /// anchored at the line's beginning, so it keeps its phase and does not
+    /// crawl as the view pans.
+    pub fn draw(self, painter: &egui::Painter, path: &[Pos2], stroke: Stroke) {
+        let clip = painter.clip_rect().expand(stroke.width + 2.0);
+        // The parts inside, with the distance along the line where each
+        // starts, in double precision: it can be huge.
+        let mut parts: Vec<(f64, Vec<Pos2>)> = Vec::new();
+        let mut open = false;
+        let mut travelled = 0.0f64;
+        for w in path.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let length = f64::from((b - a).length());
+            let inside = clip_segment(a, b, clip);
+            if let Some((t0, t1)) = inside {
+                if !open || t0 > 0.0 {
+                    parts.push((travelled + length * f64::from(t0), vec![a + (b - a) * t0]));
+                }
+                parts.last_mut().unwrap().1.push(a + (b - a) * t1);
+            }
+            open = inside.is_some_and(|(_, t1)| t1 >= 1.0);
+            travelled += length;
+        }
+        let period: f32 = self.pattern().map_or(1.0, |(dashes, gaps)| dashes.iter().chain(gaps).sum());
+        for (start, part) in parts {
+            painter.extend(self.shapes(&part, stroke, start.rem_euclid(f64::from(period)) as f32));
+        }
     }
 
     /// The shapes `draw` paints. egui starts a pattern with a whole dash
@@ -956,6 +979,28 @@ impl Line {
         }
         Shape::dashed_line_with_offset(&from, stroke, dashes, gaps, 0.0)
     }
+}
+
+/// The part of the segment `a`–`b` inside `rect`, as the segment's
+/// fractions where it enters and leaves (Liang-Barsky); `None` if it misses.
+pub fn clip_segment(a: Pos2, b: Pos2, rect: Rect) -> Option<(f32, f32)> {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [(-d.x, a.x - rect.left()), (d.x, rect.right() - a.x), (-d.y, a.y - rect.top()), (d.y, rect.bottom() - a.y)] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+        }
+    }
+    (t0 <= t1).then_some((t0, t1))
 }
 
 /// Glyphs: paths on a 16-point grid (the checkbox's on its 14 box), drawn
@@ -1326,6 +1371,32 @@ mod tests {
                     whole.iter().filter(|(_, b)| *b > x0).map(|&(a, b)| (a.max(x0), b)).collect();
                 assert_eq!(dashes(line, x0), kept, "{line:?} from {x0}");
             }
+        }
+    }
+
+    /// Of a line that is mostly out of view only the part in the clip is
+    /// cut into dashes, and they stand where the whole line's do.
+    #[test]
+    fn a_line_is_cut_into_dashes_only_in_view() {
+        let ctx = egui::Context::default();
+        let drawn = |left: f32| -> Vec<(f32, f32)> {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let clip = Rect::from_min_max(Pos2::new(left, -10.0), Pos2::new(10_100.0, 10.0));
+                let painter = egui::Painter::new(ui.ctx().clone(), egui::LayerId::debug(), clip);
+                Line::Phantom.draw(&painter, &[Pos2::ZERO, Pos2::new(5e6, 0.0)], Stroke::new(1.0, Color32::BLACK));
+            });
+            out.textures_delta.clear();
+            let dash = |s: &egui::epaint::ClippedShape| match s.shape {
+                Shape::LineSegment { points: [a, b], .. } => Some((a.x, b.x)),
+                _ => None,
+            };
+            out.shapes.iter().filter_map(dash).filter(|(a, b)| *b > 10_000.0 && *a < 10_100.0).collect()
+        };
+        let (part, whole) = (drawn(9_990.0), drawn(0.0));
+        assert!(part.len() > 10 && part.len() < 20, "{}", part.len());
+        assert_eq!(part.len(), whole.len());
+        for (a, b) in part.iter().zip(&whole).skip(1) {
+            assert!((a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 0.1, "{a:?} against {b:?}");
         }
     }
 

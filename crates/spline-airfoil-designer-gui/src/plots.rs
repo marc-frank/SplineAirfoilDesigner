@@ -878,7 +878,7 @@ pub fn show_plot(
         let mut x = frame.right() - width;
         for &(i, w) in row {
             let entry = &axes.key[i];
-            entry.pattern.draw(&painter, &[egui::pos2(x, y), egui::pos2(x + size::KEY_SAMPLE, y)], entry.stroke, 0.0);
+            entry.pattern.draw(&painter, &[egui::pos2(x, y), egui::pos2(x + size::KEY_SAMPLE, y)], entry.stroke);
             painter.text(egui::pos2(x + size::KEY_SAMPLE + size::LABEL_GAP, y), egui::Align2::LEFT_CENTER, entry.name, key_font.clone(), p.pencil);
             #[cfg(test)]
             drawn.key.push(Rect::from_min_size(egui::pos2(x, y - typeface::BASE_LINE / 2.0), EVec2::new(w, typeface::BASE_LINE)));
@@ -1022,48 +1022,16 @@ impl Canvas {
     }
 
     /// A polyline in one of the line grammar's patterns, broken where
-    /// points are missing. Only its part inside the frame is drawn: zoomed
-    /// far in, the line is millions of pixels long, too long to cut into
-    /// dashes. A dash pattern keeps its phase along the whole line, so it
-    /// does not crawl as the view pans.
+    /// points are missing: each part between them is a line of its own.
     pub fn polyline(&self, points: impl IntoIterator<Item = [f64; 2]>, stroke: Stroke, line: Line) {
-        let clip = self.frame().expand(stroke.width + 2.0);
-        // Visible runs with the distance along the line where each starts.
-        let mut runs: Vec<(f64, Vec<Pos2>)> = Vec::new();
-        let mut open = false;
-        let mut previous: Option<Pos2> = None;
-        let mut travelled = 0.0f64;
+        let mut part: Vec<Pos2> = Vec::new();
         for p in points {
-            let Some(b) = self.screen(p) else {
-                previous = None;
-                open = false;
-                continue;
-            };
-            if let Some(a) = previous {
-                let length = f64::from((b - a).length());
-                match clip_segment(a, b, clip) {
-                    Some((t0, t1)) => {
-                        let (from, to) = (a + (b - a) * t0, a + (b - a) * t1);
-                        if !open || t0 > 0.0 {
-                            runs.push((travelled + length * f64::from(t0), vec![from]));
-                        }
-                        runs.last_mut().unwrap().1.push(to);
-                        open = t1 >= 1.0;
-                    }
-                    None => open = false,
-                }
-                travelled += length;
+            match self.screen(p) {
+                Some(q) => part.push(q),
+                None => line.draw(&self.painter, &std::mem::take(&mut part), stroke),
             }
-            previous = Some(b);
         }
-        for (start, run) in runs {
-            if run.len() < 2 {
-                continue;
-            }
-            // The phase, reduced in double precision: the distance can be huge.
-            let period: f32 = line.pattern().map_or(1.0, |(dashes, gaps)| dashes.iter().chain(gaps).sum());
-            line.draw(&self.painter, &run, stroke, start.rem_euclid(f64::from(period)) as f32);
-        }
+        line.draw(&self.painter, &part, stroke);
     }
 
     pub fn segments(&self, segments: &[[Vec2; 2]], stroke: Stroke) {
@@ -1117,28 +1085,6 @@ impl Canvas {
         let y = self.transform.bounds().center().y;
         x.is_finite().then(|| self.transform.position_from_point(&PlotPoint::new(x, y)).x)
     }
-}
-
-/// The part of the segment `a`–`b` inside `rect`, as the segment's
-/// fractions where it enters and leaves (Liang-Barsky); `None` if it misses.
-fn clip_segment(a: Pos2, b: Pos2, rect: Rect) -> Option<(f32, f32)> {
-    let d = b - a;
-    let (mut t0, mut t1) = (0.0f32, 1.0f32);
-    for (p, q) in [(-d.x, a.x - rect.left()), (d.x, rect.right() - a.x), (-d.y, a.y - rect.top()), (d.y, rect.bottom() - a.y)] {
-        if p == 0.0 {
-            if q < 0.0 {
-                return None;
-            }
-        } else {
-            let t = q / p;
-            if p < 0.0 {
-                t0 = t0.max(t);
-            } else {
-                t1 = t1.min(t);
-            }
-        }
-    }
-    (t0 <= t1).then_some((t0, t1))
 }
 
 fn xy(p: &Vec2) -> [f64; 2] {
@@ -1348,7 +1294,7 @@ impl Drawn {
             if taken.iter().any(|t| t.intersects(*r)) {
                 return f32::INFINITY;
             }
-            let along = |w: &[Pos2]| clip_segment(w[0], w[1], *r).map_or(0.0, |(t0, t1)| (t1 - t0) * w[0].distance(w[1]));
+            let along = |w: &[Pos2]| crate::theme::clip_segment(w[0], w[1], *r).map_or(0.0, |(t0, t1)| (t1 - t0) * w[0].distance(w[1]));
             let curve: f32 = self.curve.iter().flat_map(|s| s.windows(2)).map(along).sum();
             curve + size::DATA_RING * self.data.iter().filter(|q| r.contains(**q)).count() as f32
         };
@@ -2524,7 +2470,7 @@ impl MainPlot {
                 response.clone().on_hover_text_at_pointer(tip);
                 // Its line in ink over the rest while hovered.
                 for section in &drawn.compared[k] {
-                    Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink), 0.0);
+                    Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink));
                 }
             }
             // The probe stands at the data point whose foot is nearest
@@ -2735,7 +2681,7 @@ impl Swatch {
             }
             Swatch::Polygon => {
                 let (a, b) = (at(3.0, 9.0), at(13.0, 3.0));
-                Line::Dashed.draw(painter, &[a, b], Stroke::new(thin, pick(p.edge)), 0.0);
+                Line::Dashed.draw(painter, &[a, b], Stroke::new(thin, pick(p.edge)));
                 for q in [a, b] {
                     painter.rect(Rect::from_center_size(q, EVec2::splat(4.0)), 0.0, ground, Stroke::new(thin, pick(p.pencil)), egui::StrokeKind::Middle);
                 }
@@ -2766,7 +2712,7 @@ impl Swatch {
             }
             Swatch::Sources => {
                 for lift in [8.0, 3.0] {
-                    Line::Phantom.draw(painter, &arc(lift), Stroke::new(thin, pick(p.pencil)), 0.0);
+                    Line::Phantom.draw(painter, &arc(lift), Stroke::new(thin, pick(p.pencil)));
                 }
             }
             Swatch::Deviation => {
@@ -3115,7 +3061,7 @@ impl ComparisonPlot {
                 let frame = c.frame();
                 if frame.y_range().contains(y) {
                     let line = [egui::pos2(frame.left(), y), egui::pos2(frame.right(), y)];
-                    Line::Phantom.draw(&c.painter, &line, Stroke::new(Line::Phantom.width(), p.pencil), 0.0);
+                    Line::Phantom.draw(&c.painter, &line, Stroke::new(Line::Phantom.width(), p.pencil));
                 }
             }
             let line = Stroke::new(Line::Medium.width(), p.pencil);
@@ -3166,7 +3112,7 @@ impl ComparisonPlot {
             let painter = ui.painter().with_clip_rect(frame);
             painter.rect_filled(rect, 0.0, p.ink.linear_multiply(BOX_FILL));
             let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
-            Line::Dashed.draw(&painter, &corners, Stroke::new(Line::Thin.width(), p.pencil), 0.0);
+            Line::Dashed.draw(&painter, &corners, Stroke::new(Line::Thin.width(), p.pencil));
             self.drawn_box = Some(rect);
             if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 self.box_from = None;
@@ -3216,7 +3162,7 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
     let frame = c.frame();
     let y = frame.bottom() - size::PLAN_BASELINE;
     let thin = Stroke::new(Line::Thin.width(), p.pencil);
-    Line::Dashed.draw(&c.painter, &[Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)], thin, 0.0);
+    Line::Dashed.draw(&c.painter, &[Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)], thin);
     let inside = |x: f64| c.screen_x(x).filter(|x| frame.x_range().contains(*x)).map(|x| Pos2::new(x, y));
     for at in plan.left_out.iter().filter_map(|&x| inside(x)) {
         // On the sheet, as the rings are: the dashes stop short of it.

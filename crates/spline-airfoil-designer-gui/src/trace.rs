@@ -1467,7 +1467,10 @@ impl Trace {
         let range = if range.is_finite() && range > 0.0 { range } else { 1.0 };
         let zero = area.center().y;
         let half = area.height() / 2.0 - 1.0;
-        let to_y = |d: f64| zero - ((d / range).clamp(-1.0, 1.0) as f32) * half;
+        // The run's own marks end at the channel's edge; a compared run's
+        // line leaves the channel where its deviation leaves the scale.
+        let unbounded = |d: f64| zero - (d / range) as f32 * half;
+        let to_y = |d: f64| unbounded(d.clamp(-range, range));
         let thin = Line::Thin.width();
         let font = FontId::proportional(typeface::MICRO);
         // The data's rounding: a 45° hatch.
@@ -1509,13 +1512,13 @@ impl Trace {
         match facts.corridor {
             Corridor::Max(t) => {
                 for y in [to_y(t), to_y(-t)] {
-                    Line::Phantom.draw(clipped, &[Pos2::new(area.left(), y + 0.5), Pos2::new(area.right(), y + 0.5)], Stroke::new(thin, p.pencil), 0.0);
+                    Line::Phantom.draw(clipped, &[Pos2::new(area.left(), y + 0.5), Pos2::new(area.right(), y + 0.5)], Stroke::new(thin, p.pencil));
                     drawn.corridor.push(y);
                 }
             }
             Corridor::Rms { tolerance: t, rms } => {
                 for y in [to_y(t), to_y(-t)] {
-                    Line::Dotted.draw(clipped, &[Pos2::new(area.left(), y + 0.5), Pos2::new(area.right(), y + 0.5)], Stroke::new(thin, p.pencil), 0.0);
+                    Line::Dotted.draw(clipped, &[Pos2::new(area.left(), y + 0.5), Pos2::new(area.right(), y + 0.5)], Stroke::new(thin, p.pencil));
                     drawn.corridor.push(y);
                 }
                 if let Some(r) = rms.filter(|r| r.is_finite() && *r > 0.0) {
@@ -1541,7 +1544,7 @@ impl Trace {
             .flat_map(|(_, l)| l.iter().enumerate())
             // A mix has none.
             .filter(|(_, l)| !l.deviation.is_empty())
-            .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), to_y(*d))).collect(), ink == Some(k)))
+            .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), unbounded(*d))).collect(), ink == Some(k)))
             .collect();
         let labels = paint_compared_lines(clipped, p, area, &compared, false, drawn);
         // The stems, or a band per pixel column where they crowd.
@@ -1653,13 +1656,13 @@ impl Trace {
                     }
                 }
                 Swatch::Phantom => {
-                    Line::Phantom.draw(painter, &line, Stroke::new(thin, p.pencil), 0.0);
+                    Line::Phantom.draw(painter, &line, Stroke::new(thin, p.pencil));
                 }
                 Swatch::Solid => {
                     painter.hline(s.x_range(), s.center().y, Stroke::new(thin, p.pencil));
                 }
                 Swatch::Dotted => {
-                    Line::Dotted.draw(painter, &line, Stroke::new(thin, p.pencil), 0.0);
+                    Line::Dotted.draw(painter, &line, Stroke::new(thin, p.pencil));
                 }
             }
             right = s.left() - size::LABEL_GAP;
@@ -1887,7 +1890,7 @@ fn paint_compared_lines<'a>(clipped: &egui::Painter, p: &Palette, area: Rect, li
     let lit_last = lines.iter().filter(|l| !(sources && l.2)).chain(lines.iter().filter(|l| sources && l.2));
     for (label, points, ink) in lit_last {
         let color = if *ink { p.ink } else if sources { p.rule } else { p.pencil };
-        Line::Phantom.draw(clipped, points, Stroke::new(size::COMPARED_LINE, color), 0.0);
+        Line::Phantom.draw(clipped, points, Stroke::new(size::COMPARED_LINE, color));
         let end = points.iter().filter(|q| q.x <= area.right() + 0.5 && q.x >= area.left() - 0.5).last();
         if let Some(end) = end.filter(|_| *ink || !sources) {
             labels.push((end.y, *label, color));
@@ -1989,7 +1992,7 @@ fn paint_curvature(
         let points: Vec<Pos2> = l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect();
         let stroke = Stroke::new(Line::Medium.width(), p.section(*k));
         if provisional {
-            Line::LongDashed.draw(clipped, &points, Stroke::new(Line::Medium.width(), stroke.color), 0.0);
+            Line::LongDashed.draw(clipped, &points, Stroke::new(Line::Medium.width(), stroke.color));
         } else {
             clipped.add(egui::Shape::line(points.clone(), stroke));
         }

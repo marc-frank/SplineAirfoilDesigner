@@ -207,7 +207,8 @@ leaves the edge little room) they stack 13 apart above the trailing edge,
 clear of every curve and point, in the log's order from the top. In the
 trace each is a phantom pencil line through its deviations (no stems)
 and its curvature, mapped onto the shown run's stations through each data
-point's foot, labelled at the right end where the channel has room for
+point's foot (a deviation beyond the channel's scale takes the line out
+of the channel and back), labelled at the right end where the channel has room for
 them all (labels the room cannot hold are dropped, all of them), drawn
 over the channel's own marks, so no stem or line crosses them. The log's
 row under the pointer draws its run in ink; a compared

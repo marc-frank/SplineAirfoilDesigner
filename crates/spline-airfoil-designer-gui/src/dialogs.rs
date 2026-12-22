@@ -2176,7 +2176,7 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
     let chain = crate::theme::Line::Chain;
     if !valid {
-        chain.draw(ui.painter(), &[rect.left_center(), rect.right_center()], egui::Stroke::new(chain.width(), p.rule), 0.0);
+        chain.draw(ui.painter(), &[rect.left_center(), rect.right_center()], egui::Stroke::new(chain.width(), p.rule));
         return;
     }
     let key = (naca.code.clone(), naca.closed);
@@ -2194,7 +2194,7 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     // The chord: from the leading edge (the leftmost point) to the trailing edge.
     let leading = points.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap_or(rect.left_center());
     let trailing = egui::pos2((points[0].x + points[points.len() - 1].x) / 2.0, (points[0].y + points[points.len() - 1].y) / 2.0);
-    chain.draw(ui.painter(), &[leading, trailing], egui::Stroke::new(chain.width(), p.rule), 0.0);
+    chain.draw(ui.painter(), &[leading, trailing], egui::Stroke::new(chain.width(), p.rule));
     ui.painter().add(egui::Shape::line(points, egui::Stroke::new(crate::theme::Line::Thin.width(), p.ink)));
 }
 
