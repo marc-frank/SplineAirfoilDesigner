@@ -9,7 +9,7 @@ use super::*;
 use crate::analysis::{fit_report, Report};
 use crate::geometry::tests::saratov;
 use crate::geometry::{Place, Seam};
-use crate::models::{ContinuityMode, IterationRecord, ToleranceMetric};
+use crate::models::{IterationRecord, Junction, ToleranceMetric};
 use crate::project::v3::{open, project_bytes, Opened, FORMAT_VERSION};
 use crate::project::legacy::{format2::project_text, number_runs, parse_project};
 use crate::Vec2;
@@ -227,7 +227,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     assert_eq!(cuts, expected);
     assert_eq!(paths, [7, 4, 0]);
     // As set: run 3 keeps its G2, fitted G0 at the nose.
-    assert_eq!((run(p, 3).spline_config.continuity, run(p, 3).fitted_continuity()), (ContinuityMode::G2, vec!["G0".to_string()]));
+    assert_eq!((run(p, 3).spline_config.continuity, run(p, 3).fitted_continuity()), (Junction::G2, vec![Junction::G0]));
     // A tolerance run of before stays a run, with its tolerance.
     assert_eq!((run(p, 4).search, run(p, 4).optimization_config.tolerance), (None, Some(0.0005)));
     // The first search: on the wedge with its fits 5 and 6, on their cut,
@@ -289,7 +289,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     // and with the continuity fitted.
     let before = parse_project(std::str::from_utf8(V2).unwrap()).unwrap();
     assert!(before.warnings.is_empty());
-    assert_eq!((before.project.searches.len(), before.project.runs[2].spline_config.continuity), (2, ContinuityMode::G0));
+    assert_eq!((before.project.searches.len(), before.project.runs[2].spline_config.continuity), (2, Junction::G0));
 }
 
 /// A project of a build that cut the outline at every corner itself keeps
@@ -302,7 +302,7 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
     let p = &loaded.project;
     let corners = Cut::on_points(vec![14, 22], vec![seam(0, false), Seam { corner: true, layout: None }]);
     assert_eq!(run(p, 1).cut.as_ref(), Some(&corners));
-    assert_eq!(run(p, 1).fitted_continuity(), ["G3", "G0"]);
+    assert_eq!(run(p, 1).fitted_continuity(), [Junction::G3, Junction::G0]);
     let search = p.search(1).unwrap();
     assert_eq!((search.cut.as_ref(), search.ended_on), (Some(&corners), Some(4)));
     assert_eq!(numbers(p.fits_of(1)), [3, 4]);
@@ -330,8 +330,8 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
 #[test]
 fn imported_runs_keep_the_continuity_that_was_set() {
     use crate::geometry::tests::{cut_at_every_corner, cut_nose, wedge};
-    let settings = SplineConfig { geometric_continuity: true, ..SplineConfig::default() };
-    assert!(settings.split_at_corners && settings.continuity == ContinuityMode::G3);
+    let settings = SplineConfig { continuity: Junction::G3, ..SplineConfig::default() };
+    assert!(settings.split_at_corners && settings.continuity == Junction::G3);
     // (the airfoil as the project kept it, the sections of its run)
     let kept = [
         (AirfoilData::new(wedge(0.005, None), settings.split(), "sharp", "", 5).unwrap(), 2),
@@ -358,12 +358,12 @@ fn imported_runs_keep_the_continuity_that_was_set() {
     assert_eq!(paths, [4, 0, 0], "each on the cut its airfoil kept");
     let p = &loaded.project;
     let set = |r: &Run| (r.spline_config.continuity, r.spline_config.junction_continuity.clone(), r.spline_config.split_at_corners);
-    assert!(p.runs.iter().all(|r| set(r) == (ContinuityMode::G3, vec![], true)), "{:?}", p.runs.iter().map(|r| set(r)).collect::<Vec<_>>());
+    assert!(p.runs.iter().all(|r| set(r) == (Junction::G3, vec![], true)), "{:?}", p.runs.iter().map(|r| set(r)).collect::<Vec<_>>());
     // What the curve has: a corner beside the layout's junction, which the
     // settings have no place for, too.
-    let specs = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-    let fitted: Vec<Vec<String>> = p.runs.iter().map(|r| r.fitted_continuity()).collect();
-    assert_eq!(fitted, [specs(&["G0"]), specs(&["G3"]), specs(&["G3", "G0"]), specs(&["G0", "G0"])]);
+    let specs = |s: &[Junction]| s.to_vec();
+    let fitted: Vec<Vec<Junction>> = p.runs.iter().map(|r| r.fitted_continuity()).collect();
+    assert_eq!(fitted, [specs(&[Junction::G0]), specs(&[Junction::G3]), specs(&[Junction::G3, Junction::G0]), specs(&[Junction::G0, Junction::G0])]);
     assert_eq!(fitted, old.runs.iter().map(|r| old.junction_continuity(r)).collect::<Vec<_>>());
     saved_and_read(p);
 }
@@ -496,12 +496,12 @@ fn an_unknown_continuity_is_g1_with_a_warning() {
         ["Run 2: continuity 'smooth' is unknown; it is now G1.", "Search 1: continuity 'G7' is unknown; it is now G1."]
     );
     let p = &loaded.project;
-    assert_eq!((run(p, 2).spline_config.continuity, p.search(1).unwrap().spline_config.continuity), (ContinuityMode::G1, ContinuityMode::G1));
+    assert_eq!((run(p, 2).spline_config.continuity, p.search(1).unwrap().spline_config.continuity), (Junction::C1, Junction::G1));
     // A name in other letters is that continuity, and no warning.
     json["optimization_runs"][1]["spline_config"]["continuity"] = "g2".into();
     let (loaded, _) = imported(json.to_string().as_bytes());
     assert!(!loaded.warnings.iter().any(|w| w.starts_with("Run 2:")), "{:?}", loaded.warnings);
-    assert_eq!(run(&loaded.project, 2).spline_config.continuity, ContinuityMode::G2);
+    assert_eq!(run(&loaded.project, 2).spline_config.continuity, Junction::C2);
     // The reader of before, reading for itself, says nothing, as it did.
     assert!(parse_project(&json.to_string()).unwrap().warnings.is_empty());
 }

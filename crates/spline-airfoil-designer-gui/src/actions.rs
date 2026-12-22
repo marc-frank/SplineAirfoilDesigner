@@ -15,7 +15,7 @@ use spline_airfoil_designer::bspline_varpro::export::{self, merge_curves, Units}
 use spline_airfoil_designer::formatting::file_stem;
 use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
 use spline_airfoil_designer::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
-use spline_airfoil_designer::models::FitResult;
+use spline_airfoil_designer::models::{FitResult, Junction};
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
 use spline_airfoil_designer::naming::{numbered, output_name, run_output_name};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
@@ -101,13 +101,13 @@ fn airfoil_status(how: Loading, name: &str, points: &str) -> String {
 /// The text of a spline file of `fit`, as Save spline writes it: the
 /// airfoil's `name`, the degree, each section's control points and knots,
 /// and the continuity of each junction where it is known.
-fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<String>>) -> Result<String> {
+fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<Junction>>) -> Result<String> {
     let spline = SplineFile {
         name,
         degree: Some(fit.degree),
         control_points: fit.section_control_points.clone(),
         knots: Some(fit.all_knots()),
-        continuity,
+        continuity: continuity.map(|junctions| junctions.iter().map(Junction::to_string).collect()),
     };
     spline_data_text(&spline, Some(12))
 }

@@ -146,13 +146,12 @@ fn sized(run: &mut Run, sizes: &[[f64; 2]]) {
 }
 
 /// Settings of degree 3 as the example sets them.
-fn settings(control_points: usize, sections: usize, continuity: ContinuityMode, optimizer: OptimizerType) -> (SplineConfig, OptimizationConfig) {
+fn settings(control_points: usize, sections: usize, continuity: Junction, optimizer: OptimizerType) -> (SplineConfig, OptimizationConfig) {
     let config = SplineConfig {
         degree: 3,
         num_control_points: control_points,
         num_sections: sections,
         continuity,
-        geometric_continuity: true,
         junction_continuity: vec![],
         bezier: false,
         split_at_corners: true,
@@ -231,7 +230,7 @@ fn golden() -> ProjectFile {
         mix: None,
     };
 
-    let mut run1 = plain(1, &naca, "2026-12-07T10:13:02.114502+01:00", settings(5, 2, ContinuityMode::G2, OptimizerType::VarPro), cut(&[4], &[]));
+    let mut run1 = plain(1, &naca, "2026-12-07T10:13:02.114502+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[]));
     run1.result = fitted(
         vec![
             points(&[1.0, 0.00126, 0.62, 0.0702, 0.18, 0.0815, 0.0, 0.0298, 0.0, 0.0]),
@@ -252,7 +251,7 @@ fn golden() -> ProjectFile {
     ));
     sized(&mut run1, &[[62.81, 3120.5]]);
 
-    let (config, mut options) = settings(6, 1, ContinuityMode::G3, OptimizerType::DirectLsq);
+    let (config, mut options) = settings(6, 1, Junction::G3, OptimizerType::DirectLsq);
     options.parameterization = Parameterization::ArcLength;
     let mut run2 = plain(2, &naca, "2026-12-07T10:20:45.903311+01:00", (config, options), cut(&[], &[]));
     run2.result = fitted(vec![points(&[1.0, 0.00126, 0.58, 0.0768, 0.02, 0.0496, 0.02, -0.0496, 0.58, -0.0768, 1.0, -0.00126])], None, (0.0021173, 1, 0.0009), "");
@@ -271,7 +270,7 @@ fn golden() -> ProjectFile {
     // Written before how far the curve runs back was kept.
     run2.result.report.as_mut().unwrap().run_back = None;
 
-    let mut run3 = plain(3, &wedge, "2026-12-07T10:35:51.020871+01:00", settings(5, 2, ContinuityMode::G2, OptimizerType::VarPro), cut(&[4], &[4]));
+    let mut run3 = plain(3, &wedge, "2026-12-07T10:35:51.020871+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[4]));
     run3.result = fitted(
         vec![points(&[1.0, 0.0, 0.74, 0.0262, 0.5, 0.0538, 0.24, 0.0251, 0.0, 0.0]), points(&[0.0, 0.0, 0.24, -0.0251, 0.5, -0.0538, 0.74, -0.0262, 1.0, 0.0])],
         None,
@@ -290,7 +289,7 @@ fn golden() -> ProjectFile {
     sized(&mut run3, &[[4.31, 210.7]]);
     run3.result.report.as_mut().unwrap().run_back = Some(Some((5, 0.0021)));
 
-    let (spline_config, mut optimization_config) = settings(4, 1, ContinuityMode::G3, OptimizerType::VarPro);
+    let (spline_config, mut optimization_config) = settings(4, 1, Junction::G3, OptimizerType::VarPro);
     optimization_config.tolerance = Some(0.0005);
     optimization_config.knot_placement = KnotPlacement::Free;
     optimization_config.min_knot_gap = 0.05;
@@ -706,9 +705,9 @@ impl Dice {
         let sections = self.int(1, 4);
         let bezier = self.one_in(5);
         let carried = degree.min(3);
-        let junction_continuity: Vec<String> = if sections > 1 && self.one_in(3) {
+        let junction_continuity: Vec<Junction> = if sections > 1 && self.one_in(3) {
             self.note("per junction");
-            (1..sections).map(|_| format!("{}{}", if self.one_in(2) { 'G' } else { 'C' }, self.int(0, carried))).collect()
+            (1..sections).map(|_| Junction { geometric: self.one_in(2), order: self.int(0, carried) }).collect()
         } else {
             vec![]
         };
@@ -716,8 +715,7 @@ impl Dice {
             degree,
             num_control_points: if bezier { degree + 1 } else { self.int(1, 9) },
             num_sections: sections,
-            continuity: ContinuityMode::from_order(self.int(0, carried)),
-            geometric_continuity: self.one_in(2),
+            continuity: Junction { order: self.int(0, carried), geometric: self.one_in(2) },
             junction_continuity,
             bezier,
             split_at_corners: self.one_in(2),
@@ -2283,10 +2281,6 @@ fn the_writer_refuses_what_the_reader_would() {
                 Arc::make_mut(&mut p.runs[1]).transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: at, trailing: at } });
             }),
             "Airfoil 1 (naca0012), search 1, fit 2 transform: its nose and trailing edge are one point.",
-        ),
-        (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).spline_config.junction_continuity = vec!["X9".into()]),
-            "Airfoil 1 (naca0012), run 1 settings: Invalid junction continuity 'X9'; use e.g. G2 or C1.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).cut.as_mut().unwrap().junctions = vec![Place::Point(20)]),

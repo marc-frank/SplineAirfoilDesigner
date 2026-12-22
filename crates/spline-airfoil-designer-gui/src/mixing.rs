@@ -44,7 +44,7 @@ use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
 use spline_airfoil_designer::formatting::{number, one_line};
 use spline_airfoil_designer::geometry::{AirfoilData, ChordFrame, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
-use spline_airfoil_designer::models::FitResult;
+use spline_airfoil_designer::models::{junctions_text, FitResult, Junction};
 use spline_airfoil_designer::project::{now_iso, AirfoilKey, MixSource, Run, StoreKind, StoreStep};
 use spline_airfoil_designer::BSpline;
 use web_time::Instant;
@@ -482,7 +482,7 @@ pub struct Facts {
     /// The continuity the mix has at its junctions
     /// ([`core::continuity_of`]), one where all have it; none with one
     /// section.
-    pub continuity: Vec<String>,
+    pub continuity: Vec<Junction>,
     /// The largest tangent angle at a junction, in degrees, and the
     /// largest jump of the curvature, times the chord, 0 where rounding is
     /// all there is ([`diagnostics::resolved_junctions`], as the report's);
@@ -492,7 +492,7 @@ pub struct Facts {
     pub tangent_angle: Option<f64>,
     pub curvature_jump: Option<f64>,
     /// Each junction's continuity and measures, in chords, in order.
-    pub joints: Vec<(String, JunctionMeasure)>,
+    pub joints: Vec<(Junction, JunctionMeasure)>,
 }
 
 impl Facts {
@@ -512,7 +512,7 @@ impl Facts {
             curvature_slope: j.curvature_slope * chord.curvature_factor(1),
             ..*j
         };
-        let joints = continuity.iter().cloned().zip(junctions.iter().map(in_chords)).collect();
+        let joints = continuity.iter().copied().zip(junctions.iter().map(in_chords)).collect();
         if continuity.iter().all(|c| *c == continuity[0]) {
             continuity.truncate(1);
         }
@@ -910,10 +910,10 @@ impl App {
     pub(crate) fn mix_junctions(&self) -> Vec<crate::plots::JunctionChip> {
         let Some(m) = self.mix.live.as_ref().and_then(|l| l.mix.as_ref().ok()) else { return vec![] };
         let joints = &m.facts.joints;
-        let chip = |(k, (label, j)): (usize, &(String, JunctionMeasure))| {
+        let chip = |(k, (label, j)): (usize, &(Junction, JunctionMeasure))| {
             let at = crate::report::place_of_junction(self.mix.plot.data(), joints.len() + 1, k, (k + 1) * (OUTLINE_SAMPLES - 1));
             let measured = junction_texts(j.gap, j.tangent_angle.to_degrees(), j.curvature_jump, j.curvature_slope_jump);
-            crate::plots::JunctionChip::new(&at, label, false, Some(&measured), true, None)
+            crate::plots::JunctionChip::new(&at, &label.to_string(), false, Some(&measured), true, None)
         };
         joints.iter().enumerate().map(chip).collect()
     }
@@ -2365,7 +2365,7 @@ impl App {
             rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
         }
         if !facts.continuity.is_empty() {
-            rows.push((i18n::t("plots-fact-continuity"), facts.continuity.join(", ")));
+            rows.push((i18n::t("plots-fact-continuity"), junctions_text(&facts.continuity, ", ")));
         }
         if let Some(a) = facts.tangent_angle {
             rows.push((i18n::t("mixing-fact-tangent-angle"), jump_text(a, ".2e") + "°"));

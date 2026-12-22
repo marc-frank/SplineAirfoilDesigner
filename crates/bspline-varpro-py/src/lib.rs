@@ -676,17 +676,6 @@ fn fit_to_tolerance(
     Ok(Fit { inner, per_chord: false })
 }
 
-impl ContinuityArg {
-    /// One entry per junction of `sections` sections.
-    fn per_junction(self, sections: usize) -> Vec<String> {
-        match self {
-            ContinuityArg::All(s) if s.contains(',') => s.split(',').map(|j| j.trim().to_string()).collect(),
-            ContinuityArg::All(s) => vec![s; sections.saturating_sub(1)],
-            ContinuityArg::Each(list) => list,
-        }
-    }
-}
-
 /// Fits Selig-ordered airfoil points to a tolerance as the application
 /// does, with its defaults: split into `sections` (two split at the leading
 /// edge), then fixed-count fits with the same count in every section, from
@@ -760,7 +749,10 @@ fn fit_airfoil(
         num_control_points: if bezier { degree + 1 } else { start_control_points },
         bezier,
         num_sections: sections,
-        junction_continuity: continuity.per_junction(sections),
+        junction_continuity: match continuity.parse()? {
+            Continuity::All(one) => vec![one; sections.saturating_sub(1)],
+            Continuity::Each(list) => list,
+        },
         split_at_corners: corners,
         ..app::models::SplineConfig::default()
     }

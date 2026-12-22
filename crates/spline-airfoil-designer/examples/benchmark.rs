@@ -10,7 +10,7 @@ use web_time::Instant;
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::geometry::AirfoilData;
-use spline_airfoil_designer::models::{ContinuityMode, OptimizationConfig, OptimizerType, SplineConfig};
+use spline_airfoil_designer::models::{Junction, OptimizationConfig, OptimizerType, SplineConfig};
 use spline_airfoil_designer::optimize::{run_optimization, Unmonitored};
 use spline_airfoil_designer::Vec2;
 
@@ -21,7 +21,7 @@ fn airfoil(code: &str, per_side: usize) -> AirfoilData {
 }
 
 fn main() {
-    let benchmark = SplineConfig { num_control_points: 20, continuity: ContinuityMode::G1, ..Default::default() };
+    let benchmark = SplineConfig { num_control_points: 20, continuity: Junction::C1, ..Default::default() };
     let cases = [
         ("NACA0012 G1 20", "0012", 80, benchmark.clone()),
         ("NACA2412 G1 20", "2412", 80, benchmark.clone()),

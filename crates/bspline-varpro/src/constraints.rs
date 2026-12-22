@@ -79,6 +79,15 @@ pub struct Junction {
 }
 
 impl Junction {
+    pub const G0: Junction = Junction { order: 0, geometric: true };
+    pub const G1: Junction = Junction { order: 1, geometric: true };
+    pub const G2: Junction = Junction { order: 2, geometric: true };
+    pub const G3: Junction = Junction { order: 3, geometric: true };
+    pub const C0: Junction = Junction { order: 0, geometric: false };
+    pub const C1: Junction = Junction { order: 1, geometric: false };
+    pub const C2: Junction = Junction { order: 2, geometric: false };
+    pub const C3: Junction = Junction { order: 3, geometric: false };
+
     pub fn new(order: usize, geometric: bool) -> Result<Self> {
         if order > 3 {
             bail!("Continuity order must be between 0 and 3.");

@@ -64,7 +64,7 @@ pub struct ChainOptions {
 impl Default for ChainOptions {
     fn default() -> Self {
         ChainOptions {
-            continuity: Continuity::All(Junction { order: 1, geometric: true }),
+            continuity: Continuity::All(Junction::G1),
             fix_junctions: true,
             fix_ends: true,
             smoothing: 5e-12,

@@ -319,7 +319,7 @@ fn the_spline_list_shows_the_group_mixed() {
             let s = &mut h.state_mut().settings;
             s.degree.value.set(degree);
             s.sections.value.set(sections);
-            s.continuity = 1;
+            s.continuity.order = 1;
             s.control_points.value.set(12);
             h.run_steps(1);
             h.state_mut().on_fit();
