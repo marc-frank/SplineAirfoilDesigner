@@ -491,8 +491,8 @@ fn not_an_airfoil(source: &str) -> String {
     tf("actions-not-an-airfoil", &[("name", source.into())])
 }
 
-/// Why an outline is not added: "Cannot open e387: ..." with why the
-/// settings cannot cut it.
+/// Why an outline is not added: "Cannot open e387: ..." with why it is
+/// no airfoil.
 fn cannot_cut(outline: &Outline, why: &str) -> String {
     cannot_open(outline.display_name(), why)
 }
@@ -983,7 +983,7 @@ impl App {
             };
             let (coords, precision) = r.take_loads();
             let outline = Outline { coordinates: coords, filename: std::mem::take(&mut r.filename), name: std::mem::take(&mut r.name), precision };
-            match self.cut_by_settings(&outline) {
+            match outline.cut(1) {
                 Ok(_) => {
                     outlines.push(outline);
                     paths.push(std::mem::take(&mut r.path));
@@ -1092,7 +1092,7 @@ impl App {
     /// Puts `outline` on screen as an airfoil of the project: added to it,
     /// or the one it holds already, with its latest fit, aligned to its
     /// data where `how` says so (a file's `path` goes to the recent files);
-    /// false when the coordinates cannot be split.
+    /// false when the coordinates are no airfoil.
     pub fn set_airfoil(&mut self, outline: Outline, path: &str, how: Loading) -> bool {
         let key = match self.add_outline(outline, path) {
             Ok(key) => key,
@@ -1120,11 +1120,13 @@ impl App {
 
     /// Adds an outline to the project, or finds the one it holds already
     /// (a file's `path` is kept as its source), and opens its folder in the
-    /// log, so its first fit shows there; why not, where the outline cannot
-    /// be split by the settings. The airfoil is cut before anything
-    /// changes, so a failure leaves the window as it was.
+    /// log, so its first fit shows there; why not, where the coordinates
+    /// make no airfoil even in one section. That is asked before anything
+    /// changes, so a failure leaves the window as it was. One the settings
+    /// cannot cut is added: the fit says why it cannot, and the settings
+    /// can change until then.
     fn add_outline(&mut self, outline: Outline, path: &str) -> std::result::Result<AirfoilKey, String> {
-        if let Err(e) = self.cut_by_settings(&outline) {
+        if let Err(e) = outline.cut(1) {
             return Err(cannot_cut(&outline, &e.0));
         }
         let project = self.projects.file.get_or_insert_with(ProjectFile::default);
@@ -1143,7 +1145,7 @@ impl App {
         Ok(key)
     }
 
-    /// Adds outlines the settings cut to the project as [`Self::add_outline`]
+    /// Adds outlines that can be cut to the project as [`Self::add_outline`]
     /// adds one, each with its file's path (empty for none), looked up at
     /// once among those it holds; their keys.
     fn add_outlines(&mut self, outlines: Vec<Outline>, paths: &[String]) -> Vec<AirfoilKey> {
