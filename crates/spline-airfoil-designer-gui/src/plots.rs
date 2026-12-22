@@ -11,7 +11,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_airfoil_designer::analysis::{foot_points, FootPoints};
-use spline_airfoil_designer::geometry::ChordFrame;
+use spline_airfoil_designer::geometry::{Chord, ChordFrame};
 use spline_airfoil_designer::bspline_varpro::airfoil::outline_size;
 use spline_airfoil_designer::bspline_varpro::basis::{distinct, linspace};
 use spline_airfoil_designer::{BSpline, Vec2};
@@ -1172,6 +1172,9 @@ pub struct ProfileFacts {
     pub selected_controls: Vec<Vec2>,
     /// Decimals of the file's coordinates, for the readout of a point.
     pub decimals: usize,
+    /// The shown run is aligned to its curve: its chord line is the curve's,
+    /// not the data's.
+    pub on_curve_chord: bool,
 }
 
 /// The data point farthest from the curve.
@@ -1346,9 +1349,10 @@ pub struct MainPlot {
     /// for the fits.
     pub of_mix: bool,
     data: Vec<Vec2>,
-    /// The chord, drawn, and what lengths are given in: the tolerance (in
-    /// chords) is drawn in the units of the data, a deviation said in
-    /// chords.
+    /// The chord of the data: drawn, but for a run aligned to its curve
+    /// ([`ProfileFacts::on_curve_chord`]), and what lengths are given in:
+    /// the tolerance (in chords) is drawn in the units of the data, a
+    /// deviation said in chords.
     frame: ChordFrame,
     /// The data lie at unit chord and level: the axes say x/c and y/c.
     unit_chord: bool,
@@ -1947,7 +1951,8 @@ impl MainPlot {
         drawn.curve = self.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
         let thin = Line::Thin.width();
         // 1. The chord: a reference, never a toggle.
-        if let Some(chord) = self.frame.chord() {
+        let chord = if facts.on_curve_chord { Chord::of_curves(&self.curves) } else { self.frame.chord() };
+        if let Some(chord) = chord {
             c.polyline([xy(&chord.leading), xy(&chord.trailing)], Stroke::new(Line::Chain.width(), p.rule), Line::Chain);
             drawn.layers.push("chord");
         }
