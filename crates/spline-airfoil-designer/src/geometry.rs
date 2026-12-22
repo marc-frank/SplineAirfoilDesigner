@@ -1,7 +1,7 @@
 //! Airfoil data and its split into sections.
 
 use bspline_varpro::centripetal_parameters;
-use bspline_varpro::chain::shared_junctions;
+use bspline_varpro::chain::{largest_extent, one_point, shared_junctions};
 use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
 pub use bspline_varpro::airfoil::Chord;
 pub use bspline_varpro::corners::{corners, Corner, Place};
@@ -264,12 +264,15 @@ pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
 /// parameter is nearest `i / count`, measured with [`Ties::Between`] so
 /// that it is the same listed either way ([`length_offsets`]). Two points
 /// as near to rounding ([`rounding`], one each side) are a tie: with
-/// [`Ties::Between`] the place is then the point of the smoothest curve
-/// through the polyline halfway between them in parameter ([`smoothest_between`]), which is where `i / count` is. A
+/// [`Ties::Between`] the place is then, unless the two are one point to
+/// rounding ([`rounding`], or [`one_point`] in an outline of `extent`, by
+/// which a cut is checked), the point of the smoothest curve through the
+/// polyline halfway between them in parameter ([`smoothest_between`]),
+/// which is where `i / count` is. A
 /// place's order ([`Place::order`]) is at least `least` and at most
 /// `most`; one out of order, or out of them, is moved to the nearest point
 /// that keeps the places in order, as far as the points allow.
-fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usize) -> Vec<Place> {
+fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usize, extent: f64) -> Vec<Place> {
     let u = arc_length_parameters(points);
     let tie = rounding(points);
     let mut places: Vec<Place> = (1..count)
@@ -287,7 +290,9 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
             let below = tied.iter().copied().filter(|&k| signed[k] < 0.0).last();
             let above = tied.iter().copied().find(|&k| signed[k] > 0.0);
             match (below, above) {
-                (Some(b), Some(a)) if a == b + 1 && (points[a] - points[b]).norm() > tie => Place::Inserted { after: b, point: smoothest_between(points, b) },
+                (Some(b), Some(a)) if a == b + 1 && (points[a] - points[b]).norm() > tie && !one_point(points[a], points[b], extent) => {
+                    Place::Inserted { after: b, point: smoothest_between(points, b) }
+                }
                 _ => Place::Point(nearest),
             }
         })
@@ -420,10 +425,11 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
             )
         );
     }
+    let extent = largest_extent(coords);
     let places = match count {
         1 => vec![],
         2 => vec![nose(coords, ties)?],
-        _ if count % 2 == 1 => junctions(coords, count, ties, 1, 2 * n - 3),
+        _ if count % 2 == 1 => junctions(coords, count, ties, 1, 2 * n - 3, extent),
         _ => {
             let le = leading_edge_by(coords, ties)?;
             // Each side ends on the leading edge, an inserted one too.
@@ -453,9 +459,9 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
             // A junction next to an inserted leading edge is on a point, not
             // inserted between it and the leading edge.
             let inserted = matches!(le, Place::Inserted { .. });
-            let mut places = junctions(&upper, half, ties, 1, 2 * upper.len() - 3 - usize::from(inserted));
+            let mut places = junctions(&upper, half, ties, 1, 2 * upper.len() - 3 - usize::from(inserted), extent);
             places.push(le);
-            places.extend(offset(junctions(&lower, half, ties, 1 + usize::from(inserted), 2 * lower.len() - 3), base));
+            places.extend(offset(junctions(&lower, half, ties, 1 + usize::from(inserted), 2 * lower.len() - 3, extent), base));
             places
         }
     };
@@ -1252,6 +1258,28 @@ pub(crate) mod tests {
         assert_eq!((sections[0].len(), sections[1].len()), (200, n - 200));
     }
 
+    /// Two points a rounding error apart are one point where a junction is
+    /// placed, as where a cut is checked: at the nose (the points a
+    /// generator writes at the angles +π and -π) and along a side, the app's
+    /// own cut is one that a project keeps (review finding 193).
+    #[test]
+    fn no_junction_is_placed_between_two_points_that_are_one() {
+        let mut points = Naca4::new("0012", true).unwrap().points(81);
+        (points[80].x, points[80].y) = (0.0, 7.3e-18);
+        points.insert(81, Vec2::new(0.0, -7.3e-18));
+        // The upper side: a step of length 1, one of 2^-39, one of length 1.
+        // That is within 1e-12 of the outline's extent, 2, but not of its
+        // points' largest distance from the origin, √2.
+        let e = f64::powi(2.0, -39);
+        let level: Vec<Vec2> = [[1.0, 1.0], [0.0, 1.0], [-e, 1.0], [-1.0 - e, 1.0], [0.0, 0.0], [1.0, 0.0]].map(|[x, y]| Vec2::new(x, y)).to_vec();
+        for (coordinates, sections, junction, at) in [(points.clone(), 2, 0, 80), (points, 4, 1, 80), (level, 4, 0, 1)] {
+            let outline = Outline { coordinates, filename: "f".into(), name: "n".into(), precision: 17 };
+            let airfoil = outline.cut(sections).unwrap();
+            assert_eq!(airfoil.junctions[junction], Place::Point(at), "{sections}");
+            assert_eq!(outline.with_cut(&airfoil.cut(), Split::from(sections)), Ok(airfoil));
+        }
+    }
+
     /// NACA 0012 without its nose point: the two points beside the nose are
     /// exactly as far from the trailing edge, mirror images of each other.
     pub fn naca0012_without_nose() -> Vec<Vec2> {
@@ -1345,11 +1373,11 @@ pub(crate) mod tests {
         let points: Vec<Vec2> = [[0.0, 0.0], [1.0, 0.0], [2.0, 2.0], [2.0, 3.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let u = arc_length_parameters(&points);
         assert_eq!((u[2] - 0.5).abs(), (0.5 - u[1]).abs(), "{u:?}");
-        let places = junctions(&points, 2, Ties::Between, 1, 2 * points.len() - 3);
+        let places = junctions(&points, 2, Ties::Between, 1, 2 * points.len() - 3, largest_extent(&points));
         assert_eq!(places, [Place::Inserted { after: 1, point: smoothest_between(&points, 1) }]);
-        assert_eq!(junctions(&points, 2, Ties::First, 1, 2 * points.len() - 3), [Place::Point(1)]);
+        assert_eq!(junctions(&points, 2, Ties::First, 1, 2 * points.len() - 3, largest_extent(&points)), [Place::Point(1)]);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
-        assert_eq!(junctions(&back, 2, Ties::Between, 1, 2 * points.len() - 3)[0].reversed(4), places[0]);
+        assert_eq!(junctions(&back, 2, Ties::Between, 1, 2 * points.len() - 3, largest_extent(&back))[0].reversed(4), places[0]);
     }
 
     /// A tie by arc length is a tie whichever end the points are listed
@@ -1361,7 +1389,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tie_by_arc_length_is_one_listed_either_way() {
         let line = |x: &[f64]| x.iter().map(|&x| Vec2::new(x, 0.0)).collect::<Vec<_>>();
-        let cut = |points: &[Vec2], count: usize| junctions(points, count, Ties::Between, 1, 2 * points.len() - 3);
+        let cut = |points: &[Vec2], count: usize| junctions(points, count, Ties::Between, 1, 2 * points.len() - 3, largest_extent(points));
         let both_ways = |points: &[Vec2], count: usize| {
             let n = points.len();
             let back: Vec<Vec2> = points.iter().rev().copied().collect();
