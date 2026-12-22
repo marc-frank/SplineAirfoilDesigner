@@ -682,6 +682,25 @@ impl<R: RowKey> Grid<R> {
         }
     }
 
+    /// After a frame's heads are drawn: a head dropped on another takes its
+    /// place, on a pinned one (Run, Airfoil) the first after the pinned;
+    /// these stay where they are, and a drag that Esc ended moves nothing.
+    /// `vertical`: the heads stand under each other (the Columns view).
+    fn drop_head(&mut self, ctx: &egui::Context, store: &mut Store, vertical: bool) {
+        let pinned = |c: usize| [RUN_COLUMN, AIRFOIL_COLUMN].contains(&c);
+        let dropped = self.sections.iter().filter(|(c, _)| !pinned(*c)).find_map(|&(c, _)| {
+            let head = ctx.read_response(self.spec.head_id(c)).filter(|r| r.drag_stopped_by(egui::PointerButton::Primary))?;
+            Some((c, head.interact_pointer_pos()?))
+        });
+        let Some((column, pos)) = dropped else { return };
+        let across = |r: &Rect| if vertical { r.y_range().contains(pos.y) } else { r.x_range().contains(pos.x) };
+        let Some(&(target, _)) = self.sections.iter().find(|(c, r)| *c != column && across(r)) else { return };
+        let to = self.order.iter().position(|&c| if pinned(target) { !pinned(c) } else { c == target }).unwrap_or(0);
+        self.order.retain(|&c| c != column);
+        self.order.insert(to.min(self.order.len()), column);
+        self.keep_order(store);
+    }
+
     /// The rows under their heads, as `laid`. Only the rows in view are
     /// drawn.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &Laid, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
@@ -897,6 +916,7 @@ impl<R: RowKey> Grid<R> {
             cell.set_clip_rect(scrolled_heads.intersect(ui.clip_rect()));
             asked = self.head_cell(&mut cell, p, store, c, false, numeric(c), 0.0, &widths.heads[c]).or(asked);
         }
+        self.drop_head(ui.ctx(), store, false);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         // The scroll bars: the ruler down the right, a bar along the bottom.
         if bars[1] {
@@ -948,25 +968,7 @@ impl<R: RowKey> Grid<R> {
         let response = ui.interact(rect, self.spec.head_id(column), Sense::click_and_drag());
         self.sections.push((column, rect));
         let pinned = [RUN_COLUMN, AIRFOIL_COLUMN].contains(&column);
-        // A head dragged onto another takes its place (Run and Airfoil stay
-        // where they are pinned).
-        if response.drag_stopped() && !pinned {
-            if let Some(pos) = response.interact_pointer_pos() {
-                let across = |r: &Rect| if vertical { r.y_range().contains(pos.y) } else { r.x_range().contains(pos.x) };
-                if let Some(&(target, _)) = self.sections.iter().find(|(c, r)| *c != column && across(r)) {
-                    let order = &mut self.order;
-                    let to = if [RUN_COLUMN, AIRFOIL_COLUMN].contains(&target) {
-                        order.iter().position(|c| ![RUN_COLUMN, AIRFOIL_COLUMN].contains(c)).unwrap_or(0)
-                    } else {
-                        order.iter().position(|&c| c == target).unwrap_or(0)
-                    };
-                    order.retain(|&c| c != column);
-                    order.insert(to.min(order.len()), column);
-                    self.keep_order(store);
-                }
-            }
-        }
-        if response.dragged() && !pinned {
+        if response.dragged_by(egui::PointerButton::Primary) && !pinned {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         let button = Rect::from_min_max(egui::pos2(rect.right() - size::FUNNEL_BOX, rect.top()), rect.right_bottom()).shrink2(egui::vec2(0.0, 2.0));

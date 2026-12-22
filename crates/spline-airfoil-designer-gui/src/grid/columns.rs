@@ -348,6 +348,7 @@ impl<R: RowKey> Grid<R> {
             cell.set_clip_rect(names_rect.intersect(ui.clip_rect()));
             asked = self.head_cell(&mut cell, p, store, c, true, false, 0.0, &[(spec.label)(c).to_string()]).or(asked);
         }
+        self.drop_head(ui.ctx(), store, true);
         let rule = egui::Stroke::new(1.0, p.rule);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, rule);
         ui.painter().vline(viewport.left() - 0.5, egui::Rangef::new(head.top(), viewport.bottom()), rule);
