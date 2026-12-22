@@ -141,21 +141,20 @@ pub fn split_at_corners(points: &[Vec2], decimals: Option<i32>) -> (Vec<Vec<Vec2
 }
 
 /// At least `count` points on the smoothest curve through `points`, the
-/// given points among them: a natural cubic spline over their chord lengths
-/// (through two points, the straight line). A section with fewer points
-/// than it has control points is fitted to these, so that its own points,
-/// and not a penalty, decide every control point. The added points go where
-/// the spacing is widest, one to each gap of the widest spacing at once:
-/// gaps that tie get a point each, so `count` is a lower bound and points
-/// listed the other way round get the same points. Points that are `count`
-/// or more already, or fewer than two, are returned as they are.
+/// given points among them ([`Smoothest`]; through two points, the straight
+/// line). A section with fewer points than it has control points is fitted
+/// to these, so that its own points, and not a penalty, decide every control
+/// point. The added points go where the spacing is widest, one to each gap
+/// of the widest spacing at once: gaps that tie get a point each, so `count`
+/// is a lower bound and points listed the other way round get the same
+/// points. Points that are `count` or more already, or fewer than two, are
+/// returned as they are.
 pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
     let m = points.len();
     if m < 2 || count <= m {
         return points.to_vec();
     }
     let h = gaps(points);
-    let second = natural_second(points, &h);
     // Each round adds a point to every gap of the widest spacing left. A
     // tie is a tie: given to the first gap, it would depend on which end
     // the points are listed from. The spacings of the reversed or mirrored
@@ -174,15 +173,11 @@ pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
             added[g] += 1;
         }
     }
+    let curve = Smoothest::new(points);
     let mut out = Vec::with_capacity(count);
     for g in 0..m - 1 {
         out.push(points[g]);
-        for q in 1..=added[g] {
-            let b = q as f64 / (added[g] + 1) as f64;
-            let a = 1.0 - b;
-            let bend = ((a * a * a - a) * second[g] + (b * b * b - b) * second[g + 1]) * (h[g] * h[g] / 6.0);
-            out.push(a * points[g] + b * points[g + 1] + bend);
-        }
+        out.extend((1..=added[g]).map(|q| curve.at(g, q as f64 / (added[g] + 1) as f64)));
     }
     out.push(points[m - 1]);
     out
@@ -259,14 +254,15 @@ impl Place {
 }
 
 /// The smoothest curve through ordered points: the natural cubic spline over
-/// their chord lengths, as [`smoothest_through`] has it, but the same bit
-/// for bit whichever end the points are listed from, and the mirror image of
-/// itself for mirrored points. Its second derivatives are the mean of the
-/// spline's solved from either end; a piece is evaluated at a parameter `b`
-/// of its gap (0 at its first point, 1 at its next) by a formula whose
-/// terms are those of the reversed piece at `1 - b`, in another order of
-/// the same sums, and the parameters taken are binary fractions of the gap
-/// (`k / 2^m`, `m` at most 52), for which `1 - b` is exact.
+/// their chord lengths, the same bit for bit whichever end the points are
+/// listed from, and the mirror image of itself for mirrored points. Its
+/// second derivatives are the mean of the spline's solved from either end;
+/// a piece is evaluated at a parameter `b` of its gap (0 at its first
+/// point, 1 at its next) by a formula whose terms are those of the reversed
+/// piece at `1 - b`, in another order of the same sums. That is exact where
+/// `1 - b` is: at binary fractions of the gap (`k / 2^m`, `m` at most 52),
+/// the parameters a place is looked for at; at others (the thirds
+/// [`smoothest_through`] may take) the two listings agree to rounding.
 struct Smoothest<'a> {
     points: &'a [Vec2],
     /// `h² / 6` of every gap.
@@ -832,6 +828,28 @@ mod tests {
         }
         // Spacings that compare with nothing still end.
         assert_eq!(smoothest_through(&points(&[[0.0, 0.0], [f64::NAN, 0.0]]), 4).len(), 4);
+    }
+
+    /// The added points are on the one smoothest curve through the points,
+    /// which has no first end: halfway along a gap it is the same point bit
+    /// for bit whichever end the points are listed from.
+    #[test]
+    fn added_points_are_those_of_the_smoothest_curve_either_way() {
+        let nose = Naca4::new("2412", true).unwrap().points(9);
+        let count = 2 * nose.len() - 3;
+        let out = smoothest_through(&nose, count);
+        let back = reversed(&smoothest_through(&reversed(&nose), count));
+        assert_eq!((out.len(), back.len()), (count, count));
+        let mut halfway = 0;
+        for (g, w) in nose.windows(2).enumerate() {
+            let (i, j) = (out.iter().position(|p| *p == w[0]).unwrap(), out.iter().position(|p| *p == w[1]).unwrap());
+            if j == i + 2 {
+                assert_eq!(out[i + 1], smoothest_between(&nose, g), "gap {g}");
+                assert_eq!(back[i + 1], out[i + 1], "gap {g}");
+                halfway += 1;
+            }
+        }
+        assert!(halfway > 5, "{halfway}");
     }
 
     fn reversed(points: &[Vec2]) -> Vec<Vec2> {
