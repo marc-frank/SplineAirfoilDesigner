@@ -143,12 +143,37 @@ pub struct SearchFit {
     pub deviation: f64,
     /// Its largest orthogonal deviation, in chords.
     pub max_deviation: f64,
+    /// How far its curve runs back on itself between two neighbouring
+    /// points at most, in chords (0 where it runs forward;
+    /// [`crate::analysis::run_back`]).
+    pub run_back: f64,
+}
+
+impl SearchFit {
+    /// Whether it meets `tolerance`: its deviation within it, and its curve
+    /// running back on itself by no more than it. A smaller run-back is the
+    /// report's caution, no reason to refuse the fit.
+    pub fn meets(&self, tolerance: f64) -> bool {
+        self.deviation <= tolerance && self.run_back <= tolerance
+    }
+
+    /// By how much it misses a tolerance at least: the larger of its
+    /// deviation and its run-back.
+    fn miss(&self) -> f64 {
+        self.deviation.max(self.run_back)
+    }
+}
+
+/// The place of the fit that misses the tolerance least (the first of
+/// equals).
+pub(crate) fn closest<'a>(fits: impl Iterator<Item = &'a SearchFit>) -> usize {
+    fits.enumerate().min_by(|(_, a), (_, b)| a.miss().total_cmp(&b.miss())).map_or(0, |(i, _)| i)
 }
 
 /// The result of a tolerance search that was stopped part way: of the fits
 /// it finished (`finished`, in the order they ran), the one with the fewest
-/// control points within `tolerance`, else the closest (the first of
-/// equals); the fit it was in when stopped (`partial`) only where it
+/// control points that meets `tolerance` ([`SearchFit::meets`]), else the
+/// closest (the first of equals); the fit it was in when stopped (`partial`) only where it
 /// finished none. The other fits it keeps are its earlier fits, and its
 /// outcome says that it was stopped, after `evaluations` evaluations and
 /// `seconds` of the whole search. `None` without a fit to keep.
@@ -162,15 +187,9 @@ pub fn stopped_search(finished: Vec<SearchFit>, partial: Option<SearchFit>, tole
         // Stopped in its first fit: that fit alone, which met nothing.
         return Some(ended_search(vec![partial?], 0, false, stopped, evaluations, seconds));
     }
-    // A search going down from a count within the tolerance finishes only
-    // fits within it, each with fewer control points; one going up ends at
-    // the first fit within it.
-    let within = |f: &SearchFit| f.deviation <= tolerance;
-    let fewest = (0..finished.len()).filter(|&i| within(&finished[i])).min_by_key(|&i| finished[i].count);
-    let closest = (0..finished.len()).fold(0, |c, i| if finished[i].deviation < finished[c].deviation { i } else { c });
-    let chosen = fewest.unwrap_or(closest);
-    let met = within(&finished[chosen]);
-    Some(ended_search(finished, chosen, met, stopped, evaluations, seconds))
+    let fewest = (0..finished.len()).filter(|&i| finished[i].meets(tolerance)).min_by_key(|&i| finished[i].count);
+    let chosen = fewest.unwrap_or_else(|| closest(finished.iter()));
+    Some(ended_search(finished, chosen, fewest.is_some(), stopped, evaluations, seconds))
 }
 
 /// The result of a search that ended on `fits[chosen]`, with the other

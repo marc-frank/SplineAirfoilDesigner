@@ -289,7 +289,7 @@ pub fn update(u: &Update) -> String {
     // A refit's fit goes whole, so that a window that ends the worker
     // keeps the search's finished fits as they are.
     let fit = u.fit.map_or(Json::Null, |f| {
-        obj(vec![("result", encode_raw(&f.raw)), ("count", int(f.count)), ("deviation", float(f.deviation)), ("max_deviation", float(f.max_deviation))])
+        obj(vec![("result", encode_raw(&f.raw)), ("count", int(f.count)), ("deviation", float(f.deviation)), ("max_deviation", float(f.max_deviation)), ("run_back", float(f.run_back))])
     });
     obj(vec![
         ("type", string("update")),
@@ -477,6 +477,7 @@ pub fn parse(text: &str) -> Result<Message> {
                         count: f.count("count")?,
                         deviation: f.float("deviation")?,
                         max_deviation: f.float("max_deviation")?,
+                        run_back: f.float("run_back")?,
                     })
                 }
             },
@@ -705,6 +706,35 @@ mod tests {
         }
         // Nothing finished and no fit it was in: nothing to keep.
         assert_eq!(stopped_search(vec![], None, 1e-6, 0, 0.0), None);
+    }
+
+    /// A search stopped after a fit whose deviations keep within the
+    /// tolerance but whose curve runs back on itself by more than it (e472
+    /// with 10 and with 9 control points a section) has met nothing, on the
+    /// desktop and as a window rebuilds it, and it ends on the fit that
+    /// misses least; stopped after the one with 8, whose run-back is within
+    /// the tolerance too, it ends on that one.
+    #[test]
+    fn a_stopped_search_meets_no_tolerance_with_a_fit_that_runs_back() {
+        use crate::optimize::stopped_search;
+        let parsed = crate::io::parse_airfoil_text(include_str!("../../tests/fixtures/e472-uiuc.dat"), Some("e472-uiuc.dat")).unwrap();
+        let airfoil = AirfoilData::new(parsed.coords, 2, "e472", "E472", 5).unwrap();
+        let tolerance = 2.5e-3;
+        let options = OptimizationConfig { tolerance: Some(tolerance), ..Default::default() };
+        for (refits, count, met) in [(1, 10, false), (2, 9, false), (3, 8, true)] {
+            let mut monitor = StopAfter { refits, finished: 0, sent: vec![] };
+            let stopped = run_optimization(&SplineConfig::default(), &options, &airfoil, &mut monitor).unwrap();
+            let search = stopped.search.clone().expect("a search");
+            assert!(search.deviation <= tolerance, "{refits} fits: {}", search.deviation);
+            assert_eq!((search.fits, search.count, search.met), (refits, count, met), "{refits} fits");
+            let mut arrived = Arrived::default();
+            for text in &monitor.sent {
+                let Message::Update(u) = parse(text).unwrap() else { panic!("an update") };
+                arrived.take(u);
+            }
+            let rebuilt = stopped_search(arrived.finished().to_vec(), None, tolerance, arrived.evaluations(), search.seconds);
+            assert_eq!(rebuilt.as_ref(), Some(&stopped), "{refits} fits");
+        }
     }
 
     fn config4() -> SplineConfig {

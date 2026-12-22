@@ -361,13 +361,13 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
 /// What a fit the browser's window ended mid-way keeps of what its worker
 /// reported (`arrived`), as a fit stopped on the desktop keeps it, cut
 /// short after `elapsed` seconds: of a tolerance search the fits it
-/// finished, whole ([`stopped_search`]: the fewest control points within
-/// the tolerance, else the closest, as its result, the others as its
+/// finished, whole ([`stopped_search`]: the fewest control points that
+/// meet the tolerance, else the closest, as its result, the others as its
 /// earlier fits); where it finished none, the fit it was in, as the search's
 /// only fit. That fit, and a fit of a fixed count, is the last step that
 /// came whole, after `iterations` iterations; as a search's fit, its count
-/// is the most control points of a section and its deviations are those
-/// its report measures. An error before the first step.
+/// is the most control points of a section and its deviations and run-back
+/// are those its report measures. An error before the first step.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arrived: &wire::Arrived, iterations: usize, elapsed: f64) -> Result<Outcome> {
     let before_first_step = || spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"));
@@ -399,7 +399,8 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
                 ToleranceMetric::RmsDeviation => report.rms_deviation,
             };
             let count = raw.section_control_points.iter().map(Vec::len).max().unwrap_or(0);
-            Some(SearchFit { raw: RawResult { seconds: Some(elapsed), ..raw }, count, deviation, max_deviation: report.max_deviation })
+            let run_back = report.run_back.flatten().map_or(0.0, |(_, distance)| distance);
+            Some(SearchFit { raw: RawResult { seconds: Some(elapsed), ..raw }, count, deviation, max_deviation: report.max_deviation, run_back })
         }
         _ => None,
     };
