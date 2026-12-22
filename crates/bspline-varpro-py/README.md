@@ -52,6 +52,7 @@ to (1, 0), as the app's Align to curve does) and
 `export(path, ...)`;
 `deviations` and `measure` are in the units of the points, and `export`'s `scale` multiplies the coordinates (for a fit at
 unit chord, the chord in `units`). Files are named by strings or `pathlib` paths. Points come back as NumPy arrays;
+Ctrl+C (in a notebook, Interrupt) ends a running fit;
 `continuity` is one spec for all junctions (`"G2"`) or one per junction
 (`["G2", "C1"]` or `"G2, C1"`). Tests: `pytest crates/bspline-varpro-py/tests` after
 `maturin develop`.

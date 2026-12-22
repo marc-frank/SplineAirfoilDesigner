@@ -1,6 +1,9 @@
 """The Python module: `maturin develop` in crates/bspline-varpro-py, then pytest."""
+import _thread
 import json
 import math
+import signal
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -363,6 +366,39 @@ def test_fit_to_tolerance_keeps_its_limits(naca2412):
     assert not fit.success
     assert fit.num_control_points == [9, 9]
     assert "section 1: 10 of at most 9" in fit.message
+
+
+@pytest.mark.parametrize("fitted", [
+    lambda points: bv.fit(bv.split_sections(points, 2), 60, knots="free", smoothing=0.0),
+    lambda points: bv.fit_to_tolerance(bv.split_sections(points, 2), 1e-6),
+    lambda points: bv.fit_airfoil(points, 1e-9, knots="free"),
+], ids=["fit", "fit_to_tolerance", "fit_airfoil"])
+def test_an_interrupt_ends_a_fit(naca2412, fitted):
+    # Ctrl+C, or a notebook's Interrupt, every 0.2 s while the fit runs. Its
+    # handler raises at the second: one that runs only once the fit has
+    # ended comes too late for that.
+    seen, ended = [], threading.Event()
+
+    def interrupted(signum, frame):
+        seen.append(signum)
+        if len(seen) == 2:
+            raise KeyboardInterrupt
+
+    def press():
+        while not ended.wait(0.2):
+            _thread.interrupt_main()
+
+    before = signal.signal(signal.SIGINT, interrupted)
+    presses = threading.Thread(target=press)
+    presses.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            fitted(naca2412)
+            ended.set()
+    finally:
+        ended.set()
+        presses.join()
+        signal.signal(signal.SIGINT, before)
 
 
 @pytest.mark.parametrize("call, message", [
