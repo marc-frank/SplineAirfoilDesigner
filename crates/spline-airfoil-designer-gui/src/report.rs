@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report, ReportRow};
+use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -16,14 +16,12 @@ use crate::app::App;
 use crate::explorer::Row;
 use crate::i18n::{s, t, tf};
 use crate::plots::{shape_plot, View};
-use crate::runs::tolerance_met;
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
 /// The report of the shown fit; `key` tells the fit it belongs to.
 pub struct ReportPanel {
     pub key: u64,
-    pub title: String,
     pub report: Report,
     /// The shape for its chart, measured when the chart is first drawn
     /// (`None` until then): the report keeps its maxima alone, and
@@ -468,6 +466,32 @@ struct Content {
     groups: Vec<Group>,
 }
 
+impl Content {
+    /// The content as text, to paste into a spreadsheet as cells: the title
+    /// and the lines under it, a line a fact (its label, a tab, its value
+    /// and in parentheses its note), then a table of the junctions, a line
+    /// each.
+    fn text(&self) -> String {
+        let mut lines = vec![self.title.clone()];
+        lines.extend(self.sub.iter().filter(|s| !s.is_empty()).cloned());
+        let (junctions, groups): (Vec<&Group>, Vec<&Group>) = self.groups.iter().partition(|g| g.name == "Junctions");
+        for f in groups.iter().flat_map(|g| &g.facts) {
+            let note = f.note.as_ref().map(|note| format!(" ({note})")).unwrap_or_default();
+            lines.push(format!("{}\t{}{note}", f.label, f.value));
+        }
+        for group in junctions {
+            // A head and the measures under it, a line; over them the
+            // measures' names.
+            let blocks: Vec<&[Fact]> = group.facts.chunk_by(|_, next| !next.head).collect();
+            let heads = blocks[0][1..].iter().map(|f| f.label.as_str());
+            lines.push(String::new());
+            lines.push(std::iter::once(group_label(group.name)).chain(heads).collect::<Vec<_>>().join("\t"));
+            lines.extend(blocks.iter().map(|b| std::iter::once(&b[0].label).chain(b[1..].iter().map(|f| &f.value)).cloned().collect::<Vec<_>>().join("\t")));
+        }
+        lines.join("\n") + "\n"
+    }
+}
+
 /// The airfoils a report names of a stored mix, the heaviest.
 const MIX_NAMED: usize = 5;
 
@@ -606,21 +630,13 @@ impl App {
         self.store.set_bool(&format!("report/open/{name}"), open);
     }
 
-    /// Copies the shown report to the clipboard as text. True when it is
-    /// copied.
+    /// Copies the shown report to the clipboard as text ([`Content::text`]).
+    /// True when it is copied.
     pub fn copy_report(&mut self, ctx: &egui::Context) -> bool {
-        let Some(panel) = &self.report_panel else { return false };
-        // A fit of no file and no name is titled as what it is.
-        let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
-        let run = self.reported_run().map(|(_, r)| r);
-        let curves = self.fit().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
-        // How far the curve runs back on itself, as the Deviation group
-        // says it.
-        let back = self.runs_back(&panel.report).map(|(_, distance, spot)| {
-            let after = tf("plots-runs-back-after", &[("place", spot.at().into())]);
-            ReportRow { label: s("plots-fact-runs-back"), value: format!("{} ({after})", number(distance, ".3e")), note: None }
-        });
-        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix), back.as_ref());
+        if self.fitting() || !self.ensure_report_panel() {
+            return false;
+        }
+        let text = self.report_content().text();
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
@@ -665,14 +681,11 @@ impl App {
             report = Some(measured);
             None
         };
-        // Empty without a file or a name: copied as "Fit report", in the
-        // language of the copy.
-        let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         let report = report.expect("made above");
         // Kept with the curve, so the verdict and the groups read it.
         self.keep_report(report.clone());
         let chord = Chord::of_curves(&curves);
-        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
+        self.report_panel = Some(ReportPanel { key, report, shape, view: View::default(), chord });
         true
     }
 
@@ -858,7 +871,7 @@ impl App {
             .filter(|s| SearchEnd::parse(&s.outcome.message).is_some_and(|end| end.runs_back()))
             .filter(|s| self.projects.search_result(s).map(|r| r.number) == run.map(|r| r.number))
             .and_then(|_| self.runs_back(report));
-        if let Some((t, metric)) = tolerance.filter(|(t, m)| back.is_some() || !tolerance_met(report, *t, *m)) {
+        if let Some((t, metric)) = tolerance.filter(|(t, m)| back.is_some() || !report.meets(*t, *m)) {
             let counts = crate::sidebar::count_text(&fit.section_counts());
             // What is off, by how much, and the point to show: the run-back,
             // the largest deviation and where, or the RMS.
@@ -1019,7 +1032,7 @@ impl App {
             });
         }
         if let Some((tolerance, metric)) = self.tolerance_of(report, run.as_ref()) {
-            let met = tolerance_met(report, tolerance, metric);
+            let met = report.meets(tolerance, metric);
             let (case, value) = match metric {
                 ToleranceMetric::MaxDeviation if at.is_some() => ("max-at", md.clone()),
                 ToleranceMetric::MaxDeviation => ("max", md.clone()),
@@ -1170,7 +1183,7 @@ impl App {
                     (true, _) if search.outcome.cancelled => {
                         // As the search judges a fit: its curve runs back by no more than the tolerance either.
                         let back = report.run_back.flatten().map_or(0.0, |(_, distance)| distance);
-                        let met = tolerance.is_some_and(|(t, metric)| tolerance_met(&report, t, metric) && back <= t);
+                        let met = tolerance.is_some_and(|(t, metric)| report.meets(t, metric) && back <= t);
                         tf(if met { "plots-what-search-cancelled-fewest" } else { "plots-what-search-cancelled-closest" }, &args)
                     }
                     (true, false) => tf("plots-what-search-not-reached", &args),
@@ -1222,7 +1235,7 @@ impl App {
         }
         if let Some((tol, metric)) = tolerance {
             // Of the deviation itself: a cancelled fit's last step may meet it.
-            let met = tolerance_met(&report, tol, metric);
+            let met = report.meets(tol, metric);
             let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
             let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
             deviation.push(Fact { alert: !met, ..fact(label, value) });
@@ -1369,13 +1382,13 @@ impl App {
         c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None, caution: None });
         // The shape.
         if let Some(s) = &report.shape {
-            let at_chord = |v: f64, x: f64| tf("plots-at-chord", &[("value", number(100.0 * v, ".1f").into()), ("x", number(100.0 * x, ".1f").into())]);
+            let at_chord = |v: f64, x: f64| tf("plots-at-chord", &[("value", number(100.0 * v, ".3f").into()), ("x", number(100.0 * x, ".1f").into())]);
             let mut facts = vec![
                 fact(t("plots-fact-max-thickness"), at_chord(s.max_thickness, s.max_thickness_x)),
                 fact(t("plots-fact-max-camber"), at_chord(s.max_camber, s.max_camber_x)),
             ];
-            if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius).filter(|r| *r != 0.0) {
-                facts.push(fact(t("plots-fact-leading-edge-radius"), number(r, ".6g")));
+            if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius) {
+                facts.push(fact(t("plots-fact-leading-edge-radius"), crate::mixing::radius_text(r, ".6g")));
             }
             let args = [
                 ("thickness", number(100.0 * s.max_thickness, ".1f").into()),

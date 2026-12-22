@@ -83,7 +83,6 @@ fn english_is_as_it_was() {
         assert_eq!(column.label(), column.name);
         assert_eq!(column.help(), column.tooltip, "{}", column.name);
     }
-    assert_eq!(crate::analysis::junction_columns(), crate::analysis::JUNCTION_COLUMNS);
     let finding = |mistake| Finding { mistake, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
     assert_eq!(finding(Mistake::Repeated { times: 1 }).description(), "Written twice in a row");
     assert_eq!(finding(Mistake::Repeated { times: 2 }).description(), "Written 3 times in a row");
@@ -91,16 +90,6 @@ fn english_is_as_it_was() {
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
     let r = report();
     assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
-    let text = r.text("e387", &[], false, None);
-    for line in [
-        "RMS tolerance\t1.000e-04 (met)",
-        "Rounding error of the data\t3.50e-04 (tolerance is below the data rounding)",
-        "Leading-edge radius\tsharp",
-        "Max thickness\t12.000% at 30.0% chord",
-        "Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds",
-    ] {
-        assert!(text.lines().any(|l| l == line), "{line:?} in {text}");
-    }
     assert_eq!(
         SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None }.stored(),
         "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570."
@@ -132,12 +121,8 @@ fn search_messages_are_stored_in_english_and_read_back() {
 fn the_texts_come_from_the_catalog() {
     with_locale(Locale::Pseudo, || {
         let r = report();
-        for row in r.rows(None) {
-            assert!(outside_markers(row.label).is_empty(), "{}", row.label);
-        }
         let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic() && *c != 'e').collect::<String>();
         assert_eq!(letters(&r.summary_line()), "");
-        assert_eq!(letters(&r.text("", &[], false, None)), "ΔκΔdκds");
         for column in &COLUMNS {
             assert!(outside_markers(column.label()).is_empty(), "{}", column.name);
             assert!(outside_markers(column.help()).is_empty(), "{}", column.name);
@@ -155,8 +140,6 @@ fn german_says_it_in_german() {
         assert_eq!(COLUMNS[crate::runs_table::RUN_COLUMN].label(), "Lauf");
         assert_eq!(ToleranceMetric::MaxDeviation.label(), "Maximale Abweichung");
         assert_eq!(ToleranceMetric::MaxDeviation.name(), "Max deviation");
-        let r = report();
-        assert!(r.text("e387", &[], false, None).lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387", &[], false, None));
         let finding =
             Finding { mistake: Mistake::Repeated { times: 1 }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
         assert_eq!(finding.description(), "Steht zweimal hintereinander");

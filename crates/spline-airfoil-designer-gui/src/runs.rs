@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 use spline_airfoil_designer::formatting::{decimal_point, number};
-use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::project::{Run, Search};
 pub use spline_airfoil_designer::runs_table::{
     alignment, column_named, default_order, row, Cell, Of, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
@@ -79,15 +78,6 @@ impl Attention {
     }
 }
 
-/// Whether a fit keeps within the tolerance `t` of what it limits.
-pub fn tolerance_met(report: &spline_airfoil_designer::analysis::Report, t: f64, metric: ToleranceMetric) -> bool {
-    let value = match metric {
-        ToleranceMetric::MaxDeviation => report.max_deviation,
-        ToleranceMetric::RmsDeviation => report.rms_deviation,
-    };
-    value <= t * (1.0 + 1e-9)
-}
-
 /// What a run's lamp says, as the report's verdict judges the run: failed
 /// (no finite deviation), cancelled, its own tolerance missed, or not
 /// converged. A mix is not judged: nothing solved it or fitted it to
@@ -110,7 +100,7 @@ pub fn run_attention(run: &Run) -> Option<Attention> {
     }
     let o = &run.optimization_config;
     if let (None, Some(t), Some(report)) = (run.search, o.tolerance, &r.report) {
-        if t > 0.0 && !tolerance_met(report, t, o.tolerance_metric) {
+        if t > 0.0 && !report.meets(t, o.tolerance_metric) {
             return Some(Attention::Missed);
         }
     }

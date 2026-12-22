@@ -549,17 +549,14 @@ impl Report {
         self == other || format!("{self:?}") == format!("{other:?}")
     }
 
-    /// The value its tolerance limits.
-    pub fn target(&self) -> f64 {
-        match self.tolerance_metric {
+    /// Whether the fit keeps within `tolerance` (in chords) of what `metric`
+    /// limits.
+    pub fn meets(&self, tolerance: f64, metric: ToleranceMetric) -> bool {
+        let value = match metric {
             ToleranceMetric::MaxDeviation => self.max_deviation,
             ToleranceMetric::RmsDeviation => self.rms_deviation,
-        }
-    }
-
-    /// Whether the fit is within its tolerance (`None` without one).
-    pub fn within_tolerance(&self) -> Option<bool> {
-        self.tolerance.filter(|t| *t != 0.0).map(|t| self.target() <= t * (1.0 + 1e-9))
+        };
+        value <= tolerance * (1.0 + 1e-9)
     }
 
     /// One line for the status bar.
@@ -580,118 +577,6 @@ impl Report {
                 ToleranceMetric::RmsDeviation => crate::i18n::tf("core-summary-rms-tolerance", &args(Some(t))),
             },
         }
-    }
-
-    /// The report's rows, as [`Self::text`] gives them: what is measured
-    /// against the points fitted, then `run_back`, the window's row of
-    /// [`Self::run_back`], which says its place by the airfoil's points,
-    /// then what is measured of the curve itself.
-    pub fn rows(&self, run_back: Option<&ReportRow>) -> Vec<ReportRow> {
-        let mut rows = self.deviation_rows();
-        rows.extend(run_back.cloned());
-        rows.extend(self.curve_rows());
-        rows
-    }
-
-    /// What is measured against the points fitted: the deviations, the
-    /// tolerance and the points' rounding.
-    fn deviation_rows(&self) -> Vec<ReportRow> {
-        let mut rows = vec![
-            ReportRow::new(crate::i18n::s("core-report-max-deviation"), number(self.max_deviation, ".3e")),
-            ReportRow::new(crate::i18n::s("core-report-rms-deviation"), number(self.rms_deviation, ".3e")),
-            ReportRow::new(
-                crate::i18n::s("core-report-max-per-section"),
-                self.section_max_deviation.iter().map(|d| number(*d, ".2e")).collect::<Vec<_>>().join(", "),
-            ),
-        ];
-        let tolerance = self.tolerance.filter(|t| *t != 0.0);
-        if let Some(t) = tolerance {
-            let met = self.within_tolerance() == Some(true);
-            rows.push(ReportRow {
-                label: match self.tolerance_metric {
-                    ToleranceMetric::MaxDeviation => crate::i18n::s("core-report-tolerance"),
-                    ToleranceMetric::RmsDeviation => crate::i18n::s("core-report-rms-tolerance"),
-                },
-                value: number(t, ".3e"),
-                note: Some(if met {
-                    Note::Ok(crate::i18n::s("core-report-met"))
-                } else {
-                    Note::Warn(crate::i18n::s("core-report-not-met"))
-                }),
-            });
-        }
-        if let Some(floor) = self.precision_floor.filter(|f| *f != 0.0) {
-            let below = tolerance.is_some_and(|t| t < floor);
-            rows.push(ReportRow {
-                label: crate::i18n::s("core-report-rounding"),
-                value: number(floor, ".2e"),
-                note: below.then(|| Note::Warn(crate::i18n::s("core-report-below-rounding"))),
-            });
-        }
-        rows
-    }
-
-    /// What is measured of the curve itself.
-    fn curve_rows(&self) -> Vec<ReportRow> {
-        let join = |values: &[usize]| values.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
-        let mut rows = vec![
-            ReportRow::new(crate::i18n::s("core-report-degree"), self.degree.to_string()),
-            ReportRow::new(crate::i18n::s("core-report-control-points"), self.control_points.to_string()),
-            ReportRow::new(crate::i18n::s("core-report-control-points-per-section"), join(&self.section_control_points)),
-            ReportRow::new(crate::i18n::s("core-report-interior-knots"), join(&self.section_interior_knots)),
-        ];
-        if let Some(f) = &self.fairness {
-            rows.extend([
-                ReportRow::new(crate::i18n::s("core-report-max-curvature"), number(f.max_curvature, ".4g")),
-                ReportRow::new(crate::i18n::s("core-report-curvature-extrema"), f.curvature_extrema.to_string()),
-                ReportRow::new(crate::i18n::s("core-report-roughness"), number(f.roughness, ".4g")),
-            ]);
-            // A radius of 0 is a sharp leading edge. Reports saved before,
-            // by this app or by Python, never hold 0: they took the
-            // radius of one side, 1/κ.
-            match f.leading_edge_radius {
-                Some(0.0) => {
-                    rows.push(ReportRow::new(crate::i18n::s("core-report-le-radius"), crate::i18n::t("core-report-le-radius-sharp")))
-                }
-                Some(r) => rows.push(ReportRow::new(crate::i18n::s("core-report-le-radius"), number(r, ".6g"))),
-                None => {}
-            }
-        }
-        if let Some(s) = &self.shape {
-            let at_chord = |v: f64, x: f64| {
-                crate::i18n::tf(
-                    "core-report-at-chord",
-                    &[("value", number(100.0 * v, ".3f").into()), ("at", number(100.0 * x, ".1f").into())],
-                )
-            };
-            rows.push(ReportRow::new(crate::i18n::s("core-report-max-thickness"), at_chord(s.max_thickness, s.max_thickness_x)));
-            rows.push(ReportRow::new(crate::i18n::s("core-report-max-camber"), at_chord(s.max_camber, s.max_camber_x)));
-        }
-        rows
-    }
-
-    /// The report as text: `title`, then a line per row (label, tab,
-    /// value and its note in parentheses), then the junction table with tab
-    /// separated columns; it pastes into a spreadsheet as cells. `curves`
-    /// are the fit's ([`Self::resolved_junctions`]); `run_back` is the row
-    /// of the run-back ([`Self::rows`]). Of a mix (`of_mix`), which was
-    /// fitted to no points, without the deviations and the run-back.
-    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool, run_back: Option<&ReportRow>) -> String {
-        let mut lines = vec![title.to_string()];
-        for row in if of_mix { self.curve_rows() } else { self.rows(run_back) } {
-            let note = match row.note {
-                Some(Note::Ok(t) | Note::Warn(t)) => format!(" ({t})"),
-                None => String::new(),
-            };
-            lines.push(format!("{}\t{}{note}", row.label, row.value));
-        }
-        let junctions = self.junction_rows(curves);
-        if !junctions.is_empty() {
-            lines.push(String::new());
-            lines.push(junction_columns().join("\t"));
-            lines.extend(junctions.iter().map(|r| r.join("\t")));
-        }
-        lines.join("\n") + "\n"
     }
 
     /// The junctions as they are shown, of `curves`, the fit's the report
@@ -743,41 +628,6 @@ pub fn jump_text(v: f64, spec: &str) -> String {
         "0".into()
     } else {
         number(v, spec)
-    }
-}
-
-/// Header of [`Report::junction_rows`], in English.
-pub const JUNCTION_COLUMNS: [&str; 5] = ["Junction", "Gap", "Tangent angle", "Δκ", "Δ dκ/ds"];
-
-/// Header of [`Report::junction_rows`] in the active language.
-pub fn junction_columns() -> [&'static str; 5] {
-    [
-        crate::i18n::s("core-junction-column-junction"),
-        crate::i18n::s("core-junction-column-gap"),
-        crate::i18n::s("core-junction-column-tangent-angle"),
-        JUNCTION_COLUMNS[3],
-        JUNCTION_COLUMNS[4],
-    ]
-}
-
-/// A remark after a report value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Note {
-    Ok(&'static str),
-    Warn(&'static str),
-}
-
-/// A labelled value of the report window.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ReportRow {
-    pub label: &'static str,
-    pub value: String,
-    pub note: Option<Note>,
-}
-
-impl ReportRow {
-    fn new(label: &'static str, value: String) -> Self {
-        ReportRow { label, value, note: None }
     }
 }
 
@@ -953,7 +803,6 @@ mod tests {
             let raw = report.fairness.as_ref().unwrap().junctions[0];
             assert!(raw.curvature_jump > 0.0 || raw.curvature_slope_jump > 0.0, "noise: {raw:?}");
             assert_eq!(report.junction_rows(&curves), [["1", "0", "0°", "0", "0"]], "{scale} {offset}: {raw:?}");
-            assert!(report.text("", &curves, false, None).ends_with("\n1\t0\t0°\t0\t0\n"));
             // The log's cells hold what was measured, its texts say 0.
             let logged = |fit: &FitResult, report: Report| {
                 let result = FitResult { report: Some(report), ..fit.clone() };
@@ -1072,27 +921,6 @@ mod tests {
         assert!(close(s.max_thickness, 0.120047, 1e-4) && close(s.max_thickness_x, 0.29873, 1e-3), "{s:?}");
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
-        // As text: the title, a tab between label and value, the junction table.
-        let text = r.text("NACA 2412", &fit.curves(), false, None);
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "NACA 2412");
-        assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");
-        assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
-        assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
-        assert!(text.ends_with('\n'));
-        // The row of how far the curve runs back on itself, which the
-        // window words, comes after its own deviation rows, before the curve's.
-        let back = ReportRow { label: "Runs back", value: "4.469e-02".into(), note: None };
-        let with = r.text("NACA 2412", &fit.curves(), false, Some(&back));
-        let lines: Vec<&str> = with.lines().collect();
-        let at = |label: &str| lines.iter().position(|l| l.split('\t').next() == Some(label)).unwrap_or_else(|| panic!("{label} in {with}"));
-        assert!(at("Rounding error of the data") < at("Runs back") && at("Runs back") + 1 == at("Degree"), "{with}");
-        assert_eq!(lines[at("Runs back")], "Runs back\t4.469e-02");
-        // Of a mix, without what is measured against the points.
-        let of_mix = r.text("NACA 2412", &fit.curves(), true, Some(&back));
-        assert!(!of_mix.contains("Runs back"), "{of_mix}");
-        assert_eq!(of_mix.lines().nth(1).map(|l| l.split('\t').next().unwrap()), Some("Degree"), "{of_mix}");
-        assert!(!of_mix.contains("eviation") && !of_mix.contains("ounding") && text.ends_with(of_mix.strip_prefix("NACA 2412").unwrap()), "{of_mix}");
 
         let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..crate::optimize::tests::reference_config() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };
@@ -1316,9 +1144,7 @@ mod tests {
         assert!(searched.iter().all(|&d| d == f64::INFINITY));
         assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));
         assert_eq!(r.section_max_deviation, [f64::INFINITY; 2]);
-        assert_eq!(r.within_tolerance(), Some(false));
-        let rms = fit_report_for(&airfoil.sections, &fit, Some(6), Some(1e-3), ToleranceMetric::RmsDeviation);
-        assert_eq!(rms.within_tolerance(), Some(false));
+        assert!(!r.meets(1e-3, ToleranceMetric::MaxDeviation) && !r.meets(1e-3, ToleranceMetric::RmsDeviation));
         let points = airfoil.coordinates.clone();
         let other_cut = vec![points[..=10].to_vec(), points[10..30].to_vec(), points[29..].to_vec()];
         let other = fit_report(&other_cut, &fit, Some(6), Some(1e-3));
@@ -1473,43 +1299,5 @@ mod tests {
         for (x, y) in reversed.section_max_deviation.iter().rev().zip(&r.section_max_deviation) {
             assert!((x - y).abs() < 1e-15, "{:?} {:?}", reversed.section_max_deviation, r.section_max_deviation);
         }
-    }
-
-    /// A radius of 0 is a sharp leading edge, and the report says so; no
-    /// radius, no row.
-    #[test]
-    fn a_sharp_leading_edge_is_reported_as_sharp() {
-        let fairness = |radius: Option<f64>| FairnessReport {
-            version: FAIRNESS_VERSION,
-            curvature_extrema: 1,
-            inflections: None,
-            roughness: 1.0,
-            max_curvature_slope: 1.0,
-            max_curvature: 1.0,
-            junctions: vec![],
-            leading_edge_radius: radius,
-        };
-        let report = |radius: Option<f64>| Report {
-            max_deviation: 1e-6,
-            worst_point: None,
-            run_back: Some(None),
-            rms_deviation: 1e-7,
-            section_max_deviation: vec![1e-6],
-            control_points: 10,
-            section_control_points: vec![10],
-            section_interior_knots: vec![4],
-            degree: 5,
-            tolerance: None,
-            tolerance_metric: ToleranceMetric::MaxDeviation,
-            precision_floor: None,
-            fairness: Some(fairness(radius)),
-            shape: None,
-            shape_measured: true,
-        };
-        let row = |radius: Option<f64>| report(radius).rows(None).into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
-        assert_eq!(row(Some(0.0)).as_deref(), Some("sharp"));
-        assert_eq!(row(Some(0.0157)).as_deref(), Some("0.0157"));
-        assert_eq!(row(Some(f64::INFINITY)).as_deref(), Some("inf"));
-        assert_eq!(row(None), None);
     }
 }

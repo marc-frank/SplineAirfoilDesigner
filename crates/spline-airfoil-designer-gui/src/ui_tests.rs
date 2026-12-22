@@ -429,7 +429,7 @@ fn light_theme_and_dialogs() {
     h.run_steps(4);
     shot(&mut h, "6r_report");
     assert!(h.state().report_column && h.state().report_tab == 0 && h.state().regions.report.is_some());
-    assert!(h.state().report_panel.as_ref().is_some_and(|r| r.title == "naca0012"));
+    assert!(h.state_mut().report_sub()[0].starts_with("naca0012, "));
     assert!(!h.state().modal_open(), "no window of its own");
     // The shape is a group of the report, with its chart.
     h.state_mut().store.set_bool("report/open/Shape", true);
@@ -2694,6 +2694,18 @@ pub(crate) fn copied(h: &mut Harness<'static, App>) -> Vec<String> {
         .collect();
     h.run_steps(2);
     texts
+}
+
+/// The text Copy of the report puts on the clipboard.
+pub(crate) fn copied_report(h: &mut Harness<'static, App>) -> String {
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().copy_report(&ctx));
+    h.step();
+    let text = h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    });
+    text.expect("the report copied")
 }
 
 /// Drags the pointer from one point to another.
@@ -21189,16 +21201,9 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     assert!(verdict.short.starts_with("Within ") && verdict.lamp.is_none(), "{}", verdict.short);
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t.ends_with(", met")) && !texts.iter().any(|t| t.ends_with(", not met")) && texts.iter().any(|t| t == "Runs back"), "{texts:?}");
-    let ctx = h.ctx.clone();
-    assert!(h.state_mut().copy_report(&ctx));
-    h.step();
-    let copied = h.output().platform_output.commands.iter().find_map(|c| match c {
-        egui::OutputCommand::CopyText(text) => Some(text.clone()),
-        _ => None,
-    });
-    let copied = copied.expect("the report copied");
-    assert!(copied.lines().any(|l| l.starts_with("Tolerance\t") && l.ends_with(" (met)")), "{copied}");
-    let back = format!("Runs back\t{} (after the point at x", spline_airfoil_designer::formatting::number(distance, ".3e"));
+    let copied = copied_report(&mut h);
+    assert!(copied.lines().any(|l| l.starts_with("Tolerance\t") && l.ends_with(", met")), "{copied}");
+    let back = format!("Runs back\t{} (after the point at x", value);
     assert!(copied.lines().any(|l| l.starts_with(&back)), "{back} in {copied}");
     // NACA 2412 with the same settings runs forward: nothing said.
     h.state_mut().new_naca_airfoil("2412", 81, true);
