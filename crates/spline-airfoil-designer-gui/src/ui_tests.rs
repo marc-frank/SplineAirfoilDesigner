@@ -13128,15 +13128,18 @@ fn until_a_live_step_of_fit(h: &mut Harness<'static, App>, fit: usize) -> bool {
 /// mode (where the solver waits for each step to be drawn) its stems follow
 /// every step, from the step's own foot points, while the outline's shape
 /// (the stations, the curvature's reference, the axis) is measured at most
-/// ten times a second.
+/// ten times a second, here of the window's clock, which goes on by a
+/// sixtieth of a second a frame.
 #[test]
 fn the_trace_keeps_up_with_a_detailed_fit() {
-    let mut h = harness();
+    let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
     h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     let shapes = h.state().trace.shapes;
     let start = std::time::Instant::now();
+    let clock = |h: &Harness<'static, App>| h.ctx.input(|i| i.time);
+    let began = clock(&h);
     h.state_mut().on_fit();
     let mut steps = 0;
     let mut generation = h.state().main_plot.generation();
@@ -13149,7 +13152,7 @@ fn the_trace_keeps_up_with_a_detailed_fit() {
             assert_eq!(app.trace.drawn.generation, generation, "the stems are of the step on the profile");
         }
     }
-    let elapsed = start.elapsed().as_millis() as usize;
+    let elapsed = ((clock(&h) - began) * 1000.0) as usize;
     let measured = h.state().trace.shapes - shapes;
     finish(&mut h);
     assert!(steps > 5, "{steps} steps");
@@ -17856,7 +17859,7 @@ fn a_run_without_a_report_is_measured() {
 /// new data lack, and the window panicked).
 #[test]
 fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
-    let mut h = harness();
+    let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
     for (code, points) in [("2412", 61), ("0012", 31)] {
         h.state_mut().new_naca_airfoil(code, points, true);
         h.run_steps(2);
@@ -17895,6 +17898,7 @@ fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
     }
     assert!(more > fewer, "the held key reached the airfoil of more points ({more} against {fewer})");
     assert_eq!(points(&h), fewer, "and came back");
+    assert!(!h.state().trace.shape_is_current(), "with a shape kept");
 }
 
 /// Holding Down in the log steps faster than the trace measures a run's
@@ -17903,7 +17907,9 @@ fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
 /// shown once the key is let go.
 #[test]
 fn a_held_key_steps_without_measuring_every_run_s_shape() {
-    let mut h = harness();
+    // The window's clock goes on by a sixtieth of a second a frame, however
+    // long the computer takes for one (review finding 853).
+    let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     for count in [8, 9, 10, 11, 12] {
@@ -17923,18 +17929,18 @@ fn a_held_key_steps_without_measuring_every_run_s_shape() {
     };
     let (shapes, shown) = (h.state().trace.shapes, h.state().shown_run());
     for _ in 0..4 {
+        // Longer than the tenth of a second a shape is kept for, as on a
+        // busy computer.
+        std::thread::sleep(Duration::from_millis(120));
         repeat(&mut h);
     }
     assert_ne!(h.state().shown_run(), shown, "the held key stepped");
-    // (One shape a tenth of a second: fewer than the steps, however slow
-    // the machine's frames are below that.)
-    assert!(h.state().trace.shapes - shapes < 4, "fewer shapes than steps while the key repeats ({})", h.state().trace.shapes - shapes);
-    // Let go: the run shown gets its own shape, measured at most once more
-    // (none where the last held step already found its tenth of a second
-    // up, as on a slow machine).
+    // One shape a tenth of a second: the four steps take less.
+    assert!(h.state().trace.shapes - shapes <= 1, "fewer shapes than steps while the key repeats ({})", h.state().trace.shapes - shapes);
+    // Let go: the run shown gets its own shape once its tenth of a second
+    // is up, measured once.
     let held = h.state().trace.shapes;
-    std::thread::sleep(Duration::from_millis(120));
-    h.run_steps(2);
+    h.run_steps(7);
     assert!(h.state().trace.shapes - held <= 1, "measured at most once after the key is let go ({})", h.state().trace.shapes - held);
     assert!(h.state().trace.shape_is_current(), "the run shown has its own shape once the key is let go");
     h.run_steps(2);
