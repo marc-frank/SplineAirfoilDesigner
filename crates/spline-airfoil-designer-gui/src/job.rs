@@ -200,6 +200,8 @@ pub struct Outcome {
     pub fit: FitResult,
     /// The earlier fits of a tolerance search, each with its report.
     pub earlier: Vec<FitResult>,
+    /// The fit was cancelled, or the search it is the result of
+    /// ([`RawResult::cancelled`]).
     pub cancelled: bool,
     pub elapsed: f64,
 }
@@ -331,8 +333,7 @@ impl FitJob {
 fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, mut monitor: Progress) -> Result<Outcome> {
     let start = Instant::now();
     let raw = run_optimization(&config, &options, &airfoil, &mut monitor)?;
-    let cancelled = monitor.live.cancelled();
-    outcome(&options, &airfoil, raw, None, start.elapsed().as_secs_f64(), cancelled)
+    outcome(&options, &airfoil, raw, None, start.elapsed().as_secs_f64())
 }
 
 /// A finished fit with its report (and its earlier fits' reports): those
@@ -340,10 +341,10 @@ fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData,
 /// fit and each earlier fit), else measured here, on its thread. What a
 /// report echoes of the fit and its settings is filled here
 /// ([`spline_airfoil_designer::analysis::Report::echo`]).
-fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, measured: Option<Vec<Report>>, elapsed: f64, cancelled: bool) -> Result<Outcome> {
+fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, measured: Option<Vec<Report>>, elapsed: f64) -> Result<Outcome> {
     let mut measured = measured.filter(|m| m.len() == 1 + raw.earlier.len()).map(Vec::into_iter);
-    let mut fit_of = |r: &RawResult, elapsed: f64, cancelled: bool| -> Result<FitResult> {
-        let mut fit = r.fit_result(elapsed, cancelled)?;
+    let mut fit_of = |r: &RawResult, elapsed: f64| -> Result<FitResult> {
+        let mut fit = r.fit_result(elapsed)?;
         let report = match measured.as_mut().and_then(Iterator::next) {
             Some(mut report) => {
                 report.echo(&fit, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
@@ -354,8 +355,9 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
         fit.report = Some(report);
         Ok(fit)
     };
-    let fit = fit_of(&raw, elapsed, cancelled)?;
-    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0), false)).collect::<Result<_>>()?;
+    let fit = fit_of(&raw, elapsed)?;
+    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0))).collect::<Result<_>>()?;
+    let cancelled = raw.cancelled();
     Ok(Outcome { raw, fit, earlier, cancelled, elapsed })
 }
 
@@ -382,6 +384,7 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         iterations,
         evaluations: u.evaluations,
         success: false,
+        stopped: true,
         // What the library says of a fit stopped on the desktop, so a
         // cancelled run holds the same on either.
         message: spline_airfoil_designer::bspline_varpro::STOPPED.into(),
@@ -390,11 +393,11 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         search: None,
     });
     let Some(tolerance) = options.tolerance.filter(|_| options.optimizer == OptimizerType::VarPro) else {
-        return outcome(options, airfoil, step.ok_or_else(before_first_step)?, None, elapsed, true);
+        return outcome(options, airfoil, step.ok_or_else(before_first_step)?, None, elapsed);
     };
     let partial = match step {
         Some(raw) if arrived.finished().is_empty() => {
-            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed, true)?, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
+            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed)?, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
             let deviation = match options.tolerance_metric {
                 ToleranceMetric::MaxDeviation => report.max_deviation,
                 ToleranceMetric::RmsDeviation => report.rms_deviation,
@@ -406,7 +409,7 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         _ => None,
     };
     let raw = stopped_search(arrived.finished().to_vec(), partial, tolerance, arrived.evaluations(), elapsed).ok_or_else(before_first_step)?;
-    outcome(options, airfoil, raw, None, elapsed, true)
+    outcome(options, airfoil, raw, None, elapsed)
 }
 
 /// The browser's fit: a web worker and what it sent so far.
@@ -576,7 +579,7 @@ mod browser {
                         let elapsed = s.monitor.start.elapsed().as_secs_f64();
                         let done = result
                             .map_err(spline_airfoil_designer::Error::new)
-                            .and_then(|f| outcome(&s.options, &s.airfoil, f.raw, Some(f.reports), elapsed, false));
+                            .and_then(|f| outcome(&s.options, &s.airfoil, f.raw, Some(f.reports), elapsed));
                         s.done = Some(done);
                         answered = true;
                     }

@@ -262,6 +262,8 @@ plots-what-search-ended =
        *[max] Tolerance search { $search } ended on this fit: the fewest control points that keep every point within { $tolerance }.
     }
 plots-what-search-cancelled = Tolerance search { $search } was cancelled on this fit.
+plots-what-search-cancelled-fewest = Tolerance search { $search } was cancelled. Of the fits it finished, this one has the fewest control points within { $tolerance }.
+plots-what-search-cancelled-closest = Tolerance search { $search } was cancelled. Of the fits it finished, this one comes closest to { $tolerance }.
 plots-what-search-not-reached = Tolerance search { $search } ended on this fit without reaching { $tolerance }.
 plots-what-search-one-of = One of the fits of tolerance search { $search }: { $counts } control points.
 plots-what-tolerance-fit =

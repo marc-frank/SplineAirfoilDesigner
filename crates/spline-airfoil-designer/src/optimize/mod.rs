@@ -72,6 +72,10 @@ pub struct RawResult {
     pub iterations: usize,
     pub evaluations: usize,
     pub success: bool,
+    /// Stopped part way by its monitor: its curves are the last step's. Of
+    /// a tolerance search it is the fit's own: a stopped search ends on a
+    /// fit it finished, where it finished one ([`stopped_search`]).
+    pub stopped: bool,
     pub message: String,
     /// Seconds from the start of the search to the end of this fit (fits
     /// of a tolerance search only).
@@ -93,12 +97,18 @@ impl RawResult {
         }
     }
 
-    /// The fit it is as a run keeps it, ended after `elapsed` seconds
-    /// (`cancelled`: cut short, and so not converged), without its report.
+    /// Whether what was run was cancelled: this fit, or the tolerance
+    /// search it is the result of.
+    pub fn cancelled(&self) -> bool {
+        self.stopped || self.search.as_ref().is_some_and(|s| s.message == SearchEnd::Stopped.stored())
+    }
+
+    /// The fit it is as a run keeps it, ended after `elapsed` seconds (one
+    /// stopped part way is cancelled, and not converged), without its report.
     /// A fit without knots of its own (Direct LSQ) gets the open uniform
     /// ones; a section with no more control points than its degree has
     /// none, and is no fit to keep.
-    pub fn fit_result(&self, elapsed: f64, cancelled: bool) -> Result<crate::models::FitResult> {
+    pub fn fit_result(&self, elapsed: f64) -> Result<crate::models::FitResult> {
         Ok(crate::models::FitResult {
             section_control_points: self.section_control_points.clone(),
             // Its own: a fit of a Bezier search has the degree of its count.
@@ -107,8 +117,8 @@ impl RawResult {
             num_iterations: self.iterations,
             num_evaluations: self.evaluations,
             elapsed_seconds: elapsed,
-            converged: self.success && !cancelled,
-            cancelled,
+            converged: self.success && !self.stopped,
+            cancelled: self.stopped,
             section_knots: self.knots()?,
             report: None,
             rms_error: self.rms_error,
@@ -124,7 +134,7 @@ impl RawResult {
         std::iter::once(self)
             .chain(&self.earlier)
             .map(|r| {
-                let fit = r.fit_result(0.0, false)?;
+                let fit = r.fit_result(0.0)?;
                 Ok(crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric))
             })
             .collect()
@@ -979,7 +989,7 @@ pub(crate) mod tests {
         points.extend((1..=20).map(|i| Vec2::new(r6(i as f64 / 20.0), 0.0)));
         let config = SplineConfig::default();
         let airfoil = cut(points, &config);
-        let fit = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+        let fit = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
         let measure = || crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
         let report = measure();
         // The shortest of three, as another program can hold one up.
@@ -1013,7 +1023,7 @@ pub(crate) mod tests {
             let config = SplineConfig { num_sections, num_control_points, ..Default::default() };
             let airfoil = cut(parsed.coords.clone(), &config);
             let options = OptimizationConfig { smoothing_weight, ..Default::default() };
-            let fit = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+            let fit = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
             let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
             assert!(report.rms_deviation <= fit.rms_error * (1.0 + 1e-6), "{file}: {:e} beside {:e}", report.rms_deviation, fit.rms_error);
             let dense: Vec<Vec2> = fit.curves().iter().flat_map(|c| (0..=200_000).map(|k| c.point(k as f64 / 200_000.0)).collect::<Vec<_>>()).collect();
@@ -1042,7 +1052,7 @@ pub(crate) mod tests {
         let fixed = OptimizationConfig::default();
         let raw = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap();
         assert!(raw.success, "{}", raw.message);
-        let fit = raw.fit_result(0.0, false).unwrap();
+        let fit = raw.fit_result(0.0).unwrap();
         let curves = fit.curves();
         let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
         let (point, back) = crate::analysis::run_back(&airfoil.coordinates, &curves).expect("it runs back");
@@ -1072,14 +1082,14 @@ pub(crate) mod tests {
             let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
             let outcome = found.search.clone().unwrap();
             let counts: Vec<usize> = found.earlier.iter().map(|f| f.section_control_points[0].len()).collect();
-            let ended = crate::analysis::run_back(&airfoil.coordinates, &found.fit_result(0.0, false).unwrap().curves());
+            let ended = crate::analysis::run_back(&airfoil.coordinates, &found.fit_result(0.0).unwrap().curves());
             assert!(outcome.count != 10 && counts.first() == Some(&10), "{factor}: {} {counts:?}", outcome.message);
             assert!(!outcome.met || ended.is_none_or(|(_, back)| back <= tolerance), "{factor}: {ended:?}");
             assert!(outcome.met && outcome.count == ends_on, "{factor}: {} {}", outcome.count, outcome.message);
         }
         // NACA 2412, the same settings: no fold.
         let naca = naca2412();
-        let plain = run_optimization(&config, &fixed, &naca, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+        let plain = run_optimization(&config, &fixed, &naca, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
         assert_eq!(crate::analysis::run_back(&naca.coordinates, &plain.curves()), None);
     }
 
@@ -1103,14 +1113,14 @@ pub(crate) mod tests {
             let config = SplineConfig::default();
             let airfoil = cut(parsed.coords.clone(), &config);
             let fixed = OptimizationConfig::default();
-            let fit = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+            let fit = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
             assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &fit.curves()), None, "{file}");
             let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
             let search = OptimizationConfig { tolerance: Some(2.0 * report.max_deviation), ..fixed.clone() };
             let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
             let outcome = found.search.clone().unwrap();
             for one in found.earlier.iter().chain([&found]) {
-                let curves = one.fit_result(0.0, false).unwrap().curves();
+                let curves = one.fit_result(0.0).unwrap().curves();
                 assert_eq!(crate::analysis::run_back(&airfoil.coordinates, &curves), None, "{file}");
             }
             assert!(outcome.met && outcome.count == count, "{file}: {} {}", outcome.count, outcome.message);

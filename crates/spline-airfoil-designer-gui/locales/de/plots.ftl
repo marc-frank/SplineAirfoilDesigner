@@ -271,6 +271,8 @@ plots-what-search-ended =
        *[max] Toleranzsuche { $search } endete mit dieser Anpassung: die kleinste Anzahl Kontrollpunkte, mit der jeder Punkt innerhalb von { $tolerance } bleibt.
     }
 plots-what-search-cancelled = Toleranzsuche { $search } wurde bei dieser Anpassung abgebrochen.
+plots-what-search-cancelled-fewest = Toleranzsuche { $search } wurde abgebrochen. Von ihren abgeschlossenen Anpassungen hat diese die wenigsten Kontrollpunkte innerhalb von { $tolerance }.
+plots-what-search-cancelled-closest = Toleranzsuche { $search } wurde abgebrochen. Von ihren abgeschlossenen Anpassungen kommt diese { $tolerance } am nächsten.
 plots-what-search-not-reached = Toleranzsuche { $search } endete mit dieser Anpassung, ohne { $tolerance } zu erreichen.
 plots-what-search-one-of = Eine der Anpassungen der Toleranzsuche { $search }: { $counts } Kontrollpunkte.
 plots-what-tolerance-fit =

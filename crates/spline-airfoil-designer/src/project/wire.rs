@@ -517,6 +517,7 @@ fn encode_raw(r: &RawResult) -> Json {
         ("iterations", int(r.iterations)),
         ("evaluations", int(r.evaluations)),
         ("success", Json::Bool(r.success)),
+        ("stopped", Json::Bool(r.stopped)),
         ("message", string(&r.message)),
         ("seconds", opt_float(r.seconds)),
         ("earlier", Json::Array(r.earlier.iter().map(encode_raw).collect())),
@@ -555,6 +556,7 @@ fn decode_raw(json: &Json) -> Result<RawResult> {
         iterations: part.count("iterations")?,
         evaluations: part.count("evaluations")?,
         success: part.bool_or("success", false)?,
+        stopped: part.bool_or("stopped", false)?,
         message: part.text("message")?.to_string(),
         seconds: part.opt_float("seconds")?,
         earlier: part.list("earlier")?.iter().map(decode_raw).collect::<Result<_>>()?,
@@ -705,7 +707,21 @@ mod tests {
                 assert_eq!(arrived.finished().len(), refits);
                 let rebuilt = stopped_search(arrived.finished().to_vec(), None, tolerance, arrived.evaluations(), search.seconds);
                 assert_eq!(rebuilt.as_ref(), Some(&stopped), "bezier {}, tolerance {tolerance}, {refits} fits", config.bezier);
+                // The search was stopped, none of the fits it keeps was.
+                assert!(stopped.cancelled() && std::iter::once(&stopped).chain(&stopped.earlier).all(|r| !r.stopped));
+                let fit = stopped.fit_result(0.0).unwrap();
+                assert!(!fit.cancelled && fit.converged == stopped.success);
             }
+        }
+        // Stopped in its first fit, or a fit of a fixed count stopped: a
+        // cancelled fit, and it crosses as one.
+        for tolerance in [Some(1e-7), None] {
+            let options = OptimizationConfig { tolerance, ..Default::default() };
+            let raw = run_optimization(&bspline, &options, &airfoil, &mut StopAfter { refits: 0, at_report: false, finished: 0, sent: vec![] }).unwrap();
+            assert!(raw.stopped && raw.cancelled());
+            let fit = raw.fit_result(0.0).unwrap();
+            assert!(fit.cancelled && !fit.converged);
+            assert_eq!(decode_raw(&encode_raw(&raw)).unwrap(), raw);
         }
         // Nothing finished and no fit it was in: nothing to keep.
         assert_eq!(stopped_search(vec![], None, 1e-6, 0, 0.0), None);
@@ -830,7 +846,7 @@ mod tests {
     fn r_fit(report: &Report, finished: &Finished) -> crate::models::FitResult {
         std::iter::once(&finished.raw)
             .chain(&finished.raw.earlier)
-            .map(|r| r.fit_result(0.0, false).unwrap())
+            .map(|r| r.fit_result(0.0).unwrap())
             .find(|f| f.num_control_points() == report.control_points)
             .unwrap()
     }

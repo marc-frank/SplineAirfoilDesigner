@@ -64,8 +64,8 @@ pub fn age(run: &Run, project: &ProjectFile) -> Age {
 }
 
 /// Whether `run` counts as a cancelled fit: its fit was cancelled
-/// ([`FitResult::cancelled`]), or it is a fit of a search that was, of
-/// which only the fit it ended on carries the mark.
+/// ([`FitResult::cancelled`]), or it is a fit of a search that was, whose
+/// finished fits carry no mark of their own.
 pub fn is_cancelled(run: &Run, project: &ProjectFile) -> bool {
     run.result.cancelled || run.search.and_then(|n| project.search(n)).is_some_and(|s| s.outcome.cancelled)
 }
@@ -409,7 +409,7 @@ mod tests {
         let data = AirfoilData::new(points, 2, "", code, 6).unwrap();
         let config = SplineConfig { degree: 5, num_control_points: count, geometric_continuity: true, ..SplineConfig::default() };
         let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
-        run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap()
+        run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
     }
 
     fn sources(weights: &[f64]) -> Vec<MixSource> {
@@ -512,7 +512,7 @@ mod tests {
             let config = SplineConfig { num_sections: sections, geometric_continuity: geometric, ..SplineConfig::default() };
             let data = AirfoilData::new(points, config.split(), "", code, 16).unwrap();
             let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
-            run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap()
+            run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
         };
         for sections in [2, 4] {
             let (a, mut b) = (fitted("2412", sections, false, KnotPlacement::Uniform), fitted("6418", sections, false, KnotPlacement::Free));
