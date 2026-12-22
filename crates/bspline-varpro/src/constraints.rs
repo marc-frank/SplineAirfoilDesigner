@@ -42,7 +42,12 @@
 //! coordinate. `α` is kept within a factor [`ALPHA_RANGE`] of the interval
 //! between 1 (equal derivatives) and the ratio `ρ` of the points:
 //! `ln α = m + h·tanh(a/h)`. Unbounded, `α` could collapse to 0 and make the
-//! join degenerate (any curvature satisfies "G2" at zero speed).
+//! join degenerate (any curvature satisfies "G2" at zero speed). `b` and `c`
+//! open the same way out: as they grow, the conditions hold with both end
+//! speeds near 0, and the curve can turn a corner at the junction in almost
+//! no length. So they are kept in a range too, `|b| < B` ([`SHIFT_RANGE`])
+//! and `|c| < B²`: `b = B·tanh(y/B)` and `c = B²·tanh(z/B²)`, where `θ`
+//! holds `(a, y, z)`.
 
 use std::fmt;
 use std::str::FromStr;
@@ -56,6 +61,13 @@ use crate::{bail, Error, Result, Vec2};
 
 /// Factor by which a geometric junction's speed ratio may leave `[1, ratio]`.
 pub const ALPHA_RANGE: f64 = 10.0;
+
+/// The range of a geometric junction's shifts: `|b|` stays below it and
+/// `|c|` below its square. Of 300 airfoils fitted with G2 (two sections of
+/// 10 control points, degree 5) 17 had a corner at the nose with unbounded
+/// shifts, 9 with a range of 1000 and none with this one, which left the
+/// median of their RMS errors as it was.
+pub const SHIFT_RANGE: f64 = 100.0;
 
 /// Continuity where one section ends and the next begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,6 +196,22 @@ fn alpha_parameter(alpha: f64, ratio: f64) -> f64 {
     half * ((alpha.ln() - centre) / half).clamp(-0.999, 0.999).atanh()
 }
 
+/// `(v, dv/dx)` of a shift kept within `±limit`, `v = limit·tanh(x/limit)`.
+fn shift(x: f64, limit: f64) -> (f64, f64) {
+    let t = (x / limit).tanh();
+    (limit * t, 1.0 - t * t)
+}
+
+/// `(b, db/dy)` of a junction's second-order parameter.
+fn beta(y: f64) -> (f64, f64) {
+    shift(y, SHIFT_RANGE)
+}
+
+/// `(c, dc/dz)` of a junction's third-order parameter.
+fn gamma(z: f64) -> (f64, f64) {
+    shift(z, SHIFT_RANGE * SHIFT_RANGE)
+}
+
 /// Which shape parameter a slot of `θ` holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
@@ -203,7 +231,8 @@ pub struct Constraints {
 /// Builds the junction and end constraints of a section chain.
 ///
 /// `θ` holds, for each geometric junction of order `k >= 1` in order, the
-/// `α` parameter, then `b` (`k >= 2`) and `c` (`k = 3`).
+/// parameters `α`, `b` (`k >= 2`) and `c` (`k = 3`) are computed from, each
+/// within its range.
 #[derive(Debug, Clone)]
 pub struct ChainConstraints {
     degree: usize,
@@ -341,8 +370,8 @@ impl ChainConstraints {
         for (i, &(j, shape)) in self.slots.iter().enumerate() {
             match shape {
                 Shape::Alpha => values[j][0] = alpha(theta[i], self.ratio(j)).0,
-                Shape::Beta => values[j][1] = theta[i],
-                Shape::Gamma => values[j][2] = theta[i],
+                Shape::Beta => values[j][1] = beta(theta[i]).0,
+                Shape::Gamma => values[j][2] = gamma(theta[i]).0,
             }
         }
         values
@@ -433,8 +462,8 @@ impl ChainConstraints {
             let (ia, ib, ig) = (self.slot(j, Shape::Alpha), self.slot(j, Shape::Beta), self.slot(j, Shape::Gamma));
             // A parametric join has no slot: its derivatives are equal.
             let (al, dal) = ia.map_or((1.0, 0.0), |i| alpha(theta[i], self.ratio(j)));
-            let be = ib.map_or(0.0, |i| theta[i]);
-            let ga = ig.map_or(0.0, |i| theta[i]);
+            let (be, dbe) = ib.map_or((0.0, 0.0), |i| beta(theta[i]));
+            let (ga, dga) = ig.map_or((0.0, 0.0), |i| gamma(theta[i]));
             let start_row = |order: usize| {
                 let mut row = new_row();
                 self.place(table, &mut row, b, order, false, 1.0);
@@ -469,7 +498,7 @@ impl ChainConstraints {
                 let row = sum(&[(p * p, &e2), (-q * q, &s2), (-0.5 * be, &e1), (-0.5 * be, &s1)]);
                 let drow = match (ia, ib) {
                     (Some(ia), Some(ib)) => {
-                        vec![(ia, sum(&[(-p * p * w, &e2), (-q * q * w, &s2)])), (ib, sum(&[(-0.5, &e1), (-0.5, &s1)]))]
+                        vec![(ia, sum(&[(-p * p * w, &e2), (-q * q * w, &s2)])), (ib, sum(&[(-0.5 * dbe, &e1), (-0.5 * dbe, &s1)]))]
                     }
                     _ => vec![],
                 };
@@ -495,8 +524,8 @@ impl ChainConstraints {
                                 (-0.75 * be * q * w, &s2),
                             ]),
                         ),
-                        (ib, sum(&[(-1.5 * p, &e2), (-1.5 * q, &s2)])),
-                        (ig, sum(&[(-0.5, &e1), (-0.5, &s1)])),
+                        (ib, sum(&[(-1.5 * p * dbe, &e2), (-1.5 * q * dbe, &s2)])),
+                        (ig, sum(&[(-0.5 * dga, &e1), (-0.5 * dga, &s1)])),
                     ],
                     _ => vec![],
                 };
@@ -683,14 +712,19 @@ mod tests {
         let chain =
             ChainConstraints::new(&sections, &knots, 5, vec![Junction::new(3, true, true).unwrap()], End::default(), End::default(), CENTRIPETAL)
                 .unwrap();
-        let theta = vec![0.3, -0.2, 0.15];
-        let base = chain.build(&theta);
-        for i in 0..3 {
-            let mut t = theta.clone();
-            t[i] += 1e-7;
-            let fd = (chain.build(&t).c - &base.c) / 1e-7;
-            let scale = base.dc[i].abs().max().max(1.0);
-            assert!((fd - &base.dc[i]).abs().max() < 1e-5 * scale, "slot {i}");
+        // Small shifts, and shifts far into their range, where they bend.
+        for theta in [vec![0.3, -0.2, 0.15], vec![0.3, -120.0, 8000.0]] {
+            let base = chain.build(&theta);
+            for i in 0..3 {
+                let step = 1e-7 * theta[i].abs().max(1.0);
+                let mut t = theta.clone();
+                t[i] += step;
+                let fd = (chain.build(&t).c - &base.c) / step;
+                let scale = base.dc[i].abs().max().max(1.0);
+                assert!((fd - &base.dc[i]).abs().max() < 1e-5 * scale, "slot {i} at {theta:?}");
+            }
+            let [_, b, c] = chain.shape_values(&theta)[0];
+            assert!(b.abs() < SHIFT_RANGE && c.abs() < SHIFT_RANGE.powi(2), "{b} {c}");
         }
     }
 }
