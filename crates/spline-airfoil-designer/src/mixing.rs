@@ -199,8 +199,9 @@ pub fn check_sources(sources: &[MixSource]) -> Result<()> {
 
 /// The outline of mixed curves (a chain in Selig order, where it lies):
 /// `per_side` points a side of the leading edge, cosine spaced by arc
-/// length so they are dense at both edges, the leading edge among them,
-/// and every junction point of the chain, exactly, among them too
+/// length so they are dense at both edges, the leading edge among them
+/// (as many over the whole length of a chain without one, as mixed mean
+/// lines), and every junction point of the chain, exactly, among them too
 /// ([`bspline_varpro::airfoil::resample_with_junctions`]). With it the cut
 /// on those junction points ([`Cut::on_points`]), each the junction of
 /// the layout it is and none a corner. Named `name`, with no file name.
