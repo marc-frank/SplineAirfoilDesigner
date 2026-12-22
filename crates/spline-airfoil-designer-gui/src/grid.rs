@@ -32,7 +32,7 @@ use crate::profiles::Outline;
 use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, RulerMark, RulerTick};
+use crate::widgets::{self, RulerMark, RulerTick, Tip};
 
 /// The en dash a cell of a setting the run did not use shows.
 pub(crate) const NOT_USED: &str = "\u{2013}";
@@ -1410,11 +1410,11 @@ impl<R: RowKey> Grid<R> {
                     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                     ui.add_enabled_ui(!terms.is_empty(), |ui| {
                         let keep_tip = i18n::s("runlog-keep-matching-tip");
-                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-keep-matching"), half).on_hover_text(keep_tip).clicked() {
+                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-keep-matching"), half).tip(keep_tip).clicked() {
                             keep(popup, false, &mut said);
                         }
                         let add_tip = i18n::s("runlog-add-matching-tip");
-                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-add-matching"), half).on_hover_text(add_tip).clicked() {
+                        if widgets::push_button_sized(ui, p, true, i18n::s("runlog-add-matching"), half).tip(add_tip).clicked() {
                             keep(popup, true, &mut said);
                         }
                     });

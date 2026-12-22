@@ -28,7 +28,7 @@ use crate::overlays::quantity_names;
 use crate::plots::{MainPlot, View};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
-use crate::widgets::{self, form_row, muted, Field, IntOptions};
+use crate::widgets::{self, form_row, muted, Field, IntOptions, Tip};
 
 /// CAD formats: the segment's name, the file dialog's filter (the format
 /// in full, then its files) and the suffix.
@@ -1149,7 +1149,7 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     painter.rect_stroke(rect, radius, egui::Stroke::new(stroke, border), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, button.label, egui::FontId::proportional(typeface::BASE), label);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
-    let response = if enabled || button.tooltip.is_empty() { response } else { response.on_disabled_hover_text(button.tooltip) };
+    let response = response.tip(if enabled { "" } else { button.tooltip });
     let enter_ours = ui.ctx().data(|d| d.get_temp::<bool>(enter_ours_id())).unwrap_or(true);
     let held = default && widgets::holds_unreadable(ui.ctx(), ui.layer_id());
     enabled && !held && (response.clicked() || (is_default && !focused && enter_ours && ui.input(|i| i.key_pressed(egui::Key::Enter))))
@@ -3028,8 +3028,7 @@ pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool,
         // A mix has no data points whose curvature to draw.
         ui.add_enabled_ui(!mixing, |ui| {
             widgets::checkbox(ui, p, data_curvature, crate::trace::data_curvature_label())
-                .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
-                .on_disabled_hover_text(i18n::s("menu-fitting-only"))
+                .tip(i18n::s(if mixing { "menu-fitting-only" } else { "dialogs-overlay-data-curvature-tip" }))
                 .changed()
         })
         .inner

@@ -334,7 +334,7 @@ fn icon_buttons_are_named() {
     for f in ["icon_button", "round_icon_button"] {
         let b = body(&widgets, f);
         assert!(b.contains("tooltip: &str"), "{f} takes a tooltip");
-        assert!(b.contains("on_hover_text(tooltip)"), "{f} shows its tooltip");
+        assert!(b.contains(".tip(tooltip)"), "{f} shows its tooltip");
         assert!(b.contains("widget_info"), "{f} is named for a screen reader");
     }
     // The others are that one icon button, with a name and a tooltip.

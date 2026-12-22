@@ -11,7 +11,7 @@ use eframe::egui::{self, FontId, Ui, Vec2};
 
 use crate::i18n;
 use crate::theme::{size, typeface, Line, Palette};
-use crate::widgets;
+use crate::widgets::{self, Tip};
 
 /// Where a junction sits on the airfoil.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,7 +232,7 @@ fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) ->
         edit = Some((k, Some(format!("{}{order}", if geometric { 'G' } else { 'C' }))));
     }
     let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.into())]);
-    if widgets::push_button(ui, p, j.overridden, &same).on_hover_text(crate::i18n::s("chain-same-as-continuity-tip")).clicked() {
+    if widgets::push_button(ui, p, j.overridden, &same).tip(crate::i18n::s("chain-same-as-continuity-tip")).clicked() {
         edit = Some((k, None));
     }
     if let Some(corner) = &j.corner {

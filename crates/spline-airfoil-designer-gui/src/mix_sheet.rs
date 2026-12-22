@@ -16,7 +16,7 @@ use crate::mixing::Shape;
 use crate::radar::{RadarChart, RadarTexts};
 use crate::sheet::Regions;
 use crate::theme::{size, typeface, Palette};
-use crate::widgets;
+use crate::widgets::{self, Tip};
 
 /// The Add airfoil list: as wide as this, and this many rows in view.
 const LIST_WIDTH: f32 = 380.0;
@@ -436,8 +436,8 @@ impl App {
             self.stored_list(&open, &stored, width);
         }
         match &why {
-            Some(why) => button.on_disabled_hover_text(why).on_hover_text(why),
-            None => button.on_hover_text(i18n::s("mixing-add-airfoil-tip")),
+            Some(why) => button.tip(why),
+            None => button.tip(i18n::s("mixing-add-airfoil-tip")),
         }
     }
 

@@ -7,6 +7,34 @@ use spline_airfoil_designer::formatting::{decimal_point, number};
 
 use crate::theme::{size, typeface, Glyph, Line, Palette, SettingsGrid};
 
+/// A tooltip that a control has whether it is available or not: egui shows
+/// `on_hover_text` over an enabled widget only, and `on_disabled_hover_text`
+/// over a disabled one only.
+pub trait Tip {
+    /// Says `text` where the pointer rests on it (empty: nothing).
+    fn tip(self, text: &str) -> Response;
+}
+
+impl Tip for Response {
+    fn tip(self, text: &str) -> Response {
+        if text.is_empty() {
+            self
+        } else {
+            self.on_hover_text(text).on_disabled_hover_text(text)
+        }
+    }
+}
+
+/// What a control's tooltip says: why it is not available, or while it is
+/// (`why_not` empty) what it does.
+pub fn why_or<'a>(why_not: &'a str, tip: &'a str) -> &'a str {
+    if why_not.is_empty() {
+        tip
+    } else {
+        why_not
+    }
+}
+
 /// The corners of a control: things you press or type into.
 pub(crate) fn control_radius() -> CornerRadius {
     CornerRadius::same(size::CONTROL_RADIUS)
@@ -152,9 +180,7 @@ pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, 
             let (rect, response) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
-            if !tooltip.is_empty() {
-                response.on_hover_text(tooltip);
-            }
+            response.tip(tooltip);
             field(ui)
         })
         .inner;
@@ -404,7 +430,7 @@ pub fn legend_toggle(
     // Painted, not a widget of egui's: named for a screen reader here.
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     let tip = if show_name { tooltip.to_string() } else { format!("{name}\n{tooltip}") };
-    response.on_hover_text(tip)
+    response.tip(&tip)
 }
 
 /// The arrow of a split toggle in the legend strip: a drop-down's chevron
@@ -896,7 +922,7 @@ fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, look: IconLook, name: &st
         Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name),
         None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, name),
     });
-    response.on_hover_text(tooltip)
+    response.tip(tooltip)
 }
 
 /// An icon button named by its tooltip.
@@ -946,7 +972,7 @@ pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::P
     ui.painter().circle(centre, (side - width) / 2.0, fill, egui::Stroke::new(width, border));
     glyph.paint(ui.painter(), centre, size::GLYPH, p.ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, spoken(tooltip)));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(tooltip)
 }
 
 /// A draggable rule between two regions: the 1-point rule along `line`
@@ -1100,7 +1126,7 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         let checked = *value == *item;
         let id = ui.make_persistent_id(("segment", text, i));
         // The group, not the cell, takes the focus: one Tab stop.
-        let mut response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
+        let response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
         let pressed = enabled && response.is_pointer_button_down_on();
         let (fill, label) = match (enabled, checked) {
             (false, true) => (Some(p.edge), p.sheet),
@@ -1120,13 +1146,8 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         }
         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), label);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, *text));
-        if !tooltip.is_empty() {
-            response = response.on_hover_text(*tooltip);
-        }
         // Not available: the reason where the pointer is, on the control.
-        if !why_not.is_empty() {
-            response = response.on_disabled_hover_text(why_not);
-        }
+        let response = response.tip(why_or(why_not, tooltip));
         if response.clicked() && *value != *item {
             *value = *item;
             changed = true;
@@ -1677,10 +1698,10 @@ fn number_body(
         if response.has_focus() {
             egui::Tooltip::for_widget(&response).show(|ui| ui.label(reason));
         } else {
-            response = response.on_hover_text(reason);
+            response = response.tip(&reason);
         }
-    } else if !tooltip.is_empty() {
-        response = response.on_hover_text(tooltip);
+    } else {
+        response = response.tip(tooltip);
     }
     // A chevron is a Tab stop of its own: with the keys, it shows with
     // its border, as a field's.
@@ -1787,16 +1808,11 @@ pub fn scientific_field(
 /// span.
 /// Not `allowed`, it dims and says `why_not` on hover.
 pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, why_not: &str) -> bool {
-    let tip = crate::i18n::s("window-sweep-tip");
-    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| named_icon_toggle(ui, p, Glyph::Sweep, true, *active, spoken(tip), tip)).inner;
-    if !allowed && !why_not.is_empty() {
-        response = response.on_disabled_hover_text(why_not);
-    }
-    if response.clicked() {
-        *active = !*active;
-        return true;
-    }
-    false
+    let name = crate::i18n::s("window-sweep-tip");
+    let tip = if allowed { name } else { why_or(why_not, name) };
+    let clicked = named_icon_toggle(ui, p, Glyph::Sweep, allowed, *active, spoken(name), tip).clicked();
+    *active ^= clicked;
+    clicked
 }
 
 /// The head of a settings section in a bar row as wide as `rect` (the
@@ -1916,7 +1932,7 @@ pub fn continuity_matrix(
             let name = text.clone();
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, &name));
             let tip = tip(order, geometric);
-            let response = response.on_hover_text(&tip).on_disabled_hover_text(&tip);
+            let response = response.tip(&tip);
             if response.clicked() && !checked {
                 clicked = Some((order, geometric));
             }
@@ -1974,7 +1990,7 @@ pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str
     };
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), color);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, name));
-    response.on_hover_text(tooltip)
+    response.tip(tooltip)
 }
 
 /// The width of a chip of `text`: the text and 8 each side, at least
@@ -2053,7 +2069,7 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: 
     let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
     ui.painter().text(at, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), color);
     // Not available, the caller's tooltip says why.
-    response.on_hover_text(tooltip).on_disabled_hover_text(tooltip)
+    response.tip(tooltip)
 }
 
 /// A size grip with its bottom right at `corner`: a triangle of dots that
@@ -2333,10 +2349,7 @@ impl Dropdown<'_> {
         } else {
             paint_dim_dropdown(ui, p, state, rect, &shown, glyph);
         }
-        let response = if shown == value { response } else { response.on_hover_text(value).on_disabled_hover_text(value) };
-        if !tooltip.is_empty() {
-            response.on_hover_text(tooltip).on_disabled_hover_text(tooltip);
-        }
+        response.tip(if shown == value { "" } else { value }).tip(tooltip);
     }
 }
 
@@ -2419,8 +2432,7 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
     }
     // The token is named by its text, for a screen reader.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-    let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
-    (response, removed)
+    (response.tip(tooltip), removed)
 }
 
 /// A token's width: its text, 8 before it, and the × with 4 each side.
