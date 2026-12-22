@@ -3,8 +3,8 @@
 //! A run's report keeps every measure it was fitted with, and a project file
 //! keeps them all, so a project saved by this version opens with nothing to
 //! measure. One of an older file may lack some (the inflections, the
-//! junctions' sizes, the worst point) or hold curvature measures of an
-//! older measuring, which are taken again (`FairnessReport::version`), and
+//! junctions' sizes, the worst point, how far the curve runs back on
+//! itself) or hold curvature measures of an older measuring, which are taken again (`FairnessReport::version`), and
 //! the import of formats 1 and 2, and the reading of format 3.0, leave out
 //! the curvature measures and the shape, which they took otherwise
 //! ([`spline_airfoil_designer::project`]'s import and format 3's reader).
@@ -419,6 +419,7 @@ mod tests {
             report.shape = None;
             report.shape_measured = false;
             report.worst_point = None;
+            report.run_back = None;
         }
         let mut m = Measuring::start(&project).unwrap();
         assert_eq!(m.len(), 3);
