@@ -29,7 +29,8 @@ use crate::{bail, Result, Vec2};
 
 /// The text of a data file: UTF-8 (with or without byte order mark),
 /// UTF-16 (with a byte order mark, or told by its zero bytes), or else
-/// Windows-1252, so no character of a name is lost.
+/// Windows-1252, so no character of a name is lost. Zero bytes in a text
+/// that is not UTF-16 (a name padded with them) are left out.
 pub fn read_text(path: &Path) -> Result<String> {
     let data = std::fs::read(path).map_err(crate::said::io_error)?;
     Ok(decode(&data))
@@ -44,17 +45,20 @@ pub fn decode(data: &[u8]) -> String {
     if data.starts_with(&[0xFE, 0xFF]) {
         return UTF_16BE.decode_with_bom_removal(&data[2..]).0.into_owned();
     }
+    // UTF-16 of a data file has the zero bytes of most of its characters on
+    // one side of their pairs; zero bytes in a row are on both alike.
     let head = &data[..data.len().min(200)];
-    if head.contains(&0) {
-        let even = head.iter().step_by(2).filter(|&&b| b == 0).count();
-        let odd = head.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
+    let even = head.iter().step_by(2).filter(|&&b| b == 0).count();
+    let odd = head.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
+    if 4 * even.abs_diff(odd) > head.len() {
         let encoding = if even > odd { UTF_16BE } else { UTF_16LE };
         return encoding.decode_without_bom_handling(data).0.into_owned();
     }
-    let body = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
+    let data: Vec<u8> = data.iter().copied().filter(|&b| b != 0).collect();
+    let body = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&data);
     match std::str::from_utf8(body) {
         Ok(text) => text.to_string(),
-        Err(_) => WINDOWS_1252.decode_without_bom_handling(data).0.into_owned(),
+        Err(_) => WINDOWS_1252.decode_without_bom_handling(&data).0.into_owned(),
     }
 }
 
@@ -2064,6 +2068,23 @@ mod tests {
                 export_spline_data(&path, &spline, Some(6)).unwrap();
                 assert_eq!(parse_spline_data(&path).unwrap(), spline);
             }
+        }
+    }
+
+    /// UTF-16 without a byte order mark is told by the zero bytes on one
+    /// side of its pairs; zero bytes elsewhere, a name padded with them, are
+    /// left out of a text that is read as any other (review finding 220).
+    #[test]
+    fn zero_bytes_that_pad_a_text_do_not_make_it_utf_16() {
+        let text = "NACA 0012 é\n1.0 0.0\n0.5 0.06\n0.0 0.0\n0.5 -0.06\n1.0 0.0\n";
+        let utf_16: Vec<u16> = text.encode_utf16().collect();
+        assert_eq!(decode(&utf_16.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>()), text);
+        assert_eq!(decode(&utf_16.iter().flat_map(|c| c.to_be_bytes()).collect::<Vec<u8>>()), text);
+        for padding in [1, 2, 7, 101, 200] {
+            let padded = text.replacen('\n', &format!("{}\n", "\0".repeat(padding)), 1);
+            assert_eq!(decode(padded.as_bytes()), text, "{padding} zero bytes");
+            let latin: Vec<u8> = padded.chars().map(|c| c as u8).collect();
+            assert_eq!(decode(&latin), text, "{padding} zero bytes, Windows-1252");
         }
     }
 
