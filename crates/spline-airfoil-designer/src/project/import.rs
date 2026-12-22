@@ -9,7 +9,8 @@
 //! the way: a number that appeared twice, a run naming a search the file
 //! does not hold, a search no run names, a fit of another airfoil or cut
 //! than its search's, a search that ended on a fit it does not hold, a
-//! report that does not fit its curve, and a cut the file does not tell. (A continuity of no known name, read as G1,
+//! curve of another degree than its settings', a report that does not fit
+//! its curve, and a cut the file does not tell. (A continuity of no known name, read as G1,
 //! is said by the reader of before, which knows the name.)
 //!
 //! A run gets the cut it was fitted on by format 2's own rule, applied
@@ -384,8 +385,9 @@ impl Conversion {
         let mut cuts = Cuts { airfoil: &data, made: HashMap::new() };
 
         for i in plan.runs {
-            let old = self.runs[i].take().expect("a run is converted once");
+            let mut old = self.runs[i].take().expect("a run is converted once");
             let number = self.run_numbers[i];
+            self.take_degree_of_curve(&mut old, number);
             let (cut, path) = cuts.of(&old.spline_config, &old.result);
             self.found(number, &cut, path);
             let place = places::within(&place, &places::run(number));
@@ -400,7 +402,8 @@ impl Conversion {
                 fits.into_iter().map(|i| (self.run_numbers[i], self.runs[i].take().expect("a run is converted once"))).collect();
             fits.sort_by_key(|(n, _)| *n);
             let mut found = Vec::with_capacity(fits.len());
-            for (_, fit) in &fits {
+            for (n, fit) in &mut fits {
+                self.take_degree_of_curve(fit, *n);
                 found.push(cuts.of(&fit.spline_config, &fit.result));
             }
             // A fit of the search that is gone (deleted) leaves it without
@@ -453,6 +456,38 @@ impl Conversion {
         let AirfoilData { coordinates, filename, name, precision, .. } = data;
         self.project.airfoils.push(Arc::new(ProjectAirfoil::new(key, Outline { coordinates, filename, name, precision })));
         Ok(true)
+    }
+
+    /// A run whose curve is none of the degree of its settings, but one of
+    /// another: release 0.2 stored a Bezier search cancelled in the browser
+    /// with the degree it was set to, not the one it had reached, and
+    /// format 2 keeps no degree of the curve. Its knots tell it, and the
+    /// settings then have the curve's degree and count.
+    fn take_degree_of_curve(&mut self, run: &mut OptimizationRun, number: u32) {
+        let result = &mut run.result;
+        let Some((points, knots)) = result.section_control_points.first().zip(result.section_knots.first()) else { return };
+        let Some(degree) = knots.len().checked_sub(points.len() + 1) else { return };
+        if degree == result.degree {
+            return;
+        }
+        let given = std::mem::replace(&mut result.degree, degree);
+        if result.check().is_err() {
+            result.degree = given;
+            return;
+        }
+        let count = result.control_points_per_section();
+        let asked = std::mem::replace(&mut run.spline_config.num_control_points, count);
+        run.spline_config.degree = degree;
+        self.warnings.push(crate::i18n::tf(
+            "core-import-degree",
+            &[
+                ("run", number.into()),
+                ("degree", degree.into()),
+                ("count", count.into()),
+                ("given", crate::formatting::whole(given as u64)),
+                ("asked", crate::formatting::whole(asked as u64)),
+            ],
+        ));
     }
 
     /// Adds a run converted, of its own or a fit of `search`, once it
