@@ -1176,7 +1176,7 @@ impl<R: RowKey> Grid<R> {
         edit.on_hover_text(tip);
         let invert = self.filters.invert;
         let tip = i18n::s(self.spec.texts.invert_tip);
-        if widgets::named_icon_toggle(ui, p, Glyph::InvertFilter, invert, i18n::s("runlog-invert"), tip).clicked() {
+        if widgets::named_icon_toggle(ui, p, Glyph::InvertFilter, true, invert, i18n::s("runlog-invert"), tip).clicked() {
             self.filters.invert = !invert;
             changed = true;
         }

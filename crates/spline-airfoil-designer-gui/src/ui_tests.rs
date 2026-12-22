@@ -10371,11 +10371,11 @@ fn every_control_shows_the_keys_as_a_field_does() {
             w::segmented(ui, &p, &mut state.2, &[(0, "One", ""), (1, "Two", "")], 200.0);
             let matrix = egui::Id::unique("matrix");
             w::continuity_matrix(ui, &p, matrix, (2, true), [true, true], 200.0, &|_, _| String::new());
-            w::icon_button(ui, &p, Glyph::Sweep, false, "Sweep");
             w::flat_icon_button(ui, &p, Glyph::Copy, "Flat");
             w::named_icon_button(ui, &p, Glyph::Copy, true, "Named", "Named");
             w::copy_button(ui, &p, true, "Copy");
-            w::named_icon_toggle(ui, &p, Glyph::Filter, false, "Invert", "Invert");
+            w::named_icon_toggle(ui, &p, Glyph::Filter, true, false, "Invert", "Invert");
+            w::popover_icon_button(ui, &p, Glyph::Messages, true, false, 0.0, "Popover", "Popover");
             w::token(ui, &p, "deviation", false, "");
             w::legend_toggle(ui, &p, "Curve", true, true, "", w::control_radius(), |_, _, _| {});
             w::legend_arrow(ui, &p, true, false, "Curve options", w::control_radius(), |_| true);
@@ -19482,6 +19482,68 @@ pub(crate) fn fills(h: &Harness<'static, App>) -> Vec<(egui::Rect, egui::Color32
         _ => None,
     };
     h.output().shapes.iter().filter_map(fill).collect()
+}
+
+/// Every icon button shows the pointer alike: no fill until it is under
+/// it, raised under it, `selected` pressed (the copy button too).
+#[test]
+fn every_icon_button_shows_the_pointer_alike() {
+    use egui_kittest::kittest::Queryable;
+    use crate::theme::Glyph;
+    use crate::widgets as w;
+    let p = crate::theme::Palette::new(false, 0);
+    let (raised, selected) = (p.raised, p.selected);
+    let mut h = Harness::builder().with_size([300.0, 60.0]).with_context_setup(|ctx| {
+        crate::fonts::install(ctx);
+        crate::theme::install(ctx, 0);
+    }).build_ui(move |ui| {
+        ui.horizontal(|ui| {
+            w::flat_icon_button(ui, &p, Glyph::Cross, "Flat");
+            w::named_icon_button(ui, &p, Glyph::Delete, true, "Named", "Tip");
+            w::copy_button(ui, &p, true, "Tip");
+            w::named_icon_toggle(ui, &p, Glyph::InvertFilter, true, false, "Toggle", "Tip");
+            w::popover_icon_button(ui, &p, Glyph::Messages, true, false, 0.0, "Popover", "Tip");
+        });
+    });
+    h.run();
+    for name in ["Flat", "Named", "Copy", "Toggle", "Popover"] {
+        let rect = h.get_by_label(name).rect();
+        let fill = |h: &mut Harness<'_>, event: egui::Event| {
+            h.input_mut().events.push(event);
+            h.run_steps(2);
+            let fills: Vec<_> = h.output().shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT && r.rect == rect => Some(r.fill),
+                _ => None,
+            }).collect();
+            fills
+        };
+        let button = |pressed| egui::Event::PointerButton { pos: rect.center(), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        assert_eq!(fill(&mut h, egui::Event::PointerMoved(egui::pos2(290.0, 55.0))), [], "{name}: idle");
+        assert_eq!(fill(&mut h, egui::Event::PointerMoved(rect.center())), [raised], "{name}: under the pointer");
+        assert_eq!(fill(&mut h, button(true)), [selected], "{name}: pressed");
+        fill(&mut h, button(false));
+    }
+}
+
+/// An icon button stays filled while the popover it opened is open,
+/// wherever the pointer is: Align in the log, Export over the sheet and
+/// the message log's.
+#[test]
+fn an_icon_button_stays_filled_while_its_popover_is_open() {
+    let mut h = small_project(1500.0, 950.0);
+    h.run_steps(3);
+    let selected = h.state().palette.selected;
+    for name in ["Align airfoils", "Export", "Messages"] {
+        let rect = rects_of(&h, name)[0];
+        let filled = |h: &Harness<'static, App>| fills(h).iter().any(|(r, c)| *c == selected && *r == rect);
+        assert!(!filled(&h), "{name}: closed");
+        click_at(&mut h, rect.center().x, rect.center().y);
+        hover_at(&mut h, egui::pos2(750.0, 4.0));
+        assert!(filled(&h), "{name}: open");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(3);
+        assert!(!filled(&h), "{name}: closed again");
+    }
 }
 
 /// A legend toggle that is off, and its arrow, stand on the frame, so

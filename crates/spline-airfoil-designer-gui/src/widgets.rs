@@ -830,46 +830,80 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     response
 }
 
-/// A flat icon button: a 16-point glyph in ink, no fill until it is under
-/// the pointer.
-pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), Sense::click());
-    let enabled = ui.is_enabled();
-    if enabled && response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, control_radius(), p.selected);
-    } else if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, control_radius(), p.raised);
-    }
-    if enabled && response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
-    }
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, spoken(tooltip)));
-    if tooltip.is_empty() {
-        response
-    } else {
-        response.on_hover_text(tooltip)
+/// What an icon button shows of itself, beside the pointer and the keys.
+struct IconLook {
+    /// Not available, its glyph dims and it takes no click.
+    enabled: bool,
+    /// A button that is a state: whether it is on, which a screen reader
+    /// says too.
+    on: Option<bool>,
+    /// A popover it opens is open, one that egui does not keep for it.
+    open: bool,
+    /// Room at its right for what the caller paints there.
+    beside: f32,
+}
+
+impl IconLook {
+    /// A button that acts.
+    fn action(enabled: bool) -> Self {
+        IconLook { enabled, on: None, open: false, beside: 0.0 }
     }
 }
 
-/// A flat icon button with a name of its own for a screen reader (and the
-/// tests), today's label of what it does: "Load settings", "Delete". Not
-/// available, its glyph dims and its tooltip says why.
-pub fn named_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, name: &str, tooltip: &str) -> Response {
-    let enabled = enabled && ui.is_enabled();
+/// The flat icon button, 26 square, that every one but the round one is: a
+/// 16-point glyph in ink with no fill until it is under the pointer, raised
+/// there and while it is on, `selected` pressed and while the popover it
+/// opens is open; with the keys the focus border. Named `name` for a
+/// screen reader (and the tests), `tooltip` on hover.
+fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, look: IconLook, name: &str, tooltip: &str) -> Response {
+    let enabled = look.enabled && ui.is_enabled();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), sense);
-    if enabled && response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, control_radius(), p.selected);
-    } else if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, control_radius(), p.raised);
+    let side = size::CONTROL_HEIGHT;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(side + look.beside, side), sense);
+    if enabled {
+        let open = look.open || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        if open || response.is_pointer_button_down_on() {
+            ui.painter().rect_filled(rect, control_radius(), p.selected);
+        } else if look.on == Some(true) || response.hovered() {
+            ui.painter().rect_filled(rect, control_radius(), p.raised);
+        }
+        if response.has_focus() {
+            ui.painter().add(focus_border(p, rect, control_radius()));
+        }
     }
-    if enabled && response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
-    }
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    let centre = egui::pos2(rect.left() + side / 2.0, rect.center().y);
+    glyph.paint(ui.painter(), centre, size::GLYPH, if enabled { p.ink } else { p.disabled });
+    response.widget_info(|| match look.on {
+        Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name),
+        None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, name),
+    });
     response.on_hover_text(tooltip)
+}
+
+/// An icon button named by its tooltip.
+pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -> Response {
+    icon_button(ui, p, glyph, IconLook::action(true), spoken(tooltip), tooltip)
+}
+
+/// An icon button with a name of its own, today's label of what it does:
+/// "Load settings", "Delete". Not available, its tooltip says why.
+pub fn named_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, name: &str, tooltip: &str) -> Response {
+    icon_button(ui, p, glyph, IconLook::action(enabled), name, tooltip)
+}
+
+/// An icon button that is a state (a sweep toggle, the filter's Invert, a
+/// weight's lock): raised while on, and named with its state.
+pub fn named_icon_toggle(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, on: bool, name: &str, tooltip: &str) -> Response {
+    icon_button(ui, p, glyph, IconLook { on: Some(on), ..IconLook::action(enabled) }, name, tooltip)
+}
+
+/// An icon button of a popover that the caller knows to be `open` (the
+/// message log's, and Mixing's Add airfoil list, which has an id of its
+/// own), with room `beside` it for the caller's count. The others with a
+/// popup need none of this: egui keeps it by the button's id.
+#[allow(clippy::too_many_arguments)]
+pub fn popover_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, open: bool, beside: f32, name: &str, tooltip: &str) -> Response {
+    icon_button(ui, p, glyph, IconLook { open, beside, ..IconLook::action(enabled) }, name, tooltip)
 }
 
 /// A round icon button that floats over a list at `centre` (the log's,
@@ -932,28 +966,15 @@ const COPIED_SHOWN: f64 = 1.5;
 /// not a worded button under the block. After `mark_copied` it shows a
 /// check for a moment: the answer where it was asked.
 pub fn copy_button(ui: &mut Ui, p: &Palette, enabled: bool, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), if enabled { Sense::click() } else { Sense::hover() });
     let now = ui.input(|i| i.time);
-    let left = ui.ctx().data(|d| d.get_temp::<f64>(response.id)).map(|at| COPIED_SHOWN - (now - at)).filter(|left| *left > 0.0);
+    // The id the button gets.
+    let left = ui.ctx().data(|d| d.get_temp::<f64>(ui.next_auto_id())).map(|at| COPIED_SHOWN - (now - at)).filter(|left| enabled && *left > 0.0);
     if let Some(left) = left {
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
     }
-    if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, control_radius(), p.raised);
-    }
-    if enabled && response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
-    }
-    let (glyph, color) = match (enabled, left.is_some()) {
-        (false, _) => (Glyph::Copy, p.disabled),
-        (true, true) => (Glyph::Copied, p.ink),
-        (true, false) => (Glyph::Copy, p.ink),
-    };
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, color);
     // Without a text: named for assistive tools by what it does.
-    let name = crate::i18n::s(if left.is_some() { "window-copied" } else { "window-copy" });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    response.on_hover_text(tooltip)
+    let (glyph, name) = if left.is_some() { (Glyph::Copied, "window-copied") } else { (Glyph::Copy, "window-copy") };
+    icon_button(ui, p, glyph, IconLook::action(enabled), crate::i18n::s(name), tooltip)
 }
 
 /// The copy button `button` copied: it shows so for a moment.
@@ -961,37 +982,6 @@ pub fn mark_copied(ctx: &egui::Context, button: &Response) {
     let now = ctx.input(|i| i.time);
     ctx.data_mut(|d| d.insert_temp(button.id, now));
     ctx.request_repaint();
-}
-
-/// An icon button that can be on (a sweep toggle): flat, raised
-/// while on, the glyph in ink.
-pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, tooltip: &str) -> Response {
-    let side = size::CONTROL_HEIGHT;
-    let enabled = ui.is_enabled();
-    let response = unpainted(ui, |ui| ui.add(Button::new("").min_size(Vec2::splat(side)).selected(checked)));
-    let rect = response.rect;
-    let fill = if !enabled {
-        None
-    } else if response.is_pointer_button_down_on() {
-        Some(p.selected)
-    } else if checked || response.hovered() {
-        Some(p.raised)
-    } else {
-        None
-    };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, control_radius(), fill);
-    }
-    if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
-    }
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, spoken(tooltip)));
-    if tooltip.is_empty() {
-        response
-    } else {
-        response.on_hover_text(tooltip)
-    }
 }
 
 /// A segmented choice of two to four options: cells of equal width that
@@ -1779,7 +1769,7 @@ pub fn scientific_field(
 /// Not `allowed`, it dims and says `why_not` on hover.
 pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, why_not: &str) -> bool {
     let tip = crate::i18n::s("window-sweep-tip");
-    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, tip)).inner;
+    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| named_icon_toggle(ui, p, Glyph::Sweep, true, *active, spoken(tip), tip)).inner;
     if !allowed && !why_not.is_empty() {
         response = response.on_disabled_hover_text(why_not);
     }
@@ -2418,28 +2408,6 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
 pub fn token_width(ui: &Ui, text: &str, removable: bool) -> f32 {
     let cross = if removable { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
     size::LABEL_GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + size::CONTROL_GAP + cross
-}
-
-/// An icon button that is a state (the filter's Invert): raised while on,
-/// named `name` with its state for a screen reader.
-pub fn named_icon_toggle(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, name: &str, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), Sense::click());
-    let fill = if response.is_pointer_button_down_on() {
-        Some(p.selected)
-    } else if checked || response.hovered() {
-        Some(p.raised)
-    } else {
-        None
-    };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, control_radius(), fill);
-    }
-    if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
-    }
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, p.ink);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, checked, name));
-    response.on_hover_text(tooltip)
 }
 
 /// What a tick of the overview ruler marks.

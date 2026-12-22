@@ -154,10 +154,15 @@ fn choosing_airfoils_through_the_add_list() {
     assert!(h.query_by_role_and_label(Role::Button, "naca4415").is_none());
     // Closed with a search, it opens again with all three. Review finding 455.
     let button = rect_of(&h, "Add airfoil");
+    let filled = |h: &Harness<'static, App>| crate::ui_tests::fills(h).contains(&(button, h.state().palette.selected));
+    assert!(!filled(&h), "closed");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(3);
     h.input_mut().events.push(egui::Event::Text("4415".into()));
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(750.0, 4.0)));
     h.run_steps(3);
+    // Its button stays filled while it is open, wherever the pointer is.
+    assert!(filled(&h), "open");
     assert!(h.query_by_role_and_label(Role::Button, "naca0012").is_none(), "searched");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
@@ -191,7 +196,10 @@ fn dragging_the_chart_changes_the_mix() {
     assert!(h.state_mut().set_mix_locked(1, true));
     assert!(!h.state_mut().set_mix_locked(0, true));
     h.run_steps(2);
-    assert!(h.get_by_role_and_label(Role::Button, "Lock the weight of naca2412").accesskit_node().is_disabled());
+    // A lock that is not available still says whether it is on.
+    let refused = h.get_by_role_and_label(Role::Button, "Lock the weight of naca2412");
+    assert!(refused.accesskit_node().is_disabled());
+    assert_eq!(refused.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
     assert!(h.state_mut().equal_mix_weights());
     assert_eq!(h.state().mix.chosen[1].weight, 0.25);
     assert!((h.state().mix.chosen[0].weight - 0.375).abs() < 1e-12);

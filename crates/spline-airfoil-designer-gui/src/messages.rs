@@ -232,33 +232,15 @@ impl App {
         let count = (unseen > 0).then(|| unseen.to_string());
         let font = crate::fonts::bold_id(typeface::BASE);
         let count_width = count.as_ref().map_or(0.0, |c| crate::fonts::layout_width(ui, c, &font) + size::CONTROL_GAP);
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(size::CONTROL_HEIGHT + count_width, size::CONTROL_HEIGHT), Sense::click());
-        let fill = if response.is_pointer_button_down_on() || self.messages.open {
-            Some(p.selected)
-        } else if response.hovered() {
-            Some(p.raised)
-        } else {
-            None
-        };
-        if let Some(fill) = fill {
-            ui.painter().rect_filled(rect, widgets::control_radius(), fill);
-        }
-        // With the keys, a border in the edge grey, as a field's.
-        if response.has_focus() {
-            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
-        }
-        let glyph_at = egui::pos2(rect.left() + size::CONTROL_HEIGHT / 2.0, rect.center().y);
-        Glyph::Messages.paint(ui.painter(), glyph_at, size::GLYPH, p.ink);
-        if let Some(count) = &count {
-            let at = egui::pos2(rect.left() + size::CONTROL_HEIGHT - size::CONTROL_GAP, rect.center().y);
-            ui.painter().text(at, egui::Align2::LEFT_CENTER, count, font, p.alert);
-        }
         let tip = match unseen {
             0 => crate::i18n::t("msg-log-tip"),
             n => crate::i18n::tf("msg-log-unseen-tip", &[("count", crate::i18n::count(n))]),
         };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::s("fitting-msg-messages")));
-        let response = response.on_hover_text(tip);
+        let response = widgets::popover_icon_button(ui, p, Glyph::Messages, true, self.messages.open, count_width, crate::i18n::s("fitting-msg-messages"), &tip);
+        if let Some(count) = &count {
+            let at = egui::pos2(response.rect.left() + size::CONTROL_HEIGHT - size::CONTROL_GAP, response.rect.center().y);
+            ui.painter().text(at, egui::Align2::LEFT_CENTER, count, font, p.alert);
+        }
         if response.clicked() {
             self.messages.set_open(!self.messages.open);
         }
