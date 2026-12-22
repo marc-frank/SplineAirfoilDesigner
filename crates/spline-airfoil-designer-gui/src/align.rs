@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use eframe::egui::{self, Ui};
 use spline_airfoil_designer::geometry::{Chord, Outline};
+use spline_airfoil_designer::io::scaled_precision;
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned};
 
 use crate::app::{Act, App};
@@ -47,10 +48,21 @@ fn tip(to: Option<AlignTo>) -> &'static str {
 }
 
 impl App {
-    /// The points of the airfoil on screen as the project holds them,
-    /// however it is shown: what a fit is of.
+    /// The outline the window is about, as the project holds it, however it
+    /// is shown: of the airfoil the plots show ([`Self::plotted`]). What a
+    /// fit is of.
     pub(crate) fn stored_outline(&self) -> Option<&Outline> {
-        Some(&self.projects.file.as_ref()?.airfoil(self.projects.current?)?.outline)
+        Some(&self.projects.file.as_ref()?.airfoil(self.plotted()?)?.outline)
+    }
+
+    /// The decimals the points the plots show are written with: those of
+    /// the airfoil's file, scaled with the points where it is aligned.
+    pub(crate) fn plotted_decimals(&self) -> Option<usize> {
+        let precision = match self.running.as_ref().and_then(|r| r.of_several()) {
+            Some((key, o)) => self.chord_while_fitting(Some(key)).map_or(o.precision, |c| scaled_precision(o.precision, 1.0 / c.length())),
+            None => self.airfoil.as_ref()?.precision,
+        };
+        Some(precision.clamp(0, 16) as usize)
     }
 
     /// The airfoil the plots show: while several are fitted the one being

@@ -1528,11 +1528,12 @@ impl App {
         self.mark_selection();
     }
 
-    /// The table of points of tab `tab`: the coordinates of the airfoil on
-    /// screen as it is loaded (with the decimals of its file), or the
-    /// control points of the fit on screen, a section after the other (a
-    /// junction's point ends one and begins the next). Made when its points
-    /// change, not on every frame.
+    /// The table of points of tab `tab`: the points the profile shows (a
+    /// row's point is the one it rings), with the decimals of their file,
+    /// scaled where they are aligned; or the control points of the fit on
+    /// screen, a section after the other (a junction's point ends one and
+    /// begins the next), none while a fit runs. Made when its points change,
+    /// not on every frame.
     pub(crate) fn point_table(&mut self, tab: usize) -> std::rc::Rc<PointTable> {
         use std::hash::{Hash, Hasher};
         let mut of = std::collections::hash_map::DefaultHasher::new();
@@ -1541,11 +1542,15 @@ impl App {
             points.len().hash(of);
             points.iter().for_each(|q| (q.x.to_bits(), q.y.to_bits()).hash(of));
         };
-        let name = self.airfoil.as_ref().map(|a| a.display_name().to_string());
+        let name = self.stored_outline().map(|a| a.display_name().to_string());
         name.hash(&mut of);
-        match (tab, &self.airfoil, self.fit()) {
-            (1, Some(a), _) => (a.precision, bits(&a.coordinates, &mut of)).hash(&mut of),
-            (2, _, Some(f)) => (f.degree, f.section_control_points.iter().for_each(|s| bits(s, &mut of))).hash(&mut of),
+        let fitting = self.fitting();
+        let fit = self.fit().filter(|_| !fitting);
+        let decimals = self.plotted_decimals().unwrap_or(0);
+        match (tab, fit) {
+            (1, _) => (decimals, bits(self.main_plot.data(), &mut of)).hash(&mut of),
+            (2, None) => fitting.hash(&mut of),
+            (2, Some(f)) => (f.degree, f.section_control_points.iter().for_each(|s| bits(s, &mut of))).hash(&mut of),
             _ => {}
         }
         let key = of.finish();
@@ -1569,8 +1574,7 @@ impl App {
         };
         let table = match tab {
             1 => {
-                let decimals = self.airfoil.as_ref().map_or(0, |a| a.precision.clamp(0, 16) as usize);
-                let points = self.airfoil.as_ref().map_or(&[][..], |a| &a.coordinates[..]);
+                let points = self.main_plot.data();
                 let rows: Vec<Vec<String>> =
                     points.iter().enumerate().map(|(i, q)| vec![(i + 1).to_string(), fixed(q.x, decimals), fixed(q.y, decimals)]).collect();
                 PointTable {
@@ -1582,7 +1586,7 @@ impl App {
                 }
             }
             _ => {
-                let sections = self.fit().map_or(&[][..], |f| &f.section_control_points[..]);
+                let sections = fit.map_or(&[][..], |f| &f.section_control_points[..]);
                 // A table a section, so that no row has to say which it is of.
                 let tables = sections
                     .iter()
@@ -1597,11 +1601,12 @@ impl App {
                     })
                     .collect();
                 let counts: Vec<usize> = sections.iter().map(Vec::len).collect();
-                let about = match self.fit() {
+                let about = match fit {
                     Some(f) => named("runlog-control-points-about", &[("degree", f.degree.into()), ("counts", crate::sidebar::count_text(&counts).into())]),
                     None => String::new(),
                 };
-                PointTable { heads: vec![i18n::s("runlog-point-head"), "x", "y"], tables, about, hint: i18n::s("runlog-control-points-hint"), noun: CONTROL_POINTS }
+                let hint = i18n::s(if fitting { "runlog-control-points-fitting" } else { "runlog-control-points-hint" });
+                PointTable { heads: vec![i18n::s("runlog-point-head"), "x", "y"], tables, about, hint, noun: CONTROL_POINTS }
             }
         };
         let table = std::rc::Rc::new(table);

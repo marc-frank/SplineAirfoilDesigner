@@ -820,7 +820,7 @@ impl App {
         if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, why.is_none(), open_name, open_tip)).clicked() {
             Command::Open.run(self, ui.ctx());
         }
-        let (name, said, detail) = match &self.airfoil {
+        let (name, said, detail) = match self.stored_outline() {
             Some(a) => (
                 a.display_name().to_string(),
                 a.description().map(str::to_string),
@@ -894,6 +894,7 @@ impl App {
     /// Goal: the fixed count or the tolerance search, and the tolerance.
     fn goal_rows(&mut self, form: &mut Form, ui: &mut Ui) {
         let p = form.p.clone();
+        let has_airfoil = self.stored_outline().is_some();
         let s = &mut self.settings;
         let varpro = s.varpro();
         let view = s.view(false);
@@ -946,7 +947,6 @@ impl App {
             ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
         });
         let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
-        let has_airfoil = self.airfoil.is_some();
         place(ui, row.control, "tolerance", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
                 if s.auto_tolerance {
