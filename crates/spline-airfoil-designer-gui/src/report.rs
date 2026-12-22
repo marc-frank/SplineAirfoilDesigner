@@ -16,6 +16,7 @@ use crate::app::App;
 use crate::explorer::Row;
 use crate::i18n::{s, t, tf};
 use crate::plots::{shape_plot, View};
+use crate::runs::{fit_attention, run_attention, search_attention, Attention};
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
@@ -795,10 +796,30 @@ impl App {
             .collect()
     }
 
-    /// The cancelled tolerance search that ended on `run`.
-    fn ended_on_when_cancelled(&self, run: Option<&Run>) -> Option<&spline_airfoil_designer::project::Search> {
-        let run = run?;
-        self.projects.search(run.search?).filter(|s| s.outcome.cancelled && self.projects.search_result(s).is_some_and(|r| r.number == run.number))
+    /// The tolerance search that ended on `run`: the one fit of it that
+    /// what it came to, its message and its reason are of. Not the last fit
+    /// left where that one was deleted, which stands for the search in its
+    /// row ([`crate::explorer::Projects::search_result`]).
+    fn search_that_ended_on(&self, run: &Run) -> Option<&spline_airfoil_designer::project::Search> {
+        self.projects.search(run.search?).filter(|s| s.ended_on == Some(run.number))
+    }
+
+    /// Why the fit on screen needs attention, the one judgement of the
+    /// report's verdict and its notices: the lamp the log gives the
+    /// reported row, a search's or a run's. The fit a search ended on
+    /// without reaching its tolerance has the search's, too, where the run
+    /// is reported as itself.
+    pub(crate) fn attention(&self) -> Option<Attention> {
+        let fit = self.fit()?;
+        let Some((search, run)) = self.reported_run() else {
+            return fit_attention(fit, fit.report.as_ref().and_then(|r| self.tolerance_of(r, None)));
+        };
+        if let Some(search) = search.and_then(|s| self.projects.search(s)) {
+            return search_attention(search);
+        }
+        let own = run_attention(&run);
+        let missed = self.search_that_ended_on(&run).and_then(search_attention).filter(|a| *a == Attention::Missed);
+        own.filter(|a| matches!(a, Attention::Failed | Attention::Cancelled)).or(missed).or(own)
     }
 
     /// The notices of the shown fit (Logbook 7.3 item 5), each with the
@@ -815,13 +836,18 @@ impl App {
         let Some(report) = fit.report.as_ref() else { return notices };
         let reported = self.reported_run();
         let run = reported.as_ref().map(|(_, r)| r);
-        if fit.cancelled || self.ended_on_when_cancelled(run).is_some() {
+        let attention = self.attention();
+        // The search this fit ended, whose words are of it.
+        let search = run.and_then(|r| self.search_that_ended_on(r));
+        if fit.cancelled || attention == Some(Attention::Cancelled) || search.is_some_and(|s| s.outcome.cancelled) {
             let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
             let actions = run.map(|r| vec![(t("plots-fit-again"), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
             notices.push(Notice { text: t("plots-notice-cancelled"), actions });
             return notices;
         }
-        let tolerance = self.tolerance_of(report, run);
+        // Another fit of a search was not made to keep its tolerance.
+        let judged = search.is_some() || reported.as_ref().is_none_or(|(row, r)| row.is_some() || r.search.is_none());
+        let tolerance = self.tolerance_of(report, run).filter(|_| judged);
         let floor = report.precision_floor.filter(|f| *f > 0.0);
         if let (Some((t, _)), Some(floor)) = (tolerance, floor) {
             if t < floor {
@@ -832,14 +858,10 @@ impl App {
                 });
             }
         }
-        let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
-        // The fit a search ended on without meeting its tolerance, where it
-        // misses by running back on itself, whatever its deviation.
-        let back = search
-            .filter(|s| SearchEnd::parse(&s.outcome.message).is_some_and(|end| end.runs_back()))
-            .filter(|s| self.projects.search_result(s).map(|r| r.number) == run.map(|r| r.number))
-            .and_then(|_| self.runs_back(report));
-        if let Some((t, metric)) = tolerance.filter(|(t, m)| back.is_some() || !report.meets(*t, *m)) {
+        // The search's sentence is of the fit it ended on alone.
+        let its_own = search.is_some() || run.is_none_or(|r| r.search.is_none());
+        let back = run.and_then(|r| self.missed_by_run_back(report, r));
+        if let Some((t, metric)) = tolerance.filter(|_| its_own && attention == Some(Attention::Missed)) {
             let counts = crate::sidebar::count_text(&fit.section_counts());
             // What is off, by how much, and the point to show: the run-back,
             // the largest deviation and where, or the RMS.
@@ -884,6 +906,15 @@ impl App {
             notices.push(Notice { text, actions });
         }
         notices
+    }
+
+    /// Where `run` is the fit a search ended on without meeting its
+    /// tolerance because it runs back on itself, whatever its deviation:
+    /// how far, as [`Self::runs_back`] says it.
+    fn missed_by_run_back(&self, report: &Report, run: &Run) -> Option<(usize, f64, Spot)> {
+        let search = self.search_that_ended_on(run)?;
+        SearchEnd::parse(&search.outcome.message).filter(|end| end.runs_back())?;
+        self.runs_back(report)
     }
 
     /// What the report says of the shown run's curve where it offers to
@@ -972,10 +1003,12 @@ impl App {
     }
 
     /// The verdict of the shown fit; none without one or while fitting, and
-    /// none of a mix, which was not fitted. With a tolerance, of the
-    /// deviation it limits: a curve that runs back on itself between two
-    /// points is the Deviation group's caution, and only a tolerance search
-    /// refuses a fit for it, where it runs back by more than the tolerance.
+    /// none of a mix, which was not fitted. Its lamp is the log's
+    /// ([`Self::attention`]). With a tolerance its words compare the
+    /// deviation it limits, also of a search's other fits, without a lamp;
+    /// that a curve runs back on itself between two points is the Deviation
+    /// group's caution, and the verdict's only where a search missed its
+    /// tolerance by it.
     pub fn verdict(&self) -> Option<Verdict> {
         if self.fitting() {
             return None;
@@ -990,35 +1023,45 @@ impl App {
         if run.as_ref().is_some_and(Run::is_mix) {
             return None;
         }
+        let lamp = self.attention().map(Attention::glyph);
+        // Also of a search's row, whose lamp is the search's.
+        if !report.max_deviation.is_finite() {
+            return Some(Verdict { lamp, short: t("plots-verdict-failed"), full: t("plots-verdict-no-deviation") });
+        }
         let md = number(report.max_deviation, ".2e");
         let at = self.worst_place(report);
         if fit.cancelled {
             return Some(Verdict {
-                lamp: Some(Glyph::LampCancelled),
+                lamp,
                 short: t("plots-verdict-cancelled"),
                 full: tf("plots-verdict-cancelled-full", &[("count", crate::i18n::count(fit.num_evaluations))]),
             });
         }
         if let Some((tolerance, metric)) = self.tolerance_of(report, run.as_ref()) {
-            let met = report.meets(tolerance, metric);
-            let (case, value) = match metric {
-                ToleranceMetric::MaxDeviation if at.is_some() => ("max-at", md.clone()),
-                ToleranceMetric::MaxDeviation => ("max", md.clone()),
-                ToleranceMetric::RmsDeviation => ("rms", number(report.rms_deviation, ".2e")),
+            let back = run.as_ref().and_then(|r| self.missed_by_run_back(report, r));
+            let met = back.is_none() && report.meets(tolerance, metric);
+            let (case, value, place) = match (back, metric) {
+                (Some((_, distance, spot)), _) => ("back", number(distance, ".2e"), Some(spot.near())),
+                (None, ToleranceMetric::MaxDeviation) => (if at.is_some() { "max-at" } else { "max" }, md, at),
+                (None, ToleranceMetric::RmsDeviation) => ("rms", number(report.rms_deviation, ".2e"), None),
             };
-            let target = number(if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation }, ".2e");
             let args =
-                [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", at.clone().unwrap_or_default().into())];
-            let short_args = [("tolerance", short(tolerance).into()), ("deviation", target.into())];
-            return Some(if met {
-                Verdict { lamp: None, short: tf("plots-verdict-within", &short_args), full: tf("plots-verdict-within-full", &args) }
+                [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", place.unwrap_or_default().into())];
+            let (mut brief, mut full) = if met {
+                (tf("plots-verdict-within", &args), tf("plots-verdict-within-full", &args))
             } else {
-                Verdict { lamp: Some(Glyph::LampMissed), short: tf("plots-verdict-missed", &short_args), full: tf("plots-verdict-missed-full", &args) }
-            });
+                (tf("plots-verdict-missed", &args), tf("plots-verdict-missed-full", &args))
+            };
+            // Whether it converged is another matter: both are said.
+            if !fit.converged {
+                brief = tf("plots-verdict-and-not-converged", &[("verdict", brief.into())]);
+                full = format!("{full} {}", t("plots-verdict-and-not-converged-full"));
+            }
+            return Some(Verdict { lamp, short: brief, full });
         }
         if !fit.converged {
             return Some(Verdict {
-                lamp: Some(Glyph::LampNotConverged),
+                lamp,
                 short: t("plots-verdict-not-converged"),
                 full: tf("plots-verdict-not-converged-full", &[("deviation", md.as_str().into())]),
             });
@@ -1036,7 +1079,7 @@ impl App {
             ("place", at.unwrap_or_default().into()),
             ("rounding", rounding.unwrap_or_default().into()),
         ];
-        Some(Verdict { lamp: None, short: tf("plots-verdict-max", &[("deviation", md.as_str().into())]), full: tf("plots-verdict-max-full", &args) })
+        Some(Verdict { lamp, short: tf("plots-verdict-max", &[("deviation", md.as_str().into())]), full: tf("plots-verdict-max-full", &args) })
     }
 
     /// The Report tab's "what this run is" line.
@@ -1139,7 +1182,7 @@ impl App {
         let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
         c.what = match (search, run) {
             (Some(search), Some(run)) => {
-                let ended_on = self.projects.search_result(search).is_some_and(|r| r.number == run.number);
+                let ended_on = self.search_that_ended_on(run).is_some();
                 let args = [
                     ("search", search.number.to_string().into()),
                     ("tolerance", short(search.tolerance()).into()),
@@ -1214,11 +1257,13 @@ impl App {
             ));
         }
         if let Some((tol, metric)) = tolerance {
-            // Of the deviation itself: a cancelled fit's last step may meet it.
+            // Of the deviation itself: a cancelled fit's last step may meet
+            // it. In alert where the verdict's lamp is for it.
             let met = report.meets(tol, metric);
+            let missed = self.attention() == Some(Attention::Missed);
             let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
             let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
-            deviation.push(Fact { alert: !met, ..fact(label, value) });
+            deviation.push(Fact { alert: !met && missed, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
             let value = tf("plots-rounding-decimals", &[("rounding", format_error(floor).into()), ("decimals", self.file_decimals().into())]);

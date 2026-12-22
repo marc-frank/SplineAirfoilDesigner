@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 use spline_airfoil_designer::formatting::{decimal_point, number};
+use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::project::{Run, Search};
 pub use spline_airfoil_designer::runs_table::{
     alignment, column_named, default_order, row, Cell, Of, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
@@ -78,16 +79,23 @@ impl Attention {
     }
 }
 
-/// What a run's lamp says, as the report's verdict judges the run: failed
-/// (no finite deviation), cancelled, its own tolerance missed, or not
-/// converged. A mix is not judged: nothing solved it or fitted it to
-/// points. A fit of a search is one step of it: its search's row says
-/// whether the search reached the tolerance, so the fit is not judged by it.
+/// What a run's lamp says, which the report's verdict takes from here
+/// ([`crate::app::App::attention`]): failed (no finite deviation),
+/// cancelled, its own tolerance missed, or not converged. A mix is not
+/// judged: nothing solved it or fitted it to points. A fit of a search is
+/// one step of it: its search's row says whether the search reached the
+/// tolerance, so the fit is not judged by it.
 pub fn run_attention(run: &Run) -> Option<Attention> {
     if run.is_mix() {
         return None;
     }
-    let r = &run.result;
+    let o = &run.optimization_config;
+    fit_attention(&run.result, run.search.is_none().then_some(o.tolerance).flatten().map(|t| (t, o.tolerance_metric)))
+}
+
+/// What the lamp of a fit says that is judged by `tolerance`, where it has
+/// one ([`run_attention`]).
+pub fn fit_attention(r: &spline_airfoil_designer::models::FitResult, tolerance: Option<(f64, ToleranceMetric)>) -> Option<Attention> {
     let failed = match &r.report {
         Some(report) => !report.max_deviation.is_finite(),
         None => !r.final_error.is_finite(),
@@ -98,9 +106,8 @@ pub fn run_attention(run: &Run) -> Option<Attention> {
     if r.cancelled {
         return Some(Attention::Cancelled);
     }
-    let o = &run.optimization_config;
-    if let (None, Some(t), Some(report)) = (run.search, o.tolerance, &r.report) {
-        if t > 0.0 && !report.meets(t, o.tolerance_metric) {
+    if let (Some((t, metric)), Some(report)) = (tolerance, &r.report) {
+        if t > 0.0 && !report.meets(t, metric) {
             return Some(Attention::Missed);
         }
     }

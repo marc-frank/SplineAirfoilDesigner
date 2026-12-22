@@ -902,7 +902,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   `NoticeAction`). It stands in the Report tab under the verdict: a
   3-point alert bar at its left (`NOTICE_BAR`), its text in Reading ink,
   the buttons under it in whole rows. The notices:
-  - a missed tolerance: "Search 3 did not reach 2e-06. The fit it ended
+  - a missed tolerance, where the verdict's lamp is for it; the
+    search's sentence is of the fit it ended on alone (`ended_on`), and
+    its other fits have no notice of a tolerance: "Search 3 did not reach 2e-06. The fit it ended
     on, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
     side.", or, where that is why the search did not reach it, "runs
     back on itself by 1.13e-05 near the nose.", and what stopped the
@@ -1277,7 +1279,14 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   triangle for a tolerance missed (a run's own, or a search's), a hollow
   one for not converged, a cross for failed, all in alert; a hollow
   pencil square for cancelled. A fit of a search is not judged by the
-  search's tolerance. The shown run's number is bold; a closed search
+  search's tolerance. The report's verdict takes its lamp from here
+  (`App::attention`): the search's where it reports a search's row, else
+  the run's; reported as itself, the fit a search ended on without
+  reaching its tolerance has the search's filled triangle, too. Its words
+  say more than the lamp: an earlier fit of a search is compared with the
+  search's tolerance without one, and a fit within its tolerance, or over
+  it, that did not converge says both ("Within 2e-06, not converged"). A
+  fit without a finite deviation is failed. The shown run's number is bold; a closed search
   whose fit is shown stands for it. While the log has the keys the focus
   row (in Columns, the focus column: the current one, the row clicked or
   moved to last, or where that is not listed the shown run's) has the

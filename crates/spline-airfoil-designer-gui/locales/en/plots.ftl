@@ -213,10 +213,13 @@ plots-status-tolerance-set = The tolerance is { $tolerance }: fit again (Ctrl+En
 plots-status-tolerance-auto = The tolerance is Auto, { $tolerance }: fit again (Ctrl+Enter) for the run within it
 
 # The verdict: its short form and its sentence. $metric is max-at (with
-# $place), max or rms; $case of the plain verdict is plain, at, rounded
+# $place), max or rms, of a missed tolerance also back (with $place): the
+# curve runs back on itself by $deviation. -and-not-converged follows
+# either, of a fit that did not converge. $case of the plain verdict is plain, at, rounded
 # or at-rounded.
 plots-verdict-failed = Failed
 plots-verdict-failed-full = The fit failed: { $reason }.
+plots-verdict-no-deviation = The fit failed: its curve has no finite deviation from the points.
 plots-verdict-cancelled = Cancelled
 plots-verdict-cancelled-full =
     { $count ->
@@ -235,8 +238,11 @@ plots-verdict-missed-full =
     { $metric ->
         [max-at] Missed tolerance { $tolerance }: max deviation { $deviation } { $place }.
         [max] Missed tolerance { $tolerance }: max deviation { $deviation }.
+        [back] Missed tolerance { $tolerance }: the curve runs back on itself by { $deviation } { $place }.
        *[rms] Missed RMS tolerance { $tolerance }: RMS deviation { $deviation }.
     }
+plots-verdict-and-not-converged = { $verdict }, not converged
+plots-verdict-and-not-converged-full = The solver stopped before converging.
 plots-verdict-not-converged = Not converged
 plots-verdict-not-converged-full = The solver stopped before converging: max deviation { $deviation }.
 plots-verdict-max = Max deviation { $deviation }
