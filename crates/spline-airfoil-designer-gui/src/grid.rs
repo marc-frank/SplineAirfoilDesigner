@@ -12,9 +12,11 @@
 //! view.
 
 mod bar;
+mod cells;
 mod columns;
 
 pub(crate) use bar::{bar, Bar, Count};
+pub(crate) use cells::{MadeOf, RowCells};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1691,6 +1693,24 @@ impl Laid {
     /// How far the rows scroll down at most.
     pub fn end(&self) -> f32 {
         (self.content.y - self.viewport.height()).max(0.0)
+    }
+}
+
+/// A table laid out for this frame: a row, or in the Columns view a column
+/// a row of the list.
+pub(crate) enum LaidTable {
+    Rows(Laid),
+    Columns(columns::LaidColumns),
+}
+
+impl LaidTable {
+    /// How far Page Up and Page Down move ([`Laid::page`]); in the Columns
+    /// view a column.
+    pub fn page(&self) -> usize {
+        match self {
+            LaidTable::Rows(laid) => laid.page(),
+            LaidTable::Columns(_) => 1,
+        }
     }
 }
 
