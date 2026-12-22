@@ -142,17 +142,9 @@ runlog-select-run-to-load = Select one run in the log to load its settings
 
 ## The facts of a tolerance search in the report's Search group
 
-runlog-info-tolerance-search = Tolerance search
 runlog-info-target = Target
-runlog-info-tolerance = Tolerance
 runlog-info-start-count = Start count
-runlog-info-control-points = Control points
-runlog-info-max-deviation = Max deviation
-runlog-info-rms-deviation = RMS deviation
 runlog-info-result = Result
-runlog-info-fits = Fits
-runlog-info-evaluations = Evaluations
-runlog-info-time = Time
 runlog-result-cancelled = cancelled
 runlog-result-within = within the tolerance
 runlog-result-not-reached = tolerance not reached

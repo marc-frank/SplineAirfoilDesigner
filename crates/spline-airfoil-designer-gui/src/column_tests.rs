@@ -6,6 +6,7 @@ use eframe::egui;
 use egui_kittest::Harness;
 
 use crate::app::App;
+use crate::explorer::Row;
 use crate::mixing::Mode;
 use crate::ui_tests::{copied_report, double_click_at, drag, finish, harness, harness_of, key, painted_text_colors, painted_texts, three_airfoils};
 
@@ -179,4 +180,44 @@ fn copy_writes_the_report_column() {
         let row: Vec<String> = std::iter::once(junctions[0].0.clone()).chain(junctions[1..].iter().map(|f| f.1.clone())).collect();
         assert_eq!(table[1..], [row.join("\t")], "{text}");
     }
+}
+
+/// naca2412 with a tolerance search, its row selected: the harness and the
+/// search's number.
+fn a_search_selected() -> (Harness<'static, App>, u32) {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-5);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = h.state().projects.searches().last().expect("a search").number;
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    (h, search)
+}
+
+/// The Search group of a search's report gives its target, the count it
+/// started from and its result alone, and its closed head shows the result; the copy has them, and the tolerance. Review findings
+/// 364, 492 and 809.
+#[test]
+fn the_search_group_keeps_three_facts() {
+    let (mut h, search) = a_search_selected();
+    let start = h.state().projects.search(search).unwrap().spline_config.num_control_points.to_string();
+    let facts = h.state_mut().report_facts("Search").expect("the Search group");
+    let expected = [("Target", "Max deviation"), ("Start count", start.as_str()), ("Result", "within the tolerance")];
+    assert_eq!(facts, expected.map(|(l, v)| (l.to_string(), v.to_string())));
+    assert!(crate::report::GROUPS.iter().any(|(name, open)| *name == "Search" && !open), "one of the report's groups");
+    assert!(!h.state().group_open("Search"));
+    assert!(painted_texts(&h).iter().any(|t| t == "within the tolerance"), "the closed head's values");
+    let text = copied_report(&mut h);
+    assert!(text.starts_with(&format!("Search {search}\n")), "{text}");
+    for fact in &facts {
+        assert!(has_fact(&text, fact), "{fact:?} in {text}");
+    }
+    assert!(text.lines().any(|l| l == "Tolerance\t1e-05, met"), "{text}");
 }

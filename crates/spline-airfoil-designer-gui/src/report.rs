@@ -60,11 +60,12 @@ fn loss_log() -> [&'static str; 4] {
     [s("plots-loss-log-none"), s("plots-loss-log-x"), s("plots-loss-log-y"), s("plots-loss-log-both")]
 }
 
-/// The groups of the Report tab, in order, and whether each starts open:
+/// The groups of the Report tab, in order (Search only in the report of a
+/// search's row), and whether each starts open:
 /// Deviation and Solver do (the convergence chart is the first thing in
 /// Solver, so it shows after every fit with no click).
-pub const GROUPS: [(&str, bool); 6] =
-    [("Deviation", true), ("Fairness", false), ("Junctions", false), ("Curve", false), ("Shape", false), ("Solver", true)];
+pub const GROUPS: [(&str, bool); 7] =
+    [("Search", false), ("Deviation", true), ("Fairness", false), ("Junctions", false), ("Curve", false), ("Shape", false), ("Solver", true)];
 
 /// A group's name as its head shows it, in the active language (`name`
 /// is its key in the store and in [`GROUPS`]).
@@ -707,42 +708,6 @@ impl App {
         Some((search, run.clone()))
     }
 
-    /// A tolerance search's own facts, for the report of its row: its
-    /// target and tolerance, the control points it started from and ended
-    /// on, the deviation it reached, its result and its effort.
-    fn search_facts(&self, search: &spline_airfoil_designer::project::Search) -> Vec<(String, String)> {
-        let (c, o, outcome) = (&search.spline_config, &search.optimization_config, &search.outcome);
-        let result = if outcome.cancelled {
-            t("runlog-result-cancelled")
-        } else if outcome.met {
-            t("runlog-result-within")
-        } else {
-            t("runlog-result-not-reached")
-        };
-        // Of the fit it ended on, written as the sidebar's readout.
-        let ended_on = self.projects.search_result(search).map(|r| crate::sidebar::count_text(&r.result.section_counts()));
-        let mut pairs = vec![
-            (t("runlog-info-tolerance-search"), search.number.to_string()),
-            (t("runlog-info-target"), o.tolerance_metric.label().to_string()),
-            (t("runlog-info-tolerance"), number(search.tolerance(), ".3e")),
-            (t("runlog-info-start-count"), c.num_control_points.to_string()),
-            (t("runlog-info-control-points"), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
-            (t("runlog-info-max-deviation"), number(outcome.max_deviation, ".3e")),
-            (t("runlog-info-result"), result),
-            (t("runlog-info-fits"), outcome.fits.to_string()),
-            (t("runlog-info-evaluations"), outcome.evaluations.to_string()),
-            (t("runlog-info-time"), format_duration(outcome.seconds)),
-        ];
-        // With an RMS target, its value beside the largest deviation.
-        if o.tolerance_metric == ToleranceMetric::RmsDeviation {
-            let rms = self.projects.search_result(search).and_then(|r| r.result.report.as_ref()).map(|r| r.rms_deviation);
-            if let Some(rms) = rms {
-                pairs.insert(5, (t("runlog-info-rms-deviation"), number(rms, ".3e")));
-            }
-        }
-        pairs
-    }
-
     /// Whether a stored mix is on screen, not a running or failed fit:
     /// its points are points of its own curve, so nothing measured against
     /// them is shown.
@@ -1212,10 +1177,21 @@ impl App {
             }
             None => self.align_offer().map(|text| (text, NoticeAction::AlignToCurve)),
         };
-        // A search's own facts.
+        // The search's own facts; its fits', the groups under it give.
         if let Some(search) = search_row.and_then(|s| self.projects.search(s)) {
-            let facts = self.search_facts(search).into_iter().map(|(l, v)| fact(l, v)).collect();
-            c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None, caution: None });
+            let result = t(if search.outcome.cancelled {
+                "runlog-result-cancelled"
+            } else if search.outcome.met {
+                "runlog-result-within"
+            } else {
+                "runlog-result-not-reached"
+            });
+            let facts = vec![
+                fact(t("runlog-info-target"), search.optimization_config.tolerance_metric.label()),
+                fact(t("runlog-info-start-count"), search.spline_config.num_control_points.to_string()),
+                fact(t("runlog-info-result"), result.clone()),
+            ];
+            c.groups.push(Group { name: "Search", summary: result, facts, chart: Chart::None, lead: None, caution: None });
         }
         // Deviation; none of a mix, which was fitted to no points.
         let mut deviation = vec![Fact {

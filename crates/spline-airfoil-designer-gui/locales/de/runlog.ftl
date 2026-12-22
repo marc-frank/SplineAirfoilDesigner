@@ -154,17 +154,9 @@ runlog-select-run-to-load = Einen einzelnen Lauf im Laufprotokoll auswählen, um
 
 ## Die Angaben einer Toleranzsuche in der Gruppe „Suche“ des Berichts
 
-runlog-info-tolerance-search = Toleranzsuche
 runlog-info-target = Kriterium
-runlog-info-tolerance = Toleranz
 runlog-info-start-count = Startanzahl
-runlog-info-control-points = Kontrollpunkte
-runlog-info-max-deviation = Maximale Abweichung
-runlog-info-rms-deviation = RMS-Abweichung
 runlog-info-result = Ergebnis
-runlog-info-fits = Anpassungen
-runlog-info-evaluations = Auswertungen
-runlog-info-time = Rechenzeit
 runlog-result-cancelled = abgebrochen
 runlog-result-within = innerhalb der Toleranz
 runlog-result-not-reached = Toleranz nicht erreicht
