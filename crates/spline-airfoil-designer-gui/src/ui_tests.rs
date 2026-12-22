@@ -21074,7 +21074,7 @@ fn a_finished_fit_of_a_cancelled_search_is_no_cancelled_fit() {
     // back on itself by more than it, does not meet it.
     let text = include_str!("../../spline-airfoil-designer/tests/fixtures/e472-uiuc.dat");
     let read = spline_airfoil_designer::io::parse_airfoil_text(text, Some("e472-uiuc.dat")).unwrap();
-    assert!(h.state_mut().set_airfoil(outline(read.coords, "e472", "E472", 5), "", "Created", false));
+    assert!(h.state_mut().set_airfoil(outline(read.coords, "e472", "E472", 5), "", Loading::plain(Origin::Created)));
     {
         let app = h.state_mut();
         app.settings.tolerance = 2.5e-3;
@@ -21613,7 +21613,7 @@ fn z_zooms_the_trace_to_a_worst_point_near_a_thin_trailing_edge() {
         points[k].y += if lower { -0.002 } else { 0.002 };
         let mut h = harness();
         h.state_mut().set_motion(0, 0);
-        assert!(h.state_mut().set_airfoil(outline(points.clone(), "", "thin", 6), "", "Loaded", false));
+        assert!(h.state_mut().set_airfoil(outline(points.clone(), "", "thin", 6), "", Loading::plain(Origin::Loaded)));
         h.run_steps(2);
         h.state_mut().on_fit();
         finish(&mut h);
