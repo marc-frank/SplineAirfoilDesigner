@@ -8,12 +8,16 @@
 //! column, so all of them start and end on the same two edges, and only
 //! sweep icons stand in the slot.
 
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
+
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use spline_airfoil_designer::analysis::ToleranceSource;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
-use spline_airfoil_designer::formatting::number;
-use spline_airfoil_designer::geometry::{corners, cut_into_sections, leading_edge, side_of_place, split_into_sections, ChordFrame, Corner, Place, Side, Split};
+use spline_airfoil_designer::formatting::{decimal_point, number};
+use spline_airfoil_designer::geometry::{corners, leading_edge, side_of_place, AirfoilData, ChordFrame, Corner, Outline, Place, Side, Split};
 use spline_airfoil_designer::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
+use spline_airfoil_designer::project::ProjectAirfoil;
 use spline_airfoil_designer::Vec2 as Point;
 
 use crate::app::{App, Command};
@@ -239,13 +243,29 @@ pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
     i18n::t(id)
 }
 
-/// Where the junctions of `sections` sections sit on a corner of the
-/// outline, as the points show them: the note under the Corners checkbox,
-/// and what it says on hover. Empty without any corner. Read from the
-/// points alone (rounded to `precision` decimals), no fit.
-fn corners_found(coords: &[Point], precision: i32, sections: usize) -> (String, String) {
-    let found = corners(coords, Some(precision));
-    let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
+/// The outline the window is about as the next fit cuts it, and what the
+/// settings column says of that cut ([`App::next_cut`]).
+pub(crate) struct NextCut {
+    /// What it is made of: the airfoil as the project holds it (held
+    /// weakly: the project changes one by giving it another allocation),
+    /// the split, and how numbers and texts are written.
+    of: Weak<ProjectAirfoil>,
+    split: Split,
+    written: (char, i18n::Locale),
+    /// The airfoil cut; none where it has too few points for the sections.
+    pub airfoil: Option<AirfoilData>,
+    /// Where each junction sits.
+    places: Vec<chain::Place>,
+    /// The note under the Corners checkbox, and what it says on hover.
+    corners: (String, String),
+}
+
+/// Where the `junctions` of `outline` sit on a corner of it, as the points
+/// show them: the note under the Corners checkbox, and what it says on
+/// hover. Empty without any corner. Read from the points alone, no fit.
+fn corners_found(outline: &Outline, junctions: &[Place]) -> (String, String) {
+    let coords = &outline.coordinates[..];
+    let found = corners(coords, Some(outline.precision));
     let le = leading_edge(coords).unwrap_or(Place::Point(0));
     // At x/c, along the chord.
     let frame = ChordFrame::of(coords);
@@ -280,18 +300,9 @@ fn corners_found(coords: &[Point], precision: i32, sections: usize) -> (String, 
     (i18n::t("window-corner-none"), i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", count.into())]))
 }
 
-/// For each junction of `sections` sections, whether it sits on a clear
-/// corner of `coords`: the junctions a fit with Corners checked joins with
-/// G0 (the cut the fit makes, [`cut_into_sections`], of points rounded to
-/// `precision` decimals).
-fn corner_junctions(coords: &[Point], precision: i32, sections: usize) -> Vec<bool> {
-    cut_into_sections(coords, Split::at_corners(sections, 0), Some(precision)).map(|(_, _, seams)| seams.iter().map(|s| s.corner).collect()).unwrap_or_default()
-}
-
-/// Where each junction of `sections` sections sits on `coords`: at the
-/// nose, or at x/c along the chord on a side ("x 0.400, upper side").
-fn junction_places(coords: &[Point], sections: usize) -> Vec<chain::Place> {
-    let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
+/// Where each of `junctions` sits on `coords`: at the nose, or at x/c along
+/// the chord on a side ("x 0.400, upper side").
+fn junction_places(coords: &[Point], junctions: &[Place]) -> Vec<chain::Place> {
     let frame = ChordFrame::of(coords);
     junctions
         .iter()
@@ -965,20 +976,35 @@ impl App {
         }
     }
 
+    /// The cut the next fit makes with the settings as they are: of the
+    /// points as the project holds them, with their own decimals, however
+    /// they are shown. Made anew where the airfoil or the settings it
+    /// depends on changed, not on every frame. None without an airfoil.
+    pub(crate) fn next_cut(&self) -> Option<Rc<NextCut>> {
+        let airfoil = self.projects.airfoil_arc(self.plotted()?)?;
+        let split = Split { corners: self.settings.corners, ..Split::from(self.settings.sections.value.value.max(1)) };
+        let written = (decimal_point(), i18n::active());
+        let mut kept = self.next_cut.borrow_mut();
+        if let Some(cut) = kept.as_ref().filter(|c| c.of.as_ptr() == Arc::as_ptr(airfoil) && c.split == split && c.written == written) {
+            return Some(cut.clone());
+        }
+        let outline = &airfoil.outline;
+        let cut = outline.cut(split).ok();
+        let junctions = cut.as_ref().map_or(&[][..], |a| &a.junctions);
+        let (places, corners) = (junction_places(&outline.coordinates, junctions), corners_found(outline, junctions));
+        *kept = Some(Rc::new(NextCut { of: Arc::downgrade(airfoil), split, written, airfoil: cut, places, corners }));
+        kept.clone()
+    }
+
     /// Curve: degree, control points, Bézier, sections, how they join and
     /// the corners.
     fn curve_rows(&mut self, form: &mut Form, ui: &mut Ui) {
         let p = form.p.clone();
         let fitting = self.fitting();
-        let places = self.airfoil.as_ref().map(|a| junction_places(&a.coordinates, self.settings.sections.value.value.max(1)));
-        let corners = self.airfoil.as_ref().map(|a| corners_found(&a.coordinates, a.precision, self.settings.sections.value.value.max(1)));
-        // Which junctions the next fit joins with G0: those on a clear
-        // corner of the data while Corners is checked, by the cut the fit
-        // makes.
-        let on_corner = match &self.airfoil {
-            Some(a) if self.settings.corners => corner_junctions(&a.coordinates, a.precision, self.settings.sections.value.value.max(1)),
-            _ => Vec::new(),
-        };
+        // Where the next fit has its junctions, and which it joins with G0:
+        // those on a clear corner of the data while Corners is checked.
+        let cut = self.next_cut();
+        let on_corner = |i: usize| cut.as_ref().and_then(|c| c.airfoil.as_ref()?.seams.get(i)).is_some_and(|s| s.corner);
         let s = &mut self.settings;
         let view = s.view(false);
         let sweep_row = |form: &mut Form, ui: &mut Ui, label: &'static str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
@@ -1042,8 +1068,8 @@ impl App {
                 .map(|(i, spec)| Junction {
                     spec,
                     overridden: overrides.get(i).copied().unwrap_or(false),
-                    corner: on_corner.get(i).copied().unwrap_or(false).then(|| corner.clone()),
-                    place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or(chain::Place::Unknown),
+                    corner: on_corner(i).then(|| corner.clone()),
+                    place: cut.as_ref().and_then(|c| c.places.get(i)).cloned().unwrap_or(chain::Place::Unknown),
                 })
                 .collect();
             let tip = if view.has_junctions { crate::i18n::s("sidebar-per-junction-tip") } else { none };
@@ -1062,8 +1088,8 @@ impl App {
         place(ui, row.control, "corners", |ui| {
             widgets::checkbox(ui, &p, &mut s.corners, crate::i18n::s("label-join-g0")).on_hover_text(tip);
         });
-        if let Some((found, found_tip)) = corners.filter(|c| !c.0.is_empty()) {
-            form.note(ui, &found, true).on_hover_text(found_tip);
+        if let Some((found, found_tip)) = cut.as_ref().map(|c| &c.corners).filter(|c| !c.0.is_empty()) {
+            form.note(ui, found, true).on_hover_text(found_tip);
         }
     }
 
