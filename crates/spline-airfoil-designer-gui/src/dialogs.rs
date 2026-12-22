@@ -2031,9 +2031,6 @@ impl App {
                 ui.label(RichText::new(cool).color(p.pencil));
                 let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - crate::fonts::layout_width(ui, warm, &egui::FontId::proportional(typeface::BASE))).min(size::SLIDER_WIDTH);
                 let r = widgets::temperature_slider(ui, &p, &mut prefs.slider, width).on_hover_text(crate::i18n::s("prefs-temperature-tip"));
-                if r.dragged() && prefs.slider.abs() <= 4 {
-                    prefs.slider = 0;
-                }
                 if r.changed() {
                     prefs.pending = Some((prefs.slider, Instant::now()));
                 }
