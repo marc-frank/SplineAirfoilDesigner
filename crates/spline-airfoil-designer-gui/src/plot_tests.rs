@@ -568,6 +568,59 @@ fn a_run_shown_on_an_empty_sheet_is_not_marked_as_zoomed() {
     assert!(h.state().main_plot.view.follow && whole(&h));
 }
 
+/// Z goes back only for the run it zoomed: on another run it zooms to that
+/// one's worst point, and the next Z puts the view before the first zoom
+/// back. Views from before an autoscale are gone (review finding 48).
+#[test]
+fn z_on_another_run_zooms_to_its_own_worst_point() {
+    let mut h = harness();
+    fitted(&mut h, "2412", 8);
+    fit(&mut h, 12);
+    let show = |h: &mut Harness<'static, App>, run: u32| {
+        h.state_mut().select_run(Row::Run(run));
+        h.run_steps(3);
+    };
+    let z = |h: &mut Harness<'static, App>| {
+        key(h, egui::Key::Z, egui::Modifiers::NONE);
+        h.run_steps(3);
+    };
+    // Zoomed 20 times with the shown run's worst point in the middle.
+    let on_its_worst = |h: &mut Harness<'static, App>, before: egui_plot::PlotBounds, when: &str| {
+        let worst = h.state_mut().worst_point().expect("a worst point");
+        let (at, view) = (h.state().main_plot.data()[worst], h.state().main_plot.view.shown.unwrap());
+        assert!((before.width() / view.width() - 20.0).abs() < 1e-3, "{when}: {view:?}");
+        assert!((view.center().x - at.x).abs() < 0.05 * view.width() && (view.center().y - at.y).abs() < 0.05 * view.height(), "{when}: {view:?} on {at:?}");
+        worst
+    };
+    show(&mut h, 1);
+    let before = h.state().main_plot.view.shown.unwrap();
+    z(&mut h);
+    let first = on_its_worst(&mut h, before, "run 1");
+    show(&mut h, 2);
+    assert!(h.state().main_plot.drawn.worst.is_none(), "Z zoomed to the point of run 1, so run 2's is not marked");
+    z(&mut h);
+    assert_ne!(on_its_worst(&mut h, before, "run 2"), first, "two places");
+    z(&mut h);
+    assert_eq!(h.state().main_plot.view.shown.unwrap(), before, "the view before the first zoom");
+    assert!(h.state().main_plot.view.follow && !h.state().trace.zoomed());
+    // Zoomed by Z, autoscaled, then another airfoil in the view there is:
+    // Z zooms there at once.
+    z(&mut h);
+    let at = profile_frame(&h).center();
+    double_click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    h.state_mut().new_naca_airfoil("0009", 41, true);
+    fit(&mut h, 8);
+    assert!(!h.state().main_plot.view.follow, "held");
+    double_click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    let before = h.state().main_plot.view.shown.unwrap();
+    show(&mut h, 2);
+    show(&mut h, 3);
+    z(&mut h);
+    on_its_worst(&mut h, before, "after the autoscale");
+}
+
 /// While several airfoils are fitted the junctions have the chips they have
 /// while one is: the continuity fitted and the place (review finding 46).
 #[test]

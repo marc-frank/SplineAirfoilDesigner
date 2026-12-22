@@ -182,7 +182,9 @@ shown run's worst point, a twentieth of the autoscaled width wide, and
 the trace to the stretch of the outline round it inside that view
 (near a thin trailing edge the other side, in view too, is left out); the worst point stands in the
 middle of the plot, or of the part a floating notice leaves free, and its
-target shows while so zoomed. A second Z puts both views back as they were.
+target shows while so zoomed. A second Z on that run puts both views back
+as they were; on another run Z goes to that run's worst point, and the
+views before the first Z stay the ones to go back to.
 The mouse has the same way: on the worst point's target the pointer is a
 hand ("Click, or press Z, to zoom to the worst point; Z again goes back")
 and a click zooms there. Zoomed with the worst point out of view, a

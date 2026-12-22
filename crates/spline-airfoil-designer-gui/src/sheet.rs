@@ -9,7 +9,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::models::ToleranceMetric;
 
-use crate::app::{App, Command};
+use crate::app::{App, Command, WorstZoom};
 use crate::menu::{self, Menu};
 use crate::plots::{MainPlot, ProfileFacts, Swatch, WorstPoint};
 use crate::trace::{Channel, Corridor, Probe, State, Trace, TraceFacts};
@@ -996,6 +996,7 @@ impl App {
     /// the points selected in the Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
         let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), ..Default::default() };
+        let zoomed = self.zoomed_to_worst();
         facts.on_curve_chord = !self.fitting() && self.shown().is_some_and(|run| run.aligned_to() == Some(spline_airfoil_designer::project::AlignTo::Curve));
         let points = self.main_plot.data().len();
         // The rows selected in the Points tab: a line a point, under a
@@ -1059,10 +1060,8 @@ impl App {
                 }
                 None => i18n::tf("window-callout", &[("deviation", md.into())]),
             };
-            // Z marks it while the profile is still zoomed by it (an
-            // autoscale since gives the view back to the user).
-            let zoomed_to = self.worst_zoom.is_some() && !self.main_plot.view.follow;
-            if beyond || self.main_plot.deviation_on || zoomed_to {
+            // Z marks it while the profile is still zoomed to it.
+            if beyond || self.main_plot.deviation_on || zoomed.is_some_and(|z| z.run == self.shown_run()) {
                 facts.worst = Some(WorstPoint { index: i, beyond, callout });
             }
         }
@@ -1078,14 +1077,25 @@ impl App {
         self.fit()?.report.as_ref()?.worst_point.filter(|&i| i < points)
     }
 
+    /// Z's zoom, while the profile is still zoomed: once it follows its
+    /// data again (autoscaled, or fitted to another airfoil) the views from
+    /// before are dropped.
+    fn zoomed_to_worst(&mut self) -> Option<WorstZoom> {
+        if self.main_plot.view.follow {
+            self.worst_zoom = None;
+        }
+        self.worst_zoom
+    }
+
     /// Z: the profile zooms to the shown run's worst point (its width a
     /// twentieth of the autoscaled one) and the trace to the stretch of the
-    /// outline round it inside the profile's new view; a second Z puts both back.
+    /// outline round it inside the profile's new view; a second Z on that
+    /// run puts both back.
     pub(crate) fn zoom_to_worst(&mut self) {
-        // Autoscaled since, the views are the user's again: Z zooms anew.
-        if let Some((profile, trace)) = self.worst_zoom.take().filter(|_| !self.main_plot.view.follow) {
-            self.main_plot.put_back(profile);
-            self.trace.put_back(trace, self.zoom_ms);
+        if let Some(zoom) = self.zoomed_to_worst().filter(|z| z.run == self.shown_run()) {
+            self.worst_zoom = None;
+            self.main_plot.put_back(zoom.profile);
+            self.trace.put_back(zoom.trace, self.zoom_ms);
             return;
         }
         self.go_to_worst();
@@ -1110,15 +1120,15 @@ impl App {
             self.set_status(i18n::t(why));
             return;
         };
-        // Zoomed there already by Z: the views to go back to stay.
-        let back = match self.worst_zoom.filter(|_| !self.main_plot.view.follow) {
-            Some(back) => back,
+        // Zoomed already, on this run or another: the views to go back to stay.
+        let (profile, trace) = match self.zoomed_to_worst() {
+            Some(zoom) => (zoom.profile, zoom.trace),
             None => (self.main_plot.view_back(), self.trace.view_back()),
         };
         let Some(bounds) = self.main_plot.zoom_on(i, size::WORST_ZOOM) else { return };
         let inside = self.main_plot.data_in(&bounds);
         self.trace.zoom_to_points(i, &inside, self.zoom_ms);
-        self.worst_zoom = Some(back);
+        self.worst_zoom = Some(WorstZoom { run: self.shown_run(), profile, trace });
     }
 
     /// Selects data point `i` in the Points tab, as a click on the profile
