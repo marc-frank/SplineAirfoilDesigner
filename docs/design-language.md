@@ -888,8 +888,14 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
   A fit that failed has no notice: its verdict says it. A cancelled fit's
   notice adds what its verdict does not say: "Fit again runs these
-  settings from the start."; the "what this run is" line of a cancelled
-  search says it was cancelled on this fit. [Use ... as the tolerance]
+  settings from the start." The fit a cancelled search shows is the best
+  it finished, a finished fit in every way: its verdict is by the
+  tolerance, its curve is not dashed and it can be its airfoil's best
+  run. It has the same notice, and the "what this run is" line says
+  "Tolerance search 1 was cancelled. Of the fits it finished, this one
+  comes closest to 2e-06." (or "... has the fewest control points within
+  2e-06."). A search cancelled in its first fit has only that one,
+  cancelled: "Tolerance search 1 was cancelled on this fit." [Use ... as the tolerance]
   and [Use Auto tolerance] set the shown run's settings (its search's,
   for a fit of a search) with that tolerance, as one undo step, so that
   the next fit is that run again. With the report column folded the
