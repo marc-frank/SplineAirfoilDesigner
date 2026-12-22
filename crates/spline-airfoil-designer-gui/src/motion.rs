@@ -193,13 +193,12 @@ impl egui::Plugin for ScrollMotion {
         });
         let page_height = input.screen_rect.map_or_else(|| ctx.viewport_rect().height(), |r| r.height());
         let vp = self.viewports.entry(input.viewport_id).or_default();
-        let mut remaining = Vec::with_capacity(input.events.len());
-        for event in input.events.drain(..) {
-            if !is_discrete_wheel(&event) {
-                remaining.push(event);
-                continue;
-            }
-            if let Event::MouseWheel { unit, delta, modifiers, .. } = &event {
+        for event in input.events.iter_mut().filter(|e| is_discrete_wheel(e)) {
+            // Hold until `on_begin_pass` so egui's built-in 100 ms filter does
+            // not double-count these events while plots and fields still see
+            // the original `Event::MouseWheel` events.
+            vp.taken.push(event.clone());
+            if let Event::MouseWheel { unit, delta, modifiers, .. } = event {
                 if !modifiers.matches_any(zoom_mod) {
                     let mut pts = match unit {
                         MouseWheelUnit::Line => *delta * line_speed,
@@ -216,13 +215,12 @@ impl egui::Plugin for ScrollMotion {
                     vp.axes[0].push(f64::from(pts.x));
                     vp.axes[1].push(f64::from(pts.y));
                 }
+                // egui is told of the step without its distance: it notes
+                // when the user scrolled, so no tooltip opens meanwhile, and
+                // draws the frame after, which shows what this one scrolls.
+                *delta = egui::Vec2::ZERO;
             }
-            // Hold until `on_begin_pass` so egui's built-in 100 ms filter does
-            // not double-count these events while plots and fields still see
-            // the original `Event::MouseWheel` events.
-            vp.taken.push(event);
         }
-        input.events = remaining;
     }
 
     fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
@@ -233,7 +231,10 @@ impl egui::Plugin for ScrollMotion {
         let Some(vp) = self.viewports.get_mut(&id) else { return };
         if !vp.taken.is_empty() {
             let taken = std::mem::take(&mut vp.taken);
-            ui.ctx().input_mut(|i| i.events.extend(taken));
+            ui.ctx().input_mut(|i| {
+                i.events.retain(|e| !is_discrete_wheel(e));
+                i.events.extend(taken);
+            });
         }
         let dx = vp.axes[0].step_ctx(ui.ctx(), self.scroll_ms, SCROLL_SETTLE) as f32;
         let dy = vp.axes[1].step_ctx(ui.ctx(), self.scroll_ms, SCROLL_SETTLE) as f32;
@@ -329,5 +330,67 @@ mod tests {
             total += g.advance(1.0 / 60.0, 350, SCROLL_SETTLE);
         }
         assert!((total - tiny).abs() < 1e-9);
+    }
+
+    fn wheel_step(notches: f32) -> Event {
+        Event::MouseWheel { unit: MouseWheelUnit::Line, delta: egui::vec2(0.0, notches), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: MouseWheelSource::Wheel }
+    }
+
+    /// egui is told of a wheel step: no tooltip opens while the wheel
+    /// scrolls, however long that takes, and one does once it rests.
+    /// Review finding 87.
+    #[test]
+    fn no_tooltip_opens_while_the_wheel_scrolls() {
+        let ctx = egui::Context::default();
+        install(&ctx, 350);
+        let mut open = false;
+        let mut frame = |k: usize, events: Vec<Event>| {
+            let input = RawInput { time: Some(k as f64 / 60.0), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let row = ui.allocate_response(egui::vec2(200.0, 200.0), egui::Sense::hover());
+                open = row.is_tooltip_open();
+                row.on_hover_text("what the row says");
+            });
+            output.textures_delta.clear();
+            open
+        };
+        frame(0, vec![Event::PointerMoved(egui::pos2(60.0, 60.0))]);
+        for k in 1..90 {
+            let events = if k % 6 == 1 { vec![wheel_step(-1.0)] } else { vec![] };
+            assert!(!frame(k, events), "open in frame {k}");
+        }
+        assert!((90..180).any(|k| frame(k, vec![])), "at rest it opens");
+    }
+
+    /// With no glide a step is on screen once the window comes to rest: the
+    /// frame that scrolls asks for the one that draws it. The step moves the
+    /// content once. Review finding 87.
+    #[test]
+    fn a_step_without_a_glide_is_drawn_before_the_window_rests() {
+        let ctx = egui::Context::default();
+        install(&ctx, 0);
+        let mut time = 0.0;
+        let mut top = 0.0;
+        // Frames until egui asks for none at once.
+        let mut settle = |events: Vec<Event>| {
+            let mut events = Some(events);
+            for _ in 0..200 {
+                time += 1.0 / 60.0;
+                let input = RawInput { time: Some(time), events: events.take().unwrap_or_default(), ..Default::default() };
+                let mut output = ctx.run_ui(input, |ui| {
+                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                        top = ui.allocate_response(egui::vec2(200.0, 2000.0), egui::Sense::hover()).rect.top();
+                    });
+                });
+                output.textures_delta.clear();
+                if output.viewport_output[&ViewportId::ROOT].repaint_delay > std::time::Duration::from_millis(100) {
+                    return top;
+                }
+            }
+            panic!("the window does not rest");
+        };
+        let before = settle(vec![Event::PointerMoved(egui::pos2(60.0, 60.0))]);
+        assert_eq!(settle(vec![wheel_step(-1.0)]), before - 40.0);
+        assert_eq!(settle(vec![wheel_step(-1.0)]), before - 80.0);
     }
 }
