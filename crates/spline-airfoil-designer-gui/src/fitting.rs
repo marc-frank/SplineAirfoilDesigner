@@ -528,7 +528,7 @@ impl App {
     /// they change, and anew, not where the run on screen was cut. The run
     /// keeps the cut; the project, the outline.
     pub fn on_fit(&mut self) {
-        let Some(shown) = &self.airfoil else {
+        let Some(shown) = self.airfoil() else {
             return self.set_status(i18n::s("fitting-open-airfoil-first"));
         };
         // The airfoil's points as the project holds them, not as its
@@ -879,7 +879,7 @@ impl App {
         let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
         self.main_plot.clear_items();
         let names_text: Vec<&str> = names.iter().map(|a| a.in_sentence()).collect();
-        let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+        let name = self.airfoil().map(|a| a.display_name()).unwrap_or_default();
         let args = [("count", count(combos.len())), ("name", name.into()), ("axes", i18n::and_all(&names_text).into())];
         self.set_status(i18n::tf("fitting-sweep-start", &args));
         let first_message = self.messages.next_number();
@@ -912,7 +912,7 @@ impl App {
         let combo = &sweep.combos[sweep.index];
         let (config, opt) = combination_configs(&sweep.base, &sweep.opt, combo);
         // Of the points the project holds, however they are shown.
-        let outline = self.stored_outline().cloned().or_else(|| self.airfoil.as_ref().map(|a| a.outline()));
+        let outline = self.stored_outline().cloned().or_else(|| self.airfoil().map(|a| a.outline()));
         let airfoil: AirfoilData = match outline {
             Some(outline) => match outline.cut(config.split()) {
                 Ok(a) => a,
@@ -1031,7 +1031,7 @@ impl App {
     /// The sweep switched on in the settings, for the airfoil on screen:
     /// None with no sweep or nothing to fit.
     fn sweep_settings(&self) -> Option<String> {
-        if !self.settings.sweeping() || self.airfoil.is_none() {
+        if !self.settings.sweeping() || self.airfoil().is_none() {
             return None;
         }
         let (c, o) = (self.settings.spline_config().ok(), self.settings.optimization_config().ok());
@@ -1540,7 +1540,7 @@ impl App {
         // The runs it added show in the runs plot.
         self.explorer.forget_points();
         self.refresh_comparison();
-        match &self.airfoil {
+        match self.airfoil() {
             // Its best new run, else the run a cancel left of it, else what
             // was shown before.
             Some(_) => self.show_kept(all.best_shown.map(|(_, run)| run).or(all.cancelled_shown)),

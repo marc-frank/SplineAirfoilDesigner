@@ -1099,7 +1099,7 @@ impl App {
         if let Some(run) = self.projects.last_run_of(key).cloned() {
             self.show_run(&run);
         }
-        if let Some(a) = &self.airfoil {
+        if let Some(a) = self.airfoil() {
             // "Loaded e387: ...", "Pasted t with 1 of 2 corrections: ...".
             let status = airfoil_status(verb, a.display_name(), &points_words(a));
             self.set_status(status);
@@ -1180,7 +1180,7 @@ impl App {
         if let Some(run) = &last {
             self.show_run(run);
         }
-        let Some(a) = &self.airfoil else { return };
+        let Some(a) = self.airfoil() else { return };
         let run = last.map_or_else(|| "none".to_string(), |r| r.number.to_string());
         let status = tf(
             "actions-showing-airfoil",
@@ -1254,7 +1254,7 @@ impl App {
             return;
         }
         let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
-        if let Some((points, precision)) = stored.or_else(|| self.airfoil.as_ref().map(|a| (&a.coordinates, a.precision))) {
+        if let Some((points, precision)) = stored.or_else(|| self.airfoil().map(|a| (&a.coordinates, a.precision))) {
             self.set_auto_tolerance(default_tolerance_and_source(points, precision));
         }
     }
@@ -1375,7 +1375,7 @@ impl App {
     fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
         match self.mode {
             crate::mixing::Mode::Mixing => self.mix_export().map(|(fit, airfoil, _)| (fit, airfoil)),
-            crate::mixing::Mode::Fitting => match (self.fit().cloned(), self.airfoil.clone()) {
+            crate::mixing::Mode::Fitting => match (self.fit().cloned(), self.airfoil().cloned()) {
                 (Some(fit), Some(airfoil)) => Ok((fit, airfoil)),
                 _ => Err(i18n::t("actions-no-fit-to-save")),
             },
@@ -1418,7 +1418,7 @@ impl App {
                 Err(why) => self.set_status(why),
             };
         }
-        let (Some(fit), Some(airfoil)) = (self.fit().cloned(), self.airfoil.clone()) else {
+        let (Some(fit), Some(airfoil)) = (self.fit().cloned(), self.airfoil().cloned()) else {
             return self.set_status(i18n::s("actions-no-fit-to-save"));
         };
         let stem = file_stem(airfoil.file_base(), "airfoil");

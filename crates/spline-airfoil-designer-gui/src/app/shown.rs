@@ -4,18 +4,21 @@
 //! (cut and aligned as the run shown was fitted and is aligned, else as the
 //! airfoil is) and fills the convergence chart with the history of what is
 //! shown: the curve drawn, the number of its run, the airfoil's placement
-//! and the chart change together. The curve, the run's number and the
-//! failure are fields of [`App`] that only this module writes; the placed
-//! airfoil and the chart are written here too, and by a running job's
-//! preview. Every job ends here: on the run it stored, else on the finished
-//! run the project keeps in its place, else on what was shown before.
+//! and the chart change together. These and the failure are private fields
+//! of [`App`] that this module alone writes; the others read them. Every
+//! job ends here: on the run it stored, else on the finished run the
+//! project keeps in its place, else on what was shown before.
 
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::analysis::Report;
 use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::{AirfoilKey, Run};
 
+use eframe::egui;
+
 use crate::app::App;
+use crate::plots::LossPlot;
+use crate::theme::Palette;
 
 /// A record of the convergence chart: evaluation, seconds, error.
 pub(crate) type Record = (usize, f64, f64);
@@ -48,6 +51,40 @@ pub(crate) enum Show<'a> {
 }
 
 impl App {
+    /// The airfoil on screen, cut and placed for what the sheet shows.
+    pub fn airfoil(&self) -> Option<&AirfoilData> {
+        self.airfoil.as_ref()
+    }
+
+    /// The airfoil on screen, for a test to change.
+    #[cfg(test)]
+    pub fn airfoil_mut(&mut self) -> Option<&mut AirfoilData> {
+        self.airfoil.as_mut()
+    }
+
+    /// The convergence chart.
+    pub fn loss(&self) -> &LossPlot {
+        &self.loss
+    }
+
+    /// The convergence chart, for a test to set its axes and view.
+    #[cfg(test)]
+    pub fn loss_mut(&mut self) -> &mut LossPlot {
+        &mut self.loss
+    }
+
+    /// Draws the convergence chart in `ui`.
+    pub(crate) fn draw_loss(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        self.loss.show(ui, p, self.zoom_ms);
+    }
+
+    /// Sets what the convergence chart has along x and its log scales (as
+    /// [`LossPlot`] numbers them), the whole history in view.
+    pub(crate) fn set_loss_axes(&mut self, x_axis: usize, log_mode: usize) {
+        (self.loss.x_axis, self.loss.log_mode) = (x_axis, log_mode);
+        self.loss.view.follow = true;
+    }
+
     /// The curve on the sheet.
     pub fn fit(&self) -> Option<&FitResult> {
         self.fit.as_ref()

@@ -66,7 +66,7 @@ impl App {
     pub(crate) fn plotted_decimals(&self) -> Option<usize> {
         let precision = match self.running.as_ref().and_then(|r| r.of_several()) {
             Some((key, o)) => self.chord_while_fitting(Some(key)).map_or(o.precision, |c| scaled_precision(o.precision, 1.0 / c.length())),
-            None => self.airfoil.as_ref()?.precision,
+            None => self.airfoil()?.precision,
         };
         Some(precision.clamp(0, 16) as usize)
     }

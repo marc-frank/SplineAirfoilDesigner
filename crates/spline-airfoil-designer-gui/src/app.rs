@@ -91,8 +91,9 @@ pub struct App {
     /// parts of the grid (the tests find the fields by them).
     pub settings_rows: Vec<(String, crate::theme::GridRow)>,
     /// The airfoil on screen: the project's `current` one, cut and placed
-    /// for what the sheet shows (written with it, [`shown`]).
-    pub airfoil: Option<AirfoilData>,
+    /// for what the sheet shows ([`App::airfoil`], written with it in
+    /// [`shown`]).
+    airfoil: Option<AirfoilData>,
     /// The curve on the sheet ([`App::fit`]); [`App::show`] alone sets it,
     /// with the run it is and the failure.
     fit: Option<FitResult>,
@@ -124,8 +125,8 @@ pub struct App {
     /// The probe the profile, the trace and the Points table share.
     pub probe: crate::trace::Probe,
     /// The convergence chart: the history of what the sheet shows, or of
-    /// the job that runs.
-    pub loss: LossPlot,
+    /// the job that runs ([`App::loss`], written with it in [`shown`]).
+    loss: LossPlot,
     pub comparison: ComparisonPlot,
     pub projects: Projects,
     pub explorer: ExplorerState,
@@ -483,11 +484,12 @@ impl App {
         self.trace.data_curvature = s.bool("display/trace_data_curvature", d.trace_data_curvature);
         self.mix.plot.show_compared = s.bool("display/mix_sources", d.mix_sources);
         self.live_mode = LiveMode::ALL[s.int("display/live", d.live as i64).clamp(0, 2) as usize];
-        self.loss.x_axis = s.int("display/loss_x", d.loss_x as i64).clamp(0, 1) as usize;
-        self.loss.log_mode = s.int("display/loss_log", d.loss_log as i64).clamp(0, 3) as usize;
         let column = |name: String, default: usize| crate::runs::COLUMNS.iter().position(|c| c.name == name).unwrap_or(default);
         self.explorer.x_axis = crate::runs::XAxis::named(&s.string("display/runs_x", d.runs_x)).unwrap_or(self.explorer.x_axis);
         self.explorer.y_column = column(s.string("display/runs_y", d.runs_y), self.explorer.y_column);
+        let loss_x = s.int("display/loss_x", d.loss_x as i64).clamp(0, 1) as usize;
+        let loss_log = s.int("display/loss_log", d.loss_log as i64).clamp(0, 3) as usize;
+        self.set_loss_axes(loss_x, loss_log);
         self.saved_display = Some(self.display());
     }
 
