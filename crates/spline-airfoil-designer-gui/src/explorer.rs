@@ -254,24 +254,6 @@ impl Projects {
         self.file.as_ref()?.search(number)
     }
 
-    /// The run of a row: a search's, the fit it ended on; an airfoil's, its
-    /// best run ([`Self::best_run_of`]).
-    pub fn run_of_row(&self, row: Row) -> Option<&Run> {
-        match row {
-            Row::Run(number) => self.run(number),
-            Row::Search(number) => self.search_result(self.search(number)?),
-            Row::Airfoil(key) => self.best_run_of(key),
-        }
-    }
-
-    /// The best run of an airfoil ([`best_run`]): the one that keeps
-    /// closest to its points, of the smallest max deviation. The fits of
-    /// its searches count, as fits of the airfoil. What its row in the log
-    /// shows, and a click on that row shows.
-    pub fn best_run_of(&self, airfoil: AirfoilKey) -> Option<&Run> {
-        best_run(self.runs().iter().map(|r| &**r).filter(|r| r.airfoil == airfoil))
-    }
-
     /// The fit a search ended on; where that was deleted, its last.
     pub fn search_result(&self, search: &Search) -> Option<&Run> {
         self.search_result_arc(search).map(|r| &**r)
@@ -364,8 +346,11 @@ fn goes(r: &Run, selected: &BTreeSet<Row>, searches: &BTreeSet<u32>, airfoils: &
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Removal {
     pub airfoils: Vec<AirfoilKey>,
-    /// The runs of those airfoils.
+    /// The runs of those airfoils that go with their rows.
     pub own_runs: usize,
+    /// Their other runs, which the filters hide: they go only with the
+    /// airfoils.
+    pub hidden_runs: usize,
     /// The runs of other airfoils, selected or of a search selected.
     pub other_runs: usize,
     /// The searches of other airfoils that go: selected, or left without
@@ -408,7 +393,8 @@ impl Removal {
     /// (`runs() > 0`), saying what each answer keeps: "Delete the 2 runs of
     /// naca0012 and keep the airfoil, or remove naca0012 from the project
     /// with its runs? 1 other run goes either way.", with `name` the one
-    /// airfoil's.
+    /// airfoil's. Where the filters hide runs of them it says that those
+    /// that pass are deleted.
     pub fn question(&self, name: &str) -> String {
         let a = self.airfoils.len();
         if self.own_runs == 0 {
@@ -419,8 +405,8 @@ impl Removal {
             };
         }
         let question = match a {
-            1 => i18n::tf("runlog-question-one", &[("own", self.own_runs.into()), ("name", name.into())]),
-            _ => i18n::tf("runlog-question-many", &[("own", self.own_runs.into()), ("airfoils", a.into())]),
+            1 => i18n::tf("runlog-question-one", &[("own", self.own_runs.into()), ("hidden", self.hidden_runs.into()), ("name", name.into())]),
+            _ => i18n::tf("runlog-question-many", &[("own", self.own_runs.into()), ("hidden", self.hidden_runs.into()), ("airfoils", a.into())]),
         };
         let (runs, searches) = (self.other_runs, self.other_searches);
         let either = match (runs, searches) {
@@ -830,6 +816,50 @@ impl App {
         self.visible_rows().into_iter().filter(|(row, _)| !matches!(row, Row::Airfoil(_))).collect()
     }
 
+    /// The run of a row: a search's, the fit it ended on; an airfoil's, its
+    /// best run ([`Self::best_run_of`]).
+    pub fn run_of_row(&self, row: Row) -> Option<&Run> {
+        match row {
+            Row::Run(number) => self.projects.run(number),
+            Row::Search(number) => self.projects.search_result(self.projects.search(number)?),
+            Row::Airfoil(key) => self.best_run_of(key),
+        }
+    }
+
+    /// The best of the runs of an airfoil that its row in the log sums up
+    /// ([`best_run`], [`Self::summed_up`]): the one that keeps closest to
+    /// its points, of the smallest max deviation. The fits of its searches
+    /// count, as fits of the airfoil. What a click on that row shows.
+    pub fn best_run_of(&self, airfoil: AirfoilKey) -> Option<&Run> {
+        best_run(self.summed_up(airfoil).into_iter())
+    }
+
+    /// The runs of an airfoil that its row in the log sums up and stands
+    /// for: those that pass the filters, and of a search whose own row
+    /// passes the fit it ended on, which that row stands for. All of them
+    /// without a filter.
+    pub(crate) fn summed_up(&self, airfoil: AirfoilKey) -> Vec<&Run> {
+        let runs = self.projects.runs().iter().filter(|r| r.airfoil == airfoil);
+        let grid = &self.explorer.grid;
+        if !grid.filters.is_set() {
+            return runs.map(|r| &**r).collect();
+        }
+        let matcher = grid.matcher(None);
+        let mut made = self.explorer.row_cells.borrow_mut();
+        made.keep_as_written();
+        let ended_on: HashSet<u32> = (self.projects.searches().iter())
+            .filter(|s| s.airfoil == airfoil)
+            .filter(|s| self.search_row_cells(&mut made, s).is_some_and(|cells| matcher.shows(&made.filtered(Row::Search(s.number), &cells))))
+            .filter_map(|s| self.projects.search_result(s).map(|r| r.number))
+            .collect();
+        runs.filter(|r| {
+            let cells = self.run_row_cells(&mut made, r);
+            ended_on.contains(&r.number) || matcher.shows(&made.filtered(Row::Run(r.number), &cells))
+        })
+        .map(|r| &**r)
+        .collect()
+    }
+
     /// Every run that passes the filters, the runs of searches open or not
     /// (what the runs plot shows), by number.
     fn filtered_runs(&self) -> Vec<(u32, crate::grid::Cells)> {
@@ -1030,7 +1060,7 @@ impl App {
     /// describe its curve, with defaults for all that only a fit uses.
     /// None for a run that was fitted, a search and a row without a run.
     pub(crate) fn mix_without_settings(&self, row: Row) -> Option<String> {
-        let run = self.projects.run_of_row(row).filter(|r| r.is_mix())?;
+        let run = self.run_of_row(row).filter(|r| r.is_mix())?;
         Some(i18n::tf("window-state-mix", &[("run", run.number.to_string().into())]))
     }
 
@@ -1063,7 +1093,7 @@ impl App {
                 ],
             ));
         }
-        let Some(run) = self.projects.run_of_row(row).cloned() else { return };
+        let Some(run) = self.run_of_row(row).cloned() else { return };
         self.apply_run_settings(&run);
         self.show_run(&run);
         self.set_status(i18n::tf(
@@ -1078,11 +1108,32 @@ impl App {
         ));
     }
 
-    /// What deleting the selected rows removes ([`Self::delete_rows`]),
-    /// counted before it does: the runs of the airfoils of airfoil rows,
+    /// What deleting the selected rows removes
+    /// ([`Self::delete_selected_runs`]), counted before it does: the runs
+    /// that airfoils' rows stand for, how many more those airfoils have,
     /// and the other runs and searches that go.
     pub(crate) fn removal(&self) -> Removal {
-        self.removal_of(&self.projects.selected)
+        let mut removal = self.removal_of(&self.projects.selected);
+        let deleted = self.removal_of(&self.rows_to_delete());
+        // The runs of other airfoils are the same in both.
+        let own = deleted.runs() - removal.other_runs;
+        removal.hidden_runs = removal.own_runs - own;
+        removal.own_runs = own;
+        removal
+    }
+
+    /// The selected rows, each airfoil's as the runs it stands for where
+    /// the filters hide others of its runs ([`Self::summed_up`]).
+    fn rows_to_delete(&self) -> BTreeSet<Row> {
+        let mut rows = self.projects.selected.clone();
+        for key in self.projects.selected.iter().filter_map(|row| row.airfoil()) {
+            let runs = self.summed_up(key);
+            if runs.len() < self.projects.runs().iter().filter(|r| r.airfoil == key).count() {
+                rows.remove(&Row::Airfoil(key));
+                rows.extend(runs.iter().map(|r| Row::Run(r.number)));
+            }
+        }
+        rows
     }
 
     /// What deleting `rows` removes: every run of an airfoil's row, the
@@ -1107,11 +1158,12 @@ impl App {
     }
 
     /// Deletes the selected runs, and the selected searches with their
-    /// runs, and every run and search of a selected airfoil, which stays:
-    /// runs never take their airfoil along. Edit > Restore deleted runs
-    /// gives them back.
+    /// runs, and the runs a selected airfoil's row stands for (every run
+    /// and search of it without a filter); the airfoil stays: runs never
+    /// take their airfoil along. Edit > Restore deleted runs gives them
+    /// back.
     pub fn delete_selected_runs(&mut self) {
-        let rows = self.projects.selected.clone();
+        let rows = self.rows_to_delete();
         self.delete_rows(&rows, false);
     }
 
@@ -1176,7 +1228,7 @@ impl App {
             let batch = self.projects.deleted.last().expect("pushed above");
             let own = batch.runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
             let other_searches = batch.searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
-            let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs: own, other_runs: k - own, other_searches };
+            let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs: own, other_runs: k - own, other_searches, ..Removal::default() };
             let words = removal.words(&first_name.unwrap_or_default());
             return self.set_status(i18n::tf("runlog-removed", &[("what", words.into())]));
         }
@@ -1280,7 +1332,7 @@ impl App {
         }
         self.on_selection_changed();
         if self.shown_run().is_none() && !self.fitting() {
-            if let Some(run) = first.and_then(|row| self.projects.run_of_row(row)).cloned() {
+            if let Some(run) = first.and_then(|row| self.run_of_row(row)).cloned() {
                 self.show_run(&run);
                 self.mark_selection();
             }
@@ -1507,7 +1559,7 @@ impl App {
             let row = *self.projects.selected.iter().next().unwrap();
             // A search shows the fit it ended on. While fitting the log
             // stays usable, but the fit holds the sheet.
-            let run = self.projects.run_of_row(row).cloned();
+            let run = self.run_of_row(row).cloned();
             match (run, row) {
                 // An airfoil's row stands for the airfoil.
                 (Some(_), Row::Airfoil(_)) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-airfoil")),
@@ -1712,7 +1764,7 @@ impl App {
     /// airfoil not fitted is passed over. None for a table without runs.
     pub(crate) fn first_row(&mut self) -> Option<(Row, Run)> {
         let table = self.table();
-        table.order.iter().find_map(|&row| Some((row, self.projects.run_of_row(row)?.clone())))
+        table.order.iter().find_map(|&row| Some((row, self.run_of_row(row)?.clone())))
     }
 
     pub(crate) fn click_run(&mut self, row: Row, order: &[Row], modifiers: egui::Modifiers) {
@@ -1742,7 +1794,7 @@ mod i18n_tests {
     use crate::i18n::{Locale, ThreadLocale};
 
     fn removal(airfoils: u32, own_runs: usize, other_runs: usize, other_searches: usize) -> Removal {
-        Removal { airfoils: (0..airfoils).map(AirfoilKey).collect(), own_runs, other_runs, other_searches }
+        Removal { airfoils: (0..airfoils).map(AirfoilKey).collect(), own_runs, other_runs, other_searches, ..Removal::default() }
     }
 
     #[test]

@@ -6159,7 +6159,7 @@ fn a_project_holds_several_airfoils() {
         // run shown in the plots, on its airfoil, and in the report; the
         // folder opens to it, 0012's stays closed.
         let runs = app.projects.runs();
-        let best = app.projects.best_run_of(ids[0]).unwrap().clone();
+        let best = app.best_run_of(ids[0]).unwrap().clone();
         assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Airfoil(ids[0])]);
         assert_eq!(app.shown_run(), Some(best.number));
         assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[0]]);
@@ -6521,7 +6521,7 @@ fn phase_10_shots() {
         shot(&mut h, &format!("p10_group_closed_{tag}"));
         // A run inside it not converged: the ruler ticks the closed row.
         {
-            let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+            let best = h.state().best_run_of(ids[0]).unwrap().number;
             let app = h.state_mut();
             let file = app.projects.file.as_mut().unwrap();
             for run in file.runs.iter_mut().filter(|r| r.airfoil == ids[0] && r.number != best) {
@@ -6598,7 +6598,7 @@ fn airfoils_are_folders_of_their_runs() {
     assert_eq!((cell(0, RUN_COLUMN), cell(1, RUN_COLUMN), cell(2, RUN_COLUMN)), ("2 runs".into(), "1 run".into(), "not fitted".into()));
     assert_eq!(cell(0, AIRFOIL_COLUMN), "naca2412");
     // The best run's numbers: the one closest to the points.
-    let best = h.state().projects.best_run_of(ids[0]).unwrap().clone();
+    let best = h.state().best_run_of(ids[0]).unwrap().clone();
     assert_eq!(best.spline_config.num_control_points, 12);
     let runs = h.state().projects.runs().to_vec();
     assert!(runs.iter().filter(|r| r.airfoil == ids[0]).all(|r| r.result.report.as_ref().unwrap().max_deviation >= best.result.report.as_ref().unwrap().max_deviation));
@@ -6759,7 +6759,7 @@ fn removing_airfoils_says_what_else_goes() {
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
     // The words for the rest, and a long name on the button gives way.
-    let removal = crate::explorer::Removal { airfoils: vec![ids[0]], own_runs: 2, other_runs: 3, other_searches: 1 };
+    let removal = crate::explorer::Removal { airfoils: vec![ids[0]], own_runs: 2, other_runs: 3, other_searches: 1, ..Default::default() };
     assert_eq!(removal.words("e387"), "e387 and its 2 runs, and 3 other runs and 1 tolerance search,");
     let button = |name| crate::dialogs::Reply::naming(name, "actions-remove-named", "actions-remove-airfoil");
     assert_eq!(button("2032c-il-aft-long-name").label, "Remove airfoil");
@@ -7085,7 +7085,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
 #[test]
 fn the_chart_selects_the_run_an_airfoil_showed() {
     let (mut h, ids) = three_airfoils();
-    let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+    let best = h.state().best_run_of(ids[0]).unwrap().number;
     h.state_mut().select_run(Row::Airfoil(ids[0]));
     h.run_steps(2);
     h.state_mut().set_log_view(1);
@@ -7114,7 +7114,7 @@ fn the_chart_selects_the_run_an_airfoil_showed() {
 fn a_closed_airfoil_is_ticked_for_the_runs_inside() {
     let (mut h, ids) = three_airfoils();
     // 2412's run that is not its best did not converge.
-    let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+    let best = h.state().best_run_of(ids[0]).unwrap().number;
     {
         let app = h.state_mut();
         let file = app.projects.file.as_mut().unwrap();
@@ -8945,7 +8945,7 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
         let s = app.projects.search(search).expect("the search stays");
         assert_eq!(s.ended_on, None);
         assert_eq!(fits(&h).len(), all.len() - 1);
-        assert_eq!(app.projects.run_of_row(Row::Search(search)).map(|r| r.number), Some(last));
+        assert_eq!(app.run_of_row(Row::Search(search)).map(|r| r.number), Some(last));
         assert!(app.projects.modified);
     }
     // So it is saved.
@@ -8958,7 +8958,7 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
         let app = h.state();
         assert_eq!(fits(&h), all);
         assert_eq!(app.projects.search(search).unwrap().ended_on, Some(ended_on));
-        assert_eq!(app.projects.run_of_row(Row::Search(search)).map(|r| r.number), Some(ended_on));
+        assert_eq!(app.run_of_row(Row::Search(search)).map(|r| r.number), Some(ended_on));
         assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(ended_on)]);
     }
     save_project(h.state().projects.file.as_ref().unwrap(), &path);
@@ -16278,7 +16278,7 @@ fn phase_9_with_a_library() {
     let shown = h.state().shown_run().expect("a run shown");
     let airfoil = h.state().projects.run(shown).unwrap().airfoil;
     let table = h.state_mut().table();
-    let rows: Vec<Row> = table.order.iter().copied().filter(|r| h.state().projects.run_of_row(*r).is_some_and(|run| run.airfoil == airfoil)).take(4).collect();
+    let rows: Vec<Row> = table.order.iter().copied().filter(|r| h.state().run_of_row(*r).is_some_and(|run| run.airfoil == airfoil)).take(4).collect();
     h.state_mut().projects.selected = rows.iter().copied().collect();
     h.state_mut().on_selection_changed();
     h.run_steps(6);
@@ -17923,7 +17923,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    let best = h.state().projects.best_run_of(ids[1]).unwrap().clone();
+    let best = h.state().best_run_of(ids[1]).unwrap().clone();
     let last = h.state().projects.last_run_of(ids[1]).unwrap().number;
     let first = runs.iter().find(|r| r.airfoil == ids[1]).unwrap().number;
     assert!([first, last].contains(&best.number) && first != last);
@@ -20862,7 +20862,7 @@ fn a_finished_fit_of_a_cancelled_search_is_no_cancelled_fit() {
     assert!(runs.len() >= 3 && runs.iter().all(|r| !r.result.cancelled), "every fit kept is a finished one");
     let shown = app.shown_run().and_then(|n| app.projects.run(n)).unwrap().clone();
     assert_eq!(search.ended_on, Some(shown.number));
-    assert_eq!(app.projects.best_run_of(shown.airfoil).map(|r| r.number), Some(shown.number), "the closest is the best");
+    assert_eq!(app.best_run_of(shown.airfoil).map(|r| r.number), Some(shown.number), "the closest is the best");
     assert_eq!(crate::runs::run_attention(&shown), None);
     assert_eq!(crate::runs::search_attention(&search), Some(crate::runs::Attention::Cancelled));
     let verdict = app.verdict().unwrap();
@@ -20977,4 +20977,108 @@ fn a_second_condition_joins_the_first() {
         h.run_steps(3);
         assert_eq!(h.state().explorer.grid.filters.said.get(&column), None);
     }
+}
+
+/// Under a filter an airfoil's row sums up only its runs that pass, and
+/// stands for those: their number of all, the best of them with its
+/// deviation, control points and lamp; a click shows that run, Load
+/// settings loads its settings, and Delete deletes the runs that pass
+/// (review finding 15).
+#[test]
+fn a_filtered_airfoil_s_row_sums_up_the_runs_that_pass() {
+    let (mut h, ids) = three_airfoils();
+    // 2412 has a fit of 8 control points and a better one of 12.
+    let runs: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == ids[0]).map(|r| r.number).collect();
+    let (worse, best) = (runs[0], runs[1]);
+    {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let run = file.runs.iter_mut().find(|r| r.number == worse).unwrap();
+        std::sync::Arc::make_mut(run).result.converged = false;
+    }
+    h.state_mut().projects.touch();
+    let row = |h: &mut Harness<'static, App>| {
+        let table = h.state_mut().table();
+        let i = table.places[&Row::Airfoil(ids[0])];
+        let cells = &table.rows[i].1;
+        let text = |c: usize| cells[c].1.clone();
+        (text(crate::runs::RUN_COLUMN), text(crate::runs::MAX_DEVIATION_COLUMN), text(crate::runs::CONTROL_POINTS_COLUMN), table.lamps[i])
+    };
+    let own = |h: &Harness<'static, App>, n: u32| {
+        let cells = crate::runs::row(h.state().projects.run(n).unwrap(), crate::runs::Of::airfoil(None));
+        (cells[crate::runs::MAX_DEVIATION_COLUMN].1.clone(), cells[crate::runs::CONTROL_POINTS_COLUMN].1.clone())
+    };
+    let (max, counts) = own(&h, best);
+    assert_eq!(row(&mut h), ("2 runs".to_string(), max, counts, None));
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::CONTROL_POINTS_COLUMN, ["12".to_string()].into());
+    h.state_mut().explorer.grid.filters.said.insert(crate::runs::CONTROL_POINTS_COLUMN, "<12".into());
+    h.state_mut().filters_changed();
+    h.run_steps(2);
+    let (max, counts) = own(&h, worse);
+    assert_eq!(row(&mut h), ("1 of 2 runs".to_string(), max, counts, Some(crate::runs::Attention::NotConverged)));
+    h.state_mut().select_run(Row::Airfoil(ids[0]));
+    h.run_steps(2);
+    assert_eq!(h.state().shown_run(), Some(worse), "a click shows the best of those that pass");
+    assert_eq!(h.state_mut().spline_plan().files.iter().map(|f| f.run.number).collect::<Vec<_>>(), [worse], "Save splines writes it");
+    h.state_mut().settings.control_points.value.set(20);
+    h.run_steps(2);
+    let load = h.state().settings_to_load();
+    assert!(h.state().load_settings_tip(&load).contains(&format!("run {worse}")));
+    h.state_mut().load_settings(Row::Airfoil(ids[0]));
+    assert_eq!(h.state().settings.control_points.value.value, 8);
+    // The Chart turns the row into that run's.
+    h.state_mut().set_log_view(2);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected, [Row::Run(worse)].into());
+    h.state_mut().set_log_view(0);
+    h.state_mut().select_run(Row::Airfoil(ids[0]));
+    h.run_steps(2);
+    // Delete says which runs go, and leaves the one the filter hides.
+    h.state_mut().confirm_delete_runs();
+    let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
+    assert_eq!(c.accept.label, "Delete 1 run");
+    assert!(
+        c.message.starts_with("Delete the run of naca2412 that passes the filters and keep the airfoil, or remove naca2412 from the project with all its runs?"),
+        "{}",
+        c.message
+    );
+    h.run_steps(2);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    let left: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == ids[0]).map(|r| r.number).collect();
+    assert_eq!(left, [best]);
+}
+
+/// A search whose own row passes a filter that none of its fits passes
+/// counts in its airfoil's row as the fit it ended on, which its row stands
+/// for; the airfoil's row and the run a click on it shows agree under any
+/// filter (review finding 15).
+#[test]
+fn an_airfoil_s_row_and_the_run_it_stands_for_agree() {
+    let mut h = small_project(1500.0, 950.0);
+    let search = h.state().projects.searches()[0].clone();
+    let key = search.airfoil;
+    for text in [format!("search {}", search.number), "12".into(), "0012".into(), "yes".into(), String::new()] {
+        for invert in [false, true] {
+            h.state_mut().explorer.grid.filters.text = text.clone();
+            h.state_mut().explorer.grid.filters.invert = invert;
+            h.state_mut().filters_changed();
+            let table = h.state_mut().table();
+            for (i, row) in table.order.iter().enumerate() {
+                let Row::Airfoil(k) = *row else { continue };
+                let app = h.state();
+                let (cells, all) = (&table.rows[i].1, app.projects.runs().iter().filter(|r| r.airfoil == k).count());
+                let runs = app.summed_up(k).len();
+                assert!(runs > 0, "{text:?}, {invert}: a row listed stands for a run");
+                let count = if runs < all { format!("{runs} of {all} runs") } else { format!("{all} runs") };
+                assert_eq!(cells[crate::runs::RUN_COLUMN].1, count, "{text:?}, {invert}");
+                let best = crate::runs::row(app.best_run_of(k).unwrap(), crate::runs::Of::airfoil(None));
+                assert_eq!(cells[crate::runs::MAX_DEVIATION_COLUMN], best[crate::runs::MAX_DEVIATION_COLUMN], "{text:?}, {invert}");
+            }
+        }
+    }
+    let numbers = h.state().projects.runs().iter().map(|r| r.number.to_string()).collect();
+    h.state_mut().explorer.grid.filters.clear();
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::RUN_COLUMN, numbers);
+    h.state_mut().filters_changed();
+    assert_eq!(h.state().summed_up(key).iter().map(|r| r.number).collect::<Vec<_>>(), [search.ended_on.unwrap()], "the search alone passes");
 }

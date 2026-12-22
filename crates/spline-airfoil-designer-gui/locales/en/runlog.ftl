@@ -75,14 +75,26 @@ runlog-question-unfitted-many = Delete { $runs } { $runs ->
         [one] run
        *[other] runs
     } and keep the { $airfoils } airfoils, or remove the { $airfoils } airfoils from the project too?
-runlog-question-one = Delete { $own ->
-        [one] the run
-       *[other] the { $own } runs
-    } of { $name } and keep the airfoil, or remove { $name } from the project with its runs?
-runlog-question-many = Delete { $own ->
-        [one] the run
-       *[other] the { $own } runs
-    } of the { $airfoils } airfoils and keep the airfoils, or remove the { $airfoils } airfoils from the project with their runs?
+runlog-question-one = { $hidden ->
+        [0] Delete { $own ->
+            [one] the run
+           *[other] the { $own } runs
+        } of { $name } and keep the airfoil, or remove { $name } from the project with its runs?
+       *[other] Delete { $own ->
+            [one] the run of { $name } that passes
+           *[other] the { $own } runs of { $name } that pass
+        } the filters and keep the airfoil, or remove { $name } from the project with all its runs?
+    }
+runlog-question-many = { $hidden ->
+        [0] Delete { $own ->
+            [one] the run
+           *[other] the { $own } runs
+        } of the { $airfoils } airfoils and keep the airfoils, or remove the { $airfoils } airfoils from the project with their runs?
+       *[other] Delete { $own ->
+            [one] the run of the { $airfoils } airfoils that passes
+           *[other] the { $own } runs of the { $airfoils } airfoils that pass
+        } the filters and keep the airfoils, or remove the { $airfoils } airfoils from the project with all their runs?
+    }
 runlog-either-runs = { $runs ->
         [one] { $runs } other run goes
        *[other] { $runs } other runs go

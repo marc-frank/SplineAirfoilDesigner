@@ -75,14 +75,26 @@ runlog-question-unfitted-many = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
     } löschen und die { $airfoils } Profile behalten oder die { $airfoils } Profile ebenfalls aus dem Projekt entfernen?
-runlog-question-one = { $own ->
-        [one] Den Lauf
-       *[other] Die { $own } Läufe
-    } von { $name } löschen und das Profil behalten oder { $name } mit seinen Läufen aus dem Projekt entfernen?
-runlog-question-many = { $own ->
-        [one] Den Lauf
-       *[other] Die { $own } Läufe
-    } der { $airfoils } Profile löschen und die Profile behalten oder die { $airfoils } Profile mit ihren Läufen aus dem Projekt entfernen?
+runlog-question-one = { $hidden ->
+        [0] { $own ->
+            [one] Den Lauf
+           *[other] Die { $own } Läufe
+        } von { $name } löschen und das Profil behalten oder { $name } mit seinen Läufen aus dem Projekt entfernen?
+       *[other] { $own ->
+            [one] Den Lauf von { $name }, der zu den Filtern passt,
+           *[other] Die { $own } Läufe von { $name }, die zu den Filtern passen,
+        } löschen und das Profil behalten oder { $name } mit allen seinen Läufen aus dem Projekt entfernen?
+    }
+runlog-question-many = { $hidden ->
+        [0] { $own ->
+            [one] Den Lauf
+           *[other] Die { $own } Läufe
+        } der { $airfoils } Profile löschen und die Profile behalten oder die { $airfoils } Profile mit ihren Läufen aus dem Projekt entfernen?
+       *[other] { $own ->
+            [one] Den Lauf der { $airfoils } Profile, der zu den Filtern passt,
+           *[other] Die { $own } Läufe der { $airfoils } Profile, die zu den Filtern passen,
+        } löschen und die Profile behalten oder die { $airfoils } Profile mit allen ihren Läufen aus dem Projekt entfernen?
+    }
 runlog-either-runs = { $runs ->
         [one] { $runs } weiterer Lauf wird
        *[other] { $runs } weitere Läufe werden

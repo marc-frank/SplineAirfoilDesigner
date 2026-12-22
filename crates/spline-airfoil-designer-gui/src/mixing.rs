@@ -1345,7 +1345,7 @@ impl App {
             (Some(&row), None) => Some(row),
             _ => None,
         };
-        let of_row = row.and_then(|r| self.projects.run_of_row(r)).filter(|r| r.is_mix() && r.search.is_none());
+        let of_row = row.and_then(|r| self.run_of_row(r)).filter(|r| r.is_mix() && r.search.is_none());
         of_row.or_else(|| self.shown().filter(|r| r.is_mix())).map(|r| r.number)
     }
 
@@ -1566,7 +1566,7 @@ impl App {
         // The selected runs (a search's: the fit it ended on) of each
         // airfoil, newest first: found once, however many are selected.
         let mut runs: HashMap<AirfoilKey, Vec<&Run>> = HashMap::new();
-        for r in self.projects.selected.iter().filter(|r| !matches!(r, Row::Airfoil(_))).filter_map(|&r| self.projects.run_of_row(r)) {
+        for r in self.projects.selected.iter().filter(|r| !matches!(r, Row::Airfoil(_))).filter_map(|&r| self.run_of_row(r)) {
             runs.entry(r.airfoil).or_default().push(r);
         }
         if let Some(file) = self.projects.file.as_ref() {

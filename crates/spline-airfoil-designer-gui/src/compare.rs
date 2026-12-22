@@ -161,7 +161,7 @@ impl App {
                 if matches!(row, Row::Airfoil(_)) {
                     continue;
                 }
-                let Some(run) = self.projects.run_of_row(row) else { continue };
+                let Some(run) = self.run_of_row(row) else { continue };
                 if Some(run.number) == shown {
                     continue;
                 }
@@ -189,7 +189,7 @@ impl App {
         let frame = self.chord_on_screen();
         let mut drawn = vec![];
         for &(_, row) in &candidates {
-            let Some(run) = self.projects.run_of_row(row) else { continue };
+            let Some(run) = self.run_of_row(row) else { continue };
             let name = row_name(row);
             let label = if run.result.cancelled { i18n::tf("actions-compared-cancelled", &[("name", name.as_str().into())]) } else { name.clone() };
             let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
@@ -247,7 +247,7 @@ impl App {
             self.set_status(i18n::s("actions-fit-runs-show-run"));
             return;
         }
-        let Some(run) = self.projects.run_of_row(row).cloned() else { return };
+        let Some(run) = self.run_of_row(row).cloned() else { return };
         self.show_run(&run);
         self.explorer.grid.current = Some(row);
         self.explorer.grid.reveal = true;
@@ -329,7 +329,7 @@ impl App {
     /// the log holds, its own or that of the search that ended on it.
     pub(crate) fn compared_ink(&self) -> Option<usize> {
         let row = self.explorer.grid.hovered_row.filter(|row| !matches!(row, Row::Airfoil(_)))?;
-        let number = |row: Row| self.projects.run_of_row(row).map(|r| r.number);
+        let number = |row: Row| self.run_of_row(row).map(|r| r.number);
         let hovered = number(row)?;
         self.comparing.rows.iter().position(|(r, _)| number(*r) == Some(hovered))
     }
