@@ -1134,8 +1134,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   while the column is filtered. Hover fills `raised` (heads stand on the
   frame; the Columns view's row names on the sheet take `hover`), pressed
   `selected`. With the keys a head has the focus border, Enter or
-  Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
-  stay pinned); a head's menu, a menu as the others (above), has Plot as x
+  Space sorts and Alt+Down opens its popup. A drag reorders: dropped on
+  another head, to either side, it takes that one's place (Run and Airfoil
+  stay pinned), and Esc ends the drag with the order as it was; a
+  head's menu, a menu as the others (above), has Plot as x
   axis and Plot as y axis, Filter this column, Clear all filters (not
   available with "No filter is set"), Hide this column (never Run), Shown
   columns (the menu of Runs > Shown columns: each column checked while it

@@ -7,7 +7,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::ui_tests::{append_runs, key, run_cell};
+use crate::ui_tests::{append_runs, drag, key, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -26,6 +26,11 @@ fn click_run(h: &mut Harness<'static, App>, number: u32, with: egui::PointerButt
     }
     h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
     h.run_steps(2);
+}
+
+/// Where the head of `column` is.
+fn head(h: &Harness<'static, App>, column: usize) -> egui::Rect {
+    h.state().explorer.grid.sections.iter().find(|s| s.0 == column).expect("its head").1
 }
 
 fn selected(h: &Harness<'static, App>) -> Vec<Row> {
@@ -62,6 +67,54 @@ fn the_keys_start_from_the_row_with_the_focus_border() {
     key(&mut h, egui::Key::ArrowLeft, NONE);
     h.run_steps(2);
     assert_eq!((selected(&h), h.state().shown_run()), (vec![Row::Run(2)], Some(2)));
+}
+
+/// A head dragged onto another takes its place, to the right as to the
+/// left, and in the Columns view down as up; dropped on a pinned head it
+/// comes first. Review finding 81.
+#[test]
+fn a_head_moves_to_where_it_is_dropped_in_either_direction() {
+    let mut h = three_fits();
+    for columns in [false, true] {
+        h.state_mut().set_log_view(usize::from(columns));
+        h.run_steps(3);
+        let order = |h: &Harness<'static, App>| h.state().explorer.grid.shown_columns().1[..4].to_vec();
+        let onto = |h: &mut Harness<'static, App>, from: usize, to: usize| {
+            let (from, to) = (head(h, from).center(), head(h, to).center());
+            drag(h, from, to);
+        };
+        let [a, b, c, d] = order(&h)[..] else { panic!() };
+        onto(&mut h, a, c);
+        assert_eq!(order(&h), [b, c, a, d], "forward, columns: {columns}");
+        onto(&mut h, a, b);
+        assert_eq!(order(&h), [a, b, c, d], "back, columns: {columns}");
+        onto(&mut h, c, crate::runs::AIRFOIL_COLUMN);
+        assert_eq!(order(&h), [c, a, b, d], "onto the Airfoil head, columns: {columns}");
+        let kept = crate::grid::Grid::<Row>::kept(&crate::log::LOG, &h.state().store);
+        assert_eq!(kept.order, h.state().explorer.grid.order);
+    }
+}
+
+/// Esc while a head is dragged ends the drag and leaves the columns in
+/// their order. Review finding 129.
+#[test]
+fn esc_while_a_head_is_dragged_leaves_the_order() {
+    let mut h = three_fits();
+    let before = h.state().explorer.grid.order.clone();
+    let columns = h.state().explorer.grid.shown_columns().1;
+    let (from, to) = (head(&h, columns[2]).center(), head(&h, columns[0]).center());
+    h.input_mut().events.push(egui::Event::PointerMoved(from));
+    h.run_steps(1);
+    h.input_mut().events.push(button(from, egui::PointerButton::Primary, true, NONE));
+    h.run_steps(1);
+    for k in 1..=3 {
+        h.input_mut().events.push(egui::Event::PointerMoved(from + (to - from) * (k as f32 / 3.0)));
+        h.run_steps(1);
+    }
+    key(&mut h, egui::Key::Escape, NONE);
+    h.input_mut().events.push(button(to, egui::PointerButton::Primary, false, NONE));
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.grid.order, before);
 }
 
 /// Shift+click where the row clicked last is gone, or a filter hides it,
