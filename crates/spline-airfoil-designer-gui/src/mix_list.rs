@@ -77,6 +77,7 @@ pub(crate) static MIXES: Spec = Spec {
     key: |c| KEYS[c],
     label,
     help: |c| if c == RUN_COLUMN { i18n::s("mixing-head-number-tip") } else { "" },
+    numbers: |c| (MEASURES..MADE_COLUMN).contains(&c),
     order: || (0..KEYS.len()).collect(),
     sort: (RUN_COLUMN, false),
     name_max: 240.0,

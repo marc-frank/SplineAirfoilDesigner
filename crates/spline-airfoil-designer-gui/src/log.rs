@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
+use spline_airfoil_designer::runs_table::Kind;
 
 use crate::app::{App, Command};
 use crate::explorer::{Folders, Row};
@@ -81,6 +82,7 @@ pub(crate) static LOG: Spec = Spec {
     key: |c| COLUMNS[c].name,
     label: column_label,
     help: column_tip,
+    numbers: |c| matches!(COLUMNS[c].kind, Kind::Integer | Kind::Real | Kind::Counts),
     order: crate::runs::default_order,
     sort: (RUN_COLUMN, true),
     name_max: f32::INFINITY,
