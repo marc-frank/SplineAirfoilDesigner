@@ -2238,84 +2238,84 @@ fn the_writer_refuses_what_the_reader_would() {
     let cases: Vec<(Change, &str)> = vec![
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 0.5, locked: false }])),
-            "Save failed: Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
+            "Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 1.0, locked: false }])),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 mix: a fit of a search cannot be a mix.",
+            "Airfoil 1 (naca0012), search 1, fit 2 mix: a fit of a search cannot be a mix.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: Some(1), name: "A".into(), weight: 1.0, locked: false }])),
-            "Save failed: Airfoil 1 (naca0012), run 1 mix: it names its own run as a source.",
+            "Airfoil 1 (naca0012), run 1 mix: it names its own run as a source.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.searches[0]).ended_on = Some(9)),
-            "Save failed: Airfoil 1 (naca0012), search 1: it did not end on one of its fits.",
+            "Airfoil 1 (naca0012), search 1: it did not end on one of its fits.",
         ),
         (
             Box::new(|p: &mut ProjectFile| p.runs.insert(1, Arc::new(run(1, AirfoilKey(1))))),
-            "Save failed: Airfoil 1 (naca0012), run 1: another run has number 1.",
+            "Airfoil 1 (naca0012), run 1: another run has number 1.",
         ),
-        (Box::new(|p: &mut ProjectFile| p.next_run = 2), "Save failed: Airfoil 1 (naca0012), search 1, fit 2: number 2 is not below next_run."),
-        (Box::new(|p: &mut ProjectFile| p.next_search = 0), "Save failed: Head: 'next_search' must be at least 1, got 0."),
-        (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).airfoil = AirfoilKey(4)), "Save failed: Run 1: its airfoil is not in the project."),
-        (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).search = Some(9)), "Save failed: Run 2: its search 9 is not in the project."),
+        (Box::new(|p: &mut ProjectFile| p.next_run = 2), "Airfoil 1 (naca0012), search 1, fit 2: number 2 is not below next_run."),
+        (Box::new(|p: &mut ProjectFile| p.next_search = 0), "Head: 'next_search' must be at least 1, got 0."),
+        (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).airfoil = AirfoilKey(4)), "Run 1: its airfoil is not in the project."),
+        (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).search = Some(9)), "Run 2: its search 9 is not in the project."),
         (
             Box::new(|p: &mut ProjectFile| {
                 let again = p.searches[0].clone();
                 p.searches.push(again);
             }),
-            "Save failed: Airfoil 1 (naca0012), search 1: another search has number 1.",
+            "Airfoil 1 (naca0012), search 1: another search has number 1.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.searches[0]).optimization_config.tolerance = None),
-            "Save failed: Airfoil 1 (naca0012), search 1 settings: it has no tolerance.",
+            "Airfoil 1 (naca0012), search 1 settings: it has no tolerance.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).result.section_knots[0].reverse()),
-            "Save failed: Airfoil 1 (naca0012), run 1 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.).",
+            "Airfoil 1 (naca0012), run 1 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.).",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
                 let at = Vec2::new(0.5, 0.0);
                 Arc::make_mut(&mut p.runs[1]).transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: at, trailing: at } });
             }),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 transform: its nose and trailing edge are one point.",
+            "Airfoil 1 (naca0012), search 1, fit 2 transform: its nose and trailing edge are one point.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).spline_config.junction_continuity = vec!["X9".into()]),
-            "Save failed: Airfoil 1 (naca0012), run 1 settings: Invalid junction continuity 'X9'; use e.g. G2 or C1.",
+            "Airfoil 1 (naca0012), run 1 settings: Invalid junction continuity 'X9'; use e.g. G2 or C1.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).cut.as_mut().unwrap().junctions = vec![Place::Point(20)]),
-            "Save failed: Airfoil 1 (naca0012), run 1 cut: junction 1 is at point 20, not inside an outline of 21 points.",
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is at point 20, not inside an outline of 21 points.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).cut = None),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2: its cut is not its search's.",
+            "Airfoil 1 (naca0012), search 1, fit 2: its cut is not its search's.",
         ),
         // The file gives a fit its search's date, as it does its airfoil.
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).timestamp = "2030-01-01T00:00:00.000000+00:00".into()),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2: its date is not its search's.",
+            "Airfoil 1 (naca0012), search 1, fit 2: its date is not its search's.",
         ),
         // A fit's settings of its own suit its search's cut.
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).spline_config.num_sections = 1),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 cut: it has 1 junction(s) and no layout, but 1 sections have 0.",
+            "Airfoil 1 (naca0012), search 1, fit 2 cut: it has 1 junction(s) and no layout, but 1 sections have 0.",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
                 on_a_corner(p);
                 Arc::make_mut(&mut p.runs[1]).spline_config.split_at_corners = false;
             }),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.",
+            "Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
                 Arc::make_mut(&mut p.runs[1]).loss_history = vec![IterationRecord { iteration: usize::MAX, error: 0.0, elapsed_seconds: 0.0 }]
             }),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 history: 'iteration' is 18446744073709551615, more than a file holds.",
+            "Airfoil 1 (naca0012), search 1, fit 2 history: 'iteration' is 18446744073709551615, more than a file holds.",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
@@ -2323,15 +2323,15 @@ fn the_writer_refuses_what_the_reader_would() {
                 let report = measured(&run.result, (0.0, None, 0.0, &[0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, &run.optimization_config);
                 run.result.report = Some(report);
             }),
-            "Save failed: Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
         ),
         (
             Box::new(|p: &mut ProjectFile| set_report(p, 1, &|r| r.worst_point = Some(21))),
-            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 report: 'worst_point' is point 21, not one of an outline of 21 points.",
+            "Airfoil 1 (naca0012), search 1, fit 2 report: 'worst_point' is point 21, not one of an outline of 21 points.",
         ),
         (
             Box::new(|p: &mut ProjectFile| set_report(p, 0, &|r| r.fairness.as_mut().unwrap().inflections = Some(usize::MAX))),
-            "Save failed: Airfoil 1 (naca0012), run 1 report: 'inflections' is 18446744073709551615, more than a file holds.",
+            "Airfoil 1 (naca0012), run 1 report: 'inflections' is 18446744073709551615, more than a file holds.",
         ),
     ];
     for (change, expected) in &cases {
@@ -2402,7 +2402,7 @@ fn a_save_writes_a_unit_a_step_from_a_snapshot() {
     let mut full = Kept { refuse: true, ..Kept::default() };
     assert_eq!(
         ProjectWriter::unstamped(&large, &mut full).finish().err().map(|e| e.0).as_deref(),
-        Some("Save failed: The disk is full.")
+        Some("The disk is full.")
     );
 }
 

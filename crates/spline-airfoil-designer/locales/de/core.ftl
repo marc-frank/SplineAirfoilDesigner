@@ -514,7 +514,6 @@ core-check-fit-airfoil = ihr Profil ist nicht das ihrer Suche
 core-check-fit-date = ihr Datum ist nicht das ihrer Suche
 core-check-fit-cut = ihr Schnitt ist nicht der ihrer Suche
 # Ein Speichern, das fehlschlug, und warum.
-core-save-failed = Speichern fehlgeschlagen: { $reason }
 core-save-search-airfoil-missing = Das Profil von Suche { $search } ist nicht im Projekt.
 core-save-run-search-missing = Die Suche { $search } von Lauf { $run } ist nicht im Projekt.
 

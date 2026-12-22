@@ -444,7 +444,6 @@ core-check-fit-airfoil = its airfoil is not its search's
 core-check-fit-date = its date is not its search's
 core-check-fit-cut = its cut is not its search's
 # A save that failed, and why.
-core-save-failed = Save failed: { $reason }
 core-save-search-airfoil-missing = Search { $search }: its airfoil is not in the project.
 core-save-run-search-missing = Run { $run }: its search { $search } is not in the project.
 

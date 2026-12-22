@@ -725,24 +725,8 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
 /// full. The file on disk is unchanged." (a project is written beside its
 /// file and put in its place only when whole).
 pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
-    let why = save_failed_reason(error).trim_end_matches('.');
+    let why = error.trim_end_matches('.');
     tf("actions-could-not-save-unchanged", &[("name", file_name(path).into()), ("reason", clause(why).into())])
-}
-
-/// The reason of a save the core says failed (`core-save-failed`, "Save
-/// failed: { $reason }"), without the words around it, in the active
-/// language or in English; any other error as it is.
-fn save_failed_reason(error: &str) -> &str {
-    // A character no reason holds, where the reason goes.
-    const MARK: &str = "\u{E000}";
-    let shape = || i18n::tf("core-save-failed", &[("reason", MARK.into())]);
-    for shape in [shape(), i18n::english(shape)] {
-        let Some((before, after)) = shape.split_once(MARK) else { continue };
-        if let Some(reason) = error.strip_prefix(before).and_then(|r| r.strip_suffix(after)) {
-            return reason;
-        }
-    }
-    error
 }
 
 /// What a finished save says: "Saved C:\a.dat" (the browser downloads the
@@ -2401,8 +2385,8 @@ impl App {
         }
         let Saving { writer, path, becomes, replace, change, then } = saving;
         // A project the reader would refuse is not saved: the error says
-        // where it is wrong ("Save failed: <place>: <problem>."). Nor is
-        // one the file did not take ("Save failed: <why>").
+        // where it is wrong ("<place>: <problem>."). Nor is one the
+        // file did not take.
         let sink = match writer.finish() {
             Ok(sink) => sink,
             Err(e) => return self.fail(could_not_save(&path, &e.0)),
@@ -2864,17 +2848,13 @@ mod i18n_tests {
         assert_eq!(airfoil_status(&verb("Loaded", "its", "none", 1, 1), "e387", "61 Punkte"), "e387 mit seiner Korrektur geladen: 61 Punkte");
     }
 
-    /// A save the core says failed, in German or in English, is said
-    /// without the core's own words around its reason.
     #[test]
     fn a_failed_save_is_said_in_german() {
         let _de = ThreadLocale::new(Locale::De);
-        let unchanged = "b.splineairfoil konnte nicht gespeichert werden: Die Festplatte ist voll. Die Datei auf dem Datenträger ist unverändert.";
-        let german = i18n::tf("core-save-failed", &[("reason", "Die Festplatte ist voll.".into())]);
-        assert_ne!(german, "Save failed: Die Festplatte ist voll.");
-        assert_eq!(could_not_save(Path::new("b.splineairfoil"), &german), unchanged);
-        assert_eq!(could_not_save(Path::new("b.splineairfoil"), "Save failed: Die Festplatte ist voll."), unchanged);
-        assert_eq!(could_not_save(Path::new("b.splineairfoil"), "Zugriff verweigert"), "b.splineairfoil konnte nicht gespeichert werden: Zugriff verweigert. Die Datei auf dem Datenträger ist unverändert.");
+        assert_eq!(
+            could_not_save(Path::new("b.splineairfoil"), "Die Festplatte ist voll."),
+            "b.splineairfoil konnte nicht gespeichert werden: Die Festplatte ist voll. Die Datei auf dem Datenträger ist unverändert."
+        );
     }
 
     /// The questions before rows go, as they were said before their texts
@@ -2945,7 +2925,7 @@ mod i18n_tests {
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files.");
-        assert_eq!(could_not_save(Path::new("a/b.splineairfoil"), "Save failed: The disk is full."), "Could not save b.splineairfoil: the disk is full. The file on disk is unchanged.");
+        assert_eq!(could_not_save(Path::new("a/b.splineairfoil"), "The disk is full."), "Could not save b.splineairfoil: the disk is full. The file on disk is unchanged.");
         #[cfg(not(target_arch = "wasm32"))]
         {
             assert_eq!(exporting(), EXPORTING);
