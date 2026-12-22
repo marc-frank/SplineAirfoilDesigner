@@ -17,7 +17,7 @@ use crate::explorer::Row;
 use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
-use crate::ui_tests::{click_at, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
+use crate::ui_tests::{click_at, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
@@ -890,6 +890,100 @@ fn a_weight_typed_before_ctrl_1_stays_in_its_mix() {
     h.run_steps(5);
     assert_eq!(h.state().projects.run(b).unwrap().mix, in_b, "the other mix is as it was");
     assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-9, "{:?}", chosen_weights(&h));
+}
+
+/// Ctrl+E pressed while a weight is typed and not entered: the mix takes
+/// the weight, then Export CAD opens, on the mix it writes, also where it
+/// is a window of its own, which leaves the main window's field the keys
+/// (review finding 803).
+#[test]
+fn ctrl_e_exports_the_weight_typed() {
+    let mut h = three_mixed();
+    dialogs_in_own_windows(&mut h);
+    type_weight(&mut h, "naca2412", "0.5");
+    assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-12, "still being typed");
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "{}", h.state().status);
+    assert!((chosen_weights(&h)[0] - 0.5).abs() < 1e-12, "{:?}", chosen_weights(&h));
+}
+
+/// The main window told to close, for one frame: whether it stays.
+fn told_to_close(h: &mut Harness<'static, App>) -> bool {
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.step();
+    let stays = commanded(h, &egui::ViewportCommand::CancelClose);
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+    stays
+}
+
+/// Whether the last frame gave the main window `command`.
+fn commanded(h: &Harness<'static, App>, command: &egui::ViewportCommand) -> bool {
+    h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(command))
+}
+
+/// A weight typed and not entered is a change of the project for whatever
+/// replaces or closes it: Ctrl+Shift+N, a project dropped on the window
+/// and the window's close each take it and ask about unsaved changes, and
+/// Save writes the file with it (review finding 804).
+#[test]
+fn a_weight_typed_is_asked_about_before_the_project_goes() {
+    #[derive(Debug)]
+    struct Dropped(std::path::PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    let ways: [(&str, fn(&mut Harness<'static, App>, &std::path::Path)); 3] = [
+        ("Ctrl+Shift+N", |h, _| key(h, egui::Key::N, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)),
+        ("a project dropped", |h, other| h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(other.to_path_buf())))),
+        ("the window's close", |h, _| assert!(told_to_close(h), "the window stays for the question")),
+    ];
+    for (way, act) in ways {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut h, path) = three_mixed_saved(dir.path());
+        let (number, _) = stored(&mut h);
+        let other = dir.path().join("other.asfproj");
+        std::fs::copy(&path, &other).unwrap();
+        type_weight(&mut h, "naca2412", "0.5");
+        assert!(!h.state().has_unsaved(), "still being typed");
+        act(&mut h, &other);
+        h.run_steps(3);
+        assert!(question(&h).is_some_and(|(q, _)| q.starts_with("Save the changes to library.asfproj?")), "{way}: {}", h.state().status);
+        h.get_by_label("Save library.asfproj").click();
+        h.run_steps(3);
+        let sources = in_file(&path).run(number).unwrap().mix.clone().unwrap();
+        let weight = sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight);
+        assert!(weight.is_some_and(|w| (w - 0.5).abs() < 1e-9), "{way}: {weight:?}");
+    }
+}
+
+/// What asks as the app is left (the browser's page, Cmd+Q, the end of a
+/// Windows session) counts a weight typed and not entered as a change not
+/// saved. The window closed while it is minimized, when no field is drawn,
+/// is shown, takes the weight and is told to close again, and then asks
+/// (review finding 804).
+#[test]
+fn a_weight_typed_counts_as_work_while_no_field_is_drawn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = three_mixed_saved(dir.path());
+    assert!(!h.state().has_unsaved() && !h.state().weight_typed(&h.ctx));
+    type_weight(&mut h, "naca2412", "0.5");
+    assert!(!h.state().has_unsaved() && h.state().weight_typed(&h.ctx));
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(true);
+    assert!(told_to_close(&mut h), "the window stays");
+    assert!(commanded(&h, &egui::ViewportCommand::Minimized(false)), "and is shown");
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(false);
+    if !commanded(&h, &egui::ViewportCommand::Close) {
+        h.step();
+        assert!(commanded(&h, &egui::ViewportCommand::Close), "drawn, it is told to close again");
+    }
+    assert!((chosen_weights(&h)[0] - 0.5).abs() < 1e-12, "{:?}", chosen_weights(&h));
+    assert!(told_to_close(&mut h), "the window stays for the question");
+    assert!(question(&h).is_some());
 }
 
 /// Esc in a weight field drops the weight typed: the mix and its history

@@ -183,9 +183,12 @@ pub struct App {
     /// fields, or neither while a number field of the window's panels
     /// keeps a text it cannot read.
     pub(crate) fit_again_requested: Option<crate::explorer::Row>,
-    /// Ctrl+S (false) or Ctrl+Shift+S (true) was pressed: save once a field
-    /// being typed in has taken its text.
-    save_requested: Option<bool>,
+    /// The key of this command was pressed: it runs once a field being
+    /// typed in has taken its text ([`App::key_command`]).
+    command_requested: Option<Command>,
+    /// The window was told to close while it was not drawn and a field
+    /// held a number typed: it is told again once the field has taken it.
+    close_when_drawn: bool,
     /// Ctrl+B was pressed: the left column hides or shows once a field
     /// being typed in has taken its text.
     column_toggle_requested: bool,
@@ -367,7 +370,8 @@ impl App {
             fit_requested: false,
             fit_airfoils_requested: None,
             fit_again_requested: None,
-            save_requested: None,
+            command_requested: None,
+            close_when_drawn: false,
             column_toggle_requested: false,
             mode_requested: None,
             adjusted: Vec::new(),
@@ -843,6 +847,26 @@ impl App {
         self.sidebar_visible && column.zip(focused).is_some_and(|(c, r)| c.contains(r.rect.center()))
     }
 
+    /// Whether a weight of a stored mix is typed and not taken yet: a
+    /// change of the project not saved, for the ways out that let no field
+    /// take it first ([`crate::leaving`]).
+    pub(crate) fn weight_typed(&self, ctx: &egui::Context) -> bool {
+        self.mode == crate::mixing::Mode::Mixing && self.mix.entry.is_some() && self.keys_in_left_column(ctx) && widgets::number_typed(ctx)
+    }
+
+    /// The key of `command`: a field being typed in gives up the keys and
+    /// takes its text as it is drawn, and the command runs at the end of
+    /// the frame, on what the fields then hold. Where it is not available
+    /// the field keeps the keys and the status line says why.
+    fn key_command(&mut self, ctx: &egui::Context, command: Command) {
+        if !self.refused(command) {
+            if self.typing(ctx) {
+                widgets::give_up_keys(ctx);
+            }
+            self.command_requested = Some(command);
+        }
+    }
+
     /// Whether a column's drop-down is open, of the log or of the list of
     /// the mixes.
     pub(crate) fn column_popup_open(&self) -> bool {
@@ -934,12 +958,14 @@ impl App {
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
         // The keys of File's and Edit's items, and Fit spline's, do what
         // the item does, or say why not as its tooltip does (`Command`).
-        // With Shift first: Ctrl+O would take Ctrl+Shift+O too.
+        // Those that write, replace or leave what a field being typed in
+        // belongs to act once it has taken its text (`key_command`). With
+        // Shift first: Ctrl+O would take Ctrl+Shift+O too.
         if pressed(ctrl_shift(Key::O)) {
-            Command::OpenProject.run(self, ctx);
+            self.key_command(ctx, Command::OpenProject);
         }
         if pressed(ctrl_shift(Key::N)) {
-            Command::NewProject.run(self, ctx);
+            self.key_command(ctx, Command::NewProject);
         }
         if pressed(ctrl_shift(Key::E)) {
             self.set_explorer_visible(!self.explorer_visible);
@@ -956,14 +982,14 @@ impl App {
         let (in_column, in_view) = (typing && !own_window && self.keys_in_left_column(ctx), typing && !own_window);
         if pressed(ctrl(Key::B)) {
             if in_column {
-                give_up_keys(ctx);
+                widgets::give_up_keys(ctx);
             }
             self.column_toggle_requested = true;
         }
         for (k, mode) in [(Key::Num1, crate::mixing::Mode::Fitting), (Key::Num2, crate::mixing::Mode::Mixing)] {
             if pressed(ctrl(k)) && self.mode != mode {
                 if in_view {
-                    give_up_keys(ctx);
+                    widgets::give_up_keys(ctx);
                 }
                 self.mode_requested = Some(mode);
             }
@@ -972,30 +998,19 @@ impl App {
         // settings' undo, Fit spline) have nothing on screen to act on.
         let fitting_view = self.mode == crate::mixing::Mode::Fitting;
         if pressed(ctrl(Key::N)) {
-            Command::NewNaca.run(self, ctx);
+            self.key_command(ctx, Command::NewNaca);
         }
         if pressed(ctrl(Key::O)) {
-            Command::Open.run(self, ctx);
+            self.key_command(ctx, Command::Open);
         }
-        // Ctrl+S and Ctrl+Shift+S save, also from a field being typed in:
-        // the field gives up the focus and its text is committed first, as
-        // for Ctrl+Enter.
-        let save = if pressed(ctrl_shift(Key::S)) {
-            Some(true)
-        } else {
-            pressed(ctrl(Key::S)).then_some(false)
-        };
-        if let Some(as_new) = save {
-            if !self.refused(if as_new { Command::SaveProjectAs } else { Command::SaveProject }) {
-                if typing {
-                    give_up_keys(ctx);
-                }
-                self.save_requested = save;
-            }
+        if pressed(ctrl_shift(Key::S)) {
+            self.key_command(ctx, Command::SaveProjectAs);
+        } else if pressed(ctrl(Key::S)) {
+            self.key_command(ctx, Command::SaveProject);
         }
         // As File > Export CAD; in Mixing it exports the mix.
         if pressed(ctrl(Key::E)) {
-            Command::ExportCad.run(self, ctx);
+            self.key_command(ctx, Command::ExportCad);
         }
         // As View > Fit report: Fitting's alone.
         if pressed(ctrl(Key::R)) && fitting_view {
@@ -1049,14 +1064,10 @@ impl App {
                 self.zoom_to_worst();
             }
         }
-        // Ctrl+Enter fits, also from a settings field: the field gives up
-        // the focus, so its text is committed when the sidebar is drawn,
-        // and the fit starts after that; not when the field cannot read
-        // the text (it keeps the text and the keys). While a fit runs it
-        // says why not, as Fit spline's item does.
-        if fitting_view && pressed(ctrl(Key::Enter)) && !self.refused(Command::FitSpline) {
-            give_up_keys(ctx);
-            self.fit_requested = true;
+        // Ctrl+Enter fits, also from a settings field, but not when the
+        // field cannot read its text (it keeps the text and the keys).
+        if fitting_view && pressed(ctrl(Key::Enter)) {
+            self.key_command(ctx, Command::FitSpline);
         }
         // Esc closes the topmost thing first: a text field that had the
         // keys, an open menu or popover (the message log, a column's
@@ -2094,26 +2105,24 @@ impl eframe::App for App {
         // the browser, its keys and drops would still arrive here: Ctrl+Enter
         // would fit behind a project being opened, a file dropped behind
         // "Remove airfoil?" would be the one removed.)
-        if !self.modal_open() {
+        let live = !self.modal_open();
+        if live {
             self.shortcuts(&ctx);
-            self.dropped_files(&ctx);
         }
         #[cfg(target_arch = "wasm32")]
-        for item in crate::web::take() {
-            // Files that arrive while a dialog is open (picked before it
-            // opened: the browser reads them in its own time) wait until it
-            // closes, as one being read or written, or a question, is not
-            // to be replaced by them; so does the question about a file
-            // changed since it was read.
-            use crate::web::Incoming;
-            let changed = matches!(item, Incoming::ProjectSave { answer: crate::actions::SaveAnswer::Changed(_), .. });
-            if self.modal_open() && (changed || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
-                crate::web::put_back(item);
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                continue;
-            }
-            self.incoming(item);
+        let arrived = crate::web::take();
+        #[cfg(target_arch = "wasm32")]
+        let files = arrived.iter().any(|item| matches!(item, crate::web::Incoming::File { .. } | crate::web::Incoming::Files { .. }));
+        #[cfg(not(target_arch = "wasm32"))]
+        let files = false;
+        // Files dropped, or handed over by the browser, may open another
+        // project, and the window's close leaves this one: a field being
+        // typed in takes its text first, as for a key.
+        let dropped = live && ctx.input(|i| !i.raw.dropped_files.is_empty());
+        if live && (dropped || files || ctx.input(|i| i.viewport().close_requested())) {
+            widgets::give_up_keys(&ctx);
         }
+        widgets::click_takes_keys(&ctx);
         let title = self.title();
         if self.title_set.as_ref() != Some(&title) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -2185,6 +2194,10 @@ impl eframe::App for App {
             self.set_mode(mode);
             ctx.request_repaint();
         }
+        if let Some(command) = self.command_requested.take() {
+            command.run(self, &ctx);
+            ctx.request_repaint();
+        }
         // The fits asked for, now that the fields have taken what was typed
         // into them. None starts where Enter was a field's that cannot read
         // its text, nor while a number field of the window's panels (the
@@ -2206,10 +2219,26 @@ impl eframe::App for App {
                 self.fit_airfoils(selected);
             }
         }
-        match self.save_requested.take() {
-            Some(true) => self.on_save_project_as(),
-            Some(false) => self.on_save_project(),
-            None => {}
+        if dropped {
+            self.dropped_files(&ctx);
+            ctx.request_repaint();
+        }
+        #[cfg(target_arch = "wasm32")]
+        for item in arrived {
+            // Files that arrive while a dialog is open (picked before it
+            // opened: the browser reads them in its own time) wait until it
+            // closes, as one being read or written, or a question, is not
+            // to be replaced by them; so does the question about a file
+            // changed since it was read.
+            use crate::web::Incoming;
+            let changed = matches!(item, Incoming::ProjectSave { answer: crate::actions::SaveAnswer::Changed(_), .. });
+            if self.modal_open() && (changed || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
+                crate::web::put_back(item);
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                continue;
+            }
+            self.incoming(item);
+            ctx.request_repaint();
         }
         let now = Instant::now();
         let current = self.settings.values();
@@ -2220,7 +2249,10 @@ impl eframe::App for App {
         if self.fitting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        crate::leaving::set(self.leaving_loses_work());
+        crate::leaving::set(self.leaving_loses_work() || self.weight_typed(&ctx));
+        if std::mem::take(&mut self.close_when_drawn) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if std::mem::take(&mut self.close_now) {
             self.close_window(&ctx);
         } else if !main_hidden(&ctx) {
@@ -2252,7 +2284,7 @@ impl eframe::App for App {
         }
         // Also while the window is hidden, when `ui` is not called: a sweep
         // that goes on there adds runs to save.
-        crate::leaving::set(self.leaving_loses_work());
+        crate::leaving::set(self.leaving_loses_work() || self.weight_typed(ctx));
     }
 }
 
@@ -2322,18 +2354,6 @@ impl App {
     }
 }
 
-/// The control that has the keys gives them up: a field being typed in
-/// takes its text when it is drawn next, before what a key asked for is
-/// done at the end of the frame (a fit, a save, the column hidden, the
-/// mode switched).
-fn give_up_keys(ctx: &egui::Context) {
-    ctx.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
-}
-
 /// Whether the main window is minimized or covered (eframe then draws it
 /// not at all; with a dialog window shown it still runs `ui`).
 fn main_hidden(ctx: &egui::Context) -> bool {
@@ -2348,7 +2368,9 @@ impl App {
     /// dropped nor replaced. Otherwise unsaved changes are asked about,
     /// unless a close the user accepted stands ([`Self::confirm_close`]). A
     /// window minimized or covered is shown again (`shown_again`) for the
-    /// dialog or the question.
+    /// dialog or the question, and for a field that holds a number typed,
+    /// which takes it as it is drawn; then the window is told to close
+    /// again. (Drawn, the fields have taken what was typed by now.)
     fn answer_close(&mut self, ctx: &egui::Context, shown_again: bool) {
         if !ctx.input(|i| i.viewport().close_requested()) {
             return;
@@ -2365,6 +2387,10 @@ impl App {
             if !waits {
                 self.close_accepted = None;
             }
+            true
+        } else if shown_again && widgets::number_typed(ctx) {
+            widgets::give_up_keys(ctx);
+            self.close_when_drawn = true;
             true
         } else {
             !self.confirm_close()

@@ -1322,6 +1322,35 @@ pub fn number_typed(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<EditBuffer>(id.with("buffer"))).is_some_and(|b| b.pass + 1 >= pass)
 }
 
+/// The control that has the keys gives them up: a field being typed in
+/// takes its text when it is drawn next, before what a key asked for is
+/// done at the end of the frame (a fit, a save, the column hidden, the
+/// mode switched) and before its window closes.
+pub fn give_up_keys(ctx: &egui::Context) {
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+}
+
+/// A screen reader's click on another control takes the keys from a text
+/// field, as a click with the mouse does, so the field takes its text when
+/// it is drawn: egui leaves them where they are. Called before a window's
+/// content is drawn.
+pub fn click_takes_keys(ctx: &egui::Context) {
+    if !ctx.text_edit_focused() {
+        return;
+    }
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    let elsewhere = ctx.input(|i| {
+        i.events.iter().any(|e| matches!(e, egui::Event::AccessKitActionRequest(r) if r.action == egui::accesskit::Action::Click && r.target_node != id.accesskit_id()))
+    });
+    if elsewhere {
+        give_up_keys(ctx);
+    }
+}
+
 /// Where the window and the pass are kept in which Enter met a number a
 /// field cannot read.
 fn refused_id() -> egui::Id {

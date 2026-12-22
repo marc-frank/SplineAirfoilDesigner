@@ -882,12 +882,9 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         // the text goes with the dialog.
         let closing = ui.input(|i| i.viewport().close_requested());
         if closing {
-            ui.memory_mut(|m| {
-                if let Some(id) = m.focused() {
-                    m.surrender_focus(id);
-                }
-            });
+            widgets::give_up_keys(ui.ctx());
         }
+        widgets::click_takes_keys(ui.ctx());
         let mut answer = Answer::Open;
         let frame = egui::Frame::new().fill(sheet).inner_margin(egui::Margin::same(size::INSET as i8));
         let used = frame

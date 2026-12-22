@@ -3605,6 +3605,73 @@ fn fit_spline_clicked_fits_the_number_typed() {
     assert_eq!(h.state().settings.control_points.value.value, 25);
 }
 
+/// Fit spline and the settings column's Restore default settings pressed
+/// by a screen reader's click, which leaves the keys where they are, act
+/// once the field has taken the number typed, as clicked with the mouse;
+/// and so does a dialog's button in a window of its own (review finding
+/// 810).
+#[test]
+fn a_screen_reader_s_click_acts_after_the_number_typed() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    type_over(&mut h, "Control points", "25");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Fit spline").click_accesskit();
+    h.run_steps(1);
+    finish(&mut h);
+    let fitted = h.state().projects.runs().last().map(|r| r.spline_config.num_control_points);
+    assert_eq!(fitted, Some(25), "{}", h.state().status);
+    assert_eq!(h.state().settings.control_points.value.value, 25);
+    type_over(&mut h, "Control points", "17");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Restore default settings").click_accesskit();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.control_points.value.value, 10);
+    let field = settings_control(&h, "Control points");
+    assert_eq!(field_text(&h, egui::pos2(field.left() + 30.0, field.center().y)).0, "10", "nothing typed is left in the field");
+    // Preferences in a window of its own: 0 typed into Scrolling, then
+    // Close.
+    dialogs_in_own_windows(&mut h);
+    assert_ne!(h.state().scroll_ms, 0);
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    for _ in 0..12 {
+        if own_window_field_has_keys() {
+            break;
+        }
+        own_window_key(&mut h, egui::Key::Tab);
+    }
+    OWN_WINDOW.with(|w| w.borrow_mut().events.push(egui::Event::Text("0".into())));
+    h.run_steps(2);
+    OWN_WINDOW.with(|w| {
+        let mut w = w.borrow_mut();
+        let drawn = w.drawn.as_ref().unwrap();
+        let close = drawn.nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::Button && n.label() == Some("Close")).expect("Close").0;
+        let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target_tree: drawn.tree_id, target_node: close, data: None };
+        w.events.push(egui::Event::AccessKitActionRequest(click));
+    });
+    h.run_steps(3);
+    assert!(h.state().preferences.is_none(), "Close closed Preferences");
+    assert_eq!(h.state().scroll_ms, 0, "and it took the 0 typed");
+}
+
+/// The main window closed by its X takes a number typed into a settings
+/// field first, so the settings kept for the next start have it (review
+/// finding 812).
+#[test]
+fn the_window_s_close_takes_the_number_typed() {
+    let mut h = harness();
+    h.run_steps(3);
+    type_over(&mut h, "Control points", "25");
+    assert_eq!(h.state().settings.control_points.value.value, 10, "still being typed");
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.step();
+    let stays = h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!stays, "nothing unsaved: it closes");
+    assert_eq!(h.state().settings.control_points.value.value, 25);
+    assert_eq!(h.state().store.value("sidebar").cloned(), Some(h.state().settings.values().to_json()));
+}
+
 /// Restore default settings and Load settings clicked while a number is
 /// typed in a field, or after its arrows stepped it, set what they set:
 /// the field takes what was typed first and writes nothing back over them.
@@ -4380,7 +4447,7 @@ thread_local! {
 /// (the browser and the other tests show them inside the window): each
 /// draws a frame inside each of the main window's, with the events
 /// [`OWN_WINDOW`] holds for it.
-fn dialogs_in_own_windows(h: &mut Harness<'static, App>) {
+pub(crate) fn dialogs_in_own_windows(h: &mut Harness<'static, App>) {
     h.ctx.set_embed_viewports(false);
     egui::Context::set_immediate_viewport_renderer(|ctx, mut viewport| {
         let (events, close) = OWN_WINDOW.with(|w| {
