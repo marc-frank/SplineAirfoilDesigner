@@ -6,13 +6,14 @@
 //! strictly increasing parameters with fixed ends. A point on a junction
 //! (shared by both sections) is the end of one section and the start of
 //! the next: its parameter is the integer, not an unknown, and no point
-//! crosses it.
+//! crosses it. Free knots are unknowns of the same kind (`KnotGaps`).
 
 use std::ops::Range;
 
 use nalgebra::DMatrix;
 
-use crate::chain::shared_junctions;
+use crate::basis::{clamped_knots, interior_knots};
+use crate::chain::{groups, shared_junctions};
 use crate::Vec2;
 
 /// `η` beyond which the gap is held constant (its derivative is zero there).
@@ -296,6 +297,130 @@ impl Blocks {
     }
 }
 
+/// Gaps of `[0, interior, 1]`.
+fn gaps(interior: &[f64]) -> Vec<f64> {
+    let mut points = vec![0.0];
+    points.extend_from_slice(interior);
+    points.push(1.0);
+    points.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+/// The interior knots of a chain as unconstrained unknowns.
+///
+/// Knots stay ordered with a minimum spacing through a normalized softplus
+/// gap parameterization: gap `i` of a section is `floor_i + (1 - Σfloor)
+/// softplus(ξ_i) / Σsoftplus(ξ)`, so the floor holds in the knots. A
+/// span's floor is the section's closest spacing of the data parameters (or
+/// the minimum knot gap, if larger), or just under the span's starting
+/// length if that is shorter: knots packed closer than any two points leave
+/// spans without data where the curve can wobble unseen. Sections with a
+/// repeated interior knot keep their knots, and so do all sections of a fit
+/// that keeps its knots: it has no knot unknowns.
+pub(crate) struct KnotGaps {
+    degree: usize,
+    /// Per section: the gap floors, or `None` for a section that keeps its knots.
+    floors: Vec<Option<Vec<f64>>>,
+    fixed: Vec<Vec<f64>>,
+}
+
+impl KnotGaps {
+    /// The gaps of `knots`, with `free` knots for points at chain
+    /// `parameters`, else all kept.
+    pub fn new(knots: Vec<Vec<f64>>, degree: usize, parameters: &[f64], min_knot_gap: f64, free: bool) -> Self {
+        let floors = groups(parameters, knots.len())
+            .into_iter()
+            .zip(&knots)
+            .map(|((_, local), k)| {
+                let inner = interior_knots(k, degree);
+                if !free || inner.is_empty() || !inner.windows(2).all(|w| w[1] > w[0]) {
+                    return None;
+                }
+                let mut ts = vec![0.0];
+                ts.extend(local);
+                ts.push(1.0);
+                ts.sort_by(f64::total_cmp);
+                ts.dedup();
+                let closest = ts.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
+                let floor: Vec<f64> = gaps(inner).iter().map(|g| closest.max(min_knot_gap).min(0.999 * g)).collect();
+                let factor = (0.5 / floor.iter().sum::<f64>()).min(1.0);
+                Some(floor.into_iter().map(|f| f * factor).collect())
+            })
+            .collect();
+        KnotGaps { degree, floors, fixed: knots }
+    }
+
+    /// Which sections have knots among the unknowns.
+    pub fn free(&self) -> Vec<bool> {
+        self.floors.iter().map(Option::is_some).collect()
+    }
+
+    /// The unknowns of the starting knots.
+    pub fn start(&self) -> Vec<f64> {
+        let mut xi = Vec::new();
+        for (k, floor) in self.fixed.iter().zip(&self.floors) {
+            if let Some(floor) = floor {
+                for (gap, f) in gaps(interior_knots(k, self.degree)).iter().zip(floor) {
+                    xi.push(inverse_softplus((gap - f).max(1e-12)));
+                }
+            }
+        }
+        xi
+    }
+
+    /// The knot vectors of unknowns `xi`.
+    pub fn knots(&self, xi: &[f64]) -> Vec<Vec<f64>> {
+        let mut offset = 0;
+        self.floors
+            .iter()
+            .zip(&self.fixed)
+            .map(|(floor, fixed)| match floor {
+                None => fixed.clone(),
+                Some(floor) => {
+                    let free: Vec<f64> = (0..floor.len()).map(|i| softplus(xi[offset + i])).collect();
+                    offset += floor.len();
+                    let (free_sum, floor_sum) = (free.iter().sum::<f64>(), floor.iter().sum::<f64>());
+                    let mut sum = 0.0;
+                    let interior: Vec<f64> = floor[..floor.len() - 1]
+                        .iter()
+                        .zip(&free)
+                        .map(|(f, s)| {
+                            sum += f + (1.0 - floor_sum) * s / free_sum;
+                            sum
+                        })
+                        .collect();
+                    clamped_knots(self.degree, &interior)
+                }
+            })
+            .collect()
+    }
+
+    /// `∂t/∂ξ`: the interior knots of the free sections (rows, section after
+    /// section) by the unknowns. With `s_j = softplus(ξ_j)`, `S = Σ s`,
+    /// `F = Σ floor` and knot `i` the sum of the gaps up to it,
+    /// `∂t_i/∂ξ_l = (1 - F) σ(ξ_l) ([l ≤ i] / S - Σ_{j≤i} s_j / S²)`.
+    pub fn derivatives(&self, xi: &[f64]) -> DMatrix<f64> {
+        let rows: usize = self.floors.iter().flatten().map(|f| f.len() - 1).sum();
+        let mut out = DMatrix::zeros(rows, xi.len());
+        let (mut row, mut offset) = (0, 0);
+        for floor in self.floors.iter().flatten() {
+            let x = &xi[offset..offset + floor.len()];
+            let free: Vec<f64> = x.iter().map(|&v| softplus(v)).collect();
+            let (free_sum, room) = (free.iter().sum::<f64>(), 1.0 - floor.iter().sum::<f64>());
+            let mut before = 0.0;
+            for i in 0..floor.len() - 1 {
+                before += free[i];
+                for (l, &v) in x.iter().enumerate() {
+                    let share = if l <= i { 1.0 / free_sum } else { 0.0 };
+                    out[(row + i, offset + l)] = room * sigmoid(v) * (share - before / (free_sum * free_sum));
+                }
+            }
+            row += floor.len() - 1;
+            offset += floor.len();
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,4 +536,21 @@ mod tests {
             }
         }
     }
-}
+
+    #[test]
+    fn knot_gaps_reproduce_their_start_and_keep_the_floor() {
+        let pts: Vec<Vec2> = (0..41).map(|i| Vec2::new(i as f64 / 40.0, (i as f64 / 6.0).sin())).collect();
+        let knots = vec![clamped_knots(3, &[0.2, 0.5, 0.52, 0.9])];
+        let u = crate::chain::initial_chain_parameters(std::slice::from_ref(&pts));
+        let gaps = KnotGaps::new(knots.clone(), 3, &u, 0.05, true);
+        let start = gaps.knots(&gaps.start());
+        for (a, b) in start[0].iter().zip(&knots[0]) {
+            assert!((a - b).abs() < 1e-12);
+        }
+        let squeezed = gaps.knots(&[-30.0, -30.0, 30.0, -30.0, -30.0]);
+        let inner = interior_knots(&squeezed[0], 3);
+        let floor = gaps.floors[0].as_ref().unwrap();
+        for (g, f) in self::gaps(inner).iter().zip(floor) {
+            assert!(g + 1e-12 >= *f);
+        }
+    }}

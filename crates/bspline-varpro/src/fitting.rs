@@ -5,10 +5,10 @@ use nalgebra::{DMatrix, DVector};
 use crate::basis::open_uniform_knots;
 use crate::chain::{initial_chain_parameters, validate_chain_parameters, Parameters};
 use crate::constraints::{End, Junction};
-use crate::lm::{levenberg_marquardt, Model, Stopped};
+use crate::lm::{levenberg_marquardt, Model, Status};
 use crate::problem::VarProProblem;
-use crate::tolerance::Setup;
-use crate::{bail, BSpline, Observer, Progress, Result, Vec2, STOPPED};
+use crate::reparam::KnotGaps;
+use crate::{bail, BSpline, Observer, Progress, Result, Vec2};
 
 /// Convergence tolerance (ftol, xtol and gtol) of every fit, for the work
 /// of the free-knot tolerance search: a tighter one changes neither its
@@ -158,13 +158,6 @@ impl FitResult {
             .map(|(k, p)| BSpline { degree: self.degree, knots: k.clone(), control_points: p.clone() })
             .collect()
     }
-
-    pub(crate) fn stop(mut self) -> Self {
-        self.success = false;
-        self.stopped = true;
-        self.message = STOPPED.to_string();
-        self
-    }
 }
 
 /// Settings of [`fit`].
@@ -252,78 +245,146 @@ pub fn fit(
     setup.refit(knots, &u0, None, options.knot_placement == KnotPlacement::Free, observer)
 }
 
-/// The reduced residual of a [`VarProProblem`] over `x = [η, θ]`.
-struct Reduced<'a> {
-    problem: &'a VarProProblem,
-    observer: &'a mut dyn Observer,
-    nfev: usize,
-    /// Lowest-cost point evaluated: the result if the observer stops the solve.
-    best: Option<(f64, DVector<f64>)>,
+/// What every fit of one procedure shares: the data, degree, constraints,
+/// budget and the knot setting.
+#[derive(Clone, Copy)]
+pub(crate) struct Setup<'a> {
+    pub sections: &'a [Vec<Vec2>],
+    pub degree: usize,
+    pub options: &'a ChainOptions,
+    /// Residual evaluations per fit.
+    pub max_nfev: Option<usize>,
+    /// Smallest spacing of free knots, as a fraction of a section.
+    pub min_knot_gap: f64,
 }
 
-impl Reduced<'_> {
-    fn unpack(&self, x: &DVector<f64>) -> (Vec<f64>, Vec<f64>) {
-        let n_eta = self.problem.blocks.num_eta();
-        (self.problem.blocks.parameters(&x.as_slice()[..n_eta]), x.as_slice()[n_eta..].to_vec())
+impl Setup<'_> {
+    /// The one fit every procedure repeats, one Levenberg-Marquardt loop
+    /// from `(u, θ)` (the problem's initial θ when `None` or of another
+    /// length), with `free` knots among the unknowns or the knots kept.
+    pub(crate) fn refit(
+        &self,
+        knots: Vec<Vec<f64>>,
+        u: &[f64],
+        theta: Option<&[f64]>,
+        free: bool,
+        observer: &mut dyn Observer,
+    ) -> Result<FitResult> {
+        let mut model = Reduced::new(*self, knots, u, free, observer)?;
+        let theta = theta.filter(|t| t.len() == model.problem.num_params()).unwrap_or(&model.problem.theta);
+        let x0 = DVector::from_vec([&model.problem.blocks.eta(u), theta, &model.xi].concat());
+        let solution = levenberg_marquardt(&mut model, x0, self.max_nfev, LM_TOLERANCE);
+        let (eta, theta) = model.at(&solution.x);
+        let problem = &model.problem;
+        let u = problem.blocks.parameters(eta);
+        let (_, p, rms) = problem.residual(&u, theta);
+        Ok(FitResult {
+            control_points: problem.split_control_points(&p),
+            parameters: u,
+            knots: problem.knots.clone(),
+            degree: problem.degree,
+            rms_error: rms,
+            nfev: solution.nfev,
+            success: solution.status.success(),
+            message: solution.status.message().to_string(),
+            stopped: solution.status == Status::Stopped,
+            theta: theta.to_vec(),
+            max_deviation: None,
+        })
+    }
+}
+
+/// The reduced residual of a chain over `x = [η, θ, ξ]`: the unknowns of the
+/// data parameters, the junction shape parameters and the gap unknowns of
+/// the free knots ([`KnotGaps`]; none where the knots are kept).
+struct Reduced<'a> {
+    setup: Setup<'a>,
+    gaps: KnotGaps,
+    /// The problem on the knots of `xi`.
+    problem: VarProProblem,
+    xi: Vec<f64>,
+    observer: &'a mut dyn Observer,
+}
+
+impl<'a> Reduced<'a> {
+    /// The model on `knots`, with `free` ones spaced for the parameters `u`.
+    fn new(setup: Setup<'a>, knots: Vec<Vec<f64>>, u: &[f64], free: bool, observer: &'a mut dyn Observer) -> Result<Self> {
+        let gaps = KnotGaps::new(knots, setup.degree, u, setup.min_knot_gap, free);
+        let xi = gaps.start();
+        let problem = setup.options.problem(setup.sections, gaps.knots(&xi), setup.degree)?;
+        Ok(Reduced { setup, gaps, problem, xi, observer })
+    }
+
+    /// `(η, θ)` of `x`, with the problem on the knots of its `ξ`.
+    fn at<'x>(&mut self, x: &'x DVector<f64>) -> (&'x [f64], &'x [f64]) {
+        let (eta, rest) = x.as_slice().split_at(self.problem.blocks.num_eta());
+        let (theta, xi) = rest.split_at(self.problem.num_params());
+        if xi != self.xi {
+            self.problem = self
+                .setup
+                .options
+                .problem(self.setup.sections, self.gaps.knots(xi), self.setup.degree)
+                .expect("knots of the gap parameterization are valid");
+            self.xi = xi.to_vec();
+        }
+        (eta, theta)
+    }
+
+    /// `[∂r/∂θ | ∂r/∂ξ]`, exact: the knots' part is the problem's
+    /// [`knot_jacobian`](VarProProblem::knot_jacobian) times `∂t/∂ξ`.
+    fn shape_jacobian(&self, eta: &[f64], theta: &[f64]) -> DMatrix<f64> {
+        let u = self.problem.blocks.parameters(eta);
+        let knots = self.problem.knot_jacobian(&u, theta, &self.gaps.free()) * self.gaps.derivatives(&self.xi);
+        beside(&self.problem.parameter_jacobian(&u, theta), &knots)
     }
 }
 
 impl Model for Reduced<'_> {
-    fn residual(&mut self, x: &DVector<f64>) -> Result<DVector<f64>, Stopped> {
-        let (u, theta) = self.unpack(x);
-        let (r, p, rms) = self.problem.residual(&u, &theta);
-        self.nfev += 1;
-        let cost = r.norm_squared();
-        if self.best.as_ref().is_none_or(|(c, _)| cost < *c) {
-            self.best = Some((cost, x.clone()));
-        }
+    fn residual(&mut self, x: &DVector<f64>) -> (DVector<f64>, bool) {
+        let (eta, theta) = self.at(x);
+        let u = self.problem.blocks.parameters(eta);
+        let (r, p, rms) = self.problem.residual(&u, theta);
         let control_points = self.problem.split_control_points(&p);
         let progress = Progress { control_points: &control_points, rms, knots: &self.problem.knots, parameters: &u };
-        if self.observer.step(&progress) {
-            return Err(Stopped);
-        }
-        Ok(r)
+        (r, self.observer.step(&progress))
     }
 
-    fn jacobian(&mut self, x: &DVector<f64>) -> Result<DMatrix<f64>, Stopped> {
-        let n_eta = self.problem.blocks.num_eta();
-        Ok(reduced_jacobian(self.problem, &x.as_slice()[..n_eta], &x.as_slice()[n_eta..]))
+    fn jacobian(&mut self, x: &DVector<f64>) -> DMatrix<f64> {
+        let (eta, theta) = self.at(x);
+        reduced_jacobian(&self.problem, eta, theta, &self.shape_jacobian(eta, theta))
     }
 
-    fn normal_equations(&mut self, x: &DVector<f64>, r: &DVector<f64>) -> Result<(DMatrix<f64>, DVector<f64>), Stopped> {
-        let n_eta = self.problem.blocks.num_eta();
-        Ok(reduced_normal_equations(self.problem, &x.as_slice()[..n_eta], &x.as_slice()[n_eta..], r, None))
+    fn normal_equations(&mut self, x: &DVector<f64>, r: &DVector<f64>) -> (DMatrix<f64>, DVector<f64>) {
+        let (eta, theta) = self.at(x);
+        reduced_normal_equations(&self.problem, eta, theta, r, &self.shape_jacobian(eta, theta))
     }
 }
 
-/// `(JᵀJ, Jᵀr)` of the reduced residual with respect to `[η, θ]` (and the
-/// unknowns behind the `extra` columns of `J`, after `θ`), the
-/// `η` block from the structure of `∂r/∂u` (`J` is never formed: it is
-/// most of the cost of a step when there are many points).
-pub(crate) fn reduced_normal_equations(
+/// `[a | b]`.
+fn beside(a: &DMatrix<f64>, b: &DMatrix<f64>) -> DMatrix<f64> {
+    let mut both = DMatrix::zeros(a.nrows(), a.ncols() + b.ncols());
+    both.columns_mut(0, a.ncols()).copy_from(a);
+    both.columns_mut(a.ncols(), b.ncols()).copy_from(b);
+    both
+}
+
+/// `(JᵀJ, Jᵀr)` of the reduced residual with respect to `η` and the
+/// unknowns whose dense columns `jt` holds, the `η` block from the
+/// structure of `∂r/∂u` (`J` is never formed: it is most of the cost of a
+/// step when there are many points).
+fn reduced_normal_equations(
     problem: &VarProProblem,
     eta: &[f64],
     theta: &[f64],
     r: &DVector<f64>,
-    extra: Option<&DMatrix<f64>>,
+    jt: &DMatrix<f64>,
 ) -> (DMatrix<f64>, DVector<f64>) {
     let blocks = &problem.blocks;
     let u = blocks.parameters(eta);
-    // The dense columns: ∂r/∂θ, then any the caller adds.
-    let parameters = problem.parameter_jacobian(&u, theta);
-    let jt = match extra {
-        Some(extra) => {
-            let mut both = DMatrix::zeros(r.len(), parameters.ncols() + extra.ncols());
-            both.columns_mut(0, parameters.ncols()).copy_from(&parameters);
-            both.columns_mut(parameters.ncols(), extra.ncols()).copy_from(extra);
-            both
-        }
-        None => parameters,
-    };
     let (n, m) = (eta.len(), jt.ncols());
     let mut x = DMatrix::zeros(r.len(), 1 + m);
     x.set_column(0, r);
-    x.view_mut((0, 1), jt.shape()).copy_from(&jt);
+    x.view_mut((0, 1), jt.shape()).copy_from(jt);
     let (normal, cross) = problem.normal_equations(&u, theta, &x);
     let cross = blocks.apply_transpose(&cross, eta);
     let mut a = DMatrix::zeros(n + m, n + m);
@@ -331,72 +392,18 @@ pub(crate) fn reduced_normal_equations(
     let eta_theta = cross.columns(1, m);
     a.view_mut((0, n), (n, m)).copy_from(&eta_theta);
     a.view_mut((n, 0), (m, n)).copy_from(&eta_theta.transpose());
-    a.view_mut((n, n), (m, m)).copy_from(&(jt.transpose() * &jt));
+    a.view_mut((n, n), (m, m)).copy_from(&(jt.transpose() * jt));
     let mut g = DVector::zeros(n + m);
     g.rows_mut(0, n).copy_from(&cross.column(0));
     g.rows_mut(n, m).copy_from(&(jt.transpose() * r));
     (a, g)
 }
 
-/// Jacobian of the reduced residual with respect to `[η, θ]`.
-pub(crate) fn reduced_jacobian(problem: &VarProProblem, eta: &[f64], theta: &[f64]) -> DMatrix<f64> {
+/// Jacobian of the reduced residual with respect to `η` and the unknowns
+/// whose columns `jt` holds.
+fn reduced_jacobian(problem: &VarProProblem, eta: &[f64], theta: &[f64], jt: &DMatrix<f64>) -> DMatrix<f64> {
     let u = problem.blocks.parameters(eta);
-    let ju = problem.blocks.apply(&problem.jacobian(&u, theta), eta);
-    let jt = problem.parameter_jacobian(&u, theta);
-    let mut j = DMatrix::zeros(ju.nrows(), eta.len() + theta.len());
-    j.view_mut((0, 0), ju.shape()).copy_from(&ju);
-    j.view_mut((0, eta.len()), jt.shape()).copy_from(&jt);
-    j
-}
-
-/// Runs Levenberg-Marquardt on a prepared problem from `(u0, θ0)`.
-pub(crate) fn solve_problem(
-    problem: &VarProProblem,
-    u0: &[f64],
-    theta0: &[f64],
-    max_nfev: Option<usize>,
-    observer: &mut dyn Observer,
-) -> FitResult {
-    let eta0 = problem.blocks.eta(u0);
-    let x0 = DVector::from_iterator(eta0.len() + theta0.len(), eta0.into_iter().chain(theta0.iter().copied()));
-    let mut model = Reduced { problem, observer, nfev: 0, best: None };
-    let outcome = levenberg_marquardt(&mut model, x0, max_nfev, LM_TOLERANCE);
-    let (x, success, message, stopped) = match outcome {
-        Ok(s) => (s.x, s.status.success(), s.status.message(), false),
-        Err(Stopped) => (model.best.clone().unwrap().1, false, STOPPED, true),
-    };
-    let (u, theta) = model.unpack(&x);
-    let result = result_from_problem(problem, &u, &theta, model.nfev, success, message);
-    if stopped {
-        result.stop()
-    } else {
-        result
-    }
-}
-
-/// A [`FitResult`] from the problem state at `(u, θ)`.
-pub(crate) fn result_from_problem(
-    problem: &VarProProblem,
-    u: &[f64],
-    theta: &[f64],
-    nfev: usize,
-    success: bool,
-    message: &str,
-) -> FitResult {
-    let (_, p, rms) = problem.residual(u, theta);
-    FitResult {
-        control_points: problem.split_control_points(&p),
-        parameters: u.to_vec(),
-        knots: problem.knots.clone(),
-        degree: problem.degree,
-        rms_error: rms,
-        nfev,
-        success,
-        message: message.to_string(),
-        stopped: false,
-        theta: theta.to_vec(),
-        max_deviation: None,
-    }
+    beside(&problem.blocks.apply(&problem.jacobian(&u, theta), eta), jt)
 }
 
 #[cfg(test)]
@@ -418,11 +425,12 @@ mod tests {
         let eta = problem.blocks.eta(&u);
         let theta = problem.theta.clone();
         let r = problem.residual(&problem.blocks.parameters(&eta), &theta).0;
+        let jt = problem.parameter_jacobian(&problem.blocks.parameters(&eta), &theta);
         let knots = DMatrix::from_fn(r.len(), 40, |i, j| ((i * 7 + j * 3) % 11) as f64 * 1e-3);
-        for (name, extra) in [("without knot columns", None), ("with 40 knot columns", Some(&knots))] {
+        for (name, jt) in [("without knot columns", &jt), ("with 40 knot columns", &beside(&jt, &knots))] {
             let start = web_time::Instant::now();
             for _ in 0..100 {
-                std::hint::black_box(reduced_normal_equations(&problem, &eta, &theta, &r, extra));
+                std::hint::black_box(reduced_normal_equations(&problem, &eta, &theta, &r, jt));
             }
             println!("{name}: {:.3} ms", start.elapsed().as_secs_f64() * 10.0);
         }
@@ -482,24 +490,92 @@ mod tests {
         assert!((r.rms_error - 3.76e-6).abs() < 0.01e-6, "{:e}", r.rms_error);
     }
 
+    fn g3() -> ChainOptions {
+        ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() }
+    }
+
+    /// NACA 2412, 21 points a side in two sections.
+    fn naca2412_in_two() -> Vec<Vec<Vec2>> {
+        let points = Naca4::new("2412", true).unwrap().points(21);
+        vec![points[..21].to_vec(), points[20..].to_vec()]
+    }
+
+    /// The model of degree 5 on `knots` and a point `[η, θ, ξ]` off its start, the gap
+    /// unknowns moved by `moves`.
+    fn off_start<'a>(
+        sections: &'a [Vec<Vec2>],
+        options: &'a ChainOptions,
+        knots: Vec<Vec<f64>>,
+        free: bool,
+        moves: &[(usize, f64)],
+        observer: &'a mut crate::Silent,
+    ) -> (Reduced<'a>, DVector<f64>) {
+        let mut u = initial_chain_parameters(sections);
+        u[5] += 0.02;
+        let setup = Setup { sections, degree: 5, options, max_nfev: None, min_knot_gap: 0.05 };
+        let model = Reduced::new(setup, knots, &u, free, observer).unwrap();
+        let mut xi = model.xi.clone();
+        for &(i, by) in moves {
+            xi[i] += by;
+        }
+        let x = DVector::from_vec([model.problem.blocks.eta(&u), vec![0.2, 0.1, -0.05], xi].concat());
+        (model, x)
+    }
+
+    /// With the knots kept and with free knots.
     #[test]
     fn reduced_normal_equations_match_the_dense_jacobian() {
-        let points = Naca4::new("2412", true).unwrap().points(21);
-        let sections = vec![points[..21].to_vec(), points[20..].to_vec()];
-        let options =
-            ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() };
-        let problem = options.problem(&sections, vec![open_uniform_knots(5, 9).unwrap(); 2], 5).unwrap();
-        let mut u = problem.initial_parameters();
-        u[5] += 0.02;
-        let eta = problem.blocks.eta(&u);
-        let theta = vec![0.2, 0.1, -0.05];
-        let u = problem.blocks.parameters(&eta);
-        let r = problem.residual(&u, &theta).0;
-        let j = reduced_jacobian(&problem, &eta, &theta);
-        let (a, g) = reduced_normal_equations(&problem, &eta, &theta, &r, None);
-        let expected = j.transpose() * &j;
-        assert!((&a - &expected).amax() <= 1e-10 * expected.amax(), "JᵀJ {}", (&a - &expected).amax());
-        let expected = j.transpose() * &r;
-        assert!((&g - &expected).amax() <= 1e-10 * expected.amax(), "Jᵀr {}", (&g - &expected).amax());
+        let (sections, options) = (naca2412_in_two(), g3());
+        let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
+        for (free, moves) in [(false, vec![]), (true, vec![(1, 0.1)])] {
+            let mut silent = crate::Silent;
+            let (mut model, x) = off_start(&sections, &options, knots.clone(), free, &moves, &mut silent);
+            assert_eq!(model.xi.len(), if free { 8 } else { 0 });
+            let r = model.residual(&x).0;
+            let j = model.jacobian(&x);
+            assert_eq!(j.shape(), (r.len(), x.len()));
+            let (a, g) = model.normal_equations(&x, &r);
+            let expected = j.transpose() * &j;
+            assert!((&a - &expected).amax() <= 1e-10 * expected.amax(), "free {free}: JᵀJ {}", (&a - &expected).amax());
+            let expected = j.transpose() * &r;
+            assert!((&g - &expected).amax() <= 1e-10 * expected.amax(), "free {free}: Jᵀr {}", (&g - &expected).amax());
+        }
+    }
+
+    /// The knot columns of a free-knot step are the derivatives of its
+    /// residual in the gap unknowns, through the knots (`∂t/∂ξ`) and the
+    /// solve; a section with a repeated knot keeps its knots and has none.
+    #[test]
+    fn free_knot_columns_match_finite_differences() {
+        let (sections, options) = (naca2412_in_two(), g3());
+        let knots = vec![open_uniform_knots(5, 9).unwrap(), crate::clamped_knots(5, &[0.3, 0.3, 0.7])];
+        let mut silent = crate::Silent;
+        let (mut model, x) = off_start(&sections, &options, knots, true, &[(1, 0.1), (3, -0.2)], &mut silent);
+        assert_eq!((model.gaps.free(), model.xi.len()), (vec![true, false], 4));
+        let j = model.jacobian(&x);
+        for column in x.len() - 4..x.len() {
+            let h = 1e-5;
+            let mut shifted = |by: f64| {
+                let mut y = x.clone();
+                y[column] += by;
+                model.residual(&y).0
+            };
+            let fd = (shifted(h) - shifted(-h)) / (2.0 * h);
+            let err = (&fd - j.column(column)).amax();
+            assert!(err < 1e-6 * j.column(column).amax(), "column {column}: {err:e} of {:e}", j.column(column).amax());
+        }
+    }
+
+    /// A section whose points all coincide is an error of the fit, whether
+    /// its knots are kept or free.
+    #[test]
+    fn a_section_of_one_place_is_an_error_with_free_knots_too() {
+        let mut sections = naca2412_in_two();
+        sections[1] = vec![sections[1][0]; 21];
+        for knot_placement in [KnotPlacement::Uniform, KnotPlacement::Free] {
+            let options = FitOptions { knot_placement, ..Default::default() };
+            let error = fit(&sections, &[9, 9], 5, &options, &mut crate::Silent).unwrap_err();
+            assert_eq!(error.0, "Section 1 has no length: its points all coincide.");
+        }
     }
 }

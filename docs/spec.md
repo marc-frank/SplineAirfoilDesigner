@@ -140,7 +140,7 @@ The installed scripts call `cli_entry()` too `[D4]`, so `spline-fitter --help` p
 | `bspline_varpro.constraints` | Junction and end constraints `C(θ) P = d(θ)`. |
 | `bspline_varpro.problem` | Variable-projection residual and exact Jacobian; KKT solver. |
 | `bspline_varpro.fitting` | `fit()`, Levenberg-Marquardt, `FitResult`. |
-| `bspline_varpro.tolerance` | `fit_to_tolerance()`, knot growth, free knots (`solve_free_knots`). |
+| `bspline_varpro.tolerance` | `fit_to_tolerance()`, knot growth, free knots (`solve_free_knots`) [Rust: free knots are part of the one fit of `bspline_varpro::fitting`, 8.11]. |
 | `bspline_varpro.diagnostics` | Orthogonal projection, curvature, fairness, junction measures. |
 | `bspline_varpro.airfoil` | NACA 4-digit generator, default tolerance, leading edge, thickness/camber, resampling, TE segment. |
 | `bspline_varpro.export` | STEP, IGES, DXF writers, merge, sampling, arc length. |
@@ -682,7 +682,7 @@ Result: `x`, `cost`, `fun = r`, `nfev`, `status`, `success = status > 0`, messag
 
 Signature: `solve_problem(problem, u0, θ0, *, max_nfev=None, tolerance=1e-8, exact_jacobian=True, verbose=0, callback=None)`.
 
-1. Unknowns `x = [η, θ]`, `η = t_to_eta(u0)` (`N - 1` entries); `unpack(x) = (eta_to_t(x[:N-1], S), x[N-1:])`. [Rust: `η` per section (8.2).]
+1. Unknowns `x = [η, θ]`, `η = t_to_eta(u0)` (`N - 1` entries); `unpack(x) = (eta_to_t(x[:N-1], S), x[N-1:])`. [Rust: `η` per section (8.2); this solve and that of 8.11 are one.]
 2. Residual function: `r = problem.residual(unpack(x))`, `nfev += 1`; keep `best_x` = the `x` with the smallest `rᵀr` so far; then `report(callback, split_control_points(last_control_points), last_rms_error, problem.knots)` (8.8); true -> stop.
 3. Jacobian: `reduced_jacobian(problem, η, θ) = [J_t · eta_jacobian(η, u, S) | parameter_jacobian(u, θ)]` when `exact_jacobian`, else `"2-point"`.
 4. `levenberg_marquardt(residual, jacobian, x0, max_nfev, tolerance, verbose)`. On a stop: `x = best_x`, `success = False`, message `STOPPED = "Stopped by callback."`. A `ValueError` or `LinAlgError` raised inside becomes `ValueError("VarPro fit failed: {message}")`.
@@ -726,7 +726,7 @@ Signature: `fit(points, num_control_points=None, degree=3, *, knots=None, contin
 
 ### 8.11 Free knots in the loop (`tolerance.solve_free_knots`) `[D18]`
 
-Signature: `solve_free_knots(sections, knots, degree, options, params, theta0, *, max_nfev=None, tolerance=1e-8, exact_jacobian=True, verbose=0, callback=None, min_knot_gap=0.05)`, exported from the package. It is `solve_problem` (8.6) with the interior knot positions added to the unknowns: the knot setting decides only whether they are in the vector `x`, nothing else about the loop.
+Signature: `solve_free_knots(sections, knots, degree, options, params, theta0, *, max_nfev=None, tolerance=1e-8, exact_jacobian=True, verbose=0, callback=None, min_knot_gap=0.05)`, exported from the package. It is `solve_problem` (8.6) with the interior knot positions added to the unknowns: the knot setting decides only whether they are in the vector `x`, nothing else about the loop. [Rust: there is no `solve_free_knots` and no `solve_problem`: one model over `x = [η, θ, ξ]` and one solve in `fitting` make every fit, and with the knots kept, or none movable, `ξ` is empty. `fit` with `KnotPlacement::Free` is the public way to a fit with free knots. The solver (`lm`) counts the evaluations and keeps the best point for a stop.]
 
 1. Gap parameters from the starting `knots` and `params`:
    - per section, `r_s` = number of interior knots if they are strictly increasing, else 0 (that section keeps its knots, so a repeated knot stays repeated);
