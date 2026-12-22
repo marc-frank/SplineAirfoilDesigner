@@ -1,5 +1,5 @@
 // The page's scripts, run by Node (tests/page.rs) in a page that has what
-// they use of a browser: the files picked, IndexedDB.
+// they use of a browser: the files picked, IndexedDB, caches.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -206,4 +206,84 @@ test("the page keeps the letters of the app's menus with Alt, and no other", () 
   assert.ok(kept("d") && kept("B"));
   assert.ok(!kept("f") && !kept("Tab") && !kept("d", {}));
   assert.ok(!kept("d", { altKey: true, ctrlKey: true }), "AltGr writes a character");
+});
+
+// A browser's caches, and the site's worker (web/sw.js) as a release
+// registers it; `network(name)` answers a file, or throws.
+function site(network) {
+  const stores = new Map();
+  const nameOf = (request) => new URL(typeof request === "string" ? request : request.url, "https://site/").pathname;
+  const caches = {
+    open: async (name) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const files = stores.get(name);
+      return {
+        addAll: async (requests) => {
+          const all = await Promise.all(requests.map(async (r) => [nameOf(r), await network(nameOf(r))]));
+          all.forEach(([name, text]) => files.set(name, text));
+        },
+        put: async (request, text) => void files.set(nameOf(request), text),
+        match: async (request) => files.get(nameOf(request)),
+      };
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name) => stores.delete(name),
+    match: async (request) => [...stores.values()].map((files) => files.get(nameOf(request))).find(Boolean),
+  };
+  const worker = (version) => {
+    const listeners = {};
+    const self = {
+      location: { search: "?" + version, origin: "https://site" },
+      addEventListener: (name, f) => (listeners[name] = f),
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    };
+    const Request = function (name) {
+      this.url = new URL(name, "https://site/").href;
+    };
+    const fetch = async (request) => network(nameOf(request));
+    vm.runInNewContext(script("sw.js"), { self, caches, fetch, URL, Request, Response: { error: () => "error" } });
+    const waits = async (name) => {
+      let promise;
+      listeners[name]({ waitUntil: (p) => (promise = p) });
+      await promise;
+    };
+    return {
+      install: () => waits("install"),
+      activate: () => waits("activate"),
+      get: (name) => new Promise((answer) => listeners.fetch({ request: { method: "GET", url: "https://site/" + name }, respondWith: answer })),
+    };
+  };
+  return { stores, caches, worker };
+}
+
+test("offline the page is of one release, also where the next one's install is broken off", async () => {
+  let network = async () => "0.3.0";
+  const s = site((name) => network(name));
+  await s.caches.open("another page's");
+  const old = s.worker("0.3.0");
+  await old.install();
+  await old.activate();
+
+  network = async (name) => {
+    if (name.endsWith(".wasm")) throw new Error("offline");
+    return "0.3.1";
+  };
+  const next = s.worker("0.3.1");
+  await assert.rejects(next.install());
+  assert.strictEqual(await old.get("index.html"), "0.3.1", "online the page is the new one");
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  network = offline;
+  for (const name of ["index.html", "SplineAirfoilDesigner.js", "SplineAirfoilDesigner_bg.wasm"]) {
+    assert.strictEqual(await old.get(name), "0.3.0", name);
+  }
+
+  network = async () => "0.3.1";
+  await next.install();
+  await next.activate();
+  network = offline;
+  assert.strictEqual(await next.get("index.html"), "0.3.1");
+  assert.deepStrictEqual([...s.stores.keys()].sort(), ["SplineAirfoilDesigner?0.3.1", "another page's"]);
 });
