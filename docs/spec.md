@@ -252,7 +252,7 @@ Entry points: `parse_airfoil_data(path)` reads the file (3.1) and calls `parse_a
 
 1. Read all bytes.
 2. Starts with `FF FE` or `FE FF`: decode as UTF-16 (BOM-detected endianness), `errors="replace"`.
-3. Else if a zero byte occurs in the first 200 bytes (`head`): big-endian if `head[0::2].count(0) > head[1::2].count(0)`, else little-endian; decode UTF-16-BE/LE with `errors="replace"`.
+3. Else if a zero byte occurs in the first 200 bytes (`head`): big-endian if `head[0::2].count(0) > head[1::2].count(0)`, else little-endian; decode UTF-16-BE/LE with `errors="replace"`. [Rust: only where the zero bytes at the even places of `head` and those at the odd places differ by more than a quarter of its bytes, as they do in UTF-16 text of mostly Latin characters. Other zero bytes, such as a name padded with them, are left out of the data, which step 4 then decodes.]
 4. Else decode UTF-8 accepting a leading BOM (`utf-8-sig`); on a decoding error decode Windows-1252 with `errors="replace"`.
 
 ### 3.2 Lines
