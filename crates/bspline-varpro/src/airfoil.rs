@@ -946,6 +946,9 @@ pub struct Shape {
 }
 
 /// `(x, y)` of the largest `|y|`, refined by a parabola through its neighbours.
+/// Of values read off straight lines between samples of a curve, the `x` have
+/// to be wider apart than the samples: three on two neighbouring lines have
+/// their parabola's top at the kink between the lines, not at the curve's.
 ///
 /// The parabola is written from the middle point, `y1 + B t + A t²` with
 /// `t = x - x1`: in the coefficients of `x` itself its value at the top is
@@ -999,6 +1002,8 @@ fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
 pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const SAMPLES: usize = 4000;
     const STATIONS: usize = 201;
+    // Of the peaks: about four samples apart ([`peak`]).
+    const PEAK_STATIONS: usize = SAMPLES / 4;
     let LeadingEdge { section, parameter: u_le, point: le, .. } = leading_edge(curves);
     let start = curves[0].domain().0;
     let end = curves[curves.len() - 1].domain().1;
@@ -1059,7 +1064,7 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
             })
             .unzip()
     };
-    let fine = cosine_spacing(4 * SAMPLES);
+    let fine = cosine_spacing(PEAK_STATIONS);
     let (fine_thickness, fine_camber) = distributions(&fine);
     let (max_thickness_x, max_thickness) = peak(&fine, &fine_thickness);
     let (max_camber_x, max_camber) = peak(&fine, &fine_camber);
@@ -1695,6 +1700,30 @@ mod tests {
                 let m = summary(&chain);
                 assert!(m.iter().zip(&reference).all(|(a, b)| (a - b).abs() < 1e-10), "{degrees}: {m:?} {reference:?}");
             }
+        }
+    }
+
+    /// The place of the largest thickness is where the curve has it: of a
+    /// symmetric fit, where the tangent of a side is along the chord. (With
+    /// stations closer than the surfaces' samples it fell on a kink between
+    /// two samples, up to 2e-4 chords off.)
+    #[test]
+    fn the_largest_thickness_is_at_the_top_of_the_curve() {
+        for n in [41, 61, 81] {
+            let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().points(n).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+            let sections = [points[..n].to_vec(), points[n - 1..].to_vec()];
+            let fit = crate::fit(&sections, &[15, 15], 5, &crate::FitOptions::default(), &mut crate::Silent).unwrap();
+            let curves: Vec<BSpline> = fit.knots.iter().zip(&fit.control_points).map(|(k, c)| BSpline::new(5, k.clone(), c.clone()).unwrap()).collect();
+            // The upper side runs from the trailing edge up to its top.
+            let (mut rising, mut falling) = (0.0, 0.9);
+            for _ in 0..60 {
+                let u = 0.5 * (rising + falling);
+                if curves[0].derivative(u, 1).y > 0.0 { rising = u } else { falling = u }
+            }
+            let top = Chord::of_curves(&curves).unwrap().place(curves[0].point(rising));
+            let shape = thickness_and_camber(&curves).unwrap();
+            assert!((shape.max_thickness_x - top.x).abs() < 1e-5, "{n}: {} for {}", shape.max_thickness_x, top.x);
+            assert!((shape.max_thickness - 2.0 * top.y).abs() < 1e-7, "{n}: {} for {}", shape.max_thickness, 2.0 * top.y);
         }
     }
 }
