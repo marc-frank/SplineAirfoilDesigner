@@ -5567,6 +5567,13 @@ fn the_load_windows_tables_take_the_same_keys() {
         assert_eq!((load_many_window(&h).selected, row_with_the_keys(&h).as_deref()), (at, Some(name)), "{press:?}");
     }
 
+    // A key every frame, as a held key gives them where frames are slow.
+    for (press, at, name) in [(egui::Key::ArrowUp, 0, "a.dat"), (egui::Key::ArrowDown, 1, "b.dat"), (egui::Key::ArrowDown, 2, "c.dat"), (egui::Key::ArrowDown, 2, "c.dat"), (egui::Key::ArrowUp, 1, "b.dat")] {
+        h.input_mut().events.push(egui::Event::Key { key: press, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
+        h.step();
+        assert_eq!((load_many_window(&h).selected, row_with_the_keys(&h).as_deref()), (at, Some(name)), "{press:?} in a frame of its own");
+    }
+
     // Ten mistakes, six in view.
     let mut h = harness();
     h.state_mut().paste_text(&naca_with_mistakes(10));
