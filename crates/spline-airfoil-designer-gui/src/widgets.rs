@@ -1517,6 +1517,12 @@ fn number_body(
         }
         (fmt.parse)(text).map(|v| Some(v.clamp(range.0, range.1))).ok_or(None)
     };
+    // The value `k` steps on: from the number typed where one is, as if the
+    // field had taken it, else from the value.
+    let stepped = |typed: &Option<EditBuffer>, value: f64, k: i32| {
+        let from = typed.as_ref().and_then(|b| read(&b.text, value).ok().flatten()).unwrap_or(value);
+        (fmt.step)(from, k).clamp(range.0, range.1)
+    };
     // Esc and Enter as they were pressed (`raw`): a window that takes Esc
     // for itself takes it before its fields are drawn.
     let pressed = |ui: &Ui, key: Key| ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)));
@@ -1568,7 +1574,7 @@ fn number_body(
     if response.has_focus() {
         let (up, down, tab) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Tab)));
         if up || down {
-            let v = (fmt.step)(*value, if up { 1 } else { -1 }).clamp(range.0, range.1);
+            let v = stepped(&typed, *value, if up { 1 } else { -1 });
             changed |= v != *value;
             *value = v;
             typed = None;
@@ -1647,7 +1653,7 @@ fn number_body(
             hovered |= arrow.hovered();
             steps.push((r, glyph, arrow.is_pointer_button_down_on(), arrow.has_focus()));
             if arrow.clicked() {
-                let v = (fmt.step)(*value, k).clamp(range.0, range.1);
+                let v = stepped(&typed, *value, k);
                 changed |= v != *value;
                 *value = v;
                 ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
@@ -1668,7 +1674,7 @@ fn number_body(
             let steps = total.trunc();
             ui.data_mut(|d| d.insert_temp(wheel_id, total - steps));
             if steps != 0.0 {
-                let v = (fmt.step)(*value, steps as i32).clamp(range.0, range.1);
+                let v = stepped(&typed, *value, steps as i32);
                 changed |= v != *value;
                 *value = v;
                 ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
