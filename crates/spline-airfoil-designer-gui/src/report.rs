@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::Report;
+use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -644,7 +644,10 @@ impl App {
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
             lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
         } else {
-            report = Some(spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
+            let mut measured = spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, None, None);
+            // The rounding is the file's, however the points are shown.
+            measured.precision_floor = self.stored_outline().map(|o| precision_floor_in_chords(o.precision, o.chord_frame().length));
+            report = Some(measured);
             None
         };
         // Empty without a file or a name: copied as "Fit report", in the
@@ -823,7 +826,7 @@ impl App {
         let floor = report.precision_floor.filter(|f| *f > 0.0);
         if let (Some((t, _)), Some(floor)) = (tolerance, floor) {
             if t < floor {
-                let args = [("tolerance", short(t).into()), ("decimals", airfoil.precision.into()), ("rounding", number(floor, ".2e").into())];
+                let args = [("tolerance", short(t).into()), ("decimals", self.file_decimals().into()), ("rounding", number(floor, ".2e").into())];
                 notices.push(Notice {
                     text: tf("plots-notice-below-rounding", &args),
                     actions: vec![(crate::i18n::t("plots-use-auto-tolerance"), NoticeAction::UseAutoTolerance)],
@@ -1187,10 +1190,7 @@ impl App {
             deviation.push(Fact { alert: !met, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
-            let value = match self.airfoil.as_ref() {
-                Some(a) => tf("plots-rounding-decimals", &[("rounding", format_error(floor).into()), ("decimals", a.precision.into())]),
-                None => format_error(floor),
-            };
+            let value = tf("plots-rounding-decimals", &[("rounding", format_error(floor).into()), ("decimals", self.file_decimals().into())]);
             // A tolerance below it asks the curve to follow the rounding.
             let below = tolerance.map(|(tol, _)| tol).filter(|tol| *tol < floor);
             deviation.push(Fact {

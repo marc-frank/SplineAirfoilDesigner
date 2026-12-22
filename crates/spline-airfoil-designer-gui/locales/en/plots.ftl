@@ -186,7 +186,11 @@ plots-search-reason-max-iterations = Within max_iterations.
 # Notices of the shown run and their actions.
 plots-fit-again = Fit again
 plots-notice-cancelled = Fit again runs these settings from the start.
-plots-notice-below-rounding = The tolerance { $tolerance } is below the rounding of the file's { $decimals } decimals ({ $rounding }): a curve that close follows the rounding, not the airfoil.
+plots-notice-below-rounding =
+    The tolerance { $tolerance } is below the rounding of the file's { $decimals ->
+        [one] { $decimals } decimal
+       *[other] { $decimals } decimals
+    } ({ $rounding }): a curve that close follows the rounding, not the airfoil.
 plots-use-auto-tolerance = Use Auto tolerance
 # $off is max-near (with $place), max or rms.
 plots-notice-search-missed =
@@ -287,7 +291,11 @@ plots-tolerance-met = { $tolerance }, met
 plots-tolerance-not-met = { $tolerance }, not met
 plots-fact-rounding = Rounding of the data
 plots-fact-rounding-tip = The largest error the rounding of the points alone causes
-plots-rounding-decimals = { $rounding }, { $decimals } decimals
+plots-rounding-decimals =
+    { $rounding }, { $decimals ->
+        [one] { $decimals } decimal
+       *[other] { $decimals } decimals
+    }
 plots-rounding-tolerance-below = the tolerance { $tolerance } is below it
 plots-deviation-summary = max { $deviation }
 

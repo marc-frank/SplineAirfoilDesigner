@@ -19919,3 +19919,32 @@ fn while_a_fit_runs_the_points_tab_lists_no_control_points_of_the_fit_before() {
     finish(&mut h);
     assert_eq!(h.state_mut().point_table(2).len(), 28);
 }
+
+/// An aligned airfoil is described with the decimals of its file, in the
+/// Airfoil block, in the report's rounding of the data and in the notice
+/// on it, while its coordinates, on the chord, are listed with as many as
+/// they have there (review finding 51).
+#[test]
+fn an_aligned_airfoil_is_described_with_the_decimals_of_its_file() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    // One decimal of 800 mm: half of it in x and y is 8.839e-05 of the chord.
+    assert!(h.state_mut().set_airfoil(biconvex(800.0, 60, 1), "", "Created", true));
+    h.run_steps(3);
+    assert!(h.query_by_label("119 points, 1 decimal").is_some(), "{:?}", painted_texts(&h));
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 5e-5;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let facts = h.state_mut().report_facts("Deviation").unwrap();
+    assert!(facts.iter().any(|(_, v)| v == "8.839e-05, 1 decimal"), "{facts:?}");
+    let notices = h.state().notices();
+    assert!(notices.iter().any(|n| n.text.contains("the file's 1 decimal (")), "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
+    let table = h.state_mut().point_table(1);
+    assert_eq!(table.tables[0].1[0][1].len(), "1.000".len(), "listed with the decimals it has on its chord");
+}

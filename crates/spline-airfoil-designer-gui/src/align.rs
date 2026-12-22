@@ -55,6 +55,12 @@ impl App {
         Some(&self.projects.file.as_ref()?.airfoil(self.plotted()?)?.outline)
     }
 
+    /// The decimals of the file of the outline the window is about, however
+    /// it is shown.
+    pub(crate) fn file_decimals(&self) -> i32 {
+        self.stored_outline().map_or(0, |o| o.precision)
+    }
+
     /// The decimals the points the plots show are written with: those of
     /// the airfoil's file, scaled with the points where it is aligned.
     pub(crate) fn plotted_decimals(&self) -> Option<usize> {
