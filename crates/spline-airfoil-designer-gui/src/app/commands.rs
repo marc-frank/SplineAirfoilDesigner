@@ -57,6 +57,10 @@ fn unless(ok: bool, why: &str) -> Option<String> {
 }
 
 impl Command {
+    /// The three ways out for the shown fit (in Mixing, the mix), in the
+    /// order of File and of the sheet's Export icon.
+    pub(crate) const EXPORTS: &'static [Command] = &[Command::ExportCad, Command::SaveSpline, Command::SaveAirfoil];
+
     /// Every command, for the tests that check the menus' keys.
     #[cfg(test)]
     pub(crate) const ALL: &'static [Command] = &[

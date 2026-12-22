@@ -1366,7 +1366,8 @@ impl App {
             .rule()
             .commands(self, &[Command::SaveProject, Command::SaveProjectAs])
             .rule()
-            .commands(self, &[Command::SaveAirfoil, Command::SaveSpline, Command::SaveSplines, Command::ExportCad]);
+            .commands(self, Command::EXPORTS)
+            .commands(self, &[Command::SaveSplines]);
         // The browser has no Export runs as Parquet: it leaves the entry out.
         #[cfg(not(target_arch = "wasm32"))]
         let menu = menu.commands(self, &[Command::ExportRuns]);

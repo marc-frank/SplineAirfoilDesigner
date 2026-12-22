@@ -979,11 +979,11 @@ action, measured and drawn by `Menu::show`.
   an airfoil or a project, as the side bar's Open), Open folder of
   airfoils..., Open recent; New NACA airfoil... (Ctrl+N), New project
   (Ctrl+Shift+N); Save project (Ctrl+S), Save project as...
-  (Ctrl+Shift+S); Save fitted airfoil, Save spline, Save splines of the
-  selected runs... (not available with "Select runs in the log first",
-  or in a browser without folder access; available while a fit runs, as
-  it writes the runs the project holds), Export CAD... (Ctrl+E) and, on
-  the desktop, Export runs as Parquet... (not available without runs:
+  (Ctrl+Shift+S); Export CAD... (Ctrl+E), Save spline, Save fitted
+  airfoil (in this order in the sheet's Export menu too), Save splines of
+  the selected runs... (not available with "Select runs in the log
+  first", or in a browser without folder access; available while a fit
+  runs, as it writes the runs the project holds) and, on the desktop, Export runs as Parquet... (not available without runs:
   "No runs yet: fit an airfoil first", nor while the last export still
   writes: "The runs are still being exported"; the browser's File menu
   leaves it out, as the page has no Parquet writer, rather than dimming

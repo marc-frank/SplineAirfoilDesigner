@@ -19484,3 +19484,24 @@ fn a_column_heads_menu_is_a_menu_as_the_others() {
     h.run_steps(3);
     assert_eq!(h.state().explorer.grid.filters.text, "");
 }
+
+/// File and the sheet's Export icon list the three ways out for the shown
+/// fit in one order, Export CAD first. Review finding 134.
+#[test]
+fn file_and_the_export_icon_list_the_exports_in_one_order() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    let exports = ["Export CAD (STEP, IGES, DXF)...", "Save spline (.spline.dat)...", "Save fitted airfoil (.dat)..."];
+    let in_order = |h: &Harness<'static, App>, menu: &str| {
+        let tops = exports.map(|label| h.get_by_label(label).rect().top());
+        assert!(tops[0] < tops[1] && tops[1] < tops[2], "{menu}: {tops:?}");
+    };
+    key(&mut h, egui::Key::F, egui::Modifiers::ALT);
+    h.run_steps(2);
+    in_order(&h, "File");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.get_by_label("Export").click();
+    h.run_steps(3);
+    in_order(&h, "the Export icon");
+}
