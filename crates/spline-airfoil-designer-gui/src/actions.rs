@@ -2580,11 +2580,7 @@ impl App {
             // airfoil, also not one a deletion just emptied of runs. What
             // else goes: the searches of other airfoils left without fits.
             let title = tf("actions-remove-airfoils-title", &[("count", plain(a))]);
-            let question = tf(
-                "actions-remove-airfoils-question",
-                &[("airfoils", plain(a)), ("name", name.as_str().into()), ("searches", plain(removal.other_searches))],
-            );
-            let message = format!("{question} {}", restore_hint());
+            let message = removal.remove_prompt(&name);
             return self.ask_to_delete(title, message, remove, remove_them, None, Choice::Cancel, named);
         }
         // What else is selected is said apart (Logbook detail 14.3).
@@ -2912,11 +2908,6 @@ mod i18n_tests {
             }
         }
         for a in [1usize, 2, 5] {
-            for n in [0usize, 1, 4] {
-                let words = crate::explorer::Removal { airfoils: vec![AirfoilKey(0); a], own_runs: 0, other_runs: 0, other_searches: n }.words("e387");
-                let question = tf("actions-remove-airfoils-question", &[("airfoils", plain(a)), ("name", "e387".into()), ("searches", plain(n))]);
-                assert_eq!(question, format!("Remove {words} from the project?"));
-            }
             assert_eq!(tf("actions-remove-airfoils-title", &[("count", plain(a))]), if a == 1 { "Remove airfoil" } else { "Remove airfoils" });
             assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]), if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" });
         }
