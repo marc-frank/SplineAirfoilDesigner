@@ -21082,3 +21082,48 @@ fn an_airfoil_s_row_and_the_run_it_stands_for_agree() {
     h.state_mut().filters_changed();
     assert_eq!(h.state().summed_up(key).iter().map(|r| r.number).collect::<Vec<_>>(), [search.ended_on.unwrap()], "the search alone passes");
 }
+
+/// With Live preview on Minimal, the curve of a finished fit and its history
+/// stay in the plots while the next fit of the same airfoil runs, in a sweep
+/// and in Fit all with a sweep; the first fit of an airfoil starts with
+/// neither (review finding 283).
+#[test]
+fn a_finished_curve_stays_while_the_next_fit_of_its_airfoil_runs() {
+    let (mut h, _) = naca_airfoils(&["0012", "2412"]);
+    h.state_mut().set_live_mode(crate::job::LiveMode::Minimal);
+    for all in [false, true] {
+        {
+            let s = &mut h.state_mut().settings;
+            s.control_points.value.set(if all { 30 } else { 20 });
+            s.control_points.toggle(true);
+            s.control_points.end.set(if all { 33 } else { 23 });
+        }
+        h.run_steps(2);
+        let before = h.state().projects.runs().len();
+        if all {
+            h.state_mut().fit_airfoils(false);
+        } else {
+            h.state_mut().on_fit();
+        }
+        let mut frames = [0, 0];
+        for _ in 0..60_000 {
+            h.step();
+            let app = h.state();
+            if app.running.is_none() {
+                break;
+            }
+            // Four fits an airfoil.
+            let later = (app.projects.runs().len() - before) % 4 != 0;
+            frames[usize::from(later)] += 1;
+            assert_eq!(app.main_plot.has_curve(), later, "of the airfoil's fits one has finished: {later}");
+            assert!(!app.main_plot.provisional(), "a finished curve is drawn solid");
+            assert_eq!(app.loss().len() > 0, later, "its history");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        finish(&mut h);
+        assert!(frames[1] > 0, "no frame after the first fit");
+        assert_eq!(h.state().projects.runs().len() - before, if all { 8 } else { 4 });
+        h.state_mut().settings.control_points.toggle(false);
+        h.run_steps(2);
+    }
+}
