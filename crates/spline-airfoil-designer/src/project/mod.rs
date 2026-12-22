@@ -109,6 +109,22 @@ fn check_writable(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The file that saving to `path` writes: where a symbolic link leads, and
+/// with its whole path, which on Windows is of the form that may be longer
+/// than 260 characters. As given where the system cannot tell.
+#[cfg(not(target_arch = "wasm32"))]
+fn resolved(path: &Path) -> Result<std::path::PathBuf> {
+    if path.is_symlink() {
+        return std::fs::canonicalize(path).map_err(io_error);
+    }
+    let whole = std::fs::canonicalize(path).ok().or_else(|| {
+        // A file not there yet, in a folder that is.
+        let folder = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        Some(std::fs::canonicalize(folder).ok()?.join(path.file_name()?))
+    });
+    Ok(whole.unwrap_or_else(|| path.to_path_buf()))
+}
+
 /// What a project's file is like on the disk: the time it last changed
 /// and its length. Taken when a window reads the file and after it writes
 /// it, it tells whether something else wrote the file since: another
@@ -133,9 +149,10 @@ impl FileMark {
 /// large project is never held in memory. The chunks go to a temporary
 /// file beside the target (`.<name>.XXXXXX.tmp`, of a long name its start),
 /// which replaces the target only when [`Self::commit`] is called: until
-/// then the target is as it was, or is not there. Dropping the sink without committing it (Cancel,
-/// a failure) removes the temporary file. Where the target is a symbolic
-/// link, the file it leads to is replaced and the link stays.
+/// then the target is as it was, or is not there. Dropping the sink without
+/// committing it (Cancel, a failure) removes the temporary file. Where the
+/// target is a symbolic link, the file it leads to is replaced and the link
+/// stays.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FileSink {
     temp: tempfile::NamedTempFile,
@@ -149,7 +166,7 @@ impl FileSink {
     /// be made.
     pub fn create(path: &Path) -> Result<Self> {
         check_writable(path)?;
-        let path = if path.is_symlink() { std::fs::canonicalize(path).map_err(io_error)? } else { path.to_path_buf() };
+        let path = resolved(path)?;
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let prefix = temp_prefix(&path);
         // Opened here, not by `tempfile_in`, whose error names the hidden
@@ -282,6 +299,29 @@ mod tests {
         write_whole(&link, b"newer", false).unwrap();
         assert!(link.is_symlink());
         assert_eq!((std::fs::read(&path).unwrap(), mode(&path)), (b"newer".to_vec(), 0o640));
+    }
+
+    /// A file at a path longer than the 260 characters most Windows calls
+    /// take is saved over, as it opens, and so is a new one beside it
+    /// (review finding 214).
+    #[test]
+    fn a_file_at_a_long_path_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut folder = dir.path().to_path_buf();
+        while folder.as_os_str().len() < 200 {
+            folder.push("a folder of airfoils");
+        }
+        std::fs::create_dir_all(&folder).unwrap();
+        for length in [250, 300] {
+            let name = "w".repeat(length - folder.as_os_str().len() - 1 - ".splineairfoil".len());
+            let path = folder.join(project_file_name(&name));
+            assert_eq!(path.as_os_str().len(), length);
+            for text in ["new", "written over"] {
+                write_whole(&path, text.as_bytes(), true).unwrap();
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{length}");
+            }
+        }
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
     }
 
     /// On Linux and macOS a file this user may not write is refused, also
