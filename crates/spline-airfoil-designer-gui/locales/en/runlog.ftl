@@ -300,7 +300,11 @@ runlog-count-shown-airfoils-runs = { $shown } of { $airfoils ->
         [one] { $runs } run
        *[other] { $runs } runs
     }
-runlog-count-missed = { $count } missed
+# The rows F8 stops at.
+runlog-count-attention = { $count ->
+        [one] { $count } needs attention
+       *[other] { $count } need attention
+    }
 runlog-count-selected = { $count } selected
 # The count's tooltip, a sentence each.
 runlog-count-tip-airfoils = { $airfoils ->
@@ -319,7 +323,17 @@ runlog-count-tip-runs = { $runs ->
         [one] { $runs } run
        *[other] { $runs } runs
     } in the project.
-runlog-count-tip-missed = { $count } missed their tolerance; F8 goes to the next.
+# $kinds: those of the texts under it that hold, a comma between them.
+runlog-count-tip-attention = { $count ->
+        [one] { $count } needs attention
+       *[other] { $count } need attention
+    }: { $kinds }. F8 goes to the next.
+runlog-count-kind-missed = { $count ->
+        [one] { $count } missed its tolerance
+       *[other] { $count } missed their tolerance
+    }
+runlog-count-kind-not-converged = { $count } did not converge
+runlog-count-kind-failed = { $count } failed
 runlog-count-tip-selected = { $count } rows are selected.
 runlog-delete = Delete
 runlog-load-settings = Load settings

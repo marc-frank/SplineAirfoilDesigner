@@ -35,8 +35,9 @@ pub(crate) struct Count {
     /// None is shown where it is empty.
     pub text: String,
     pub tip: String,
-    /// The rows that missed their tolerance: a button that goes to the next.
-    pub missed: usize,
+    /// The rows that need attention, where some do: how many in words, a
+    /// button that goes to the next, and the sentence on hover.
+    pub attention: Option<(String, String)>,
     pub selected: usize,
 }
 
@@ -46,8 +47,8 @@ pub(crate) struct BarAsked {
     pub view: Option<usize>,
     /// The filters changed.
     pub filtered: bool,
-    /// The next row that missed its tolerance.
-    pub next_missed: bool,
+    /// The next row that needs attention.
+    pub next_attention: bool,
     /// The table is to be hidden.
     pub hide: bool,
 }
@@ -60,15 +61,14 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     let base = FontId::proportional(typeface::BASE);
     let name_font = crate::fonts::bold_id(typeface::BASE);
     let measure = |ui: &Ui, s: &str, f: &FontId| crate::fonts::layout_width(ui, s, f);
-    let Count { text, mut tip, missed, selected } = bar.count;
+    let Count { text, mut tip, attention, selected } = bar.count;
     // Each after a comma, as the count goes on, and a sentence on hover.
-    let mut and = |id: &str, tip_id: &str, n: usize| {
-        let args = [("count", i18n::count(n))];
-        tip += &format!(" {}", i18n::tf(tip_id, &args));
-        format!(", {}", i18n::tf(id, &args))
+    let mut and = |(words, sentence): (String, String)| {
+        tip += &format!(" {sentence}");
+        format!(", {words}")
     };
-    let missed = (missed > 0).then(|| and("runlog-count-missed", "runlog-count-tip-missed", missed));
-    let selected = (selected >= 2).then(|| and("runlog-count-selected", "runlog-count-tip-selected", selected));
+    let attention = attention.map(&mut and);
+    let selected = (selected >= 2).then(|| and(["runlog-count-selected", "runlog-count-tip-selected"].map(|id| i18n::tf(id, &[("count", i18n::count(selected))])).into()));
     let tokens = grid(app).tokens(bar.tokens);
     // What each part takes.
     let gap = size::LABEL_GAP;
@@ -77,7 +77,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     let segments = widgets::segmented_by_labels_width(ui, &labels);
     let dropdown = widgets::combo_width(ui, &labels);
     let count_short = measure(ui, &text, &base);
-    let count_full = count_short + [&missed, &selected].into_iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
+    let count_full = count_short + [&attention, &selected].into_iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
     let name_width = measure(ui, &bar.name, &name_font) + gap;
     let row = ui.available_width();
     let field_room = |name: bool, view: f32, count: f32| {
@@ -123,11 +123,11 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
                     if let Some(text) = &selected {
                         ui.label(RichText::new(text).color(p.pencil)).on_hover_text(&tip);
                     }
-                    // The misses: a text button that goes to the next run
-                    // that needs attention, as F8 does. With the keys it
+                    // What needs attention: a text button that goes to the
+                    // next such run, as F8 does. With the keys it
                     // shows the focus border round its words, the comma
                     // before it left out.
-                    if let Some(text) = &missed {
+                    if let Some(text) = &attention {
                         let words = text.trim_start_matches(", ");
                         let space = measure(ui, ", x", &base) - measure(ui, ",x", &base);
                         let galley = ui.painter().layout_no_wrap(words.to_string(), base, p.alert);
@@ -143,7 +143,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
                             ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
                         }
                         clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
-                        asked.next_missed = clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip).clicked();
+                        asked.next_attention = clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip).clicked();
                         ui.label(RichText::new(",").color(p.alert)).on_hover_text(&tip);
                     }
                 }

@@ -560,7 +560,7 @@ impl App {
         let bar = grid::Bar {
             name: i18n::t("mixing-mixes"),
             name_tip: None,
-            count: grid::Count { text, tip, selected, missed: 0 },
+            count: grid::Count { text, tip, selected, attention: None },
             tokens: &list.tokens,
             views: &[(0, i18n::s("tab-rows"), i18n::s("mixing-view-rows-tip")), (1, i18n::s("tab-columns"), i18n::s("mixing-view-columns-tip"))],
             view: usize::from(self.mix.grid.columns_view),

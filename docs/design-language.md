@@ -1113,9 +1113,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
   "Invert": raised while on, and a "Not" token leads the row); the count
   in pencil, "37 of 12,407 runs" (the "of" part while a filter is set),
-  ", 12 missed" in alert (top-level rows with the missed lamp; the clause
-  is a button, a hand under the pointer, that goes to the next as F8
-  does), ", 3 selected" from two, the whole count saying in its tooltip
+  ", 12 need attention" in alert (the rows F8 stops at, those inside
+  closed rows too, their kinds in the tooltip: "12 need attention: 9
+  missed their tolerance, 3 did not converge. F8 goes to the next."; the
+  clause is a button, a hand under the pointer, that goes to the next as
+  F8 does), ", 3 selected" from two, the whole count saying in its tooltip
   what each part counts; [Rows | Columns | Chart], kept, each segment its
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
   Load settings, Delete and Copy; and, 8 apart at the right end, the
@@ -1304,7 +1306,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Selecting a closed folder's row does not open it. A filter shows an airfoil when
   one of its runs passes, one not fitted when its name does ("No airfoil
   matches these filters."); the count reads "37 of 12,400 airfoils,
-  12,407 runs, 12 missed". Selecting an airfoil's row shows its best run,
+  12,407 runs, 12 need attention". Selecting an airfoil's row shows its best run,
   or the airfoil not fitted. Runs never take their airfoil along: an
   airfoil stays, with its points, when its last run goes, and goes only
   where the user asks to remove it. Delete on airfoils' rows asks one

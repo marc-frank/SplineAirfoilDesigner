@@ -16022,9 +16022,14 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     assert!(h.state().status.starts_with(&format!("Run {n} missed its tolerance: ")) && h.state().status.ends_with(" of 2 that need attention"), "{}", h.state().status);
     // A problem's message: the lamp of the row F8 went to.
     assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampMissed));
-    // The count's ", 1 missed" is a text button that does what F8 does.
+    // The count's ", 2 need attention" counts what F8 walks and is a text
+    // button that does what F8 does. Review finding 83.
     let other = seen.iter().copied().find(|r| *r != missed).unwrap();
-    let clause = rects_of(&h, "1 missed").into_iter().next().expect("the count's missed clause");
+    let clause = rects_of(&h, "2 need attention").into_iter().next().expect("the count's clause");
+    hover_at(&mut h, clause.center());
+    h.run_steps(40);
+    let tip = painted_texts(&h).into_iter().find(|t| t.contains("F8 goes to the next")).expect("the count's tooltip");
+    assert!(tip.contains("2 need attention: 1 missed its tolerance, 1 did not converge. F8 goes to the next."), "{tip}");
     click_at(&mut h, clause.center().x, clause.center().y);
     assert_eq!(h.state().explorer.grid.current, Some(other), "the click went to the next run that needs attention");
     key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
@@ -22934,4 +22939,26 @@ fn the_junctions_line_and_the_worst_points_leader_look_like_no_stem() {
         _ => None,
     });
     assert_eq!(leader, Some(p.edge));
+}
+
+/// The count at the top of the log is of the rows F8 stops at, whatever
+/// they need the user for: one run that did not converge is counted, also
+/// inside a closed airfoil. Review finding 83.
+#[test]
+fn the_logs_count_is_of_every_row_that_needs_attention() {
+    let (mut h, ids) = three_airfoils();
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let run = file.runs.iter_mut().find(|r| r.airfoil == ids[0]).unwrap();
+        std::sync::Arc::make_mut(run).result.converged = false;
+        app.projects.touch();
+    }
+    h.run_steps(3);
+    for open in [false, true] {
+        h.state_mut().fold_all(crate::explorer::Folders::Airfoils, open);
+        h.run_steps(3);
+        assert_eq!(rects_of(&h, "1 needs attention").len(), 1, "open: {open}");
+        assert_eq!(h.state_mut().table().walk.len(), 1);
+    }
 }
