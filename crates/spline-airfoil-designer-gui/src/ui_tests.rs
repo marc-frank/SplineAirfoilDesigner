@@ -17789,6 +17789,7 @@ fn a_search_the_browser_cancels_keeps_its_fits_and_is_saved() {
         assert_eq!(run.spline_config.degree, run.result.degree, "a fit's settings are of its own degree");
         assert!(run.result.section_control_points.iter().all(|s| s.len() == run.result.degree + 1), "a Bezier fit");
     }
+    assert!(fits.iter().all(|r| !r.result.cancelled), "both ended before Cancel");
     let result = desktop.section_control_points[0].len();
     assert_eq!(search.ended_on, fits.iter().find(|r| r.result.section_control_points[0].len() == result).map(|r| r.number));
 
@@ -20823,4 +20824,76 @@ fn only_differences_leaves_no_empty_box() {
     h.run_steps(3);
     assert_eq!(shown(&h), all, "the airfoil's row alone");
     assert!(h.query_by_label(agree).is_none());
+}
+
+/// A tolerance search cancelled in a later fit shows the closest of the
+/// fits it finished as the finished fit it is: with no cancelled lamp, its
+/// verdict by the tolerance, and as the airfoil's best run. The search is
+/// the one that was cancelled: its lamp and the report say so, and the
+/// report offers to fit again (review finding 14).
+#[test]
+fn a_finished_fit_of_a_cancelled_search_is_no_cancelled_fit() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 161, true);
+    {
+        let app = h.state_mut();
+        app.live_mode = crate::job::LiveMode::Detailed;
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-9;
+        app.settings.control_points.value.set(8);
+    }
+    h.run_steps(2);
+    // Detailed: the fit waits for the window to draw each of its steps, so
+    // it is still searching when it is cancelled.
+    let cancel_after = |h: &mut Harness<'static, App>, refits: usize| {
+        h.state_mut().on_fit();
+        while h.state().running.as_ref().is_none_or(|r| r.live().refits().len() < refits) {
+            h.step();
+        }
+        h.state_mut().cancel_now();
+        finish(h);
+    };
+    cancel_after(&mut h, 3);
+    let app = h.state();
+    let search = app.projects.searches()[0].clone();
+    assert!(search.outcome.cancelled && !search.outcome.met);
+    let runs = app.projects.runs();
+    assert!(runs.len() >= 3 && runs.iter().all(|r| !r.result.cancelled), "every fit kept is a finished one");
+    let shown = app.shown_run().and_then(|n| app.projects.run(n)).unwrap().clone();
+    assert_eq!(search.ended_on, Some(shown.number));
+    assert_eq!(app.projects.best_run_of(shown.airfoil).map(|r| r.number), Some(shown.number), "the closest is the best");
+    assert_eq!(crate::runs::run_attention(&shown), None);
+    assert_eq!(crate::runs::search_attention(&search), Some(crate::runs::Attention::Cancelled));
+    let verdict = app.verdict().unwrap();
+    assert!(verdict.short.starts_with("Missed 1e-09"), "{}", verdict.short);
+    assert_eq!(app.notices().iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), ["Fit again runs these settings from the start."]);
+    let what = |h: &mut Harness<'static, App>| h.state_mut().report_what().unwrap();
+    assert_eq!(what(&mut h), "Tolerance search 1 was cancelled. Of the fits it finished, this one comes closest to 1e-09.");
+    // One going down from a count within its tolerance.
+    {
+        let app = h.state_mut();
+        app.settings.tolerance = 1e-3;
+        app.settings.control_points.value.set(20);
+    }
+    h.run_steps(2);
+    cancel_after(&mut h, 2);
+    assert!(h.state().projects.searches()[1].outcome.cancelled);
+    assert_eq!(what(&mut h), "Tolerance search 2 was cancelled. Of the fits it finished, this one has the fewest control points within 0.001.");
+    assert!(h.state().verdict().unwrap().short.starts_with("Within"));
+    // A fit whose points keep within the tolerance, but whose curve runs
+    // back on itself by more than it, does not meet it.
+    let text = include_str!("../../spline-airfoil-designer/tests/fixtures/e472-uiuc.dat");
+    let read = spline_airfoil_designer::io::parse_airfoil_text(text, Some("e472-uiuc.dat")).unwrap();
+    assert!(h.state_mut().set_airfoil(outline(read.coords, "e472", "E472", 5), "", "Created", false));
+    {
+        let app = h.state_mut();
+        app.settings.tolerance = 2.5e-3;
+        app.settings.control_points.value.set(10);
+    }
+    h.run_steps(2);
+    cancel_after(&mut h, 1);
+    let report = h.state().fit().unwrap().report.clone().unwrap();
+    assert!(report.max_deviation < 2.5e-3 && report.run_back.flatten().is_some_and(|(_, back)| back > 2.5e-3));
+    assert_eq!(what(&mut h), "Tolerance search 3 was cancelled. Of the fits it finished, this one comes closest to 0.0025.");
 }

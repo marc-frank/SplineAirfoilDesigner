@@ -818,6 +818,12 @@ impl App {
         Some(place_of(airfoil, at))
     }
 
+    /// The cancelled tolerance search that ended on `run`.
+    fn ended_on_when_cancelled(&self, run: Option<&Run>) -> Option<&spline_airfoil_designer::project::Search> {
+        let run = run?;
+        self.projects.search(run.search?).filter(|s| s.outcome.cancelled && self.projects.search_result(s).is_some_and(|r| r.number == run.number))
+    }
+
     /// The notices of the shown fit (Logbook 7.3 item 5), each with the
     /// fixes known to work: a tolerance below the data's rounding (Use
     /// Auto tolerance), a tolerance missed (Show the point, Use the next
@@ -832,7 +838,7 @@ impl App {
         let Some(report) = fit.report.as_ref() else { return notices };
         let reported = self.reported_run();
         let run = reported.as_ref().map(|(_, r)| r);
-        if fit.cancelled {
+        if fit.cancelled || self.ended_on_when_cancelled(run).is_some() {
             let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
             let actions = run.map(|r| vec![(t("plots-fit-again"), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
             notices.push(Notice { text: t("plots-notice-cancelled"), actions });
@@ -1165,6 +1171,12 @@ impl App {
                 Some(match (ended_on, search.outcome.met) {
                     (true, true) => tf("plots-what-search-ended", &args),
                     (true, _) if fit.cancelled => tf("plots-what-search-cancelled", &args),
+                    (true, _) if search.outcome.cancelled => {
+                        // As the search judges a fit: its curve runs back by no more than the tolerance either.
+                        let back = report.run_back.flatten().map_or(0.0, |(_, distance)| distance);
+                        let met = tolerance.is_some_and(|(t, metric)| tolerance_met(&report, t, metric) && back <= t);
+                        tf(if met { "plots-what-search-cancelled-fewest" } else { "plots-what-search-cancelled-closest" }, &args)
+                    }
                     (true, false) => tf("plots-what-search-not-reached", &args),
                     (false, _) => tf("plots-what-search-one-of", &args),
                 })

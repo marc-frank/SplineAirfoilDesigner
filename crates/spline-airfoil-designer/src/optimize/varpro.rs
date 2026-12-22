@@ -124,6 +124,7 @@ pub(super) fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawRe
         iterations: evaluations.max(result.nfev),
         evaluations,
         success: result.success,
+        stopped: result.stopped,
         message: result.message,
         section_control_points: result.control_points,
         degree: result.degree,
@@ -160,8 +161,6 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
 /// A fit of a search: finished, or the one it was stopped in.
 struct Fitted {
     fit: SearchFit,
-    /// It was stopped part way, so it is not finished.
-    cut_short: bool,
     /// Where the data point farthest from the curve is along the chord
     /// (x/c).
     worst: f64,
@@ -186,15 +185,14 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);
     let back = crate::analysis::run_back(&data, &result.curves());
-    let cut_short = result.stopped;
     let mut raw = raw(chain, result, relay.evaluations - before);
     raw.seconds = Some(began.elapsed().as_secs_f64());
     let (run_back, back_at) = back.map_or((0.0, f64::NAN), |(i, distance)| (distance, chain.frame.along(data[i])));
     let fit = SearchFit { raw, count, deviation, max_deviation, run_back };
     // A fit cut short is not reported as finished.
-    let stopped = cut_short || relay.refit(&fit);
+    let stopped = fit.raw.stopped || relay.refit(&fit);
     let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
-    Ok(Fitted { fit, cut_short, worst, back_at, stopped })
+    Ok(Fitted { fit, worst, back_at, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
@@ -288,7 +286,7 @@ fn search_counts(
     // Stopped: the last of `fits` is the fit it was cut short in, or was
     // finished and answered with the stop.
     let stopped = |mut fits: Vec<Fitted>, relay: &Relay| {
-        let partial = if fits.last().is_some_and(|f| f.cut_short) { fits.pop().map(|f| f.fit) } else { None };
+        let partial = if fits.last().is_some_and(|f| f.fit.raw.stopped) { fits.pop().map(|f| f.fit) } else { None };
         let finished = fits.into_iter().map(|f| f.fit).collect();
         Ok(stopped_search(finished, partial, tolerance, relay.evaluations, began.elapsed().as_secs_f64()).expect("a fit, finished or not"))
     };
