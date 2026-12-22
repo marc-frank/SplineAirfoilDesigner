@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::{precision_floor_in_chords, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
-use spline_airfoil_designer::formatting::{format_duration, format_error, number};
+use spline_airfoil_designer::formatting::{format_duration, format_error, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::optimize::SearchEnd;
@@ -478,7 +478,7 @@ impl Content {
         let (junctions, groups): (Vec<&Group>, Vec<&Group>) = self.groups.iter().partition(|g| g.name == "Junctions");
         for f in groups.iter().flat_map(|g| &g.facts) {
             let note = f.note.as_ref().map(|note| format!(" ({note})")).unwrap_or_default();
-            lines.push(format!("{}\t{}{note}", f.label, f.value));
+            lines.push(tab_row([&f.label, &(f.value.clone() + &note)]));
         }
         for group in junctions {
             // A head and the measures under it, a line; over them the
@@ -486,8 +486,8 @@ impl Content {
             let blocks: Vec<&[Fact]> = group.facts.chunk_by(|_, next| !next.head).collect();
             let heads = blocks[0][1..].iter().map(|f| f.label.as_str());
             lines.push(String::new());
-            lines.push(std::iter::once(group_label(group.name)).chain(heads).collect::<Vec<_>>().join("\t"));
-            lines.extend(blocks.iter().map(|b| std::iter::once(&b[0].label).chain(b[1..].iter().map(|f| &f.value)).cloned().collect::<Vec<_>>().join("\t")));
+            lines.push(tab_row(std::iter::once(group_label(group.name).as_str()).chain(heads)));
+            lines.extend(blocks.iter().map(|b| tab_row(std::iter::once(&b[0].label).chain(b[1..].iter().map(|f| &f.value)))));
         }
         lines.join("\n") + "\n"
     }

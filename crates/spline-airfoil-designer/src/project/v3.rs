@@ -36,6 +36,7 @@ use super::legacy::{skip_space, value_end};
 use super::model::{AirfoilKey, AlignTo, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
 use super::places::{self, Nth};
 use super::{now_iso, platform};
+use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{Chord, Cut, Outline, Place, Seam};
 use crate::models::{
@@ -1492,7 +1493,7 @@ fn mix_of(sources: List<MixSourceDto>, number: u32) -> Said<Vec<MixSource>> {
     let sources: Vec<MixSource> = sources
         .0
         .into_iter()
-        .map(|s| MixSource { run: s.run.map(|n| n.0), name: s.name, weight: s.weight.0, locked: s.locked.unwrap_or(false) })
+        .map(|s| MixSource { run: s.run.map(|n| n.0), name: one_line(&s.name), weight: s.weight.0, locked: s.locked.unwrap_or(false) })
         .collect();
     check_mix(&sources, number)?;
     Ok(sources)
@@ -2182,8 +2183,8 @@ impl ProjectReader {
         if !a.added && a.missing().is_none() {
             let outline = Outline {
                 coordinates: a.points.take().expect("read"),
-                filename: a.file.clone().expect("read"),
-                name: a.name.clone().expect("read"),
+                filename: one_line(a.file.as_ref().expect("read")),
+                name: one_line(a.name.as_ref().expect("read")),
                 precision: a.decimals.expect("read"),
             };
             // Its head is complete: put back what the outline took, so

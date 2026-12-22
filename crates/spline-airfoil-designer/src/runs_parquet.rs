@@ -423,10 +423,10 @@ mod tests {
         let size = std::fs::metadata(&path).unwrap().len();
         // The same table as text, as the log's Copy writes it.
         let t = std::time::Instant::now();
-        let mut csv = order.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t") + "\n";
+        let mut csv = crate::formatting::tab_row(order.iter().map(|&c| COLUMNS[c].name)) + "\n";
         for run in &project.runs {
             let cells = crate::runs_table::row(run, Of::airfoil(project.airfoil(run.airfoil)));
-            csv += &order.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t");
+            csv += &crate::formatting::tab_row(order.iter().map(|&c| &cells[c].1));
             csv.push('\n');
         }
         let text_took = t.elapsed();

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{self, Key, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::{number, tab_row};
 use spline_airfoil_designer::geometry::Cut;
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
@@ -506,7 +506,7 @@ impl PointTable {
             .map(|cells| columns.clone().filter_map(|k| cells.get(k).map(String::as_str)).collect())
             .collect();
         let count = picked.iter().map(Vec::len).sum();
-        (picked.iter().map(|cells| cells.join("\t")).collect::<Vec<_>>().join("\n"), count)
+        (picked.iter().map(tab_row).collect::<Vec<_>>().join("\n"), count)
     }
 
     /// Every cell.
@@ -534,10 +534,10 @@ impl PointTable {
                 text += title;
                 text.push('\n');
             }
-            text += &self.heads.join("\t");
+            text += &tab_row(&self.heads);
             text.push('\n');
             for row in rows {
-                text += &row.join("\t");
+                text += &tab_row(row);
                 text.push('\n');
             }
         }

@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use bspline_varpro::numfmt::shortest;
 use bspline_varpro::KnotPlacement;
 
+use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
 use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Place, Seam, Split, Ties};
 use crate::models::{
@@ -607,8 +608,8 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
         junctions,
         seams,
         split,
-        filename: part.text_or("filename", "")?.to_string(),
-        name: part.text_or("name", "")?.to_string(),
+        filename: one_line(part.text_or("filename", "")?),
+        name: one_line(part.text_or("name", "")?),
         precision: part.float_or("precision", 6.0)? as i32,
     })
 }

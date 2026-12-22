@@ -17,7 +17,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::{number, one_line, tab_row};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -209,7 +209,7 @@ impl ReadReport {
             selected: None,
             current: 0,
             view: View::default(),
-            filename: filename.to_string(),
+            filename: one_line(filename),
             name: name.to_string(),
             path: path.to_string(),
             origin,
@@ -2518,7 +2518,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     // rows of the explorer's tables.
     if let Some(row) = report.selected.and_then(|i| rows.get(i)) {
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-            ui.ctx().copy_text(row.join("\t"));
+            ui.ctx().copy_text(tab_row(row));
         }
     }
     group_gap(ui);

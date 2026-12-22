@@ -24,6 +24,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
+use spline_airfoil_designer::formatting::tab_row;
 use spline_airfoil_designer::project::AirfoilKey;
 
 use crate::i18n;
@@ -531,10 +532,10 @@ impl<R: RowKey> Grid<R> {
     pub fn text_of(&self, list: &List<R>, rows: &BTreeSet<R>) -> Option<(String, BTreeSet<R>)> {
         let (pinned, rest) = self.shown_columns();
         let columns: Vec<usize> = pinned.into_iter().chain(rest).collect();
-        let mut text = columns.iter().map(|&c| (self.spec.label)(c)).collect::<Vec<_>>().join("\t") + "\n";
+        let mut text = tab_row(columns.iter().map(|&c| (self.spec.label)(c))) + "\n";
         let mut copied = BTreeSet::new();
         for (id, cells) in list.rows.iter().filter(|(id, _)| rows.contains(id)) {
-            text += &columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t");
+            text += &tab_row(columns.iter().map(|&c| &cells[c].1));
             text.push('\n');
             copied.insert(*id);
         }

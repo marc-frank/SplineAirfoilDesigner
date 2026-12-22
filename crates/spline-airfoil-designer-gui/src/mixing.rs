@@ -41,7 +41,7 @@ use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 use spline_airfoil_designer::analysis::{jump_text, junction_texts};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::{number, one_line};
 use spline_airfoil_designer::geometry::{AirfoilData, ChordFrame, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
 use spline_airfoil_designer::models::FitResult;
@@ -2292,7 +2292,7 @@ impl App {
         let typing = field.has_focus();
         field.on_hover_text(&tip);
         if name != self.mix.name {
-            self.mix.name = name;
+            self.mix.name = one_line(&name);
         }
         if !typing {
             self.take_name();
