@@ -201,9 +201,11 @@ plots-notice-below-rounding =
        *[other] Die Toleranz { $tolerance } liegt unter der Rundung der Datei auf { $decimals } Nachkommastellen ({ $rounding }): Eine so eng anliegende Kurve folgt der Rundung, nicht dem Profil.
     }
 plots-use-auto-tolerance = Automatische Toleranz verwenden
-# $off ist max-near (mit $place), max oder rms.
+# $off ist max-near (mit $place), max oder rms; bei einer Suche auch back
+# (mit $place): Ihre Anpassung läuft um $deviation auf sich selbst zurück.
 plots-notice-search-missed =
     Suche { $search } hat die Toleranz { $tolerance } nicht erreicht. Die Anpassung, mit der sie endete ({ $counts } Kontrollpunkte), { $off ->
+        [back] läuft um { $deviation } auf sich selbst zurück ({ $place })
         [max-near] weicht um { $deviation } ab ({ $place })
         [max] weicht um { $deviation } ab
        *[rms] hat eine RMS-Abweichung von { $deviation }

@@ -63,6 +63,7 @@ fitting-fitted = { $name } angepasst: { $counts } Kontrollpunkte{ $metric ->
             [unconverged] , nicht konvergiert, in { $duration }
            *[none] , in { $duration }
         }
+        [back] , läuft um { $deviation } auf sich selbst zurück, { $tolerance } verfehlt, in { $duration }
        *[none] { $check ->
             [within] , innerhalb { $tolerance }, in { $duration }
             [missed] , { $tolerance } verfehlt, in { $duration }

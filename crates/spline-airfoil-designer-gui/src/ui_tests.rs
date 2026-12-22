@@ -20149,3 +20149,50 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     assert_eq!(*cell(run.number), (crate::runs::Cell::Float(distance), spline_airfoil_designer::formatting::number(distance, ".2e")));
     assert_eq!(*cell(forward.number), (crate::runs::Cell::Float(0.0), "0".to_string()));
 }
+
+/// A tolerance search that no fit met because of how far its closest fit
+/// runs back on itself says so: coanda1, its nose joined as the settings
+/// say and not as a corner, within 8e-6 ends on 16 control points a
+/// section, as many as its points allow, whose fit keeps within
+/// 6.0e-6 of every point and runs back by 1.13e-5. The message at the end
+/// and the notice name the run-back, not the deviation, which is within the
+/// tolerance; the notice shows the first of the two points and offers the
+/// next round tolerance the fit meets, and the search does reach that one.
+#[test]
+fn a_search_missed_by_its_run_back_names_it() {
+    let mut h = harness();
+    h.run_steps(2);
+    let parsed = spline_airfoil_designer::io::parse_airfoil_text(include_str!("../../spline-airfoil-designer/tests/fixtures/coanda1-bf.dat"), Some("coanda1")).unwrap();
+    // As the file has them, not aligned, and of the 8 decimals it writes,
+    // not the 4 it uses, whose rounding is above these tolerances.
+    let outline = outline(parsed.coords, "coanda1", "Coanda 1", 8);
+    h.state_mut().set_airfoil(outline, "", "Loaded", false);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.corners, s.tolerance_goal, s.auto_tolerance, s.tolerance) = (false, true, false, 8e-6);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let report = h.state().fit().unwrap().report.clone().unwrap();
+    let (point, back) = report.run_back.flatten().expect("it runs back");
+    assert!(report.max_deviation < 8e-6 && back > 8e-6, "{} {back}", report.max_deviation);
+    let distance = spline_airfoil_designer::formatting::number(back, ".2e");
+    let status = h.state().status.clone();
+    assert!(status.contains(&format!(", runs back on itself by {distance}, missed 8e-06, in ")), "{status}");
+    let notices = h.state().notices();
+    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 8e-06. ")).expect("the notice");
+    assert!(missed.text.contains(&format!("control points, runs back on itself by {distance} near ")), "{}", missed.text);
+    let Some((_, crate::report::NoticeAction::ShowPoint(i))) = missed.actions.first() else { panic!("{:?}", missed.actions) };
+    assert_eq!(*i, point);
+    let Some((_, crate::report::NoticeAction::UseTolerance(next))) = missed.actions.get(1).cloned() else { panic!("{:?}", missed.actions) };
+    assert!(next >= back && next < 2.5 * back, "{next} for {back}");
+    shot(&mut h, "n_notice_runs_back");
+    h.state_mut().notice_action(crate::report::NoticeAction::UseTolerance(next));
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = h.state().projects.searches().last().cloned().unwrap();
+    assert!(search.outcome.met && search.tolerance() == next, "{}", search.outcome.message);
+    assert!(h.state().notices().iter().all(|n| !n.text.contains("did not reach")));
+}

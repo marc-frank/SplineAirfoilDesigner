@@ -608,11 +608,9 @@ impl App {
         let curves = self.fit().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
         // How far the curve runs back on itself, as the Deviation group
         // says it.
-        let back = panel.report.run_back.flatten().zip(self.airfoil.as_ref()).map(|((point, distance), airfoil)| {
-            let value = number(distance, ".3e");
-            let after = (point < airfoil.coordinates.len())
-                .then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())]));
-            ReportRow { label: s("plots-fact-runs-back"), value: after.map_or_else(|| value.clone(), |a| format!("{value} ({a})")), note: None }
+        let back = self.runs_back(&panel.report).map(|(_, distance, spot)| {
+            let after = tf("plots-runs-back-after", &[("place", spot.at().into())]);
+            ReportRow { label: s("plots-fact-runs-back"), value: format!("{} ({after})", number(distance, ".3e")), note: None }
         });
         let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix), back.as_ref());
         match crate::parent::copy_text(ctx, text) {
@@ -757,6 +755,15 @@ impl App {
         Some(spot_of(airfoil, &Place::Point(i)))
     }
 
+    /// How far the curve runs back on itself between two neighbouring
+    /// points at most, where it does: the first of the two, the distance in
+    /// chords, and where that point is, for words to say.
+    fn runs_back(&self, report: &Report) -> Option<(usize, f64, Spot)> {
+        let airfoil = self.airfoil.as_ref()?;
+        let (i, distance) = report.run_back.flatten().filter(|&(i, _)| i < airfoil.coordinates.len())?;
+        Some((i, distance, spot_of(airfoil, &Place::Point(i))))
+    }
+
     /// Each junction of `fit`, the shown fit, of `run`, the run it is of:
     /// where it is on the run's own cut, the continuity it was fitted
     /// with ([`Run::curve_continuity`]), whether Corners joined it, what
@@ -842,22 +849,34 @@ impl App {
                 });
             }
         }
-        if let Some((t, metric)) = tolerance.filter(|(t, m)| !tolerance_met(report, *t, *m)) {
+        let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
+        // The fit a search ended on without meeting its tolerance, where it
+        // misses by running back on itself, whatever its deviation.
+        let back = search
+            .filter(|s| SearchEnd::parse(&s.outcome.message).is_some_and(|end| end.runs_back()))
+            .filter(|s| self.projects.search_result(s).map(|r| r.number) == run.map(|r| r.number))
+            .and_then(|_| self.runs_back(report));
+        if let Some((t, metric)) = tolerance.filter(|(t, m)| back.is_some() || !tolerance_met(report, *t, *m)) {
             let counts = crate::sidebar::count_text(&fit.section_counts());
-            let worst = report.worst_point.filter(|&i| i < airfoil.coordinates.len());
-            let place = worst.and_then(|_| self.worst_spot(report)).map(|w| w.near());
-            // What is off: the largest deviation and where, or the RMS.
-            let (off, deviation) = match metric {
-                ToleranceMetric::MaxDeviation if place.is_some() => ("max-near", report.max_deviation),
-                ToleranceMetric::MaxDeviation => ("max", report.max_deviation),
-                ToleranceMetric::RmsDeviation => ("rms", report.rms_deviation),
+            // What is off, by how much, and the point to show: the run-back,
+            // the largest deviation and where, or the RMS.
+            let (off, reached, point, place) = match back {
+                Some((i, distance, spot)) => ("back", distance, Some(i), Some(spot.near())),
+                None => {
+                    let worst = report.worst_point.filter(|&i| i < airfoil.coordinates.len());
+                    let place = self.worst_spot(report).map(|w| w.near());
+                    match metric {
+                        ToleranceMetric::MaxDeviation if place.is_some() => ("max-near", report.max_deviation, worst, place),
+                        ToleranceMetric::MaxDeviation => ("max", report.max_deviation, worst, place),
+                        ToleranceMetric::RmsDeviation => ("rms", report.rms_deviation, worst, place),
+                    }
+                }
             };
-            let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
             let mut args = vec![
                 ("tolerance", short(t).into()),
                 ("counts", counts.as_str().into()),
                 ("off", off.into()),
-                ("deviation", number(deviation, ".2e").into()),
+                ("deviation", number(reached, ".2e").into()),
                 ("place", place.unwrap_or_default().into()),
             ];
             let mut text = match search {
@@ -871,10 +890,9 @@ impl App {
                 text = format!("{text} {reason}");
             }
             let mut actions = Vec::new();
-            if let Some(i) = worst {
+            if let Some(i) = point {
                 actions.push((crate::i18n::t("plots-show-point"), NoticeAction::ShowPoint(i)));
             }
-            let reached = if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation };
             let next = next_125(reached);
             // Only where the fit meets it and it is above the rounding.
             if next > t && next >= reached && floor.is_none_or(|f| next >= f) {
@@ -1214,16 +1232,16 @@ impl App {
         }
         // A curve that runs back on itself between two points, which the
         // distances at the points do not show.
-        let back = report.run_back.flatten().zip(self.airfoil.as_ref());
-        let caution = back.map(|((_, distance), _)| tf("plots-caution-runs-back", &[("distance", number(distance, ".2e").into())]));
-        if let (Some(((point, distance), airfoil)), Some(caution)) = (back, &caution) {
+        let caution = self.runs_back(&report).map(|(_, distance, spot)| {
+            let caution = tf("plots-caution-runs-back", &[("distance", number(distance, ".2e").into())]);
             deviation.push(Fact {
-                note: (point < airfoil.coordinates.len()).then(|| tf("plots-runs-back-after", &[("place", spot_of(airfoil, &Place::Point(point)).at().into())])),
+                note: Some(tf("plots-runs-back-after", &[("place", spot.at().into())])),
                 alert: true,
                 caution: Some(caution.clone()),
                 ..fact(t("plots-fact-runs-back"), format_error(distance))
             });
-        }
+            caution
+        });
         if !run.is_some_and(Run::is_mix) {
             c.groups.push(Group {
                 name: "Deviation",

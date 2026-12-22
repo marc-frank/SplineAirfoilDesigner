@@ -42,10 +42,12 @@ fitting-cancel-airfoils-question = { $done } of { $count ->
     } fitted. Cancelling stops the others; the runs fitted so far are kept.
 
 # How a fit ended. $counts: control points per section ("2 × 11");
-# $metric: rms, max or none; $check: within, missed, unconverged or none.
+# $metric: rms, max, back (a search's fit that runs back on itself by more
+# than the tolerance, $deviation how far) or none; $check: within, missed, unconverged or none.
 fitting-fitted = Fitted { $name }: { $counts } control points{ $metric ->
         [rms] , RMS deviation { $deviation }
         [max] , max deviation { $deviation }
+        [back] , runs back on itself by { $deviation }
        *[none] {""}
     }{ $check ->
         [within] , within { $tolerance }

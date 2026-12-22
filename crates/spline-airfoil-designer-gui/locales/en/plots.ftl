@@ -192,9 +192,11 @@ plots-notice-below-rounding =
        *[other] { $decimals } decimals
     } ({ $rounding }): a curve that close follows the rounding, not the airfoil.
 plots-use-auto-tolerance = Use Auto tolerance
-# $off is max-near (with $place), max or rms.
+# $off is max-near (with $place), max or rms; of a search also back (with
+# $place): its fit runs back on itself by $deviation.
 plots-notice-search-missed =
     Search { $search } did not reach { $tolerance }. The fit it ended on, { $counts } control points, { $off ->
+        [back] runs back on itself by { $deviation } { $place }
         [max-near] is { $deviation } off { $place }
         [max] is { $deviation } off
        *[rms] has an RMS deviation of { $deviation }
