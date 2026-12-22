@@ -12,8 +12,16 @@ use std::collections::BinaryHeap;
 
 /// Samples on every knot span of the domain (`per_span` each) and the end.
 fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
-    let p = curve.degree;
-    let breaks = distinct(&curve.knots[p..curve.knots.len() - p]);
+    grid_between(&breakpoints(curve), per_span)
+}
+
+/// The distinct knots of the domain of `curve`, its ends among them.
+fn breakpoints(curve: &BSpline) -> Vec<f64> {
+    distinct(&curve.knots[curve.degree..curve.knots.len() - curve.degree])
+}
+
+/// `per_span` samples from each of `breaks` to the next, and the last.
+fn grid_between(breaks: &[f64], per_span: usize) -> Vec<f64> {
     let mut grid = Vec::with_capacity(per_span * breaks.len());
     for w in breaks.windows(2) {
         let piece = linspace(w[0], w[1], per_span + 1);
@@ -272,8 +280,20 @@ fn convex(q: Vec2, a: &Node, b: &Node, m: &[f64; 4]) -> bool {
 /// anywhere as no number (a diverged fit) is at no distance that is a
 /// number, and so is a point that is no number.
 pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
+    project_between(points, curve, curve.domain())
+}
+
+/// [`project`] onto the stretch of the curve from the parameter `lo` to
+/// `hi`, of which the knot spans are those of the curve cut at the two.
+fn project_between(points: &[Vec2], curve: &BSpline, (lo, hi): (f64, f64)) -> Vec<(f64, f64)> {
     const PER_SPAN: usize = 32;
-    let grid = span_grid(curve, PER_SPAN);
+    let knots = breakpoints(curve);
+    // The curve's span the stretch begins in.
+    let first = knots.partition_point(|&t| t <= lo).saturating_sub(1);
+    let mut breaks = vec![lo];
+    breaks.extend(knots.into_iter().filter(|&t| lo < t && t < hi));
+    breaks.extend((lo < hi).then_some(hi));
+    let grid = grid_between(&breaks, PER_SPAN);
     let at: Vec<Vec<Vec2>> = grid.iter().map(|&u| curve.derivatives(u, 2)).collect();
     if at.iter().any(|d| d[0].x.is_nan() || d[0].y.is_nan()) {
         return vec![(grid[0], f64::NAN); points.len()];
@@ -286,7 +306,7 @@ pub fn project(points: &[Vec2], curve: &BSpline) -> Vec<(f64, f64)> {
         .map(|j| {
             let end = grid[j + 1];
             let b = if (j + 1) % PER_SPAN == 0 { Node::new(end, &curve.left_derivatives(end, 2)) } else { Node::new(end, &at[j + 1]) };
-            Piece { bound: 0.0, span: j / PER_SPAN, a: Node::new(grid[j], &at[j]), b }
+            Piece { bound: 0.0, span: first + j / PER_SPAN, a: Node::new(grid[j], &at[j]), b }
         })
         .collect();
     // The end of every span but the last as the curve runs into it, where
@@ -435,13 +455,12 @@ pub fn distance_to_curves(points: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
 /// breaks that order, as one beside a thin trailing edge whose nearest point
 /// lies on the other surface, has its foot at the nearest point of the
 /// stretch between the feet of the ordered points before and after it (the
-/// chain's ends where there are none). A point or a curve that is no number
-/// has a foot that is none.
+/// chain's ends where there are none). The foot of a point that is no
+/// number, or on a curve that is none, says nothing.
 pub fn ordered_feet(points: &[Vec2], curves: &[BSpline]) -> Vec<(usize, f64)> {
     if curves.is_empty() {
         return Vec::new();
     }
-    let chain = Chain::of(curves);
     let per_curve: Vec<Vec<(f64, f64)>> = curves.iter().map(|c| project(points, c)).collect();
     let foot: Vec<(usize, f64)> = (0..points.len())
         .map(|i| {
@@ -449,7 +468,7 @@ pub fn ordered_feet(points: &[Vec2], curves: &[BSpline]) -> Vec<(usize, f64)> {
             (s, per_curve[s][i].0)
         })
         .collect();
-    let nearest: Vec<f64> = foot.iter().map(|&(s, u)| chain.at(s, u)).collect();
+    let nearest: Vec<f64> = foot.iter().map(|&(s, u)| on_chain(curves, s, u)).collect();
     // A longest run of feet in order (patience sorting; one of them where
     // several are as long), each foot's predecessor in it kept.
     let mut tails: Vec<usize> = Vec::new();
@@ -477,84 +496,34 @@ pub fn ordered_feet(points: &[Vec2], curves: &[BSpline]) -> Vec<(usize, f64)> {
             if ordered[i] {
                 return foot[i];
             }
-            let lo = (0..i).rev().find(|&j| ordered[j]).map_or(0.0, |j| nearest[j]);
-            let hi = (i + 1..points.len()).find(|&j| ordered[j]).map_or(curves.len() as f64, |j| nearest[j]);
-            chain.local(chain.nearest_between(points[i], lo, hi))
+            let last = curves.len() - 1;
+            let lo = (0..i).rev().find(|&j| ordered[j]).map_or((0, curves[0].domain().0), |j| foot[j]);
+            let hi = (i + 1..points.len()).find(|&j| ordered[j]).map_or((last, curves[last].domain().1), |j| foot[j]);
+            nearest_between(points[i], curves, lo, hi)
         })
         .collect()
 }
 
-/// A chain of curves on one parameter: curve `s` over `[s, s + 1]`.
-struct Chain<'a> {
-    curves: &'a [BSpline],
-    domains: Vec<(f64, f64)>,
-    /// The chain's samples, 64 a knot span of every curve, in order:
-    /// `(chain parameter, point)`.
-    samples: Vec<(f64, Vec2)>,
+/// The parameter on a chain of `curves` of `u` on curve `s`: curve `s` runs
+/// over `[s, s + 1]`.
+fn on_chain(curves: &[BSpline], s: usize, u: f64) -> f64 {
+    let (a, b) = curves[s].domain();
+    s as f64 + (u - a) / (b - a)
 }
 
-impl<'a> Chain<'a> {
-    fn of(curves: &'a [BSpline]) -> Self {
-        let domains: Vec<(f64, f64)> = curves.iter().map(BSpline::domain).collect();
-        let mut samples = Vec::new();
-        for (s, curve) in curves.iter().enumerate() {
-            let grid = span_grid(curve, 64);
-            let (a, b) = domains[s];
-            samples.extend(grid.iter().zip(curve.points(&grid)).map(|(&u, p)| (s as f64 + (u - a) / (b - a), p)));
+/// The nearest point to `q`, `(curve, parameter)`, of the stretch of a
+/// chain of `curves` from `lo` to `hi`, given alike, the first curve on
+/// ties: [`project`]'s search on the part of each curve in the stretch.
+fn nearest_between(q: Vec2, curves: &[BSpline], lo: (usize, f64), hi: (usize, f64)) -> (usize, f64) {
+    let mut best = (lo, f64::INFINITY);
+    for s in lo.0..=hi.0 {
+        let (a, b) = curves[s].domain();
+        let (u, distance) = project_between(&[q], &curves[s], (if s == lo.0 { lo.1 } else { a }, if s == hi.0 { hi.1 } else { b }))[0];
+        if distance < best.1 {
+            best = ((s, u), distance);
         }
-        Chain { curves, domains, samples }
     }
-
-    /// The chain parameter of `u` on curve `s`.
-    fn at(&self, s: usize, u: f64) -> f64 {
-        let (a, b) = self.domains[s];
-        s as f64 + (u - a) / (b - a)
-    }
-
-    /// The curve and its parameter of the chain parameter `t`.
-    fn local(&self, t: f64) -> (usize, f64) {
-        let s = (t.max(0.0).floor() as usize).min(self.curves.len() - 1);
-        let (a, b) = self.domains[s];
-        (s, a + (t - s as f64).clamp(0.0, 1.0) * (b - a))
-    }
-
-    fn point(&self, t: f64) -> Vec2 {
-        let (s, u) = self.local(t);
-        self.curves[s].point(u)
-    }
-
-    /// The chain parameter in `[lo, hi]` of the chain's nearest point to
-    /// `q` there: the nearest of the samples and the two ends, refined by
-    /// golden section between its neighbours.
-    fn nearest_between(&self, q: Vec2, lo: f64, hi: f64) -> f64 {
-        if !(lo <= hi) {
-            return f64::NAN;
-        }
-        let first = self.samples.partition_point(|&(t, _)| t <= lo);
-        let mut places: Vec<f64> = vec![lo];
-        places.extend(self.samples[first..].iter().take_while(|&&(t, _)| t < hi).map(|&(t, _)| t));
-        places.push(hi);
-        let distance = |t: f64| (self.point(t) - q).norm();
-        let distances: Vec<f64> = places.iter().map(|&t| distance(t)).collect();
-        let k = (0..places.len()).fold(0, |b, k| if distances[k] < distances[b] { k } else { b });
-        let (mut a, mut b) = (places[k.saturating_sub(1)], places[(k + 1).min(places.len() - 1)]);
-        let ratio = 0.5 * (5f64.sqrt() - 1.0);
-        let (mut c, mut d) = (b - ratio * (b - a), a + ratio * (b - a));
-        let (mut fc, mut fd) = (distance(c), distance(d));
-        for _ in 0..80 {
-            if fc < fd {
-                (b, d, fd) = (d, c, fc);
-                c = b - ratio * (b - a);
-                fc = distance(c);
-            } else {
-                (a, c, fc) = (c, d, fd);
-                d = a + ratio * (b - a);
-                fd = distance(d);
-            }
-        }
-        let refined = 0.5 * (a + b);
-        if distance(refined) < distances[k] { refined } else { places[k] }
-    }
+    best.0
 }
 
 /// The farthest a chain of curves fitted to ordered points runs back on
@@ -578,20 +547,25 @@ pub fn run_back(points: &[Vec2], curves: &[BSpline]) -> Option<(usize, f64)> {
     if feet.len() < 2 {
         return None;
     }
-    let chain = Chain::of(curves);
+    // The chain's samples, 64 a knot span of every curve, in order.
+    let samples: Vec<(f64, Vec2)> = curves
+        .iter()
+        .enumerate()
+        .flat_map(|(s, curve)| span_grid(curve, 64).into_iter().map(move |u| (on_chain(curves, s, u), curve.point(u))))
+        .collect();
     let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
     let count: usize = curves.iter().map(|c| c.control_points.len()).sum();
     let rounding = count as f64 * f64::EPSILON * size;
     let mut worst: Option<(usize, f64)> = None;
     for (i, pair) in feet.windows(2).enumerate() {
-        let [(ta, a), (tb, b)] = [pair[0], pair[1]].map(|(s, u)| (chain.at(s, u), chain.curves[s].point(u)));
+        let [(ta, a), (tb, b)] = [pair[0], pair[1]].map(|(s, u)| (on_chain(curves, s, u), curves[s].point(u)));
         let length = (b - a).norm();
         if !(tb > ta && length > 0.0) {
             continue;
         }
         let along = (b - a) / length;
-        let first = chain.samples.partition_point(|&(t, _)| t <= ta);
-        let inside = chain.samples[first..].iter().take_while(|&&(t, _)| t < tb).map(|&(_, p)| p);
+        let first = samples.partition_point(|&(t, _)| t <= ta);
+        let inside = samples[first..].iter().take_while(|&&(t, _)| t < tb).map(|&(_, p)| p);
         let (mut reached, mut back) = (0.0f64, 0.0f64);
         for p in inside.chain([b]) {
             let at = (p - a).dot(&along);
@@ -1744,6 +1718,25 @@ mod tests {
         let ends = [Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0)];
         let (i, back) = run_back(&ends, &[looped]).expect("it runs back");
         assert!(i == 0 && back > 0.1, "{i} {back}");
+    }
+
+    /// The nearest point of a stretch of a chain is the nearest of all of
+    /// it, not beside the nearest sample alone: a leg run so fast that its
+    /// samples lie farther from the point than those of the leg back above
+    /// it, which is ten times as far. Outside the stretch nothing is taken.
+    #[test]
+    fn the_nearest_point_of_a_stretch_is_found() {
+        let there = BSpline::uniform(1, vec![Vec2::new(0.0, 0.0), Vec2::new(3.2, 0.0)]).unwrap();
+        let back = BSpline::uniform(1, vec![Vec2::new(3.2, 0.0), Vec2::new(3.2, 0.011), Vec2::new(1.5, 0.011)]).unwrap();
+        let curves = [there, back];
+        let q = Vec2::new(1.625, 0.001);
+        let (s, u) = nearest_between(q, &curves, (0, 0.1), (1, 0.99));
+        assert!(s == 0 && (curves[0].point(u) - Vec2::new(1.625, 0.0)).norm() < 1e-12, "{s} {u}");
+        let (s, u) = nearest_between(q, &curves, (1, 0.2), (1, 1.0));
+        assert!(s == 1 && (curves[1].point(u) - Vec2::new(1.625, 0.011)).norm() < 1e-12, "{s} {u}");
+        // Cut short of the nearest point, the stretch's own end.
+        assert_eq!(nearest_between(q, &curves, (0, 0.1), (0, 0.5)), (0, 0.5));
+        assert_eq!(nearest_between(q, &curves, (0, 0.6), (0, 0.6)), (0, 0.6));
     }
 
     /// The roughness is the integral it names also where the curve nearly

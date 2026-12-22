@@ -962,6 +962,36 @@ pub(crate) mod tests {
         assert!(took < 0.25 && roughness < 1e-15, "{took} s, roughness {roughness:e}");
     }
 
+    /// The deviations of a fit are the distances to the nearest points of
+    /// its curve: none is larger than the distance to the curve's point at
+    /// the data point's own parameter, so their RMS is at most the fit's RMS
+    /// error, and the largest is the one a dense sampling of the curve
+    /// finds. One section of 15 control points on e850, and two of 26 with
+    /// no smoothing on fx63145, whose curve shoots out far between two of
+    /// its points, so fast that its samples there lie far apart: while only
+    /// the nearest samples were refined, its RMS deviation was larger than
+    /// its RMS error.
+    #[test]
+    fn the_rms_deviation_is_at_most_the_rms_error() {
+        for (file, text, num_sections, num_control_points, smoothing_weight) in [
+            ("e850-bf.dat", include_str!("../../tests/fixtures/e850-bf.dat"), 1, 15, OptimizationConfig::default().smoothing_weight),
+            ("fx63145-bf.dat", include_str!("../../tests/fixtures/fx63145-bf.dat"), 2, 26, 0.0),
+        ] {
+            let parsed = crate::io::parse_airfoil_text(text, Some(file)).unwrap();
+            let config = SplineConfig { num_sections, num_control_points, ..Default::default() };
+            let airfoil = cut(parsed.coords.clone(), &config);
+            let options = OptimizationConfig { smoothing_weight, ..Default::default() };
+            let fit = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+            let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.precision), None);
+            assert!(report.rms_deviation <= fit.rms_error * (1.0 + 1e-6), "{file}: {:e} beside {:e}", report.rms_deviation, fit.rms_error);
+            let dense: Vec<Vec2> = fit.curves().iter().flat_map(|c| (0..=200_000).map(|k| c.point(k as f64 / 200_000.0)).collect::<Vec<_>>()).collect();
+            let nearest = |q: &Vec2| dense.iter().map(|p| (p - q).norm()).fold(f64::INFINITY, f64::min);
+            let chord = crate::geometry::ChordFrame::of(&airfoil.coordinates).length;
+            let largest = airfoil.coordinates.iter().map(nearest).fold(0.0, f64::max) / chord;
+            assert!((report.max_deviation - largest).abs() <= 1e-2 * largest, "{file}: {:e} against {largest:e}", report.max_deviation);
+        }
+    }
+
     /// A default fit of e472 (two sections of 10 control points, degree 5,
     /// C3) folds a stretch of its lower side between two points and still
     /// converges within 1.4e-3 of every point: its curve runs back on
