@@ -19,6 +19,7 @@ use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
 use spline_airfoil_designer::naming::{numbered, output_name, run_output_name};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
+use spline_airfoil_designer::said::io_error;
 use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
@@ -636,7 +637,7 @@ impl SplineTask {
         let name = self.file.name.clone();
         let text = self.file.text().map_err(|e| (name.clone(), e.0))?;
         #[cfg(not(target_arch = "wasm32"))]
-        return std::fs::write(&self.path, text).map_err(|e| (name, e.to_string()));
+        return std::fs::write(&self.path, text).map_err(|e| (name, io_error(e).0));
         #[cfg(target_arch = "wasm32")]
         Ok((name, text))
     }
@@ -1327,7 +1328,7 @@ impl App {
             });
             match path {
                 None => Written::Cancelled,
-                Some(path) => match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string())) {
+                Some(path) => match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| io_error(e).0)) {
                     Ok(()) => Written::To(path.display().to_string()),
                     Err(why) => Written::Failed { name: file_name(&path), why },
                 },
@@ -1947,10 +1948,10 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             ProjectSource::Path(path) => {
                 let seen = project::FileMark::of(&path);
-                (std::fs::read(&path).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())), path, true, seen)
+                (std::fs::read(&path).map_err(io_error), path, true, seen)
             }
             #[cfg(target_arch = "wasm32")]
-            ProjectSource::Path(path) => (std::fs::read(&path).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())), path, true, None),
+            ProjectSource::Path(path) => (std::fs::read(&path).map_err(io_error), path, true, None),
             ProjectSource::Bytes { name, bytes, path } => {
                 let recent = path.is_some();
                 (Ok(bytes), PathBuf::from(path.unwrap_or(name)), recent, None)

@@ -5,7 +5,8 @@
 //! reach the window where a fit fails, a file holds a curve that is none,
 //! or a CAD export is refused; [`library`] says each of them from its
 //! structure in the window's language, so a German window shows German. In
-//! English a text is given back as it came, byte for byte.
+//! English a text is given back as it came, byte for byte. [`io_error`]
+//! says why the system refused a file.
 
 use std::sync::LazyLock;
 
@@ -126,6 +127,30 @@ pub fn library(text: &str) -> String {
     text.to_string()
 }
 
+/// Why the system refused to read or write a file, in the active language.
+/// The system says it in its own language, with an error number: the
+/// reasons a user meets are said here, any other as the system says it.
+pub fn io_error(error: std::io::Error) -> crate::Error {
+    use std::io::ErrorKind::*;
+    let id = match (error.kind(), error.raw_os_error().filter(|_| cfg!(windows))) {
+        // A sharing violation, a lock violation.
+        (_, Some(32 | 33)) => "core-io-in-use",
+        // The computer, its answer, the connection or the share is not there.
+        (_, Some(51 | 53 | 64 | 67)) | (NetworkUnreachable | HostUnreachable, _) => "core-io-network",
+        (NotFound, _) => "core-io-not-found",
+        (PermissionDenied, _) => "core-io-denied",
+        (StorageFull, _) => "core-io-disk-full",
+        (ReadOnlyFilesystem, _) => "core-io-write-protected",
+        _ => return crate::Error::new(system(&error.to_string())),
+    };
+    crate::Error::new(crate::i18n::t(id))
+}
+
+/// A text the system says, named as its: "The system reports: ...".
+pub fn system(text: &str) -> String {
+    crate::i18n::tf("core-io-other", &[("text", text.into())])
+}
+
 /// [`library`] of an error.
 pub fn library_error(error: crate::Error) -> crate::Error {
     crate::Error::new(library(&error.0))
@@ -188,6 +213,44 @@ mod tests {
         "Every section needs the same degree.",
         "Section 2 does not have the same parameter domain in every chain.",
     ];
+
+    /// The system's reasons a user meets are said in the active language,
+    /// without its error number; any other is the system's own text, named
+    /// as that. On Windows the kinds are told from its error codes.
+    #[test]
+    fn the_systems_reasons_are_said_in_the_active_language() {
+        use std::io::{Error, ErrorKind};
+        let said = |locale, error| with_locale(locale, || io_error(error).0);
+        for (kind, english, german) in [
+            (ErrorKind::NotFound, "The file or folder was not found", "Die Datei oder der Ordner wurde nicht gefunden"),
+            (
+                ErrorKind::PermissionDenied,
+                "Access is denied, for want of permission or because another program uses it",
+                "Der Zugriff ist verweigert, weil die Berechtigung fehlt oder ein anderes Programm darauf zugreift",
+            ),
+            (ErrorKind::StorageFull, "The disk is full", "Der Datenträger ist voll"),
+            (ErrorKind::ReadOnlyFilesystem, "The disk is write-protected", "Der Datenträger ist schreibgeschützt"),
+            (ErrorKind::HostUnreachable, "The network path cannot be reached", "Der Netzwerkpfad ist nicht erreichbar"),
+        ] {
+            assert_eq!(said(Locale::En, Error::new(kind, "x")), english);
+            assert_eq!(said(Locale::De, Error::new(kind, "x")), german);
+        }
+        assert_eq!(said(Locale::En, Error::other("Das Medium fehlt.")), "The system reports: Das Medium fehlt.");
+        assert_eq!(said(Locale::De, Error::other("Das Medium fehlt.")), "Das System meldet: Das Medium fehlt.");
+        #[cfg(windows)]
+        for (code, english) in [
+            (2, "The file or folder was not found"),
+            (3, "The file or folder was not found"),
+            (5, "Access is denied, for want of permission or because another program uses it"),
+            (19, "The disk is write-protected"),
+            (32, "Another program is using the file"),
+            (33, "Another program is using the file"),
+            (53, "The network path cannot be reached"),
+            (112, "The disk is full"),
+        ] {
+            assert_eq!(said(Locale::En, Error::from_raw_os_error(code)), english, "{code}");
+        }
+    }
 
     /// In English every error is said as the library said it; in German
     /// each is another text; in the pseudo-locale each comes from the

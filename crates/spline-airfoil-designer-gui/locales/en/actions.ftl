@@ -149,6 +149,8 @@ actions-align-none = { $count ->
 actions-new-project = New project
 actions-new-project-cancelled = Cancelled: the project stays open
 actions-pasted-source = The pasted airfoil
+# Why nothing was copied or pasted: a reason that follows a colon.
+actions-clipboard-in-use = Another program is using the clipboard
 actions-no-coordinates-pasted = No airfoil coordinates on the clipboard: copy x y pairs, one point per line
 actions-cannot-create-naca = Cannot create the airfoil: { $reason }
 

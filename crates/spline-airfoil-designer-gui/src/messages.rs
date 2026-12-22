@@ -317,7 +317,7 @@ impl App {
                     widgets::mark_copied(ctx, &button);
                     self.set_status(crate::i18n::s("fitting-msg-copied"));
                 }
-                Err(e) => self.fail(crate::i18n::tf("fitting-msg-copy-failed", &[("reason", e.to_string().into())])),
+                Err(e) => self.fail(crate::i18n::tf("fitting-msg-copy-failed", &[("reason", crate::i18n::clause(&e).into())])),
             }
         }
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

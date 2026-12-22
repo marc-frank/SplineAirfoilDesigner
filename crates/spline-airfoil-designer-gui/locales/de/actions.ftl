@@ -146,6 +146,8 @@ actions-align-none = { $count ->
 actions-new-project = Neues Projekt
 actions-new-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
 actions-pasted-source = Das eingefügte Profil
+# Warum nichts kopiert oder eingefügt wurde: ein Grund nach einem Doppelpunkt.
+actions-clipboard-in-use = Ein anderes Programm verwendet die Zwischenablage
 actions-no-coordinates-pasted = Keine Profilkoordinaten in der Zwischenablage: je Zeile einen Punkt als x-y-Paar kopieren
 actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
 

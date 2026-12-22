@@ -23,13 +23,13 @@ use bspline_varpro::open_uniform_knots;
 
 use crate::geometry::Chord;
 use crate::i18n;
-use crate::{bail, Error, Result, Vec2};
+use crate::{bail, Result, Vec2};
 
 /// The text of a data file: UTF-8 (with or without byte order mark),
 /// UTF-16 (with a byte order mark, or told by its zero bytes), or else
 /// Windows-1252, so no character of a name is lost.
 pub fn read_text(path: &Path) -> Result<String> {
-    let data = std::fs::read(path).map_err(|e| Error::new(e.to_string()))?;
+    let data = std::fs::read(path).map_err(crate::said::io_error)?;
     Ok(decode(&data))
 }
 
@@ -1068,9 +1068,9 @@ fn point_line(p: Vec2, d: usize) -> String {
 
 fn write_file(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| Error::new(e.to_string()))?;
+        std::fs::create_dir_all(parent).map_err(crate::said::io_error)?;
     }
-    std::fs::write(path, text).map_err(|e| Error::new(e.to_string()))
+    std::fs::write(path, text).map_err(crate::said::io_error)
 }
 
 /// Writes coordinates in Selig format with an optional name line.
