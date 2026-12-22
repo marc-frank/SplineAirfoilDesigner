@@ -133,7 +133,6 @@ runlog-restored-runs = { $runs ->
 
 ## Läufe laden und anzeigen
 
-runlog-cancel-to-load = Die Anpassung abbrechen (Esc), um die Einstellungen eines Laufs zu laden
 runlog-cancel-to-show-airfoil = Die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
 runlog-cancel-to-show-run = Die Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
 runlog-applied-search = Einstellungen von Suche { $search } übernommen (Toleranz { $tolerance }, ab { $count ->

@@ -21077,6 +21077,34 @@ fn the_zoomed_trace_follows_a_point_stepped_with_the_keys() {
     assert_eq!(h.state().trace.drawn.view, view);
 }
 
+/// A double-click on an airfoil that was never fitted says that it has no
+/// run to load settings from, as its row's menu does, and on any row while
+/// a fit runs that the fit is to be cancelled first; neither changes a
+/// setting. Review finding 103.
+#[test]
+fn a_double_click_with_no_settings_to_load_says_why() {
+    let (mut h, ids) = three_airfoils();
+    let order = h.state_mut().table().order.clone();
+    let at = |h: &Harness<'static, App>, key| {
+        let i = order.iter().position(|row| *row == Row::Airfoil(key)).unwrap();
+        let grid = &h.state().explorer.grid;
+        egui::pos2(grid.table_rect.left() + 60.0, grid.table_rect.top() + crate::grid::HEAD + (i as f32 + 0.5) * crate::grid::ROW - grid.scrolled)
+    };
+    let values = h.state().settings.values();
+    let unfitted = at(&h, ids[2]);
+    double_click_at(&mut h, unfitted.x, unfitted.y);
+    h.run_steps(1);
+    assert_eq!(h.state().status, "The airfoil has no run to load settings from");
+    assert_eq!(h.state().settings.values(), values);
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    h.state_mut().load_settings(Row::Airfoil(ids[0]));
+    assert_eq!(h.state().status, "Cancel the fit first (Esc)");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}
+
 /// Load settings loads the run selected in the log in all its four places,
 /// also while another run is shown: the settings column's icon, the log's,
 /// Enter in the log and Fit > Load settings. The tooltips name that run,

@@ -879,16 +879,25 @@ impl App {
             Some(&row) if self.projects.selected.len() == 1 => row,
             _ => return Err(i18n::t("runlog-select-run-to-load")),
         };
-        if self.run_of_row(row).is_none() {
-            return Err(i18n::t("runlog-menu-unfitted"));
-        }
-        if let Some(why) = self.mix_without_settings(row) {
+        if let Some(why) = self.load_why_not(row) {
             return Err(why);
         }
         if self.fields_hold(row) {
             return Err(self.words_of(row, "window-load-holds-run", "window-load-holds-search"));
         }
         Ok(row)
+    }
+
+    /// Why the settings of `row` cannot be loaded: a fit runs, the airfoil
+    /// has no run to load them from, or it is a mix, which has none.
+    pub(crate) fn load_why_not(&self, row: Row) -> Option<String> {
+        if self.fitting() {
+            Some(crate::app::busy().into())
+        } else if self.run_of_row(row).is_none() {
+            Some(i18n::t("runlog-menu-unfitted"))
+        } else {
+            self.mix_without_settings(row)
+        }
     }
 
     /// The tooltip of Load settings for `to`, [`Self::settings_to_load`]:
@@ -1740,10 +1749,7 @@ impl App {
         // The bridges to Mixing: a mix run's row adjusts it; a row of the
         // selection mixes the selected airfoils.
         let mix = self.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
-        // An airfoil not fitted has no run to load the settings of, and a
-        // mix no settings.
-        let unfitted = self.run_of_row(row).is_none().then(|| i18n::t("runlog-menu-unfitted"));
-        let load = busy.map(str::to_string).or(unfitted).or(self.mix_without_settings(row));
+        let load = self.load_why_not(row);
         let mut menu = Menu::new().act(i18n::s("runlog-menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
         if let Some(text) = compare {
             menu = menu.act(text, "", move |app, _| {
