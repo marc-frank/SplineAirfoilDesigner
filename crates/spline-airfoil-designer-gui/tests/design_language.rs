@@ -316,6 +316,17 @@ fn the_focus_is_shown_as_a_fields() {
     assert!(body(&widgets, "field_frame").contains("if hovered || focused { p.edge }"));
 }
 
+/// What the controls say to a screen reader reaches the system: eframe
+/// passes it on only with its feature `accesskit`, and the dependency
+/// turns the default features off. (The window tests cannot tell: their
+/// own toolkit adds the feature.)
+#[test]
+fn eframe_speaks_to_screen_readers() {
+    let manifest = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let eframe = manifest.lines().find(|l| l.starts_with("eframe = ")).unwrap();
+    assert!(eframe.contains("\"accesskit\""), "{eframe}");
+}
+
 /// Every icon button has a tooltip and a name a screen reader can say.
 #[test]
 fn icon_buttons_are_named() {
