@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
-use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, shot, small_project};
+use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, shot, small_project, sweep_counts};
 
 /// An airfoil of 41 points a side fitted with `count` control points a
 /// section, without glides.
@@ -235,6 +235,66 @@ fn a_short_fits_convergence_chart_has_whole_steps_and_a_number() {
     assert_eq!(drawn.x_labels.len(), 1, "1 alone: {:?}", drawn.x_labels);
     assert!((drawn.x_labels[0].center().x - drawn.frame.unwrap().center().x).abs() < 1.0);
     assert!(!drawn.y_labels.is_empty());
+}
+
+/// Each mark of a sweep's plan has a tooltip: the value it stands at, and
+/// how many fits are to come or made there, or why it is left out (review
+/// finding 308).
+#[test]
+fn the_marks_of_a_sweeps_plan_say_what_they_are() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+    }
+    sweep_counts(&mut h, 6, 8);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    // Where the plan's mark at `x` stands.
+    let mark = |h: &Harness<'static, App>, x: f64| {
+        let view = &h.state().comparison.view;
+        let (frame, shown) = (view.drawn.frame.unwrap(), view.shown.unwrap());
+        egui::pos2(frame.left() + ((x - shown.min()[0]) / shown.width()) as f32 * frame.width(), frame.bottom() - size::PLAN_BASELINE)
+    };
+    let says = |h: &mut Harness<'static, App>, x: f64, words: &str| {
+        let at = mark(h, x);
+        hover_at(h, at);
+        h.run_steps(3);
+        assert!(h.query_all_by_label(words).next().is_some(), "{words:?} at {x}");
+        // Off it, nothing is said.
+        hover_at(h, at - egui::vec2(0.0, 40.0));
+        h.run_steps(3);
+        assert!(h.query_all_by_label(words).next().is_none(), "{words:?} beside {x}");
+    };
+    says(&mut h, 3.0, "Degree 3: 3 fits to come");
+    let at = mark(&h, 9.0);
+    hover_at(&mut h, at);
+    h.run_steps(3);
+    shot(&mut h, "plan_tooltip");
+    says(&mut h, 9.0, "Degree 9: left out, too few control points");
+    // Sections at a degree too low for C3.
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.toggle(false);
+        s.sections.value.set(1);
+        s.degree.value.set(2);
+    }
+    h.run_steps(2);
+    sweep_counts(&mut h, 10, 11);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(3);
+    }
+    h.run_steps(4);
+    says(&mut h, 1.0, "Sections 1: 2 fits to come");
+    says(&mut h, 3.0, "Sections 3: left out, too low a degree for the continuity");
 }
 
 /// The Thickness and camber chart glides as it is zoomed, for as long as

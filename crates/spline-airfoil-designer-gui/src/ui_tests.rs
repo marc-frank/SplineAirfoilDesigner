@@ -16290,6 +16290,10 @@ fn a_cancelled_sweep_keeps_its_plan() {
     let plan = h.state().comparison.plan.clone().expect("the plan stays");
     assert!(plan.planned.iter().filter(|q| q.1).count() >= 2, "its filled rings stay: {plan:?}");
     assert!(plan.best.is_some(), "and its best fit");
+    for (x, done) in &plan.planned {
+        let said = &plan.said.iter().find(|q| q.0 == *x).expect("a tooltip").1;
+        assert_eq!(*said, format!("Degree {x}: 1 fit {}", if *done { "made" } else { "to come" }));
+    }
     shot(&mut h, "p9_plan_cancelled_1500");
     // Other settings: a fresh plan.
     h.state_mut().settings.degree.end.set(8);

@@ -141,6 +141,33 @@ fitting-sweep-left-out = { $count ->
         [one] { $count } Kombination wurde
        *[other] { $count } Kombinationen wurden
     } ausgelassen, weil die Kontrollpunkte für Grad und Übergänge nicht ausreichen oder der Grad für die Stetigkeit zu niedrig ist.
+# The tooltips of the plan's marks in the runs chart; $setting is the setting
+# along x ("Grad") and $value its value there.
+fitting-plan-to-come = { $setting } { $value }: noch { $what ->
+        [searches] { $count ->
+            [one] { $count } Toleranzsuche
+           *[other] { $count } Toleranzsuchen
+        }
+       *[fits] { $count ->
+            [one] { $count } Anpassung
+           *[other] { $count } Anpassungen
+        }
+    }
+fitting-plan-made = { $setting } { $value }: { $what ->
+        [searches] { $count ->
+            [one] { $count } Toleranzsuche
+           *[other] { $count } Toleranzsuchen
+        }
+       *[fits] { $count ->
+            [one] { $count } Anpassung
+           *[other] { $count } Anpassungen
+        }
+    } ausgeführt
+fitting-plan-left-out = { $setting } { $value }: ausgelassen, { $why ->
+        [degree] zu niedriger Grad für die Stetigkeit
+        [count] zu wenige Kontrollpunkte
+       *[either] zu wenige Kontrollpunkte oder zu niedriger Grad für die Stetigkeit
+    }
 fitting-sweep-failed = { $count ->
         [one] { $count } Anpassung ist
        *[other] { $count } Anpassungen sind
