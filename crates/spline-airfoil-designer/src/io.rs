@@ -861,11 +861,20 @@ fn lednicer_to_selig(coords: &[Vec2], n_upper: usize, n_lower: usize) -> Vec<usi
     (0..n_upper).rev().chain(lower_start..coords.len()).collect()
 }
 
-/// A name line of an airfoil or spline file: one that starts with `#`
-/// (after any backslashes) gets one backslash more, so it is no comment.
+/// Whether a line, after any backslashes, reads as something else than a
+/// name: as a comment (`#2`), or as a point (`63-415`, `0012 64`).
+fn no_plain_name(line: &str) -> bool {
+    let line = line.trim_start_matches('\\');
+    let content = line.split('#').next().unwrap();
+    line.starts_with('#') || coordinate_pair(content.trim()).is_some()
+}
+
+/// A name line of an airfoil or spline file: one that reads as a comment
+/// or a point (after any backslashes) gets one backslash more, with which
+/// it is a name.
 pub fn name_line(name: &str) -> String {
     let name = name.trim();
-    if name.trim_start_matches('\\').starts_with('#') {
+    if no_plain_name(name) {
         format!("\\{name}")
     } else {
         name.to_string()
@@ -874,8 +883,7 @@ pub fn name_line(name: &str) -> String {
 
 /// The name a header line holds: undoes [`name_line`].
 pub fn name_of_line(line: &str) -> String {
-    let escaped = line.starts_with('\\') && line.trim_start_matches('\\').starts_with('#');
-    if escaped {
+    if line.starts_with('\\') && no_plain_name(line) {
         line[1..].to_string()
     } else {
         line.to_string()
@@ -2031,6 +2039,32 @@ mod tests {
         assert_eq!(name_line("\\#x"), "\\\\#x");
         assert_eq!(name_of_line("\\\\#x"), "\\#x");
         assert_eq!(name_of_line("plain"), "plain");
+    }
+
+    /// A name that would be read as a point, or as a comment, is a name
+    /// still where a file written with it is read again, at any chord: a
+    /// point of (63, -415) is no stray one beside a chord of 1000 (review
+    /// finding 208).
+    #[test]
+    fn a_name_that_reads_as_a_point_is_read_back_as_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.spline.dat");
+        for chord in [1.0, 1000.0] {
+            let points: Vec<Vec2> = naca0012().iter().map(|q| q * chord).collect();
+            for name in ["63-415", "0012 64", "0012 64 #2", "\\63-415", "\\\\0012 64", "61 61", "(1,5; 2)", "#63 415", "NACA 0012", "\\plain"] {
+                let read = parse(&airfoil_data_text(&points, Some(name), Some(8)).unwrap());
+                assert_eq!((read.name.as_deref(), read.read_points.len(), read.cleanup.any()), (Some(name), points.len(), false), "chord {chord}");
+                let spline = SplineFile {
+                    name: name.into(),
+                    degree: Some(3),
+                    control_points: vec![vec![p(chord, 0.0), p(0.0, 0.1), p(0.0, -0.1), p(chord, 0.0)]],
+                    knots: Some(vec![open_uniform_knots(3, 4).unwrap()]),
+                    continuity: None,
+                };
+                export_spline_data(&path, &spline, Some(6)).unwrap();
+                assert_eq!(parse_spline_data(&path).unwrap(), spline);
+            }
+        }
     }
 
     #[test]
