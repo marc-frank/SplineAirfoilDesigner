@@ -11,6 +11,7 @@ mod app;
 mod axes;
 mod chain;
 mod chime;
+mod column;
 mod compare;
 #[cfg(not(target_arch = "wasm32"))]
 mod crash;
@@ -25,6 +26,8 @@ mod history;
 mod i18n;
 mod job;
 mod keys;
+#[cfg(test)]
+mod column_tests;
 #[cfg(test)]
 mod control_tests;
 #[cfg(test)]

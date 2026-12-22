@@ -286,15 +286,14 @@ pub struct MixState {
     /// tall is Fitting's too), and the probe the two share.
     pub trace: crate::trace::Trace,
     pub probe: crate::trace::Probe,
-    /// Where the mix column was on the last frame.
-    pub column_rect: Option<Rect>,
     /// The height the chart may take in the mix column: what the column
     /// leaves beside its other groups (as of the last frame, to half a
     /// point), so it does not scroll while the chart can be smaller.
     chart_room: Option<f32>,
-    /// The heights of the mix column's scrolled content and of its view.
+    /// The height the mix column's rows left of its view; below 0 where
+    /// they scroll.
     #[cfg(test)]
-    pub scrolled: (f32, f32),
+    pub spare: f32,
     /// Where the chart was laid out and what it drew there, the last
     /// frame (the tests read it).
     pub chart_rects: Option<(Rect, Rect)>,
@@ -351,10 +350,9 @@ impl MixState {
             plotted: (0, 0, 0),
             trace: Default::default(),
             probe: Default::default(),
-            column_rect: None,
             chart_room: None,
             #[cfg(test)]
-            scrolled: (0.0, 0.0),
+            spare: 0.0,
             chart_rects: None,
             index: None,
             live: None,
@@ -676,11 +674,7 @@ impl App {
         self.mode = mode;
         self.store.set_string("panels/mode", mode.value());
         if mode == Mode::Mixing {
-            // The settings column's fields are not on screen.
-            self.sidebar_rect = Rect::NOTHING;
             self.refresh_mix();
-        } else {
-            self.mix.column_rect = None;
         }
     }
 
@@ -2170,7 +2164,7 @@ impl App {
         });
     }
 
-    /// The tabs that switch the mode, in `rect` (the label column of the
+    /// The tabs that switch the mode, in `rect` (from the left of the
     /// column's top row): Fitting and Mixing.
     pub(crate) fn mode_tabs(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
@@ -2182,95 +2176,51 @@ impl App {
         }
     }
 
-    /// The mix column: its head (the mode's tabs and the state line), the
-    /// group mixed and what is measured of the mix (they scroll), and
-    /// under them where the project holds the mix.
+    /// The mix column: its state line, the group mixed and what is measured
+    /// of the mix (they scroll), and under them where the project holds the
+    /// mix.
     pub fn mix_column(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let grid = SettingsGrid::of(ui.ctx());
-        let (least, most) = (grid.sidebar_min(), grid.sidebar_max());
-        let mut panel = egui::Panel::left("sidebar")
-            .resizable(true)
-            .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, most))
-            .min_size(least)
-            .max_size(most)
-            .frame(egui::Frame::new().fill(p.frame));
-        if std::mem::take(&mut self.reset_sidebar) {
-            panel = panel.exact_size(least);
-        }
-        let shown = panel.show(ui, |ui| {
-            let head = size::BAR_HEIGHT + size::CONTROL_GAP + size::STATE_LINES as f32 * typeface::MICRO_LINE + 2.0;
-            let head = egui::Panel::top("mix_head")
-                .exact_size(head)
-                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::symmetric(size::INSET as i8, 0)))
-                .show(ui, |ui| self.mix_head(ui));
-            let r = head.response.rect;
-            ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-            let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
-            let area = egui::Panel::bottom("mix_area").frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
-                let asked = self.mix_area(ui);
-                (ui.min_rect().height(), asked)
-            });
-            let (height, asked) = area.inner;
-            // The area takes the height of its content (a reason of two
-            // lines) on the frame it changes, as the Fit area does.
-            let content = egui::Id::unique("mix_area_content");
-            let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
-            if last.is_some_and(|h| (h - height).abs() > 0.5) {
-                ui.ctx().request_discard("the mix area's height changed");
-            }
-            ui.ctx().data_mut(|d| d.insert_temp(content, height));
-            let top = area.response.rect;
-            ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
-            // The chart takes what the other groups leave of the column's
-            // height, so the column scrolls only where that is less than
-            // the chart's least.
-            let free = ui.available_rect_before_wrap().height();
-            let mut chart = 0.0;
-            widgets::scroll_in_the_inset(ui);
-            let scrolled = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.mix_spline_group(ui);
-                widgets::rule(ui, &p);
-                let equal;
-                (chart, equal) = self.mix_weights_group(ui);
-                widgets::rule(ui, &p);
-                self.mix_airfoils_group(ui);
-                widgets::rule(ui, &p);
-                self.mix_facts_group(ui);
-                equal
-            });
-            // Equal weights clicked: now that the weight fields have taken
-            // what was typed into them, so none writes it back over the
-            // equal weights (the frame drawn next, at once, shows them).
-            if scrolled.inner {
-                self.equal_mix_weights();
-                ui.ctx().request_repaint();
-            }
-            // A button of the area below, drawn before the fields, alike:
-            // the mix stored or shown has the weight typed.
-            match asked {
-                Some(AreaAction::Store) => self.update_mix(),
-                Some(AreaAction::Show(run)) => self.show_in_project(run),
-                None => {}
-            }
-            if asked.is_some() {
-                ui.ctx().request_repaint();
-            }
-            #[cfg(test)]
-            {
-                self.mix.scrolled = (scrolled.content_size.y, scrolled.inner_rect.height());
-            }
-            let room = free - (scrolled.content_size.y - chart);
-            if self.mix.chart_room.is_none_or(|r| (r - room).abs() > 0.5) {
-                self.mix.chart_room = Some(room);
-                ui.ctx().request_discard("the mix chart's room changed");
-            }
+        let line = self.mix_state_line();
+        let shown = self.left_column(ui, &line, |_, _, _| None::<()>, Self::mix_area, |app, ui| {
+            let p = app.palette.clone();
+            app.mix_spline_group(ui);
+            widgets::rule(ui, &p);
+            let weights = app.mix_weights_group(ui);
+            widgets::rule(ui, &p);
+            app.mix_airfoils_group(ui);
+            widgets::rule(ui, &p);
+            app.mix_facts_group(ui);
+            weights
         });
-        let rect = shown.response.rect;
-        self.mix.column_rect = Some(rect);
-        self.sidebar_rect = Rect::NOTHING;
-        self.column_edge(ui, rect);
+        let (chart, equal) = shown.body;
+        // Equal weights clicked: now that the weight fields have taken
+        // what was typed into them, so none writes it back over the
+        // equal weights (the frame drawn next, at once, shows them).
+        if equal {
+            self.equal_mix_weights();
+        }
+        // A button of the area below, drawn before the fields, alike:
+        // the mix stored or shown has the weight typed.
+        match shown.area {
+            Some(AreaAction::Store) => self.update_mix(),
+            Some(AreaAction::Show(run)) => self.show_in_project(run),
+            None => {}
+        }
+        if equal || shown.area.is_some() {
+            ui.ctx().request_repaint();
+        }
+        #[cfg(test)]
+        {
+            self.mix.spare = shown.spare;
+        }
+        // The chart takes what the other groups leave of the column's
+        // height, so the column scrolls only where that is less than the
+        // chart's least.
+        let room = shown.spare + chart;
+        if self.mix.chart_room.is_none_or(|r| (r - room).abs() > 0.5) {
+            self.mix.chart_room = Some(room);
+            ui.ctx().request_discard("the mix chart's room changed");
+        }
     }
 
     /// The state line: "3 airfoils, degree 3, 2 sections".
@@ -2283,25 +2233,6 @@ impl App {
         self.group_words("mixing-state", group, &[("airfoils", n.into())])
     }
 
-    /// The column's head: the tabs, the button that hides the column in
-    /// the slot, and the state line under them.
-    fn mix_head(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let grid = SettingsGrid::of(ui.ctx());
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
-        let row = grid.row(rect);
-        self.mode_tabs(ui, Rect::from_x_y_ranges(row.label.left()..=row.control.right(), rect.y_range()));
-        if crate::sidebar::place(ui, row.slot, "hide_mix_column", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-hide-sidebar"))).clicked() {
-            self.set_sidebar_visible(false);
-        }
-        ui.add_space(size::CONTROL_GAP);
-        let line = self.mix_state_line();
-        let reach = row.control.right() - row.label.left();
-        let galley = crate::sidebar::wrapped(ui, &line, reach, size::STATE_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false));
-    }
-
     /// A group's head in the mix column: its name in Base Bold.
     pub(crate) fn mix_group_head(ui: &mut Ui, p: &Palette, name: &str) -> crate::theme::GridRow {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
@@ -2310,17 +2241,10 @@ impl App {
         row
     }
 
-    /// A row of the mix column `height` tall: its label in the label
-    /// column beside the control's first line, saying `tip` on hover.
-    fn mix_row(ui: &mut Ui, p: &Palette, label: &str, tip: &str, height: f32) -> crate::theme::GridRow {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-        let row = SettingsGrid::of(ui.ctx()).row(rect.shrink2(Vec2::new(size::INSET, 0.0)));
-        let band = row.label.with_max_y(row.label.top() + size::CONTROL_HEIGHT);
-        ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(typeface::BASE), p.ink);
-        if !tip.is_empty() {
-            ui.interact(band, ui.make_persistent_id(("mix_label", label)), Sense::hover()).on_hover_text(tip);
-        }
-        row
+    /// A row of the mix column with `label`, in the disabled grey unless
+    /// `enabled` ([`crate::column::settings_row`]).
+    fn mix_row(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tip: &str) -> crate::theme::GridRow {
+        crate::column::settings_row(ui, p, &SettingsGrid::of(ui.ctx()), size::INSET, label, enabled, tip, size::CONTROL_HEIGHT)
     }
 
     /// The first group: the group of fits mixed ("Degree 3, 2 sections",
@@ -2329,8 +2253,9 @@ impl App {
     fn mix_spline_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         ui.add_space(size::INSET);
-        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-spline"), "", size::CONTROL_HEIGHT);
         let groups = self.mix_groups();
+        let enabled = !groups.is_empty();
+        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-spline"), enabled, "");
         let items: Vec<String> = groups.iter().map(|&(g, _)| self.group_words("mixing-group", g, &[])).collect();
         let counts: Vec<String> = groups.iter().map(|&(_, n)| i18n::tf("mixing-group-airfoils", &[("airfoils", n.into())])).collect();
         let notes: Vec<&str> = counts.iter().map(String::as_str).collect();
@@ -2338,7 +2263,6 @@ impl App {
         let mut selected = groups.iter().position(|(g, _)| Some(*g) == current).unwrap_or(0);
         let none = [i18n::s("mixing-group-none")];
         let refs: Vec<&str> = if items.is_empty() { none.to_vec() } else { items.iter().map(String::as_str).collect() };
-        let enabled = !groups.is_empty();
         let changed = crate::sidebar::place(ui, row.control, "mix_group", |ui| {
             ui.add_enabled_ui(enabled, |ui| {
                 widgets::noted_combo(ui, &p, "mix_group", i18n::s("mixing-group-name"), &mut selected, &refs, &notes, row.control.width(), i18n::s("mixing-group-tip"))
@@ -2354,7 +2278,7 @@ impl App {
         // The name: a step of the mix's history once the field lets go of
         // the keys.
         let tip = i18n::t("mixing-name-tip");
-        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), &tip, size::CONTROL_HEIGHT);
+        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), true, &tip);
         let hint = self.blended_mix_name();
         let mut name = self.mix.name.clone();
         let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint));

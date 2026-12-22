@@ -24,6 +24,7 @@ use spline_airfoil_designer::Vec2 as Point;
 
 use crate::app::{App, Command};
 use crate::chain::{self, Junction};
+use crate::column::settings_row;
 use crate::explorer::Row;
 use crate::fitting::Progress;
 use crate::job::LiveMode;
@@ -91,7 +92,6 @@ struct State {
 enum HeadAction {
     RestoreDefaults,
     LoadSettings(Row),
-    Hide,
 }
 
 /// The rows of a column as they are drawn: the palette, the grid, the
@@ -110,30 +110,18 @@ struct Form {
 }
 
 impl Form {
-    /// A row `height` tall across `ui`: its label in the label column, in
-    /// the disabled grey unless `enabled`, saying `tip` on hover; the tick
-    /// of `key` where the shown run differs. Its label is one of those the
-    /// settings grid is measured from, so a new or longer label widens the
-    /// grid.
+    /// A row of `label` ([`settings_row`]), with the tick of `key` where the
+    /// shown run differs. Its label is one of those the settings grid is
+    /// measured from, so a new or longer label widens the grid.
     fn row(&mut self, ui: &mut Ui, label: &'static str, key: &str, enabled: bool, tip: &str, height: f32) -> GridRow {
         debug_assert!(label.is_empty() || SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-        let row = self.grid.row(rect.shrink2(Vec2::new(self.inset, 0.0)));
-        // The label stands beside the control's first line.
-        let band = row.label.with_max_y(row.label.top() + size::CONTROL_HEIGHT);
-        let p = &self.p;
-        if !label.is_empty() {
-            let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            let shown = crate::i18n::label(label);
-            ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, shown, FontId::proportional(typeface::BASE), color);
-            if !tip.is_empty() {
-                ui.interact(band, ui.make_persistent_id(("label", label)), Sense::hover()).tip(tip);
-            }
-        }
+        let shown = if label.is_empty() { "" } else { crate::i18n::label(label) };
+        let row = settings_row(ui, &self.p, &self.grid, self.inset, shown, enabled, tip, height);
         if let Some((_, used)) = self.ticks.iter().find(|(k, _)| *k == key) {
             let [w, h] = size::DIFF_TICK;
-            let gap = Rect::from_x_y_ranges(band.right()..=band.right() + size::LABEL_GAP, band.y_range());
-            ui.painter().rect_filled(Rect::from_center_size(gap.center(), Vec2::new(w, h)), 0.0, p.ink);
+            let top = row.label.top();
+            let gap = Rect::from_x_y_ranges(row.label.right()..=row.label.right() + size::LABEL_GAP, top..=top + size::CONTROL_HEIGHT);
+            ui.painter().rect_filled(Rect::from_center_size(gap.center(), Vec2::new(w, h)), 0.0, self.p.ink);
             ui.interact(gap, ui.make_persistent_id(("tick", key)), Sense::hover()).tip(used);
         }
         self.rows.push((label.to_string(), row));
@@ -597,79 +585,34 @@ impl App {
     /// the next fit (they scroll), and the Fit area pinned under them,
     /// whose last control is Fit spline.
     pub fn sidebar(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let frame = egui::Frame::new().fill(p.frame);
-        let grid = SettingsGrid::of(ui.ctx());
-        // Room for the settings grid as B612 lays it out: its least width,
-        // which is also its default.
-        let (least, most) = (grid.sidebar_min(), grid.sidebar_max());
-        let mut panel = egui::Panel::left("sidebar")
-            .resizable(true)
-            .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, most))
-            .min_size(least)
-            .max_size(most)
-            .frame(frame);
-        if std::mem::take(&mut self.reset_sidebar) {
-            panel = panel.exact_size(least);
-        }
-        let state = self.state();
-        let mut rows = Vec::new();
-        let shown = panel.show(ui, |ui| {
-            // The top row, the state line under it, and their rule.
-            let head = size::BAR_HEIGHT + size::CONTROL_GAP + size::STATE_LINES as f32 * typeface::MICRO_LINE + 2.0;
-            let head = egui::Panel::top("settings_head")
-                .exact_size(head)
-                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::symmetric(size::INSET as i8, 0)))
-                .show(ui, |ui| self.settings_head(ui, &state));
-            let asked = head.inner;
-            let r = head.response.rect;
-            ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-            let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
-            let area = egui::Panel::bottom("fit_area").frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
-                self.fit_area(ui, &mut rows);
-                ui.min_rect().height()
-            });
-            // The area takes the height of its content (a plan line grown
-            // to two lines, a job's three) on the frame it changes, not on
-            // the next: that frame is laid out again.
-            let content = egui::Id::unique("fit_area_content");
-            let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
-            if last.is_some_and(|h| (h - area.inner).abs() > 0.5) {
-                ui.ctx().request_discard("the Fit area's height changed");
-            }
-            ui.ctx().data_mut(|d| d.insert_temp(content, area.inner));
-            let top = area.response.rect;
-            ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
-            widgets::scroll_in_the_inset(ui);
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                // Blocks, sections and their rules follow without gaps.
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let ticks = if self.fitting() { Vec::new() } else { state.ticks.clone() };
-                let mut form = Form { p: p.clone(), grid, inset: size::INSET, ticks, adjusted: self.adjusted.clone(), rows: Vec::new() };
-                self.airfoil_block(ui, &form);
-                widgets::rule(ui, &p);
-                self.settings_section(ui, &mut form, "Goal", goal_values(&self.settings), Self::goal_rows);
-                widgets::rule(ui, &p);
-                self.settings_section(ui, &mut form, "Curve", curve_values(&self.settings, self.next_continuity()), Self::curve_rows);
-                widgets::rule(ui, &p);
-                self.settings_section(ui, &mut form, "Solver", solver_values(&self.settings), Self::solver_rows);
-                rows.extend(form.rows);
-                widgets::keys_into_view(ui);
-            });
-            asked
+        let State { line, ticks } = self.state();
+        let area = |app: &mut App, ui: &mut Ui| {
+            let mut rows = Vec::new();
+            app.fit_area(ui, &mut rows);
+            rows
+        };
+        let shown = self.left_column(ui, &line, Self::settings_tools, area, |app, ui| {
+            let p = app.palette.clone();
+            let ticks = if app.fitting() { Vec::new() } else { ticks };
+            let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: size::INSET, ticks, adjusted: app.adjusted.clone(), rows: Vec::new() };
+            app.airfoil_block(ui, &form);
+            widgets::rule(ui, &p);
+            app.settings_section(ui, &mut form, "Goal", goal_values(&app.settings), Self::goal_rows);
+            widgets::rule(ui, &p);
+            app.settings_section(ui, &mut form, "Curve", curve_values(&app.settings, app.next_continuity()), Self::curve_rows);
+            widgets::rule(ui, &p);
+            app.settings_section(ui, &mut form, "Solver", solver_values(&app.settings), Self::solver_rows);
+            form.rows
         });
-        self.settings_rows = rows;
-        let rect = shown.response.rect;
-        self.sidebar_rect = rect;
-        self.column_edge(ui, rect);
+        self.settings_rows = shown.area;
+        self.settings_rows.extend(shown.body);
         // The top row's icon clicked, now that the fields have taken what
         // was typed into them: what it sets is not written over by a field,
         // and the frame drawn next, at once, shows it.
-        if let Some(action) = shown.inner {
+        if let Some(action) = shown.tools {
             match action {
                 HeadAction::RestoreDefaults => self.restore_default_settings(),
                 HeadAction::LoadSettings(row) => self.load_settings(row),
-                HeadAction::Hide => self.set_sidebar_visible(false),
             }
             ui.ctx().request_repaint();
         }
@@ -745,24 +688,17 @@ impl App {
         self.state().ticks.iter().map(|t| t.0).collect()
     }
 
-    /// The column's top row: the mode's tabs (Fitting, Mixing), Restore
-    /// default settings and Load settings ending on the control column's
-    /// edge and in the trailing slot the button that hides the column;
-    /// under it the state line. The icon clicked, which [`Self::sidebar`]
-    /// carries out once the fields are drawn.
-    fn settings_head(&mut self, ui: &mut Ui, state: &State) -> Option<HeadAction> {
+    /// The settings' own icons in the column's top `row`: Restore default
+    /// settings and Load settings, ending on the control column's edge. The
+    /// one clicked, which [`Self::sidebar`] carries out once the fields are
+    /// drawn.
+    fn settings_tools(&mut self, ui: &mut Ui, row: GridRow) -> Option<HeadAction> {
         let p = self.palette.clone();
-        let grid = SettingsGrid::of(ui.ctx());
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
-        let row = grid.row(rect);
-        let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
+        let load = row.control.with_min_x(row.control.right() - size::CONTROL_HEIGHT);
         let selected = self.settings_to_load();
         let tip = self.load_settings_tip(&selected);
         // Restore default settings just left of it, the same kind of icon.
         let restore = load.translate(Vec2::new(-(size::CONTROL_HEIGHT + size::CONTROL_GAP), 0.0));
-        // The mode's tabs where the column's name would stand.
-        self.mode_tabs(ui, Rect::from_x_y_ranges(row.label.left()..=restore.left() - size::LABEL_GAP, rect.y_range()));
         let why_not = self.restore_defaults_why_not();
         let restore_tip = why_not.unwrap_or(crate::app::restore_defaults_tip());
         let restore_name = i18n::s("window-restore-defaults");
@@ -774,14 +710,6 @@ impl App {
         if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, selected.is_ok(), load_name, &tip)).clicked() {
             asked = selected.ok().map(HeadAction::LoadSettings).or(asked);
         }
-        if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-hide-sidebar"))).clicked() {
-            asked = Some(HeadAction::Hide);
-        }
-        // The state line, as wide as the controls: at most two lines.
-        ui.add_space(size::CONTROL_GAP);
-        let reach = row.control.right() - row.label.left();
-        let galley = wrapped(ui, &state.line, reach, size::STATE_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false));
         asked
     }
 

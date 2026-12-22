@@ -6,7 +6,7 @@
 //! sheet's place. The radar chart of the weights and the airfoils mixed
 //! stand in the mix column ([`crate::mixing`], [`crate::mix_rows`]).
 
-use eframe::egui::{self, Align, Layout, Rect, RichText, Ui, Vec2};
+use eframe::egui::{self, Rect, RichText, Ui, Vec2};
 use spline_airfoil_designer::formatting::number as format_number;
 
 use crate::app::App;
@@ -25,13 +25,6 @@ const LIST_ROWS: usize = 12;
 /// The measures of a mix and of a fit: the max thickness, where it is, the
 /// max camber, where it is, the leading-edge radius.
 pub(crate) const HEADS: [&str; 5] = ["mixing-head-thickness", "mixing-head-thickness-at", "mixing-head-camber", "mixing-head-camber-at", "mixing-head-radius"];
-
-/// Runs `add` in `rect`, left to right with no spacing, centred on it.
-pub(crate) fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::left_to_right(Align::Center)));
-    child.spacing_mut().item_spacing.x = 0.0;
-    add(&mut child)
-}
 
 /// A share of the chord in percent: "12.0%".
 fn percent(v: f64) -> String {

@@ -13,8 +13,8 @@ use spline_airfoil_designer::mixing::is_cancelled;
 use crate::app::App;
 use crate::i18n;
 use crate::menu::{self, Menu};
-use crate::mix_sheet::place;
 use crate::report::{Notice, NoticeAction};
+use crate::sidebar::{place, wrapped};
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, Field, NumberFormat};
 
@@ -93,14 +93,14 @@ impl App {
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-airfoils"));
         let why = self.add_airfoil_why_not();
         let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-add-airfoil-tip"));
-        let add = crate::sidebar::place(ui, head.slot, "mix_add", |ui| {
+        let add = place(ui, head.slot, "mix_add", |ui| {
             let open = egui::Popup::is_id_open(ui.ctx(), crate::mix_sheet::add_list_id());
             widgets::popover_icon_button(ui, &p, Glyph::Plus, why.is_none(), open, 0.0, i18n::s("mixing-add-airfoil"), &tip)
         });
         self.mix.add_button = Some(add);
         let (left, right) = (head.label.left(), head.slot.right());
         if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
-            let galley = crate::sidebar::wrapped(ui, i18n::s("mixing-state-empty"), right - left, 1, p.pencil);
+            let galley = wrapped(ui, i18n::s("mixing-state-empty"), right - left, 1, p.pencil);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
             ui.painter().galley(egui::pos2(left, rect.top()), galley, p.pencil);
             ui.add_space(size::INSET);

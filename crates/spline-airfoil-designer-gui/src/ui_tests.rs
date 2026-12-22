@@ -2761,7 +2761,7 @@ fn settings_and_panels_behave_as_in_python() {
     h.run_steps(4);
     let default = least;
     assert_eq!(h.state().sidebar_rect.width(), default);
-    assert_eq!(h.state().store.float("panels/sidebar_width", 0.0) as f32, default);
+    assert_eq!(h.state().store.size("panels/sidebar_width"), None, "nothing is kept of the default");
 
     // The comb settings stay open while the plot is used.
     egui_kittest::kittest::Queryable::get_by_label(&h, "Curvature comb settings").click();
@@ -11931,7 +11931,7 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
 }
 
 /// The texts the last frame painted with the colour of their first part.
-fn painted_text_colors(h: &Harness<'static, App>) -> Vec<(String, egui::Color32)> {
+pub(crate) fn painted_text_colors(h: &Harness<'static, App>) -> Vec<(String, egui::Color32)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
@@ -11950,7 +11950,7 @@ fn painted_text_colors(h: &Harness<'static, App>) -> Vec<(String, egui::Color32)
 }
 
 /// The texts the last frame painted (those that are no widget's label).
-fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
+pub(crate) fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
     fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),

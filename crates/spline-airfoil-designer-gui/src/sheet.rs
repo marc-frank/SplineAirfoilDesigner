@@ -340,25 +340,16 @@ impl App {
         table(self, ui, log);
         // After the table, so its grab wins over the table's top pixels.
         let response = widgets::drag_rule(ui, &p, egui::Id::unique("sheet_log_rule"), rule);
+        // Kept within what the log can be, so a drag past the window's edge
+        // is remembered as the least.
+        let (least, most) = log_range(body.height());
+        self.store.follow_rule("panels/log_height", &mut self.log_height, &response, |at| (body.bottom() - at.y).clamp(least, most));
         if response.double_clicked() {
-            // Back to the share it starts with.
-            self.log_height = None;
             self.sheet_folded = false;
-            self.store.set_float("panels/log_height", -1.0);
-            self.store.set_bool("panels/sheet_folded", false);
-        } else if response.dragged() {
-            if let Some(at) = response.interact_pointer_pos() {
-                let sheet = at.y - body.top();
-                self.sheet_folded = sheet < size::SHEET_MIN_HEIGHT;
-                // Kept within what the log can be, so a drag past the
-                // window's edge is remembered as the least.
-                let (least, most) = log_range(body.height());
-                self.log_height = Some((body.bottom() - at.y).clamp(least, most));
-            }
-        } else if response.drag_stopped() {
-            if let Some(h) = self.log_height {
-                self.store.set_float("panels/log_height", f64::from(h));
-            }
+        } else if let Some(at) = response.interact_pointer_pos().filter(|_| response.dragged()) {
+            self.sheet_folded = at.y - body.top() < size::SHEET_MIN_HEIGHT;
+        }
+        if response.double_clicked() || response.drag_stopped() {
             self.store.set_bool("panels/sheet_folded", self.sheet_folded);
         }
         sheet
@@ -477,19 +468,8 @@ impl App {
             let _s = crate::perf::span("report");
             self.report_side(ui, report.with_min_x(line.right()));
             let response = widgets::drag_rule(ui, &p, egui::Id::unique("report_rule"), line);
-            if response.double_clicked() {
-                self.report_width = None;
-                self.store.set_float("panels/report_width", -1.0);
-            } else if response.dragged() {
-                if let Some(at) = response.interact_pointer_pos() {
-                    let most = (rect.width() - size::PROFILE_MIN_WIDTH).min(size::REPORT_MAX);
-                    self.report_width = Some((rect.right() - at.x).clamp(size::REPORT_MIN, most.max(size::REPORT_MIN)));
-                }
-            } else if response.drag_stopped() {
-                if let Some(w) = self.report_width {
-                    self.store.set_float("panels/report_width", f64::from(w));
-                }
-            }
+            let most = (rect.width() - size::PROFILE_MIN_WIDTH).min(size::REPORT_MAX).max(size::REPORT_MIN);
+            self.store.follow_rule("panels/report_width", &mut self.report_width, &response, |at| (rect.right() - at.x).clamp(size::REPORT_MIN, most));
             Rect::from_min_max(rect.min, egui::pos2(report.left(), rect.bottom()))
         } else {
             rect
@@ -672,19 +652,8 @@ impl App {
     fn trace_rule(&mut self, ui: &mut Ui, line: Rect, sheet: f32, bottom: f32, n: usize) {
         let p = self.palette.clone();
         let response = widgets::drag_rule(ui, &p, egui::Id::unique("trace_rule"), line);
-        if response.double_clicked() {
-            self.trace_height = None;
-            self.store.set_float("panels/trace_height", -1.0);
-        } else if response.dragged() {
-            if let Some(at) = response.interact_pointer_pos() {
-                let (least, most) = crate::trace::channel_range(sheet, n);
-                self.trace_height = Some(((bottom - at.y - size::TRACE_AXIS) / n.max(1) as f32).floor().clamp(least, most));
-            }
-        } else if response.drag_stopped() {
-            if let Some(h) = self.trace_height {
-                self.store.set_float("panels/trace_height", f64::from(h));
-            }
-        }
+        let (least, most) = crate::trace::channel_range(sheet, n);
+        self.store.follow_rule("panels/trace_height", &mut self.trace_height, &response, |at| ((bottom - at.y - size::TRACE_AXIS) / n.max(1) as f32).floor().clamp(least, most));
     }
 
     /// What the trace shows of the shown run beside its curve: its state,

@@ -178,10 +178,11 @@ pub struct App {
     pub mode: crate::mixing::Mode,
     /// The mix of the session (crate::mixing).
     pub mix: crate::mixing::MixState,
-    /// Where the sidebar was on the last frame (its fields are settings).
+    /// Where the left column was on the last frame, in either mode; nowhere
+    /// while it is hidden.
     pub sidebar_rect: egui::Rect,
-    /// Put the sidebar back to its default width on the next frame.
-    pub reset_sidebar: bool,
+    /// The left column's width as the user dragged it.
+    pub sidebar_width: Option<f32>,
     /// Where the regions of the body were on the last frame.
     pub regions: crate::sheet::Regions,
     /// The drop overlay's line as last drawn: what a drop of the files
@@ -345,13 +346,13 @@ impl App {
         let mix = crate::mixing::MixState::new(crate::grid::Grid::kept(&crate::mix_list::MIXES, &store));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let mode = crate::mixing::Mode::from_value(&store.string("panels/mode", "fitting"));
-        let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
-        let (report_width, log_height) = (stored_size("panels/report_width"), stored_size("panels/log_height"));
+        let (report_width, log_height) = (store.size("panels/report_width"), store.size("panels/log_height"));
+        let sidebar_width = store.size("panels/sidebar_width");
         let report_column = store.bool("panels/report", true);
         let report_tab = store.int("report/tab", 0).clamp(0, 1) as usize;
         let point_kind = store.int("report/points", 0).clamp(0, 1) as usize;
         let sheet_folded = store.bool("panels/sheet_folded", false);
-        let (trace_height, trace_folded) = (stored_size("panels/trace_height"), store.bool("panels/trace_folded", false));
+        let (trace_height, trace_folded) = (store.size("panels/trace_height"), store.bool("panels/trace_folded", false));
         let mut settings = Settings::default();
         if let Some(kept) = store.value("sidebar") {
             settings.restore(&Values::from_json(kept, &settings.values()));
@@ -404,7 +405,7 @@ impl App {
             mode,
             mix,
             sidebar_rect: egui::Rect::NOTHING,
-            reset_sidebar: false,
+            sidebar_width,
             regions: Default::default(),
             drop_said: None,
             convergence_seen: None,
@@ -844,30 +845,6 @@ impl App {
         self.before = self.settings.clone();
     }
 
-    /// The right edge of the left column, just drawn over `rect` in `ui`
-    /// (the settings or the mix, one egui panel): its width is kept once
-    /// the pointer is up, a double-click on egui's handle there puts the
-    /// default width back, and the handle shows the keys by the edge line in
-    /// the edge grey.
-    pub fn column_edge(&mut self, ui: &egui::Ui, rect: egui::Rect) {
-        let ctx = ui.ctx();
-        let stored = self.store.float("panels/sidebar_width", -1.0) as f32;
-        if !ctx.input(|i| i.pointer.any_down()) && rect.width() > 0.0 && (stored - rect.width()).abs() > 0.5 {
-            self.store.set_float("panels/sidebar_width", f64::from(rect.width()));
-        }
-        // The id egui's panel gives its handle.
-        let Some(handle) = ctx.read_response(ui.make_persistent_id("sidebar").with("__resize")) else { return };
-        if handle.has_focus() {
-            ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(crate::theme::Line::Thin.width(), self.palette.edge));
-        }
-        // Not the handle's own double-click: the log's rows, over its outer
-        // half, take the clicks there. A dialog over it has the pointer.
-        if handle.contains_pointer() && ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
-            self.reset_sidebar = true;
-            ctx.request_repaint();
-        }
-    }
-
     /// Shows or hides the project explorer; kept between sessions.
     pub fn set_explorer_visible(&mut self, visible: bool) {
         self.explorer_visible = visible;
@@ -906,12 +883,7 @@ impl App {
     /// Whether the control that has the keys is in the left column shown:
     /// the settings column in Fitting, the mix column in Mixing.
     fn keys_in_left_column(&self, ctx: &egui::Context) -> bool {
-        let column = match self.mode {
-            crate::mixing::Mode::Fitting => Some(self.sidebar_rect),
-            crate::mixing::Mode::Mixing => self.mix.column_rect,
-        };
-        let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
-        self.sidebar_visible && column.zip(focused).is_some_and(|(c, r)| c.contains(r.rect.center()))
+        ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()))
     }
 
     /// Whether a weight of a stored mix is typed and not taken yet: a
@@ -1169,9 +1141,7 @@ impl App {
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).
-        let in_settings =
-            ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()));
-        if fitting_view && (!typing || in_settings) {
+        if fitting_view && (!typing || self.keys_in_left_column(ctx)) {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
                 (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);
@@ -1895,6 +1865,7 @@ impl eframe::App for App {
         } else {
             self.body(ui);
         }
+        self.column_edge(ui);
         self.drop_overlay(&ctx);
         if mixing {
             self.mix_column_popup(&ctx);
