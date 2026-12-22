@@ -193,6 +193,16 @@ pub fn available(key: &str) -> bool {
     !(cfg!(target_arch = "wasm32") && BROWSERS_OWN.contains(&key))
 }
 
+/// `key` where this copy of the app has it ([`available`]), else "": what
+/// a menu's item or a button writes beside its text.
+pub fn shown(key: &str) -> &str {
+    if available(key) {
+        key
+    } else {
+        ""
+    }
+}
+
 /// The groups' keys that this copy has and that match `filter` (every word
 /// of it in the action, the key as shown or the key in English),
 /// group by group, in the active language; groups with none left out.
@@ -241,8 +251,8 @@ mod tests {
                 assert!(is_listed(key), "the menus' key {key:?} is not in the Keyboard shortcuts window");
             }
         }
-        for wrapped in menus.match_indices("browsers_own(\"") {
-            let rest = &menus[wrapped.0 + "browsers_own(\"".len()..];
+        for wrapped in menus.match_indices("keys::shown(\"") {
+            let rest = &menus[wrapped.0 + "keys::shown(\"".len()..];
             let key = &rest[..rest.find('"').unwrap()];
             seen += 1;
             assert!(is_listed(key), "{key}");
