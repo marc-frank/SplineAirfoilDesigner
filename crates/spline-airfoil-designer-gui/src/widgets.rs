@@ -44,7 +44,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
     // clear of the word, its underline and the next tab.
     let room = size::CELL_PADDING;
     for (i, name) in names.iter().enumerate() {
-        let galley = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(typeface::BASE), p.ink);
+        let galley = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(typeface::BASE), egui::Color32::PLACEHOLDER);
         ui.add_space(-room);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 2.0 * room, size::CONTROL_HEIGHT), Sense::click());
         ui.add_space(-room);

@@ -19019,3 +19019,28 @@ fn nothing_fades_in() {
         assert_eq!(ctx.style_of(theme).animation_time, 0.0);
     }
 }
+
+
+/// Of a block's tabs the current one is ink and the others pencil, ink
+/// under the pointer (review finding 338).
+#[test]
+fn a_tab_that_is_not_current_is_in_pencil() {
+    let mut h = harness();
+    h.run_steps(2);
+    // The colour the word is painted in.
+    let color = |h: &Harness<'static, App>, word: &str, at: egui::Rect| {
+        h.output().shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == word && at.contains(t.pos + t.galley.size() / 2.0) => {
+                let laid = t.galley.job.sections[0].format.color;
+                Some(if laid == egui::Color32::PLACEHOLDER { t.fallback_color } else { laid })
+            }
+            _ => None,
+        })
+    };
+    let (ink, pencil) = (h.state().palette.ink, h.state().palette.pencil);
+    let (fitting, mixing) = (rects_of(&h, "Fitting")[0], rects_of(&h, "Mixing")[0]);
+    assert_eq!(color(&h, "Fitting", fitting), Some(ink), "the current one");
+    assert_eq!(color(&h, "Mixing", mixing), Some(pencil), "the other");
+    hover_at(&mut h, mixing.center());
+    assert_eq!(color(&h, "Mixing", mixing), Some(ink), "under the pointer");
+}
