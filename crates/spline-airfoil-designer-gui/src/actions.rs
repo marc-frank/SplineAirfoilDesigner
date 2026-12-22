@@ -2041,7 +2041,7 @@ impl App {
         // What its runs lack is measured in the background.
         self.start_measuring();
         // The table's first run is selected, as by a click on it: it shows
-        // in the plots, on its airfoil, and in the info box. A project
+        // in the plots, on its airfoil, and in the report column. A project
         // without runs shows its first airfoil.
         let first = self.first_row();
         if let Some(key) = first.as_ref().map(|(_, run)| run.airfoil).or(first_airfoil) {
