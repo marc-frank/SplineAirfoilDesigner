@@ -1787,6 +1787,8 @@ QSettings key `recent_files` (a single string read back is treated as a one-item
 
 Ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as Edit > Paste airfoil's tooltip does (19.3)]. If the clipboard has supported file URLs (as 19.11.2), `open_path` the first. Else take its text (empty if none), `parse_airfoil_text(text)` (an exception counts as no coordinates). Fewer than `MIN_PASTED_POINTS = 5` coordinates: status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`, error chime. Else `set_airfoil(coords, filename="", name=content_name or "Pasted airfoil", precision=precision or 6, verb="Pasted")`. Pasted airfoils are not added to recent files. [Rust: through the load window (19.11.1), and with the decimals the values use: a text of whole numbers, as of a drawing in millimetres, has 0 decimals, and its automatic tolerance is one unit of the last decimal, not 1e-6 in its units.]
 
+[Rust: a text that is the path of a `.dat` or project file which exists opens that file. On Windows only a path on a drive counts (`C:\foils\e387.dat`): looking for a file on a server (`\\host\share\e387.dat`) signs the user in to that server, and a web page can put such a text on the clipboard. Any other path is a text without coordinates; a file on a server opens with the picker or by dropping it.]
+
 [Rust: A focused text or number field handles its own paste. On the desktop Ctrl+C and Ctrl+V use the system clipboard.]
 
 #### 19.11.5 New NACA airfoil

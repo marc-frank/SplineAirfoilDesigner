@@ -1,7 +1,7 @@
 //! Opening, creating, saving and exporting airfoils, fits and projects.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -752,6 +752,17 @@ fn saved(path: &Path) -> String {
     tf(id, &[("path", path.display().to_string().into())])
 }
 
+/// The file a pasted text names, if it names one the app opens. On Windows
+/// only a path on a drive does ("C:\foils\e387.dat"): looking for a file
+/// on a server (`\\host\share\e387.dat`) signs the user in to that
+/// server, and a web page can put such a text on the clipboard. A file on a
+/// server opens with the picker or by dropping it.
+fn pasted_path(text: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(text.trim().trim_matches('"'));
+    let on_a_drive = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)));
+    ((extension(&path) == ".dat" || is_project(&path)) && (on_a_drive || !cfg!(windows))).then_some(path)
+}
+
 /// Why a file is not opened while a fit runs.
 fn fit_runs_open() -> &'static str {
     i18n::s("actions-fit-runs-open")
@@ -1274,9 +1285,8 @@ impl App {
         if self.refused(Command::Paste) {
             return;
         }
-        let as_path = PathBuf::from(text.trim().trim_matches('"'));
-        if (extension(&as_path) == ".dat" || is_project(&as_path)) && as_path.is_file() {
-            return self.open_path(&as_path);
+        if let Some(path) = pasted_path(text).filter(|path| path.is_file()) {
+            return self.open_path(&path);
         }
         match read_airfoil_text(text, None) {
             Ok(Some(parsed)) if parsed.coords.len() >= MIN_PASTED_POINTS => {
@@ -2708,6 +2718,33 @@ fn chord_decimals(chord: f64) -> i32 {
         ((6.0 - chord.log10()) - 1e-9).ceil().max(0.0) as i32
     } else {
         6
+    }
+}
+
+/// A pasted text is looked for as a file on Windows only on a drive, in
+/// every way Windows writes one; the ways it writes a place on a server or
+/// a device, and a path without a drive, are none.
+#[cfg(all(test, windows))]
+#[test]
+fn a_pasted_text_names_a_file_on_a_drive_only() {
+    for text in [r"C:\foils\e387.dat", r#""C:\foils\e387.dat""#, "c:/foils/E387.DAT", r"\\?\C:\foils\wing.splineairfoil", "Z:\\wing.asfproj\r\n"] {
+        assert!(pasted_path(text).is_some(), "{text}");
+    }
+    for text in [
+        r"\\host\share\e387.dat",
+        "//host/share/e387.dat",
+        r"\/host/share\e387.dat",
+        r"\\host@80\share\wing.splineairfoil",
+        r"\\?\UNC\host\share\e387.dat",
+        r"\\.\UNC\host\share\e387.dat",
+        r"\??\UNC\host\share\e387.dat",
+        r"\\?\GLOBALROOT\Device\Mup\host\share\e387.dat",
+        r"\foils\e387.dat",
+        "e387.dat",
+        r"C:\foils\e387.txt",
+        "e387\n1 0\n0 0\n",
+    ] {
+        assert_eq!(pasted_path(text), None, "{text}");
     }
 }
 
