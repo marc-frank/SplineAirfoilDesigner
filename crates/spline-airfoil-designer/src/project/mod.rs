@@ -96,13 +96,15 @@ fn platform() -> String {
 // ---------------------------------------------------------------------------
 // Files
 
-/// Says why `path` cannot be written over, when it is read-only.
+/// Says that the file at `path` is read-only, when this user may not write
+/// it: a save puts a new file in its place, for which the system asks only
+/// for rights in the folder.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn check_writable(path: &Path) -> Result<()> {
-    if let Ok(meta) = std::fs::metadata(path) {
-        if meta.permissions().readonly() {
-            crate::bail!("{}", crate::i18n::tf("core-file-read-only", &[("path", path.display().to_string().into())]));
-        }
+fn check_writable(path: &Path) -> Result<()> {
+    // Opened for writing, not emptied or written.
+    let refused = |e: std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    if path.is_file() && std::fs::OpenOptions::new().write(true).open(path).is_err_and(refused) {
+        crate::bail!("{}", crate::i18n::tf("core-file-read-only", &[("path", path.display().to_string().into())]));
     }
     Ok(())
 }
@@ -142,8 +144,9 @@ pub struct FileSink {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl FileSink {
-    /// Begins saving to `path`. A read-only target is refused here, before
-    /// anything is written, as is a folder where no file can be made.
+    /// Begins saving to `path`. A target this user may not write is refused
+    /// here, before anything is written, as is a folder where no file can
+    /// be made.
     pub fn create(path: &Path) -> Result<Self> {
         check_writable(path)?;
         let path = if path.is_symlink() { std::fs::canonicalize(path).map_err(io_error)? } else { path.to_path_buf() };
@@ -279,6 +282,23 @@ mod tests {
         write_whole(&link, b"newer", false).unwrap();
         assert!(link.is_symlink());
         assert_eq!((std::fs::read(&path).unwrap(), mode(&path)), (b"newer".to_vec(), 0o640));
+    }
+
+    /// On Linux and macOS a file this user may not write is refused, also
+    /// where others may write it and the folder would let it be replaced
+    /// (review finding 213). (As root, who may write any file, this fails.)
+    #[cfg(unix)]
+    #[test]
+    fn a_file_this_user_may_not_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wing.splineairfoil");
+        std::fs::write(&path, "a colleague's").unwrap();
+        for mode in [0o464, 0o444] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(write_whole(&path, b"mine", true).unwrap_err().0, format!("{} is read-only.", path.display()), "{mode:o}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"a colleague's");
+        }
     }
 
     /// A file's mark changes where something writes it, in its length or
