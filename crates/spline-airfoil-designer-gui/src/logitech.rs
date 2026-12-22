@@ -114,26 +114,28 @@ struct Reports {
     sign: f64,
     notches: f64,
     last: Option<Instant>,
-    streak_sign: f64,
+    /// The sign of the last report, and when it last changed within the
+    /// time a Windows step may be late: for that time again a step can be
+    /// of the way before.
+    way: f64,
+    reversed: Option<Instant>,
     aligned: bool,
 }
 
 impl Default for Reports {
     fn default() -> Self {
-        Self { ready: false, sign: 1.0, notches: 0.0, last: None, streak_sign: 0.0, aligned: false }
+        Self { ready: false, sign: 1.0, notches: 0.0, last: None, way: 0.0, reversed: None, aligned: false }
     }
 }
 
 impl Reports {
     fn push(&mut self, notches: f64, now: Instant) {
         let delta = notches * self.sign;
-        let s = delta.signum();
-        if self.last.is_some_and(|t| now.saturating_duration_since(t) < ECHO) && self.streak_sign != 0.0 && self.streak_sign != s {
-            // A reversal within the echo window makes echo sign matching ambiguous.
-            self.streak_sign = 0.0;
-        } else if self.streak_sign == 0.0 || self.last.is_none_or(|t| now.saturating_duration_since(t) >= ECHO) {
-            self.streak_sign = s;
+        let way = delta.signum();
+        if way != self.way && self.last.is_some_and(|t| now.saturating_duration_since(t) < ECHO) {
+            self.reversed = Some(now);
         }
+        self.way = way;
         self.notches += delta;
         self.last = Some(now);
     }
@@ -149,16 +151,18 @@ impl Reports {
     }
 
     /// Match software scroll inversion if Windows delivers an echo with the
-    /// opposite sign during a clean monotonic turn. Returns `true` if flipped.
-    fn align_with_echo(&mut self, echo: f32) -> bool {
-        if self.aligned || self.streak_sign == 0.0 || echo == 0.0 {
+    /// opposite sign and the wheel was not reversed within [`ECHO`]. Returns
+    /// `true` if flipped.
+    fn align_with_echo(&mut self, echo: f32, now: Instant) -> bool {
+        let reversed = self.reversed.is_some_and(|t| now.saturating_duration_since(t) < ECHO);
+        if self.aligned || reversed || self.way == 0.0 || echo == 0.0 {
             return false;
         }
         let expected = f64::from(echo).signum();
         self.aligned = true;
-        if expected != self.streak_sign {
+        if expected != self.way {
             self.sign = -self.sign;
-            self.streak_sign = expected;
+            self.way = expected;
             true
         } else {
             false
@@ -267,12 +271,12 @@ impl Session {
         if echo_x.is_some() || echo_y.is_some() {
             let mut locked = self.reports.lock().unwrap();
             if let Some(echo) = echo_x {
-                if locked[X].align_with_echo(echo) {
+                if locked[X].align_with_echo(echo, now) {
                     x.notches = -x.notches;
                 }
             }
             if let Some(echo) = echo_y {
-                if locked[Y].align_with_echo(echo) {
+                if locked[Y].align_with_echo(echo, now) {
                     y.notches = -y.notches;
                 }
             }
@@ -609,6 +613,29 @@ mod tests {
         let mut next = RawInput::default();
         session.merge(&ctx, &mut next, now + Duration::from_millis(100));
         assert!(matches!(next.events.as_slice(), [Event::MouseWheel { delta, .. }] if (delta.x - 1.0 / 6.0).abs() < 1e-6));
+    }
+
+    /// A Windows step that comes late, after the wheel was reversed, says
+    /// nothing about software that inverts the wheel, however many reports
+    /// followed the reversal; one after a clean run does.
+    #[test]
+    fn a_late_windows_step_after_a_reversal_inverts_nothing() {
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        let mut session = Session::default();
+        session.reports.lock().unwrap()[Y].ready = true;
+        let mut turn = |notches: f64, windows: Option<f32>, ms: u64| {
+            let t = now + Duration::from_millis(ms);
+            session.reports.lock().unwrap()[Y].push(notches, t);
+            let mut input = RawInput { events: windows.map(line).into_iter().collect(), ..Default::default() };
+            session.merge(&ctx, &mut input, t).unwrap()
+        };
+        assert!(turn(0.125, None, 0) > 0.0);
+        assert!(turn(-0.125, None, 10) < 0.0);
+        assert!(turn(-0.125, None, 18) < 0.0);
+        assert!(turn(-0.125, Some(1.0), 20) < 0.0, "the step of the way up");
+        assert!(turn(-0.125, None, 40) < 0.0);
+        assert!(turn(-0.125, Some(1.0), 61) > 0.0, "50 ms after the reversal the step is of this way");
     }
 
     #[test]
