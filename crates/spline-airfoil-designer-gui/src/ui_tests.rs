@@ -20569,6 +20569,9 @@ fn shown_columns_ends_inside_a_low_window() {
             click_at(&mut h, item.center().x, item.center().y);
             h.run_steps(3);
             assert!(h.state().explorer.grid.hidden.contains(&date), "{said}");
+            // The list stays open; Escape closes it.
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run_steps(3);
             let app = h.state_mut();
             app.explorer.grid.set_hidden(&mut app.store, date, false);
             app.explorer.grid.order.reverse();
@@ -20906,7 +20909,12 @@ fn a_column_heads_menu_is_a_menu_as_the_others() {
         h.run_steps(3);
     };
     choose(&mut h, "Roughness");
-    assert!(!shown(&h, roughness) && !egui::Popup::is_any_open(&h.ctx), "Roughness hidden, the menu closed");
+    assert!(!shown(&h, roughness), "Roughness hidden");
+    // The list stays open to choose more; Escape closes it.
+    assert!(egui::Popup::is_any_open(&h.ctx), "the menu stays open");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Escape closed the menu");
     key(&mut h, egui::Key::R, egui::Modifiers::ALT);
     h.run_steps(2);
     key(&mut h, egui::Key::S, egui::Modifiers::NONE);
@@ -23221,4 +23229,28 @@ fn a_letter_chooses_in_the_submenu_that_is_open() {
     let now = (app.trace.is_on(crate::trace::Channel::Deviation), app.explorer_visible);
     h.state_mut().set_language(crate::i18n::Language::English);
     assert_eq!(now, (!on, log), "Ansicht, Verlauf, Abweichung; the log as it was");
+}
+
+/// The list of the columns stays open as they are chosen, so several can be
+/// shown or hidden in turn; Reset column order, a command, closes it.
+/// Review finding 96.
+#[test]
+fn shown_columns_stays_open_to_choose_several() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 1100.0);
+    let named = |name: &str| crate::runs::column_named(name).unwrap();
+    key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+    h.run_steps(2);
+    key(&mut h, egui::Key::S, egui::Modifiers::NONE);
+    h.run_steps(4);
+    for name in ["Roughness", "Date"] {
+        h.query_all_by_role_and_label(egui::accesskit::Role::Button, name).last().expect("the column's item").click();
+        h.run_steps(3);
+        assert!(h.state().explorer.grid.hidden.contains(&named(name)), "{name} hidden");
+        assert!(h.query_by_label("Reset column order").is_some(), "the list is open after {name}");
+    }
+    shot(&mut h, "shown_columns_two_hidden");
+    h.get_by_label("Reset column order").click();
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Reset column order closed the menus");
 }

@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 
-use eframe::egui::containers::menu::MenuState;
+use eframe::egui::containers::menu::{MenuConfig, MenuState};
 use eframe::egui::{self, Key, Modifiers, Ui};
 
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -16,8 +16,8 @@ type Text = Cow<'static, str>;
 /// A menu whose items each do an `A`.
 pub(crate) struct Menu<A> {
     entries: Vec<Entry<A>>,
-    /// The first so many scroll ([`Menu::scrolls`]).
-    scrolled: usize,
+    /// The first so many are a list ([`Menu::list`]).
+    listed: usize,
 }
 
 struct Entry<A> {
@@ -44,7 +44,7 @@ enum Does<A> {
 
 impl<A> Menu<A> {
     pub(crate) fn new() -> Self {
-        Menu { entries: Vec::new(), scrolled: 0 }
+        Menu { entries: Vec::new(), listed: 0 }
     }
 
     fn with(mut self, text: Text, key: &'static str, does: Does<A>) -> Self {
@@ -92,10 +92,11 @@ impl<A> Menu<A> {
         self.last(|e| e.tip = Some(tip.into()))
     }
 
-    /// The entries so far scroll where the window is too low for the menu;
-    /// those after them are always in view.
-    pub(crate) fn scrolls(mut self) -> Self {
-        self.scrolled = self.entries.len();
+    /// The entries so far are a list to choose several of: one chosen
+    /// leaves the menu open, and they scroll where the window is too low
+    /// for the menu; those after them are always in view.
+    pub(crate) fn list(mut self) -> Self {
+        self.listed = self.entries.len();
         self
     }
 
@@ -114,21 +115,21 @@ impl<A> Menu<A> {
                 Does::Rule => Does::Rule,
             },
         });
-        Menu { entries: entries.collect(), scrolled: self.scrolled }
+        Menu { entries: entries.collect(), listed: self.listed }
     }
 
     /// Draws the menu's items in `ui`, the inside of a menu's popup; what
-    /// the one chosen does, which closes the menu. Letters choose items
-    /// only while no submenu of the menu is open: then they are the
-    /// submenu's.
+    /// the one chosen does, which closes the menu, but for one of a list
+    /// ([`Menu::list`]). Letters choose items only while no submenu of the
+    /// menu is open: then they are the submenu's.
     pub(crate) fn show(self, ui: &mut Ui, p: &Palette) -> Option<A> {
         let columns = Columns::of(ui, &self.entries);
         let letters = MenuState::from_ui(ui, |state, _| state.open_item.is_none());
         let mut list = self.entries;
-        let under = list.split_off(self.scrolled);
-        let draw = |ui: &mut Ui, entries: Vec<Entry<A>>| entries.into_iter().fold(None, |chosen, entry| columns.show(ui, p, entry, letters).or(chosen));
+        let under = list.split_off(self.listed);
+        let draw = |ui: &mut Ui, entries: Vec<Entry<A>>, closes: bool| entries.into_iter().fold(None, |chosen, entry| columns.show(ui, p, entry, letters, closes).or(chosen));
         if list.is_empty() {
-            return draw(ui, under);
+            return draw(ui, under, true);
         }
         // The window's height within the menu's margins and border, however
         // little of it is below the entry that opens the menu, which moves
@@ -137,11 +138,11 @@ impl<A> Menu<A> {
         ui.set_max_height(room);
         let below: f32 = under.iter().map(|e| if matches!(e.does, Does::Rule) { size::MENU_SEPARATOR } else { Columns::ROW }).sum();
         let chosen = egui::ScrollArea::vertical().max_height(room - below).show(ui, |ui| {
-            let chosen = draw(ui, list);
+            let chosen = draw(ui, list, false);
             crate::widgets::keys_into_view(ui);
             chosen
         });
-        draw(ui, under).or(chosen.inner)
+        draw(ui, under, true).or(chosen.inner)
     }
 }
 
@@ -199,8 +200,8 @@ impl Columns {
     }
 
     /// Draws `entry`; what it does where it is chosen, also by its letter
-    /// while `letters` holds.
-    fn show<A>(&self, ui: &mut Ui, p: &Palette, entry: Entry<A>, letters: bool) -> Option<A> {
+    /// while `letters` holds, which closes the menu where `closes` does.
+    fn show<A>(&self, ui: &mut Ui, p: &Palette, entry: Entry<A>, letters: bool, closes: bool) -> Option<A> {
         let Entry { text, key, check, why_not, tip, does } = entry;
         let (width, enabled) = (self.width, why_not.is_none());
         let letter_pressed = |ui: &Ui| letters && access_key_pressed(ui, &text);
@@ -238,7 +239,11 @@ impl Columns {
                 // The entry draws itself as an item does; the button is the
                 // submenu's way in.
                 let button = egui::Button::new("").frame(false).min_size(egui::vec2(width, Self::ROW));
-                let (button, inner) = egui::containers::menu::SubMenuButton::from_button(button).ui(ui, |ui| menu.show(ui, p));
+                let mut entry = egui::containers::menu::SubMenuButton::from_button(button);
+                if menu.listed > 0 {
+                    entry = entry.config(MenuConfig::find(ui).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside));
+                }
+                let (button, inner) = entry.ui(ui, |ui| menu.show(ui, p));
                 draw(ui, &button, inner.is_some());
                 chevron(ui, button.rect);
                 if letter_pressed(ui) {
@@ -256,7 +261,9 @@ impl Columns {
                 }
                 match does {
                     Does::Action(action) if clicked => {
-                        ui.close();
+                        if closes {
+                            ui.close();
+                        }
                         return Some(action);
                     }
                     Does::Submenu(_) => chevron(ui, rect),
