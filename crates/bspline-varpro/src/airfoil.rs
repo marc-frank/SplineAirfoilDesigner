@@ -748,11 +748,8 @@ fn radius_at(curves: &[BSpline], top: &LeadingEdge) -> f64 {
             curvature(&before).max(curvature(&after))
         }
     };
-    if kappa > 0.0 {
-        1.0 / kappa
-    } else {
-        f64::INFINITY
-    }
+    // Infinite for zero curvature, NaN for one that is no number.
+    1.0 / kappa
 }
 
 /// The integrals of `rate` along a curve, from its start to each of `samples`
@@ -1774,5 +1771,16 @@ mod tests {
         let (points, junctions) = resample_with_junctions(&halves, 100).unwrap();
         assert_eq!(points[junctions[0]], halves[0].end());
         assert!(points.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    /// A leading edge where the curve stands still in no direction that can
+    /// be told, its curvature no number, has a radius that is none either.
+    #[test]
+    fn a_radius_without_a_curvature_is_no_number() {
+        let line = BSpline::uniform(2, vec![Vec2::zeros(), Vec2::zeros(), Vec2::zeros()]).unwrap();
+        let top = LeadingEdge { section: 0, parameter: 0.5, point: Vec2::zeros(), junction: None };
+        assert!(radius_at(&[line], &top).is_nan());
+        let straight = BSpline::uniform(2, vec![Vec2::zeros(), Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]).unwrap();
+        assert_eq!(radius_at(&[straight], &top), f64::INFINITY);
     }
 }

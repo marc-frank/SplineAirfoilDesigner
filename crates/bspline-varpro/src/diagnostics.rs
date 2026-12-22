@@ -600,12 +600,13 @@ pub struct Fairness {
 /// ([`largest_between`]), and every peak of `|κ|` they show where it rises
 /// beside the sample before and falls beside the one after
 /// ([`with_peaks`]). A peak no sample shows, or one with another turn
-/// within a step of it, can still be missed.
+/// within a step of it, can still be missed. Of a curve that is no number
+/// (a diverged fit) they are no numbers either.
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
     let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let roughness = curves.iter().map(roughness).sum();
-    let mut max_curvature_slope: f64 = 0.0;
+    let mut max_curvature_slope = f64::NAN;
     for (curve, grid) in curves.iter().zip(&grids) {
         let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
         let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
@@ -808,7 +809,7 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f6
             with_peaks(c, grid, kappa)
         })
         .unzip();
-    let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NEG_INFINITY, f64::max);
+    let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NAN, f64::max);
     let threshold = (MIN_AMPLITUDE * max_curvature).max(noise);
     (grids, kappas, threshold, max_curvature)
 }
@@ -2049,5 +2050,23 @@ mod tests {
         let largest = curve.knots[4..6].iter().map(|&u| limit(u)).fold(0.0, f64::max);
         let (one, other) = (fairness(&[curve.clone()]).max_curvature_slope, fairness(&[back]).max_curvature_slope);
         assert!((one - largest).abs() < 1e-9 && (other - largest).abs() < 1e-9, "{one} {other} {largest}");
+    }
+
+    /// A curve that is no number has no largest curvature and no largest
+    /// slope of it: neither is minus infinity or 0, which would sort
+    /// before every good fit.
+    #[test]
+    fn a_curve_that_is_no_number_has_no_largest_curvature() {
+        let diverged = BSpline::uniform(5, vec![Vec2::new(f64::NAN, f64::NAN); 8]).unwrap();
+        for curves in [vec![diverged.clone()], vec![diverged.clone(), diverged]] {
+            let f = fairness(&curves);
+            assert!(f.max_curvature.is_nan() && f.max_curvature_slope.is_nan() && f.roughness.is_nan(), "{f:?}");
+            assert_eq!((f.curvature_extrema, curvature_inflections(&curves).len()), (0, 0));
+            assert!(crate::airfoil::leading_edge_radius(&curves).is_nan(), "{}", crate::airfoil::leading_edge_radius(&curves));
+        }
+        // Of a straight line both are 0.
+        let line = BSpline::uniform(2, vec![Vec2::zeros(), Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]).unwrap();
+        let f = fairness(&[line]);
+        assert_eq!((f.max_curvature, f.max_curvature_slope), (0.0, 0.0));
     }
 }
