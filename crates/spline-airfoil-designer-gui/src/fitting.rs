@@ -585,8 +585,9 @@ impl App {
     }
 
     /// The refits of the running tolerance search in the runs plot, against
-    /// the tolerance's metric (`y`).
-    fn show_live_refits(&mut self, refits: &[crate::job::Refit], tolerance: f64, y: &str) {
+    /// the tolerance's metric (`y`). The `first` drawn fit the range to
+    /// them; after that a view the user moved stays.
+    fn show_live_refits(&mut self, refits: &[crate::job::Refit], tolerance: f64, y: &str, first: bool) {
         let mut points: Vec<[f64; 2]> = refits.iter().map(crate::job::Refit::point).collect();
         let latest = *points.last().expect("at least one refit");
         points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
@@ -600,7 +601,7 @@ impl App {
         c.tolerance = Some(tolerance);
         c.labels.clear();
         let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);
-        c.set(points, unique);
+        c.set(points, unique, None, !first);
         c.marked = vec![latest];
         self.explorer.forget_points();
     }
@@ -634,8 +635,8 @@ impl App {
         if let (Some(Running::Fit(job)), Some(tolerance)) = (self.running.as_mut(), tolerance) {
             let refits = job.live.refits();
             if refits.len() != job.shown_refits {
-                job.shown_refits = refits.len();
-                self.show_live_refits(&refits, tolerance, &metric_name(metric));
+                let first = std::mem::replace(&mut job.shown_refits, refits.len()) == 0;
+                self.show_live_refits(&refits, tolerance, &metric_name(metric), first);
             }
         }
         if !self.running.as_mut().unwrap().job().finished() {
@@ -1079,8 +1080,7 @@ impl App {
         c.y_ticks = None;
         c.tolerance = None;
         c.labels.clear();
-        c.hold_moved = self.explorer.follow.active();
-        c.set_planned(points, unique, Some(plan));
+        c.set(points, unique, Some(plan), self.explorer.follow.active());
         c.marked.clear();
         self.explorer.forget_points();
     }
