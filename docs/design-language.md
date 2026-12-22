@@ -1395,8 +1395,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the values it rules out show unchecked, in pencil; the table is filtered
   once it is kept. A click outside, a sort button and Enter on another
   control of the popup close it and keep the condition typed, as Keep
-  matching does; Esc closes it and drops what was typed, as in a field;
-  Clear filter drops it too. A condition kept on a column that has one
+  matching does; the rows stay in their places until the mouse button is
+  up, so that the click ends on the run or the head it began on. Esc
+  closes it and drops what was typed, as in a field; Clear filter drops
+  it too. A condition kept on a column that has one
   already joins it: both must hold, and the token says both ("Max
   deviation < 1e-04 > 1e-06").
 - **Empty**: without a project "Every fit is kept here as a run, to

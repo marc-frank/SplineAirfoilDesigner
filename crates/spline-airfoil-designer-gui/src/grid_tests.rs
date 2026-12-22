@@ -283,6 +283,65 @@ fn a_click_within_one_frame_opens_and_closes_a_drop_down() {
     assert_eq!(open(&h), Some(column), "in the Chart");
 }
 
+/// A click on a funnel leaves the drop-down that is open, so it keeps the
+/// condition typed there, also where its press and release fall into one
+/// frame; on another column's it opens that one's.
+#[test]
+fn a_funnel_clicked_keeps_the_condition_typed() {
+    let mut h = three_fits();
+    let [column, other] = ["Control points", "Max deviation"].map(|name| crate::runs::column_named(name).unwrap());
+    for (at, opened) in [(column, None), (other, Some(other))] {
+        for one_frame in [true, false] {
+            let at = funnel(&h, at);
+            let anchor = head(&h, column);
+            h.state_mut().explorer.grid.open_popup(column, anchor);
+            h.run_steps(3);
+            h.input_mut().events.push(egui::Event::Text("<12".into()));
+            h.run_steps(2);
+            if one_frame {
+                click_in_one_frame(&mut h, at);
+            } else {
+                click_at(&mut h, at.x, at.y);
+            }
+            h.run_steps(2);
+            assert_eq!(open(&h), opened, "one frame: {one_frame}");
+            assert_eq!(h.state().explorer.grid.filters.said.get(&column).map(String::as_str), Some("<12"), "one frame: {one_frame}");
+            assert_eq!(h.state_mut().table().passed, 2);
+            h.state_mut().explorer.grid.close_popup();
+            h.state_mut().clear_filters();
+            h.run_steps(3);
+        }
+    }
+}
+
+/// The click that leaves a drop-down ends on what it began on: on the row
+/// of a run it selects that run, though the condition it keeps moves the
+/// rows under the pointer, and hides them.
+#[test]
+fn a_click_that_leaves_a_drop_down_selects_the_run_it_is_on() {
+    let mut h = three_fits();
+    let column = crate::runs::column_named("Control points").unwrap();
+    let table = h.state_mut().table();
+    let runs: Vec<u32> = table.order.iter().filter_map(|row| if let Row::Run(n) = row { Some(*n) } else { None }).collect();
+    let points = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().spline_config.num_control_points;
+    let (last, first) = (*runs.last().unwrap(), runs[0]);
+    for (clicked, keeps) in [(last, points(&h, last)), (last, points(&h, first))] {
+        let anchor = head(&h, column);
+        h.state_mut().explorer.grid.open_popup(column, anchor);
+        h.run_steps(3);
+        h.input_mut().events.push(egui::Event::Text(format!("={keeps}")));
+        h.run_steps(2);
+        click_run(&mut h, clicked, egui::PointerButton::Primary, NONE);
+        assert_eq!(open(&h), None);
+        assert_eq!(h.state().shown_run(), Some(clicked), "={keeps}");
+        assert_eq!(h.state_mut().table().passed, 1, "={keeps}");
+        assert_eq!(selected(&h).len(), usize::from(keeps == points(&h, clicked)), "a run the filter hides leaves the selection");
+        h.state_mut().clear_filters();
+        h.state_mut().select_run(Row::Run(runs[1]));
+        h.run_steps(3);
+    }
+}
+
 /// Sets the filter of Control points to 8 and 10; where its token is.
 fn control_points_token(h: &mut Harness<'static, App>, column: usize) -> egui::Pos2 {
     let app = h.state_mut();

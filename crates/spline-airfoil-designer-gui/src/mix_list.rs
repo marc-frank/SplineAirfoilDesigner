@@ -234,10 +234,12 @@ impl App {
         });
         let written = (decimal_point(), i18n::active());
         let grid = &self.mix.grid;
-        let key = ListKey { stamp: self.projects.stamp, draft, filters: grid.filters.clone(), sort: grid.sort, written };
+        let filters = grid.filters_listed(self.mix.list.as_ref().map(|l| &l.key.filters));
+        let mut key = ListKey { stamp: self.projects.stamp, draft, filters, sort: grid.sort, written };
         if let Some(list) = self.mix.list.as_ref().filter(|l| l.key == key && (!l.waiting || left.is_zero())) {
             return list.clone();
         }
+        key.filters = grid.filters.clone();
         self.mix.cells.keep_as_written();
         let stored = self.stored_mixes();
         let mut waiting = false;
