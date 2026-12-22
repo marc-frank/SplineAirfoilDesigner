@@ -7,17 +7,61 @@
 //! `(n, 2)` included) and come back as NumPy arrays (as lists without NumPy).
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use varpro::{
-    airfoil, chain, diagnostics, export, mixing, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Silent,
+    airfoil, chain, diagnostics, export, mixing, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Observer,
     ToleranceOptions, Vec2,
 };
 
 fn value_error(e: impl ToString) -> PyErr {
     PyValueError::new_err(e.to_string())
+}
+
+/// Watches a running fit for Python's signals: Ctrl+C, or a notebook's
+/// Interrupt, stops it.
+struct Signals {
+    /// When the fit began, or Python was last asked.
+    asked: Instant,
+    /// What a signal's handler raised.
+    raised: Option<PyErr>,
+}
+
+impl Signals {
+    /// Runs `fit` without the interpreter's lock and returns its result, or
+    /// what a signal raised meanwhile.
+    fn watch<T: Send, E: ToString + Send>(py: Python<'_>, fit: impl FnOnce(&mut Signals) -> Result<T, E> + Send) -> PyResult<T> {
+        let mut signals = Signals { asked: Instant::now(), raised: None };
+        let result = py.detach(|| fit(&mut signals));
+        match signals.raised {
+            Some(raised) => Err(raised),
+            None => result.map_err(value_error),
+        }
+    }
+
+    /// Whether to stop. Asks at most every 0.1 s, as it takes the lock.
+    fn stop(&mut self) -> bool {
+        if self.raised.is_none() && self.asked.elapsed() >= Duration::from_millis(100) {
+            self.raised = Python::attach(|py| py.check_signals()).err();
+            self.asked = Instant::now();
+        }
+        self.raised.is_some()
+    }
+}
+
+impl Observer for Signals {
+    fn step(&mut self, _: &varpro::Progress) -> bool {
+        self.stop()
+    }
+}
+
+impl app::optimize::Monitor for Signals {
+    fn update(&mut self, _: &app::optimize::Update) -> bool {
+        self.stop()
+    }
 }
 
 fn to_points(rows: Vec<[f64; 2]>) -> Vec<Vec2> {
@@ -520,8 +564,8 @@ fn fit(
         max_nfev,
         ..FitOptions::default()
     };
-    let result = py.detach(|| varpro::fit(&sections, &counts, degree, &options, &mut Silent));
-    Ok(Fit { inner: result.map_err(value_error)?, per_chord: false })
+    let inner = Signals::watch(py, |signals| varpro::fit(&sections, &counts, degree, &options, signals))?;
+    Ok(Fit { inner, per_chord: false })
 }
 
 /// The fewest control points whose curve keeps every point within
@@ -565,8 +609,8 @@ fn fit_to_tolerance(
         max_control_points,
         ..defaults
     };
-    let result = py.detach(|| varpro::fit_to_tolerance(&sections, tolerance, degree, &options, &mut Silent));
-    Ok(Fit { inner: result.map_err(value_error)?, per_chord: false })
+    let inner = Signals::watch(py, |signals| varpro::fit_to_tolerance(&sections, tolerance, degree, &options, signals))?;
+    Ok(Fit { inner, per_chord: false })
 }
 
 impl ContinuityArg {
@@ -671,9 +715,7 @@ fn fit_airfoil(
         knot_placement: placement(knots)?,
         ..app::models::OptimizationConfig::default()
     };
-    let raw = py
-        .detach(|| app::optimize::run_optimization(&config, &options, &data, &mut app::optimize::Unmonitored))
-        .map_err(value_error)?;
+    let raw = Signals::watch(py, |signals| app::optimize::run_optimization(&config, &options, &data, signals))?;
     // The degree of the curves: of a Bezier search, the one it ended on.
     let degree = raw.degree;
     let knots = match raw.section_knots {
