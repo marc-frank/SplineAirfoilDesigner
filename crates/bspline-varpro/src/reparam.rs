@@ -367,7 +367,8 @@ impl KnotGaps {
         xi
     }
 
-    /// The knot vectors of unknowns `xi`.
+    /// The knot vectors of unknowns `xi`: each knot is the sum of the floors
+    /// up to it plus its place among the room they leave ([`eta_to_t`]).
     pub fn knots(&self, xi: &[f64]) -> Vec<Vec<f64>> {
         let mut offset = 0;
         self.floors
@@ -376,16 +377,15 @@ impl KnotGaps {
             .map(|(floor, fixed)| match floor {
                 None => fixed.clone(),
                 Some(floor) => {
-                    let free: Vec<f64> = (0..floor.len()).map(|i| softplus(xi[offset + i])).collect();
+                    let t = eta_to_t(&xi[offset..offset + floor.len()], room(floor));
                     offset += floor.len();
-                    let (free_sum, floor_sum) = (free.iter().sum::<f64>(), floor.iter().sum::<f64>());
-                    let mut sum = 0.0;
+                    let mut below = 0.0;
                     let interior: Vec<f64> = floor[..floor.len() - 1]
                         .iter()
-                        .zip(&free)
-                        .map(|(f, s)| {
-                            sum += f + (1.0 - floor_sum) * s / free_sum;
-                            sum
+                        .zip(&t[1..])
+                        .map(|(f, t)| {
+                            below += f;
+                            below + t
                         })
                         .collect();
                     clamped_knots(self.degree, &interior)
@@ -395,30 +395,27 @@ impl KnotGaps {
     }
 
     /// `∂t/∂ξ`: the interior knots of the free sections (rows, section after
-    /// section) by the unknowns. With `s_j = softplus(ξ_j)`, `S = Σ s`,
-    /// `F = Σ floor` and knot `i` the sum of the gaps up to it,
-    /// `∂t_i/∂ξ_l = (1 - F) σ(ξ_l) ([l ≤ i] / S - Σ_{j≤i} s_j / S²)`.
+    /// section) by the unknowns, each section's block the inner rows of its
+    /// [`eta_jacobian`].
     pub fn derivatives(&self, xi: &[f64]) -> DMatrix<f64> {
         let rows: usize = self.floors.iter().flatten().map(|f| f.len() - 1).sum();
         let mut out = DMatrix::zeros(rows, xi.len());
         let (mut row, mut offset) = (0, 0);
         for floor in self.floors.iter().flatten() {
-            let x = &xi[offset..offset + floor.len()];
-            let free: Vec<f64> = x.iter().map(|&v| softplus(v)).collect();
-            let (free_sum, room) = (free.iter().sum::<f64>(), 1.0 - floor.iter().sum::<f64>());
-            let mut before = 0.0;
-            for i in 0..floor.len() - 1 {
-                before += free[i];
-                for (l, &v) in x.iter().enumerate() {
-                    let share = if l <= i { 1.0 / free_sum } else { 0.0 };
-                    out[(row + i, offset + l)] = room * sigmoid(v) * (share - before / (free_sum * free_sum));
-                }
-            }
-            row += floor.len() - 1;
-            offset += floor.len();
+            let (gaps, room) = (floor.len(), room(floor));
+            let x = &xi[offset..offset + gaps];
+            let block = eta_jacobian(x, &eta_to_t(x, room), room);
+            out.view_mut((row, offset), (gaps - 1, gaps)).copy_from(&block.rows(1, gaps - 1));
+            row += gaps - 1;
+            offset += gaps;
         }
         out
     }
+}
+
+/// What a section's gap floors leave to share out.
+fn room(floor: &[f64]) -> f64 {
+    1.0 - floor.iter().sum::<f64>()
 }
 
 #[cfg(test)]
@@ -553,4 +550,23 @@ mod tests {
         for (g, f) in self::gaps(inner).iter().zip(floor) {
             assert!(g + 1e-12 >= *f);
         }
-    }}
+    }
+
+    /// Gap unknowns of any size, or no number, give valid knots at least
+    /// their floors apart, as the unknowns of the data parameters give
+    /// increasing parameters.
+    #[test]
+    fn knot_gaps_take_any_unknowns() {
+        let pts: Vec<Vec2> = (0..41).map(|i| Vec2::new(i as f64 / 40.0, (i as f64 / 6.0).sin())).collect();
+        let u = crate::chain::initial_chain_parameters(std::slice::from_ref(&pts));
+        let gaps = KnotGaps::new(vec![clamped_knots(3, &[0.2, 0.5, 0.52, 0.9])], 3, &u, 0.05, true);
+        let floor = gaps.floors[0].as_ref().unwrap();
+        for wild in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            let xi = [wild, 0.0, wild, 1.0, wild];
+            let knots = gaps.knots(&xi);
+            crate::validate_knots(&knots[0], 3).unwrap();
+            assert!(self::gaps(interior_knots(&knots[0], 3)).iter().zip(floor).all(|(g, f)| g + 1e-12 >= *f), "{wild}: {knots:?}");
+            assert!(gaps.derivatives(&xi).iter().all(|v| v.is_finite()), "{wild}");
+        }
+    }
+}
