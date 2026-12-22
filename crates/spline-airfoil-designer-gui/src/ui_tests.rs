@@ -19767,3 +19767,62 @@ fn an_aligned_airfoil_shows_the_corner_its_fit_joins_with_g0() {
     finish(&mut h);
     assert_eq!(h.state().shown().unwrap().curve_continuity().unwrap(), ["C0"]);
 }
+
+/// The line above Fit spline says the fit that is made: each junction's
+/// continuity, one set in the chain or on a corner of the data too, and the
+/// control points each section gets. So does the plan of a sweep, whose
+/// swept settings are ranges; what the running fit is doing says the same
+/// (review finding 25).
+#[test]
+fn the_plan_line_says_the_fit_that_is_made() {
+    let mut said = Vec::new();
+    for (corner, sections, per_junction, count) in [(false, 2, "G2", 10), (true, 2, "", 25), (true, 4, "G2, G2, C1", 12), (false, 1, "", 10)] {
+        let mut h = harness();
+        if corner {
+            h.state_mut().set_airfoil(biconvex(1.0, 14, 6), "", "Created", false);
+        } else {
+            h.state_mut().new_naca_airfoil("2412", 41, true);
+        }
+        h.run_steps(2);
+        {
+            let s = &mut h.state_mut().settings;
+            s.sections.value.set(sections);
+            s.control_points.value.set(count);
+        }
+        h.run_steps(2);
+        h.state_mut().settings.per_junction = per_junction.into();
+        h.run_steps(3);
+        let plan = h.state().plan_line();
+        h.state_mut().settings.degree.toggle(true);
+        h.state_mut().settings.degree.end.set(6);
+        h.run_steps(2);
+        let sweep = h.state().plan_line();
+        h.state_mut().settings.degree.toggle(false);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        let mut doing = String::new();
+        while h.state().fitting() {
+            h.step();
+            if h.state().running.is_some() {
+                doing = h.state().plan_line();
+            }
+        }
+        finish(&mut h);
+        let run = h.state().shown().expect("a run").clone();
+        let counts = crate::sidebar::count_text(&run.result.section_counts());
+        let labels = run.curve_continuity().unwrap();
+        let joined = match labels.first() {
+            None => String::new(),
+            Some(one) if labels.iter().all(|l| l == one) => format!(", {one}"),
+            Some(_) => format!(", {}", labels.join(", ")),
+        };
+        assert_eq!(plan, format!("Fit {counts} control points, degree 5{joined}."));
+        assert_eq!(sweep, format!("2 fits: {counts} control points, degree 5 to 6{joined}."));
+        if !doing.is_empty() {
+            assert_eq!(doing, format!("Fitting {counts} control points, degree 5{joined}."));
+        }
+        said.push(plan);
+    }
+    assert_eq!(said[0], "Fit 2 × 10 control points, degree 5, G2.");
+    assert!(said[1].starts_with("Fit 2 × 13 ") && said[1].ends_with("degree 5, C0."), "{}", said[1]);
+}

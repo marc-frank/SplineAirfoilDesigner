@@ -655,11 +655,15 @@ the window, at 342 and at 420 with every kind of row showing, and
   tolerance searches, every setting they use, the swept ones as ranges
   and the others as values, "23 fits: control points 8 to 30, degree 5,
   2 sections, G3.", and how many the sweep's rule leaves out), or while
-  running what the
-  job does ("Tolerance search: fit 4; the last fitted 2 × 23 control
-  points with a max deviation of 1.20e-05.", "Fitting the 5th of 23:
-  degree 5, 12 control points. Lowest RMS deviation so far 6.65e-05.",
-  "Fitting e387, the 3rd of 12 airfoils.").
+  running what the job does ("Tolerance search: fit 4; the last fitted
+  2 × 23 control points with a max deviation of 1.20e-05.", "Fitting the
+  5th of 23: degree 5, 12 control points. Lowest RMS deviation so far
+  6.65e-05.", "Fitting e387, the 3rd of 12 airfoils."). It says a fixed
+  count as each section gets it ("13, 25" where the first is at a corner
+  of few points), and how each junction is joined, those set in the
+  junction chain and those on a corner of the data too ("G2, G0, G2";
+  one label where all have it; with the sections swept, Continuity's).
+  Curve's closed head names the junctions in the same words.
   Fit spline is a split button: its chevron part, a control's height wide
   at its right, opens a menu of Fit all {n} airfoils and Fit the {k}
   selected airfoils (as the Fit menu's items, each saying why it is not
