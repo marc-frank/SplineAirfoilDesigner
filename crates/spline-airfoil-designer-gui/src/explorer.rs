@@ -1071,13 +1071,11 @@ impl App {
         Some(i18n::tf("window-state-mix", &[("run", run.number.to_string().into())]))
     }
 
-    /// Sets the sidebar to the settings of `row` and shows its run. A mix
-    /// has none: the status says so and nothing changes.
+    /// Sets the sidebar to the settings of `row` and shows its run. Where
+    /// they cannot be loaded ([`Self::load_why_not`]) the status says why
+    /// and nothing changes.
     pub(crate) fn load_settings(&mut self, row: Row) {
-        if self.fitting() {
-            return self.set_status(i18n::t("runlog-cancel-to-load"));
-        }
-        if let Some(why) = self.mix_without_settings(row) {
+        if let Some(why) = self.load_why_not(row) {
             return self.set_status(why);
         }
         // A search's row: the tolerance settings it ran with.

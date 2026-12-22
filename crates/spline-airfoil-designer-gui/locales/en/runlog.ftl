@@ -133,7 +133,6 @@ runlog-restored-runs = Restored { $runs } { $runs ->
 
 ## Loading and showing runs
 
-runlog-cancel-to-load = Cancel the fit (Esc) to load a run's settings
 runlog-cancel-to-show-airfoil = Cancel the fit (Esc) to show another airfoil
 runlog-cancel-to-show-run = Cancel the fit (Esc) to show another run
 runlog-applied-search = Applied the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections } sections)
