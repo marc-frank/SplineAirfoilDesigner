@@ -805,7 +805,6 @@ fn decode_history(json: &Json, place: &str) -> Result<Vec<IterationRecord>> {
         .collect())
 }
 
-/// A run; one of format 1 names no airfoil (`airfoil` is empty).
 /// What the fit settings of a project written while fits could grow say of
 /// it (`grow_control_points`), if they say it.
 fn decode_grew(options: &Json, place: &str) -> Result<Option<bool>> {
@@ -831,6 +830,7 @@ type RunRead = (OptimizationRun, Option<bool>, Option<String>);
 /// A search, with what its settings say as a run's do.
 type SearchRead = (ToleranceSearch, Option<bool>, Option<String>);
 
+/// A run; one of format 1 names no airfoil (`airfoil` is empty).
 fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<RunRead> {
     let run = Part { json, place };
     let control_points = Part { json, place: &crate::i18n::tf("core-place-control-points", &[("place", place.into())]) }

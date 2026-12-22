@@ -1725,8 +1725,9 @@ impl AirfoilRead {
 /// the first error, in the order of the file, is the reading's. Within a
 /// unit, which is decoded whole before it is checked, a value of the wrong
 /// type comes first wherever it is; then the checks of its number,
-/// settings, cut, curve, history and report, in that order. A syntax error
-/// is serde's for the whole text, with its line and column there.
+/// settings, cut, curve, transform, mix, history and report, in that order.
+/// A syntax error is serde's for the whole text, with its line and column
+/// there.
 pub struct ProjectReader {
     text: Vec<u8>,
     pos: usize,

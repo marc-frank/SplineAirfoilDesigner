@@ -1,6 +1,6 @@
 //! The text of a project file of format 2, as release 0.2 wrote it: what
 //! the tests of the reader of before and of the import read. The
-//! application writes format 3 only.
+//! application writes format 4 only.
 
 use super::{Json, OptimizationRun, ProjectAirfoil, ProjectFile, ToleranceSearch};
 use crate::analysis::Report;

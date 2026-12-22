@@ -19,7 +19,7 @@ use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result, Vec2};
 
 const REGULARIZATION: f64 = 1e-12;
-/// The most fits of one search. There is no rule that stops a search whose
+/// The most fits of one search's way up. No rule stops a search whose
 /// deviation stays level: fresh fits stay level for many counts and then
 /// drop (Darkstar tip at 1e-5: about 3e-5 from 19 to 57 control points,
 /// within the tolerance at 64; measured at smoothing 1e-7 of the earlier

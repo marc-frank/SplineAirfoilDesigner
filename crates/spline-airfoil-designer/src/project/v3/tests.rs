@@ -27,7 +27,7 @@ fn read(bytes: &[u8]) -> Result<ProjectFile> {
             assert!(loaded.warnings.is_empty());
             loaded.project
         }),
-        Opened::Older(_) => panic!("not of format 3: {}", String::from_utf8_lossy(bytes)),
+        Opened::Older(_) => panic!("not of format 3 or 4: {}", String::from_utf8_lossy(bytes)),
     }
 }
 
@@ -2337,7 +2337,8 @@ fn the_writer_refuses_what_the_reader_would() {
     for (change, expected) in &cases {
         assert_eq!(refused(change.as_ref()).as_deref(), Some(*expected));
     }
-    // The reader refuses the last as the writer does.
+    // The reader refuses a fit whose own settings do not suit its search's
+    // cut, as the writer does.
     let mut p = project();
     on_a_corner(&mut p);
     let text = String::from_utf8(project_bytes(&p).unwrap()).unwrap();

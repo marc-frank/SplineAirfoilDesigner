@@ -68,7 +68,7 @@ pub struct RawResult {
     /// solve), in chords of the airfoil, as is `rms_error`.
     pub error: f64,
     pub rms_error: f64,
-    /// Iterations: evaluations, refits or 1 for Direct LSQ.
+    /// Iterations: the evaluations, or 1 for Direct LSQ.
     pub iterations: usize,
     pub evaluations: usize,
     pub success: bool,
