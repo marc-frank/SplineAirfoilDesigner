@@ -2118,9 +2118,38 @@ pub fn keys_into_view(ui: &Ui) {
     }
     let Some(id) = ctx.memory(|m| m.focused()) else { return };
     let Some(response) = ctx.read_response(id).filter(|r| r.gained_focus()) else { return };
+    // Cut by the area it is in: a control beside the area, over the content
+    // scrolled away (a list's search field), is whole.
     let rect = response.rect;
-    if response.layer_id == ui.layer_id() && ui.min_rect().contains(rect.center()) && !ui.clip_rect().contains_rect(rect) {
+    if response.layer_id == ui.layer_id() && ui.min_rect().contains(rect.center()) && !response.interact_rect.contains_rect(rect) {
         ui.scroll_to_rect(rect, None);
+    }
+}
+
+/// Whether the list kept under `id` was not on screen before this pass: it
+/// just opened (true in the pass that only sizes it and in the first that
+/// shows it).
+fn just_opened(ui: &Ui, id: egui::Id) -> bool {
+    let pass = ui.ctx().cumulative_pass_nr();
+    let shown: Option<u64> = ui.data(|d| d.get_temp(id));
+    if !ui.is_sizing_pass() {
+        ui.data_mut(|d| d.insert_temp(id, pass));
+    }
+    shown.is_none_or(|shown| shown + 1 < pass)
+}
+
+/// Brings the item chosen, at `row`, to the middle of its list where the
+/// list opens ([`just_opened`]) with it out of view: a list opens where it
+/// was scrolled to when it closed. egui's scroll area takes a scroll up two
+/// passes later, so it is asked for in the pass that sizes the list too,
+/// and the first that shows it is drawn again.
+fn chosen_into_view(ui: &Ui, row: egui::Rect) {
+    if ui.clip_rect().contains_rect(row) {
+        return;
+    }
+    ui.scroll_to_rect_animation(row, Some(egui::Align::Center), egui::style::ScrollAnimation::none());
+    if !ui.is_sizing_pass() {
+        ui.ctx().request_discard("a list opened with the item chosen out of view");
     }
 }
 
@@ -2262,19 +2291,25 @@ pub fn noted_combo(
     };
     let combo = egui::ComboBox::from_id_salt(id_salt);
     dropdown.show(ui, p, combo, |ui| {
+        let opened = just_opened(ui, ui.make_persistent_id("list"));
         for (i, item) in items.iter().enumerate() {
-            let Some(note) = notes.get(i) else {
-                ui.selectable_value(selected, i, *item);
-                continue;
+            let row = if let Some(note) = notes.get(i) {
+                // A gap before and one after what is left between them.
+                let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
+                let row = ui.add(row);
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
+                if row.clicked() {
+                    *selected = i;
+                }
+                row
+            } else {
+                ui.selectable_value(selected, i, *item)
             };
-            // A gap before and one after what is left between them.
-            let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
-            let row = ui.add(row);
-            row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
-            if row.clicked() {
-                *selected = i;
+            if opened && i == current {
+                chosen_into_view(ui, row.rect);
             }
         }
+        keys_into_view(ui);
         true
     });
     *selected != before
@@ -2564,10 +2599,12 @@ pub fn overview_ruler(
 }
 
 /// A dropdown whose list is searchable and grouped (the runs chart's
-/// axes, Logbook section 8.4): a filter field at the top of the list, the
-/// groups' captions in Base Bold, items 26 tall with a check at the
-/// current one; Enter takes the first item the filter leaves. Named `name`
-/// for assistive tools. Closed it is a dropdown as the others.
+/// axes, Logbook section 8.4): a search field over the list, which stays
+/// while the rows scroll, the groups' captions in Base Bold, items 26 tall
+/// with a check at the current one, which is in view as the list opens;
+/// Enter takes the first item the search leaves, and with nothing typed
+/// closes the list. Named `name` for assistive tools. Closed it is a
+/// dropdown as the others.
 #[allow(clippy::too_many_arguments)]
 pub fn searchable_combo(
     ui: &mut Ui,
@@ -2586,44 +2623,49 @@ pub fn searchable_combo(
     let rows = 1 + groups.len() + groups.iter().map(|(_, m)| m.len()).sum::<usize>();
     let estimate = combo_estimate(rows, 0.0, HEIGHT) + size::CONTROL_GAP;
     let dropdown = Dropdown { name, value: items.get(before).copied().unwrap_or(""), width, tooltip, estimate };
-    let search_id = ui.make_persistent_id((id_salt, "search"));
+    let id = ui.make_persistent_id((id_salt, "search"));
     let combo = egui::ComboBox::from_id_salt(id_salt).height(HEIGHT).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     dropdown.show(ui, p, combo, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let (search, enter) = list_search(ui, p, search_id, width.max(180.0), crate::i18n::s("window-search-columns"));
-        let mut found = false;
-        let mut chosen = None;
-        for (caption, members) in groups {
-            let members: Vec<usize> = members.iter().copied().filter(|&i| words_match(&search, items[i])).collect();
-            let Some(&first) = members.first() else { continue };
-            if enter && !found {
-                chosen = Some(first);
-            }
-            found = true;
-            let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
-            ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, *caption, crate::fonts::bold_id(typeface::BASE), p.ink);
-            for i in members {
-                let (row, item) = list_row(ui, p, true);
-                if i == before {
-                    Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
-                }
-                let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
-                ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
-                item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == before, items[i]));
-                if item.clicked() {
-                    chosen = Some(i);
-                }
-            }
-        }
-        if !found {
+        let opened = just_opened(ui, id.with("rows"));
+        let (search, enter) = list_search(ui, p, id, width.max(180.0), crate::i18n::s("window-search-columns"));
+        let whole = search.trim().is_empty();
+        let found = |members: &[usize]| -> Vec<usize> { members.iter().copied().filter(|&i| words_match(&search, items[i])).collect() };
+        let found: Vec<(&str, Vec<usize>)> = groups.iter().map(|(caption, members)| (*caption, found(members))).filter(|(_, m)| !m.is_empty()).collect();
+        let first = if whole { Some(before) } else { found.first().map(|(_, members)| members[0]) };
+        let mut chosen = first.filter(|_| enter);
+        if found.is_empty() {
             list_none(ui, p, crate::i18n::s("window-no-column"));
         }
-        keys_into_view(ui);
+        let room = HEIGHT - size::CONTROL_HEIGHT - size::CONTROL_GAP;
+        egui::ScrollArea::vertical().id_salt("rows").max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+            for (caption, members) in found {
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
+                ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, caption, crate::fonts::bold_id(typeface::BASE), p.ink);
+                for i in members {
+                    let (row, item) = list_row(ui, p, true);
+                    if i == before {
+                        Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
+                        if opened {
+                            chosen_into_view(ui, row);
+                        }
+                    }
+                    let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
+                    ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
+                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == before, items[i]));
+                    if item.clicked() {
+                        chosen = Some(i);
+                    }
+                }
+            }
+            keys_into_view(ui);
+        });
         if let Some(i) = chosen {
             *selected = i;
+            give_up_keys(ui.ctx());
             ui.close();
         }
-        search.trim().is_empty()
+        whole
     });
     *selected != before
 }
@@ -2635,41 +2677,24 @@ pub fn words_match(search: &str, text: &str) -> bool {
     search.to_lowercase().split_whitespace().all(|word| text.contains(word))
 }
 
-/// The search of a list that opens and closes, kept while it is open.
-#[derive(Clone, Default)]
-struct ListSearch {
-    text: String,
-    /// The pass it was last drawn in: not the one before this, the list was
-    /// closed meanwhile.
-    drawn: u64,
-    /// The field has had the keys since the list opened.
-    focused: bool,
-}
-
 /// The search field at the top of a searched list ([`searchable_combo`]
 /// and the Add airfoil list): empty and with the keys whenever the list
 /// opens. What it holds, and whether Enter was pressed in it, which takes
-/// the first item the search leaves. The search is kept under `id`.
+/// the first item the search leaves; the field keeps the keys then, for a
+/// list that stays open. The search is kept under `id`.
 pub fn list_search(ui: &mut Ui, p: &Palette, id: egui::Id, width: f32, hint: &str) -> (String, bool) {
-    let pass = ui.ctx().cumulative_pass_nr();
-    let kept: Option<ListSearch> = ui.data(|d| d.get_temp(id));
-    let mut search = kept.filter(|s| s.drawn + 1 >= pass).unwrap_or_default();
-    search.drawn = pass;
-    let (field, cleared) = ui.push_id(id, |ui| clearable_field(ui, p, "search", &mut search.text, width, hint)).inner;
+    let opened = just_opened(ui, id.with("shown"));
+    let mut text: String = if opened { String::new() } else { ui.data(|d| d.get_temp(id)).unwrap_or_default() };
+    let (field, cleared) = ui.push_id(id, |ui| clearable_field(ui, p, "search", &mut text, width, hint)).inner;
     if cleared {
-        search.text.clear();
-    }
-    // Asked again until it has the keys: a popup's first pass only sizes
-    // it, and drops a request.
-    if field.has_focus() {
-        search.focused = true;
-    } else if !search.focused {
-        field.request_focus();
+        text.clear();
     }
     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if opened || enter {
+        field.request_focus();
+    }
     ui.add_space(size::CONTROL_GAP);
-    let text = search.text.clone();
-    ui.data_mut(|d| d.insert_temp(id, search));
+    ui.data_mut(|d| d.insert_temp(id, text.clone()));
     (text, enter)
 }
 
