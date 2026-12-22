@@ -222,7 +222,7 @@ pub struct SearchOutcome {
     pub deviation: f64,
     /// That fit's largest orthogonal deviation, in chords.
     pub max_deviation: f64,
-    /// Whether that fit is within the tolerance.
+    /// Whether that fit meets the tolerance ([`SearchFit::meets`]).
     pub met: bool,
     /// Why it ended, in English as a project file stores it
     /// ([`SearchEnd::stored`]; shown with [`search_message`]).
@@ -388,6 +388,12 @@ impl SearchEnd {
         };
         let sections = held.split("; ").map(section).collect::<Option<Vec<_>>>()?;
         Some(SearchEnd::Refinement { sections })
+    }
+
+    /// Whether the closest fit of a search that met no tolerance misses by
+    /// running back on itself, farther than it deviates.
+    pub fn runs_back(&self) -> bool {
+        matches!(self, SearchEnd::FitsUsed { back: Some(_), .. } | SearchEnd::AtLimit { back: Some(_), .. })
     }
 
     /// What stopped a search that did not meet its tolerance, as a

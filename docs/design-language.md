@@ -845,10 +845,12 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   the buttons under it in whole rows. The notices:
   - a missed tolerance: "Search 3 did not reach 2e-06. The fit it ended
     on, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
-    side.", and what stopped the search; [Show the point] picks the
-    worst point and shows it on the profile, [Use 1e-05 as the
-    tolerance] sets the next 1-2-5 step the fit already meets (never
-    below the data's rounding);
+    side.", or, where that is why the search did not reach it, "runs
+    back on itself by 1.13e-05 near the nose.", and what stopped the
+    search; [Show the point] picks the worst point (the first of the two
+    the curve runs back between) and shows it on the profile, [Use 1e-05
+    as the tolerance] sets the next 1-2-5 step the fit already meets
+    (never below the data's rounding);
   - a tolerance below the data's rounding: [Use Auto tolerance];
   - a cancelled fit: [Fit again], which loads its settings (the
     search's, for a fit of a search) and fits them.

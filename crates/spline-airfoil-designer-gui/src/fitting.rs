@@ -9,7 +9,7 @@ use web_time::Instant;
 use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
 use spline_airfoil_designer::models::{same_fit_settings, FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
-use spline_airfoil_designer::optimize::fitted_junctions;
+use spline_airfoil_designer::optimize::{fitted_junctions, SearchEnd};
 use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
 use spline_airfoil_designer::BSpline;
 
@@ -317,7 +317,15 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
     let counts = crate::sidebar::count_text(&fit.section_counts());
     let max = fit.report.as_ref().map(|r| r.max_deviation).or(search.map(|s| s.max_deviation));
     let rms = options.tolerance.is_some() && options.tolerance_metric == ToleranceMetric::RmsDeviation;
-    let (metric, deviation) = if rms {
+    // A search that met no tolerance because its fit runs back on itself
+    // names that, as the deviation may be within the tolerance.
+    let back = search
+        .filter(|s| !s.met && SearchEnd::parse(&s.message).is_some_and(|end| end.runs_back()))
+        .and(fit.report.as_ref())
+        .and_then(|r| r.run_back.flatten());
+    let (metric, deviation) = if let Some((_, distance)) = back {
+        ("back", number(distance, ".2e"))
+    } else if rms {
         ("rms", number(fit.rms_deviation(), ".2e"))
     } else if let Some(max) = max {
         ("max", number(max, ".2e"))
