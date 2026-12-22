@@ -174,7 +174,9 @@ its quantity, law, scale or density changes or its teeth need more room
 (`MainPlot::comb_room`); needing less they
 keep it, so the view does not move at each step of a fit. F6 or a click gives it the
 keys (nothing marks it, so nothing covers the plot): arrows pan 48 points, + and -
-zoom about the centre, 0 autoscales. Its keys are not typing: the
+zoom about the centre by three notches of the wheel a press (a quarter of
+one a repeat of the key held) and add to a zoom still gliding, 0
+autoscales. Its keys are not typing: the
 window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the
 Points tab) still work, so picking a point leaves them in reach.
 Z (from the log, the profile or the trace) zooms the profile to the

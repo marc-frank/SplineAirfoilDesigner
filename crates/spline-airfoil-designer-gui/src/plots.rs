@@ -22,10 +22,25 @@ pub use crate::overlays::CombLaw;
 use spline_airfoil_designer::formatting::number;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
+/// What + and - on the profile zoom by, in notches of the wheel: a press,
+/// and each repeat of the key held, some thirty a second.
+const KEY_NOTCHES: f64 = 3.0;
+pub const REPEAT_NOTCHES: f64 = 0.25;
+
 /// A running zoom glide.
 struct Glide {
     spring: crate::motion::GlideAxis,
     center: PlotPoint,
+}
+
+impl Glide {
+    /// A zoom by `notches` of the wheel about `center`, added to what is
+    /// left of the one that runs.
+    fn push(glide: &mut Option<Glide>, notches: f64, center: PlotPoint) {
+        let g = glide.get_or_insert_with(|| Glide { spring: Default::default(), center });
+        g.spring.push(crate::widgets::wheel_log_zoom(notches));
+        g.center = center;
+    }
 }
 
 /// View state of one plot: the zoom glide, a pending range, whether it
@@ -661,6 +676,8 @@ pub fn show_plot(
                     plot_ui.set_plot_bounds(b);
                 }
                 let response = plot_ui.response().clone();
+                let bounds = plot_ui.plot_bounds();
+                let middle = PlotPoint::new((bounds.min()[0] + bounds.max()[0]) / 2.0, (bounds.min()[1] + bounds.max()[1]) / 2.0);
                 if response.dragged_by(egui::PointerButton::Primary) && !boxing {
                     *glide = None;
                     user_moved = true;
@@ -698,19 +715,24 @@ pub fn show_plot(
                         *glide = None;
                         user_moved = true;
                     }
-                    let notches = if key(egui::Key::Plus) || key(egui::Key::Equals) {
-                        3.0
-                    } else if key(egui::Key::Minus) {
-                        -3.0
-                    } else {
-                        0.0
-                    };
+                    let mut notches = 0.0;
+                    ctx.input_mut(|i| {
+                        i.events.retain(|e| {
+                            let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = e else { return true };
+                            let way = match key {
+                                egui::Key::Plus | egui::Key::Equals => 1.0,
+                                egui::Key::Minus => -1.0,
+                                _ => return true,
+                            };
+                            let zooms = modifiers.matches_logically(egui::Modifiers::NONE);
+                            if zooms {
+                                notches += way * if *repeat { REPEAT_NOTCHES } else { KEY_NOTCHES };
+                            }
+                            !zooms
+                        });
+                    });
                     if notches != 0.0 {
-                        let b = plot_ui.plot_bounds();
-                        let center = PlotPoint::new((b.min()[0] + b.max()[0]) / 2.0, (b.min()[1] + b.max()[1]) / 2.0);
-                        let mut spring = crate::motion::GlideAxis::default();
-                        spring.push(crate::widgets::wheel_log_zoom(notches));
-                        *glide = Some(Glide { spring, center });
+                        Glide::push(glide, notches, middle);
                         user_moved = true;
                     }
                     autoscale_key = key(egui::Key::Num0);
@@ -721,22 +743,7 @@ pub fn show_plot(
                 if response.hovered() && zooms {
                     let notches = crate::widgets::wheel_notches(plot_ui.ctx());
                     if notches != 0.0 {
-                        let log = crate::widgets::wheel_log_zoom(notches);
-                        let center = plot_ui.pointer_coordinate().unwrap_or_else(|| {
-                            let b = plot_ui.plot_bounds();
-                            PlotPoint::new((b.min()[0] + b.max()[0]) / 2.0, (b.min()[1] + b.max()[1]) / 2.0)
-                        });
-                        match glide {
-                            Some(g) => {
-                                g.spring.push(log);
-                                g.center = center;
-                            }
-                            None => {
-                                let mut spring = crate::motion::GlideAxis::default();
-                                spring.push(log);
-                                *glide = Some(Glide { spring, center });
-                            }
-                        }
+                        Glide::push(glide, notches, plot_ui.pointer_coordinate().unwrap_or(middle));
                         if !in_page {
                             crate::motion::cancel_scroll_y(plot_ui.ctx());
                         }

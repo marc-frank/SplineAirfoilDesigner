@@ -22985,3 +22985,39 @@ fn plotting_a_column_from_its_head_shows_the_chart() {
     assert_eq!(h.state().explorer.y_column, column);
     assert_eq!(h.state().explorer.x_axis, crate::runs::XAxis::Column(column));
 }
+
+/// + and - on the profile add to the zoom that still glides, as the wheel
+/// does: two presses in a row zoom as far as two apart, + followed at once
+/// by - comes back, and the repeats of a held key add a small step each.
+/// Review finding 117.
+#[test]
+fn the_profiles_zoom_keys_add_to_the_running_zoom() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    h.state_mut().zoom_ms = 650;
+    h.run_steps(2);
+    let id = h.state().main_plot.drawn.id.unwrap();
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run_steps(2);
+    let width = |h: &Harness<'static, App>| h.state().main_plot.view.shown.unwrap().width();
+    let start = width(&h);
+    let factor = |notches: f64| crate::widgets::wheel_log_zoom(notches).exp();
+    // `key` lets two frames go by: the zoom still glides at the next press.
+    key(&mut h, egui::Key::Plus, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Plus, egui::Modifiers::NONE);
+    h.run_steps(200);
+    let ratio = start / width(&h);
+    assert!((ratio / factor(6.0) - 1.0).abs() < 1e-3, "{ratio}");
+    let near = width(&h);
+    key(&mut h, egui::Key::Plus, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Minus, egui::Modifiers::NONE);
+    h.run_steps(200);
+    assert!((width(&h) / near - 1.0).abs() < 1e-3, "back where it was");
+    // Held: pressed once, then four repeats, then let go.
+    for pressed in [true, true, true, true, true, false] {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::Minus, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(200);
+    let ratio = width(&h) / near;
+    assert!((ratio / factor(3.0 + 4.0 * crate::plots::REPEAT_NOTCHES) - 1.0).abs() < 1e-3, "{ratio}");
+}
