@@ -18924,3 +18924,28 @@ fn heads_stand_the_same_whatever_is_listed() {
     assert!(h.state_mut().table().rows.is_empty());
     check(&h, "nothing listed");
 }
+
+
+/// The fills of the last frame, where and in what colour, in the order
+/// they were painted.
+pub(crate) fn fills(h: &Harness<'static, App>) -> Vec<(egui::Rect, egui::Color32)> {
+    let fill = |s: &egui::epaint::ClippedShape| match &s.shape {
+        egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => Some((r.rect, r.fill)),
+        _ => None,
+    };
+    h.output().shapes.iter().filter_map(fill).collect()
+}
+
+/// A legend toggle that is off, and its arrow, stand on the frame, so
+/// under the pointer they are raised (review finding 328).
+#[test]
+fn a_legend_toggle_that_is_off_is_raised_under_the_pointer() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().main_plot.show_polygon = false;
+    h.run_steps(3);
+    let (raised, frame) = (h.state().palette.raised, h.state().palette.frame);
+    assert_ne!(raised, frame);
+    let toggle = rects_of(&h, "Control polygon")[0];
+    hover_at(&mut h, toggle.center());
+    assert!(fills(&h).iter().any(|(r, c)| *c == raised && (r.center() - toggle.center()).length() < 1.0), "{toggle:?}");
+}
