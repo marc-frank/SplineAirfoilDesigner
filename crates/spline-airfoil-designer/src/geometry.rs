@@ -2,6 +2,7 @@
 
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::{largest_extent, one_point, shared_junctions};
+use bspline_varpro::curve::cross;
 use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
 pub use bspline_varpro::airfoil::Chord;
 pub use bspline_varpro::corners::{corners, split_at, Corner, Place};
@@ -186,7 +187,7 @@ pub fn orientation(points: &[Vec2]) -> f64 {
     if n == 0 {
         return 1.0;
     }
-    let area: f64 = (0..n).map(|i| points[i].x * points[(i + 1) % n].y - points[(i + 1) % n].x * points[i].y).sum();
+    let area: f64 = (0..n).map(|i| cross(points[i], points[(i + 1) % n])).sum();
     let size = points.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
     let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
     if area.abs() > 1e-12 * size * size {

@@ -9,6 +9,7 @@
 
 use crate::airfoil::{outline_size, precision_floor, ROUNDING};
 use crate::chain::{largest_extent, one_point};
+use crate::curve::cross;
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -87,10 +88,6 @@ pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
             })
         })
         .collect()
-}
-
-fn cross(u: Vec2, v: Vec2) -> f64 {
-    u.x * v.y - u.y * v.x
 }
 
 /// How far from point `i` the lines through the two points before it and

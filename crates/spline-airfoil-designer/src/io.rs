@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use bspline_varpro::curve::cross;
 use bspline_varpro::numfmt::{fixed, shortest};
 use bspline_varpro::open_uniform_knots;
 
@@ -322,7 +323,7 @@ const OFF_OPEN_LINE: f64 = 20.0;
 /// copies of another).
 fn turn(u: Vec2, v: Vec2) -> f64 {
     if u.norm() > 0.0 && v.norm() > 0.0 {
-        (u.x * v.y - u.y * v.x).atan2(u.dot(&v))
+        cross(u, v).atan2(u.dot(&v))
     } else {
         0.0
     }
@@ -496,7 +497,6 @@ fn far_runs(at: &[Vec2]) -> Vec<(usize, usize)> {
 /// pass the sides further in and still meet.
 fn corner(line: &[Vec2]) -> Option<Vec2> {
     let (e, s) = (*line.first()?, *line.last()?);
-    let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
     let gap = s - e;
     if gap == Vec2::zeros() {
         return Some(e);
@@ -628,7 +628,7 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
         let (before, a, p, b, after) = (pts[i - 2], pts[i - 1], pts[i], pts[i + 1], pts[i + 2]);
         let (ab, ap, pb) = (b - a, p - a, b - p);
         let base = ab.norm();
-        let offset = if base > 0.0 { (ab.x * ap.y - ab.y * ap.x).abs() / base } else { ap.norm() };
+        let offset = if base > 0.0 { cross(ab, ap).abs() / base } else { ap.norm() };
         if offset <= SPIKE_OFFSET * size {
             return false;
         }
@@ -768,7 +768,7 @@ impl Placement {
         }
         let d = point - self.leading;
         let e = self.direction;
-        let d = if turned { Vec2::new(d.x * e.x + d.y * e.y, e.x * d.y - e.y * d.x) } else { d };
+        let d = if turned { Vec2::new(d.x * e.x + d.y * e.y, cross(e, d)) } else { d };
         match self.chord {
             Some(c) => d / c,
             None => self.leading + d,

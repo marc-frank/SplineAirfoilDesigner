@@ -730,7 +730,7 @@ pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
 /// The radius of curvature of the chain at `top` ([`leading_edge_radius`]).
 fn radius_at(curves: &[BSpline], top: &LeadingEdge) -> f64 {
     let (s, u) = (top.section, top.parameter);
-    let curvature = |d: &[Vec2]| cross(d[1], d[2]).abs() / d[1].norm().powi(3);
+    let curvature = |d: &[Vec2]| crate::curve::curvature(d[1], d[2]).abs();
     let (lo, hi) = curves[s].domain();
     let sides = match top.junction {
         Some(k) => Some((curves[k].derivatives(curves[k].domain().1, 2), curves[k + 1].derivatives(curves[k + 1].domain().0, 2))),
@@ -1050,7 +1050,7 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     // The two surfaces, each from the leading edge to the trailing edge.
     let (mut upper, mut lower): (Vec<Vec2>, Vec<Vec2>) = (local[..=front].iter().rev().copied().collect(), local[front..].to_vec());
     let n = local.len();
-    let area: f64 = (0..n).map(|i| local[i].x * local[(i + 1) % n].y - local[i].y * local[(i + 1) % n].x).sum();
+    let area: f64 = (0..n).map(|i| cross(local[i], local[(i + 1) % n])).sum();
     if area < 0.0 {
         std::mem::swap(&mut upper, &mut lower);
     }

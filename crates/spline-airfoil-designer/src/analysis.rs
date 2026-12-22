@@ -12,7 +12,7 @@
 pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
-use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project, resolved_junctions};
+use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project, resolved_junctions, JunctionMeasure};
 use bspline_varpro::{interior_knots, BSpline};
 
 use crate::formatting::number;
@@ -101,16 +101,13 @@ pub struct Adopted {
 /// ends and the next starts, on a chord of `chord` (in the units of the
 /// curves; [`ChordFrame::length`]).
 pub fn junction_sizes(curves: &[BSpline], chord: f64) -> Vec<JunctionSize> {
-    let (k, s) = (chord, chord * chord);
-    curves
-        .windows(2)
-        .map(|w| {
-            let (a, b) = (&w[0], &w[1]);
-            let (ka, sa) = a.curvature_and_slope(a.knots[a.knots.len() - 1]);
-            let (kb, sb) = b.curvature_and_slope(b.knots[0]);
-            JunctionSize { curvature: ka.abs().max(kb.abs()) * k, curvature_slope: sa.abs().max(sb.abs()) * s }
-        })
-        .collect()
+    junctions(curves).iter().map(|j| JunctionSize::of(j, chord)).collect()
+}
+
+impl JunctionSize {
+    fn of(j: &JunctionMeasure, chord: f64) -> Self {
+        JunctionSize { curvature: j.curvature * chord, curvature_slope: j.curvature_slope * (chord * chord) }
+    }
 }
 
 impl JunctionReport {
@@ -290,7 +287,6 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
 pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<FairnessReport> {
     (degree >= 2).then(|| {
         let f = fairness(curves);
-        let sizes = junction_sizes(curves, chord);
         let unit = chord != 1.0;
         let times = |v: f64, power: i32| if unit { v * chord.powi(power) } else { v };
         FairnessReport {
@@ -301,14 +297,13 @@ pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<
             max_curvature_slope: times(f.max_curvature_slope, 2),
             max_curvature: times(f.max_curvature, 1),
             junctions: junctions(curves)
-                .into_iter()
-                .zip(sizes)
-                .map(|(j, size)| JunctionReport {
+                .iter()
+                .map(|j| JunctionReport {
                     gap: times(j.gap, -1),
                     tangent_angle_deg: j.tangent_angle.to_degrees(),
                     curvature_jump: times(j.curvature_jump, 1),
                     curvature_slope_jump: times(j.curvature_slope_jump, 2),
-                    size: Some(size),
+                    size: Some(JunctionSize::of(j, chord)),
                 })
                 .collect(),
             leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()).map(|r| times(r, -1)),

@@ -95,7 +95,7 @@ impl BSpline {
     /// Signed curvature `κ = (C' × C'') / |C'|³` (no guard: a zero speed gives inf/NaN).
     pub fn curvature(&self, u: f64) -> f64 {
         let d = self.derivatives(u, 2);
-        cross(d[1], d[2]) / d[1].norm().powi(3)
+        curvature(d[1], d[2])
     }
 
     /// `κ` and `dκ/ds` at `u` (no guard).
@@ -198,14 +198,21 @@ pub fn cross(a: Vec2, b: Vec2) -> f64 {
     a.x * b.y - a.y * b.x
 }
 
-/// Signed curvature and its arc-length derivative from the first three
-/// parametric derivatives: `κ = a/v³`, `dκ/ds = (b v² - 3ac)/v⁶`.
+/// Signed curvature from the first two parametric derivatives,
+/// `κ = (C' × C'') / |C'|³` (no guard: a zero speed gives inf/NaN).
+pub fn curvature(d1: Vec2, d2: Vec2) -> f64 {
+    cross(d1, d2) / d1.norm().powi(3)
+}
+
+/// Signed curvature ([`curvature`]) and its arc-length derivative from the
+/// first three parametric derivatives: `dκ/ds = (b v² - 3ac)/v⁶`, with
+/// `a = C' × C''`, `b = C' × C'''` and `c = C'·C''`.
 pub fn curvature_and_slope(d1: Vec2, d2: Vec2, d3: Vec2) -> (f64, f64) {
     let v2 = d1.norm_squared();
     let a = cross(d1, d2);
     let b = cross(d1, d3);
     let c = d1.dot(&d2);
-    (a / v2.powf(1.5), (b * v2 - 3.0 * a * c) / (v2 * v2 * v2))
+    (curvature(d1, d2), (b * v2 - 3.0 * a * c) / (v2 * v2 * v2))
 }
 
 /// Signed curvature and its first three derivatives along the arc,
@@ -232,7 +239,7 @@ pub fn curvature_and_derivatives(d: &[Vec2]) -> [f64; 4] {
     ];
     let n2 = [n1[1] * w - 6.0 * c[0] * n1[0], n1[2] * w - 4.0 * c[0] * n1[1] - 6.0 * c[1] * n1[0]];
     let n3 = n2[1] * w - 9.0 * c[0] * n2[0];
-    [n0[0] / w.powf(1.5), n1[0] / w.powi(3), n2[0] / w.powf(4.5), n3 / w.powi(6)]
+    [curvature(d1, d2), n1[0] / w.powi(3), n2[0] / w.powf(4.5), n3 / w.powi(6)]
 }
 
 #[cfg(test)]
