@@ -1722,14 +1722,14 @@ Ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, 
 
 #### 19.11.5 New NACA airfoil
 
-Dialog `New NACA airfoil` (form with 16 px padding):
+Dialog `New NACA airfoil`:
 
-- `Digits`: line edit, initial QSettings `naca_code` (default `2412`), validator: exactly four digits; tooltip `Four digits: the camber in percent of the chord, its position in tenths` / `of the chord, and the thickness in percent. 2412 has 2% camber at 40%` / `of the chord and is 12% thick; 0012 is symmetric.`
-- `Points per side`: spin box 10 .. UNLIMITED, initial `naca_points` (default 81); tooltip `Spaced closer toward the leading and trailing edge`.
-- `Trailing edge`: segmented `Closed` (true; tooltip `Modified thickness coefficient: a sharp trailing edge`), `Open` (false; tooltip `Original thickness coefficient: a thin blunt trailing edge`); initial `naca_closed_te` (default true).
+- `Digits`: text field of up to four digits, initial `naca_code` (default `2412`).
+- `Points per side`: whole number 10 .. 100 000 (`NACA_POINTS`), initial `naca_points` (default 81).
+- `Trailing edge`: segmented `Closed` (true: the modified thickness coefficient, a sharp trailing edge), `Open` (false: the original one, a thin blunt trailing edge); initial `naca_closed_te` (default true).
 - Buttons `Create` (default) and `Cancel`. `Create` is enabled exactly while the digits are acceptable (updated on every edit).
 
-On Create: save the three values to QSettings, then `new_naca_airfoil(code, n, closed)`: ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as File > New NACA airfoil's tooltip does (19.3)]; `NACA4(code, closed).points(n)` rounded to 6 decimals (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
+On Create: save the three values (19.23), then `new_naca_airfoil(code, n, closed)`: ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as File > New NACA airfoil's tooltip does (19.3)]; `NACA4(code, closed).points(n)` rounded to 6 decimals (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
 
 #### 19.11.6 Section count changes
 
@@ -1888,7 +1888,7 @@ The log's Chart view plots the runs that pass its filter, one column against ano
 
 Hovering within 8 px of a run's point shows a pointing hand and the tooltip `"Run {number}: {n} control points, {y column in lower case} {value}"`; a click selects that run as a plain click on its row does (19.16.6), loads it into the plots and scrolls its row into view. A sweep's points have no tooltip. While a tolerance search runs, the plot follows its refits instead: x the control points of the section with the most, y the deviation the tolerance limits (log), a point per finished refit in order of x, the latest one marked, and the tolerance line; at the search's end it shows the project's runs again.
 
-A run is left out where its cell in a plotted column is blank. An axis is logarithmic where its column is a log column and all its values are positive numbers. Where the y axis is the deviation a tolerance limits and the runs plotted share that tolerance, its line is drawn. The chart follows the filter, the axes chosen and the project's runs; while a sweep is on or runs it shows the sweep's own series (19.13) and then the runs again.
+An axis is logarithmic where its column is a log column and all its values are positive numbers. Where the y axis is the deviation a tolerance limits and the runs plotted share that tolerance, its line is drawn. The chart follows the filter, the axes chosen and the project's runs; while a sweep is on or runs it shows the sweep's own series (19.13) and then the runs again.
 
 ### 19.15 File actions
 
