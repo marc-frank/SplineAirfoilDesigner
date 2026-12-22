@@ -379,4 +379,5 @@ actions-web-no-window = kein Browserfenster
 actions-web-no-document = kein Dokument
 actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
 actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
+actions-web-no-read-file = der Browser hat das Lesen von { $name } nicht erlaubt
 actions-web-left-empty = { $name } bleibt leer: Der Browser leert eine Datei, sobald sie als Speicherziel gewählt wird.

@@ -29,6 +29,8 @@ pub enum Incoming {
     /// How the save `save` of the project went ([`SaveSink::number`]),
     /// whether it ended or was given up.
     ProjectSave { save: u64, answer: SaveAnswer },
+    /// The file of an entry of the recent files is gone.
+    Gone { path: String },
     /// Something failed.
     Failed(String),
     /// A folder was chosen to save the splines of the selected runs into
@@ -97,10 +99,11 @@ fn why(e: &JsValue) -> String {
 fn script_text(text: &str) -> String {
     match text {
         "the browser did not allow writing to the folder" => crate::i18n::t("actions-web-no-write-folder"),
-        _ => match text.strip_prefix("the browser did not allow writing ") {
-            Some(name) => tf("actions-web-no-write-file", &[("name", name.into())]),
-            None => text.to_string(),
-        },
+        _ => {
+            let not_allowed = [("the browser did not allow writing ", "actions-web-no-write-file"), ("the browser did not allow reading ", "actions-web-no-read-file")];
+            let said = not_allowed.iter().find_map(|(words, id)| Some(tf(id, &[("name", text.strip_prefix(words)?.into())])));
+            said.unwrap_or_else(|| text.to_string())
+        }
     }
 }
 
@@ -120,6 +123,11 @@ fn text_field(value: &JsValue, key: &str) -> String {
 
 fn bytes(value: &JsValue) -> Vec<u8> {
     js_sys::Uint8Array::new(value).to_vec()
+}
+
+/// The bytes of one file of several, or why web/fs.js could not read it.
+fn bytes_or_why(value: &JsValue) -> Result<Vec<u8>, String> {
+    value.as_string().map_or_else(|| Ok(bytes(value)), |why| Err(script_text(&why)))
 }
 
 fn extensions(list: &[&str]) -> JsValue {
@@ -232,7 +240,7 @@ pub fn pick_files(title: &str, filter: &str, exts: &[&str]) {
                         .iter()
                         .map(|f| {
                             let (id, name) = (text_field(&f, "id"), text_field(&f, "name"));
-                            ReadFile { path: Some(fsa_path(&id, &name)), bytes: Ok(bytes(&field(&f, "bytes"))), name, folder: false }
+                            ReadFile { path: Some(fsa_path(&id, &name)), bytes: bytes_or_why(&field(&f, "bytes")), name, folder: false }
                         })
                         .collect();
                     // By name, as the desktop lists files chosen together.
@@ -257,15 +265,15 @@ pub fn pick_files(title: &str, filter: &str, exts: &[&str]) {
     });
 }
 
-/// The airfoil files `[[name, bytes], ...]` web/fs.js read of a folder,
-/// sorted by name. The browser keeps no handle of each: they are not among
+/// The airfoil files `[[name, bytes or why not], ...]` web/fs.js read of a
+/// folder, sorted by name. The browser keeps no handle of each: they are not among
 /// the recent files.
 fn folder_files(list: &JsValue) -> Vec<ReadFile> {
     let mut files: Vec<ReadFile> = js_sys::Array::from(list)
         .iter()
         .map(|pair| {
             let pair = js_sys::Array::from(&pair);
-            ReadFile { name: pair.get(0).as_string().unwrap_or_default(), bytes: Ok(bytes(&pair.get(1))), path: None, folder: false }
+            ReadFile { name: pair.get(0).as_string().unwrap_or_default(), bytes: bytes_or_why(&pair.get(1)), path: None, folder: false }
         })
         .collect();
     files.sort_by(|a, b| a.name.cmp(&b.name));
@@ -333,16 +341,32 @@ pub fn write_files(id: &str, folder: &str, files: Vec<(String, String)>, skipped
     });
 }
 
-/// Opens a recent file again (the browser may ask for permission).
+/// Opens a recent file again (the browser may ask for permission). One
+/// that is gone arrives as `Gone`.
 pub fn reopen(path: &str) {
     let Some(id) = fsa_id(path) else { return };
     let (args, path) = (vec![JsValue::from_str(id)], path.to_string());
     wasm_bindgen_futures::spawn_local(async move {
         match call("reopen", args).await {
             Ok(v) if v.is_object() => deliver_file(&v),
-            _ => deliver(Incoming::Failed(tf("actions-web-file-not-found", &[("name", name_of(&path).into())]))),
+            Ok(_) => deliver(Incoming::Gone { path }),
+            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
         }
     });
+}
+
+/// The project read of the file `path` is the open one: a save over it
+/// asks where something else writes the file from now on (web/fs.js).
+pub fn opened(path: &str) {
+    if let Some(id) = fsa_id(path) {
+        let _ = call_sync("opened", &[JsValue::from_str(id)]);
+    }
+}
+
+/// Lets web/fs.js forget the stored files that are not among `recent`.
+pub fn forget_others(recent: &[String]) {
+    let ids: js_sys::Array = recent.iter().filter_map(|path| fsa_id(path)).map(JsValue::from_str).collect();
+    let _ = call_sync("forgetOthers", &[ids.into()]);
 }
 
 /// The file name of a path.
@@ -457,11 +481,13 @@ impl SaveSink {
     /// Ends the save: true when it is done now (a download), false when
     /// the browser writes the file in its own time and then answers the
     /// save's number with [`SaveAnswer::Written`], `Changed`, `Cancelled`
-    /// or `Failed`.
-    pub fn end(mut self) -> bool {
+    /// or `Failed`; an error where the download could not be made.
+    pub fn end(mut self) -> Result<bool, String> {
         self.ended = true;
         let promise = call_sync("endSave", std::slice::from_ref(&self.token));
-        let Some(save) = self.number() else { return true };
+        let Some(save) = self.number() else {
+            return promise.map(|_| true).ok_or_else(|| crate::i18n::t("actions-web-download-refused"));
+        };
         let path = std::mem::take(&mut self.path);
         wasm_bindgen_futures::spawn_local(async move {
             let failed = |why: String, emptied: bool| SaveAnswer::Failed { why: tf("actions-web-save-failed", &[("reason", why.into())]), emptied };
@@ -477,7 +503,7 @@ impl SaveSink {
             };
             deliver(Incoming::ProjectSave { save, answer });
         });
-        false
+        Ok(false)
     }
 }
 

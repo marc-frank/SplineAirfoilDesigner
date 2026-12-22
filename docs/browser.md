@@ -54,6 +54,11 @@ In the browser:
 - File > Export runs as Parquet is not in the browser version's menu: the
   page leaves the Parquet writer out (it is desktop code, as is the Python
   module's `runs_table`).
+- A file has one entry under Open recent, however often it is opened. An
+  entry whose file is gone leaves the list; where the browser is not
+  allowed to read it, the status line says so and it stays.
+- Of several files, or of a folder, those the browser cannot read are
+  listed as not read, with why; the others open.
 - The page asks before it is closed with unsaved runs or while the browser
   has yet to finish saving the project, works offline after one visit, and
   can be installed as an app. It carries the same typeface as the desktop
