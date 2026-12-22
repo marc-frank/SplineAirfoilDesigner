@@ -1385,7 +1385,7 @@ impl App {
             return Some(Empty::NoAirfoilMatch);
         }
         if self.projects.runs().is_empty() {
-            return Some(match &self.airfoil {
+            return Some(match self.stored_outline() {
                 Some(a) => Empty::Fit(a.display_name().to_string()),
                 None => Empty::NoProject,
             });

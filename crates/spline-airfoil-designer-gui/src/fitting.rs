@@ -1342,7 +1342,6 @@ impl App {
         } else {
             vec![Vec::new()]
         };
-        let auto = opt.tolerance.is_some() && self.settings.auto_tolerance;
         let all = Airfoils {
             keys,
             index: 0,
@@ -1350,7 +1349,7 @@ impl App {
             combos,
             base,
             opt,
-            auto,
+            auto: self.settings.auto_tolerance,
             current: None,
             failed_here: false,
             steps_done: 0,
@@ -1394,8 +1393,11 @@ impl App {
                 self.show_progress(i18n::tf("fitting-airfoil-progress", &args));
                 let mut opt = all.opt.clone();
                 if all.auto {
-                    let (tolerance, _) = spline_airfoil_designer::analysis::default_tolerance_and_source(&outline.coordinates, outline.precision);
-                    opt.tolerance = Some(tolerance.max(1e-9));
+                    // The settings column shows it, with a fixed count too.
+                    self.quiet = true;
+                    self.set_auto_tolerance(spline_airfoil_designer::analysis::default_tolerance_and_source(&outline.coordinates, outline.precision));
+                    self.accept_settings_quietly();
+                    opt.tolerance = opt.tolerance.map(|_| self.settings.tolerance);
                 }
                 // Shown as it is aligned, fitted as the project holds it.
                 match self.chord_while_fitting(Some(key)) {
@@ -1539,6 +1541,12 @@ impl App {
                 Some(run) => self.show_run(&run),
                 None => self.clear_airfoil(),
             },
+        }
+        // Auto's tolerance is that of the airfoil on screen again.
+        if all.auto {
+            self.quiet = true;
+            self.update_auto_tolerance();
+            self.accept_settings_quietly();
         }
         self.explorer.follow.end();
     }

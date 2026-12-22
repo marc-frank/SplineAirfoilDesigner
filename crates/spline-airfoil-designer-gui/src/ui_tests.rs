@@ -10367,6 +10367,9 @@ fn the_folded_title_row_drops_by_priority() {
         // Few points: the search ends on as many control points as they
         // allow, and misses its tolerance.
         h.state_mut().new_naca_airfoil("2412", 12, true);
+        let mut long_named = h.state().stored_outline().unwrap().clone();
+        long_named.filename = "naca4415_modified_smoothed_v2_final_for_the_wind_tunnel".into();
+        assert!(h.state_mut().set_airfoil(long_named, "", "Created", false));
         h.run_steps(2);
         {
             let app = h.state_mut();
@@ -10377,7 +10380,6 @@ fn the_folded_title_row_drops_by_priority() {
         h.run_steps(2);
         h.state_mut().on_fit();
         finish(&mut h);
-        h.state_mut().airfoil.as_mut().unwrap().filename = "naca4415_modified_smoothed_v2_final_for_the_wind_tunnel".into();
         h.run_steps(4);
         assert_eq!(h.state().verdict().and_then(|v| v.lamp), Some(crate::theme::Glyph::LampMissed));
         let r = h.state().regions;
@@ -19825,4 +19827,95 @@ fn the_plan_line_says_the_fit_that_is_made() {
     }
     assert_eq!(said[0], "Fit 2 × 10 control points, degree 5, G2.");
     assert!(said[1].starts_with("Fit 2 × 13 ") && said[1].ends_with("degree 5, C0."), "{}", said[1]);
+}
+
+/// While several airfoils are fitted the whole window is about the one
+/// being fitted, not the one on screen before: the Airfoil block and the
+/// automatic tolerance of the settings column, and the Points tab, whose
+/// rows are the points the profile draws, so a row under the pointer rings
+/// its own point. At the end all are the airfoil's on screen again (review
+/// finding 24).
+#[test]
+fn while_several_are_fitted_the_column_and_the_points_are_of_the_one_being_fitted() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    // Its own count of points, its own decimals; on its chord, as aligned.
+    assert!(h.state_mut().set_airfoil(biconvex(200.0, 30, 2), "", "Created", true));
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("4415", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = true;
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+        // Enough steps that the frames below are all of the first airfoil.
+        s.smoothing.toggle(true);
+    }
+    // Every row selected before the job, then the Points tab hidden.
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(0);
+    h.run_steps(3);
+    let table = h.state_mut().point_table(1);
+    h.state_mut().explorer.point_selection = table.everything();
+    h.state_mut().set_report_tab(0);
+    h.run_steps(2);
+    assert!(h.state().explorer.point_selection.is_some());
+    let own = h.state().settings.tolerance;
+    let first = h.state().projects.airfoils()[0].key;
+    h.state_mut().fit_airfoils(false);
+    h.run_steps(3);
+    let of = |h: &Harness<'static, App>| h.state().running.as_ref().and_then(|r| r.of_several()).map(|(key, _)| key);
+    assert_eq!(of(&h), Some(first), "the first is being fitted");
+    assert!(h.state().explorer.point_selection.is_none(), "no row of the airfoil before is selected on it");
+    h.state_mut().set_report_tab(1);
+    h.run_steps(2);
+    assert_eq!(of(&h), Some(first), "still");
+    let side = h.state().sidebar_rect;
+    assert!(rects_of(&h, "biconvex").iter().any(|r| side.contains(r.center())), "the Airfoil block names it");
+    assert!(rects_of(&h, "59 points, 2 decimals").iter().any(|r| side.contains(r.center())), "and says its file's points");
+    let tolerance = h.state().running.as_ref().unwrap().configs().1.tolerance.unwrap();
+    assert!(tolerance != own && h.state().settings.tolerance == tolerance, "its own tolerance: {tolerance}, not {own}");
+    assert!(h.query_by_label("biconvex: 59 points").is_some(), "the Points tab names it");
+    let table = h.state_mut().point_table(1);
+    let row = table.tables[0].1[20].clone();
+    let at = h.state().main_plot.data()[20];
+    assert_eq!(table.len(), 59);
+    // (Its 2 decimals of 200 mm are 4.3 of the chord.)
+    assert_eq!(row, ["21".to_string(), format!("{:.4}", at.x), format!("{:.4}", at.y)], "row 21 is the point the profile rings");
+    h.state().running.as_ref().unwrap().cancel();
+    finish(&mut h);
+    assert!(rects_of(&h, "naca4415").iter().any(|r| side.contains(r.center())));
+    assert_eq!(h.state().settings.tolerance, own);
+    assert!(h.query_by_label("naca4415: 81 points").is_some());
+    // With a fixed count the column shows Auto's tolerance too.
+    h.state_mut().settings.tolerance_goal = false;
+    h.state_mut().projects.selected = [crate::explorer::Row::Airfoil(first)].into_iter().collect();
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(true);
+    assert_eq!((of(&h), h.state().settings.tolerance), (Some(first), tolerance));
+    h.state().running.as_ref().unwrap().cancel();
+    finish(&mut h);
+    assert_eq!(h.state().settings.tolerance, own);
+}
+
+/// While a fit runs the profile shows its steps: the Points tab lists no
+/// control points of the fit before, and says when there are some.
+#[test]
+fn while_a_fit_runs_the_points_tab_lists_no_control_points_of_the_fit_before() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(1);
+    h.run_steps(2);
+    assert_eq!(h.state_mut().point_table(2).len(), 20);
+    h.state_mut().settings.control_points.value.set(14);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    assert_eq!(h.state_mut().point_table(2).len(), 0);
+    finish(&mut h);
+    assert_eq!(h.state_mut().point_table(2).len(), 28);
 }

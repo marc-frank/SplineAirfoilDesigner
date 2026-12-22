@@ -168,6 +168,7 @@ runlog-points-hint = Ein Profil öffnen oder erstellen, um seine Koordinaten zu 
 runlog-points-section = Abschnitt { $section }
 runlog-control-points-about = { $name }: Grad { $degree }, { $counts } Kontrollpunkte
 runlog-control-points-hint = Das Profil anpassen, um die Kontrollpunkte seiner Kurve zu sehen
+runlog-control-points-fitting = Die Kontrollpunkte erscheinen, sobald die Anpassung fertig ist
 runlog-points-data-tip = Die Punkte des Profils, wie sie eingelesen wurden
 runlog-points-control-tip = Die Kontrollpunkte der angezeigten Kurve
 runlog-copied-points = { $count ->

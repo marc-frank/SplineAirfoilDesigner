@@ -153,6 +153,7 @@ runlog-points-hint = Open or create an airfoil to see its coordinates
 runlog-points-section = Section { $section }
 runlog-control-points-about = { $name }: degree { $degree }, { $counts } control points
 runlog-control-points-hint = Fit the airfoil to see the control points of its curve
+runlog-control-points-fitting = The control points show when the fit is done
 runlog-points-data-tip = The airfoil's points as read
 runlog-points-control-tip = The control points of the shown curve
 runlog-copied-points = Copied { $count } points

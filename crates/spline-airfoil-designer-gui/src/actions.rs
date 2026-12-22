@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use spline_airfoil_designer::analysis::default_tolerance_and_source;
+use spline_airfoil_designer::analysis::{default_tolerance_and_source, ToleranceSource};
 use spline_airfoil_designer::batch::Batch;
 use spline_airfoil_designer::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_airfoil_designer::bspline_varpro::export::{self, merge_curves, Units};
@@ -1178,9 +1178,10 @@ impl App {
         self.set_status(status);
     }
 
-    /// The file the airfoil on screen was read from, else the project's.
+    /// The file the airfoil the window is about was read from, else the
+    /// project's.
     pub fn airfoil_source(&self) -> String {
-        let read = self.projects.current.and_then(|key| self.projects.sources.get(&key)).cloned();
+        let read = self.plotted().and_then(|key| self.projects.sources.get(&key)).cloned();
         read.or_else(|| self.projects.path.as_ref().map(|p| p.to_string_lossy().into_owned())).unwrap_or_default()
     }
 
@@ -1241,10 +1242,14 @@ impl App {
         }
         let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
         if let Some((points, precision)) = stored.or_else(|| self.airfoil.as_ref().map(|a| (&a.coordinates, a.precision))) {
-            let (tolerance, source) = default_tolerance_and_source(points, precision);
-            self.settings.tolerance = tolerance.max(1e-9);
-            self.tolerance_source = Some(source);
+            self.set_auto_tolerance(default_tolerance_and_source(points, precision));
         }
+    }
+
+    /// The tolerance Auto gives an airfoil, and where it came from.
+    pub(crate) fn set_auto_tolerance(&mut self, (tolerance, source): (f64, ToleranceSource)) {
+        self.settings.tolerance = tolerance.max(1e-9);
+        self.tolerance_source = Some(source);
     }
 
     /// Edit > Paste airfoil: a file on the clipboard, or coordinates as text.
