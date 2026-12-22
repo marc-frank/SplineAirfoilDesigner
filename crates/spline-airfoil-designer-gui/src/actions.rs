@@ -376,6 +376,29 @@ pub enum SaveAnswer {
     GivenUp { emptied: Option<String> },
 }
 
+/// The words a file written ends with: those of the action that wrote it
+/// (File > Save spline and Save fitted airfoil, or Export CAD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Words {
+    Save,
+    Export,
+}
+
+/// How the writing of a file went, other than a project's: at once on the
+/// desktop and of a download, later where the browser asks where to save.
+pub enum Written {
+    /// The file is written: its path, or its name where the browser gave
+    /// no path.
+    To(String),
+    /// Handed to the browser as a download of this name.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Downloaded(String),
+    /// The picker that asked where to save was cancelled.
+    Cancelled,
+    /// The file of this name could not be written, and why.
+    Failed { name: String, why: String },
+}
+
 /// Where a project comes from: a file, or the bytes of one the browser read.
 enum ProjectSource {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -1296,48 +1319,53 @@ impl App {
         self.set_airfoil(outline, "", "Created", false);
     }
 
-    /// Asks where to save (the browser downloads `default` instead) and
-    /// writes the text `make` returns for that file; `None` when cancelled.
-    fn save_text_as(
-        &mut self,
-        title: &str,
-        default: &str,
-        filter: (&str, &[&str]),
-        make: impl FnOnce(&Path) -> Result<String>,
-    ) -> Option<Result<Option<PathBuf>>> {
+    /// Asks where to save (a browser that cannot ask downloads `default`),
+    /// writes the text `make` returns for that file and says how it went in
+    /// `words` ([`Self::file_written`]).
+    fn save_text_as(&mut self, words: Words, title: &str, default: &str, filter: (&str, &[&str]), make: impl FnOnce(&Path) -> Result<String>) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        let written = {
             #[cfg(test)]
             let into = SAVE_INTO.with(|f| f.borrow().clone());
             #[cfg(not(test))]
             let into: Option<PathBuf> = None;
-            let path = match into {
-                // A test names the folder; the picker would wait for a user.
-                Some(folder) => folder.join(default),
-                None => self
-                    .file_dialog()
-                    .set_title(title)
-                    .set_directory(crate::parent::home())
-                    .set_file_name(default)
-                    .add_filter(filter.0, filter.1)
-                    .save_file()?,
-            };
-            Some(make(&path).and_then(|text| {
-                std::fs::write(&path, text).map_err(|e| spline_airfoil_designer::Error::new(e.to_string()))?;
-                Ok(Some(path))
-            }))
-        }
+            // A test names the folder; the picker would wait for a user.
+            let path = into.map(|folder| folder.join(default)).or_else(|| {
+                self.file_dialog().set_title(title).set_directory(crate::parent::home()).set_file_name(default).add_filter(filter.0, filter.1).save_file()
+            });
+            match path {
+                None => Written::Cancelled,
+                Some(path) => match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string())) {
+                    Ok(()) => Written::To(path.display().to_string()),
+                    Err(why) => Written::Failed { name: file_name(&path), why },
+                },
+            }
+        };
         #[cfg(target_arch = "wasm32")]
-        {
+        let written = {
             // Chrome and Edge ask where (the answer arrives later); others download.
             let _ = title;
-            let path = PathBuf::from(default);
-            Some(make(&path).and_then(|text| {
-                match crate::web::save_as(default, filter.0, filter.1, &text).map_err(spline_airfoil_designer::Error::new)? {
-                    crate::web::Saving::Downloaded => Ok(Some(path)),
-                    crate::web::Saving::Asked => Ok(None),
-                }
-            }))
+            match make(Path::new(default)).map_err(|e| e.0).and_then(|text| crate::web::save_as(words, default, filter.0, filter.1, &text)) {
+                Ok(crate::web::Saving::Asked) => return,
+                Ok(crate::web::Saving::Downloaded) => Written::Downloaded(default.to_string()),
+                Err(why) => Written::Failed { name: default.to_string(), why },
+            }
+        };
+        self.file_written(words, written);
+    }
+
+    /// Says how the writing of a file went, in the words of the action that
+    /// wrote it: "Exported C:\wing.step", "Save cancelled".
+    pub(crate) fn file_written(&mut self, words: Words, written: Written) {
+        let export = words == Words::Export;
+        match written {
+            Written::To(path) => self.set_status(tf(if export { "actions-exported" } else { "actions-saved" }, &[("path", path.into())])),
+            Written::Downloaded(name) => self.set_status(tf(if export { "actions-exported" } else { "actions-downloaded" }, &[("path", name.into())])),
+            Written::Cancelled => self.set_status(i18n::s(if export { "actions-export-cancelled" } else { "actions-save-cancelled" })),
+            Written::Failed { name, why } => {
+                let id = if export { "actions-could-not-export" } else { "actions-could-not-save" };
+                self.fail(tf(id, &[("name", name.into()), ("reason", clause(&why).into())]));
+            }
         }
     }
 
@@ -1371,21 +1399,24 @@ impl App {
         let Ok((fit, airfoil)) = self.exported() else { return };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
         let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
-        match self.save_text_as(i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make) {
-            None => self.set_status(i18n::s("actions-save-cancelled")),
-            Some(Ok(Some(path))) => self.set_status(saved(&path)),
-            Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
-        }
+        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make);
     }
 
-    /// File > Save spline.
+    /// File > Save spline: in Fitting of the fit on screen, in Mixing of
+    /// the mix, named by it, with the continuity the run says its curve
+    /// has.
     pub fn on_save_spline(&mut self) {
         if self.refused(Command::SaveSpline) {
             return;
         }
         if self.mode == crate::mixing::Mode::Mixing {
-            return self.save_mix_spline();
+            return match self.mix_export() {
+                Ok((fit, airfoil, continuity)) => {
+                    let default = format!("{}.deg{}.spline.dat", file_stem(&airfoil.name, "mix"), fit.degree);
+                    self.save_spline(&fit, airfoil.name, continuity, &default);
+                }
+                Err(why) => self.set_status(why),
+            };
         }
         let (Some(fit), Some(airfoil)) = (self.fit().cloned(), self.airfoil.clone()) else {
             return self.set_status(i18n::s("actions-no-fit-to-save"));
@@ -1411,31 +1442,14 @@ impl App {
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
-        let make = |_: &Path| spline_text(&fit, name, continuity);
-        match self.save_text_as(i18n::s("actions-dialog-save-spline"), &default, (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]), make) {
-            None => self.set_status(i18n::s("actions-save-cancelled")),
-            Some(Ok(Some(path))) => self.set_status(saved(&path)),
-            Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
-        }
+        self.save_spline(&fit, name, continuity, &default);
     }
 
-    /// File > Save spline in Mixing: the mix's spline, named by the mix,
-    /// with the continuity the run says its curve has.
-    fn save_mix_spline(&mut self) {
-        let (fit, airfoil, continuity) = match self.mix_export() {
-            Ok(m) => m,
-            Err(why) => return self.set_status(why),
-        };
-        let name = airfoil.name.clone();
-        let default = format!("{}.deg{}.spline.dat", file_stem(&name, "mix"), fit.degree);
-        let make = |_: &Path| spline_text(&fit, name, continuity);
-        match self.save_text_as(i18n::s("actions-dialog-save-spline"), &default, (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]), make) {
-            None => self.set_status(i18n::s("actions-save-cancelled")),
-            Some(Ok(Some(path))) => self.set_status(saved(&path)),
-            Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
-        }
+    /// Asks where to save the spline of `fit`, proposing `default`, and
+    /// writes it.
+    fn save_spline(&mut self, fit: &FitResult, name: String, continuity: Option<Vec<String>>, default: &str) {
+        let filter = (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"][..]);
+        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-spline"), default, filter, |_| spline_text(fit, name, continuity));
     }
 
     /// File > Save splines of the selected runs: a spline file of each
@@ -1659,12 +1673,7 @@ impl App {
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
         let make = |path: &Path| cad_text(&fit, &airfoil, &choice, path);
-        match self.save_text_as(i18n::s("actions-dialog-export-cad"), &default, (label, &[suffix.trim_start_matches('.')]), make) {
-            None => self.set_status(i18n::s("actions-export-cancelled")),
-            Some(Ok(Some(path))) => self.set_status(tf("actions-exported", &[("path", path.display().to_string().into())])),
-            Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(tf("actions-could-not-export-curve", &[("reason", clause(&e.0).into())])),
-        }
+        self.save_text_as(Words::Export, i18n::s("actions-dialog-export-cad"), &default, (label, &[suffix.trim_start_matches('.')]), make);
     }
 
     /// File > Export runs as Parquet (desktop): the log's table, a row a
@@ -2412,7 +2421,7 @@ impl App {
         match answer {
             SaveAnswer::Written(path) => {
                 self.store.add_recent(&path);
-                self.set_status(tf("window-saved", &[("name", file_name(&path).into())]));
+                self.set_status(tf("actions-saved", &[("path", file_name(&path).into())]));
                 let Some((change, then)) = ours else { return };
                 if number > self.projects.written {
                     self.projects.written = number;
@@ -2433,7 +2442,7 @@ impl App {
                 Some((_, then)) => self.ask_to_replace_changed(path, then),
                 None => self.fail(tf("actions-not-saved-changed", &[("name", file_name(&path).into())])),
             },
-            SaveAnswer::Cancelled => self.set_status(i18n::t("window-save-cancelled")),
+            SaveAnswer::Cancelled => self.set_status(i18n::s("actions-save-cancelled")),
             SaveAnswer::Failed { why, emptied } => {
                 if emptied && ours.is_some() {
                     self.projects.modified = true;

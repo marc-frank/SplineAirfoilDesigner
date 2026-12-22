@@ -1157,10 +1157,7 @@ impl App {
             Incoming::File { name, bytes, path } => self.open_bytes(&name, &bytes, path.as_deref()),
             Incoming::Files { files, folders } => self.open_read_files(files, &folders),
             Incoming::Text(text) => self.paste_text(&text),
-            Incoming::Saved { path } => {
-                self.set_status(crate::i18n::tf("window-saved", &[("name", crate::web::name_of(&path).to_string().into())]));
-            }
-            Incoming::Cancelled => self.set_status(crate::i18n::t("window-save-cancelled")),
+            Incoming::FileWritten { words, written } => self.file_written(words, written),
             // Booked to the save it answers, and so to the project that
             // save was of.
             Incoming::ProjectSave { save, answer } => self.save_answered(save, answer),

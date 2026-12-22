@@ -54,8 +54,6 @@ window-update-tip = { $app } { $version } is available: see what changed and dow
 window-adjusted = { $field }: { $note }
 window-cancel-to-restore-defaults = Cancel the fit (Esc) to restore the default settings
 window-restored-defaults = Restored the default settings.
-window-saved = Saved { $name }
-window-save-cancelled = Save cancelled
 window-drop-busy-open-file = Cancel the fit first (Esc) to open a file
 
 ## The drop overlay (app.rs): what a drop of the files dragged over the window does
