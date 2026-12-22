@@ -4955,7 +4955,7 @@ fn a_line_cut_short_is_whole_on_hover_once() {
     // Each of 36 junctions named: more than the line's rows hold.
     h.state_mut().settings.sections.value.set(37);
     h.run_steps(2);
-    h.state_mut().settings.per_junction = ["G2", "G1"].repeat(18).join(", ");
+    h.state_mut().settings.per_junction = ["G2", "G1"].repeat(18).into_iter().map(|spec| Some(spec.to_string())).collect();
     h.run_steps(2);
     let long = h.state().plan_line();
     assert!(long.contains("G2, G1, G2"), "{long}");

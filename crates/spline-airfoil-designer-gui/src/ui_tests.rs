@@ -10473,7 +10473,7 @@ fn load_settings_keeps_the_runs_junctions() {
     h.run_steps(2);
     h.state_mut().settings.set_junction(1, Some("G2"));
     h.run_steps(2);
-    assert_eq!(h.state().settings.per_junction, "G3, G2");
+    assert_eq!(h.state().settings.per_junction, [None, Some("G2".to_string())]);
     h.state_mut().on_fit();
     finish(&mut h);
     let number = h.state().shown().unwrap().number;
@@ -10484,7 +10484,7 @@ fn load_settings_keeps_the_runs_junctions() {
     h.state_mut().load_settings(Row::Run(number));
     h.run_steps(2);
     let s = &h.state().settings;
-    assert_eq!((s.per_junction.as_str(), s.continuity_spec().as_str(), s.sections.value.value), ("G3, G2", "G3", 3));
+    assert_eq!((s.junction_specs().join(", ").as_str(), s.continuity_spec().as_str(), s.sections.value.value), ("G3, G2", "G3", 3));
     assert!(h.query_by_label(&format!("Same as run {number}")).is_some());
 }
 
@@ -10683,7 +10683,7 @@ fn the_junction_popover_closes_while_fitting() {
     assert!(h.query_by_label("Same as Continuity (G3)").is_none(), "the popover closed");
     h.state_mut().cancel_now();
     finish(&mut h);
-    assert_eq!(h.state().settings.per_junction, "");
+    assert_eq!(h.state().settings.per_junction, [None]);
     // It stays closed after the fit.
     h.run_steps(2);
     assert!(h.query_by_label("Same as Continuity (G3)").is_none());
@@ -20679,7 +20679,7 @@ fn an_aligned_airfoil_shows_the_corner_its_fit_joins_with_g0() {
 #[test]
 fn the_plan_line_says_the_fit_that_is_made() {
     let mut said = Vec::new();
-    for (corner, sections, per_junction, count) in [(false, 2, "G2", 10), (true, 2, "", 25), (true, 4, "G2, G2, C1", 12), (false, 1, "", 10)] {
+    for (corner, sections, per_junction, count) in [(false, 2, &["G2"][..], 10), (true, 2, &[], 25), (true, 4, &["G2", "G2", "C1"], 12), (false, 1, &[], 10)] {
         let mut h = harness();
         if corner {
             h.state_mut().set_airfoil(biconvex(1.0, 14, 6), "", Loading::plain(Origin::Created));
@@ -20693,7 +20693,9 @@ fn the_plan_line_says_the_fit_that_is_made() {
             s.control_points.value.set(count);
         }
         h.run_steps(2);
-        h.state_mut().settings.per_junction = per_junction.into();
+        for (i, spec) in per_junction.iter().enumerate() {
+            h.state_mut().settings.set_junction(i, Some(spec));
+        }
         h.run_steps(3);
         let plan = h.state().plan_line();
         h.state_mut().settings.degree.toggle(true);

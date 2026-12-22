@@ -209,7 +209,9 @@ pub struct Settings {
     /// Join with G0 a junction that sits on a corner of the data.
     pub corners: bool,
     pub control_points: IntSweep,
-    pub per_junction: String,
+    /// Each junction's own continuity (`G2`), or None where it follows
+    /// Continuity.
+    pub per_junction: Vec<Option<String>>,
     /// Smallest spacing of free knots, as a fraction of a section.
     pub knot_gap: f64,
     pub smoothing: FloatSweep,
@@ -235,7 +237,7 @@ impl Default for Settings {
             geometric: c.geometric_continuity,
             corners: c.split_at_corners,
             control_points: IntSweep::new(c.num_control_points, 2, UNLIMITED),
-            per_junction: c.junction_continuity.join(", "),
+            per_junction: c.junction_continuity.iter().cloned().map(Some).collect(),
             knot_gap: o.min_knot_gap,
             smoothing: FloatSweep::new(o.smoothing_weight, o.smoothing_weight),
             optimize_junctions: o.optimize_le_position,
@@ -262,7 +264,7 @@ pub struct Values {
     geometric: bool,
     corners: bool,
     control_points: usize,
-    per_junction: String,
+    per_junction: Vec<Option<String>>,
     knot_gap: f64,
     smoothing: f64,
     optimize_junctions: bool,
@@ -309,6 +311,17 @@ impl Values {
         let count = |key: &str, default: usize| get(key).and_then(serde_json::Value::as_u64).map_or(default, |v| v.min(UNLIMITED as u64) as usize);
         let float = |key: &str, default: f64, ok: fn(f64) -> bool| get(key).and_then(serde_json::Value::as_f64).filter(|v| ok(*v)).unwrap_or(default);
         let text = |key: &str| get(key).and_then(serde_json::Value::as_str);
+        let continuity = count("continuity", d.continuity).min(3);
+        let geometric = flag("geometric", d.geometric);
+        let per_junction = match get("per_junction") {
+            Some(serde_json::Value::Array(own)) => own.iter().map(|e| e.as_str().and_then(own_entry)).collect(),
+            // Of a version before: a text with an entry for every junction.
+            Some(serde_json::Value::String(text)) => {
+                let entries: Vec<String> = text.replace([',', ';'], " ").split_whitespace().map(str::to_string).collect();
+                own_continuities(&entries, &format!("{}{continuity}", if geometric { 'G' } else { 'C' }))
+            }
+            _ => d.per_junction.clone(),
+        };
         Values {
             optimizer: text("optimizer").map_or(d.optimizer, |t| OptimizerType::from_value(t).0),
             tolerance_goal: flag("tolerance_goal", d.tolerance_goal),
@@ -320,11 +333,11 @@ impl Values {
             sections: count("sections", d.sections),
             degree: count("degree", d.degree),
             bezier: flag("bezier", d.bezier),
-            continuity: count("continuity", d.continuity).min(3),
-            geometric: flag("geometric", d.geometric),
+            continuity,
+            geometric,
             corners: flag("corners", d.corners),
             control_points: count("control_points", d.control_points),
-            per_junction: text("per_junction").map_or_else(|| d.per_junction.clone(), str::to_string),
+            per_junction,
             knot_gap: float("knot_gap", d.knot_gap, |v| v.is_finite() && v >= 0.0),
             smoothing: float("bending_weight", d.smoothing, |v| v.is_finite() && v >= 0.0),
             optimize_junctions: flag("optimize_junctions", d.optimize_junctions),
@@ -441,13 +454,13 @@ impl Settings {
     fn keep_bezier_valid(&mut self, changed: Change) {
         self.pair_bezier(changed == Change::Count);
         let sections = *self.sections.ends().iter().max().unwrap();
-        let from_text = self.junction_orders(sections).1;
+        let own = self.junction_orders(sections).1;
         let fits = |s: &Settings, degree: usize| {
             let orders = s.junction_orders(sections).0;
             degree >= orders.iter().copied().max().unwrap_or(0) && degree + 1 >= minimum_control_points(&orders, degree)
         };
         let lowest = *self.degree.ends().iter().min().unwrap();
-        if matches!(changed, Change::Degree | Change::Count) && !from_text {
+        if matches!(changed, Change::Degree | Change::Count) && !own {
             while !fits(self, lowest) && self.continuity > 0 {
                 self.continuity -= 1;
             }
@@ -469,95 +482,44 @@ impl Settings {
         format!("{}{}", self.continuity_letter(), self.continuity)
     }
 
-    /// Whether the Per junction entries are one valid entry for each
-    /// junction of the sections set (VarPro LM only), so the fit takes them.
-    fn junction_entries(&self) -> Option<Vec<String>> {
-        let entries = per_junction_entries(&self.per_junction);
-        let junctions = self.sections.value.value.saturating_sub(1);
-        (self.varpro() && !entries.is_empty() && entries.len() == junctions && entries.iter().all(|e| valid_entry(e)))
-            .then(|| entries.iter().map(|e| e.to_ascii_uppercase()).collect())
+    /// The junctions of the sections set.
+    fn junctions(&self) -> usize {
+        self.sections.value.value.saturating_sub(1)
     }
 
-    /// Whether the Per junction text is one the junction chain can show:
-    /// none, or one valid entry for each junction of the sections set.
-    fn junction_text_fits(&self) -> bool {
-        let entries = per_junction_entries(&self.per_junction);
-        let junctions = self.sections.value.value.saturating_sub(1);
-        entries.is_empty() || (entries.len() == junctions && entries.iter().all(|e| valid_entry(e)))
+    /// Junction `i`'s own continuity: None where it follows Continuity, as
+    /// every junction does under Direct LSQ.
+    fn own_continuity(&self, i: usize) -> Option<&str> {
+        self.per_junction.get(i).filter(|_| self.varpro())?.as_deref()
     }
 
     /// The continuity the next fit gives each junction (the junction
-    /// chain): its Per junction entry, or Continuity.
+    /// chain): its own, or Continuity.
     pub fn junction_specs(&self) -> Vec<String> {
-        let junctions = self.sections.value.value.saturating_sub(1);
-        self.junction_entries().unwrap_or_else(|| vec![self.continuity_spec(); junctions])
+        let continuity = self.continuity_spec();
+        (0..self.junctions()).map(|i| self.own_continuity(i).unwrap_or(&continuity).to_string()).collect()
     }
 
-    /// Which junctions have a continuity of its own, not Continuity's: one
-    /// flag a junction, read from the text once.
+    /// Which junctions have a continuity of their own, whether or not it
+    /// equals Continuity.
     pub fn junction_overrides(&self) -> Vec<bool> {
-        let junctions = self.sections.value.value.saturating_sub(1);
-        let continuity = self.continuity_spec();
-        match self.junction_entries() {
-            Some(entries) => entries.iter().map(|e| *e != continuity).collect(),
-            None => vec![false; junctions],
-        }
+        (0..self.junctions()).map(|i| self.own_continuity(i).is_some()).collect()
     }
 
     /// Sets junction `i` to `spec` (`G2`), or with None back to Continuity.
-    /// The text holds an entry for every junction, or none where all are
-    /// Continuity's.
     pub fn set_junction(&mut self, i: usize, spec: Option<&str>) {
-        let continuity = self.continuity_spec();
-        let mut specs = self.junction_specs();
-        if let Some(slot) = specs.get_mut(i) {
-            *slot = spec.map_or_else(|| continuity.clone(), str::to_string);
+        if let Some(own) = self.per_junction.get_mut(i) {
+            *own = spec.map(str::to_string);
         }
-        self.per_junction = if specs.iter().all(|s| *s == continuity) { String::new() } else { specs.join(", ") };
     }
 
-    /// Continuity as one junction's entry under VarPro LM, whichever
-    /// optimizer is chosen: the letter the junction chain gives it. The
-    /// Per junction text is in these terms, so switching the optimizer
-    /// changes none of its entries.
-    fn junction_continuity_spec(&self) -> String {
-        format!("{}{}", if self.geometric { 'G' } else { 'C' }, self.continuity)
-    }
-
-    /// Keeps the Per junction text one entry for each junction after the
-    /// section count or Continuity changed from `was` (Continuity's entry
-    /// before, as [`Self::junction_continuity_spec`]): an entry that was
-    /// Continuity's follows it, a new junction takes Continuity, a junction
-    /// gone drops its entry, and entries all Continuity's are none. Text the
-    /// chain cannot show (an entry that is no continuity) gives way to
-    /// Continuity. The same with either optimizer, so the text stays one the
-    /// chain can show when VarPro LM comes back.
-    fn keep_junctions(&mut self, was: &str) {
-        let entries = per_junction_entries(&self.per_junction);
-        if entries.is_empty() {
-            return;
-        }
-        if !entries.iter().all(|e| valid_entry(e)) {
-            self.per_junction.clear();
-            return;
-        }
-        let continuity = self.junction_continuity_spec();
-        let junctions = self.sections.value.value.saturating_sub(1);
-        let specs: Vec<String> = (0..junctions)
-            .map(|i| match entries.get(i).map(|e| e.to_ascii_uppercase()) {
-                Some(e) if e != was => e,
-                _ => continuity.clone(),
-            })
-            .collect();
-        self.per_junction = if specs.iter().all(|s| *s == continuity) { String::new() } else { specs.join(", ") };
-    }
-
-    /// Per-junction orders from the Per junction text for `sections`
-    /// sections, and whether they come from it.
+    /// Per-junction orders for `sections` sections, and whether a junction
+    /// among them has a continuity of its own: only for the section count
+    /// set, as a sweep's step of another count joins every junction with
+    /// Continuity.
     pub fn junction_orders(&self, sections: usize) -> (Vec<usize>, bool) {
-        let entries = per_junction_entries(&self.per_junction);
-        if self.varpro() && !entries.is_empty() && entries.len() + 1 == sections && entries.iter().all(|e| valid_entry(e)) {
-            (entries.iter().map(|e| (e.as_bytes()[1] - b'0') as usize).collect(), true)
+        if sections == self.sections.value.value && self.junction_overrides().contains(&true) {
+            (self.junction_specs().iter().map(|spec| usize::from(spec.as_bytes()[1] - b'0')).collect(), true)
         } else {
             (vec![self.continuity; sections.saturating_sub(1)], false)
         }
@@ -565,6 +527,8 @@ impl Settings {
 
     /// Keeps degree, control points, sections and continuity fittable (19.7).
     pub fn keep_curve_valid(&mut self, changed: Change) {
+        // An entry for each junction: a new one follows Continuity.
+        self.per_junction.resize(self.junctions(), None);
         if self.bezier {
             self.keep_bezier_valid(changed);
         }
@@ -585,13 +549,13 @@ impl Settings {
             let degree = low(&s.degree).iter().map(|&i| s.degree.ends()[i]).max().unwrap();
             minimum_control_points(&orders(s), degree)
         };
-        let from_text = self.junction_orders(low(&self.sections).iter().map(|&i| self.sections.ends()[i]).max().unwrap()).1;
+        let own = self.junction_orders(low(&self.sections).iter().map(|&i| self.sections.ends()[i]).max().unwrap()).1;
 
         // 1. Degree against the continuity.
         let lowest = *self.degree.ends().iter().min().unwrap();
         let top = orders(self).into_iter().max().unwrap_or(0);
         if top > lowest {
-            if matches!(changed, Change::Degree | Change::Count) && !from_text {
+            if matches!(changed, Change::Degree | Change::Count) && !own {
                 self.continuity = self.continuity.min(lowest);
             } else {
                 for end in self.degree.ends_mut() {
@@ -618,7 +582,7 @@ impl Settings {
                         self.sections.end.set(floor);
                     }
                 }
-                while need(self) > have && !from_text && self.continuity > 0 {
+                while need(self) > have && !own && self.continuity > 0 {
                     self.continuity -= 1;
                 }
             } else {
@@ -675,18 +639,7 @@ impl Settings {
         if sweep_changed(&self.control_points, &before.control_points) {
             self.keep_curve_valid(Change::Count);
         }
-        let sections_changed = sweep_changed(&self.sections, &before.sections);
-        // The junction chain: one entry for each junction, and an entry
-        // that is Continuity's follows it. Only after the section count or
-        // Continuity changed (not the optimizer alone, whose letter the
-        // text does not follow), and not where the change set the text
-        // itself: a run's settings loaded, whose entries are the run's.
-        let continuity_changed = self.junction_continuity_spec() != before.junction_continuity_spec();
-        let text_set = self.per_junction != before.per_junction;
-        if !text_set && (self.sections.value.value != before.sections.value.value || continuity_changed) {
-            self.keep_junctions(&before.junction_continuity_spec());
-        }
-        if sections_changed {
+        if sweep_changed(&self.sections, &before.sections) {
             self.keep_curve_valid(Change::Sections);
         }
         if self.continuity != before.continuity {
@@ -707,9 +660,11 @@ impl Settings {
 
     /// The spline settings of the sidebar.
     pub fn spline_config(&self) -> Result<SplineConfig> {
-        // The entries the junction chain shows, by the chain's own rule:
-        // text it cannot show is not fitted either.
-        let junctions = self.junction_entries().unwrap_or_default();
+        // An entry for every junction, or none where all are Continuity's.
+        let mut junctions = self.junction_specs();
+        if junctions.iter().all(|spec| *spec == self.continuity_spec()) {
+            junctions.clear();
+        }
         SplineConfig {
             degree: self.degree.value.value,
             num_control_points: self.control_points.value.value,
@@ -767,7 +722,7 @@ impl Settings {
         self.geometric = c.geometric_continuity;
         self.corners = c.split_at_corners;
         self.control_points.value.set(c.num_control_points);
-        self.per_junction = c.junction_continuity.join(", ");
+        self.per_junction = own_continuities(&c.junction_continuity, &self.continuity_spec());
         self.knot_gap = o.min_knot_gap;
         self.smoothing.value = o.smoothing_weight.max(0.0);
         self.optimize_junctions = o.optimize_le_position;
@@ -839,12 +794,6 @@ impl Settings {
             self.smoothing.end = end;
             self.smoothing.step = step;
         }
-        // A text the junction chain cannot show (kept from the free text
-        // field of before, or edited in the file) would block every fit
-        // with nothing on screen saying why: Continuity's instead.
-        if !self.junction_text_fits() {
-            self.per_junction.clear();
-        }
         self.optimizer_changed();
     }
 
@@ -894,15 +843,18 @@ fn pick_end(w: &IntSweep, open: bool, better: impl Fn(usize, usize) -> bool) -> 
     vec![(0..ends.len()).fold(0, |b, i| if better(ends[i], ends[b]) { i } else { b })]
 }
 
-/// Whether `entry` names a junction's continuity: G0 to G3 or C0 to C3.
-fn valid_entry(entry: &str) -> bool {
-    let b = entry.as_bytes();
-    b.len() == 2 && b"CGcg".contains(&b[0]) && b"0123".contains(&b[1])
+/// A junction's own continuity as it is written, G0 to G3 or C0 to C3;
+/// None for any other text.
+fn own_entry(entry: &str) -> Option<String> {
+    let entry = entry.to_ascii_uppercase();
+    matches!(entry.as_bytes(), [b'C' | b'G', b'0'..=b'3']).then_some(entry)
 }
 
-/// The entries of a Per junction text: `,` and `;` separate like spaces.
-pub fn per_junction_entries(text: &str) -> Vec<String> {
-    text.replace([',', ';'], " ").split_whitespace().map(str::to_string).collect()
+/// Each junction's own continuity out of a run's `entries`, one for every
+/// junction or none: an entry that is Continuity's (`continuity`) follows
+/// it, as the entries do not say which junctions were set apart.
+fn own_continuities(entries: &[String], continuity: &str) -> Vec<Option<String>> {
+    entries.iter().map(|e| own_entry(e).filter(|e| e != continuity)).collect()
 }
 
 /// A swept setting.
@@ -1240,7 +1192,7 @@ mod tests {
         let mut s = Settings { tolerance_goal: true, tolerance: 2e-6, ..Default::default() };
         s.smoothing.value = 1e-7;
         s.control_points.value.set(6);
-        s.per_junction = "G2".into();
+        s.set_junction(0, Some("G2"));
         s.smoothing.toggle(true);
         let before = s.clone();
         s.settle(&before);
@@ -1248,7 +1200,7 @@ mod tests {
         let mut t = Settings::default();
         t.restore(&kept);
         assert_eq!((t.tolerance_goal, t.tolerance, t.smoothing.value), (true, 2e-6, 1e-7));
-        assert_eq!((t.control_points.value.value, t.per_junction.as_str()), (6, "G2"));
+        assert_eq!((t.control_points.value.value, t.junction_specs().join(", ").as_str()), (6, "G2"));
         assert!(!t.sweeping());
         // Unreadable entries keep their defaults.
         let odd = serde_json::json!({"degree": "five", "bending_weight": -1.0, "optimizer": "gn-varpro", "knot_placement": "odd"});
@@ -1275,7 +1227,9 @@ mod tests {
     fn per_junction_minimums() {
         let mut s = Settings::default();
         s.sections.value.set(3);
-        s.per_junction = "G3, C1".into();
+        s.keep_curve_valid(Change::Sections);
+        s.set_junction(0, Some("G3"));
+        s.set_junction(1, Some("C1"));
         s.keep_curve_valid(Change::Other);
         assert_eq!(s.degree.value.min, 3);
         assert_eq!(s.control_points.value.min, 6);
@@ -1338,9 +1292,9 @@ mod tests {
         assert_eq!(s.control_points.end.value, 45);
     }
 
-    /// The junction chain sets one junction and keeps an entry for each:
-    /// none where all are Continuity's, a new junction takes Continuity,
-    /// and an entry that was Continuity's follows it.
+    /// The junction chain sets one junction and keeps an entry for each: a
+    /// new junction follows Continuity, as every one does that has no
+    /// continuity of its own.
     #[test]
     fn the_junction_chain_keeps_one_entry_a_junction() {
         let mut s = Settings { geometric: true, ..Settings::default() };
@@ -1351,36 +1305,39 @@ mod tests {
         };
         assert_eq!(s.junction_specs(), ["G3"]);
         change(&mut s, &|s| s.sections.value.set(3));
-        assert_eq!((s.junction_specs(), s.per_junction.as_str()), (vec!["G3".to_string(), "G3".into()], ""));
+        assert_eq!((s.junction_specs().join(", ").as_str(), s.junction_overrides()), ("G3, G3", vec![false, false]));
         change(&mut s, &|s| s.set_junction(1, Some("C1")));
-        assert_eq!(s.per_junction, "G3, C1");
         assert_eq!(s.junction_overrides(), [false, true]);
-        assert_eq!(s.spline_config().unwrap().junction_specs(), ["G3", "C1"]);
-        // Continuity lowered: the junction that was Continuity's follows.
+        assert_eq!(s.spline_config().unwrap().junction_continuity, ["G3", "C1"]);
+        // Continuity lowered: the junction that follows it follows.
         change(&mut s, &|s| s.continuity = 2);
-        assert_eq!(s.per_junction, "G2, C1");
+        assert_eq!(s.junction_specs(), ["G2", "C1"]);
         // A fourth section: its junction takes Continuity.
         change(&mut s, &|s| s.sections.value.set(4));
-        assert_eq!(s.per_junction, "G2, C1, G2");
+        assert_eq!(s.junction_specs(), ["G2", "C1", "G2"]);
         assert!(s.spline_config().is_ok());
-        // Back to Continuity: no entries.
+        // Back to Continuity: a run has no entries.
         change(&mut s, &|s| s.set_junction(1, None));
-        assert_eq!(s.per_junction, "");
-        // Two sections and an entry of its own; one section has none.
+        assert_eq!(s.junction_overrides(), [false; 3]);
+        assert!(s.spline_config().unwrap().junction_continuity.is_empty());
+        // Two sections and a continuity of its own; one section has none.
         change(&mut s, &|s| s.sections.value.set(2));
         change(&mut s, &|s| s.set_junction(0, Some("G1")));
-        assert_eq!(s.per_junction, "G1");
+        assert_eq!(s.junction_specs(), ["G1"]);
         change(&mut s, &|s| s.sections.value.set(1));
-        assert_eq!((s.per_junction.as_str(), s.junction_specs().len()), ("", 0));
+        assert!(s.per_junction.is_empty() && s.junction_specs().is_empty());
         assert!(s.spline_config().is_ok());
+        // The junction gone, its continuity is gone with it.
+        change(&mut s, &|s| s.sections.value.set(2));
+        assert_eq!((s.junction_specs().join(", ").as_str(), s.junction_overrides()), ("G2", vec![false]));
     }
 
-    /// A change that sets the text itself (a run's settings loaded) keeps
-    /// it as set, even where an entry equals the Continuity of before; the
-    /// optimizer alone changes no entry; and text the chain cannot show is
-    /// neither restored nor fitted.
+    /// A run's settings loaded give each junction the run's continuity, the
+    /// optimizer alone changes no junction's own, and settings kept by a
+    /// version before, a text with an entry for every junction, are read
+    /// as a run's.
     #[test]
-    fn the_junction_text_is_kept_where_it_was_set() {
+    fn the_junctions_own_continuity_is_kept_where_it_was_set() {
         let change = |s: &mut Settings, f: &dyn Fn(&mut Settings)| {
             let before = s.clone();
             f(s);
@@ -1390,41 +1347,68 @@ mod tests {
         let mut run = Settings { geometric: true, ..Settings::default() };
         change(&mut run, &|s| s.sections.value.set(3));
         change(&mut run, &|s| s.set_junction(1, Some("G2")));
-        assert_eq!(run.per_junction, "G3, G2");
         let (c, o) = (run.spline_config().unwrap(), run.optimization_config().unwrap());
+        assert_eq!(c.junction_continuity, ["G3", "G2"]);
         // ... loaded into fields of 2 sections at G2.
         let mut s = Settings { geometric: true, ..Settings::default() };
         change(&mut s, &|s| s.continuity = 2);
         assert_eq!((s.sections.value.value, s.continuity_spec().as_str()), (2, "G2"));
         change(&mut s, &|s| s.apply_configs(&c, &o));
-        assert_eq!((s.per_junction.as_str(), s.continuity_spec().as_str()), ("G3, G2", "G3"));
-        assert_eq!(s.spline_config().unwrap().junction_specs(), ["G3", "G2"]);
+        assert_eq!((s.junction_specs().join(", ").as_str(), s.continuity_spec().as_str()), ("G3, G2", "G3"));
+        assert_eq!(s.junction_overrides(), [false, true]);
+        assert_eq!(s.spline_config().unwrap(), c);
 
         // Direct LSQ and back: a C3 junction stays C3.
         let mut s = Settings { geometric: true, ..Settings::default() };
         change(&mut s, &|s| s.sections.value.set(3));
         change(&mut s, &|s| s.set_junction(1, Some("C3")));
-        assert_eq!(s.per_junction, "G3, C3");
         change(&mut s, &|s| s.optimizer = OptimizerType::DirectLsq);
-        assert_eq!(s.per_junction, "G3, C3");
+        assert_eq!((s.junction_specs().join(", ").as_str(), s.junction_overrides()), ("C3, C3", vec![false, false]));
         change(&mut s, &|s| s.optimizer = OptimizerType::VarPro);
-        assert_eq!((s.per_junction.as_str(), s.junction_overrides()), ("G3, C3", vec![false, true]));
+        assert_eq!((s.junction_specs().join(", ").as_str(), s.junction_overrides()), ("G3, C3", vec![false, true]));
         // Sections changed under Direct LSQ: still one entry a junction.
         change(&mut s, &|s| s.optimizer = OptimizerType::DirectLsq);
         change(&mut s, &|s| s.sections.value.set(4));
         change(&mut s, &|s| s.optimizer = OptimizerType::VarPro);
-        assert_eq!(s.per_junction, "G3, C3, G3");
+        assert_eq!(s.junction_specs(), ["G3", "C3", "G3"]);
         assert!(s.spline_config().is_ok());
 
-        // Two entries kept for one junction: restored as Continuity's, and
-        // never fitted.
-        let mut odd = Settings { geometric: true, ..Settings::default() }.values();
-        odd.per_junction = "G2, G1".into();
-        let mut s = Settings { geometric: true, ..Settings::default() };
-        s.restore(&odd);
-        assert_eq!((s.per_junction.as_str(), s.junction_specs()), ("", vec!["G3".to_string()]));
-        s.per_junction = "G2, G1".into();
-        assert_eq!(s.spline_config().unwrap().junction_specs(), ["G3"]);
+        // The text of a version before; an entry that is no continuity, and
+        // one past the junctions, set nothing.
+        for (text, specs, own) in [("G3, c1", ["G3", "C1"], [false, true]), ("G9; G2 G1", ["G3", "G2"], [false, true]), ("", ["G3", "G3"], [false, false])] {
+            let kept = serde_json::json!({"sections": 3, "geometric": true, "per_junction": text});
+            let mut s = Settings::default();
+            s.restore(&Values::from_json(&kept, &s.values()));
+            assert_eq!((s.junction_specs(), s.junction_overrides()), (specs.map(str::to_string).to_vec(), own.to_vec()), "{text:?}");
+        }
+    }
+
+    /// A junction set on its own keeps its continuity while Continuity
+    /// passes through it, and follows Continuity again only when told to
+    /// (review finding 67).
+    #[test]
+    fn a_junctions_own_continuity_stays_while_continuity_passes_it() {
+        let mut s = Settings::default();
+        let change = |s: &mut Settings, f: &dyn Fn(&mut Settings)| {
+            let before = s.clone();
+            f(s);
+            s.settle(&before);
+        };
+        change(&mut s, &|s| s.set_junction(0, Some("C2")));
+        for order in [2, 1, 2, 3] {
+            change(&mut s, &|s| s.continuity = order);
+            assert_eq!((s.junction_specs(), s.junction_overrides()), (vec!["C2".to_string()], vec![true]), "Continuity C{order}");
+        }
+        // Kept so by undo and between sessions, also where it equals Continuity.
+        change(&mut s, &|s| s.continuity = 2);
+        for kept in [s.values(), Values::from_json(&s.values().to_json(), &Settings::default().values())] {
+            let mut again = Settings::default();
+            again.restore(&kept);
+            assert_eq!((again.continuity, again.junction_overrides()), (2, vec![true]));
+        }
+        change(&mut s, &|s| s.set_junction(0, None));
+        change(&mut s, &|s| s.continuity = 1);
+        assert_eq!((s.junction_specs(), s.junction_overrides()), (vec!["C1".to_string()], vec![false]));
     }
 
     /// The notes and the axes in German: the cause in the note's own
