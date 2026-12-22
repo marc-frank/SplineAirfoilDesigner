@@ -1411,10 +1411,11 @@ impl Trace {
             let r = ui.interact(at, id.with("deviation_title"), Sense::hover());
             r.on_hover_text(tip);
         }
-        // The junctions: a line through both channels, over their marks.
+        // The junctions: a line through both channels, over their marks, in
+        // the edge grey, apart from the data points' stems in pencil.
         if junctions {
             for s in measured.junctions.iter().filter(|s| (lo..=hi).contains(*s)) {
-                upright(&painter, &drawn, to_x(*s), p.pencil);
+                upright(&painter, &drawn, to_x(*s), p.edge);
             }
         }
         // The axis row.
@@ -1727,8 +1728,9 @@ impl Trace {
             } else {
                 Pos2::new(if tag.left() > x { tag.left() } else { tag.right() }, tag.center().y)
             };
+            // The leader in the edge grey, apart from the pencil stems.
             if !tag.contains(tip) {
-                painter.line_segment([from, tip], Stroke::new(thin, p.pencil));
+                painter.line_segment([from, tip], Stroke::new(thin, p.edge));
             }
             painter.rect(tag, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
             painter.galley(tag.min + pad, galley, color);

@@ -321,7 +321,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   not show them fall.
   After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
   ink, alert beyond the tolerance, on a sheet halo with a rule border and
-  a 1-point leader) in the title line, after the title drawn: over its
+  a 1-point leader in the edge grey, apart from the pencil stems) in the
+  title line, after the title drawn: over its
   stem, or slid as near it as the line allows with the leader slanting
   down to the tip, so it covers no stem. The tag wins the line (the
   collision order of the plot kit): where it takes the legend's place at
@@ -359,7 +360,7 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   point and its neighbours) as 2.5 edge dots: always before a fit, after
   one from the Curvature points popover ("Also show each point's own
   curvature in the trace").
-- **Junctions**: a 1-point pencil line through each channel's
+- **Junctions**: a 1-point line in the edge grey through each channel's
   plot area with the junction's chip (as on the profile, its caution's
   alert border too) in the curvature channel's title line, clear of the
   title and its chevron; while a fit runs, the continuity it
