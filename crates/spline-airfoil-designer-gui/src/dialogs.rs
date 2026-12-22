@@ -1204,6 +1204,27 @@ fn reason(ui: &mut Ui, p: &Palette, text: Option<&str>) {
     }
 }
 
+/// The frame of a document scrolled in a dialog (release notes, a
+/// licence): the sheet in a rule border, 8 round the text.
+fn document_frame(p: &Palette) -> egui::Frame {
+    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(size::LABEL_GAP)
+}
+
+/// A part of a dialog that scrolls, in `frame`: as tall as the window
+/// leaves over the `below` that stands under it, `most` at most and
+/// [`size::DIALOG_TEXT_MIN`] at least, from its first frame on; shorter
+/// where its content is. `at_top`: it shows its top, whatever is asked to
+/// scroll into view.
+fn scrolled(ui: &mut Ui, frame: egui::Frame, below: f32, most: f32, at_top: bool, add: impl FnOnce(&mut Ui)) {
+    let left = room(ui) - ui.min_rect().height() - below - frame.total_margin().sum().y;
+    let height = left.clamp(size::DIALOG_TEXT_MIN, most);
+    let mut area = egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false, true]);
+    if at_top {
+        area = area.vertical_scroll_offset(0.0);
+    }
+    frame.show(ui, |ui| area.show(ui, add));
+}
+
 /// A group head inside a dialog: Base Bold, 26 tall; the rect of its row,
 /// for a tool at its right.
 fn group_head(ui: &mut Ui, p: &Palette, title: &str) -> egui::Rect {
@@ -1885,17 +1906,13 @@ impl App {
             // What changed: the release's notes, as a document, as tall as
             // the window leaves.
             let below = 2.0 * size::INSET + size::CONTROL_HEIGHT + if update.failed.is_some() || downloading { 3.0 * typeface::READING_LINE } else { 0.0 };
-            let used = ui.min_rect().height();
-            let height = (room(ui) - used - below - 2.0 * size::LABEL_GAP).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_TEXT);
-            egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
-                egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false, true]).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    if update.release.notes.trim().is_empty() {
-                        ui.label(RichText::new(i18n::s("dialogs-update-no-notes")).color(p.pencil));
-                    } else {
-                        crate::update::notes_ui(ui, p, &update.release.notes);
-                    }
-                });
+            scrolled(ui, document_frame(p), below, size::DIALOG_TEXT, false, |ui| {
+                ui.set_width(ui.available_width());
+                if update.release.notes.trim().is_empty() {
+                    ui.label(RichText::new(i18n::s("dialogs-update-no-notes")).color(p.pencil));
+                } else {
+                    crate::update::notes_ui(ui, p, &update.release.notes);
+                }
             });
             if let Some(failed) = &update.failed {
                 group_gap(ui);
@@ -2083,14 +2100,10 @@ impl App {
             group_gap(ui);
             let found = crate::keys::matching(&window.filter);
             let below = size::INSET + size::CONTROL_HEIGHT;
-            let height = (room(ui) - ui.min_rect().height() - below).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_DOCUMENT);
-            let mut list = egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]);
             // It opens at the top of the list, whatever the focus moving to
             // the filter as it opens asks.
-            if ctx.data(|d| d.get_temp::<u8>(opened_id(SHORTCUTS))).unwrap_or(0) < 3 {
-                list = list.vertical_scroll_offset(0.0);
-            }
-            list.show(ui, |ui| {
+            let opening = ctx.data(|d| d.get_temp::<u8>(opened_id(SHORTCUTS))).unwrap_or(0) < 3;
+            scrolled(ui, egui::Frame::NONE, below, size::SHORTCUTS_LIST, opening, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if found.is_empty() {
                     ui.label(RichText::new(i18n::tf("dialogs-shortcuts-none", &[("filter", window.filter.trim().into())])).color(p.pencil));
@@ -2197,11 +2210,8 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
         }
     });
     if *licence {
-        let height = (room(ui) - ui.min_rect().height() - 2.0 * size::INSET - size::CONTROL_HEIGHT).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_TEXT);
-        egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
-            egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
-            });
+        scrolled(ui, document_frame(p), 2.0 * size::INSET + size::CONTROL_HEIGHT, size::DIALOG_TEXT, false, |ui| {
+            ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
         });
     }
 }

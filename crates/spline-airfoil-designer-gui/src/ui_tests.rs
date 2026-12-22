@@ -9532,11 +9532,33 @@ fn the_font_licence_is_shown() {
     h.run_steps(3);
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_none(), "the licence is folded");
     h.get_by_label("Show the licence").click();
-    // A window inside the main one takes a few frames to grow to its text.
-    h.run_steps(10);
+    h.run_steps(3);
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_some());
     assert!(h.query_by_label_contains("SIL Open Font License, Version 1.1").is_some());
     shot(&mut h, "h_licences");
+}
+
+/// A scrolled text of a dialog has its height as it is first shown: the
+/// Close button under the font licence and under the list of shortcuts
+/// stays where it is from then on (review finding 490).
+#[test]
+fn a_dialog_s_scrolled_text_has_its_height_at_once() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    let settles = |h: &mut Harness<'static, App>, what: &str| {
+        h.run_steps(3);
+        let first = h.get_by_label("Close").rect();
+        h.run_steps(12);
+        assert_eq!(h.get_by_label("Close").rect(), first, "{what}");
+    };
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::about());
+    h.run_steps(3);
+    h.get_by_label("Show the licence").click();
+    settles(&mut h, "the font licence");
+    h.state_mut().dialog = None;
+    h.state_mut().toggle_shortcuts();
+    settles(&mut h, "the list of shortcuts");
 }
 
 /// The frame follows the window (Logbook, section 5): the report column
