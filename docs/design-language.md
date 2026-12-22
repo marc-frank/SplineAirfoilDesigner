@@ -1381,7 +1381,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   (11, 1.5) and labelled "lowest RMS deviation" in Micro ink on a sheet
   halo, 8 to its right (to its left at the frame's edge).
   A sweep stopped before its end keeps its chart, rings filled as far as
-  it got, until a setting changes.
+  it got, until a setting changes; a ring empties where one of its runs is
+  deleted, and the best is that of the runs left.
 - **The column popup**: 300 wide, level 1, under its head. The column's
   name in Base Bold with Sort ascending, Sort descending and, at the top
   right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);

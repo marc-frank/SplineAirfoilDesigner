@@ -119,8 +119,8 @@ pub struct App {
     pub comparing: crate::compare::Comparing,
     /// What the runs chart's sweep was drawn from ([`App::sweep_chart_key`]).
     pub sweep_key: Option<String>,
-    /// The last sweep, as the chart drew it when it ended, for the
-    /// settings it ran with ([`App::sweep_chart`]).
+    /// The last sweep as it ended, for the settings it ran with
+    /// ([`App::sweep_chart`]).
     pub kept_sweep: Option<(String, crate::fitting::SweepChart)>,
     /// The probe the profile, the trace and the Points table share.
     pub probe: crate::trace::Probe,
