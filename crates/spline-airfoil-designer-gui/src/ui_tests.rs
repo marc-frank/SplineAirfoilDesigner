@@ -2419,6 +2419,8 @@ fn a_name_typed_without_its_extension_gets_it() {
     // There already: asked first, Cancel the default.
     let step = dir.path().join("wing 1.2.step");
     std::fs::write(&step, "old").unwrap();
+    let kept = dir.path().join("kept");
+    std::fs::hard_link(&step, &kept).unwrap();
     typed("wing 1.2");
     for answer in ["Cancel", "Replace wing 1.2.step"] {
         h.state_mut().export_cad(cad(0));
@@ -2429,6 +2431,7 @@ fn a_name_typed_without_its_extension_gets_it() {
         h.run_steps(3);
         assert_eq!(std::fs::read_to_string(&step).unwrap() == "old", answer == "Cancel", "{}", h.state().status);
     }
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old", "the file is replaced whole (review finding 198)");
     // New project, answered Save, waits for the project's name and for the
     // question about the file there, then goes on.
     std::fs::write(dir.path().join("wing.splineairfoil"), "old").unwrap();
@@ -17949,7 +17952,7 @@ fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
     h.run_steps(2);
     let Some(Dialog::Confirm(question)) = h.state_mut().dialog.take() else { panic!("asked first") };
     h.state_mut().file_slice = Duration::ZERO;
-    h.state_mut().save_project_then(Some(question.then));
+    (question.answer)(h.state_mut(), crate::dialogs::Choice::Accept);
     let Some(Dialog::Saving(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
     h.state_mut().new_naca_airfoil("4415", 41, true);
     h.state_mut().file_slice = Duration::from_secs(60);
@@ -18437,8 +18440,13 @@ fn saving_splines_asks_before_replacing_files() {
     // Replace writes over them.
     save(&mut h);
     assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == format!("All 3 spline files are already in {}. Replace them?", dir.path().display())));
+    // Replaced by files written whole, not written into (review finding
+    // 198): another name of the old file keeps what it held.
+    let kept = dir.path().join("kept");
+    std::fs::hard_link(&old, &kept).unwrap();
     h.get_by_label("Replace 3 files").click();
     h.run_steps(2);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old");
     assert_eq!(h.state().status, format!("Saved 3 splines to {}", dir.path().display()));
     assert_ne!(std::fs::read_to_string(&old).unwrap(), "old", "replaced");
 }

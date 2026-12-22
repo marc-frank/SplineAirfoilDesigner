@@ -69,9 +69,7 @@ fn error(e: ParquetError) -> Error {
 pub fn save(project: &ProjectFile, order: &[usize], path: &Path) -> Result<usize> {
     let mut bytes = Vec::new();
     let rows = write(project, order, &mut bytes)?;
-    let mut sink = crate::project::FileSink::create(path)?;
-    crate::project::v3::Sink::write(&mut sink, &bytes)?;
-    sink.commit()?;
+    crate::project::write_whole(path, &bytes, true)?;
     Ok(rows)
 }
 

@@ -644,7 +644,7 @@ impl SplineTask {
         let name = self.file.name.clone();
         let text = self.file.text().map_err(|e| (name.clone(), e.0))?;
         #[cfg(not(target_arch = "wasm32"))]
-        return std::fs::write(&self.path, text).map_err(|e| (name, io_error(e).0));
+        return project::write_whole(&self.path, text.as_bytes(), false).map_err(|e| (name, e.0));
         #[cfg(target_arch = "wasm32")]
         Ok((name, text))
     }
@@ -1407,9 +1407,9 @@ impl App {
         let words = ask.words;
         #[cfg(not(target_arch = "wasm32"))]
         self.ask_where(ask, move |app, path| {
-            let written = match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| io_error(e).0)) {
+            let written = match make(&path).and_then(|text| project::write_whole(&path, text.as_bytes(), true)) {
                 Ok(()) => Written::To(path.display().to_string()),
-                Err(why) => Written::Failed { name: file_name(&path), why },
+                Err(e) => Written::Failed { name: file_name(&path), why: e.0 },
             };
             app.file_written(words, written);
         });
