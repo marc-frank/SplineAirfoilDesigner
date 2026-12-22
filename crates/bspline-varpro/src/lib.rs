@@ -96,9 +96,3 @@ pub trait Observer {
 pub struct Silent;
 
 impl Observer for Silent {}
-
-impl<F: FnMut(&Progress) -> bool> Observer for F {
-    fn step(&mut self, progress: &Progress) -> bool {
-        self(progress)
-    }
-}

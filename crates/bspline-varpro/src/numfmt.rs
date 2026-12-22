@@ -17,7 +17,7 @@ pub fn shortest(v: f64) -> String {
         let mantissa = if digits.len() > 1 { format!("{}.{}", &digits[..1], &digits[1..]) } else { digits };
         return format!("{sign}{mantissa}e{}", signed_exponent(exponent));
     }
-    format!("{sign}{}", place_point(&digits, exponent, true))
+    format!("{sign}{}", place_point(&digits, exponent))
 }
 
 /// `{v:.{precision}e}`: `1.230e-05`.
@@ -173,19 +173,14 @@ fn decompose(text: &str) -> (bool, String, i32) {
     (negative, digits, exp.parse().unwrap())
 }
 
-/// Digits `d.ddd × 10^exponent` in fixed notation (`.0` appended to integers
-/// when `point` is set).
-fn place_point(digits: &str, exponent: i32, point: bool) -> String {
+/// Digits `d.ddd × 10^exponent` in fixed notation (`.0` appended to integers).
+fn place_point(digits: &str, exponent: i32) -> String {
     let n = digits.len() as i32;
     if exponent < 0 {
         format!("0.{}{digits}", "0".repeat((-exponent - 1) as usize))
     } else if exponent + 1 >= n {
         let zeros = "0".repeat((exponent + 1 - n) as usize);
-        if point {
-            format!("{digits}{zeros}.0")
-        } else {
-            format!("{digits}{zeros}")
-        }
+        format!("{digits}{zeros}.0")
     } else {
         let split = (exponent + 1) as usize;
         format!("{}.{}", &digits[..split], &digits[split..])

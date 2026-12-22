@@ -107,10 +107,10 @@ pub fn eta_jacobian(eta: &[f64], u: &[f64], span: f64) -> DMatrix<f64> {
 }
 
 /// `J ∂u/∂η` without forming `∂u/∂η`: column `j` is
-/// `slope_j (Σ_{k>j} J_k - J u / S)`.
-pub fn apply_eta_jacobian(j: &DMatrix<f64>, eta: &[f64], u: &[f64], span: f64) -> DMatrix<f64> {
-    let slope = eta_slopes(eta, span);
-    let weighted = j * nalgebra::DVector::from_iterator(u.len(), u.iter().map(|v| v / span));
+/// `slope_j (Σ_{k>j} J_k - J u)`, for parameters from 0 to 1.
+pub fn apply_eta_jacobian(j: &DMatrix<f64>, eta: &[f64], u: &[f64]) -> DMatrix<f64> {
+    let slope = eta_slopes(eta, 1.0);
+    let weighted = j * nalgebra::DVector::from_column_slice(u);
     let mut out = DMatrix::zeros(j.nrows(), eta.len());
     let mut tail = nalgebra::DVector::zeros(j.nrows());
     for c in (0..eta.len()).rev() {
@@ -123,14 +123,15 @@ pub fn apply_eta_jacobian(j: &DMatrix<f64>, eta: &[f64], u: &[f64], span: f64) -
 }
 
 /// `(∂u/∂η)ᵀ V` without forming `∂u/∂η`: entry `(j, c)` is
-/// `slope_j (Σ_{k>j} V_kc - uᵀV_c / S)`, a running sum up each column.
-pub fn apply_eta_jacobian_transpose(v: &DMatrix<f64>, eta: &[f64], u: &[f64], span: f64) -> DMatrix<f64> {
-    let slope = eta_slopes(eta, span);
+/// `slope_j (Σ_{k>j} V_kc - uᵀV_c)`, a running sum up each column, for
+/// parameters from 0 to 1.
+pub fn apply_eta_jacobian_transpose(v: &DMatrix<f64>, eta: &[f64], u: &[f64]) -> DMatrix<f64> {
+    let slope = eta_slopes(eta, 1.0);
     let n = eta.len();
     let mut out = DMatrix::zeros(n, v.ncols());
     let rows = v.nrows();
     for (column, target) in v.as_slice().chunks_exact(rows.max(1)).zip(out.as_mut_slice().chunks_exact_mut(n.max(1))) {
-        let weighted: f64 = column.iter().zip(u).map(|(a, b)| a * b).sum::<f64>() / span;
+        let weighted: f64 = column.iter().zip(u).map(|(a, b)| a * b).sum();
         let mut tail = 0.0;
         for j in (0..n).rev() {
             tail += column[j + 1];
@@ -138,11 +139,6 @@ pub fn apply_eta_jacobian_transpose(v: &DMatrix<f64>, eta: &[f64], u: &[f64], sp
         }
     }
     out
-}
-
-/// `(∂u/∂η)ᵀ M ∂u/∂η` without forming `∂u/∂η`.
-pub fn eta_congruence(m: &DMatrix<f64>, eta: &[f64], u: &[f64], span: f64) -> DMatrix<f64> {
-    apply_eta_jacobian_transpose(&apply_eta_jacobian(m, eta, u, span), eta, u, span)
 }
 
 /// The points of one section in the chain's data.
@@ -273,7 +269,7 @@ impl Blocks {
             let (eta, t) = self.local(s, eta);
             let mut columns = DMatrix::zeros(j.nrows(), t.len());
             columns.columns_mut(1, block.inner.len()).copy_from(&j.columns(block.inner.start, block.inner.len()));
-            out.columns_mut(block.offset, eta.len()).copy_from(&apply_eta_jacobian(&columns, &eta, &t, 1.0));
+            out.columns_mut(block.offset, eta.len()).copy_from(&apply_eta_jacobian(&columns, &eta, &t));
         }
         out
     }
@@ -286,7 +282,7 @@ impl Blocks {
             let (eta, t) = self.local(s, eta);
             let mut rows = DMatrix::zeros(t.len(), v.ncols());
             rows.rows_mut(1, block.inner.len()).copy_from(&v.rows(block.inner.start, block.inner.len()));
-            out.rows_mut(block.offset, eta.len()).copy_from(&apply_eta_jacobian_transpose(&rows, &eta, &t, 1.0));
+            out.rows_mut(block.offset, eta.len()).copy_from(&apply_eta_jacobian_transpose(&rows, &eta, &t));
         }
         out
     }
@@ -423,14 +419,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn structured_transpose_and_congruence_match() {
+    fn structured_transpose_matches() {
         let eta = [0.3, -1.2, 2.0, 0.1];
-        let u = eta_to_t(&eta, 2.0);
-        let e = eta_jacobian(&eta, &u, 2.0);
+        let u = eta_to_t(&eta, 1.0);
+        let e = eta_jacobian(&eta, &u, 1.0);
         let v = DMatrix::from_fn(5, 3, |r, c| (r * 3 + c) as f64 * 0.1 - 0.4);
-        assert!((apply_eta_jacobian_transpose(&v, &eta, &u, 2.0) - e.transpose() * &v).amax() < 1e-14);
-        let m = DMatrix::from_fn(5, 5, |r, c| ((r + 1) * (c + 1)) as f64 * 0.1 + if r == c { 1.0 } else { 0.0 });
-        assert!((eta_congruence(&m, &eta, &u, 2.0) - e.transpose() * &m * &e).amax() < 1e-13);
+        assert!((apply_eta_jacobian_transpose(&v, &eta, &u) - e.transpose() * &v).amax() < 1e-14);
     }
 
     /// Three sections: the first two share their junction point, the last
@@ -513,10 +507,10 @@ mod tests {
     #[test]
     fn structured_product_matches() {
         let eta = [0.3, -1.2, 2.0, 0.1];
-        let u = eta_to_t(&eta, 2.0);
+        let u = eta_to_t(&eta, 1.0);
         let j = DMatrix::from_fn(3, 5, |r, c| (r * 5 + c) as f64 * 0.1 - 0.4);
-        let direct = &j * eta_jacobian(&eta, &u, 2.0);
-        assert!((apply_eta_jacobian(&j, &eta, &u, 2.0) - direct).abs().max() < 1e-14);
+        let direct = &j * eta_jacobian(&eta, &u, 1.0);
+        assert!((apply_eta_jacobian(&j, &eta, &u) - direct).abs().max() < 1e-14);
     }
 
     #[test]

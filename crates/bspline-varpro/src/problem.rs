@@ -165,7 +165,6 @@ pub struct VarProProblem {
     /// Initial shape parameters.
     pub theta: Vec<f64>,
     data_matrix: DMatrix<f64>,
-    offsets: Vec<usize>,
     regularization: f64,
     /// `mλS`, from the penalty rows.
     fairing_energy: Option<DMatrix<f64>>,
@@ -223,12 +222,8 @@ impl VarProProblem {
             validate_knots(k, degree)?;
         }
         let data = chain_data(sections);
-        let mut offsets = vec![0];
-        for k in &knots {
-            offsets.push(offsets.last().unwrap() + num_control_points(k, degree));
-        }
-        let total = *offsets.last().unwrap();
         let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1, parameterization)?;
+        let total = constraints.total_controls();
         let theta = constraints.initial_params();
 
         // The data term is a sum over the points and the penalty one term,
@@ -294,7 +289,6 @@ impl VarProProblem {
             degree,
             constraints,
             theta,
-            offsets,
             regularization,
             fairing_energy,
             penalty_gram: penalty_root.transpose() * &penalty_root,
@@ -327,7 +321,7 @@ impl VarProProblem {
     }
 
     pub fn total_controls(&self) -> usize {
-        *self.offsets.last().unwrap()
+        self.constraints.total_controls()
     }
 
     fn num_speed_rows(&self) -> usize {
@@ -360,13 +354,13 @@ impl VarProProblem {
 
     /// Per-section slices of stacked control points.
     pub fn split_control_points(&self, p: &DMatrix<f64>) -> Vec<Vec<Vec2>> {
-        self.offsets.windows(2).map(|w| matrix_to_points(&p.rows(w[0], w[1] - w[0]).into_owned())).collect()
+        self.constraints.offsets().windows(2).map(|w| matrix_to_points(&p.rows(w[0], w[1] - w[0]).into_owned())).collect()
     }
 
     /// The `(points, controls)` basis (or derivative) matrix of the chain.
     fn block_matrix(&self, u: &[f64], order: usize) -> SparseRows {
         let s = self.num_sections();
-        SparseRows::new(u, &self.knots, &self.offsets, self.degree, order, |v| locate(v, s))
+        SparseRows::new(u, &self.knots, self.constraints.offsets(), self.degree, order, |v| locate(v, s))
     }
 
     /// Solves the KKT system at `(u, θ)` unless that is the cached point.
@@ -392,11 +386,6 @@ impl VarProProblem {
             *self.cache.borrow_mut() = Some(Solution { u: u.to_vec(), theta: theta.to_vec(), n, p, mu, kkt, constraints });
         }
         std::cell::Ref::map(self.cache.borrow(), |s| s.as_ref().unwrap())
-    }
-
-    /// Optimal stacked control points `P*(u, θ)`, shape `(T, 2)`.
-    pub fn control_points(&self, u: &[f64], theta: &[f64]) -> DMatrix<f64> {
-        self.solve(u, theta).p.clone()
     }
 
     /// Change of log speed per speed pair, and the gaps.
@@ -718,7 +707,7 @@ impl VarProProblem {
             for knot in near(s, span) {
                 let ders = derivatives_of(&seeded(&self.knots[s], knot), p, span, Dual::from(local), 0);
                 let values: Vec<f64> = ders[..width].iter().map(|v| v.d).collect();
-                dn[column_of(s, knot).unwrap()].push((j, self.offsets[s] + span - p, values));
+                dn[column_of(s, knot).unwrap()].push((j, self.constraints.offsets()[s] + span - p, values));
             }
         }
         let mut dr: Entries = vec![Vec::new(); columns];
@@ -730,7 +719,7 @@ impl VarProProblem {
                         let rows = span_energy_rows(&seeded(&self.knots[s], knot), p, span, 2, &rule);
                         let column = column_of(s, knot).unwrap();
                         for (q, chunk) in rows.chunks_exact(width).enumerate() {
-                            dr[column].push((row + q, self.offsets[s] + span - p, chunk.iter().map(|v| scale * v.d).collect()));
+                            dr[column].push((row + q, self.constraints.offsets()[s] + span - p, chunk.iter().map(|v| scale * v.d).collect()));
                         }
                     }
                     row += rule.0.len();
@@ -936,7 +925,7 @@ mod tests {
         let uniform = vec![open_uniform_knots(5, 9).unwrap(); 2];
         let one = problem(&sections, uniform.clone());
         let u = one.initial_parameters();
-        let p = one.control_points(&u, &one.theta);
+        let p = one.residual(&u, &one.theta).1;
         let base = penalty(&one, &p);
         assert!(base > 0.0);
         // Knots inserted where the upper section ends and the lower starts,

@@ -89,11 +89,6 @@ impl Junction {
         }
         Ok(Junction { order, geometric, fixed })
     }
-
-    /// `G2`, `C1`, ...
-    pub fn label(&self) -> String {
-        self.to_string()
-    }
 }
 
 impl fmt::Display for Junction {
@@ -318,10 +313,6 @@ impl ChainConstraints {
         })
     }
 
-    pub fn junctions(&self) -> &[Junction] {
-        &self.junctions
-    }
-
     pub fn num_params(&self) -> usize {
         self.slots.len()
     }
@@ -361,20 +352,6 @@ impl ChainConstraints {
 
     pub fn num_alpha(&self) -> usize {
         self.slots.iter().filter(|(_, s)| *s == Shape::Alpha).count()
-    }
-
-    /// `(α, b, c)` per junction: `(1, 0, 0)` for parametric joins and for
-    /// order 0.
-    pub fn shape_values(&self, theta: &[f64]) -> Vec<[f64; 3]> {
-        let mut values = vec![[1.0, 0.0, 0.0]; self.junctions.len()];
-        for (i, &(j, shape)) in self.slots.iter().enumerate() {
-            match shape {
-                Shape::Alpha => values[j][0] = alpha(theta[i], self.ratio(j)).0,
-                Shape::Beta => values[j][1] = beta(theta[i]).0,
-                Shape::Gamma => values[j][2] = gamma(theta[i]).0,
-            }
-        }
-        values
     }
 
     fn slot(&self, junction: usize, shape: Shape) -> Option<usize> {
@@ -421,7 +398,7 @@ impl ChainConstraints {
 
     /// `C(θ)`, `d` and `∂C/∂θ` from a table of end-derivative coefficients.
     fn assemble(&self, theta: &[f64], table: &[Vec<(Vec<f64>, Vec<f64>)>]) -> Constraints {
-        let total = *self.offsets.last().unwrap();
+        let total = self.total_controls();
         let mut rows: Vec<Vec<f64>> = Vec::new();
         let mut values: Vec<Vec2> = Vec::new();
         let mut derivatives: Vec<Vec<(usize, Vec<f64>)>> = Vec::new();
@@ -555,8 +532,9 @@ impl ChainConstraints {
         &self.offsets
     }
 
-    pub fn degree(&self) -> usize {
-        self.degree
+    /// The control points of all sections together.
+    pub fn total_controls(&self) -> usize {
+        self.offsets[self.offsets.len() - 1]
     }
 }
 
@@ -583,7 +561,7 @@ mod tests {
     #[test]
     fn parsing_and_minimums() {
         let j: Junction = "g2".parse().unwrap();
-        assert_eq!(j.label(), "G2");
+        assert_eq!(j.to_string(), "G2");
         assert!("X2".parse::<Junction>().is_err());
         assert_eq!(minimum_control_points(&[3], 5), vec![6, 6]);
         assert_eq!(minimum_control_points(&[3, 3], 1), vec![5, 8, 5]);
@@ -723,7 +701,7 @@ mod tests {
                 let scale = base.dc[i].abs().max().max(1.0);
                 assert!((fd - &base.dc[i]).abs().max() < 1e-5 * scale, "slot {i} at {theta:?}");
             }
-            let [_, b, c] = chain.shape_values(&theta)[0];
+            let (b, c) = (beta(theta[1]).0, gamma(theta[2]).0);
             assert!(b.abs() < SHIFT_RANGE && c.abs() < SHIFT_RANGE.powi(2), "{b} {c}");
         }
     }
