@@ -9,7 +9,7 @@
 //! A click on a row, or a move to it, opens its mix on the sheet. The bar
 //! over the list starts another mix, deletes the selected and copies them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -19,7 +19,7 @@ use spline_airfoil_designer::formatting::{decimal_point, number as format_number
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
 use crate::app::{App, Command};
-use crate::grid::{self, english_cells, row_popup, Cells, Draw, List, Look, Move, RunInset, Spec, Texts, Values};
+use crate::grid::{self, row_popup, Cells, Draw, LaidTable, List, MadeOf, Look, Move, RunInset, Spec, Texts, Values};
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
@@ -131,31 +131,35 @@ impl std::ops::Deref for MixList {
     }
 }
 
-/// A stored mix's cells, and what they were made of.
-struct Made {
+/// What a stored mix's cells were made of: its run, held weakly (the same
+/// allocation is the same content), its name, and whether it was measured.
+/// With them its airfoil, whose profile a column filter's values show.
+pub(crate) struct Source {
     run: Weak<Run>,
     name: String,
-    airfoil: AirfoilKey,
     measured: bool,
-    cells: Cells,
-    /// What the filter matches of it where that is more
-    /// ([`crate::grid::filtered_cells`]).
-    english: Option<Cells>,
+    airfoil: AirfoilKey,
 }
 
-impl Made {
-    fn filtered(&self) -> &Cells {
-        self.english.as_ref().unwrap_or(&self.cells)
+/// What a stored mix's cells are made of now.
+struct Made<'a> {
+    run: &'a Arc<Run>,
+    name: &'a str,
+    measured: bool,
+}
+
+impl grid::MadeOf<Source> for Made<'_> {
+    fn is(&self, source: &Source) -> bool {
+        source.run.as_ptr() == Arc::as_ptr(self.run) && source.name == self.name && source.measured == self.measured
+    }
+
+    fn source(&self) -> Source {
+        Source { run: Arc::downgrade(self.run), name: self.name.to_string(), measured: self.measured, airfoil: self.run.airfoil }
     }
 }
 
-/// The stored mixes' cells, by run: made once, so a filter typed or a sort
-/// only matches and orders them.
-#[derive(Default)]
-pub(crate) struct MixCells {
-    written: Option<Written>,
-    rows: HashMap<u32, Made>,
-}
+/// The stored mixes' cells, by run ([`grid::RowCells`]).
+pub(crate) type MixCells = grid::RowCells<u32, Source>;
 
 /// The cells of a mix: blank where it is not measured yet (`shape`), not
 /// there where it has no such measure (an airfoil without camber has no
@@ -233,40 +237,34 @@ impl App {
         if let Some(list) = self.mix.list.as_ref().filter(|l| l.key == key && (!l.waiting || left.is_zero())) {
             return list.clone();
         }
-        if self.mix.cells.written.replace(written) != Some(written) {
-            self.mix.cells.rows.clear();
-        }
+        self.mix.cells.keep_as_written();
         let stored = self.stored_mixes();
         let mut waiting = false;
         for (number, name) in &stored {
             let Some(run) = self.projects.run_arc(*number).cloned() else { continue };
-            let kept = self.mix.cells.rows.get(number).filter(|m| m.run.as_ptr() == Arc::as_ptr(&run) && m.name == *name);
-            if kept.is_some_and(|m| m.measured) {
+            let made = |measured| Made { run: &run, name, measured };
+            if self.mix.cells.get(*number).is_some_and(|kept| made(true).is(&kept.source)) {
                 continue;
             }
-            let (kept, shape) = (kept.is_some(), self.run_shape(&run, &mut left));
+            let shape = self.run_shape(&run, &mut left);
             waiting |= shape.is_none();
-            if kept && shape.is_none() {
-                continue;
-            }
             let of = || (Cell::Int(i64::from(*number)), number.to_string());
-            let make = || cells_of(of(), name, shape.as_ref(), &composition(run.mix.as_deref().unwrap_or_default()).join(", "));
-            let cells = Rc::new(make());
-            let english = english_cells(&cells, || Some(make()));
-            let made = Made { run: Arc::downgrade(&run), name: name.clone(), airfoil: run.airfoil, measured: shape.is_some(), cells, english };
-            self.mix.cells.rows.insert(*number, made);
+            self.mix.cells.of(*number, made(shape.is_some()), || {
+                cells_of(of(), name, shape.as_ref(), &composition(run.mix.as_deref().unwrap_or_default()).join(", "))
+            });
         }
         let numbers: BTreeSet<u32> = stored.iter().map(|m| m.0).collect();
         let mix = &mut self.mix;
-        mix.cells.rows.retain(|n, _| numbers.contains(n));
-        let made = || stored.iter().filter_map(|(n, _)| Some((*n, mix.cells.rows.get(n)?)));
+        mix.cells.retain(|n, _| numbers.contains(&n));
+        // Each mix's cells, and what the filter matches of them.
+        let made = || stored.iter().filter_map(|(n, _)| Some((*n, mix.cells.get(*n)?.both()?)));
         // Every text of each filtered column, for its token.
         let mut values: BTreeMap<usize, BTreeSet<String>> = mix.grid.filters.excluded.keys().map(|c| (*c, BTreeSet::new())).collect();
         for (c, all) in &mut values {
-            all.extend(made().map(|(_, m)| m.cells[*c].1.clone()));
+            all.extend(made().map(|(_, (cells, _))| cells[*c].1.clone()));
         }
         let matcher = mix.grid.matcher(None);
-        let mut rows: Vec<(MixRow, Cells)> = made().filter(|(_, m)| matcher.shows(m.filtered())).map(|(n, m)| (MixRow::Stored(n), m.cells.clone())).collect();
+        let mut rows: Vec<(MixRow, Cells)> = made().filter(|(_, (_, filtered))| matcher.shows(filtered)).map(|(n, (cells, _))| (MixRow::Stored(n), cells.clone())).collect();
         mix.grid.sort_rows(&mut rows, |row| &row.1);
         let shown = rows.len();
         // The draft stays over them: it is what the sheet shows.
@@ -426,21 +424,20 @@ impl App {
         let order = &list.order;
         let draft = list.key.draft.as_ref().map_or(&[][..], |d| &d.1);
         // A row a mix, or pivoted a column a mix.
-        let (rows, columns) = if self.mix.grid.columns_view {
+        let laid = if self.mix.grid.columns_view {
             let look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
-            (None, Some(self.mix.grid.lay_columns(ui, &p, below, &list, &look, RunInset::default(), true, 0.0)))
+            LaidTable::Columns(self.mix.grid.lay_columns(ui, &p, below, &list, &look, RunInset::default(), true, 0.0))
         } else {
-            (Some(self.mix.grid.lay(ui, &p, below, &list, RunInset::default(), true)), None)
+            LaidTable::Rows(self.mix.grid.lay(ui, &p, below, &list, RunInset::default(), true))
         };
-        let (reveal, mut asked) = self.mixes_keys(ui, &list, columns.is_some(), rows.as_ref().map_or(1, |laid| laid.page()));
+        let (reveal, mut asked) = self.mixes_keys(ui, &list, matches!(laid, LaidTable::Columns(_)), laid.page());
         let reveal = reveal.or_else(|| self.mix.grid.take_reveal(order));
         let shown = self.mix.row_shown.and_then(|row| list.places.get(&row).copied());
         let draw = Draw { list: &list, selected: &self.mix.selected, shown, linked: None, reveal, scroll: None };
         let mut look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
-        let drawn = match (rows, columns) {
-            (Some(laid), _) => self.mix.grid.show(ui, &p, &mut self.store, &laid, draw, &mut look),
-            (_, Some(laid)) => self.mix.grid.show_columns(ui, &p, &mut self.store, &laid, draw, &mut look),
-            (None, None) => return,
+        let drawn = match &laid {
+            LaidTable::Rows(laid) => self.mix.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),
+            LaidTable::Columns(laid) => self.mix.grid.show_columns(ui, &p, &mut self.store, laid, draw, &mut look),
         };
         for response in &drawn.responses {
             let row = self.mix.grid.menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
@@ -619,8 +616,10 @@ impl App {
         if let Some(column) = self.mix.grid.popup_asks(stamp) {
             let others = self.mix.grid.matcher(Some(column));
             let mut values = Values::of(column, &self.mix.grid.filters);
-            for made in self.mix.cells.rows.values() {
-                values.offer(&made.cells, made.airfoil, others.matches(made.filtered()));
+            for kept in self.mix.cells.values() {
+                if let Some((cells, filtered)) = kept.both() {
+                    values.offer(cells, kept.source.airfoil, others.matches(filtered));
+                }
             }
             let values = values.sorted();
             self.mix.grid.popup_counted(stamp, values);

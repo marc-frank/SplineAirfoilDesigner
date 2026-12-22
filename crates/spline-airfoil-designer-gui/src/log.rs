@@ -258,18 +258,8 @@ fn airfoil_cells(runs: usize, name: &str, align: Option<AlignTo>, best: Option<&
     cells
 }
 
-/// Each row's cells, made once for what the row is made of: the log's
-/// rows, remade when a filter is typed, a sort chosen, a search opened or
-/// a run added, take them from here rather than writing every number of
-/// every run again; a run added or changed makes its own row's cells
-/// alone. Forgotten when the decimal point changes.
-#[derive(Default)]
-pub(crate) struct RowCells {
-    point: Option<(char, i18n::Locale)>,
-    /// Each row's source, its cells, and in a language other than
-    /// English what the filter's words match ([`crate::grid::filtered_cells`]).
-    rows: HashMap<Row, (Source, Option<Cells>, Option<Cells>)>,
-}
+/// The cells of the log's rows ([`grid::RowCells`]).
+pub(crate) type RowCells = grid::RowCells<Row, Source>;
 
 /// What a row's cells are made of, held weakly: the same allocation is the
 /// same content. The project changes a run, search or airfoil only through
@@ -312,8 +302,7 @@ pub(crate) enum Made<'a> {
     Airfoil(&'a std::sync::Arc<ProjectAirfoil>, usize, Option<&'a std::sync::Arc<Run>>),
 }
 
-impl Made<'_> {
-    /// Whether `source` is what this is made of.
+impl grid::MadeOf<Source> for Made<'_> {
     fn is(&self, source: &Source) -> bool {
         match (self, source) {
             (Made::Run(r, a), Source::Run(sr, sa)) => is_of(sr, r) && same(sa, *a),
@@ -345,45 +334,6 @@ impl Source {
 }
 
 impl RowCells {
-    /// Forgets the cells written with another decimal point, or in
-    /// another language.
-    pub(crate) fn keep_for_point(&mut self) {
-        let point = (spline_airfoil_designer::formatting::decimal_point(), i18n::active());
-        if self.point != Some(point) {
-            self.point = Some(point);
-            self.rows.clear();
-        }
-    }
-
-    /// The cells of `row`, made of `made` by `make` where they were not yet.
-    pub(crate) fn of(&mut self, row: Row, made: Made, make: impl Fn() -> Vec<(Cell, String)>) -> Cells {
-        self.of_some(row, made, || Some(make())).expect("made")
-    }
-
-    /// The cells of `row` where it has some, made of `made` by `make` where
-    /// they were not yet (in another language than English, made in
-    /// English too, for the filter: [`Self::filtered`]).
-    fn of_some(&mut self, row: Row, made: Made, make: impl Fn() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
-        if let Some((_, cells, _)) = self.rows.get(&row).filter(|(source, _, _)| made.is(source)) {
-            return cells.clone();
-        }
-        let cells = make().map(Rc::new);
-        let english = cells.as_ref().and_then(|shown| english_cells(shown, &make));
-        self.rows.insert(row, (made.source(), cells.clone(), english));
-        cells
-    }
-
-    /// What the filter matches of `row`, whose cells (made here) are
-    /// `shown`: those, and in another language than English the English
-    /// texts that differ ([`crate::grid::filtered_cells`]).
-    pub(crate) fn filtered(&self, row: Row, shown: &Cells) -> Cells {
-        self.rows
-            .get(&row)
-            .filter(|(_, cells, _)| cells.as_ref().is_some_and(|c| Rc::ptr_eq(c, shown)))
-            .and_then(|(_, _, english)| english.clone())
-            .unwrap_or_else(|| shown.clone())
-    }
-
     /// Runs that moved to another allocation unchanged in what the log
     /// shows (`moved`: where each was, and it): the cells made of them stay.
     pub(crate) fn moved(&mut self, moved: &[(*const Run, std::sync::Arc<Run>)]) {
@@ -396,7 +346,7 @@ impl RowCells {
                 *held = weak(run);
             }
         };
-        for (source, _, _) in self.rows.values_mut() {
+        for source in self.sources_mut() {
             match source {
                 Source::Run(run, _) | Source::Search(_, Some(run), _) | Source::Airfoil(_, _, Some(run)) => repoint(run),
                 Source::Search(_, None, _) | Source::Airfoil(_, _, None) => {}
@@ -407,8 +357,8 @@ impl RowCells {
     /// Forgets the rows of runs, searches and airfoils that are no more,
     /// where it holds more rows than the project has (`rows`).
     fn prune(&mut self, rows: usize) {
-        if self.rows.len() > rows {
-            self.rows.retain(|_, (source, _, _)| source.alive());
+        if self.len() > rows {
+            self.retain(|_, source| source.alive());
         }
     }
 }
@@ -745,7 +695,7 @@ impl App {
         // Each row's cells are made once (`RowCells`): a filter typed, a
         // sort or a run added only matches and orders them.
         let mut made = self.explorer.row_cells.borrow_mut();
-        made.keep_for_point();
+        made.keep_as_written();
         made.prune(self.projects.runs().len() + self.projects.searches().len() + self.projects.airfoils().len());
         for r in self.projects.runs() {
             let cells = self.run_row_cells(&mut made, r);
@@ -2133,7 +2083,7 @@ impl App {
         let mut values = Values::of(column, filters);
         // The rows' cells as the log has them (`RowCells`).
         let mut made = self.explorer.row_cells.borrow_mut();
-        made.keep_for_point();
+        made.keep_as_written();
         // Each with what the filter matches of it.
         let runs: Vec<(Cells, Cells, AirfoilKey)> = self
             .projects

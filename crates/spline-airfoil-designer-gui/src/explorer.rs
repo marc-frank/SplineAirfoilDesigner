@@ -837,7 +837,7 @@ impl App {
     fn filtered_runs(&self) -> Vec<(u32, crate::grid::Cells)> {
         let filters = self.explorer.grid.matcher(None);
         let mut made = self.explorer.row_cells.borrow_mut();
-        made.keep_for_point();
+        made.keep_as_written();
         let mut rows: Vec<_> = Vec::new();
         for r in self.projects.runs() {
             let cells = self.run_row_cells(&mut made, r);
