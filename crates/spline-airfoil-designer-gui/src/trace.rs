@@ -1722,15 +1722,14 @@ impl Trace {
         let label_y = axis.top() + size::AXIS_TICK + 1.0;
         let x_title = if m.axis.leading.is_some() { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") };
         painter.text(Pos2::new(x0 - size::CONTROL_GAP - 2.0, label_y), Align2::RIGHT_TOP, x_title, font.clone(), p.pencil);
-        // The ticks in view, then their labels by rank, each kept clear of
-        // those placed.
+        // The ticks in view.
         let ticks: Vec<(f32, &String, usize)> =
             m.axis.ticks.iter().map(|(s, l, r)| (to_x(*s), l, *r)).filter(|(x, _, _)| (x0 - 0.5..=x1 + 0.5).contains(x)).collect();
         for (x, _, _) in &ticks {
             painter.vline(x.round() + 0.5, axis.top()..=axis.top() + size::AXIS_TICK, thin);
         }
         // Each label's extent (the ends' stand inside the axis); while two
-        // are closer than 14, the finest of those that crowd goes.
+        // are closer than the gap, the finest of those that crowd goes.
         let mut labels: Vec<(f32, f32, &String, usize)> = ticks
             .iter()
             .map(|(x, label, rank)| {
@@ -1970,14 +1969,13 @@ fn paint_curvature(
     let zero = to_y(0.0).round() + 0.5;
     painter.hline(area.x_range(), zero, Stroke::new(thin, p.rule));
     painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
-    let mut placed: Vec<f32> = vec![];
+    let mut taken = crate::axes::Taken::new(size::TRACE_LABEL_GAP);
     let candidates = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));
     for v in candidates {
         let y = to_y(law(v));
-        if y < area.top() - 0.5 || y > area.bottom() + 0.5 || placed.iter().any(|q| (q - y).abs() < size::TRACE_LABEL_GAP) {
+        if y < area.top() - 0.5 || y > area.bottom() + 0.5 || !taken.place(y, y) {
             continue;
         }
-        placed.push(y);
         let y = y.round() + 0.5;
         painter.hline(area.left() - size::AXIS_TICK..=area.left(), y, Stroke::new(thin, p.rule));
         painter.text(Pos2::new(area.left() - size::CONTROL_GAP - 2.0, y), Align2::RIGHT_CENTER, number(v, "g"), font.clone(), p.pencil);
