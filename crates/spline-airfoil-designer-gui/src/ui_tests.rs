@@ -1556,7 +1556,7 @@ pub(crate) fn browser_save(h: &mut Harness<'static, App>, number: u64, then: Opt
 
 /// A save the browser finishes in its own time: the project is saved, and
 /// what waited for the save goes on, only if nothing changed since the text
-/// that was written was made.
+/// that was written was made; else the question comes again.
 #[test]
 fn a_save_finished_later_is_of_the_project_as_it_was() {
     use crate::actions::SaveAnswer;
@@ -1581,9 +1581,9 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     let read_version = h.state().projects.file.as_ref().unwrap().read_version.clone();
     assert_eq!(read_version.as_deref(), Some(spline_airfoil_designer::project::v3::FORMAT_VERSION));
     // A fit ended while the browser wrote: its run is not in the file, the
-    // project stays unsaved and nothing goes on.
+    // project stays unsaved, and what waited (New project) asks again.
     let mut h = made();
-    browser_save(&mut h, 2, Some(Box::new(|app| app.set_status("Went on"))));
+    browser_save(&mut h, 2, Some(Box::new(|app| app.on_new_project())));
     h.state_mut().settings.control_points.value.set(12);
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -1591,6 +1591,8 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     h.state_mut().save_answered(2, SaveAnswer::Written("fsa/1/saved.asfproj".into()));
     assert!(h.state().projects.modified, "the second run is not saved");
     assert_eq!(h.state().status, "Saved saved.asfproj");
+    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.message.starts_with("Save the changes to saved.asfproj?")));
+    assert_eq!(h.state().projects.runs().len(), 2);
 }
 
 /// The browser answers each save of the project by the save's number, in
@@ -17764,6 +17766,88 @@ fn a_close_answered_dont_save_while_a_fit_runs_asks_nothing_again() {
     h.state_mut().tick_job(&ctx);
     assert!(!close(&mut h), "the window closes: {:?}", h.state().status);
     assert!(h.state().dialog.is_none() && h.state().projects.runs().is_empty());
+}
+
+/// Save in the question of a close, and a change made while the project is
+/// written: the file does not hold it, so the question comes again, about
+/// that change, and the window closes once nothing is left unsaved (review
+/// finding 204).
+#[test]
+fn a_change_made_while_a_close_saves_is_asked_about() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.splineairfoil");
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().file_slice = Duration::ZERO;
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    h.step();
+    h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+    assert!(asked(&h));
+    h.run_steps(2);
+    h.get_by_label("Save a.splineairfoil").click();
+    for _ in 0..10 {
+        if matches!(h.state().dialog, Some(Dialog::Saving(_))) {
+            break;
+        }
+        h.step();
+    }
+    assert!(matches!(h.state().dialog, Some(Dialog::Saving(_))), "{}", h.state().status);
+    // Something changes meanwhile, as where a fit of a sweep ends.
+    h.state_mut().projects.file.as_mut().unwrap().airfoils.pop();
+    h.state_mut().projects.changed();
+    for _ in 0..10_000 {
+        if !matches!(h.state().dialog, Some(Dialog::Saving(_))) {
+            break;
+        }
+        h.step();
+    }
+    assert!(asked(&h) && h.state().close_accepted.is_none(), "it stays for the change: {}", h.state().status);
+    assert_eq!(read_project(&path).airfoils.len(), 1);
+    h.run_steps(2);
+    h.get_by_label("Save a.splineairfoil").click();
+    for _ in 0..100 {
+        if h.state().close_accepted.is_some() {
+            break;
+        }
+        h.step();
+    }
+    assert!(h.state().close_accepted.is_some(), "saved whole, the window closes: {}", h.state().status);
+    assert!(read_project(&path).airfoils.is_empty());
+}
+
+/// A project opened from the question about unsaved changes, where Save
+/// wrote the file being opened and a change was made since: asked again,
+/// Don't save opens the file as the save left it, not as it was read
+/// before (review finding 204).
+#[test]
+fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.splineairfoil");
+    let names = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.state_mut().open_path(&path);
+    h.run_steps(2);
+    let Some(Dialog::Confirm(question)) = h.state_mut().dialog.take() else { panic!("asked first") };
+    h.state_mut().file_slice = Duration::ZERO;
+    h.state_mut().save_project_then(Some(question.then));
+    let Some(Dialog::Saving(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
+    h.state_mut().new_naca_airfoil("4415", 41, true);
+    h.state_mut().file_slice = Duration::from_secs(60);
+    h.state_mut().finish_saving(saving);
+    h.run_steps(3);
+    assert_eq!(names(&h), ["NACA 2412", "NACA 0012", "NACA 4415"], "nothing is lost without an answer");
+    h.get_by_label("Don't save").click();
+    h.run_steps(3);
+    assert_eq!(names(&h), ["NACA 2412", "NACA 0012"]);
+    assert!(h.state().dialog.is_none() && !h.state().projects.modified);
 }
 
 /// A close answered Don't save goes ahead without a second question when

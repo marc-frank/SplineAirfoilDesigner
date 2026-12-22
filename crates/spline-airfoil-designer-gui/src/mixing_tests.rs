@@ -3709,18 +3709,20 @@ fn a_mix_that_cannot_be_stored_says_why() {
 }
 
 /// What waited for a save the browser finishes later goes on only where the
-/// mix did not change meanwhile.
+/// mix did not change meanwhile; else the question comes again.
 #[test]
 fn a_mix_changed_while_the_browser_saves_is_not_saved() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, path) = three_mixed_saved(dir.path());
     for (number, changed) in [(1, true), (2, false)] {
-        crate::ui_tests::browser_save(&mut h, number, Some(Box::new(|app| app.status = "Went on".into())));
+        crate::ui_tests::browser_save(&mut h, number, Some(Box::new(|app| app.on_new_project())));
         if changed {
             assert!(h.state_mut().set_mix_weight(0, 0.6));
         }
         h.state_mut().save_answered(number, crate::actions::SaveAnswer::Written(path.clone()));
-        assert_eq!((h.state().projects.modified, h.state().status == "Went on"), (changed, !changed));
+        assert_eq!((h.state().projects.modified, question(&h).is_some()), (changed, changed));
+        assert_eq!(h.state().projects.file.is_none(), !changed);
+        h.state_mut().dialog = None;
         h.state_mut().projects.modified = false;
     }
 }

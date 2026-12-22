@@ -1903,11 +1903,17 @@ impl eframe::App for App {
             // Files that arrive while a dialog is open (picked before it
             // opened: the browser reads them in its own time) wait until it
             // closes, as one being read or written, or a question, is not
-            // to be replaced by them; so does the question about a file
-            // changed since it was read.
+            // to be replaced by them; so do the question about a file
+            // changed since it was read, and a save an action waits for,
+            // which may ask again.
             use crate::web::Incoming;
-            let changed = matches!(item, Incoming::ProjectSave { answer: crate::actions::SaveAnswer::Changed(_), .. });
-            if self.modal_open() && (changed || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
+            use crate::actions::SaveAnswer;
+            let asks = match &item {
+                Incoming::ProjectSave { answer: SaveAnswer::Changed(_), .. } => true,
+                Incoming::ProjectSave { save, answer: SaveAnswer::Written(_) } => self.saved_later.iter().any(|l| l.number == *save && l.then.is_some()),
+                _ => false,
+            };
+            if self.modal_open() && (asks || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
                 crate::web::put_back(item);
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 continue;

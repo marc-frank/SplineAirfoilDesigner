@@ -246,7 +246,7 @@ pub struct Saving {
     /// changed since is not in the file.
     change: u64,
     /// What goes on once the project is saved: the action that asked
-    /// whether to save first.
+    /// whether to save first, repeated ([`App::confirm_discard`]).
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
 }
 
@@ -316,7 +316,8 @@ pub struct SavedLater {
     /// ([`crate::explorer::Projects::change`]) when the saving began: what
     /// changed since is not in the file.
     pub change: u64,
-    /// The action that asked whether to save first.
+    /// The action that asked whether to save first, repeated
+    /// ([`App::confirm_discard`]).
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
 }
 
@@ -1776,7 +1777,8 @@ impl App {
     /// True when nothing unsaved is lost (or the user already said so).
     /// Otherwise asks, in the app's own dialog: Save (then goes on if it
     /// saved), Don't save (goes on) or Cancel (status `cancelled`); going
-    /// on calls `retry`, which repeats the action that asked. The changes
+    /// on calls `retry`, which repeats the action that asked, and so asks
+    /// again about a change made while the project was saved. The changes
     /// are runs, or airfoils added or removed: the question names neither.
     pub fn confirm_discard(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
         if std::mem::take(&mut self.discard_confirmed) || !self.has_unsaved() {
@@ -1797,21 +1799,20 @@ impl App {
                 Reply { noun: Some(i18n::t("actions-save-project")), ..Reply::new(i18n::t("actions-save-the-project")) },
             ),
         };
-        let go_on = move |app: &mut App| {
-            app.discard_confirmed = true;
-            retry(app);
-            app.discard_confirmed = false;
-        };
         self.dialog = Some(Dialog::Confirm(Confirm {
             other: Some(Reply::new(i18n::t("actions-dont-save")).destructive()),
             cancelled: cancelled.into(),
             ..Confirm::new(i18n::t("actions-unsaved-changes"), message, accept, move |app, choice| match choice {
-                Choice::Other => go_on(app),
+                Choice::Other => {
+                    app.discard_confirmed = true;
+                    retry(app);
+                    app.discard_confirmed = false;
+                }
                 // It goes on once the file is written, which may be behind
                 // the saving's bar, after the question before converting an
                 // older file, or when the browser has written it; not
                 // saved, it does not.
-                _ => app.save_project_then(Some(Box::new(go_on))),
+                _ => app.save_project_then(Some(Box::new(retry))),
             })
         }));
         false
@@ -1840,7 +1841,7 @@ impl App {
             return false;
         }
         let accepted = self.close_accepted.take().is_some_and(|left| left == self.left_behind());
-        if !accepted && !self.confirm_discard(i18n::s("actions-close-cancelled"), |app| app.close_now = true) {
+        if !accepted && !self.confirm_discard(i18n::s("actions-close-cancelled"), Self::close_if_confirmed) {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1852,6 +1853,14 @@ impl App {
         }
         self.leave_fit();
         true
+    }
+
+    /// The question of a close answered: the window closes once nothing is
+    /// left to ask about.
+    fn close_if_confirmed(&mut self) {
+        if self.confirm_discard(i18n::s("actions-close-cancelled"), Self::close_if_confirmed) {
+            self.close_now = true;
+        }
     }
 
     /// Lets go of the running fit, or of the one about to start, as the
@@ -1957,12 +1966,6 @@ impl App {
 
     /// Opens the project that is read (what is left of it is read now).
     pub fn finish_opening(&mut self, opening: Opening) -> bool {
-        // A fit started while the project was read (the Fit button behind
-        // the dialog, where the dialog is inside the window): its run
-        // belongs to the project that is open, which stays.
-        if self.refused_while_fitting(fit_runs_open()) {
-            return false;
-        }
         let Opening { opened, path, recent, seen } = opening;
         match opened.finish() {
             Ok(loaded) => self.open_loaded(loaded, path, recent, seen),
@@ -1976,14 +1979,23 @@ impl App {
     /// Makes the project read the open one, after asking about unsaved runs
     /// (the project read waits for the answer). Where the answer saved the
     /// project over the file being opened, that file holds the project as
-    /// it is, which stays open ([`Self::saved_over_opened`]).
+    /// it is, which stays open ([`Self::saved_over_opened`]); where the
+    /// project changed since that save, the file holds neither it nor what
+    /// was read before the question, and is read again. Not while a fit
+    /// runs: its run belongs to the project that is open, which stays.
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
+        if self.refused_while_fitting(fit_runs_open()) {
+            return false;
+        }
         let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));
         let again = held.clone();
         if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
             if let Some((loaded, path, recent, seen)) = again.borrow_mut().take() {
                 if app.saved_over_opened(&path, recent) {
                     return;
+                }
+                if !app.discard_confirmed && app.projects.path.as_deref().is_some_and(|own| same_file(own, &path)) {
+                    return app.open_path(&path);
                 }
                 app.open_loaded(loaded, path, recent, seen);
             }
@@ -2343,7 +2355,7 @@ impl App {
                     self.projects.modified = false;
                 }
                 self.set_status(saved(&path));
-                if let Some(then) = then.filter(|_| !self.has_unsaved()) {
+                if let Some(then) = then {
                     then(self);
                 }
             }
@@ -2355,11 +2367,11 @@ impl App {
     /// is of the project the save was of, as it was when the saving began
     /// ([`SavedLater`]): a project opened or made since is not saved by
     /// it, a change made since is not in the file, and what waited for
-    /// the save goes on only where the project it was of is open and holds
-    /// nothing the file does not. Written, the file is the project's file
-    /// from now on, unless a later save of it was written first. A save
-    /// that left a file empty leaves the project unsaved: that file may be
-    /// the one that held it.
+    /// the save goes on only where the project it was of is open, and asks
+    /// again where that holds what the file does not. Written, the file is
+    /// the project's file from now on, unless a later save of it was
+    /// written first. A save that left a file empty leaves the project
+    /// unsaved: that file may be the one that held it.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn save_answered(&mut self, number: u64, answer: SaveAnswer) {
         let later = self.saved_later.iter().position(|l| l.number == number).map(|i| self.saved_later.remove(i));
@@ -2380,7 +2392,7 @@ impl App {
                 if self.projects.change == change {
                     self.projects.modified = false;
                 }
-                if let Some(then) = then.filter(|_| !self.has_unsaved()) {
+                if let Some(then) = then {
                     then(self);
                 }
             }
