@@ -10,7 +10,8 @@
 
 use web_time::Instant;
 
-use bspline_varpro::chain::{chain_data, chain_deviations, evaluate_chain};
+use bspline_varpro::chain::{chain_data, evaluate_chain};
+use bspline_varpro::diagnostics::distance_to_curves;
 use bspline_varpro::{ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress};
 
 use super::{closest, ended_search, stopped_search, Chain, Monitor, RawResult, SearchEnd, SearchFit, Update, UpdateKind};
@@ -180,7 +181,7 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     let before = relay.evaluations;
     let data = chain.own(&chain_data(&chain.sections));
     let result = bspline_varpro::fit(&chain.sections, &chain.counts(count), degree, &fit_options(chain, options), relay)?;
-    let deviations: Vec<f64> = chain_deviations(&data, &result.curves()).into_iter().map(|d| chain.frame.per_chord(d)).collect();
+    let deviations: Vec<f64> = distance_to_curves(&data, &result.curves()).into_iter().map(|d| chain.frame.per_chord(d)).collect();
     let worst = (0..deviations.len()).fold(0, |b, i| if deviations[i] > deviations[b] { i } else { b });
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);

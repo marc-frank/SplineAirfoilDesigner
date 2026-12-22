@@ -840,7 +840,7 @@ pub(crate) mod tests {
             let control = &r.section_control_points[1];
             assert!((control[0] - face[0]).norm() < 1e-12 && (control[5] - face[2]).norm() < 1e-12, "{control:?}");
             let curve = crate::BSpline { degree: 5, knots: bspline_varpro::open_uniform_knots(5, 6).unwrap(), control_points: control.clone() };
-            let middle = bspline_varpro::chain::chain_deviations(&face[1..2], std::slice::from_ref(&curve))[0];
+            let middle = bspline_varpro::diagnostics::distance_to_curves(&face[1..2], std::slice::from_ref(&curve))[0];
             let bound = if optimizer == OptimizerType::VarPro && smoothing_weight > 0.0 { 1e-4 } else { 2e-6 };
             assert!(middle < bound, "{optimizer} {smoothing_weight}: {middle}");
             assert!(r.rms_error.is_finite() && r.rms_error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.rms_error);
@@ -949,7 +949,7 @@ pub(crate) mod tests {
                 .zip(r.section_knots.as_ref().unwrap())
                 .map(|(c, k)| crate::BSpline { degree: r.degree, knots: k.clone(), control_points: c.clone() })
                 .collect();
-            bspline_varpro::chain::chain_deviations(&airfoil.coordinates, &curves).into_iter().fold(0.0, f64::max)
+            bspline_varpro::diagnostics::distance_to_curves(&airfoil.coordinates, &curves).into_iter().fold(0.0, f64::max)
         };
         assert!(deviation(below) > 1e-4 && deviation(&up) <= 1e-4, "{} {}", deviation(below), deviation(&up));
         // Without a tolerance it is the fit its degree and count name.
@@ -1308,7 +1308,7 @@ pub(crate) mod tests {
             let knots = r.knots().unwrap();
             let curves: Vec<crate::BSpline> =
                 (0..2).map(|s| crate::BSpline { degree: config.degree, knots: knots[s].clone(), control_points: r.section_control_points[s].clone() }).collect();
-            bspline_varpro::chain::chain_deviations(&without, &curves)
+            bspline_varpro::diagnostics::distance_to_curves(&without, &curves)
         };
         for (fitted, rms, max) in [(false, 6.0539e-7, 4.861e-6), (true, 3.7775e-7, 3.020e-6)] {
             let options = OptimizationConfig { optimize_le_position: fitted, ..options.clone() };

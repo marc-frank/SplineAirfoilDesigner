@@ -198,6 +198,18 @@ pub fn cross(a: Vec2, b: Vec2) -> f64 {
     a.x * b.y - a.y * b.x
 }
 
+/// The unit normal to the right of a curve that runs along `tangent`: out of
+/// the shape a counterclockwise outline encloses. Zero where the tangent has
+/// no direction (a curve that stands still, or no number).
+pub fn right_normal(tangent: Vec2) -> Vec2 {
+    let speed = tangent.norm();
+    if speed > 0.0 {
+        Vec2::new(tangent.y, -tangent.x) / speed
+    } else {
+        Vec2::zeros()
+    }
+}
+
 /// Signed curvature from the first two parametric derivatives,
 /// `κ = (C' × C'') / |C'|³` (no guard: a zero speed gives inf/NaN).
 pub fn curvature(d1: Vec2, d2: Vec2) -> f64 {
@@ -256,6 +268,18 @@ mod tests {
         assert!((c.derivative(0.0, 1) - Vec2::new(2.0, 2.0)).norm() < 1e-14);
         assert!((c.derivative(0.3, 2) - Vec2::new(0.0, -4.0)).norm() < 1e-13);
         assert_eq!(c.derivative(0.3, 3), Vec2::zeros());
+    }
+
+    /// A tangent of any length has a unit normal to its right, and one
+    /// without a direction none.
+    #[test]
+    fn the_right_normal_of_a_tangent() {
+        for speed in [1e-100, 1e-13, 1.0, 1e100] {
+            assert_eq!(right_normal(Vec2::new(0.0, speed)), Vec2::new(1.0, 0.0), "{speed:e}");
+        }
+        for none in [Vec2::zeros(), Vec2::new(f64::NAN, 1.0)] {
+            assert_eq!(right_normal(none), Vec2::zeros());
+        }
     }
 
     /// From the left, a breakpoint is the end of the span before it: the

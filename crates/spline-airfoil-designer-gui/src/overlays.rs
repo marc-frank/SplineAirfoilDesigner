@@ -5,6 +5,7 @@ use spline_airfoil_designer::analysis::FootPoints;
 use spline_airfoil_designer::geometry::ChordFrame;
 use spline_airfoil_designer::bspline_varpro::airfoil::{cumulative, interp, ArcTable};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
+use spline_airfoil_designer::bspline_varpro::curve::{cross, curvature_and_derivatives, right_normal};
 use spline_airfoil_designer::{BSpline, Vec2};
 
 /// Samples of the grid a section's teeth are spaced on, at least.
@@ -53,7 +54,7 @@ pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
             if d[1].norm_squared() <= 0.0 {
                 0.0
             } else {
-                spline_airfoil_designer::bspline_varpro::curve::curvature_and_derivatives(&d)[quantity]
+                curvature_and_derivatives(&d)[quantity]
             }
         })
         .collect()
@@ -189,9 +190,7 @@ pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTe
                 .zip(&values)
                 .map(|(&u, &v)| {
                     let d = curve.derivatives(u, 1);
-                    let speed = d[1].norm();
-                    let normal = if speed > 1e-12 { Vec2::new(d[1].y, -d[1].x) / speed * turning } else { Vec2::zeros() };
-                    Tooth { base: d[0], normal, value: if v.is_finite() { v * unit } else { 0.0 } }
+                    Tooth { base: d[0], normal: right_normal(d[1]) * turning, value: if v.is_finite() { v * unit } else { 0.0 } }
                 })
                 .collect()
         })
@@ -240,7 +239,7 @@ impl Stations {
                 cumulative(curve, samples, 2, |d| {
                     let v = d[1].norm();
                     let cubed = v * v * v;
-                    let kappa = if cubed <= 1e-12 { 0.0 } else { spline_airfoil_designer::bspline_varpro::curve::cross(d[1], d[2]) / cubed };
+                    let kappa = if cubed <= 1e-12 { 0.0 } else { cross(d[1], d[2]) / cubed };
                     [if v.is_finite() { v } else { 0.0 }, if kappa.is_finite() { kappa.abs() * v } else { 0.0 }]
                 })
             })
@@ -307,7 +306,7 @@ pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
         turn[i] = turn[i - 1];
         if i + 1 < n {
             let (a, b) = (points[i] - points[i - 1], points[i + 1] - points[i]);
-            let angle = spline_airfoil_designer::bspline_varpro::curve::cross(a, b).atan2(a.dot(&b)).abs();
+            let angle = cross(a, b).atan2(a.dot(&b)).abs();
             if angle.is_finite() {
                 turn[i] += angle;
             }
@@ -331,7 +330,7 @@ pub fn data_curvature(points: &[Vec2], orientation: f64) -> Vec<(usize, f64)> {
         .filter_map(|i| {
             let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
             let lengths = (b - a).norm() * (c - b).norm() * (c - a).norm();
-            let k = sign * 2.0 * spline_airfoil_designer::bspline_varpro::curve::cross(b - a, c - b) / lengths;
+            let k = sign * 2.0 * cross(b - a, c - b) / lengths;
             (lengths > 0.0 && k.is_finite()).then_some((i, k))
         })
         .collect()
@@ -416,8 +415,7 @@ pub fn tolerance_line(coords: &[Vec2], reach: f64) -> Vec<Vec2> {
             let (a, b) = (coords[i.saturating_sub(1)], coords[(i + 1).min(n - 1)]);
             // Repeated neighbours: the direction of the whole polygon.
             let t = if (b - a).norm() > 0.0 { b - a } else { coords[n - 1] - coords[0] };
-            let normal = Vec2::new(t.y, -t.x) / t.norm().max(1e-300) * out_sign;
-            coords[i] + normal * reach
+            coords[i] + right_normal(t) * out_sign * reach
         })
         .collect()
 }
@@ -616,7 +614,6 @@ mod tests {
         let knots = spline_airfoil_designer::bspline_varpro::basis::interior_knots(&cubic.knots, 3);
         assert_eq!(knots.len(), 8);
         for &k in knots {
-            use spline_airfoil_designer::bspline_varpro::curve::curvature_and_derivatives;
             let (left, right) = (curvature_and_derivatives(&cubic.left_derivatives(k, 5)), cubic.curvature_and_derivatives(k));
             let jumps = (1..4).all(|q| (left[q] - right[q]).abs() > 1e-3 * left[q].abs().max(right[q].abs()));
             assert!(jumps, "at {k}: {left:?} from the left, {right:?} from the right");
@@ -667,10 +664,7 @@ mod tests {
         let foot: Vec<Vec2> = u.iter().map(|&t| c.point(t)).collect();
         let normal: Vec<Vec2> = u
             .iter()
-            .map(|&t| {
-                let d = c.derivative(t, 1);
-                Vec2::new(d.y, -d.x) / d.norm()
-            })
+            .map(|&t| right_normal(c.derivative(t, 1)))
             .collect();
         let coords = foot.iter().zip(&normal).map(|(f, n)| f + n * offset).collect();
         let n = u.len();

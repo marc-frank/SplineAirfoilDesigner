@@ -8,7 +8,6 @@
 
 use crate::basis::{centripetal_parameters, CENTRIPETAL};
 use crate::curve::BSpline;
-use crate::diagnostics::distance_to_curves;
 use crate::reparam::Blocks;
 use crate::{bail, Result, Vec2};
 
@@ -179,11 +178,6 @@ pub fn groups(u: &[f64], num_sections: usize) -> Vec<(Vec<usize>, Vec<f64>)> {
 pub fn evaluate_chain(curves: &[BSpline], u: f64, order: usize) -> Vec2 {
     let (s, local) = locate(u, curves.len());
     curves[s].derivative(local, order)
-}
-
-/// Orthogonal distance of every point to the nearest point of the chain.
-pub fn chain_deviations(data: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
-    distance_to_curves(data, curves)
 }
 
 #[cfg(test)]

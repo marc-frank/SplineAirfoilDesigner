@@ -4,6 +4,19 @@ use nalgebra::{DMatrix, DVector};
 
 use crate::Vec2;
 
+/// The median of one value or more: of an even count the mean of the two in
+/// the middle.
+pub fn median(values: &[f64]) -> f64 {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
+}
+
 /// Rows of points as an `(n, 2)` matrix.
 pub fn points_to_matrix(points: &[Vec2]) -> DMatrix<f64> {
     DMatrix::from_fn(points.len(), 2, |i, k| points[i][k])

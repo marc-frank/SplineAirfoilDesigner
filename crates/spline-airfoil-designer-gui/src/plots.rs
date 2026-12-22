@@ -14,6 +14,7 @@ use spline_airfoil_designer::analysis::{foot_points, FootPoints};
 use spline_airfoil_designer::geometry::{Chord, ChordFrame};
 use spline_airfoil_designer::bspline_varpro::airfoil::outline_size;
 use spline_airfoil_designer::bspline_varpro::basis::{distinct, linspace};
+use spline_airfoil_designer::bspline_varpro::curve::right_normal;
 use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::axes;
@@ -1597,11 +1598,10 @@ impl MainPlot {
         // Each point is its own foot: measured on nothing.
         self.feet = (!self.data.is_empty()).then(|| {
             let (curve, parameter): (Vec<usize>, Vec<f64>) = places.into_iter().unzip();
-            let right = |d: Vec2| if d.norm() > 0.0 { Vec2::new(d.y, -d.x) / d.norm() } else { Vec2::new(0.0, 0.0) };
             FootPoints {
                 distance: vec![0.0; curve.len()],
                 foot: self.data.clone(),
-                normal: curve.iter().zip(&parameter).map(|(&k, &u)| right(self.curves[k].derivative(u, 1))).collect(),
+                normal: curve.iter().zip(&parameter).map(|(&k, &u)| right_normal(self.curves[k].derivative(u, 1))).collect(),
                 section: curve.clone(),
                 curve,
                 parameter,
@@ -2305,13 +2305,11 @@ impl MainPlot {
             let (before, after) = (&self.curves[k], &self.curves[k + 1]);
             let at = before.point(1.0);
             let Some(a) = c.screen(xy(&at)) else { continue };
-            let d = before.derivative(1.0, 1);
-            let norm = d.norm();
-            if !(norm > 0.0) {
+            let outward = right_normal(before.derivative(1.0, 1)) * out_sign;
+            if outward == Vec2::zeros() {
                 continue;
             }
             let reach = c.transform.bounds().width().abs() * 1e-3;
-            let outward = Vec2::new(d.y, -d.x) / norm * out_sign;
             let Some(b) = c.screen(xy(&(at + outward * reach))) else { continue };
             let normal = (b - a).normalized();
             let half = normal * (size::JUNCTION_TICK / 2.0);
