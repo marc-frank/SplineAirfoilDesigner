@@ -28,7 +28,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 
 | Function | Does |
 |---|---|
-| `read_airfoil(path, normalize=False, align=False)` | `(name, points, decimals)` of a Selig or Lednicer file, where the file has the points (`align`: turned about the leading edge until the chord is level; `normalize`: moved and scaled to a unit chord from (0, 0)) |
+| `read_airfoil(path, normalize=False, align=False, correct=True)` | `(name, points, decimals)` of a Selig or Lednicer file, where the file has the points (`align`: turned about the leading edge until the chord is level; `normalize`: moved and scaled to a unit chord from (0, 0)). The mistakes the app finds in a file (points written again, strays after the trailing edge, mistyped or far-off points) are left out, and a `UserWarning` names each with its line (of several points the first, and how many more); `correct=False` keeps every point |
 | `naca4(code, n_per_side=81)` | Points of a NACA 4-digit section |
 | `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil (where two points tie for a junction, both sections end on a point between them) |
 | `corners(points, decimals=None)` | `(index, turn, clear)` of every corner of any ordered points (give the decimals of points turned or scaled after they were rounded) |

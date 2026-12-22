@@ -4,6 +4,7 @@ import json
 import math
 import signal
 import threading
+import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -186,6 +187,32 @@ def test_read_airfoil_keeps_the_file_values(naca2412, tmp_path):
     assert name == "NACA 2412" and precision == 6
     assert len(points) == len(naca2412)
     assert [v for p in points for v in p] == pytest.approx([v for p in naca2412 for v in p])
+
+
+def test_read_airfoil_says_which_points_it_removes(naca2412, tmp_path):
+    lines = ["NACA 2412"] + [f"{x:.6f} {y:.6f}" for x, y in naca2412]
+    path = tmp_path / "clean.dat"
+    path.write_text("\n".join(lines))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        clean = bv.read_airfoil(path)
+    # Line 42 twice more, and a line of zeros at the end.
+    lines[42:42] = [lines[41]] * 2
+    path = tmp_path / "mistakes.dat"
+    path.write_text("\n".join(lines + ["0 0"]))
+    with pytest.warns(UserWarning) as caught:
+        read = bv.read_airfoil(path)
+    assert [tuple(p) for p in read[1]] == [tuple(p) for p in clean[1]]
+    assert len(caught) == 1 and caught[0].filename == __file__
+    message = str(caught[0].message)
+    assert "mistakes.dat: 3 points removed" in message and "correct=False" in message
+    assert "line 43 and 1 more: Written 3 times in a row" in message
+    assert "line 165: A stray point after the closing trailing edge" in message
+    # As the file has them, when asked: every point, and nothing to say.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _, points, precision = bv.read_airfoil(path, correct=False)
+    assert len(points) == len(naca2412) + 3 and tuple(points[-1]) == (0.0, 0.0) and precision == 6
 
 
 def test_read_airfoil_places_the_points_only_when_asked(naca2412, tmp_path):
