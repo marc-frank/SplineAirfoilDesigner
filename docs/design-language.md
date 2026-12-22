@@ -1384,8 +1384,14 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   "All values" (tristate) with its count; then the values in rows of 22,
   ten before it scrolls, each with how many rows hold it, "Not used"
   among them, profiles in the Airfoil column's; a value too long for the
-  room before these is cut with an ellipsis and whole on hover. Esc or a click outside
-  closes it.
+  room before these is cut with an ellipsis and whole on hover. While a condition is typed
+  the values it rules out show unchecked, in pencil; the table is filtered
+  once it is kept. A click outside, a sort button and Enter on another
+  control of the popup close it and keep the condition typed, as Keep
+  matching does; Esc closes it and drops what was typed, as in a field;
+  Clear filter drops it too. A condition kept on a column that has one
+  already joins it: both must hold, and the token says both ("Max
+  deviation < 1e-04 > 1e-06").
 - **Empty**: without a project "Every fit is kept here as a run, to
   compare, reload and save as a project."; with an airfoil and no runs the
   heads, then "Fit naca2412 (Ctrl+Enter) and its run appears here.";

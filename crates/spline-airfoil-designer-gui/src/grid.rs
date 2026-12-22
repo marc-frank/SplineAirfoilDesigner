@@ -1322,7 +1322,7 @@ impl<R: RowKey> Grid<R> {
         let mut close = false;
         let mut sort = None;
         let filtered = self.filters.excluded.contains_key(&column);
-        let mut said: Option<Option<String>> = None;
+        let mut said = self.filters.said.get(&column).cloned();
         let area = egui::Area::new(egui::Id::unique("column_popup")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
             let frame = egui::Frame::new()
                 .fill(p.sheet)
@@ -1346,7 +1346,8 @@ impl<R: RowKey> Grid<R> {
                         if widgets::named_icon_button(ui, p, Glyph::ClearFilter, on, i18n::s("runlog-clear-filter"), tip).clicked() {
                             let popup = self.popup.as_mut().unwrap();
                             popup.excluded.clear();
-                            said = Some(None);
+                            popup.condition.clear();
+                            said = None;
                             close = true;
                         }
                         ui.add_space(size::LABEL_GAP);
@@ -1377,26 +1378,9 @@ impl<R: RowKey> Grid<R> {
                 let matches = |v: &Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
                 let ruled_out: BTreeSet<String> =
                     if terms.is_empty() { BTreeSet::new() } else { values.iter().filter(|v| !matches(v)).map(|v| v.text.clone()).collect() };
-                // Keep matching: a filter the condition alone sets is said
-                // by it in its token; anything else is said by its values.
-                let keep = |popup: &mut ColumnPopup, add: bool, said: &mut Option<Option<String>>| {
-                    if !terms.is_empty() {
-                        let alone = popup.excluded.is_empty() && !add;
-                        if add {
-                            for v in values.iter().filter(|v| matches(v)) {
-                                popup.excluded.remove(&v.text);
-                            }
-                        } else {
-                            popup.excluded.extend(ruled_out.iter().cloned());
-                        }
-                        *said = Some(alone.then(|| popup.condition.trim().to_string()));
-                        popup.condition.clear();
-                    }
-                };
                 // The clear button keeps what the condition showed, then empties it.
                 if cleared {
-                    keep(popup, false, &mut said);
-                    popup.condition.clear();
+                    popup.keep(false, &mut said);
                 }
                 let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 // Enter elsewhere in the popup closes it.
@@ -1405,7 +1389,7 @@ impl<R: RowKey> Grid<R> {
                 }
                 if enter {
                     let shift = ui.input(|i| i.modifiers.shift);
-                    keep(popup, shift, &mut said);
+                    popup.keep(shift, &mut said);
                 }
                 let half = (inner - size::CONTROL_GAP) / 2.0;
                 ui.horizontal(|ui| {
@@ -1413,11 +1397,11 @@ impl<R: RowKey> Grid<R> {
                     ui.add_enabled_ui(!terms.is_empty(), |ui| {
                         let keep_tip = i18n::s("runlog-keep-matching-tip");
                         if widgets::push_button_sized(ui, p, true, i18n::s("runlog-keep-matching"), half).tip(keep_tip).clicked() {
-                            keep(popup, false, &mut said);
+                            popup.keep(false, &mut said);
                         }
                         let add_tip = i18n::s("runlog-add-matching-tip");
                         if widgets::push_button_sized(ui, p, true, i18n::s("runlog-add-matching"), half).tip(add_tip).clicked() {
-                            keep(popup, true, &mut said);
+                            popup.keep(true, &mut said);
                         }
                     });
                 });
@@ -1432,13 +1416,13 @@ impl<R: RowKey> Grid<R> {
                 let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP + 2.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut every = all;
                 if widgets::tristate_checkbox(&mut cell, p, &mut every, !all && !none, i18n::s("runlog-all-values")).changed() {
-                    keep(popup, false, &mut said);
+                    popup.keep(false, &mut said);
                     if popup.excluded.is_empty() {
                         popup.excluded = values.iter().map(|v| v.text.clone()).collect();
                     } else {
                         popup.excluded.clear();
                     }
-                    said = Some(None);
+                    said = None;
                 }
                 count_at(ui, row, total);
                 // The values in a framed list, ten rows before it scrolls.
@@ -1471,13 +1455,13 @@ impl<R: RowKey> Grid<R> {
                         });
                         let most = end - cell.cursor().left();
                         if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
-                            keep(popup, false, &mut said);
+                            popup.keep(false, &mut said);
                             if checked {
                                 popup.excluded.remove(&v.text);
                             } else {
                                 popup.excluded.insert(v.text.clone());
                             }
-                            said = Some(None);
+                            said = None;
                         }
                         count_at(ui, row, v.count);
                         if let Some((outline, at)) = profile {
@@ -1487,37 +1471,32 @@ impl<R: RowKey> Grid<R> {
                 });
             });
         });
-        let mut said_changed = false;
-        if let Some(said) = said {
-            let before = self.filters.said.get(&column).cloned();
-            match said {
-                Some(condition) => self.filters.said.insert(column, condition),
-                None => self.filters.said.remove(&column),
-            };
-            said_changed = self.filters.said.get(&column) != before.as_ref();
-        }
-        if let Some(ascending) = sort {
-            self.sort = (column, ascending);
-            close = true;
-        }
-        let mut changed = self.apply_popup() || sort.is_some() || said_changed;
         let rect = area.response.rect;
         // A press before the drop-down was first drawn, as that of a click
         // in one frame that opened it, is not one outside it.
         let drawn = self.popup.as_mut().is_some_and(|popup| std::mem::replace(&mut popup.drawn, true));
         let clicked_outside = drawn && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q)));
         let escape = ctx.input(|i| i.key_pressed(Key::Escape));
-        if close || escape || clicked_outside {
-            if let Some(popup) = self.popup.as_mut() {
-                popup.condition.clear();
-                if clicked_outside {
-                    self.closed_by_press = Some(popup.column);
-                }
-            }
-            changed |= self.apply_popup();
-            if !self.filters.excluded.contains_key(&column) {
-                self.filters.said.remove(&column);
-            }
+        let close = close || clicked_outside || sort.is_some();
+        let popup = self.popup.as_mut().unwrap();
+        // Closing keeps the condition typed; Esc drops it.
+        if close && !escape {
+            popup.keep(false, &mut said);
+        }
+        if clicked_outside {
+            self.closed_by_press = Some(column);
+        }
+        let mut changed = self.filters.said.get(&column) != said.as_ref();
+        match said {
+            Some(condition) => self.filters.said.insert(column, condition),
+            None => self.filters.said.remove(&column),
+        };
+        if let Some(ascending) = sort {
+            self.sort = (column, ascending);
+            changed = true;
+        }
+        changed |= self.apply_popup();
+        if close || escape {
             self.popup = None;
         }
         changed
@@ -2003,6 +1982,36 @@ pub(crate) struct ColumnPopup {
     /// The column's values with their counts, for the filters they were
     /// counted under.
     values: Option<(u64, crate::runs::Filters, Rc<Vec<Value>>)>,
+}
+
+impl ColumnPopup {
+    /// Takes the condition typed, if any, into the filter and empties its
+    /// field: Keep matching leaves out the values it does not match, Add
+    /// matching (`add`) lets those it matches in again. `said` is the
+    /// condition the column's filter is, if it is one: Keep matching joins
+    /// it with the one typed, and makes a filter of a column that had none
+    /// the condition; any other filter is the values left out.
+    fn keep(&mut self, add: bool, said: &mut Option<String>) {
+        let condition = std::mem::take(&mut self.condition);
+        let terms = parse_filter(&condition);
+        if terms.is_empty() {
+            return;
+        }
+        let matches = |v: &&Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
+        let values = self.values.iter().flat_map(|(_, _, values)| values.iter());
+        *said = match said.take() {
+            _ if add => None,
+            Some(before) => Some(format!("{before} {}", condition.trim())),
+            None => self.excluded.is_empty().then(|| condition.trim().to_string()),
+        };
+        if add {
+            values.filter(matches).for_each(|v| {
+                self.excluded.remove(&v.text);
+            });
+        } else {
+            self.excluded.extend(values.filter(|v| !matches(v)).map(|v| v.text.clone()));
+        }
+    }
 }
 
 /// A value of a column, with how many rows hold it.
