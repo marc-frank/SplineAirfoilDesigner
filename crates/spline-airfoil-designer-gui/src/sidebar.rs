@@ -1326,7 +1326,7 @@ impl App {
         if self.fitting() {
             return i18n::t("window-plan-starting");
         }
-        if self.airfoil.is_none() {
+        if self.airfoil().is_none() {
             return i18n::t("window-open-airfoil-to-fit");
         }
         let s = &self.settings;

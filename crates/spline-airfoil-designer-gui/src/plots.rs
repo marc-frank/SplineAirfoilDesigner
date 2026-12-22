@@ -2819,7 +2819,9 @@ const MAX_PLOT_POINTS: usize = 100_000;
 
 impl LossPlot {
     pub fn new() -> Self {
-        LossPlot { log_mode: 2, ..Default::default() }
+        // It stands in the report's page, which scrolls: the wheel scrolls
+        // the page, Ctrl+wheel zooms the chart.
+        LossPlot { log_mode: 2, view: View { in_page: true, ..Default::default() }, ..Default::default() }
     }
 
     pub fn reset(&mut self) {

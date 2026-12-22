@@ -626,7 +626,7 @@ impl App {
     /// The report panel of the shown fit, made when the fit changed; false
     /// without a fit.
     pub fn ensure_report_panel(&mut self) -> bool {
-        let (Some(fit), Some(airfoil)) = (self.fit(), &self.airfoil) else {
+        let (Some(fit), Some(airfoil)) = (self.fit(), self.airfoil()) else {
             self.report_panel = None;
             return false;
         };
@@ -750,7 +750,7 @@ impl App {
 
     /// Where the worst point is, for words to say.
     fn worst_spot(&self, report: &Report) -> Option<Spot> {
-        let airfoil = self.airfoil.as_ref()?;
+        let airfoil = self.airfoil()?;
         let i = report.worst_point.filter(|&i| i < airfoil.coordinates.len())?;
         Some(spot_of(airfoil, &Place::Point(i)))
     }
@@ -759,7 +759,7 @@ impl App {
     /// points at most, where it does: the first of the two, the distance in
     /// chords, and where that point is, for words to say.
     fn runs_back(&self, report: &Report) -> Option<(usize, f64, Spot)> {
-        let airfoil = self.airfoil.as_ref()?;
+        let airfoil = self.airfoil()?;
         let (i, distance) = report.run_back.flatten().filter(|&(i, _)| i < airfoil.coordinates.len())?;
         Some((i, distance, spot_of(airfoil, &Place::Point(i))))
     }
@@ -778,8 +778,8 @@ impl App {
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
         // The outline's chord, whatever cut is on screen: it is of the
         // outline. The report gives the jumps in it.
-        let chord = self.airfoil.as_ref().map_or(1.0, |a| a.chord_frame().length);
-        let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
+        let chord = self.airfoil().map_or(1.0, |a| a.chord_frame().length);
+        let airfoil = self.airfoil().filter(|a| a.num_sections() == sections);
         // What the jumps are measured against, κ and dκ/ds where they are,
         // as the report keeps them; measured here only where it lacks them.
         let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), chord) } else { Vec::new() };
@@ -809,7 +809,7 @@ impl App {
     /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
     /// upper side"), when the airfoil on screen is cut as the fit is.
     pub(crate) fn junction_place(&self, sections: usize, k: usize) -> Option<String> {
-        let airfoil = self.airfoil.as_ref()?;
+        let airfoil = self.airfoil()?;
         if airfoil.num_sections() != sections {
             return None;
         }
@@ -828,7 +828,7 @@ impl App {
         if self.fitting() || self.fit_failed().is_some() {
             return notices;
         }
-        let (Some(fit), Some(airfoil)) = (self.fit(), self.airfoil.as_ref()) else { return notices };
+        let (Some(fit), Some(airfoil)) = (self.fit(), self.airfoil()) else { return notices };
         let Some(report) = fit.report.as_ref() else { return notices };
         let reported = self.reported_run();
         let run = reported.as_ref().map(|(_, r)| r);
@@ -917,7 +917,7 @@ impl App {
         if self.fitting() || self.fit_failed().is_some() || self.shown().is_none_or(|r| r.transform.is_some() || r.is_mix()) {
             return None;
         }
-        let (fit, airfoil) = (self.fit().filter(|f| !f.cancelled)?, self.airfoil.as_ref()?);
+        let (fit, airfoil) = (self.fit().filter(|f| !f.cancelled)?, self.airfoil()?);
         let report = fit.report.as_ref()?;
         if !ChordFrame::at_unit_chord(&airfoil.coordinates) {
             return None;
@@ -1098,8 +1098,8 @@ impl App {
     /// The report of the shown fit and its run.
     fn report_of_shown(&mut self) -> Content {
         if self.fitting() {
-            let last = self.loss.last();
-            let mut facts = vec![fact(t("plots-fact-evaluations"), self.loss.len().to_string())];
+            let last = self.loss().last();
+            let mut facts = vec![fact(t("plots-fact-evaluations"), self.loss().len().to_string())];
             if let Some((_, seconds, error)) = last {
                 facts.push(fact(t("plots-fact-rms-error"), number(error, ".3e")));
                 facts.push(fact(t("plots-fact-time"), format_duration(seconds)));
@@ -1118,7 +1118,7 @@ impl App {
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
             // offered (section 11): the column only says what it is for.
-            let what = if self.airfoil.is_some() { t("plots-report-empty-airfoil") } else { t("plots-report-empty") };
+            let what = if self.airfoil().is_some() { t("plots-report-empty-airfoil") } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }
         let fit = self.fit().cloned().expect("a report has a fit");
@@ -1138,7 +1138,7 @@ impl App {
         let mut c = Content { title, ..Default::default() };
         // The airfoil on screen, whose fit this is, and the date; then what
         // its file says of it.
-        let (name, description) = self.airfoil.as_ref().map(|a| (a.display_name().to_string(), a.description().map(String::from))).unwrap_or_default();
+        let (name, description) = self.airfoil().map(|a| (a.display_name().to_string(), a.description().map(String::from))).unwrap_or_default();
         let date = run.map(|r| r.timestamp.chars().take(16).collect::<String>().replace('T', " ")).filter(|d| !d.is_empty());
         c.sub.push([Some(name), date].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "));
         if let Some(d) = description {
@@ -1415,9 +1415,6 @@ impl App {
     fn report_groups(&mut self, ui: &mut Ui, c: &Content) {
         let p = self.palette.clone();
         let width = ui.available_width().max(0.0);
-        // The charts sit in a page that scrolls: the wheel scrolls the
-        // page, Ctrl+wheel zooms a chart.
-        self.loss.view.in_page = true;
         for group in &c.groups {
             ui.add_space(size::INSET);
             let mut open = if self.fitting() { true } else { self.group_open(group.name) };
@@ -1468,12 +1465,12 @@ impl App {
         let p = self.palette.clone();
         let width = width.max(0.0);
         // As tall as its y title and three major ticks need.
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, self.loss.height(ui, width)), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, self.loss().height(ui, width)), Sense::hover());
         // What of it is in view (the tests read it).
         let seen = rect.intersect(ui.clip_rect());
         self.convergence_seen = (seen.is_positive()).then_some(seen);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        self.loss.show(&mut child, &p, self.zoom_ms);
+        self.draw_loss(&mut child, &p);
         ui.add_space(size::CONTROL_GAP);
         let control = (width - LABEL_WIDTH).max(0.0);
         let row = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui)| {
@@ -1485,7 +1482,7 @@ impl App {
                 add(ui);
             });
         };
-        let mut x = self.loss.x_axis;
+        let (mut x, mut log) = (self.loss().x_axis, self.loss().log_mode);
         let mut changed = false;
         let loss_x = loss_x();
         row(ui, s("plots-loss-x-axis"), &mut |ui| {
@@ -1493,11 +1490,9 @@ impl App {
             changed |= widgets::segmented(ui, &p, &mut x, &items, control);
         });
         if changed {
-            self.loss.x_axis = x;
-            self.loss.view.follow = true;
+            self.set_loss_axes(x, log);
         }
         ui.add_space(size::CONTROL_GAP);
-        let mut log = self.loss.log_mode;
         let mut changed = false;
         let loss_log = loss_log();
         row(ui, s("plots-loss-log-scale"), &mut |ui| {
@@ -1510,8 +1505,7 @@ impl App {
             changed |= widgets::segmented(ui, &p, &mut log, &items, control);
         });
         if changed {
-            self.loss.log_mode = log;
-            self.loss.view.follow = true;
+            self.set_loss_axes(x, log);
         }
     }
 }

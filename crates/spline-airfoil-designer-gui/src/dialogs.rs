@@ -1837,7 +1837,7 @@ impl App {
         if self.mode == crate::mixing::Mode::Mixing {
             return (self.mix_name(), None, ("mix", "yes".into()));
         }
-        let name = self.airfoil.as_ref().map(|a| a.display_name().to_string()).unwrap_or_default();
+        let name = self.airfoil().map(|a| a.display_name().to_string()).unwrap_or_default();
         (name, self.shown_run(), crate::report::mix_arg(self.shown()))
     }
 
@@ -1849,7 +1849,7 @@ impl App {
         let chord = if self.mode == crate::mixing::Mode::Mixing {
             self.mix_export().ok().map(|(_, airfoil, _)| airfoil.chord_frame().length)
         } else {
-            self.airfoil.as_ref().map(|a| a.chord_frame().length)
+            self.airfoil().map(|a| a.chord_frame().length)
         };
         let what = match run {
             Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into()), mix]),

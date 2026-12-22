@@ -2854,7 +2854,7 @@ fn the_mix_is_exported() {
     h.run_steps(2);
     assert!(h.state().dialog.is_some(), "the CAD dialog: {}", h.state().status);
     // Its factor is of the mix's chord, not of the airfoil's in Fitting.
-    for p in &mut h.state_mut().airfoil.as_mut().unwrap().coordinates {
+    for p in &mut h.state_mut().airfoil_mut().unwrap().coordinates {
         *p *= 1000.0;
     }
     h.run_steps(2);
@@ -3936,7 +3936,7 @@ fn a_stored_mix_says_where_it_lies_without_an_offer() {
         // Its own nose is off (0, 0), which a fit would be told of.
         let chord = run.curve_chord().unwrap();
         assert!(crate::report::chord_off(&chord, 1e-12).is_some(), "{to:?}: {chord:?}");
-        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil.as_ref().unwrap().coordinates).is_some());
+        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil().unwrap().coordinates).is_some());
         assert_eq!((h.state().notices(), h.state().align_offer()), (vec![], None), "{to:?}");
         let said = lies(&mut h);
         assert!(said.len() == 3 && said[..] != at_unit, "{to:?}: {said:?}");
@@ -4119,7 +4119,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         let block = if mix { "Junction at the nose, C3" } else { "Junction at the nose, fitted C3" };
         assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
         assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap ")), "{}", h.state().main_plot.drawn.chips[0].2);
-        let name = h.state().airfoil.as_ref().unwrap().display_name().to_string();
+        let name = h.state().airfoil().unwrap().display_name().to_string();
         let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
         dialogs(&mut h, &format!("Save {of} as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
         {

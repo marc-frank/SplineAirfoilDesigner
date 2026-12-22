@@ -403,7 +403,7 @@ impl App {
         let mixing = self.mode == crate::mixing::Mode::Mixing;
         let none = self.trace_folded || (mixing && !self.trace.is_on(Channel::Curvature));
         let wanted = if none { vec![] } else { self.trace.wanted() };
-        let shown = mixing || self.airfoil.is_some() || self.main_plot.has_data();
+        let shown = mixing || self.airfoil().is_some() || self.main_plot.has_data();
         let channels = if shown {
             crate::trace::dragged(sheet, crate::trace::channels(sheet, &wanted, self.trace.last), self.trace_height)
         } else {
@@ -527,7 +527,7 @@ impl App {
         }
         // Nothing loaded: the invitation in place of the profile and its
         // legend strip.
-        if self.airfoil.is_none() && !self.main_plot.has_data() {
+        if self.airfoil().is_none() && !self.main_plot.has_data() {
             regions.profile = below;
             self.trace.hide();
             self.invitation(ui, below);
@@ -845,7 +845,7 @@ impl App {
         if self.fitting() {
             return i18n::t("window-run-fitting");
         }
-        if self.airfoil.is_none() || self.fit_failed().is_some() {
+        if self.airfoil().is_none() || self.fit_failed().is_some() {
             return String::new();
         }
         match self.shown() {
@@ -1083,7 +1083,7 @@ impl App {
         if self.shows_mix() || self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return None;
         }
-        let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
+        let points = self.airfoil().map_or(0, |a| a.coordinates.len());
         self.fit()?.report.as_ref()?.worst_point.filter(|&i| i < points)
     }
 
@@ -1105,7 +1105,7 @@ impl App {
     /// Z to put back. With no worst point the status line says why.
     pub(crate) fn go_to_worst(&mut self) {
         let Some(i) = self.worst_point() else {
-            let why = if self.airfoil.is_none() {
+            let why = if self.airfoil().is_none() {
                 "window-worst-no-airfoil"
             } else if self.fitting() {
                 "window-worst-fitting"
