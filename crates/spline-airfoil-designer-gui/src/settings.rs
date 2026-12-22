@@ -598,7 +598,7 @@ impl Settings {
         }
         // 3. Hard minimums.
         let (fixed_orders, fixed) = self.junction_orders(self.sections.value.value);
-        let degree_min = if fixed { fixed_orders.iter().copied().max().unwrap_or(0) } else { 1 };
+        let degree_min = if fixed { fixed_orders.iter().copied().max().unwrap_or(0).max(1) } else { 1 };
         self.degree.set_min(degree_min);
         let count_min = if fixed { minimum_control_points(&fixed_orders, degree_min) } else { 2 };
         self.control_points.set_min(count_min);
@@ -1409,6 +1409,23 @@ mod tests {
         change(&mut s, &|s| s.set_junction(0, None));
         change(&mut s, &|s| s.continuity = 1);
         assert_eq!((s.junction_specs(), s.junction_overrides()), (vec!["C1".to_string()], vec![false]));
+    }
+
+    /// The lowest degree is 1, also with every junction set to C0 or G0 on
+    /// its own (review finding 70).
+    #[test]
+    fn the_degree_stays_above_zero_with_junctions_at_c0() {
+        for spec in ["C0", "G0"] {
+            let mut s = Settings::default();
+            for change in [|s: &mut Settings| s.set_junction(0, Some("C0")), |s: &mut Settings| s.degree.value.set(0)] {
+                let before = s.clone();
+                change(&mut s);
+                s.settle(&before);
+            }
+            s.set_junction(0, Some(spec));
+            assert_eq!(s.degree.value.value, 1);
+            assert!(s.spline_config().is_ok());
+        }
     }
 
     /// The notes and the axes in German: the cause in the note's own
