@@ -19505,3 +19505,53 @@ fn file_and_the_export_icon_list_the_exports_in_one_order() {
     h.run_steps(3);
     in_order(&h, "the Export icon");
 }
+
+/// The list of a chart's axis: Tab past its search shows the keys on a row
+/// by the row's border, a search no column matches says so, and a sweep's
+/// axes, not available, look as any dropdown that is not and say why on
+/// hover. Review findings 455, 461.
+#[test]
+fn a_searched_list_shows_the_keys_and_an_axis_says_why_it_waits() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    let axis = h.get_by_role_and_label(Role::ComboBox, "Y axis").rect();
+    click_at(&mut h, axis.center().x, axis.center().y);
+    h.run_steps(4);
+    let none = "No column matches";
+    assert!(h.query_by_label(none).is_none());
+    let (field, _) = focused(&h).expect("the search has the keys");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let (row, at) = focused(&h).expect("a row has the keys");
+    assert_ne!(row, field);
+    let edge = h.state().palette.edge;
+    let bordered = strokes(&h).into_iter().any(|(r, width, color)| width == 1.0 && color == edge && at.expand(0.5).contains_rect(r) && at.shrink(1.0).intersects(r));
+    assert!(bordered, "the row at {at:?} shows the keys");
+    shot(&mut h, "searched_list_row_focus");
+    h.ctx.memory_mut(|m| m.request_focus(field));
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("zzz".into()));
+    h.run_steps(3);
+    assert!(h.query_by_label(none).is_some(), "it says that nothing matches");
+    shot(&mut h, "searched_list_none");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    // A sweep switched on: the chart follows it on its own axes.
+    h.state_mut().settings.tolerance_goal = false;
+    h.run_steps(2);
+    let s = &mut h.state_mut().settings;
+    s.control_points.value.set(8);
+    s.control_points.toggle(true);
+    s.control_points.end.set(12);
+    h.run_steps(4);
+    let axis = h.get_by_role_and_label(Role::ComboBox, "Y axis");
+    assert!(axis.accesskit_node().is_disabled());
+    let at = axis.rect().center();
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(40);
+    assert!(h.query_by_label("The chart follows the sweep and returns to your columns when it ends").is_some(), "the reason on hover");
+    shot(&mut h, "axis_waits");
+}

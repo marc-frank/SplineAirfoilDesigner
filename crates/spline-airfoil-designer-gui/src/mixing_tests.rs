@@ -119,8 +119,10 @@ fn choosing_airfoils_through_the_add_list() {
     // The search has the keys: it narrows the list to 0012.
     h.input_mut().events.push(egui::Event::Text("0012".into()));
     h.run_steps(3);
-    assert_eq!(h.state().mix.search, "0012", "the search has the keys");
-    assert!(h.query_by_role_and_label(Role::Button, "naca2412").is_none(), "filtered out");
+    assert!(h.query_by_role_and_label(Role::Button, "naca2412").is_none(), "filtered out: the search has the keys");
+    // The field's cross, inside its right end.
+    let search = h.query_all_by_role(Role::TextInput).find(|n| n.accesskit_node().value().as_deref() == Some("0012")).expect("the search field").rect();
+    let list_right = rect_of(&h, "naca0012").right();
     shot(&mut h, "mixing_add_list");
     h.get_by_role_and_label(Role::Button, "naca0012").click();
     h.run_steps(3);
@@ -132,7 +134,7 @@ fn choosing_airfoils_through_the_add_list() {
     let field = h.get_by_role_and_label(Role::TextInput, "Weight of naca0012");
     assert_eq!(field.accesskit_node().description().as_deref(), Some("A mix needs two airfoils: add another"));
     // The list is still open; cleared, it lists all three.
-    h.state_mut().mix.search.clear();
+    click_at(&mut h, list_right - 10.0, search.center().y);
     h.run_steps(3);
     let unfitted = h.get_by_role_and_label(Role::Button, "naca4415");
     assert!(unfitted.accesskit_node().is_disabled(), "4415 has no fit of the group");
@@ -150,6 +152,18 @@ fn choosing_airfoils_through_the_add_list() {
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert!(h.query_by_role_and_label(Role::Button, "naca4415").is_none());
+    // Closed with a search, it opens again with all three. Review finding 455.
+    let button = rect_of(&h, "Add airfoil");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(3);
+    h.input_mut().events.push(egui::Event::Text("4415".into()));
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "naca0012").is_none(), "searched");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "naca0012").is_some(), "opened again unsearched");
 }
 
 /// Dragging a spoke's handle changes the weights, which keep a sum of 1,

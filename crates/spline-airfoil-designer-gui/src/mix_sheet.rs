@@ -6,7 +6,7 @@
 //! sheet's place. The radar chart of the weights and the airfoils mixed
 //! stand in the mix column ([`crate::mixing`], [`crate::mix_rows`]).
 
-use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui, Vec2};
+use eframe::egui::{self, Align, Layout, Rect, RichText, Ui, Vec2};
 use spline_airfoil_designer::formatting::number as format_number;
 
 use crate::app::App;
@@ -345,23 +345,19 @@ impl App {
 
     /// The places in the project of the airfoils whose names hold every
     /// word of the search, kept while the project and the search stay.
-    fn found_airfoils(&mut self) -> Vec<usize> {
-        let (stamp, search, group) = (self.projects.stamp, self.mix.search.clone(), self.mix_group());
+    fn found_airfoils(&mut self, search: String) -> Vec<usize> {
+        let (stamp, group) = (self.projects.stamp, self.mix_group());
         if let Some((s, t, g, found)) = &self.mix.found {
             if *s == stamp && *t == search && *g == group {
                 return found.clone();
             }
         }
-        let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
         let found: Vec<usize> = self
             .projects
             .airfoils()
             .iter()
             .enumerate()
-            .filter(|(_, a)| {
-                let name = a.outline.display_name().to_lowercase();
-                words.iter().all(|w| name.contains(w.as_str()))
-            })
+            .filter(|(_, a)| widgets::words_match(&search, a.outline.display_name()))
             .map(|(k, _)| k)
             .collect();
         self.mix.found = Some((stamp, search, group, found.clone()));
@@ -381,10 +377,6 @@ impl App {
         // column's once an airfoil is chosen), so it stays open meanwhile.
         let popup_id = egui::Id::unique("mix_add_list");
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-        let opened_id = popup_id.with("opened");
-        if !open {
-            ui.data_mut(|d| d.remove::<bool>(opened_id));
-        }
         let (popup, anchor) = match (button, self.mix.add_anchor) {
             (Some(button), _) => (egui::Popup::from_toggle_button_response(button), button.rect),
             (None, Some(anchor)) if open => (egui::Popup::new(popup_id, ui.ctx().clone(), anchor, ui.layer_id()).open_memory(None), anchor),
@@ -396,27 +388,10 @@ impl App {
             let width = LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
-            let mut search = self.mix.search.clone();
-            let (field, cleared) = widgets::clearable_field(ui, &p, "mix_search", &mut search, width, i18n::s("mixing-search"));
-            if cleared {
-                search.clear();
-            }
-            self.mix.search = search;
-            // Focused on opening: asked again until it has the keys (the
-            // popup's first frame only sizes it, and drops a request).
-            if ui.data(|d| d.get_temp::<bool>(opened_id)).is_none() {
-                if field.has_focus() {
-                    ui.data_mut(|d| d.insert_temp(opened_id, true));
-                } else {
-                    field.request_focus();
-                }
-            }
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add_space(size::CONTROL_GAP);
-            let found = self.found_airfoils();
+            let (search, enter) = widgets::list_search(ui, &p, popup_id.with("search"), width, i18n::s("mixing-search"));
+            let found = self.found_airfoils(search);
             if found.is_empty() {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
-                ui.painter().text(egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y), egui::Align2::LEFT_CENTER, i18n::s("mixing-popup-none"), egui::FontId::proportional(typeface::BASE), p.pencil);
+                widgets::list_none(ui, &p, i18n::s("mixing-popup-none"));
                 return;
             }
             let mut chosen = None;
@@ -431,6 +406,7 @@ impl App {
                         chosen = Some(airfoil.key);
                     }
                 }
+                widgets::keys_into_view(ui);
             });
             if let Some(key) = chosen {
                 self.choose_airfoil(key);
@@ -442,13 +418,7 @@ impl App {
     fn add_list_row(&mut self, ui: &mut Ui, p: &Palette, airfoil: &std::sync::Arc<spline_airfoil_designer::project::ProjectAirfoil>) -> bool {
         let why = self.mix_add_refusal(airfoil.key);
         let enabled = why.is_none();
-        let (row, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), if enabled { Sense::click() } else { Sense::hover() });
-        if enabled && response.hovered() {
-            ui.painter().rect_filled(row, egui::CornerRadius::same(size::CONTROL_RADIUS), p.raised);
-        }
-        if enabled && response.has_focus() {
-            ui.painter().add(widgets::focus_border(p, row, egui::CornerRadius::same(size::CONTROL_RADIUS)));
-        }
+        let (row, response) = widgets::list_row(ui, p, enabled);
         let color = if enabled { p.ink } else { p.disabled };
         let [w, h] = size::PROFILE;
         let x = row.left() + size::CELL_PADDING;

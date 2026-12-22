@@ -214,8 +214,6 @@ pub struct MixState {
     pub missing: Vec<MixSource>,
     /// The undo history of the mix.
     pub history: MixHistory,
-    /// The Add airfoil list's search.
-    pub search: String,
     /// The name the user typed for the mix; empty, the name blended from
     /// its airfoils' names ([`App::mix_name`]). Typed, it is a step of the
     /// history once the field lets go of the keys ([`App::take_name`]).
@@ -323,7 +321,6 @@ impl MixState {
             entry: None,
             missing: vec![],
             history: MixHistory::default(),
-            search: String::new(),
             name: String::new(),
             named: 0,
             mixes: 0,
