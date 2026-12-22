@@ -162,10 +162,9 @@ pub(crate) struct Table {
     airfoils: Vec<AirfoilKey>,
     /// What each row's lamp says.
     pub(crate) lamps: Vec<Option<Attention>>,
-    /// Runs that pass the filters, runs in all, and shown rows that missed.
+    /// Runs that pass the filters, and runs in all.
     pub passed: usize,
     pub total: usize,
-    pub missed: usize,
     /// A row opens and closes: the Run column has room for its chevron.
     has_chevrons: bool,
     /// An airfoil's row is open.
@@ -225,8 +224,6 @@ pub(crate) struct Built {
     closed: Vec<(usize, ClosedFits)>,
     passed: usize,
     total: usize,
-    /// The runs of their own and searches shown that missed.
-    missed: usize,
     grouped: bool,
     airfoils_total: usize,
     tokens: BTreeMap<usize, String>,
@@ -747,7 +744,6 @@ impl App {
             closed: Vec::new(),
             passed,
             total: self.projects.runs().len(),
-            missed: own.iter().filter(|e| e.3 == Some(Attention::Missed)).count(),
             grouped,
             airfoils_total: self.projects.airfoils().len(),
             tokens: BTreeMap::new(),
@@ -996,7 +992,6 @@ impl App {
             lamps: built.lamps,
             passed: built.passed,
             total: built.total,
-            missed: built.missed,
             walk,
             closed_fits,
             project,
@@ -1490,10 +1485,23 @@ impl App {
             };
             tip = format!("{listed} {tip}");
         }
+        // The rows F8 stops at, and what they need the user for.
+        let attention = (!table.walk.is_empty()).then(|| {
+            let count = |n: usize| ("count", i18n::count(n));
+            let kinds = [
+                (Attention::Missed, "runlog-count-kind-missed"),
+                (Attention::NotConverged, "runlog-count-kind-not-converged"),
+                (Attention::Failed, "runlog-count-kind-failed"),
+            ];
+            let kinds = kinds.map(|(kind, id)| (table.walk.iter().filter(|w| w.3 == kind).count(), id));
+            let kinds: Vec<String> = kinds.into_iter().filter(|(n, _)| *n > 0).map(|(n, id)| i18n::tf(id, &[count(n)])).collect();
+            let all = table.walk.len();
+            (i18n::tf("runlog-count-attention", &[count(all)]), i18n::tf("runlog-count-tip-attention", &[count(all), ("kinds", kinds.join(", ").into())]))
+        });
         let bar = grid::Bar {
             name,
             name_tip: Some(self.projects.label()),
-            count: grid::Count { text, tip, missed: table.missed, selected: self.projects.selected.len() },
+            count: grid::Count { text, tip, attention, selected: self.projects.selected.len() },
             tokens: &table.tokens,
             views: &[
                 (0, i18n::s("tab-rows"), i18n::s("log-view-rows-tip")),
@@ -1528,7 +1536,7 @@ impl App {
         if let Some(view) = asked.view {
             self.set_log_view(view);
         }
-        if asked.next_missed {
+        if asked.next_attention {
             self.next_attention(true);
         }
         if asked.filtered {

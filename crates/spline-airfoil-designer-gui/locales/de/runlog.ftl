@@ -324,7 +324,8 @@ runlog-count-shown-airfoils-runs = { $shown } von { $airfoils ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
     }
-runlog-count-missed = { $count } verfehlt
+# Die Zeilen, zu denen F8 springt.
+runlog-count-attention = { $count } auffällig
 runlog-count-selected = { $count } ausgewählt
 # Der Tooltip der Anzahl, je ein Satz.
 runlog-count-tip-airfoils = { $airfoils ->
@@ -346,10 +347,23 @@ runlog-count-tip-runs = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
     } im Projekt.
-runlog-count-tip-missed = { $count ->
-        [one] { $count } Zeile hat ihre Toleranz verfehlt
-       *[other] { $count } Zeilen haben ihre Toleranz verfehlt
-    }; F8 springt zur nächsten.
+# $kinds: die zutreffenden der Texte darunter, mit Kommas dazwischen.
+runlog-count-tip-attention = { $count ->
+        [one] { $count } Zeile ist auffällig
+       *[other] { $count } Zeilen sind auffällig
+    }: { $kinds }. F8 springt zur nächsten.
+runlog-count-kind-missed = { $count ->
+        [one] { $count } hat ihre Toleranz verfehlt
+       *[other] { $count } haben ihre Toleranz verfehlt
+    }
+runlog-count-kind-not-converged = { $count ->
+        [one] { $count } ist nicht konvergiert
+       *[other] { $count } sind nicht konvergiert
+    }
+runlog-count-kind-failed = { $count ->
+        [one] { $count } ist fehlgeschlagen
+       *[other] { $count } sind fehlgeschlagen
+    }
 runlog-count-tip-selected = { $count ->
         [one] { $count } Zeile ist ausgewählt.
        *[other] { $count } Zeilen sind ausgewählt.
