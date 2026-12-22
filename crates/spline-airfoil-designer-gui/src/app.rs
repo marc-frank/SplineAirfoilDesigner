@@ -614,7 +614,7 @@ impl App {
             ui.set_style(ctx.global_style());
         }
         let dark = ctx.theme() == egui::Theme::Dark;
-        if self.palette.dark != dark || self.palette != Palette::new(dark, self.temperature) {
+        if self.palette != Palette::new(dark, self.temperature) {
             self.palette = Palette::new(dark, self.temperature);
         }
     }
@@ -1089,7 +1089,7 @@ impl App {
         // Else it lets go of a pinned probe, and only then stops
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
-        let free = esc && !self.fitting() && !typing && !self.modal_open() && self.dialog.is_none();
+        let free = esc && !self.fitting() && !typing && !self.modal_open();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if !fitting_view {
                 self.mix.probe.choose(None);

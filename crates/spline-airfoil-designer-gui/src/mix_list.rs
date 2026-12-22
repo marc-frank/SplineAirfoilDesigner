@@ -391,7 +391,7 @@ impl App {
     /// the list in `rect` (hidden: `Rect::NOTHING`): a click in it gives
     /// them to it, one elsewhere leaves them there, Esc returns them.
     pub(crate) fn mixes_take_keys(&mut self, ctx: &egui::Context, rect: Rect) {
-        let esc = self.dialog.is_none() && !self.modal_open() && !self.mix.grid.popup_open();
+        let esc = !self.modal_open() && !self.mix.grid.popup_open();
         self.mix.grid.take_keys(ctx, rect, esc);
     }
 
@@ -399,7 +399,7 @@ impl App {
     pub(crate) fn mixes_table(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         self.mixes_take_keys(ui.ctx(), rect);
-        let free = self.dialog.is_none() && !self.modal_open();
+        let free = !self.modal_open();
         let keys = free && self.table_keys_free(ui.ctx());
         if keys {
             self.mixes_view_keys(ui.ctx());
