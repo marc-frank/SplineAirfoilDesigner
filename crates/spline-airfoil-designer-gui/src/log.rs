@@ -2023,13 +2023,17 @@ impl App {
         drawn.rest
     }
 
-    /// Does what a head of the log was asked.
+    /// Does what a head of the log was asked. An axis chosen there shows
+    /// the chart it is of, which stands in the table's place.
     fn head_asked(&mut self, asked: Option<HeadAsked>) {
         match asked {
             Some(HeadAsked::PlotAsX(column)) => self.explorer.x_axis = XAxis::Column(column),
             Some(HeadAsked::PlotAsY(column)) => self.explorer.y_column = column,
             Some(HeadAsked::Changed) => {}
             None => return,
+        }
+        if !matches!(asked, Some(HeadAsked::Changed)) {
+            self.set_log_view(2);
         }
         self.filters_changed();
     }
