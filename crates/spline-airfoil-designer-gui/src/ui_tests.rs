@@ -10626,6 +10626,37 @@ fn keys_and_wheel_step_from_the_number_typed() {
     assert_eq!(count(&h), 10);
 }
 
+/// The comb's fixed scale shows and keeps values of any size, as the
+/// linear law of the gradient needs them (3e-05), and steps along 1, 2, 5
+/// (review finding 65).
+#[test]
+fn the_combs_fixed_scale_takes_small_values() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().main_plot.comb.auto = false;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.get_by_label("Curvature comb").click();
+    h.run_steps(2);
+    h.get_by_label("Curvature comb settings").click();
+    h.run_steps(3);
+    // Fixed scale, over Density.
+    let popover = h.ctx.memory(|m| m.area_rect(egui::Id::unique("comb_settings"))).expect("the popover");
+    let fields = text_inputs(&h).into_iter().map(|i| i.0).filter(|r| popover.contains(r.center()));
+    let at = fields.min_by(|a, b| a.top().total_cmp(&b.top())).expect("the field").center();
+    click_at(&mut h, at.x, at.y);
+    type_in_field(&mut h, "0.00003");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!((h.state().main_plot.comb.height, field_text(&h, at).0), (3e-5, "3e-05".to_string()));
+    click_at(&mut h, at.x, at.y);
+    key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!((h.state().main_plot.comb.height, field_text(&h, at).0), (5e-5, "5e-05".to_string()));
+}
+
 /// Saves the settings column's head row and state line when
 /// `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
 fn head_shot(h: &mut Harness<'static, App>, name: &str) {
