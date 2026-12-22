@@ -19727,3 +19727,43 @@ fn load_settings_loads_the_selected_run_everywhere() {
     nothing(&mut h, "Select one run in the log to load its settings");
     assert_eq!(degree(&h), 3, "nothing was loaded");
 }
+
+/// A biconvex airfoil, 10 % thick and `chord` long, of `side` points a
+/// side rounded to `decimals`: its nose is as sharp as its trailing edge.
+fn biconvex(chord: f64, side: usize, decimals: i32) -> spline_airfoil_designer::geometry::Outline {
+    let unit = 10f64.powi(decimals);
+    let at = |k: usize, sign: f64| {
+        let x = k as f64 / (side - 1) as f64;
+        spline_airfoil_designer::Vec2::new(x, sign * 0.2 * x * (1.0 - x)).map(|v| (v * chord * unit).round() / unit)
+    };
+    let coordinates = (0..side).rev().map(|k| at(k, 1.0)).chain((1..side).map(|k| at(k, -1.0))).collect();
+    spline_airfoil_designer::geometry::Outline { coordinates, filename: "biconvex".into(), name: String::new(), precision: decimals }
+}
+
+/// The settings column shows the corners the next fit joins with G0: those
+/// of the points as the project holds them, with their own decimals, also
+/// where the airfoil is aligned. A biconvex airfoil of 800 mm with one
+/// decimal: on its chord its points have 3.9 decimals, counted as 3, and at
+/// those the sharp nose was no clear corner to the column (review finding
+/// 52). The cut the column reads is kept while what it is made of stays.
+#[test]
+fn an_aligned_airfoil_shows_the_corner_its_fit_joins_with_g0() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    assert!(h.state_mut().set_airfoil(biconvex(800.0, 200, 1), "", "Created", true));
+    h.run_steps(3);
+    assert!(h.state().projects.airfoils()[0].align.is_some(), "aligned to its data");
+    assert!(h.query_by_label("At the leading edge").is_some(), "the note under Corners");
+    let cut = h.state().next_cut().expect("an airfoil");
+    assert_eq!(cut.airfoil.as_ref().unwrap().at_corner(), [true, true], "the chip's G0");
+    h.run_steps(2);
+    assert!(std::rc::Rc::ptr_eq(&cut, &h.state().next_cut().unwrap()), "kept");
+    h.state_mut().settings.corners = false;
+    h.run_steps(2);
+    assert_eq!(h.state().next_cut().unwrap().airfoil.as_ref().unwrap().at_corner(), [false, false], "Corners off: none is joined with it");
+    h.state_mut().settings.corners = true;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().shown().unwrap().curve_continuity().unwrap(), ["C0"]);
+}
