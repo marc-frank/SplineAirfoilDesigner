@@ -431,7 +431,6 @@ impl App {
             trace_last: self.trace.last == crate::trace::Channel::Curvature,
             trace_data_curvature: self.trace.data_curvature,
             mix_sources: self.mix.plot.show_compared,
-            mix_linear: self.mix.scale == crate::radar::Scale::Linear,
             live: self.live_mode as usize,
             loss_x: self.loss.x_axis,
             loss_log: self.loss.log_mode,
@@ -472,7 +471,6 @@ impl App {
         self.trace.last = if last { crate::trace::Channel::Curvature } else { crate::trace::Channel::Deviation };
         self.trace.data_curvature = s.bool("display/trace_data_curvature", d.trace_data_curvature);
         self.mix.plot.show_compared = s.bool("display/mix_sources", d.mix_sources);
-        self.mix.scale = if s.bool("display/mix_linear", d.mix_linear) { crate::radar::Scale::Linear } else { crate::radar::Scale::EqualHalfway };
         self.live_mode = LiveMode::ALL[s.int("display/live", d.live as i64).clamp(0, 2) as usize];
         self.loss.x_axis = s.int("display/loss_x", d.loss_x as i64).clamp(0, 1) as usize;
         self.loss.log_mode = s.int("display/loss_log", d.loss_log as i64).clamp(0, 3) as usize;
@@ -518,7 +516,6 @@ impl App {
             s.set_bool("display/trace_last", d.trace_last);
             s.set_bool("display/trace_data_curvature", d.trace_data_curvature);
             s.set_bool("display/mix_sources", d.mix_sources);
-            s.set_bool("display/mix_linear", d.mix_linear);
             s.set_int("display/live", d.live as i64);
             s.set_int("display/loss_x", d.loss_x as i64);
             s.set_int("display/loss_log", d.loss_log as i64);
@@ -1787,7 +1784,6 @@ struct Display {
     trace_last: bool,
     trace_data_curvature: bool,
     mix_sources: bool,
-    mix_linear: bool,
     live: usize,
     loss_x: usize,
     loss_log: usize,

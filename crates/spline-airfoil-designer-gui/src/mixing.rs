@@ -269,8 +269,6 @@ pub struct MixState {
     pub(crate) add_anchor: Option<Rect>,
     /// This frame's drag of the chart ([`Gesture`]).
     pub gesture: Gesture,
-    /// How far out the radar chart draws a weight.
-    pub scale: crate::radar::Scale,
     /// The mix changed this frame by a step of its own: an airfoil added
     /// or removed, a lock, equal weights, a fit or the group chosen, a
     /// weight typed. A drag of the chart is [`Self::gesture`].
@@ -343,7 +341,6 @@ impl MixState {
             add_from_invitation: false,
             add_anchor: None,
             gesture: Gesture::default(),
-            scale: Default::default(),
             changed: false,
             plot: crate::plots::MainPlot::of_sources("mix_plot"),
             plotted: (0, 0, 0),
@@ -2379,11 +2376,10 @@ impl App {
         ui.add_space(size::INSET);
     }
 
-    /// The Weights group: its head with Equal weights at the top right and
-    /// the chart's scale, a choice of two, in the control column, then the
-    /// radar chart across the column, as tall as its disc and labels need
-    /// at that width, or as the column has room for (not less than its
-    /// least). The chart's height, and whether Equal weights was clicked
+    /// The Weights group: its head with Equal weights at the top right,
+    /// then the radar chart across the column, as tall as its disc and
+    /// labels need at that width, or as the column has room for (not less
+    /// than its least). The chart's height, and whether Equal weights was clicked
     /// ([`Self::mix_column`] makes them equal once the rows are drawn).
     fn mix_weights_group(&mut self, ui: &mut Ui) -> (f32, bool) {
         let p = self.palette.clone();
@@ -2393,20 +2389,6 @@ impl App {
         let equal = crate::sidebar::place(ui, head.slot, "mix_equal", |ui| widgets::named_icon_button(ui, &p, Glyph::Equal, why.is_none(), i18n::s("mixing-equal"), &tip)).clicked();
         let width = head.slot.right() - head.label.left();
         let n = self.mix_weights().len();
-        // (Two spokes are never warped: linear whatever is chosen.)
-        use crate::radar::Scale;
-        let mut scale = if n == 2 { Scale::Linear } else { self.mix.scale };
-        let why = i18n::s(if n == 2 { "mixing-scale-two" } else { "mixing-needs-two" });
-        let items = [
-            (Scale::Linear, i18n::s("mixing-scale-linear"), i18n::s("mixing-scale-linear-tip")),
-            (Scale::EqualHalfway, i18n::s("mixing-scale-curved"), i18n::s("mixing-scale-curved-tip")),
-        ];
-        let changed = crate::sidebar::place(ui, head.control, "mix_scale", |ui| {
-            ui.add_enabled_ui(n > 2, |ui| widgets::segmented_why(ui, &p, &mut scale, &items, head.control.width(), why)).inner
-        });
-        if changed {
-            self.mix.scale = scale;
-        }
         let height = if n < 2 {
             3.0 * size::CONTROL_HEIGHT
         } else {
