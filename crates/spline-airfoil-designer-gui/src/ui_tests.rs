@@ -20694,3 +20694,24 @@ fn a_fit_again_keeps_the_alignment_of_the_run_it_replaces() {
     finish(&mut h);
     assert_eq!(h.state().shown().map(|r| r.aligned_to()), Some(None));
 }
+
+/// A fit cancelled before it starts leaves the run shown before on the
+/// sections it was fitted on, not on those the fit was cut into (review
+/// finding 30).
+#[test]
+fn a_fit_cancelled_before_it_starts_leaves_the_run_on_its_sections() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.sections.value.set(2);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let cut = h.state().shown().unwrap().cut.clone().unwrap();
+    h.state_mut().settings.sections.value.set(3);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(h.state().preparing.is_some(), "about to start");
+    h.state_mut().cancel_now();
+    assert!(!h.state().fitting());
+    assert_eq!(h.state().airfoil().unwrap().cut(), cut);
+    assert_sheet_shows_run(&h, 1);
+}
