@@ -102,7 +102,7 @@ impl ChainOptions {
 
     /// The problem of points parameterized with exponent `parameterization`,
     /// the smoothing the weight of the energy of the derivative of `order`.
-    fn problem_of(&self, sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>, degree: usize, parameterization: f64, order: i32) -> Result<VarProProblem> {
+    fn problem_of(&self, sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>, degree: usize, parameterization: f64, order: usize) -> Result<VarProProblem> {
         let end = End { fixed: self.fix_ends };
         let (junctions, fairing) = (self.junctions(sections.len())?, (order, self.smoothing));
         VarProProblem::new(sections, knots, degree, junctions, (end, end), parameterization, fairing, self.regularization)

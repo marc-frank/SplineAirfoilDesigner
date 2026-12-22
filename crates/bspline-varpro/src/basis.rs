@@ -257,6 +257,10 @@ impl SparseRows {
         self.starts.len()
     }
 
+    pub fn ncols(&self) -> usize {
+        self.columns
+    }
+
     /// Start column and values of row `i`.
     pub fn row(&self, i: usize) -> (usize, &[f64]) {
         (self.starts[i], &self.values[i * self.width..(i + 1) * self.width])
@@ -315,20 +319,20 @@ impl SparseRows {
     }
 }
 
-/// Gram matrix `S_ij = ∫₀¹ B_i''(u) B_j''(u) du`, so that `PᵀSP` is the
-/// curve's parametric bending `∫|C''(u)|² du`: a property of the curve,
-/// the same for the same curve written on other knots. (It was scaled to
-/// trace `n`; the trace grows like `Σ 1/h³` as a knot span `h` shrinks, so
-/// free knots could lower the penalty of an unchanged curve by packing.)
-/// It is `RᵀR` of the rows `R` a fit weighs its bending by.
-pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
-    bending_rows(knots, degree).gram()
-}
-
-/// The rows `√w_q B''(u_q)` of the bending energy's quadrature, one per
-/// node `u_q` (weight `w_q`) of a Gauss rule on every nonempty knot span,
-/// so that `RᵀR` is the [`bending_energy_matrix`] and `|R P|²` the bending
-/// `∫|C''(u)|² du` of the curve.
+/// The rows `√w_q B^(k)(u_q)` of the quadrature of the energy
+/// `∫|C^(k)(u)|² du` of the derivative of order `k` ([`energy_rule`]), one
+/// per node `u_q` (weight `w_q`) of a Gauss rule on every nonempty knot
+/// span, so that `|R P|²` is the energy of the curve: its bending for order
+/// 2, its stretching for order 1. It is a property of the curve, the same
+/// for the same curve written on other knots. (`RᵀR` was scaled to trace
+/// `n`; the trace grows like `Σ 1/h³` as a knot span `h` shrinks, so free
+/// knots could lower the penalty of an unchanged curve by packing.) A curve
+/// of a lower degree than `k` has none of the energy, and no rows.
+///
+/// The stretching is the fairing of a curve of degree 1, which has no
+/// bending to measure: its least value puts control points that nothing
+/// else decides on the line between their neighbours, evenly in the
+/// parameter.
 ///
 /// As the square root of the penalty these rows have no preferred end: the
 /// rows of a reversed knot vector are the rows reversed (to rounding). A
@@ -338,56 +342,27 @@ pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
 /// in the knots does, so reversed points ran another model. The rows are
 /// also smooth in the knots (basis, nodes and weights alike), where an
 /// eigen-root's derivative is singular wherever the energy is.
-pub(crate) fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
-    let n = num_control_points(knots, degree);
-    let width = degree + 1;
+pub(crate) fn energy_rows(knots: &[f64], degree: usize, order: usize) -> SparseRows {
     let (mut starts, mut values) = (Vec::new(), Vec::new());
-    if degree >= 2 {
-        let (nodes, weights) = bending_rule(degree);
+    if degree >= order {
+        let rule = energy_rule(degree, order);
         for span in nonempty_spans(knots, degree) {
-            let rows = span_bending_rows(knots, degree, span, &nodes, &weights);
-            starts.extend(std::iter::repeat_n(span - degree, nodes.len()));
-            values.extend(rows);
+            starts.extend(std::iter::repeat_n(span - degree, rule.0.len()));
+            values.extend(span_energy_rows(knots, degree, span, order, &rule));
         }
     }
-    SparseRows { columns: n, width, starts, values }
+    SparseRows { columns: num_control_points(knots, degree), width: degree + 1, starts, values }
 }
 
-/// The rows `√w_q B'(u_q)` of the stretching energy `∫|C'(u)|² du`, one per
-/// node of a Gauss rule on every nonempty knot span, so that `|R P|²` is
-/// the energy of the curve. The integrand is a polynomial of degree
-/// `2 (p - 1)` on every span, which a rule of `p` points integrates
-/// exactly. It is the fairing of a curve of degree 1, which has no bending
-/// to measure: its least value puts control points that nothing else
-/// decides on the line between their neighbours, evenly in the parameter.
-/// Like [`bending_rows`], the rows have no preferred end.
-pub(crate) fn stretching_rows(knots: &[f64], degree: usize) -> SparseRows {
-    let n = num_control_points(knots, degree);
-    let width = degree + 1;
-    let (mut starts, mut values) = (Vec::new(), Vec::new());
-    if degree >= 1 {
-        let (nodes, weights) = gauss_legendre(degree);
-        for span in nonempty_spans(knots, degree) {
-            let (a, b) = (knots[span], knots[span + 1]);
-            let (mid, half) = (0.5 * (a + b), 0.5 * (b - a));
-            for (&x, &w) in nodes.iter().zip(&weights) {
-                let root = (half * w).sqrt();
-                let ders = derivatives_of(knots, degree, span, mid + half * x, 1);
-                starts.push(span - degree);
-                values.extend(ders[width..2 * width].iter().map(|&v| root * v));
-            }
-        }
-    }
-    SparseRows { columns: n, width, starts, values }
-}
-
-/// The Gauss rule of the bending energy. The integrand is a polynomial of
-/// degree 2 (p - 2) on every span, which a rule of p - 1 points integrates
-/// exactly; 8 points do up to degree 9, and are kept there. With 8 points
-/// at any degree, the matrix of a Bezier section of a high degree had rank
-/// 8 and weighed most of its control points' ways to bend as nothing.
-pub(crate) fn bending_rule(degree: usize) -> (Vec<f64>, Vec<f64>) {
-    gauss_legendre(8.max(degree.saturating_sub(1)))
+/// The Gauss rule of the energy of the derivative of `order`, at most the
+/// degree. The integrand is a polynomial of degree `2 (p - order)` on every
+/// span, which a rule of `p - order + 1` points integrates exactly. The
+/// bending keeps 8 points where fewer would do, up to degree 9. (With 8
+/// points at any degree, the matrix of a Bezier section of a high degree had
+/// rank 8 and weighed most of its control points' ways to bend as nothing.)
+pub(crate) fn energy_rule(degree: usize, order: usize) -> (Vec<f64>, Vec<f64>) {
+    let exact = degree + 1 - order;
+    gauss_legendre(if order == 2 { exact.max(8) } else { exact })
 }
 
 /// The spans `[t_i, t_{i+1})` of a knot vector that are not empty.
@@ -395,11 +370,11 @@ pub(crate) fn nonempty_spans(knots: &[f64], degree: usize) -> impl Iterator<Item
     (degree..num_control_points(knots, degree)).filter(|&i| knots[i + 1] - knots[i] >= 1e-14)
 }
 
-/// The bending rows of span `span`, `p + 1` values a node: in [`Real`], so
-/// that with [`Dual`](crate::dual::Dual) knots they carry their exact
-/// derivative with respect to a knot, through the basis, the nodes and the
-/// weights alike.
-pub(crate) fn span_bending_rows<T: Real>(knots: &[T], degree: usize, span: usize, nodes: &[f64], weights: &[f64]) -> Vec<T> {
+/// The [`energy_rows`] of span `span`, `p + 1` values a node of the rule: in
+/// [`Real`], so that with [`Dual`](crate::dual::Dual) knots they carry their
+/// exact derivative with respect to a knot, through the basis, the nodes and
+/// the weights alike.
+pub(crate) fn span_energy_rows<T: Real>(knots: &[T], degree: usize, span: usize, order: usize, (nodes, weights): &(Vec<f64>, Vec<f64>)) -> Vec<T> {
     let width = degree + 1;
     let (a, b) = (knots[span], knots[span + 1]);
     // The rule is mapped to the span as `on_interval` maps it.
@@ -409,8 +384,8 @@ pub(crate) fn span_bending_rows<T: Real>(knots: &[T], degree: usize, span: usize
     for (&x, &w) in nodes.iter().zip(weights) {
         let u = mid + half * T::from(x);
         let root = (half * T::from(w)).sqrt();
-        let ders = derivatives_of(knots, degree, span, u, 2);
-        rows.extend(ders[2 * width..3 * width].iter().map(|&v| root * v));
+        let ders = derivatives_of(knots, degree, span, u, order);
+        rows.extend(ders[order * width..(order + 1) * width].iter().map(|&v| root * v));
     }
     rows
 }
@@ -544,7 +519,7 @@ mod tests {
         for degree in [5, 9, 10, 20, 30] {
             let n = degree + 1;
             let t = open_uniform_knots(degree, n).unwrap();
-            let s = bending_energy_matrix(&t, degree);
+            let s = energy_rows(&t, degree, 2).gram();
             // Exact: a rule of more points gives the same matrix.
             let (nodes, weights) = gauss_legendre(2 * degree);
             let mut finer = DMatrix::zeros(n, n);
@@ -563,7 +538,7 @@ mod tests {
     }
 
     fn bending(knots: &[f64], degree: usize, points: &[Vec2]) -> f64 {
-        let s = bending_energy_matrix(knots, degree);
+        let s = energy_rows(knots, degree, 2).gram();
         let p = DMatrix::from_fn(points.len(), 2, |i, k| points[i][k]);
         (p.transpose() * s * p).trace()
     }
@@ -575,7 +550,7 @@ mod tests {
     fn the_same_curve_on_other_knots_bends_the_same() {
         let t = open_uniform_knots(5, 12).unwrap();
         let points: Vec<Vec2> = (0..12).map(|i| Vec2::new(i as f64 / 11.0, 0.1 * (2.5 * i as f64).sin() + 0.02 * (i * i) as f64)).collect();
-        let s = bending_energy_matrix(&t, 5);
+        let s = energy_rows(&t, 5, 2).gram();
         assert!((&s - s.transpose()).abs().max() < 1e-12 * s.abs().max());
         let before = bending(&t, 5, &points);
         let original = crate::BSpline::new(5, t.clone(), points.clone()).unwrap();
@@ -604,10 +579,10 @@ mod tests {
             }] {
                 let n = num_control_points(&knots, degree);
                 let line = DMatrix::from_fn(n, 1, |i, _| knots[i + 1..=i + degree].iter().sum::<f64>() / degree as f64);
-                let energy = stretching_rows(&knots, degree).mul(&line).norm_squared();
+                let energy = energy_rows(&knots, degree, 1).mul(&line).norm_squared();
                 assert!((energy - 1.0).abs() < 1e-13, "degree {degree}: {energy}");
                 let reversed: Vec<f64> = knots.iter().rev().map(|t| 1.0 - t).collect();
-                let (forward, backward) = (stretching_rows(&knots, degree).gram(), stretching_rows(&reversed, degree).gram());
+                let (forward, backward) = (energy_rows(&knots, degree, 1).gram(), energy_rows(&reversed, degree, 1).gram());
                 let flipped = DMatrix::from_fn(n, n, |i, j| backward[(n - 1 - i, n - 1 - j)]);
                 assert!((forward - flipped).amax() < 1e-12, "degree {degree}");
             }
