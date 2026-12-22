@@ -731,41 +731,93 @@ fn radius_at(curves: &[BSpline], top: &LeadingEdge) -> f64 {
     }
 }
 
-/// Arc-length table `(u, s)` of a curve on 4096 samples and its knots
-/// (trapezoid rule).
+/// The integrals of `rate` along a curve, from its start to each of `samples`
+/// evenly spaced parameters and its knots (trapezoid rule): those parameters,
+/// and per component of the rate its integral up to each. `rate` is given
+/// the point and the derivatives up to `order`.
 ///
-/// The knots are samples too, and each step takes its speeds from inside
-/// the step: at a knot where the speed jumps (a vertex of a degree-1
-/// curve), the step before it the limit from the left, the step after it
-/// the one from the right. A step across such a knot averaged the speeds
-/// of two spans, and where rounding put a sample just before one knot and
-/// just after its mirror image, a mirror-symmetric curve had arc lengths,
+/// The knots are samples too, and each step takes its rates from inside
+/// the step: at a knot where the rate jumps (the speed at a vertex of a
+/// degree-1 curve), the step before it the limit from the left, the step
+/// after it the one from the right. A step across such a knot averaged the
+/// speeds of two spans, and where rounding put a sample just before one knot
+/// and just after its mirror image, a mirror-symmetric curve had arc lengths,
 /// and so resampled points, that were not.
-fn arc_table(curve: &BSpline) -> (Vec<f64>, Vec<f64>) {
+pub fn cumulative<const N: usize>(curve: &BSpline, samples: usize, order: usize, rate: impl Fn(&[Vec2]) -> [f64; N]) -> (Vec<f64>, [Vec<f64>; N]) {
     let (lo, hi) = curve.domain();
-    let mut u = linspace(lo, hi, 4096);
+    let mut u = linspace(lo, hi, samples);
     u.extend(curve.knots.iter().copied().filter(|&t| lo < t && t < hi));
     u.sort_by(f64::total_cmp);
     u.dedup();
-    let speed: Vec<f64> = u.iter().map(|&v| curve.derivative(v, 1).norm()).collect();
-    let mut s = vec![0.0];
+    let mut sums: [Vec<f64>; N] = std::array::from_fn(|_| vec![0.0]);
+    let mut start = rate(&curve.derivatives(u[0], order));
     for i in 1..u.len() {
-        let end = if curve.knots.contains(&u[i]) { curve.left_derivatives(u[i], 1)[1].norm() } else { speed[i] };
-        s.push(s[i - 1] + 0.5 * (end + speed[i - 1]) * (u[i] - u[i - 1]));
+        let next = rate(&curve.derivatives(u[i], order));
+        let end = if curve.knots.contains(&u[i]) { rate(&curve.left_derivatives(u[i], order)) } else { next };
+        for (c, sum) in sums.iter_mut().enumerate() {
+            sum.push(sum[i - 1] + 0.5 * (end[c] + start[c]) * (u[i] - u[i - 1]));
+        }
+        start = next;
     }
-    (u, s)
+    (u, sums)
 }
 
-/// Linear interpolation of `(xs, ys)` at `x`, constant beyond the ends.
-pub(crate) fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
+/// The arc length along a curve, tabled on 4096 samples and its knots
+/// ([`cumulative`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArcTable {
+    /// Parameters, increasing over the curve's domain.
+    u: Vec<f64>,
+    /// The arc length from the curve's start to each.
+    s: Vec<f64>,
+}
+
+impl ArcTable {
+    pub fn of(curve: &BSpline) -> Self {
+        let (u, [s]) = cumulative(curve, 4096, 1, |d| [d[1].norm()]);
+        ArcTable { u, s }
+    }
+
+    /// The length of the whole curve (not a number where a point is not).
+    pub fn length(&self) -> f64 {
+        self.s[self.s.len() - 1]
+    }
+
+    /// The arc length from the curve's start to parameter `u`.
+    pub fn at(&self, u: f64) -> f64 {
+        interp(u, &self.u, &self.s)
+    }
+
+    /// The parameter at arc length `s` from the curve's start.
+    pub fn parameter(&self, s: f64) -> f64 {
+        interp(s, &self.s, &self.u)
+    }
+
+    /// Parameters of `n` points evenly spaced along the arc, or evenly in
+    /// the parameter on a curve that does not move or has a point that is
+    /// not a number (a diverged fit's).
+    pub fn evenly(&self, n: usize) -> Vec<f64> {
+        let length = self.length();
+        if length.is_finite() && length > 0.0 {
+            linspace(0.0, length, n).into_iter().map(|s| self.parameter(s)).collect()
+        } else {
+            linspace(self.u[0], self.u[self.u.len() - 1], n)
+        }
+    }
+}
+
+/// Linear interpolation of `(xs, ys)` at `x`, constant beyond the ends; the
+/// first of `ys` where `x` is not a number.
+pub fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     let n = xs.len();
-    if x <= xs[0] {
+    if x.is_nan() || n < 2 || x <= xs[0] {
         return ys[0];
     }
     if x >= xs[n - 1] {
         return ys[n - 1];
     }
-    let i = xs.partition_point(|&v| v <= x) - 1;
+    // Within 0..n-1 also where `xs` is not ordered (not a number in it).
+    let i = xs.partition_point(|&v| v <= x).saturating_sub(1).min(n - 2);
     let (x0, x1) = (xs[i], xs[i + 1]);
     if x1 == x0 {
         return ys[i];
@@ -799,36 +851,22 @@ fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result
     if n_per_side < 2 {
         bail!("Need at least two points per side.");
     }
-    // Chain table; sections repeat their boundary arc length, so a bracket
-    // never spans two sections.
-    let (mut sections, mut us, mut ss) = (Vec::new(), Vec::new(), Vec::new());
-    // The arc length at the end of each curve.
-    let mut ends = Vec::with_capacity(curves.len());
-    let mut offset = 0.0;
-    for (i, curve) in curves.iter().enumerate() {
-        let (u, s) = arc_table(curve);
-        sections.extend(std::iter::repeat_n(i, u.len()));
-        us.extend_from_slice(&u);
-        let total = s[s.len() - 1];
-        ss.extend(s.iter().map(|v| v + offset));
-        offset += total;
-        ends.push(offset);
+    let tables: Vec<ArcTable> = curves.iter().map(ArcTable::of).collect();
+    // The arc length along the chain where each curve starts, and at its end.
+    let mut starts = vec![0.0];
+    for (k, table) in tables.iter().enumerate() {
+        starts.push(starts[k] + table.length());
     }
+    let ends = &starts[1..];
     let LeadingEdge { section: i, parameter: u_le, point: p_le, .. } = leading_edge(curves);
-    let rows: Vec<usize> = (0..sections.len()).filter(|&k| sections[k] == i).collect();
-    let row_u: Vec<f64> = rows.iter().map(|&k| us[k]).collect();
-    let row_s: Vec<f64> = rows.iter().map(|&k| ss[k]).collect();
-    let s_le = interp(u_le, &row_u, &row_s);
-    let total = ss[ss.len() - 1];
+    let s_le = starts[i] + tables[i].at(u_le);
+    let total = ends[ends.len() - 1];
     let f = cosine_spacing(n_per_side);
     // The arc length of every point.
     let place: Vec<f64> = f.iter().map(|v| v * s_le).chain(f[1..].iter().map(|v| s_le + v * (total - s_le))).collect();
-    let last = ss.len() - 2;
     let at = |value: f64| {
-        let idx = (ss.partition_point(|&s| s <= value) as isize - 1).clamp(0, last as isize) as usize;
-        let ds = ss[idx + 1] - ss[idx];
-        let frac = if ds > 0.0 { ((value - ss[idx]) / ds).clamp(0.0, 1.0) } else { 0.0 };
-        curves[sections[idx]].point(us[idx] + frac * (us[idx + 1] - us[idx]))
+        let k = ends.partition_point(|&end| end <= value).min(curves.len() - 1);
+        curves[k].point(tables[k].parameter(value - starts[k]))
     };
     let mut out: Vec<Vec2> = place.iter().map(|&v| at(v)).collect();
     out[n_per_side - 1] = p_le;
@@ -1246,11 +1284,30 @@ mod tests {
                 })
                 .sum()
         };
-        let (u, s) = arc_table(&polyline);
-        let total = s[s.len() - 1];
+        let table = ArcTable::of(&polyline);
+        let total = table.length();
         assert!((total - exact(1.0)).abs() < 1e-11, "{total} {}", total - exact(1.0));
-        for (&u, &s) in u.iter().zip(&s) {
+        for (&u, &s) in table.u.iter().zip(&table.s) {
             assert!((s - exact(u)).abs() < 1e-11, "{u}: {s} {}", exact(u));
+            assert!((table.at(u) - s).abs() < 1e-11 && (table.parameter(s) - u).abs() < 1e-11, "{u}: {s}");
+        }
+        // Evenly along the arc.
+        for (i, u) in table.evenly(8).into_iter().enumerate() {
+            assert!((exact(u) - total * i as f64 / 7.0).abs() < 1e-11, "{i}: {u}");
+        }
+    }
+
+    /// A curve that does not move, or has a point that is not a number, has
+    /// no arc length to space points by: they are even in the parameter.
+    #[test]
+    fn points_of_a_curve_without_a_length_are_even_in_the_parameter() {
+        let still = BSpline::uniform(3, vec![Vec2::zeros(); 4]).unwrap();
+        let mut broken = bezier([(1.0, 0.1), (0.8, 0.11), (0.6, 0.1), (0.4, 0.09)]);
+        broken.control_points[1].x = f64::NAN;
+        for curve in [still, broken] {
+            let table = ArcTable::of(&curve);
+            assert_eq!(table.evenly(5), linspace(0.0, 1.0, 5), "{}", table.length());
+            assert!((0..5).all(|i| table.at(i as f64 / 4.0).is_nan() || table.at(i as f64 / 4.0) == 0.0));
         }
     }
 

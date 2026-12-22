@@ -3,10 +3,11 @@
 
 use spline_airfoil_designer::analysis::FootPoints;
 use spline_airfoil_designer::geometry::ChordFrame;
+use spline_airfoil_designer::bspline_varpro::airfoil::{cumulative, interp, ArcTable};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::{BSpline, Vec2};
 
-/// Places per section of the fine grid the teeth are spaced on, at least.
+/// Samples of the grid a section's teeth are spaced on, at least.
 const COMB_FINE_SAMPLES: usize = 4000;
 /// Share of the turning angle in the tooth spacing.
 const COMB_TURNING_SHARE: f64 = 0.5;
@@ -31,70 +32,12 @@ pub fn quantity_names() -> [&'static str; 4] {
     [s("plots-quantity-curvature"), s("plots-quantity-gradient"), s("plots-quantity-acceleration"), s("plots-quantity-jerk")]
 }
 
-fn cumulative_trapezoid(values: &[f64], t: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0; values.len()];
-    for i in 1..values.len() {
-        out[i] = out[i - 1] + 0.5 * (values[i] + values[i - 1]) * (t[i] - t[i - 1]);
-    }
-    out
-}
-
-fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
-    let n = xs.len();
-    if !x.is_finite() || n < 2 || x <= xs[0] {
-        return ys[0];
-    }
-    if x >= xs[n - 1] {
-        return ys[n - 1];
-    }
-    // Within 0..n-1 also where `xs` is not ordered (not a number in it).
-    let i = xs.partition_point(|&v| v <= x).saturating_sub(1).min(n - 2);
-    let (x0, x1) = (xs[i], xs[i + 1]);
-    if x1 == x0 {
-        ys[i]
-    } else {
-        ys[i] + (x - x0) / (x1 - x0) * (ys[i + 1] - ys[i])
-    }
-}
-
-fn fine_grid(n: usize) -> Vec<f64> {
-    linspace(0.0, 1.0, COMB_FINE_SAMPLES.max(20 * n))
-}
-
 /// Parameters of `n` teeth, evenly spaced in a blend of arc length and
 /// turning angle, so a leading edge that turns through most of the angle in
 /// a short distance gets a matching share of the teeth.
 pub fn comb_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
-    let t = fine_grid(n);
-    let mut speed = Vec::with_capacity(t.len());
-    let mut turning = Vec::with_capacity(t.len());
-    for &u in &t {
-        let d = curve.derivatives(u, 2);
-        let v = d[1].norm();
-        let cubed = v * v * v;
-        let kappa = if cubed <= 1e-12 { 0.0 } else { spline_airfoil_designer::bspline_varpro::curve::cross(d[1], d[2]) / cubed };
-        speed.push(v);
-        turning.push(if kappa.is_nan() { 0.0 } else { kappa.abs() } * v);
-    }
-    let s = cumulative_trapezoid(&speed, &t);
-    let turn = cumulative_trapezoid(&turning, &t);
-    let (s_last, turn_last) = (s[s.len() - 1], turn[turn.len() - 1]);
-    if s_last <= 0.0 {
-        return linspace(0.0, 1.0, n);
-    }
-    let measure: Vec<f64> = s
-        .iter()
-        .zip(&turn)
-        .map(|(a, b)| {
-            let arc = a / s_last;
-            if turn_last > 0.0 {
-                (1.0 - COMB_TURNING_SHARE) * arc + COMB_TURNING_SHARE * b / turn_last
-            } else {
-                arc
-            }
-        })
-        .collect();
-    linspace(0.0, 1.0, n).into_iter().map(|v| interp(v, &measure, &t)).collect()
+    let stations = Stations::on_grid(std::slice::from_ref(curve), COMB_FINE_SAMPLES.max(20 * n));
+    linspace(0.0, 1.0, n).into_iter().map(|v| stations.parameter_in(0, v)).collect()
 }
 
 /// The comb quantity at each of `t`: κ, dκ/ds, d²κ/ds² or d³κ/ds³ for
@@ -167,12 +110,6 @@ pub struct CombTeeth {
 /// Points along the outline the comb's reference is measured at.
 const REFERENCE_SAMPLES: usize = 800;
 
-/// The length of a curve, measured along 400 chords.
-fn arc_length(curve: &BSpline) -> f64 {
-    let points = curve.points(&linspace(0.0, 1.0, 400));
-    points.windows(2).map(|w| (w[1] - w[0]).norm()).sum()
-}
-
 /// The chord of a chain of curves ([`ChordFrame::of_curves`]) and the reference
 /// of the comb's `quantity` along it: the median size of the quantity, on the
 /// airfoil scaled to a unit chord, over points spread evenly along the
@@ -181,13 +118,12 @@ fn arc_length(curve: &BSpline) -> f64 {
 pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (ChordFrame, f64) {
     let chord = ChordFrame::of_curves(curves);
     let unit = chord.curvature_factor(quantity);
-    let lengths: Vec<f64> = curves.iter().map(arc_length).collect();
-    let total: f64 = lengths.iter().sum();
+    let tables: Vec<ArcTable> = curves.iter().map(ArcTable::of).collect();
+    let total: f64 = tables.iter().map(ArcTable::length).sum();
     let mut sizes: Vec<f64> = Vec::new();
-    for (curve, length) in curves.iter().zip(&lengths) {
-        let n = if total > 0.0 { ((REFERENCE_SAMPLES as f64 * length / total).round() as usize).max(5) } else { 5 };
-        let t = arc_parameters(curve, n);
-        sizes.extend(comb_values(curve, &t, quantity).into_iter().map(|v| (v * unit).abs()).filter(|v| v.is_finite()));
+    for (curve, table) in curves.iter().zip(&tables) {
+        let n = if total > 0.0 { ((REFERENCE_SAMPLES as f64 * table.length() / total).round() as usize).max(5) } else { 5 };
+        sizes.extend(comb_values(curve, &table.evenly(n), quantity).into_iter().map(|v| (v * unit).abs()).filter(|v| v.is_finite()));
     }
     sizes.sort_by(f64::total_cmp);
     (chord, sizes.get(sizes.len() / 2).copied().unwrap_or(0.0))
@@ -263,7 +199,7 @@ pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTe
     CombTeeth { sections, chord, reference }
 }
 
-/// Points of each section's grid of the station measure.
+/// Samples of a section's grid of the trace's stations.
 const STATION_SAMPLES: usize = 2000;
 
 /// The trace's station axis along a chain of curves: the comb's own
@@ -292,37 +228,37 @@ fn blend(arc: f64, arc_total: f64, turn: f64, turn_total: f64) -> f64 {
 impl Stations {
     /// The stations of a chain of curves.
     pub fn of_curves(curves: &[BSpline]) -> Self {
-        let t = linspace(0.0, 1.0, STATION_SAMPLES);
-        let mut arcs = Vec::with_capacity(curves.len());
-        let mut turns = Vec::with_capacity(curves.len());
-        for curve in curves {
-            let mut speed = Vec::with_capacity(t.len());
-            let mut turning = Vec::with_capacity(t.len());
-            for &u in &t {
-                let d = curve.derivatives(u, 2);
-                let v = d[1].norm();
-                let cubed = v * v * v;
-                let kappa = if cubed <= 1e-12 { 0.0 } else { spline_airfoil_designer::bspline_varpro::curve::cross(d[1], d[2]) / cubed };
-                speed.push(if v.is_finite() { v } else { 0.0 });
-                turning.push(if kappa.is_finite() { kappa.abs() * v } else { 0.0 });
-            }
-            arcs.push(cumulative_trapezoid(&speed, &t));
-            turns.push(cumulative_trapezoid(&turning, &t));
-        }
-        let arc_total: f64 = arcs.iter().map(|a| a[a.len() - 1]).sum();
-        let turn_total: f64 = turns.iter().map(|a| a[a.len() - 1]).sum();
+        Self::on_grid(curves, STATION_SAMPLES)
+    }
+
+    /// The stations at `samples` evenly spaced parameters of each section
+    /// and its knots. What has no finite speed or curvature adds nothing.
+    fn on_grid(curves: &[BSpline], samples: usize) -> Self {
+        let grids: Vec<_> = curves
+            .iter()
+            .map(|curve| {
+                cumulative(curve, samples, 2, |d| {
+                    let v = d[1].norm();
+                    let cubed = v * v * v;
+                    let kappa = if cubed <= 1e-12 { 0.0 } else { spline_airfoil_designer::bspline_varpro::curve::cross(d[1], d[2]) / cubed };
+                    [if v.is_finite() { v } else { 0.0 }, if kappa.is_finite() { kappa.abs() * v } else { 0.0 }]
+                })
+            })
+            .collect();
+        let [arc_total, turn_total] = [0, 1].map(|i| grids.iter().map(|(t, sums)| sums[i][t.len() - 1]).sum::<f64>());
         let (mut arc_before, mut turn_before) = (0.0, 0.0);
         let mut sections = Vec::with_capacity(curves.len());
-        for (k, (arc, turn)) in arcs.iter().zip(&turns).enumerate() {
+        for (k, (t, [arc, turn])) in grids.into_iter().enumerate() {
+            let last = t.len() - 1;
             let stations = if arc_total > 0.0 {
-                arc.iter().zip(turn).map(|(a, b)| blend(arc_before + a, arc_total, turn_before + b, turn_total)).collect()
+                arc.iter().zip(&turn).map(|(a, b)| blend(arc_before + a, arc_total, turn_before + b, turn_total)).collect()
             } else {
                 // A chain that does not move: its sections side by side.
-                t.iter().map(|u| (k as f64 + u) / curves.len() as f64).collect()
+                t.iter().map(|u| (k as f64 + (u - t[0]) / (t[last] - t[0])) / curves.len() as f64).collect()
             };
-            arc_before += arc[arc.len() - 1];
-            turn_before += turn[turn.len() - 1];
-            sections.push((t.clone(), stations));
+            arc_before += arc[last];
+            turn_before += turn[last];
+            sections.push((t, stations));
         }
         Stations { sections }
     }
@@ -399,21 +335,6 @@ pub fn data_curvature(points: &[Vec2], orientation: f64) -> Vec<(usize, f64)> {
             (lengths > 0.0 && k.is_finite()).then_some((i, k))
         })
         .collect()
-}
-
-/// Parameters of `n` points evenly spaced along the arc of a curve.
-fn arc_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
-    let t = fine_grid(n);
-    let speed: Vec<f64> = t.iter().map(|&u| curve.derivative(u, 1).norm()).collect();
-    let s = cumulative_trapezoid(&speed, &t);
-    let last = s[s.len() - 1];
-    // A curve that does not move, or one with a point that is not a
-    // number (a diverged fit's): evenly in the parameter.
-    if !(last.is_finite() && last > 0.0) {
-        return linspace(0.0, 1.0, n);
-    }
-    let measure: Vec<f64> = s.iter().map(|v| v / last).collect();
-    linspace(0.0, 1.0, n).into_iter().map(|v| interp(v, &measure, &t)).collect()
 }
 
 /// Index of the points inside the curve in [`Deviation`]'s strokes and dots.
@@ -719,6 +640,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A section with a point that is not a number (a step of a fit that
+    /// diverged) has its teeth where it is a curve, and the sections beside
+    /// it have theirs (review finding 463).
+    #[test]
+    fn a_point_that_is_no_number_leaves_the_comb_its_teeth() {
+        let mut chain = cambered();
+        chain.push(BSpline::uniform(3, (0..12).map(|k| Vec2::new(1.0 + k as f64 / 11.0, if k == 0 { f64::NAN } else { 0.1 * (k as f64).sin() })).collect()).unwrap());
+        let teeth = teeth_drawn(&comb_teeth(&chain, 0, 40));
+        let drawn = |k: usize| teeth[k].iter().filter(|[a, b]| (b - a).norm() > 0.0).count();
+        assert!(drawn(0) > 30 && drawn(1) > 30 && drawn(2) > 20, "{} {} {}", drawn(0), drawn(1), drawn(2));
     }
 
     #[test]
