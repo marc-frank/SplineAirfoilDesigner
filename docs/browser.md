@@ -39,6 +39,8 @@ In the browser:
   as soon as it is chosen, so a Save as that is then cancelled or fails
   leaves that file empty, and the status line says so; as that file may be
   the one that held the project, the project then counts as not saved.
+  The page emptied that file itself, so the next Save does not take it for
+  one that something else wrote.
   Save over the opened project leaves it as it was when cancelled, as on
   the desktop. Where something else wrote the file since the page read it
   or last saved it (another tab, another program), Save leaves it as it was
