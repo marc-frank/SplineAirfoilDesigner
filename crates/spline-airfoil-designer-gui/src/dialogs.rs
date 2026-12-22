@@ -2283,7 +2283,9 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let removed: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
     let kept_back: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| !**a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
     let selected: Vec<usize> = report.selected.map_or(vec![], |i| report.findings()[i].removes.clone());
-    let line: Vec<[f64; 2]> = (0..points.len()).filter(|i| !removed.contains(i)).map(|i| xy(&i)).collect();
+    let mut loads = vec![true; points.len()];
+    removed.iter().for_each(|&i| loads[i] = false);
+    let line: Vec<[f64; 2]> = (0..points.len()).filter(|&i| loads[i]).map(|i| xy(&i)).collect();
     // x/c and y/c where what loads is at unit chord and level.
     let unit = spline_airfoil_designer::geometry::ChordFrame::at_unit_chord(report.loads());
     let axes = crate::plots::Axes {
