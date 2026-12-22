@@ -1621,7 +1621,7 @@ impl App {
     }
 
     fn help_menu(&mut self) -> Menu<Act> {
-        let menu = Menu::new().act(s("menu-shortcuts"), "F1", |app, _| app.toggle_shortcuts()).check(self.shortcuts.is_some()).rule();
+        let menu = Menu::new().act(s("menu-shortcuts"), "F1", |app, _| app.shortcuts_to_front()).rule();
         // The browser's page is the latest release: nothing to check.
         #[cfg(not(target_arch = "wasm32"))]
         let menu = {

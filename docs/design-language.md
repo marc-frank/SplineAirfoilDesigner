@@ -1862,7 +1862,8 @@ The design's section 7.7. Every dialog is built from one kit:
   are theirs only while they have them: Enter presses Close and Esc
   closes them then (Esc before it cancels a running fit), while Enter in
   the main window, or in a dialog over them, is not theirs. Asked for
-  again while open (Edit > Preferences or Ctrl+,; F1), a window comes
+  again while open (Edit > Preferences or Ctrl+,; Help > Keyboard
+  shortcuts or F1 in the main window), a window comes
   to the front and its first control takes the keys. F1 gives Keyboard shortcuts the keys, opening it if it
   is closed; F1 in it closes it; F1 does nothing while a field is typed
   in. The browser keeps F1 from opening its own help (`web/fs.js`).

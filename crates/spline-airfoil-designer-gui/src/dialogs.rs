@@ -1483,16 +1483,9 @@ impl App {
         }
     }
 
-    /// Help > Keyboard shortcuts: opens or closes the window.
-    pub fn toggle_shortcuts(&mut self) {
-        self.shortcuts = match self.shortcuts {
-            Some(_) => None,
-            None => Some(Shortcuts::default()),
-        };
-    }
-
-    /// F1 from the main window: Keyboard shortcuts takes the keys, opened
-    /// or brought to the front (F1 in it closes it).
+    /// Help > Keyboard shortcuts, and F1 from the main window: Keyboard
+    /// shortcuts takes the keys, opened or brought to the front (F1 in it
+    /// closes it).
     pub fn shortcuts_to_front(&mut self) {
         match &mut self.shortcuts {
             Some(open) => open.raise = true,
