@@ -264,7 +264,7 @@ impl Columns {
                 draw(ui, &response, false);
                 let clicked = enabled && (response.clicked() || letter_pressed(ui));
                 if let Some(tip) = why_not.or(tip) {
-                    response.on_hover_text(tip);
+                    tip_beside(&response, &tip);
                 }
                 match does {
                     Does::Action(action) if clicked => {
@@ -313,6 +313,17 @@ impl Columns {
             ui.painter().text(at, egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(shortcut), font, pencil);
         }
     }
+}
+
+/// Says `text` where the pointer rests on the item of a menu: beside the
+/// menu, level with the item, so that it covers no other item.
+fn tip_beside(item: &egui::Response, text: &str) {
+    let mut tip = egui::Tooltip::for_enabled(item);
+    tip.popup = tip.popup.align(egui::RectAlign::RIGHT_START).align_alternatives(&[egui::RectAlign::LEFT_START]);
+    tip.show(|ui| {
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.label(text);
+    });
 }
 
 /// A menu text with its access key marked by `&` ("E&xit"; "&&" is an
