@@ -160,7 +160,9 @@ impl FloatSweep {
             return vec![self.value];
         }
         let (low, high) = if self.value <= self.end { (self.value, self.end) } else { (self.end, self.value) };
-        let count = (((high - low) / self.step * (1.0 + 1e-9)).floor() as usize + 1).min(1000);
+        // Limited before it is a whole number: that of a wide range can be
+        // more than a `usize` holds, which has 32 bits in the browser.
+        let count = ((high - low) / self.step * (1.0 + 1e-9)).floor().min(999.0) as usize + 1;
         (0..count)
             .map(|i| {
                 let v = low + i as f64 * self.step;
@@ -1287,6 +1289,19 @@ mod tests {
         let v = f.values();
         assert_eq!(v.len(), 10);
         assert_eq!(v[2], 0.003);
+    }
+
+    /// A range of more steps than a whole number holds gives the most
+    /// values a sweep has, from its smaller end up, as any wide range does.
+    #[test]
+    fn a_wide_sweep_has_a_thousand_values() {
+        let mut f = FloatSweep::new(5e-12, 5e-12);
+        f.toggle(true);
+        for end in [0.1, 1e20, f64::MAX] {
+            f.end = end;
+            let v = f.values();
+            assert_eq!((v.len(), v[0], v[1]), (1000, 5e-12, 1e-11), "to {end}");
+        }
     }
 
     /// Turning a sweep off and on restores its last range, and a sweep
