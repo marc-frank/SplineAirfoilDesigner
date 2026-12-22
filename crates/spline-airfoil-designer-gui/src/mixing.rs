@@ -135,13 +135,17 @@ pub struct Entry {
 }
 
 /// What a step of the user's changed of a mix, which decides what of a
-/// stored mix is stored with it ([`App::store_mix`]). A draft that mixes is
-/// stored whole after any of them.
+/// stored mix is stored with it ([`App::store_mix`]) and names the step
+/// ([`mix_step_words`]). A draft that mixes is stored whole after any of
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Changed {
-    /// What it mixes or how: an airfoil, a weight, a fit; and Update mix.
-    /// The mix is stored as it is now.
+    /// What it mixes or how: an airfoil or a weight; and Update mix. The
+    /// mix is stored as it is now.
     Mix,
+    /// The fit mixed of an airfoil (of several, the first's), stored as
+    /// [`Self::Mix`] is.
+    Fit(AirfoilKey),
     /// Its name, which says what it is called, not what it is: written
     /// into the run as stored, whose curve stays.
     Name,
@@ -167,6 +171,9 @@ pub struct Snapshot {
     /// How many of [`MixState::stores`] were taken: the step from a state
     /// to one of another count takes those between them.
     stored: usize,
+    /// The last change of the user's ([`MixState::last`]): a step with
+    /// another than the state before it made that change.
+    last: Option<(usize, Changed)>,
 }
 
 /// The mix's undo history: a step each change the user makes (a drag of
@@ -220,6 +227,9 @@ pub struct MixState {
     stores: Vec<Option<StoreStep>>,
     /// How many of them the mix as it is has behind it (a step's `stored`).
     stored: usize,
+    /// The user's last change of a mix and its count
+    /// ([`App::store_changed`]); none before the first.
+    last: Option<(usize, Changed)>,
     /// The draft was none to mix on the last frame, though its airfoils are
     /// chosen: their fits are to come ([`App::store_draft`]).
     waits: bool,
@@ -317,6 +327,7 @@ impl MixState {
             mixes: 0,
             stores: vec![],
             stored: 0,
+            last: None,
             waits: false,
             dragging: false,
             let_go: false,
@@ -615,8 +626,10 @@ fn opens(from: &Snapshot, to: &Snapshot) -> bool {
 
 /// A step of the mix from `from` to `to` in words, as Edit > Undo and Redo
 /// name it, `added` where it stored a mix as a new one: another mix begun,
-/// opened or made, an airfoil added or removed, the group, a fit, a lock,
-/// the weights, the name. Empty where none of these changed.
+/// opened or made, or what the user changed ([`Changed`]), of
+/// [`Changed::Mix`] the airfoils or the weights. Not what the program
+/// settles with it: storing the mix also names the fits, the group and the
+/// name it is stored with. Empty where the step made no such change.
 fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
     let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", count.into())]);
     if to.named != from.named {
@@ -641,26 +654,14 @@ fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
             _ => i18n::t("mixing-step-airfoils"),
         };
     }
-    // (A group or a fit that stood for the first or the newest is named
-    // when the mix is stored: no choice of the user's.)
-    if to.group != from.group && from.group.is_some() {
-        return i18n::t("mixing-step-group");
+    match to.last.filter(|_| to.last != from.last).map(|(_, changed)| changed) {
+        Some(Changed::Group) => i18n::t("mixing-step-group"),
+        Some(Changed::Fit(key)) => i18n::tf("mixing-step-fit", &[("name", name(to, key).into())]),
+        Some(Changed::Lock(key, on)) => i18n::tf(if on { "mixing-step-lock" } else { "mixing-step-unlock" }, &[("name", name(to, key).into())]),
+        Some(Changed::Name) => i18n::t("mixing-step-name"),
+        Some(Changed::Mix) if from.chosen.iter().zip(&to.chosen).any(|(x, y)| (x.weight, x.locked) != (y.weight, y.locked)) => i18n::t("mixing-step-weights"),
+        Some(Changed::Mix) | None => String::new(),
     }
-    let pairs = || from.chosen.iter().zip(&to.chosen);
-    if let Some((_, c)) = pairs().find(|(x, y)| x.run != y.run && x.run.is_some()) {
-        return i18n::tf("mixing-step-fit", &[("name", c.name.as_str().into())]);
-    }
-    if let Some((_, c)) = pairs().find(|(x, y)| x.locked != y.locked) {
-        let id = if c.locked { "mixing-step-lock" } else { "mixing-step-unlock" };
-        return i18n::tf(id, &[("name", c.name.as_str().into())]);
-    }
-    if pairs().any(|(x, y)| x.weight != y.weight) {
-        return i18n::t("mixing-step-weights");
-    }
-    if to.name != from.name {
-        return i18n::t("mixing-step-name");
-    }
-    String::new()
 }
 
 impl App {
@@ -1176,7 +1177,7 @@ impl App {
                     sources[k].locked = on;
                 }
             }
-            Changed::Mix | Changed::Group => return None,
+            Changed::Mix | Changed::Fit(_) | Changed::Group => return None,
         }
         let same = outline == held.outline && file.run(entry.run).is_some_and(|r| *r == run);
         (!same).then_some((outline, run))
@@ -1683,7 +1684,7 @@ impl App {
     fn mix_snapshot(&self) -> Snapshot {
         let m = &self.mix;
         let (chosen, missing, name) = (m.chosen.clone(), m.missing.clone(), m.name.trim().to_string());
-        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, stored: m.stored }
+        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, stored: m.stored, last: m.last }
     }
 
     /// Another project opened, or a new one: the mix, its name and its
@@ -1741,10 +1742,11 @@ impl App {
         })
     }
 
-    /// Stores the mix where it is another than the history's last step, as
-    /// what the step `changed` says.
+    /// Notes and stores what the step being taken `changed`, where the mix
+    /// is another than the history's last step.
     pub(crate) fn store_changed(&mut self, changed: Changed) {
         if self.mix_snapshot() != *self.mix.history.0.current() {
+            self.mix.last = Some((self.mix.last.map_or(1, |(n, _)| n + 1), changed));
             self.store_mix(changed);
         }
     }
@@ -1921,10 +1923,10 @@ impl App {
     /// project: an airfoil it names may be gone since, and where its entry
     /// is, the mix is a draft.
     fn restore_mix(&mut self, state: Snapshot) {
-        let Snapshot { chosen, group, entry, missing, name, named, stored } = state;
+        let Snapshot { chosen, group, entry, missing, name, named, stored, last } = state;
         let m = &mut self.mix;
         (m.chosen, m.group, m.entry, m.missing) = (chosen, group, entry, missing);
-        (m.name, m.named, m.stored) = (name, named, stored);
+        (m.name, m.named, m.stored, m.last) = (name, named, stored, last);
         (m.hovered, m.index, m.waits) = (None, None, false);
         if entry.is_some_and(|e| !self.holds_mix(e)) {
             self.mix.entry = None;
@@ -2145,7 +2147,9 @@ impl App {
     /// Mixes fit `run` of each chosen airfoil `i` of `fits`. The notice of a
     /// run gone is let go for it: the fit is chosen.
     pub fn set_mix_runs(&mut self, fits: &[(usize, u32)]) {
-        self.mix_change(Changed::Mix, |app| {
+        let differs = |&&(i, run): &&(usize, u32)| self.mix.chosen.get(i).is_some_and(|c| c.run != Some(run));
+        let Some(&(first, _)) = fits.iter().find(differs) else { return };
+        self.mix_change(Changed::Fit(self.mix.chosen[first].airfoil), |app| {
             for &(i, run) in fits {
                 if let Some(c) = app.mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
                     (c.run, c.gone) = (Some(run), None);

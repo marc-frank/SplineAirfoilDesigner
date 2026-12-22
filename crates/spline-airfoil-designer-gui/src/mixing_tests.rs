@@ -2058,6 +2058,59 @@ fn another_group_looked_at_keeps_the_weights() {
     assert_eq!(stored(&mut h).0, number);
 }
 
+/// Edit's Undo names the step the user took, also in another group than the
+/// run's, where storing the step puts the group's fits in place of those
+/// picked for the run's group: a weight (which releases the lock two
+/// airfoils cannot have), Equal weights, Update mix and a fit picked there.
+/// Each taken back, the fits picked for the run's group are back.
+#[test]
+fn undo_names_the_step_taken_in_another_group() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    assert!(h.state_mut().set_mix_locked(0, true));
+    let (number, _) = stored(&mut h);
+    let first = h.state().mix_group().unwrap();
+    // 2412 fitted with 3 sections, 0012 twice.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.sections.value.set(3);
+    for (key, points) in [(keys[0], 8), (keys[1], 8), (keys[1], 9)] {
+        h.state_mut().switch_airfoil(key);
+        h.state_mut().settings.control_points.value.set(points);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    let picked: Vec<_> = h.state().mix.chosen.iter().map(|c| c.run).collect();
+    assert!(picked.iter().all(Option::is_some));
+    h.state_mut().set_mix_group(other);
+    h.run_steps(2);
+    let older = *h.state().mix_fits_of(keys[1]).last().unwrap();
+    assert_ne!(h.state().mix_fit(1), Some(older));
+    type Step = Box<dyn Fn(&mut App)>;
+    let steps: [(Step, String); 4] = [
+        (Box::new(|app| assert!(app.set_mix_weight(0, 0.3))), "weights".into()),
+        (Box::new(|app| assert!(app.equal_mix_weights())), "weights".into()),
+        (Box::new(App::update_mix), format!("update run {number}")),
+        (Box::new(move |app| app.set_mix_runs(&[(1, older)])), "fit of naca0012".into()),
+    ];
+    for (step, words) in steps {
+        step(h.state_mut());
+        h.run_steps(2);
+        assert_eq!(h.state().mix_undo_text(), format!("&Undo {words}"));
+        assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().len(), 2, "stored of this group");
+        h.state_mut().mix_undo();
+        h.run_steps(2);
+        assert_eq!(h.state().mix_redo_text(), format!("&Redo {words}"));
+        assert_eq!(h.state().mix_undo_text(), "&Undo spline group");
+        assert_eq!(h.state().mix.chosen.iter().map(|c| c.run).collect::<Vec<_>>(), picked, "picked for the run's group");
+    }
+    h.state_mut().set_mix_group(first);
+    assert_eq!(stored(&mut h).0, number);
+}
+
 /// A stored mix changes its curve only by a change of what it mixes or by
 /// Update mix. Where a source was removed or deleted since, a new name and a
 /// lock are written into the run as it is stored: its curve, outline
