@@ -35,21 +35,23 @@ fn grid_between(breaks: &[f64], per_span: usize) -> Vec<f64> {
 /// the left there.
 type Sample = (f64, bool);
 
-/// The grid the curvature is sampled on: [`span_grid`], with every interior
-/// breakpoint where the curvature may jump sampled twice, its left limit
-/// and then its right limit. A curve is C2 across a knot of multiplicity m
-/// only when m <= degree - 2, so the curvature may jump at a knot of
-/// multiplicity degree - 1 or more (every knot of a quadratic). A jump is
-/// then seen from both sides, as at a junction, whichever way the curve is
+/// The grid the curvature and its slope are sampled on: [`span_grid`], with
+/// every interior breakpoint where one of them may jump sampled twice, its
+/// left limit and then its right limit. A curve is C3 across a knot of
+/// multiplicity m only when m <= degree - 3, so the slope may jump at a knot
+/// of multiplicity degree - 2 or more (every knot of a cubic), and the
+/// curvature from degree - 1 on (every knot of a quadratic). A jump is then
+/// seen from both sides, as at a junction, whichever way the curve is
 /// traversed; sampled once, from the right, an extremum at the knot was at
-/// the knot going one way and a sample before it going the other.
+/// the knot going one way and a sample before it going the other, and the
+/// larger slope of the two sides was seen one way only.
 fn curvature_grid(curve: &BSpline, per_span: usize) -> Vec<Sample> {
     let p = curve.degree;
     let breaks: Vec<(f64, usize)> = runs(&curve.knots[p..curve.knots.len() - p]).collect();
     let mut grid = Vec::with_capacity((per_span + 1) * breaks.len());
     for (k, w) in breaks.windows(2).enumerate() {
         let ((start, multiplicity), (end, _)) = (w[0], w[1]);
-        if k > 0 && multiplicity + 1 >= p {
+        if k > 0 && multiplicity + 2 >= p {
             grid.push((start, true));
         }
         let piece = linspace(start, end, per_span + 1);
@@ -609,7 +611,7 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
         let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
         let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
         max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
-        for j in peaks(&slopes, noise) {
+        for j in peaks(grid, &slopes, noise) {
             let (lo, hi) = bracket(grid, j);
             max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi).1);
         }
@@ -803,7 +805,8 @@ fn speed_minima(curve: &BSpline, a: f64, b: f64) -> Vec<f64> {
 }
 
 /// The curvature of every curve on a grid of 64 steps per knot span (with
-/// both limits at a knot where it may jump, [`curvature_grid`]) and at
+/// both limits at a knot where it or its slope may jump,
+/// [`curvature_grid`]) and at
 /// the peaks of `|κ|` refined between those samples ([`with_peaks`]), the
 /// smallest reversal that counts as an extremum (a 1e-5 part of the
 /// largest curvature, above rounding) and that largest curvature.
@@ -826,17 +829,24 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f6
 
 /// The samples of a curve whose value peaks above `noise`: larger than
 /// the one before it and at least the one after it, so that two equal
-/// samples are one peak.
-fn peaks(values: &[f64], noise: f64) -> Vec<usize> {
+/// samples are one peak. The other side's sample at a knot sampled from
+/// both sides is none of the two: it is no step away, and a peak may lie on
+/// either side of the knot.
+fn peaks(grid: &[Sample], values: &[f64], noise: f64) -> Vec<usize> {
+    let apart = |i: usize, j: usize| grid[i].0 != grid[j].0;
     (0..values.len())
-        .filter(|&j| values[j] > noise && (j == 0 || values[j] > values[j - 1]) && (j + 1 == values.len() || values[j] >= values[j + 1]))
+        .filter(|&j| {
+            let above_before = j == 0 || !apart(j - 1, j) || values[j] > values[j - 1];
+            let above_after = j + 1 == values.len() || !apart(j, j + 1) || values[j] >= values[j + 1];
+            values[j] > noise && above_before && above_after
+        })
         .collect()
 }
 
 /// The parameters beside sample `j` of a curve's grid: of the sample
 /// before it and of the one after it, each where it is at another
 /// parameter; at a knot sampled from both sides, the limit's own side
-/// only, as the curvature may jump there.
+/// only, as the curvature or its slope may jump there.
 fn bracket(grid: &[Sample], j: usize) -> (f64, f64) {
     let u = grid[j].0;
     let lo = if j > 0 && grid[j - 1].0 < u { grid[j - 1].0 } else { u };
@@ -858,7 +868,7 @@ fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>, noise: f64) -
         (k * slope, k)
     };
     let mut added: Vec<(usize, Sample, f64)> = Vec::new();
-    for j in peaks(&size, noise) {
+    for j in peaks(&grid, &size, noise) {
         let (lo, hi) = bracket(&grid, j);
         if !(rising(&curve.derivatives(lo, 3)).0 > 0.0 && rising(&curve.left_derivatives(hi, 3)).0 < 0.0) {
             continue;
@@ -2022,5 +2032,24 @@ mod tests {
         assert_eq!(count_turns(&[0.0, 0.1, 0.0], 0.5), 0);
         // Each at the value it turns from.
         assert_eq!(turns(&[0.0, 1.0, 0.9, 1.2, 0.0, 0.2, 1.0], 0.5), vec![3, 4]);
+    }
+
+    /// The slope of the curvature jumps at every knot of a cubic. The larger
+    /// of a knot's two limits is seen whichever way the curve runs: here
+    /// 1.98149 before a knot, 1.93012 while that knot was sampled from its
+    /// right alone.
+    #[test]
+    fn a_jump_of_the_curvature_slope_at_a_knot_is_seen_from_both_sides() {
+        let points = [0.5, 1.5, 1.8, 0.4, 0.6, 1.2].iter().enumerate().map(|(i, &y)| Vec2::new(i as f64, y)).collect();
+        let curve = BSpline::uniform(3, points).unwrap();
+        let back =
+            BSpline { knots: curve.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+        let limit = |u: f64| {
+            let d = curve.left_derivatives(u, 3);
+            curvature_and_slope(d[1], d[2], d[3]).1.abs()
+        };
+        let largest = curve.knots[4..6].iter().map(|&u| limit(u)).fold(0.0, f64::max);
+        let (one, other) = (fairness(&[curve.clone()]).max_curvature_slope, fairness(&[back]).max_curvature_slope);
+        assert!((one - largest).abs() < 1e-9 && (other - largest).abs() < 1e-9, "{one} {other} {largest}");
     }
 }
