@@ -146,6 +146,7 @@ impl App {
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
         if below.height() < 1.0 {
+            self.mix.plot.drawn = Default::default();
             self.mix.trace.hide();
             return None;
         }

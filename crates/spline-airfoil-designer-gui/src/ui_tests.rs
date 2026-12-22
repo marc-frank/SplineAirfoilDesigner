@@ -19555,3 +19555,36 @@ fn a_searched_list_shows_the_keys_and_an_axis_says_why_it_waits() {
     assert!(h.query_by_label("The chart follows the sweep and returns to your columns when it ends").is_some(), "the reason on hover");
     shot(&mut h, "axis_waits");
 }
+
+/// With the sheet folded to its title row neither the profile nor the
+/// trace is drawn: F6 leaves the keys where they are, in Fitting and in
+/// Mixing. Review finding 133.
+#[test]
+fn f6_gives_no_keys_to_a_plot_that_is_not_drawn() {
+    use crate::mixing::Mode;
+    let mut h = traced(1500.0, 950.0, false, 61);
+    for mode in [Mode::Fitting, Mode::Mixing] {
+        h.state_mut().set_mode(mode);
+        h.state_mut().sheet_folded = false;
+        if mode == Mode::Mixing {
+            let key = h.state().projects.airfoils()[0].key;
+            assert!(h.state_mut().choose_airfoil(key));
+        }
+        h.run_steps(3);
+        let plots = |h: &Harness<'static, App>| {
+            let app = h.state();
+            let (plot, trace) = if mode == Mode::Fitting { (&app.main_plot, &app.trace) } else { (&app.mix.plot, &app.mix.trace) };
+            (plot.drawn.id, trace.drawn.id)
+        };
+        assert!(plots(&h).0.is_some() && plots(&h).1.is_some(), "{mode:?}: both drawn");
+        h.state_mut().sheet_folded = true;
+        h.run_steps(3);
+        assert_eq!(h.state().regions.sheet.height(), crate::theme::size::BAR_HEIGHT);
+        assert_eq!(plots(&h), (None, None), "{mode:?}");
+        let list = if mode == Mode::Fitting { crate::log::table_focus() } else { crate::mix_list::MIXES.focus() };
+        h.ctx.memory_mut(|m| m.request_focus(list));
+        h.run_steps(2);
+        key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+        assert!(h.ctx.memory(|m| m.has_focus(list)), "{mode:?}: the keys stay with the list");
+    }
+}

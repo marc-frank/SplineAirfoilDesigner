@@ -401,6 +401,9 @@ impl App {
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
         if below.height() < 1.0 {
+            // Nothing drawn that F6 could give the keys to.
+            self.main_plot.drawn = Default::default();
+            self.trace.hide();
             return;
         }
         // Folded, the title row's tabs choose what the sheet shows.
