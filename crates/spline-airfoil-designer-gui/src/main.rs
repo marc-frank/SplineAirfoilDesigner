@@ -30,6 +30,8 @@ mod control_tests;
 #[cfg(test)]
 mod key_owner_tests;
 #[cfg(test)]
+mod plot_tests;
+#[cfg(test)]
 mod language_sweep;
 mod leaving;
 mod locale;
