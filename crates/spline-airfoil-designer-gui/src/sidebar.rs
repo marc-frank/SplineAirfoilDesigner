@@ -357,7 +357,7 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     add("continuity", "window-field-continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
     let overrides = |s: &Settings| s.junction_overrides().contains(&true);
     let junctions_differ = now.junction_specs() != then.junction_specs() && (overrides(now) || overrides(then));
-    add("per_junction", "window-field-per-junction", now.varpro() && now.has_junctions() && junctions_differ, then.junction_specs().join(", "));
+    add("per_junction", "window-field-per-junction", now.varpro() && !now.junction_specs().is_empty() && junctions_differ, then.junction_specs().join(", "));
     let corners = said(if then.corners { "window-used-corners-g0" } else { "window-used-corners-none" });
     add("corners", "window-field-corners", now.corners != then.corners, corners);
     add("optimizer", "window-field-optimizer", now.optimizer != then.optimizer, then.optimizer.display_name().into());
@@ -403,19 +403,24 @@ pub fn step_words(from: &Settings, to: &Settings) -> String {
     }
     let int_sweep = |a: &crate::settings::IntSweep, b: &crate::settings::IntSweep| a.active != b.active || (a.active && a.end.value != b.end.value);
     let float_sweep = |a: &crate::settings::FloatSweep, b: &crate::settings::FloatSweep| a.active != b.active || (a.active && (a.end != b.end || a.step != b.step));
+    let named = [differences(from, to), differences(to, from)].concat();
+    // Continuity and Junctions, where only a sweep of the sections from one
+    // has junctions: the settings without their sweeps have none.
+    let of_steps = |key| named.iter().any(|d| d.key == key);
     let swept = [
         ("degree", int_sweep(&from.degree, &to.degree)),
         ("count", int_sweep(&from.control_points, &to.control_points)),
         ("sections", int_sweep(&from.sections, &to.sections)),
+        ("continuity", of_steps("continuity")),
         ("smoothing", float_sweep(&from.smoothing, &to.smoothing)),
+        ("junctions", of_steps("junctions")),
     ];
     for (key, changed) in swept {
         if changed && !keys.contains(&key) {
             keys.push(key);
         }
     }
-    // The names as the settings with their sweeps say them.
-    let named = [differences(from, to), differences(to, from)].concat();
+    // The names, else as the settings with their sweeps say them.
     let of = |list: &[Difference], key| list.iter().find(|d| d.key == key).cloned();
     let name = |key| of(&after, key).or_else(|| of(&before, key)).or_else(|| of(&named, key)).map(|d| d.name);
     match keys[..] {
@@ -1550,6 +1555,15 @@ mod tests {
         off.degree.toggle(false);
         assert_eq!(step_words(&to, &off), "degree");
         assert_eq!(step_words(&to, &to.clone()), "");
+        // Sections swept from one: the junctions of its later steps.
+        let mut from = Settings::default();
+        from.sections.value.set(1);
+        from.sections.toggle(true);
+        let mut to = from.clone();
+        to.optimize_junctions = true;
+        assert_eq!(step_words(&from, &to), "junctions");
+        to.continuity = 2;
+        assert_eq!(step_words(&from, &to), "continuity and junctions");
     }
 
     /// Control points as one readout: one section's count, "2 × 10" for
@@ -1635,6 +1649,17 @@ mod tests {
         let mut swept = now.clone();
         swept.sections.toggle(true);
         assert_eq!(differences(&swept, &swept.clone()).iter().map(|d| d.key).collect::<Vec<_>>(), ["sections"]);
+        // Swept from one section, a run's Continuity and its junction
+        // positions are compared; Per junction, which the start has none
+        // of, is not.
+        let mut then = now.clone();
+        then.keep_curve_valid(crate::settings::Change::Other);
+        then.set_junction(0, Some("G1"));
+        then.optimize_junctions = true;
+        let mut swept = now.clone();
+        swept.sections.value.set(1);
+        swept.sections.toggle(true);
+        assert_eq!(differences(&swept, &then).iter().map(|d| d.key).collect::<Vec<_>>(), ["sections", "junctions"]);
     }
 
     /// The plan line of a sweep names every setting its fits use, the
