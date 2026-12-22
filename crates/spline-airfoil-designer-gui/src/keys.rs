@@ -193,11 +193,10 @@ pub fn available(key: &str) -> bool {
     !(cfg!(target_arch = "wasm32") && BROWSERS_OWN.contains(&key))
 }
 
-/// The groups' keys that this copy has and that match `filter` (in the
-/// action or the key as shown, or the key in English, case ignored),
+/// The groups' keys that this copy has and that match `filter` (every word
+/// of it in the action, the key as shown or the key in English),
 /// group by group, in the active language; groups with none left out.
 pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
-    let filter = filter.trim().to_lowercase();
     GROUPS
         .iter()
         .map(|g| {
@@ -205,8 +204,7 @@ pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static 
                 .keys
                 .iter()
                 .filter(|&&(id, key)| {
-                    let found = |text: &str| text.to_lowercase().contains(&filter);
-                    available(key) && (filter.is_empty() || found(i18n::s(id)) || found(key_text(key)) || found(key))
+                    available(key) && crate::widgets::words_match(filter, &format!("{} {} {key}", i18n::s(id), key_text(key)))
                 })
                 .map(|&(id, key)| (i18n::s(id), key_text(key)))
                 .collect::<Vec<_>>();
@@ -318,6 +316,8 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].1, vec![(i18n::s("keys-toggle-explorer"), "Ctrl+Shift+E")]);
         assert!(matching("cancel").iter().any(|(g, _)| *g == "Fitting"));
+        // Every word, wherever it stands, as in the searched lists.
+        assert_eq!(matching("explorer ctrl+shift+e"), matching("ctrl+shift+e"));
         assert!(matching("no such key").is_empty());
         assert_eq!(matching("").len(), GROUPS.len());
     }

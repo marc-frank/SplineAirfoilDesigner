@@ -1492,7 +1492,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
   mixes.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
-  button's width, a clearable search field focused at once and 26 rows
+  button's width, a searched list (section 6: its search field
+  first, empty whenever it opens) of 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
   added is dimmed with its reason in its tooltip. It stays open while
@@ -1630,7 +1631,8 @@ that takes the `Palette`; none sets colours of its own.
 | Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer, `selected` pressed; with the keys the edge border alone, as a field's (not drawn as pressed) |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters |
-| Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one; not available or locked, it draws as a dropdown does (the rows below) |
+| Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one; closed it is a dropdown (one function draws both, `Dropdown::show`): not available, it looks as one and says why on hover |
+| Searched list | The body of the searchable dropdown and of the Add airfoil list: a clearable search field (`widgets::list_search`), empty and with the keys whenever the list opens; the rows that hold every word of the search, in any order and case (`widgets::words_match`, also Keyboard shortcuts' rule); Enter in the field takes the first that can be taken; rows 26 tall (`widgets::list_row`), raised under the pointer, reached by Tab, the edge border with the keys; where nothing matches, one line in pencil that says so (`widgets::list_none`) |
 | Scroll bar | One look everywhere, shown whenever there is more than the view, with or without the pointer: no track, a thumb 6 wide (`size::SCROLL_BAR`, 8, less a margin of 1 either side), at least 24 long, the control radius, in `scroll_thumb`, the edge grey under the pointer. egui's own (`ScrollArea`, a dropdown's list) take it from the installed style (`Palette::visuals`, `theme::install`), so a new one needs nothing; the log's are `widgets::scroll_bar`. In a left column it stands in the right inset (`widgets::scroll_in_the_inset`). `every_scroll_bar_looks_the_same_and_shows_without_the_pointer` opens each |
 | Overview ruler | `widgets::overview_ruler`: a scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
@@ -1748,7 +1750,7 @@ The design's section 7.7. Every dialog is built from one kit:
 | Open and save (Open project, Save project, Opening airfoils, Save splines) | 380 | work on files that takes over a second: shown where its first 100 ms neither finished it nor did a tenth of it (else what is left is done at once). What it is doing, a long name cut in the middle ("Reading library.splineairfoil", "Writing library.splineairfoil", "Reading 12,407 files", "Writing 12,407 spline files to C:\splines"), a bar with its percentage (99% at most until done), what Cancel leaves ("Cancel leaves the open project as it was.", "Cancel leaves library.splineairfoil as it was.", "Cancel leaves the project as it was.", "Cancel keeps the files written so far."), Cancel (Esc). The window is drawn meanwhile and the bar moves ten times a second: airfoil files are read and spline files written by threads on the desktop, the rest a slice of 100 ms a frame. Behind it the main window takes no input, as behind any modal dialog, so nothing starts twice; the status line says what goes on ("Opening library.splineairfoil", "Opening 12,407 files", "Saving 12,407 splines to C:\splines") and then how it ended. Airfoil files, read, go on to Open airfoils, which opens anew in their place; Cancel there loads none ("Cancelled: the airfoils were not loaded") |
 | Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |
 | About | 440 | the version (copied by the icon at the right, centred on the version line; its tooltip says what it copies), the one line, the licence, the source, the fonts and their licence |
-| Keyboard shortcuts | 560 | every key, grouped by where it works (`keys.rs`), with a field that finds a key or an action; a test keeps it in step with the menus |
+| Keyboard shortcuts | 560 | every key, grouped by where it works (`keys.rs`), with a field that finds the keys whose action or key holds every word typed; a test keeps it in step with the menus |
 
 ---
 

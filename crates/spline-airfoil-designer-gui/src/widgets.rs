@@ -2172,14 +2172,6 @@ fn combo_estimate(rows: usize, gap: f32, cap: f32) -> f32 {
     (rows * size::CONTROL_HEIGHT + (rows - 1.0) * gap).min(cap) + 2.0 * size::CONTROL_GAP + 2.0
 }
 
-/// The chevron of the combo box `response`, once its list is shown this
-/// frame: its list is egui's popup below it, above where there is no room.
-fn combo_glyph(ui: &Ui, response: &Response, estimate: f32) -> Glyph {
-    let popup_id = egui::Popup::default_response_id(response);
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    Glyph::drop_down(menu_above(popup_id, open, response, MenuPlace::below(estimate)), open)
-}
-
 /// A dropdown with a name for assistive tools: that of the label drawn
 /// beside it. One without a tooltip has no other name. It looks like a
 /// field: the field fill, a rule border with an edge at the bottom, its
@@ -2217,87 +2209,126 @@ pub fn noted_combo(
     tooltip: &str,
 ) -> bool {
     let before = *selected;
-    // As wide as the longest item, its padding and the chevron.
-    let width = if width > 0.0 { width } else { combo_width(ui, items) };
-    let state = state(ui);
-    let enabled = state == State::Live;
-    let chevron = if enabled { p.ink } else { p.disabled };
-    let text = items.get(*selected).copied().unwrap_or("");
-    let font = FontId::proportional(typeface::BASE);
-    let pad = size::CELL_PADDING;
-    let icon = size::GLYPH;
-    // Cut with an ellipsis where it does not fit beside the chevron, whole
-    // on hover and for a screen reader.
-    let shown = elided(ui, text, &font, width - 2.0 * pad - icon);
-    let cut = shown != text;
-    let text_width = ui.painter().layout_no_wrap(shown.clone(), font, p.ink).size().x;
-    let spacing = ui.spacing().clone();
-    let visuals = ui.visuals().clone();
-    let gap = (width - 2.0 * pad - icon - text_width).max(0.0);
-    ui.spacing_mut().button_padding.x = pad;
-    ui.spacing_mut().icon_width = icon;
-    ui.spacing_mut().icon_spacing = gap;
-    // The button as a field: its fill and border whatever the state.
-    let states = &mut ui.visuals_mut().widgets;
-    // With the keys egui draws it active: the field fill and the edge
-    // border all round, as a field with the keys.
-    for state in [&mut states.inactive, &mut states.hovered, &mut states.active, &mut states.open] {
-        state.weak_bg_fill = p.field;
-    }
-    states.inactive.bg_stroke.color = p.rule;
-    // The chevron is drawn once the list is placed, below.
-    let combo = egui::ComboBox::from_id_salt(id_salt).width(width).selected_text(shown.as_str()).icon(|_, _, _, _| {});
-    let list = combo_estimate(items.len(), ui.spacing().item_spacing.y, ui.spacing().combo_height);
-    let show = |ui: &mut Ui, selected: &mut usize| {
-        combo
-            .show_ui(ui, |ui| {
-                *ui.spacing_mut() = spacing.clone();
-                *ui.visuals_mut() = visuals.clone();
-                for (i, item) in items.iter().enumerate() {
-                    let Some(note) = notes.get(i) else {
-                        ui.selectable_value(selected, i, *item);
-                        continue;
-                    };
-                    // A gap before and one after what is left between them.
-                    let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
-                    let row = ui.add(row);
-                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
-                    if row.clicked() {
-                        *selected = i;
-                    }
-                }
-            })
-            .response
+    let current = *selected;
+    let dropdown = Dropdown {
+        name,
+        value: items.get(current).copied().unwrap_or(""),
+        // As wide as the longest item, its padding and the chevron.
+        width: if width > 0.0 { width } else { combo_width(ui, items) },
+        tooltip,
+        estimate: combo_estimate(items.len(), ui.spacing().item_spacing.y, ui.spacing().combo_height),
     };
-    let response = if enabled { show(ui, selected) } else { unpainted(ui, |ui| show(ui, selected)) };
-    *ui.spacing_mut() = spacing;
-    *ui.visuals_mut() = visuals;
-    if !name.is_empty() {
-        response.widget_info(|| {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, name);
-            info.current_text_value = Some(text.to_string());
-            info
-        });
-    }
-    if enabled {
-        alt_down_opens(ui, &response);
-    }
-    let rect = response.rect;
-    let glyph = combo_glyph(ui, &response, list);
-    let at = egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y);
-    if enabled {
-        if !(response.hovered() || response.has_focus()) {
-            ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
+    let combo = egui::ComboBox::from_id_salt(id_salt);
+    dropdown.show(ui, p, combo, |ui| {
+        for (i, item) in items.iter().enumerate() {
+            let Some(note) = notes.get(i) else {
+                ui.selectable_value(selected, i, *item);
+                continue;
+            };
+            // A gap before and one after what is left between them.
+            let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
+            let row = ui.add(row);
+            row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
+            if row.clicked() {
+                *selected = i;
+            }
         }
-        glyph.paint(ui.painter(), at, size::GLYPH, chevron);
-    } else {
-        paint_dim_dropdown(ui, p, state, rect, &shown, glyph);
-    }
-    let response = if cut { response.on_hover_text(text).on_disabled_hover_text(text) } else { response };
-    if !tooltip.is_empty() {
-        response.on_hover_text(tooltip).on_disabled_hover_text(tooltip);
-    }
+        true
+    });
     *selected != before
+}
+
+/// A dropdown closed, the one look of [`noted_combo`] and
+/// [`searchable_combo`], which give it their lists.
+struct Dropdown<'a> {
+    /// For assistive tools; empty: none but its value.
+    name: &'a str,
+    value: &'a str,
+    width: f32,
+    /// Shown also while it is disabled (it then says why); empty: none.
+    tooltip: &'a str,
+    /// About how tall the list is, for the chevron before it was first shown.
+    estimate: f32,
+}
+
+impl Dropdown<'_> {
+    /// Draws it as the closed `combo`, its value cut with an ellipsis where
+    /// it does not fit beside the chevron (whole on hover and for a screen
+    /// reader), in one of three looks: live, not available, locked while a
+    /// fit runs. Open, `list` draws the list and says whether that was all
+    /// of it (not where a search leaves some out).
+    fn show(self, ui: &mut Ui, p: &Palette, combo: egui::ComboBox, list: impl FnOnce(&mut Ui) -> bool) {
+        let Dropdown { name, value, width, tooltip, estimate } = self;
+        let state = state(ui);
+        let enabled = state == State::Live;
+        let font = FontId::proportional(typeface::BASE);
+        let (pad, icon) = (size::CELL_PADDING, size::GLYPH);
+        let shown = elided(ui, value, &font, width - 2.0 * pad - icon);
+        let text_width = ui.painter().layout_no_wrap(shown.clone(), font, p.ink).size().x;
+        let spacing = ui.spacing().clone();
+        let visuals = ui.visuals().clone();
+        ui.spacing_mut().button_padding.x = pad;
+        ui.spacing_mut().icon_width = icon;
+        ui.spacing_mut().icon_spacing = (width - 2.0 * pad - icon - text_width).max(0.0);
+        // The button as a field: its fill and border whatever the state.
+        let states = &mut ui.visuals_mut().widgets;
+        // With the keys egui draws it active: the field fill and the edge
+        // border all round, as a field with the keys.
+        for state in [&mut states.inactive, &mut states.hovered, &mut states.active, &mut states.open] {
+            state.weak_bg_fill = p.field;
+        }
+        states.inactive.bg_stroke.color = p.rule;
+        // The chevron is drawn once the list is placed, below.
+        let combo = combo.width(width).selected_text(shown.as_str()).icon(|_, _, _, _| {});
+        let mut whole = false;
+        let show = |ui: &mut Ui| {
+            combo
+                .show_ui(ui, |ui| {
+                    *ui.spacing_mut() = spacing.clone();
+                    *ui.visuals_mut() = visuals.clone();
+                    whole = list(ui);
+                })
+                .response
+        };
+        let response = if enabled { show(ui) } else { unpainted(ui, show) };
+        *ui.spacing_mut() = spacing;
+        *ui.visuals_mut() = visuals;
+        if !name.is_empty() {
+            response.widget_info(|| {
+                let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, name);
+                info.current_text_value = Some(value.to_string());
+                info
+            });
+        }
+        if enabled {
+            alt_down_opens(ui, &response);
+        }
+        // Its list is egui's popup below it, above where there is no room. A
+        // list opens whole, so closed the chevron goes by the size the whole
+        // list had when last shown, not by what a search left of it.
+        let popup_id = egui::Popup::default_response_id(&response);
+        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+        let last = egui::AreaState::load(ui.ctx(), popup_id).and_then(|s| s.size);
+        let whole_id = popup_id.with("whole size");
+        if let Some(size) = last.filter(|_| whole) {
+            ui.data_mut(|d| d.insert_temp(whole_id, size));
+        }
+        let opens_at = if open { last } else { ui.data(|d| d.get_temp::<Vec2>(whole_id)) };
+        let glyph = Glyph::drop_down(menu_above_at(popup_id, open, &response, MenuPlace::below(estimate), opens_at), open);
+        let rect = response.rect;
+        if enabled {
+            if !(response.hovered() || response.has_focus()) {
+                ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
+            }
+            glyph.paint(ui.painter(), egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y), icon, p.ink);
+        } else {
+            paint_dim_dropdown(ui, p, state, rect, &shown, glyph);
+        }
+        let response = if shown == value { response } else { response.on_hover_text(value).on_disabled_hover_text(value) };
+        if !tooltip.is_empty() {
+            response.on_hover_text(tooltip).on_disabled_hover_text(tooltip);
+        }
+    }
 }
 
 /// Paints a dropdown that is disabled, over its combo box left unpainted
@@ -2520,8 +2551,7 @@ pub fn overview_ruler(
 /// axes, Logbook section 8.4): a filter field at the top of the list, the
 /// groups' captions in Base Bold, items 26 tall with a check at the
 /// current one; Enter takes the first item the filter leaves. Named `name`
-/// for assistive tools. Disabled, it draws as any dropdown not available,
-/// or locked while a fit runs.
+/// for assistive tools. Closed it is a dropdown as the others.
 #[allow(clippy::too_many_arguments)]
 pub fn searchable_combo(
     ui: &mut Ui,
@@ -2533,133 +2563,120 @@ pub fn searchable_combo(
     groups: &[(&str, Vec<usize>)],
     tooltip: &str,
 ) -> bool {
+    const HEIGHT: f32 = 360.0;
     let before = *selected;
     let width = combo_width(ui, items);
-    let state = state(ui);
-    let enabled = state == State::Live;
-    let text = items.get(*selected).copied().unwrap_or("");
-    let spacing = ui.spacing().clone();
-    let visuals = ui.visuals().clone();
-    let pad = size::CELL_PADDING;
-    let font = FontId::proportional(typeface::BASE);
-    let text_width = crate::fonts::layout_width(ui, text, &font);
-    ui.spacing_mut().button_padding.x = pad;
-    ui.spacing_mut().icon_width = size::GLYPH;
-    ui.spacing_mut().icon_spacing = (width - 2.0 * pad - size::GLYPH - text_width).max(0.0);
-    let states = &mut ui.visuals_mut().widgets;
-    // With the keys egui draws it active: the field fill and the edge
-    // border all round, as a field with the keys.
-    for state in [&mut states.inactive, &mut states.hovered, &mut states.active, &mut states.open] {
-        state.weak_bg_fill = p.field;
-    }
-    states.inactive.bg_stroke.color = p.rule;
-    let search_id = ui.make_persistent_id((id_salt, "search"));
-    const HEIGHT: f32 = 360.0;
-    // The chevron is drawn once the list is placed, below.
-    let combo = egui::ComboBox::from_id_salt(id_salt)
-        .width(width)
-        .height(HEIGHT)
-        .selected_text(text)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .icon(|_, _, _, _| {});
     // The search field, the groups' captions and the items.
-    let list = combo_estimate(1 + groups.len() + groups.iter().map(|(_, m)| m.len()).sum::<usize>(), 0.0, HEIGHT) + size::CONTROL_GAP;
-    // Whether the list was shown this frame with no filter, all of it.
-    let mut whole = false;
-    let show = |ui: &mut Ui| {
-        combo.show_ui(ui, |ui| {
-            *ui.spacing_mut() = spacing.clone();
-            *ui.visuals_mut() = visuals.clone();
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut search: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
-            let field = text_field(ui, p, &format!("{id_salt}_search"), &mut search, width.max(180.0), crate::i18n::s("window-search-columns"), 0);
-            let opened = ui.data(|d| d.get_temp::<bool>(search_id.with("opened"))).is_none();
-            if opened {
-                field.request_focus();
-                ui.data_mut(|d| d.insert_temp(search_id.with("opened"), true));
+    let rows = 1 + groups.len() + groups.iter().map(|(_, m)| m.len()).sum::<usize>();
+    let estimate = combo_estimate(rows, 0.0, HEIGHT) + size::CONTROL_GAP;
+    let dropdown = Dropdown { name, value: items.get(before).copied().unwrap_or(""), width, tooltip, estimate };
+    let search_id = ui.make_persistent_id((id_salt, "search"));
+    let combo = egui::ComboBox::from_id_salt(id_salt).height(HEIGHT).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    dropdown.show(ui, p, combo, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (search, enter) = list_search(ui, p, search_id, width.max(180.0), crate::i18n::s("window-search-columns"));
+        let mut found = false;
+        let mut chosen = None;
+        for (caption, members) in groups {
+            let members: Vec<usize> = members.iter().copied().filter(|&i| words_match(&search, items[i])).collect();
+            let Some(&first) = members.first() else { continue };
+            if enter && !found {
+                chosen = Some(first);
             }
-            ui.add_space(size::CONTROL_GAP);
-            let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-            whole = words.is_empty();
-            let matches =|item: &str| words.iter().all(|w| item.to_lowercase().contains(w.as_str()));
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let mut chosen = None;
-            for (caption, members) in groups {
-                let members: Vec<usize> = members.iter().copied().filter(|&i| matches(items[i])).collect();
-                if members.is_empty() {
-                    continue;
+            found = true;
+            let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
+            ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, *caption, crate::fonts::bold_id(typeface::BASE), p.ink);
+            for i in members {
+                let (row, item) = list_row(ui, p, true);
+                if i == before {
+                    Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
                 }
-                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
-                ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, *caption, crate::fonts::bold_id(typeface::BASE), p.ink);
-                for i in members {
-                    let (row, item) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::click());
-                    if item.hovered() {
-                        ui.painter().rect_filled(row, control_radius(), p.raised);
-                    }
-                    if i == *selected {
-                        Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
-                    }
-                    let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
-                    ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
-                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == *selected, items[i]));
-                    if item.clicked() || (enter && chosen.is_none()) {
-                        chosen = Some(i);
-                    }
+                let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
+                ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
+                item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == before, items[i]));
+                if item.clicked() {
+                    chosen = Some(i);
                 }
             }
-            if let Some(i) = chosen {
-                *selected = i;
-                search.clear();
-                ui.close();
-            }
-            ui.data_mut(|d| d.insert_temp(search_id, search));
-        })
-        .response
-    };
-    let response = if enabled { show(ui) } else { unpainted(ui, show) };
-    *ui.spacing_mut() = spacing;
-    *ui.visuals_mut() = visuals;
-    if enabled {
-        alt_down_opens(ui, &response);
-    }
-    let at = egui::pos2(response.rect.right() - pad - size::GLYPH / 2.0, response.rect.center().y);
-    // The list opens unfiltered (its search is cleared below), so closed the
-    // chevron goes by the size the whole list had when last shown, not by
-    // that of a filtered list shown last.
-    let popup_id = egui::Popup::default_response_id(&response);
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let last = egui::AreaState::load(ui.ctx(), popup_id).and_then(|s| s.size);
-    let whole_id = search_id.with("whole size");
-    if let Some(size) = last.filter(|_| whole) {
-        ui.data_mut(|d| d.insert_temp(whole_id, size));
-    }
-    let opens_at = if open { last } else { ui.data(|d| d.get_temp::<Vec2>(whole_id)) };
-    let glyph = Glyph::drop_down(menu_above_at(popup_id, open, &response, MenuPlace::below(list), opens_at), open);
-    // A list closed is searched afresh when it opens again.
-    if !open {
-        ui.data_mut(|d| {
-            d.remove::<bool>(search_id.with("opened"));
-            d.remove::<String>(search_id);
-        });
-    }
-    response.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, name);
-        info.current_text_value = Some(text.to_string());
-        info
-    });
-    let rect = response.rect;
-    if !enabled {
-        paint_dim_dropdown(ui, p, state, rect, text, glyph);
-    } else {
-        glyph.paint(ui.painter(), at, size::GLYPH, p.ink);
-        if !(response.hovered() || response.has_focus()) {
-            ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
         }
-    }
-    if !tooltip.is_empty() {
-        response.on_hover_text(tooltip);
-    }
+        if !found {
+            list_none(ui, p, crate::i18n::s("window-no-column"));
+        }
+        keys_into_view(ui);
+        if let Some(i) = chosen {
+            *selected = i;
+            ui.close();
+        }
+        search.trim().is_empty()
+    });
     *selected != before
+}
+
+/// Whether `text` holds every word of `search`, case ignored: the one rule
+/// of the searched lists.
+pub fn words_match(search: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    search.to_lowercase().split_whitespace().all(|word| text.contains(word))
+}
+
+/// The search of a list that opens and closes, kept while it is open.
+#[derive(Clone, Default)]
+struct ListSearch {
+    text: String,
+    /// The pass it was last drawn in: not the one before this, the list was
+    /// closed meanwhile.
+    drawn: u64,
+    /// The field has had the keys since the list opened.
+    focused: bool,
+}
+
+/// The search field at the top of a searched list ([`searchable_combo`]
+/// and the Add airfoil list): empty and with the keys whenever the list
+/// opens. What it holds, and whether Enter was pressed in it, which takes
+/// the first item the search leaves. The search is kept under `id`.
+pub fn list_search(ui: &mut Ui, p: &Palette, id: egui::Id, width: f32, hint: &str) -> (String, bool) {
+    let pass = ui.ctx().cumulative_pass_nr();
+    let kept: Option<ListSearch> = ui.data(|d| d.get_temp(id));
+    let mut search = kept.filter(|s| s.drawn + 1 >= pass).unwrap_or_default();
+    search.drawn = pass;
+    let (field, cleared) = ui.push_id(id, |ui| clearable_field(ui, p, "search", &mut search.text, width, hint)).inner;
+    if cleared {
+        search.text.clear();
+        search.focused = false;
+    }
+    // Asked again until it has the keys: a popup's first pass only sizes
+    // it, and drops a request.
+    if field.has_focus() {
+        search.focused = true;
+    } else if !search.focused {
+        field.request_focus();
+    }
+    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    ui.add_space(size::CONTROL_GAP);
+    let text = search.text.clone();
+    ui.data_mut(|d| d.insert_temp(id, search));
+    (text, enter)
+}
+
+/// The frame of a row of a searched list, 26 tall: raised under the
+/// pointer, the edge border with the keys. One not `enabled` has neither.
+pub fn list_row(ui: &mut Ui, p: &Palette, enabled: bool) -> (egui::Rect, Response) {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (row, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), sense);
+    if enabled && response.hovered() {
+        ui.painter().rect_filled(row, control_radius(), p.raised);
+    }
+    if enabled && response.has_focus() {
+        ui.painter().add(focus_border(p, row, control_radius()));
+    }
+    (row, response)
+}
+
+/// The line of a searched list in which nothing matches: `text` in pencil.
+pub fn list_none(ui: &mut Ui, p: &Palette, text: &str) {
+    let (row, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
+    ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), p.pencil);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
 }
 
 /// The width of a dropdown that fits `items`: the longest item and the

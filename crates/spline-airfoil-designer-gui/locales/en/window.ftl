@@ -363,6 +363,7 @@ window-cancelling = Cancelling...
 window-remove-token = Remove { $token }
 window-remove-filter = Remove this filter
 window-search-columns = Search columns
+window-no-column = No column matches
 
 ## Keyboard shortcuts (keys.rs): keys said in words
 

@@ -329,6 +329,7 @@ window-cancelling = Wird abgebrochen...
 window-remove-token = { $token } entfernen
 window-remove-filter = Diesen Filter entfernen
 window-search-columns = Spalten durchsuchen
+window-no-column = Keine Spalte passt
 
 ## Tastenkürzel (keys.rs): Tasten in Worten
 
