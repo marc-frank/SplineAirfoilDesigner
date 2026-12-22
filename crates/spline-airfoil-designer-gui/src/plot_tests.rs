@@ -220,3 +220,42 @@ fn another_runs_convergence_chart_is_fitted() {
     assert!(app.loss().view.follow, "another run's");
     assert!((shown.min()[1]..=shown.max()[1]).contains(&error.log10()), "its last step {error} is in {shown:?}");
 }
+
+/// The convergence chart of a fit of one step counts whole iterations and
+/// has a number up its y axis (review finding 307).
+#[test]
+fn a_short_fits_convergence_chart_has_whole_steps_and_a_number() {
+    let mut h = harness();
+    h.state_mut().settings.optimizer = spline_airfoil_designer::models::OptimizerType::DirectLsq;
+    fitted(&mut h, "2412", 10);
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!(app.loss().len(), 1, "Direct LSQ is one step");
+    let drawn = &app.loss().view.drawn;
+    assert_eq!(drawn.x_labels.len(), 1, "1 alone: {:?}", drawn.x_labels);
+    assert!((drawn.x_labels[0].center().x - drawn.frame.unwrap().center().x).abs() < 1.0);
+    assert!(!drawn.y_labels.is_empty());
+}
+
+/// A framed chart numbers its last grid line where the margin beside the
+/// plot area holds the half of the number past it: 300 in the preview of an
+/// airfoil 285.5 long (review finding 322).
+#[test]
+fn the_last_grid_line_of_a_framed_chart_has_its_number() {
+    let mut h = harness();
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let lines: String = naca.iter().map(|q| format!("{:.4} {:.4}\n", 285.5 * q.x, 285.5 * q.y)).collect();
+    h.state_mut().paste_text(&format!("mm\n{lines}"));
+    h.run_steps(4);
+    let (shown, drawn) = match &h.state().dialog {
+        Some(crate::dialogs::Dialog::ReadReport(r)) => (r.view.shown.unwrap(), r.view.drawn.clone()),
+        _ => panic!("the load window"),
+    };
+    shot(&mut h, "preview_250");
+    let frame = drawn.frame.unwrap();
+    let at = frame.left() + ((300.0 - shown.min()[0]) / shown.width()) as f32 * frame.width();
+    assert!(at < frame.right() && at > frame.right() - 8.0, "300 stands at the end of the plot area: {at} in {frame:?}");
+    let label = drawn.x_labels.iter().find(|l| (l.center().x - at).abs() < 1.0).expect("its number");
+    assert!(label.right() > frame.right(), "{label:?} reaches past {frame:?}");
+    assert!(drawn.x_labels.iter().chain(&drawn.y_labels).all(|l| drawn.outer.unwrap().contains_rect(*l)));
+}
