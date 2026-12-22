@@ -1850,10 +1850,18 @@ impl App {
             self.set_status(closing_after_export());
             return false;
         }
-        if let Some(r) = &self.running {
+        self.leave_fit();
+        true
+    }
+
+    /// Lets go of the running fit, or of the one about to start, as the
+    /// window closes: it stops, and its end adds nothing to the project
+    /// that is being left.
+    fn leave_fit(&mut self) {
+        if let Some(r) = self.running.take() {
             r.cancel();
         }
-        true
+        self.preparing = None;
     }
 
     /// Closes the main window, the user having said so (the unsaved-runs
@@ -1869,9 +1877,7 @@ impl App {
             self.close_after_export = true;
             return self.set_status(closing_after_export());
         }
-        if let Some(r) = &self.running {
-            r.cancel();
-        }
+        self.leave_fit();
         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
     }
 

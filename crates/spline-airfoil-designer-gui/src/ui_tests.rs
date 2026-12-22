@@ -17729,6 +17729,43 @@ fn closing_while_exporting_waits_for_the_file() {
     assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
 }
 
+/// Closed while a fit runs and answered Don't save, the window closes: the
+/// fit is let go, and its end adds no run to the project being left, about
+/// which the window would ask again (review finding 181).
+#[test]
+fn a_close_answered_dont_save_while_a_fit_runs_asks_nothing_again() {
+    use egui_kittest::kittest::Queryable;
+    let close = |h: &mut Harness<'static, App>| {
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose))
+    };
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    // A search for a tolerance out of reach, which goes on until cancelled.
+    let s = &mut h.state_mut().settings;
+    (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(close(&mut h), "the window stays for the question");
+    h.run_steps(2);
+    assert!(h.state().fitting());
+    let ctx = h.ctx.clone();
+    h.get_by_label("Don't save").click();
+    for _ in 0..10 {
+        h.step();
+        if h.state().close_accepted.is_some() {
+            break;
+        }
+    }
+    assert!(h.state().close_accepted.is_some(), "the close is accepted");
+    // The fit has the time to end before the window is told to close.
+    std::thread::sleep(Duration::from_millis(500));
+    h.state_mut().tick_job(&ctx);
+    assert!(!close(&mut h), "the window closes: {:?}", h.state().status);
+    assert!(h.state().dialog.is_none() && h.state().projects.runs().is_empty());
+}
+
 /// A close answered Don't save goes ahead without a second question when
 /// only the background measuring changed the project since: the curvature
 /// measures it hands the project move its stamp (`tick_measuring`) but do
