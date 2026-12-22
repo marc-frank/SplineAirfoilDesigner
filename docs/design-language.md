@@ -1795,8 +1795,12 @@ The design's section 7.7. Every dialog is built from one kit:
   dialog window has no taskbar button of its own, hides while the main
   window is minimized, is placed in its own monitor's points, and on
   closing hands the keys back to the main window. A native file picker
-  that a dialog's answer opens (Save fitted airfoil, Export CAD) waits
-  until the dialog's window is gone (`App::after_dialog`). In the browser, and under test, it is an
+  that a dialog's answer opens waits until the dialog's window is gone
+  (`App::after_dialog`): Save fitted airfoil and Export CAD wait so, and
+  the answer to a question as a whole, as it may save the project first
+  (Save project as); only that to Cancel fitting's question acts at
+  once, as it opens nothing. Until then the main window takes no input and lies
+  under the scrim. In the browser, and under test, a dialog is an
   `egui::Modal` over the scrim: the sheet, a rule border, radius 6, the
   level-2 shadow, its title as the first line (Title Bold, left), 8 above
   the body. A click on the scrim does nothing.

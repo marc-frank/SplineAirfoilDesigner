@@ -17,7 +17,7 @@ use crate::explorer::Row;
 use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
-use crate::ui_tests::{click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
+use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
@@ -975,8 +975,7 @@ fn a_weight_typed_is_asked_about_before_the_project_goes() {
         act(&mut h, &other);
         h.run_steps(3);
         assert!(question(&h).is_some_and(|(q, _)| q.starts_with("Save the changes to library.asfproj?")), "{way}: {}", h.state().status);
-        h.get_by_label("Save library.asfproj").click();
-        h.run_steps(3);
+        answer(&mut h, "Save library.asfproj");
         let sources = in_file(&path).run(number).unwrap().mix.clone().unwrap();
         let weight = sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight);
         assert!(weight.is_some_and(|w| (w - 0.5).abs() < 1e-9), "{way}: {weight:?}");
@@ -3664,8 +3663,7 @@ fn a_mix_is_saved_with_the_project() {
     assert!(!h.state().projects.modified && h.state().has_unsaved());
     h.state_mut().on_new_project();
     h.run_steps(3);
-    h.get_by_label("Save library.asfproj").click();
-    h.run_steps(3);
+    answer(&mut h, "Save library.asfproj");
     assert_eq!(h.state().status, "New project");
     assert!(h.state().projects.file.is_none() && h.state().mix_is_empty());
     let saved = in_file(&path);
@@ -3686,8 +3684,7 @@ fn dont_save_lets_the_mix_go() {
     assert!(!h.state_mut().open_project(&path));
     h.run_steps(3);
     assert!(question(&h).is_some());
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none() && h.state().projects.file.is_some());
     assert!(h.state().mix_is_empty() && !h.state().mix_can_undo());
     assert!(!h.state().has_unsaved());

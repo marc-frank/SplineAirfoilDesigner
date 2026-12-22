@@ -503,7 +503,7 @@ impl App {
 
     /// Opens the window of the newer release.
     pub fn open_update(&mut self) {
-        if let (Some(release), true) = (self.updates.latest.clone(), self.dialog.is_none()) {
+        if let (Some(release), true) = (self.updates.latest.clone(), !self.modal_open()) {
             self.dialog = Some(Dialog::Update(UpdateDialog { release, download: None, failed: None }));
         }
     }

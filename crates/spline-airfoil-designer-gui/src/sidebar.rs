@@ -1134,7 +1134,7 @@ impl App {
         if asks {
             // Behind another dialog (which keeps the keys and the pointer
             // from the window) nothing is asked, and nothing cancelled.
-            if self.dialog.is_none() {
+            if !self.modal_open() {
                 self.dialog = Some(crate::dialogs::Dialog::CancelJob);
             }
             return;
