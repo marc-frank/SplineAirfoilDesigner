@@ -997,10 +997,11 @@ impl App {
     }
 
     /// What the profile shows of the shown run beside its curve: the
-    /// junctions' chips, the worst point and the points selected in the
-    /// Points tab.
+    /// junctions' chips, whose chord its chord line is, the worst point and
+    /// the points selected in the Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
         let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), ..Default::default() };
+        facts.on_curve_chord = !self.fitting() && self.shown().is_some_and(|run| run.aligned_to() == Some(spline_airfoil_designer::project::AlignTo::Curve));
         let points = self.main_plot.data().len();
         // The rows selected in the Points tab: a line a point, under a
         // title line a section of control points. The table is made anew

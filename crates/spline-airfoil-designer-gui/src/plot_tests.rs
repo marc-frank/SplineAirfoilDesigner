@@ -143,3 +143,46 @@ fn a_drag_with_another_button_leaves_the_plots_alone() {
     let app = h.state();
     assert!(!app.main_plot.view.follow && !app.comparison.view.follow && app.trace.drawn.view != before, "the primary button pans");
 }
+
+/// The chord line of a run aligned to its own curve is that curve's: level,
+/// from its nose to its trailing edge. Of the run as fitted, and aligned to
+/// its data, it is the data's (review finding 305).
+#[test]
+fn the_chord_line_is_the_one_the_run_is_aligned_to() {
+    use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::AlignTo;
+    let mut h = harness();
+    fitted(&mut h, "4415", 6);
+    for to in [None, Some(AlignTo::Curve), Some(AlignTo::Data), Some(AlignTo::Curve)] {
+        h.state_mut().align(crate::align::Scope::All, to);
+        h.run_steps(4);
+        let app = h.state();
+        let chord = match to {
+            Some(AlignTo::Curve) => Chord::of_curves(&app.fit().unwrap().curves()),
+            _ => Chord::of(app.main_plot.data()),
+        }
+        .unwrap();
+        let (frame, shown) = (profile_frame(&h), app.main_plot.view.shown.unwrap());
+        let scale = f64::from(frame.width()) / shown.width();
+        let at = |q: spline_airfoil_designer::Vec2| {
+            egui::pos2(frame.left() + ((q.x - shown.min()[0]) * scale) as f32, frame.bottom() - ((q.y - shown.min()[1]) * scale) as f32)
+        };
+        // The dashes of the chord line: in rule, inside the plot's frame.
+        let rule = app.palette.rule;
+        let dashes: Vec<egui::Pos2> = h
+            .output()
+            .shapes
+            .iter()
+            .filter(|s| frame.expand(1.0).contains_rect(s.clip_rect))
+            .filter_map(|s| if let egui::Shape::LineSegment { points, stroke } = &s.shape { (stroke.color == rule).then_some(*points) } else { None })
+            .flatten()
+            .collect();
+        assert!(dashes.len() > 10, "{to:?}: the chord line is drawn");
+        let first = dashes.iter().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+        assert!(first.distance(at(chord.leading)) < 0.3, "{to:?}: starts at {first:?}, the nose is at {:?}", at(chord.leading));
+        if to == Some(AlignTo::Curve) {
+            let (low, high) = dashes.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), q| (l.min(q.y), h.max(q.y)));
+            assert!(high - low < 0.05, "it leans by {} points", high - low);
+        }
+    }
+}
