@@ -217,6 +217,17 @@ impl ReadReport {
         self.parsed.read_precision().max(self.parsed.precision).clamp(0, 12) as usize
     }
 
+    /// What the preview frames: the points that load, and of the removed
+    /// ones those within the size of their box from it, so that a mark far
+    /// off does not shrink the airfoil to a dot.
+    fn frame(&self) -> Option<egui_plot::PlotBounds> {
+        let loads = crate::plots::bounds_of(self.loads().iter().map(|q| [q.x, q.y]))?;
+        let (lo, hi) = (loads.min(), loads.max());
+        let size = loads.width().max(loads.height());
+        let near = |q: &[f64; 2]| (0..2).all(|k| lo[k] - size <= q[k] && q[k] <= hi[k] + size);
+        crate::plots::bounds_of(self.placed_points().iter().map(|q| [q.x, q.y]).filter(near))
+    }
+
     /// Whether the reader found mistakes: the window lists them.
     pub fn has_mistakes(&self) -> bool {
         !self.findings().is_empty()
@@ -2316,7 +2327,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let points = report.placed_points().to_vec();
     let xy = |i: &usize| [points[*i].x, points[*i].y];
     if report.view.follow {
-        report.view.fit(crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])));
+        report.view.fit(report.frame());
     }
     let removed: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
     let kept_back: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| !**a).flat_map(|(f, _)| f.removes.iter().copied()).collect();

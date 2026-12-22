@@ -7970,6 +7970,31 @@ fn the_mistakes_table_writes_the_decimals_of_the_points() {
     assert_eq!(copied(&mistyped, ""), Some(7));
 }
 
+/// The load window's preview frames the points that load, and with them the
+/// removed points near them: an end-of-data mark at (999, 999) leaves the
+/// airfoil as large as without it (review finding 821).
+#[test]
+fn a_mark_far_off_does_not_shrink_the_preview() {
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let shown = |extra: &str| {
+        let lines: String = naca.iter().map(|q| format!("{:.6} {:.6}\n", q.x, q.y)).collect();
+        let mut h = harness();
+        h.state_mut().paste_text(&format!("n\n{lines}{extra}"));
+        h.run_steps(4);
+        match &h.state().dialog {
+            Some(crate::dialogs::Dialog::ReadReport(r)) => (r.view.shown.unwrap(), r.parsed.read_points.len()),
+            _ => panic!("the load window"),
+        }
+    };
+    let (alone, points) = shown("");
+    let (marked, all) = shown("999 999\n");
+    assert_eq!(all, points + 1, "the mark is read");
+    assert!(marked.width() < 1.2 * alone.width() && marked.min()[0] <= 0.0 && marked.max()[0] >= 1.0, "{alone:?} {marked:?}");
+    // A stray point near the outline shows with it.
+    let (near, _) = shown("0.5 0.4\n");
+    assert!(near.max()[1] >= 0.4, "{near:?}");
+}
+
 /// The project that is open, opened again (Open recent) with changes not
 /// saved: Save writes them to its file, which then holds the project as it
 /// is, not what was read before the question. So the project stays open
