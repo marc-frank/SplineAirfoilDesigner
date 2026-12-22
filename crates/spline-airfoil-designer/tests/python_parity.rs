@@ -31,10 +31,11 @@ fn airfoil_reader_matches_python() {
     for (i, case) in cases.iter().enumerate() {
         let mut text = case["text"].as_str().unwrap();
         // Python made every comma a dot in a line with no dot and two fields
-        // or more, so it lost the lines in which a comma separates the
-        // numbers there (`1D+00, -2d-17`, `(1,00000000, -0,00000000)`);
-        // Rust makes a comma a dot only between two digits and reads them.
-        // These files with Python's dots read as Python read them.
+        // or more, so it lost the lines in which that dot made a field no
+        // number (`1 , 0` became `1 . 0`, `1D+00, -2d-17` became
+        // `1D+00. -2d-17`, `(1,00000000, -0,00000000)`); Rust makes a comma
+        // a dot only before a digit and reads them. These files with
+        // Python's dots read as Python read them.
         let commas_made_dots;
         if [58, 305, 419, 474].contains(&i) {
             commas_made_dots = with_python_commas(text);
