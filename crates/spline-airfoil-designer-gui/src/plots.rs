@@ -347,16 +347,15 @@ fn axis_ticks(
             let mut in_view: Vec<(f32, &(f64, String))> = given.iter().map(|g| (to_screen(g.0), g)).filter(|(at, _)| (low..=high).contains(at)).collect();
             in_view.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut kept: Vec<&(f64, String)> = Vec::new();
-            let mut clear_from = f32::NEG_INFINITY;
+            let mut taken = axes::Taken::new(LABEL_GAP);
             for (at, label) in in_view {
                 // Measured only where it can stand at all.
-                if at < clear_from {
+                if !taken.clear(at, at) {
                     continue;
                 }
                 let half = measure(&label.1) / 2.0;
-                if at - half >= clear_from {
+                if taken.place(at - half, at + half) {
                     kept.push(label);
-                    clear_from = at + half + LABEL_GAP;
                 }
             }
             return AxisTicks { levels: vec![kept.into_iter().map(|(v, s)| (to_screen(*v), Some(s.clone()))).collect()] };
@@ -410,6 +409,39 @@ fn axis_ticks(
             .map(|(i, l)| l.into_iter().map(|(x, s)| (x, (i < labelled && !s.is_empty()).then_some(s))).collect())
             .collect(),
     }
+}
+
+/// The tick labels of one axis of a framed chart: of the `upright` one left
+/// of the frame, right-aligned, else centred under it. One that does not fit
+/// along the frame, or would overlap one already drawn on the axis, is left
+/// out: the levels come major first, so a major label never gives way.
+/// Returns how far they reach across the axis (the widest or the tallest)
+/// and the box of each.
+fn paint_tick_labels(painter: &egui::Painter, p: &Palette, frame: Rect, ticks: &AxisTicks, upright: bool, font: &egui::FontId, measure: impl Fn(&str) -> EVec2) -> (f32, Vec<Rect>) {
+    let along = if upright { frame.y_range() } else { frame.x_range() };
+    let mut taken = axes::Taken::new(0.0);
+    let (mut across, mut drawn) = (0.0f32, Vec::new());
+    for (at, text) in ticks.levels.iter().flatten() {
+        let Some(text) = text else { continue };
+        let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
+        let size = galley.size();
+        let half = if upright { (size.y * 0.8).ceil() / 2.0 } else { size.x / 2.0 };
+        if at - half < along.min - 0.5 || at + half > along.max + 0.5 || !taken.place(at - half, at + half) {
+            continue;
+        }
+        let (corner, extent) = if upright {
+            // As wide as Qt lays the label out, right-aligned at the offset.
+            let width = measure(text).x;
+            (egui::pos2(frame.left() - TICK_OFFSET[0] - width, at - half), EVec2::new(width, 2.0 * half))
+        } else {
+            (egui::pos2(at - half, frame.bottom() + TICK_OFFSET[1] + 0.5), EVec2::new(size.x, size.y * 0.8))
+        };
+        across = across.max(if upright { extent.x } else { extent.y });
+        drawn.push(Rect::from_min_size(corner, extent));
+        let top = if upright { at - size.y / 2.0 } else { corner.y };
+        painter.galley(egui::pos2(corner.x, top), galley, p.pencil);
+    }
+    (across, drawn)
 }
 
 /// Where the autoscale button sits: 4 px in from the frame's lower left.
@@ -814,44 +846,11 @@ pub fn show_plot(
     }
     #[cfg(test)]
     let mut drawn = ChartDrawn { outer: Some(outer), frame: Some(frame), ..ChartDrawn::default() };
-    // A label that would overlap one already drawn on its axis is left
-    // out: the levels come major first, so a major label never gives way.
-    let clear = |taken: &[(f32, f32)], from: f32, to: f32| taken.iter().all(|&(a, b)| to <= a || from >= b);
-    let mut taken: Vec<(f32, f32)> = Vec::new();
-    let mut widest: f32 = 0.0;
-    for (y, text) in y_ticks.levels.iter().flatten() {
-        let Some(text) = text else { continue };
-        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
-        let size = galley.size();
-        let half = (size.y * 0.8).ceil() / 2.0;
-        if y - half < frame.top() - 0.5 || y + half > frame.bottom() + 0.5 || !clear(&taken, y - half, y + half) {
-            continue;
-        }
-        taken.push((y - half, y + half));
-        // As wide as Qt lays the label out, right-aligned at the offset.
-        let width = measure(text).x;
-        widest = widest.max(width);
-        let left = frame.left() - TICK_OFFSET[0] - width;
-        #[cfg(test)]
-        drawn.y_labels.push(Rect::from_min_max(egui::pos2(left, y - half), egui::pos2(left + width, y + half)));
-        painter.galley(egui::pos2(left, y - size.y / 2.0), galley, p.pencil);
-    }
-    let mut taken: Vec<(f32, f32)> = Vec::new();
-    let mut tallest: f32 = 0.0;
-    for (x, text) in x_ticks.levels.iter().flatten() {
-        let Some(text) = text else { continue };
-        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
-        let size = galley.size();
-        let (from, to) = (x - size.x / 2.0, x + size.x / 2.0);
-        if from < frame.left() - 0.5 || to > frame.right() + 0.5 || !clear(&taken, from, to) {
-            continue;
-        }
-        taken.push((from, to));
-        tallest = tallest.max(size.y * 0.8);
-        let top = frame.bottom() + TICK_OFFSET[1] + 0.5;
-        #[cfg(test)]
-        drawn.x_labels.push(Rect::from_min_max(egui::pos2(from, top), egui::pos2(to, top + size.y * 0.8)));
-        painter.galley(egui::pos2(from, top), galley, p.pencil);
+    let [y_labels, x_labels] = [(&y_ticks, true), (&x_ticks, false)].map(|(ticks, upright)| paint_tick_labels(&painter, p, frame, ticks, upright, &tick_font, &measure));
+    #[cfg(test)]
+    {
+        drawn.y_labels = y_labels.1;
+        drawn.x_labels = x_labels.1;
     }
     let label_font = egui::FontId::proportional(typeface::BASE);
     if !axes.x_label.is_empty() {
@@ -890,8 +889,8 @@ pub fn show_plot(
     {
         view.drawn = drawn;
     }
-    let left_text = axes::text_space(view.left_text, widest);
-    let bottom_text = axes::text_space(view.bottom_text, tallest.max(18.0));
+    let left_text = axes::text_space(view.left_text, y_labels.0);
+    let bottom_text = axes::text_space(view.bottom_text, x_labels.0.max(18.0));
     if (left_text, bottom_text) != (view.left_text, view.bottom_text) {
         view.left_text = left_text;
         view.bottom_text = bottom_text;

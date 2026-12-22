@@ -194,6 +194,36 @@ pub fn labelled_levels(labels: &[Vec<(f32, bool)>], length: f32) -> usize {
     labels.len().min(3)
 }
 
+/// The stretches of an axis its labels take. Labels are offered in the
+/// order they matter: one closer than the gap to a label already placed is
+/// left out.
+pub struct Taken {
+    gap: f32,
+    stretches: Vec<(f32, f32)>,
+}
+
+impl Taken {
+    /// Nothing yet, of labels at least `gap` apart.
+    pub fn new(gap: f32) -> Self {
+        Taken { gap, stretches: Vec::new() }
+    }
+
+    /// Whether a label from `from` to `to` keeps clear of those placed.
+    pub fn clear(&self, from: f32, to: f32) -> bool {
+        self.stretches.iter().all(|&(a, b)| to + self.gap <= a || from >= b + self.gap)
+    }
+
+    /// Places a label from `from` to `to` where it keeps clear of those
+    /// placed; returns whether it does.
+    pub fn place(&mut self, from: f32, to: f32) -> bool {
+        let clear = self.clear(from, to);
+        if clear {
+            self.stretches.push((from, to));
+        }
+        clear
+    }
+}
+
 /// The space an axis keeps for its tick labels: it grows to the widest
 /// label and shrinks only when that is 10 px narrower.
 pub fn text_space(current: f32, measured: f32) -> f32 {
@@ -281,6 +311,20 @@ mod tests {
         assert_eq!(labelled_levels(&[major.clone(), minor.clone(), vec![(20.0, true); 40]], 415.0), 2);
         let all_fit: Vec<(f32, bool)> = major.iter().map(|m| (m.0, true)).collect();
         assert_eq!(labelled_levels(&[all_fit, minor, vec![(20.0, true); 40]], 415.0), 1);
+    }
+
+    /// A label gives way to those placed before it, on either side of them,
+    /// where it is closer than the gap; one exactly the gap away stays, and
+    /// one left out takes no room.
+    #[test]
+    fn a_label_gives_way_to_those_placed() {
+        let mut taken = Taken::new(6.0);
+        assert!(taken.place(100.0, 120.0));
+        assert!(!taken.place(125.0, 140.0) && !taken.place(80.0, 95.0) && !taken.place(105.0, 110.0) && !taken.place(90.0, 130.0));
+        assert!(taken.place(126.0, 140.0) && taken.place(80.0, 94.0));
+        assert!(!taken.clear(145.0, 145.0) && taken.clear(146.0, 146.0));
+        let mut touching = Taken::new(0.0);
+        assert!(touching.place(0.0, 10.0) && touching.place(10.0, 20.0) && !touching.place(19.0, 30.0));
     }
 
     #[test]
