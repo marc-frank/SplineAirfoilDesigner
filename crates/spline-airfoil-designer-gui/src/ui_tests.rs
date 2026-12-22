@@ -5770,6 +5770,60 @@ fn the_load_windows_tables_take_the_same_keys() {
     assert_eq!(bars(&h), before);
 }
 
+/// An airfoil with too few points for the Sections value in the settings
+/// column loads all the same, among several files, alone and pasted: it
+/// shows in one section, and the fit says why it cannot cut it. Points
+/// that are no outline at all are still refused (review finding 195).
+#[test]
+fn an_airfoil_loads_whatever_sections_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |name: &str| {
+        let upper = [(1.0, 0.0), (0.6, 0.05), (0.2, 0.06)];
+        let lower = (0..=10).map(|i| f64::from(i) / 10.0).map(|x| (x, -0.2 * x * (1.0 - x)));
+        let lines: String = upper.into_iter().chain(lower).map(|(x, y): (f64, f64)| format!("{x:.4} {y:.4}\n")).collect();
+        format!("{name}\n{lines}")
+    };
+    let paths = ["a.dat", "b.dat"].map(|n| dir.path().join(n));
+    for path in &paths {
+        std::fs::write(path, text(&path.file_stem().unwrap().to_string_lossy())).unwrap();
+    }
+    let enter = |h: &mut Harness<'static, App>| {
+        h.run_steps(3);
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(3);
+    };
+    let made = || {
+        let mut h = harness();
+        h.state_mut().settings.sections.value.set(8);
+        h.run_steps(2);
+        h
+    };
+    let mut h = made();
+    h.state_mut().open_airfoil_paths(&paths);
+    enter(&mut h);
+    assert_eq!(h.state().status, "Loaded 2 airfoils");
+    assert_eq!(h.state().projects.airfoils().len(), 2);
+    assert_eq!(h.state().settings.sections.value.value, 8, "the setting stays");
+    h.state_mut().on_fit();
+    h.run_steps(2);
+    assert!(!h.state().fitting() && h.state().status.contains("section"), "{}", h.state().status);
+    // Alone, and pasted.
+    let mut h = made();
+    h.state_mut().open_path(&paths[0]);
+    enter(&mut h);
+    assert!(h.state().status.starts_with("Loaded a: "), "{}", h.state().status);
+    h.state_mut().paste_text(&text("t"));
+    enter(&mut h);
+    assert!(h.state().status.starts_with("Pasted t: "), "{}", h.state().status);
+    assert_eq!(h.state().projects.airfoils().len(), 2);
+    // One point makes no outline.
+    std::fs::write(&paths[0], "a\n1 0\n").unwrap();
+    h.state_mut().open_path(&paths[0]);
+    enter(&mut h);
+    assert!(h.state().status.starts_with("Cannot open a: "), "{}", h.state().status);
+    assert_eq!(h.state().projects.airfoils().len(), 2);
+}
+
 /// File > Open folder of airfoils takes every airfoil file of the folder,
 /// by name (not spline files, not other files); Cancel loads none, and an
 /// airfoil the project holds already is not added again. A folder without
