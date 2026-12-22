@@ -249,8 +249,8 @@ impl Fit {
     /// (`worst_point`, the first of equal ones). `curvature_extrema` counts
     /// along the chain, across junctions where the tangent is continuous and
     /// anew after a corner, so a peak on a junction counts; at a knot where
-    /// the curvature may jump (every knot of a quadratic) both its limits are
-    /// sampled. `inflections` counts the sign changes along the chain, each
+    /// the curvature or its slope may jump (every knot of a quadratic or a
+    /// cubic) both limits are sampled. `inflections` counts the sign changes along the chain, each
     /// placed at the raw sign flip nearest the middle of the stretch where
     /// the curvature is within rounding of zero, so a fit gives the same
     /// inflections from either end. The leading edge is looked for along the

@@ -21,15 +21,17 @@ use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
 
 /// The version of the curvature measuring a report's curvature measures
-/// are taken with ([`FairnessReport::version`]): 3 since the roughness is
-/// the integral it names
-/// ([`bspline_varpro::diagnostics::roughness`]). Version 2 integrated every
-/// knot span with one fixed 8-point rule, which a narrow peak of the
-/// integrand at a tight nose escaped, at times by many powers of ten; it
-/// was the first to refine the peaks of the curvature and of its slope
-/// between the samples ([`bspline_varpro::diagnostics::fairness`]). Version 1
-/// took the samples alone, and missed peaks narrower than a sample's step.
-pub const FAIRNESS_VERSION: u32 = 3;
+/// are taken with ([`FairnessReport::version`]): 4 since both limits of the
+/// curvature's slope are sampled at a knot where it may jump, as at every
+/// knot of a cubic. Version 3 was the first whose roughness is the integral
+/// it names ([`bspline_varpro::diagnostics::roughness`]). Version 2
+/// integrated every knot span with one fixed 8-point rule, which a narrow
+/// peak of the integrand at a tight nose escaped, at times by many powers of
+/// ten; it was the first to refine the peaks of the curvature and of its
+/// slope between the samples ([`bspline_varpro::diagnostics::fairness`]).
+/// Version 1 took the samples alone, and missed peaks narrower than a
+/// sample's step.
+pub const FAIRNESS_VERSION: u32 = 4;
 
 /// Curvature measures of a fit of degree 2 or more.
 #[derive(Debug, Clone, PartialEq)]
@@ -1137,16 +1139,22 @@ mod tests {
     /// Every figure is a size (|κ|, |Δκ|, |Δ dκ/ds|) or a count of places.
     #[test]
     fn curvature_measures_are_the_same_either_way_round() {
-        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("6409", true)
+        curvature_measures_are_the_same_reversed("6409", 5, 2, 12, 1);
+        // A cubic, whose dκ/ds jumps at every knot.
+        curvature_measures_are_the_same_reversed("2412", 3, 1, 20, 0);
+    }
+
+    fn curvature_measures_are_the_same_reversed(digits: &str, degree: usize, sections: usize, count: usize, inflections: usize) {
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new(digits, true)
             .unwrap()
             .points(41)
             .iter()
             .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
             .collect();
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
-        let config = SplineConfig { num_control_points: 12, ..Default::default() };
+        let config = SplineConfig { degree, num_sections: sections, num_control_points: count, ..Default::default() };
         let fitted = |points: Vec<Vec2>| {
-            let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca6409", "NACA 6409", 6).unwrap();
+            let airfoil = crate::geometry::AirfoilData::new(points, sections, digits, digits, 6).unwrap();
             let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
             (fit_report(&airfoil.sections, &fit, Some(6), None).fairness.unwrap(), fit.curves())
         };
@@ -1160,13 +1168,13 @@ mod tests {
                 ..c.clone()
             })
             .collect();
-        let (same, other) = (fairness_report(&curves, 5, 1.0).unwrap(), fairness_report(&reversed, 5, 1.0).unwrap());
+        let (same, other) = (fairness_report(&curves, degree, 1.0).unwrap(), fairness_report(&reversed, degree, 1.0).unwrap());
         for (a, b, exact) in [(&same, &other, true), (&f, &b, false)] {
             // The curves listed the other way measure to within rounding;
             // a fit of the file listed the other way to within the fit.
             let rel = if exact { 1e-9 } else { 1e-3 };
             assert_eq!((a.curvature_extrema, a.inflections), (b.curvature_extrema, b.inflections));
-            assert_eq!(a.inflections, Some(1), "the lower side turns concave");
+            assert_eq!(a.inflections, Some(inflections), "{digits}");
             assert!(close(a.max_curvature, b.max_curvature, rel) && close(a.max_curvature_slope, b.max_curvature_slope, rel), "{a:?} {b:?}");
             assert!(close(a.roughness, b.roughness, rel) && close(a.leading_edge_radius.unwrap(), b.leading_edge_radius.unwrap(), rel), "{a:?} {b:?}");
             assert_eq!(a.junctions.len(), b.junctions.len());
