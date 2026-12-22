@@ -196,7 +196,8 @@ data it fits, so a point beside the curve is a deviation worth seeing.
 
 **Compared runs** (`compare.rs`): the selected rows other than the shown
 run that hold a fit of its airfoil (runs, and searches through the fit
-they ended on); selecting is comparing. At most three are drawn, the
+they ended on; a search and that fit's own row, both selected, are one
+run, named by its own row); selecting is comparing. At most three are drawn, the
 three nearest the shown row in the log (on a tie the one above), and the
 key says "3 of 5 selected runs drawn" when there are more. Each is a thin
 phantom pencil line 1.25 wide under the shown curve, labelled "run 9410"
