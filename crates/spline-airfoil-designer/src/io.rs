@@ -585,14 +585,16 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     };
     dedup(&mut keep, &mut report);
 
-    // The outline twice: the points from the first return to the start on repeat the start.
+    // The outline twice or more: the points from the first return to the start on repeat the start.
     let n = keep.len();
     if let Some(p) = (2..n.saturating_sub(2)).find(|&p| same(keep[p], keep[0]) && (0..n - p).all(|i| same(keep[i + p], keep[i]))) {
         // Where the copies share the point they meet at (a closed outline,
         // its seam merged above) the first one ends with it. An outline
         // whose ends differ is whole before it: the point there is the
-        // second copy's first, and would close the open trailing edge.
-        let first = if n == 2 * p { p } else { p + 1 };
+        // second copy's first, and would close the open trailing edge. So
+        // copies of an open outline have a multiple of its points, copies
+        // of a closed one a point more.
+        let first = if n % p == 0 { p } else { p + 1 };
         found(&mut report, Mistake::RepeatedOutline { points: n - first }, keep[first..].to_vec());
         keep.truncate(first);
     }
@@ -1576,6 +1578,13 @@ mod tests {
         let twice: Vec<Vec2> = open.iter().chain(&open).copied().collect();
         let (pts, c) = clean_outline(twice);
         assert_eq!((pts, c.removed_by(|m| matches!(m, Mistake::RepeatedOutline { .. }))), (open.clone(), open.len()));
+        // Three and four times, open and closed (review finding 221).
+        for times in [3, 4] {
+            for one in [&open, &good] {
+                let (pts, _) = clean_outline(one.repeat(times));
+                assert_eq!(&pts, one, "{times} times");
+            }
+        }
         // A far point between two copies of the leading edge (e850).
         let (pts, c) = with(&|v| v.splice(le + 1..le + 1, [p(1.006, -0.0015), v[le]]).for_each(drop));
         assert_eq!((pts, c.removed_by(|m| *m == Mistake::Spike), c.removed_by(|m| matches!(m, Mistake::Repeated { .. }))), (good.clone(), 1, 1));
