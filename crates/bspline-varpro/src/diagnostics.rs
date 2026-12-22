@@ -3,7 +3,6 @@
 
 use crate::basis::{basis_derivatives, distinct, find_span, linspace, runs};
 use crate::curve::{cross, curvature_and_slope};
-use crate::chain::largest_extent;
 use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
@@ -594,7 +593,8 @@ pub struct Fairness {
 }
 
 /// Fairness of a chain. Curvature reversals smaller than 1e-5 of the
-/// largest curvature, or at the level of rounding noise, are not counted.
+/// largest curvature, or than what rounding can make of the curvature of
+/// one of the samples ([`rounding_at`]), are not counted.
 /// The largest curvature and the largest slope of the curvature are
 /// refined between the samples: every peak of `|dκ/ds|` the samples show
 /// ([`largest_between`]), and every peak of `|κ|` they show where it rises
@@ -606,34 +606,16 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
     let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let roughness = curves.iter().map(roughness).sum();
     let mut max_curvature_slope: f64 = 0.0;
-    let noise = rounding_of_curvature(curves) / size_of(curves);
     for (curve, grid) in curves.iter().zip(&grids) {
         let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
         let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
         max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
-        for j in peaks(grid, &slopes, noise) {
+        for j in peaks(grid, &slopes) {
             let (lo, hi) = bracket(grid, j);
             max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi).1);
         }
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
-}
-
-/// The largest extent of the control points of a chain, 1 where it has
-/// none: the size its rounding is measured against.
-fn size_of(curves: &[BSpline]) -> f64 {
-    let size = largest_extent(curves.iter().flat_map(|c| &c.control_points));
-    if size == 0.0 {
-        1.0
-    } else {
-        size
-    }
-}
-
-/// The curvature below which a chain's is rounding noise: 1000 machine
-/// epsilons over its size.
-fn rounding_of_curvature(curves: &[BSpline]) -> f64 {
-    1e3 * f64::EPSILON / size_of(curves)
 }
 
 /// How closely [`roughness`] takes its integral: the sum of the error
@@ -808,18 +790,22 @@ fn speed_minima(curve: &BSpline, a: f64, b: f64) -> Vec<f64> {
 /// both limits at a knot where it or its slope may jump,
 /// [`curvature_grid`]) and at
 /// the peaks of `|κ|` refined between those samples ([`with_peaks`]), the
-/// smallest reversal that counts as an extremum (a 1e-5 part of the
-/// largest curvature, above rounding) and that largest curvature.
+/// smallest reversal that counts as an extremum and that largest
+/// curvature. The smallest reversal is a 1e-5 part of the largest
+/// curvature, or the largest rounding of the curvature at a sample
+/// ([`rounding_at`]) where that is more, as on a straight chain.
 #[allow(clippy::type_complexity)]
 fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
     const MIN_AMPLITUDE: f64 = 1e-5;
-    let noise = rounding_of_curvature(curves);
+    let unit = control_point_rounding(curves, curves);
+    let mut noise: f64 = 0.0;
     let (grids, kappas): (Vec<Vec<Sample>>, Vec<Vec<f64>>) = curves
         .iter()
         .map(|c| {
             let grid = curvature_grid(c, 64);
             let kappa = grid.iter().map(|&x| curvature_at(c, x)).collect();
-            with_peaks(c, grid, kappa, noise)
+            noise = grid.iter().map(|&x| rounding_at(c, x, unit)[1]).filter(|r| r.is_finite()).fold(noise, f64::max);
+            with_peaks(c, grid, kappa)
         })
         .unzip();
     let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NEG_INFINITY, f64::max);
@@ -827,18 +813,18 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f6
     (grids, kappas, threshold, max_curvature)
 }
 
-/// The samples of a curve whose value peaks above `noise`: larger than
+/// The samples of a curve whose value, a size, peaks: above 0, larger than
 /// the one before it and at least the one after it, so that two equal
 /// samples are one peak. The other side's sample at a knot sampled from
 /// both sides is none of the two: it is no step away, and a peak may lie on
 /// either side of the knot.
-fn peaks(grid: &[Sample], values: &[f64], noise: f64) -> Vec<usize> {
+fn peaks(grid: &[Sample], values: &[f64]) -> Vec<usize> {
     let apart = |i: usize, j: usize| grid[i].0 != grid[j].0;
     (0..values.len())
         .filter(|&j| {
             let above_before = j == 0 || !apart(j - 1, j) || values[j] > values[j - 1];
             let above_after = j + 1 == values.len() || !apart(j, j + 1) || values[j] >= values[j + 1];
-            values[j] > noise && above_before && above_after
+            values[j] > 0.0 && above_before && above_after
         })
         .collect()
 }
@@ -854,21 +840,21 @@ fn bracket(grid: &[Sample], j: usize) -> (f64, f64) {
     (lo, hi)
 }
 
-/// The samples of a curve with every peak of `|κ|` above `noise` refined
+/// The samples of a curve with every peak of `|κ|` refined
 /// between the samples beside it ([`bracket`]) and added in its place
 /// where it is larger than its sample: a peak narrower than a step of the
 /// grid is otherwise cut off. The peak is where `|κ|` turns from rising to
 /// falling, found by bisection on the sign of its slope where it rises
 /// beside the sample before and falls beside the one after (seen from
 /// between them); else the sample stays the peak.
-fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>, noise: f64) -> (Vec<Sample>, Vec<f64>) {
+fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>) -> (Vec<Sample>, Vec<f64>) {
     let size: Vec<f64> = kappa.iter().map(|k| k.abs()).collect();
     let rising = |d: &[Vec2]| {
         let (k, slope) = curvature_and_slope(d[1], d[2], d[3]);
         (k * slope, k)
     };
     let mut added: Vec<(usize, Sample, f64)> = Vec::new();
-    for j in peaks(&grid, &size, noise) {
+    for j in peaks(&grid, &size) {
         let (lo, hi) = bracket(&grid, j);
         if !(rising(&curve.derivatives(lo, 3)).0 > 0.0 && rising(&curve.left_derivatives(hi, 3)).0 < 0.0) {
             continue;
@@ -1307,54 +1293,66 @@ pub fn resolved_junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
         .collect()
 }
 
-/// How large rounding alone can make each measure of [`junctions`], where
-/// the curves themselves join without a jump: to first order, what an error
-/// in the control points does to it.
+/// What each control point of `some` curves of the chain `curves` is known
+/// to, `N ε M`: the control points were solved for, mixed and moved
+/// together. `M` is the farthest control point of the chain from the origin
+/// (the rounding of a point at the origin is that of the numbers it was
+/// computed from), `N` the number of control points of `some`, the growth of
+/// the backward error of a linear solve in as many unknowns (the `N ε` by
+/// which a matrix's rank is judged), which also covers a mix's knot
+/// insertions, fewer than `N`.
+fn control_point_rounding(some: &[BSpline], curves: &[BSpline]) -> f64 {
+    let count: usize = some.iter().map(|c| c.control_points.len()).sum();
+    let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
+    count as f64 * f64::EPSILON * size
+}
+
+/// How large rounding alone can make the change of the tangent's angle, of
+/// `κ` and of `dκ/ds` of a curve at a sample, from its side, where the
+/// control points are known to `unit`: to first order.
 ///
-/// The control points were solved for, mixed and moved together, so each is
-/// known to `N ε M`: `M` the farthest control point of the chain from the
-/// origin (the rounding of a point at the origin is that of the numbers it
-/// was computed from), `N` the number of control points of the two curves,
-/// the growth of the backward error of a linear solve in as many unknowns
-/// (the `N ε` by which a matrix's rank is judged), which also covers a
-/// mix's knot insertions, fewer than `N`. The `r`-th derivative at the
-/// junction is `Σ c_j P_j`, its coefficients of size `p!/(p - r)!` over the
-/// knot spans there to the power `r`, so it is known to
-/// `e_r = N ε M Σ|c_j|`. The angle, `κ` and `dκ/ds` then follow by their
-/// derivatives with respect to `C'`, `C''` and `C'''`, both sides' errors
-/// added. So the bound scales with the curve, and grows with the curvature
+/// The `r`-th derivative is `Σ c_j P_j`, its coefficients of size
+/// `p!/(p - r)!` over the knot spans there to the power `r`, so it is known
+/// to `e_r = unit Σ|c_j|`. The angle, `κ` and `dκ/ds` then follow by their
+/// derivatives with respect to `C'`, `C''` and `C'''`. So the bound scales
+/// with the curve, and grows with the curvature, with the number of spans
 /// and as the curve slows down (a sharp leading edge).
 ///
 /// Where the speed `|C'|` itself is within its rounding the curve has no
-/// direction there, and the bounds but the gap's are no numbers.
+/// direction, and the bounds are no numbers.
+fn rounding_at(curve: &BSpline, (u, left): Sample, unit: f64) -> [f64; 3] {
+    let span = if left { curve.left_span(u) } else { find_span(&curve.knots, curve.degree, u) };
+    let basis = basis_derivatives(&curve.knots, curve.degree, span, u, 3);
+    let points = &curve.control_points[span - curve.degree..=span];
+    let d: [Vec2; 4] = std::array::from_fn(|r| points.iter().zip(&basis[r]).map(|(p, &c)| p * c).sum());
+    let [_, e1, e2, e3] = std::array::from_fn(|r| unit * basis[r].iter().map(|c| c.abs()).sum::<f64>());
+    let v = d[1].norm();
+    if v <= e1 {
+        return [f64::NAN; 3];
+    }
+    // κ = a/v³ and dκ/ds = b/v⁴ - 3ac/v⁶, with a = C' × C'',
+    // b = C' × C''' and c = C' · C''; a and c have the same error.
+    let (a, b, c) = (cross(d[1], d[2]).abs(), cross(d[1], d[3]).abs(), d[1].dot(&d[2]).abs());
+    let (ea, eb) = (d[2].norm() * e1 + v * e2, d[3].norm() * e1 + v * e3);
+    [
+        e1 / v,
+        ea / v.powi(3) + 3.0 * a * e1 / v.powi(4),
+        eb / v.powi(4) + 4.0 * b * e1 / v.powi(5) + 3.0 * (a + c) * ea / v.powi(6) + 18.0 * a * c * e1 / v.powi(7),
+    ]
+}
+
+/// How large rounding alone can make each measure of [`junctions`], where
+/// the curves themselves join without a jump: what the control points of
+/// the two are known to ([`control_point_rounding`]) makes of the gap, and
+/// both sides' [`rounding_at`] added. Where a side has no direction the
+/// bounds but the gap's are no numbers.
 fn junction_rounding(curves: &[BSpline]) -> Vec<JunctionMeasure> {
-    let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
-    let side = |curve: &BSpline, u: f64, unit: f64| {
-        let span = find_span(&curve.knots, curve.degree, u);
-        let basis = basis_derivatives(&curve.knots, curve.degree, span, u, 3);
-        let points = &curve.control_points[span - curve.degree..=span];
-        let d: [Vec2; 4] = std::array::from_fn(|r| points.iter().zip(&basis[r]).map(|(p, &c)| p * c).sum());
-        let [_, e1, e2, e3] = std::array::from_fn(|r| unit * basis[r].iter().map(|c| c.abs()).sum::<f64>());
-        let v = d[1].norm();
-        if v <= e1 {
-            return [f64::NAN; 3];
-        }
-        // κ = a/v³ and dκ/ds = b/v⁴ - 3ac/v⁶, with a = C' × C'',
-        // b = C' × C''' and c = C' · C''; a and c have the same error.
-        let (a, b, c) = (cross(d[1], d[2]).abs(), cross(d[1], d[3]).abs(), d[1].dot(&d[2]).abs());
-        let (ea, eb) = (d[2].norm() * e1 + v * e2, d[3].norm() * e1 + v * e3);
-        [
-            e1 / v,
-            ea / v.powi(3) + 3.0 * a * e1 / v.powi(4),
-            eb / v.powi(4) + 4.0 * b * e1 / v.powi(5) + 3.0 * (a + c) * ea / v.powi(6) + 18.0 * a * c * e1 / v.powi(7),
-        ]
-    };
     curves
         .windows(2)
         .map(|w| {
+            let unit = control_point_rounding(w, curves);
             let (a, b) = (&w[0], &w[1]);
-            let unit = (a.control_points.len() + b.control_points.len()) as f64 * f64::EPSILON * size;
-            let (x, y) = (side(a, a.knots[a.knots.len() - 1], unit), side(b, b.knots[0], unit));
+            let (x, y) = (rounding_at(a, (a.knots[a.knots.len() - 1], false), unit), rounding_at(b, (b.knots[0], false), unit));
             JunctionMeasure {
                 gap: 2.0 * unit,
                 tangent_angle: x[0] + y[0],
