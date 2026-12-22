@@ -801,6 +801,15 @@ fn is_point_counts(p: Vec2) -> bool {
     p.x >= 2.0 && p.y >= 2.0 && p.x == p.x.trunc() && p.y == p.y.trunc()
 }
 
+/// The points of `rows` without those far off the outline ([`far_off`]): a
+/// first row is judged by the box of these, which an end-of-data mark after
+/// the outline does not widen.
+fn near_points(rows: &[Row]) -> Vec<Vec2> {
+    let points: Vec<Vec2> = rows.iter().map(|r| r.point).collect();
+    let far = far_off(&points).concat();
+    (0..points.len()).filter(|i| !far.contains(i)).map(|i| points[i]).collect()
+}
+
 /// Point counts that roughly match the rows after them, which start at the
 /// leading edge (a Selig file starts at the trailing edge).
 fn is_lednicer(rows: &[Row]) -> bool {
@@ -811,9 +820,9 @@ fn is_lednicer(rows: &[Row]) -> bool {
     if (rows[0].point.x + rows[0].point.y - n as f64).abs() > (n / 10).max(2) as f64 {
         return false;
     }
-    let xs: Vec<f64> = rows[1..].iter().map(|r| r.point.x).collect();
-    let (lo, hi) = xs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &x| (l.min(x), h.max(x)));
-    xs[0] - lo < hi - xs[0]
+    let (lo, hi) = near_points(&rows[1..]).iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(q.x), h.max(q.x)));
+    let first = rows[1].point.x;
+    first - lo < hi - first
 }
 
 /// A first row far outside the box of the others: a name that reads as
@@ -822,7 +831,7 @@ fn is_stray_first_row(rows: &[Row]) -> bool {
     if rows.len() <= 4 {
         return false;
     }
-    let rest: Vec<Vec2> = rows[1..].iter().map(|r| r.point).collect();
+    let rest = near_points(&rows[1..]);
     let lo = rest.iter().fold(Vec2::repeat(f64::INFINITY), |m, p| m.inf(p));
     let hi = rest.iter().fold(Vec2::repeat(f64::NEG_INFINITY), |m, p| m.sup(p));
     let margin = 0.5 * (hi.x - lo.x).max(hi.y - lo.y);
@@ -1969,6 +1978,24 @@ mod tests {
         let mistyped = parse(&file(35, 35, "\n", &|rows| rows[30].x = 9.9));
         assert_eq!(mistyped.read_points.len(), 69);
         assert_eq!(mistyped.read_points.iter().position(|q| q.x == 9.9), Some(4));
+    }
+
+    /// A mark far off the outline does not widen the box a first row that
+    /// reads as numbers is judged by: `0012 64` stays the name, also where
+    /// its numbers add up to the points as a Lednicer header's would
+    /// (review finding 818).
+    #[test]
+    fn an_end_mark_leaves_a_name_of_numbers_the_name() {
+        for n in [15, 37] {
+            let outline = text_of(&naca0012_of(n), 5);
+            let points = outline.split_once('\n').unwrap().1;
+            for mark in ["", "999 999\n", "9.99E+02 9.99E+02\n"] {
+                let a = parse(&format!("0012 64\n{points}{mark}"));
+                assert_eq!(a.name.as_deref(), Some("0012 64"), "{n} {mark:?}");
+                assert_eq!(a.coords, parse(&outline).coords, "{n} {mark:?}");
+                assert_eq!(a.read_points.len(), 2 * n + 1 + usize::from(!mark.is_empty()), "{n} {mark:?}");
+            }
+        }
     }
 
     #[test]
