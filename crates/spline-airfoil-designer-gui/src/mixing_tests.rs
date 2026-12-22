@@ -4765,6 +4765,17 @@ fn a_short_sheet_has_the_trace_as_a_tab() {
     h.get_by_label("Profile").click();
     h.run_steps(3);
     assert!(h.state().regions.trace.is_none() && h.state().regions.profile.height() > 1.0);
+    // With room for the trace under the profile the tab is gone, and the
+    // sheet is back on the profile: short again, it shows the profile, as
+    // Fitting's does (review finding 454).
+    h.get_by_label("Trace").click();
+    h.run_steps(3);
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(4);
+    assert!(!h.state().regions.trace_tab && h.state().regions.trace.is_some());
+    h.set_size(egui::vec2(1200.0, 520.0));
+    h.run_steps(4);
+    assert!(h.state().regions.trace_tab && h.state().regions.trace.is_none(), "the profile, not the Trace tab");
 }
 
 /// In Mixing the menu items of what only Fitting shows (its airfoil, the
