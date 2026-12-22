@@ -15717,7 +15717,10 @@ fn point_selection_goes_between_all_three_views() {
     assert!(h.state().explorer.points_rect.contains(cell.center()), "the row is revealed");
     // A different table row replaces it without expanding a cell into
     // a whole-row copy selection.
-    let i = (0..rows.len()).find(|&i| i != 35 && !rects_of(&h, &rows[i].join(" ")).is_empty()).unwrap();
+    // (The first row in view can lie half under the heads: take one whole below them.)
+    let mut below = h.state().explorer.points_rect;
+    below.min.y += crate::theme::size::ROW_HEIGHT;
+    let i = (0..rows.len()).find(|&i| i != 35 && rects_of(&h, &rows[i].join(" ")).first().is_some_and(|r| below.contains_rect(*r))).unwrap();
     let cell = rects_of(&h, &rows[i].join(" "))[0];
     click_at(&mut h, cell.left() + 10.0, cell.center().y);
     h.run_steps(3);
