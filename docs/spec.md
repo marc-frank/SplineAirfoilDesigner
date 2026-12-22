@@ -286,7 +286,7 @@ Procedure:
 
 1. If `first_is_row` and not `is_lednicer(rows)` and (`is_lednicer(rows[1:])` or `is_stray_first_row(rows)`): `content_name = name_line` (unescaped full line) and drop `rows[0]`.
 2. If `is_lednicer(rows)`: `n_upper, n_lower = int(rows[0].x), int(rows[0].y)`; drop `rows[0]`; `coords = lednicer_to_selig(points of rows, n_upper, n_lower)`:
-   1. if `n_upper + n_lower != len(coords)`: `steps[i] = coords[i+1].x - coords[i].x`; `n_upper = (index of the first minimum of steps) + 1`;
+   1. if `n_upper + n_lower != len(coords)`: `steps[i] = coords[i+1].x - coords[i].x`; `n_upper = (index of the first minimum of steps) + 1`; [Rust: also where the counts add up but x does not step back at `n_upper`: `coords[n_upper].x >= coords[n_upper - 1].x`. Such a header counts the surfaces wrongly (e850-uiuc: 33 and 35 points said, 35 and 33 written), and Python, which took it, put the end of the upper surface after the nose.]
    2. `upper = coords[:n_upper]`, `lower = coords[n_upper:]`;
    3. if `lower` is non-empty and `lower[0] == upper[0]` exactly, drop `lower[0]`;
    4. result `reversed(upper) + lower`.

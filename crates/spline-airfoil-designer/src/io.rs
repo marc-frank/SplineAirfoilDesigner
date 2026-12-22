@@ -831,10 +831,13 @@ fn is_stray_first_row(rows: &[Row]) -> bool {
 }
 
 /// Lednicer surfaces (upper then lower, both from the leading edge) in
-/// Selig order; the leading-edge point once.
+/// Selig order; the leading-edge point once. The lower surface begins
+/// where the header's counts say, if they add up to the points and x steps
+/// back there, as it does from the trailing edge to the nose; else at the
+/// longest step back.
 fn lednicer_to_selig(coords: &[Vec2], n_upper: usize, n_lower: usize) -> Vec<usize> {
     let mut n_upper = n_upper;
-    if n_upper + n_lower != coords.len() {
+    if n_upper + n_lower != coords.len() || coords[n_upper].x >= coords[n_upper - 1].x {
         let steps: Vec<f64> = coords.windows(2).map(|w| w[1].x - w[0].x).collect();
         n_upper = (0..steps.len()).fold(0, |b, i| if steps[i] < steps[b] { i } else { b }) + 1;
     }
@@ -1936,6 +1939,36 @@ mod tests {
         for shape in shapes {
             assert_eq!(clean_outline(shape.clone()), (shape.clone(), Cleanup::default()), "{shape:?}");
         }
+    }
+
+    /// A Lednicer header whose counts add up to the points but split them
+    /// where the list runs on does not say where the lower surface begins:
+    /// the step back to the nose does, with a blank line there or without
+    /// (e850-uiuc: 33 and 35 points said, 35 and 33 written). A header that
+    /// splits them at a step back is taken, also where a mistyped point
+    /// makes a longer one.
+    #[test]
+    fn a_lednicer_header_with_wrong_counts_does_not_split_the_surfaces() {
+        let good = naca0012_of(34);
+        let file = |upper: usize, lower: usize, between: &str, edit: &dyn Fn(&mut Vec<Vec2>)| {
+            let mut rows: Vec<Vec2> = good[..=34].iter().rev().chain(&good[34..]).copied().collect();
+            edit(&mut rows);
+            let lines: Vec<String> = rows.iter().map(|q| format!("{:.6} {:.6}\n", q.x, q.y)).collect();
+            format!("t\n{upper} {lower}\n\n{}{between}{}", lines[..35].concat(), lines[35..].concat())
+        };
+        let right = parse(&file(35, 35, "\n", &|_| ()));
+        assert_eq!(right.coords.len(), 69);
+        assert!(right.coords.iter().zip(&good).all(|(a, b)| (a - b).norm() < 1e-5) && !right.cleanup.any());
+        for (upper, lower) in [(33, 37), (34, 36), (36, 34), (37, 33)] {
+            for between in ["\n", ""] {
+                let a = parse(&file(upper, lower, between, &|_| ()));
+                assert_eq!((&a.coords, a.cleanup.any()), (&right.coords, false), "{upper} {lower} {between:?}");
+            }
+        }
+        // An x near the tail mistyped as 9.9: a longer step back than the one to the nose.
+        let mistyped = parse(&file(35, 35, "\n", &|rows| rows[30].x = 9.9));
+        assert_eq!(mistyped.read_points.len(), 69);
+        assert_eq!(mistyped.read_points.iter().position(|q| q.x == 9.9), Some(4));
     }
 
     #[test]
