@@ -1454,7 +1454,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   is plotted run by run while it is the log's view): zoomed or panned by
   the user it stays so while the batch adds points on the same axes, and
   its autoscale button (or a double-click) shows every point again and
-  follows them. A tolerance search on its own adds its fits at its end, at
+  follows them. The same holds while a tolerance search adds its refits. A
+  tolerance search on its own adds its fits to the log at its end, at
   once, as one closed row: it is no batch.
 
 ### The Mixing view (`mixing.rs`, `mix_sheet.rs`)

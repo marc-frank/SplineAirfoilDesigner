@@ -2991,10 +2991,6 @@ pub struct ComparisonPlot {
     pub drawn_points: Vec<(usize, Pos2)>,
     /// Where the best fit's label stands, as last drawn.
     pub drawn_best: Option<Rect>,
-    /// A job of several fits adds the points (the log follows it): a view the
-    /// user zoomed or panned stays where they put it while the axes stay,
-    /// and autoscale shows every point again and follows them.
-    pub hold_moved: bool,
     /// The axes the points were last set on: their titles and scales.
     set_on: Option<(String, String, bool, bool)>,
 }
@@ -3037,12 +3033,11 @@ pub enum ChartPick {
 const PICK_RADIUS: f32 = 8.0;
 
 impl ComparisonPlot {
-    pub fn set(&mut self, points: Vec<[f64; 2]>, connected: bool) {
-        self.set_planned(points, connected, None);
-    }
-
     /// The points with a sweep's plan (or none): the view takes in both.
-    pub fn set_planned(&mut self, points: Vec<[f64; 2]>, connected: bool, plan: Option<SweepPlan>) {
+    /// `hold`: a running job adds the points one after another, so a view
+    /// the user zoomed or panned stays where they put it while the axes
+    /// stay, and autoscale shows every point again and follows them.
+    pub fn set(&mut self, points: Vec<[f64; 2]>, connected: bool, plan: Option<SweepPlan>, hold: bool) {
         self.points = points;
         self.connected = connected;
         self.plan = plan;
@@ -3062,7 +3057,7 @@ impl ComparisonPlot {
         let planned: Vec<[f64; 2]> = plan_xs.map(|x| [if lx { x.log10() } else { x }, low.unwrap_or(0.0)]).collect();
         let bounds = bounds_of(logged.into_iter().chain(planned));
         let axes = Some((self.x_label.clone(), self.y_label.clone(), lx, ly));
-        if self.hold_moved && !self.view.follow && axes == self.set_on {
+        if hold && !self.view.follow && axes == self.set_on {
             self.view.hold(bounds);
         } else {
             self.view.fit(bounds);

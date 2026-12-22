@@ -21127,3 +21127,42 @@ fn a_finished_curve_stays_while_the_next_fit_of_its_airfoil_runs() {
         h.run_steps(2);
     }
 }
+
+/// The first refit of a tolerance search fits the chart to its points; from
+/// then on a view the user zoomed stays while refits come (review finding 300).
+#[test]
+fn a_search_keeps_the_view_zoomed_in_its_chart() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_live_mode(crate::job::LiveMode::Detailed);
+    h.state_mut().set_log_view(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 2e-6);
+        s.control_points.value.set(8);
+    }
+    h.run_steps(2);
+    h.state_mut().comparison.view.hold(None);
+    h.state_mut().on_fit();
+    let until = |h: &mut Harness<'static, App>, refits: usize| {
+        for _ in 0..60_000 {
+            h.step();
+            assert!(h.state().fitting(), "the search ended before {refits} refits");
+            if h.state().comparison.points.len() >= refits {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("the search never made {refits} refits");
+    };
+    until(&mut h, 1);
+    assert!(h.state().comparison.view.follow, "the range is of the search's points");
+    h.state_mut().comparison.view.hold(None);
+    h.step();
+    let (shown, refits) = (h.state().comparison.view.shown, h.state().comparison.points.len());
+    until(&mut h, refits + 1);
+    h.step();
+    assert!(!h.state().comparison.view.follow, "the user's view stays");
+    assert_eq!(h.state().comparison.view.shown, shown);
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}

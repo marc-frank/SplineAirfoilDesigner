@@ -1453,8 +1453,7 @@ impl App {
         c.y_ticks = y_ticks;
         drop(labels_span);
         let set_span = crate::perf::span("refresh.set");
-        c.hold_moved = self.explorer.follow.active();
-        c.set(xy.iter().map(|p| p.1).collect(), x_axis == XAxis::Sorted);
+        c.set(xy.iter().map(|p| p.1).collect(), x_axis == XAxis::Sorted, None, self.explorer.follow.active());
         // Runs that differ only in the setting along x are a series (a
         // sweep's), and the fits of a search are one: each is joined by a
         // line. Along a result, or sorted, nothing is.
