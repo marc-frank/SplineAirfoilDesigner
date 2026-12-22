@@ -854,10 +854,15 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
 /// Whether the widget with the keys is one of this `ui`'s layer (a window
 /// inside the main window has the keys).
 fn widget_has_keys(ui: &Ui) -> bool {
-    let Some(id) = ui.memory(|m| m.focused()) else { return false };
-    // Its layer alone: on a click elsewhere, reading a control's response
-    // takes the keys from it, also where they were given to it since.
-    ui.ctx().viewport(|v| v.this_pass.widgets.get(id).or_else(|| v.prev_pass.widgets.get(id)).is_some_and(|w| w.layer_id == ui.layer_id()))
+    layer_with_keys(ui.ctx()) == Some(ui.layer_id())
+}
+
+/// The layer of the widget with the keys. (Its layer alone: on a click
+/// elsewhere, reading a control's response takes the keys from it, also
+/// where they were given to it since.)
+pub(crate) fn layer_with_keys(ctx: &egui::Context) -> Option<egui::LayerId> {
+    let id = ctx.memory(|m| m.focused())?;
+    ctx.viewport(|v| v.this_pass.widgets.get(id).or_else(|| v.prev_pass.widgets.get(id)).map(|w| w.layer_id))
 }
 
 /// A dialog in a window of its own, `width` wide; its height follows the

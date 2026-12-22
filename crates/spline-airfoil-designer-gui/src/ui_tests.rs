@@ -4508,6 +4508,18 @@ fn fit_all_and_fit_selected_wait_for_a_number_that_can_be_read() {
         assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "{item} from {menu:?}: the text stays, with the keys");
         assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "{item} from {menu:?}: and its reason");
     }
+    // The menu's items have the keys while it is open, under the pointer
+    // or by the arrows; closed with nothing chosen, the field has them.
+    open(&mut h, "Fit");
+    let at = rects_of(&h, "Fit all 2 airfoils")[0].center();
+    hover_at(&mut h, at);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), false), "the menu has the keys");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the menu closed");
     assert_eq!(h.state().settings.control_points.value.value, 10);
     // A number it reads, typed in its place: Fit all fits it.
     type_over(&mut h, "Control points", "12");
@@ -23253,4 +23265,47 @@ fn shown_columns_stays_open_to_choose_several() {
     h.get_by_label("Reset column order").click();
     h.run_steps(3);
     assert!(!egui::Popup::is_any_open(&h.ctx), "Reset column order closed the menus");
+}
+
+/// How many items of the menu `item` is one of are raised.
+fn raised_items(h: &Harness<'static, App>, item: egui::Rect) -> usize {
+    let raised = h.state().palette.raised;
+    fills(h).iter().filter(|(r, c)| *c == raised && (r.center().x - item.center().x).abs() < 3.0 && (r.width() - item.width()).abs() < 12.0).count()
+}
+
+/// One item of a menu at a time is raised, the one Enter chooses: the
+/// pointer moved over an item gives it the keys, and the arrows go on from
+/// there with the pointer at rest. An entry whose submenu is open is raised
+/// too, however the pointer came to it. Review findings 97, 128.
+#[test]
+fn the_raised_item_of_a_menu_is_the_one_enter_chooses() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 1100.0);
+    let focused = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).is_focused();
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(3);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(3);
+    let item = rects_of(&h, "Preferences...")[0];
+    // (The pointer enters the window, then moves.)
+    hover_at(&mut h, item.center() - egui::vec2(9.0, 0.0));
+    hover_at(&mut h, item.center());
+    h.run_steps(3);
+    assert!(focused(&h, "Preferences..."), "the item under the pointer has the keys");
+    shot(&mut h, "menu_pointer_and_keys");
+    assert_eq!(raised_items(&h, item), 1, "one item is raised");
+    key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!focused(&h, "Preferences..."), "Up moved from it");
+    assert_eq!(raised_items(&h, item), 1, "with the pointer at rest one item is raised");
+    // The entry of an open submenu, the pointer in the submenu.
+    let align = rects_of(&h, "Align")[0];
+    hover_at(&mut h, align.center());
+    h.run_steps(5);
+    let inside = rects_of(&h, "Align to curve")[0].center();
+    hover_at(&mut h, inside);
+    h.run_steps(5);
+    shot(&mut h, "menu_submenu_entry_raised");
+    let raised = h.state().palette.raised;
+    assert!(fills(&h).iter().any(|(r, c)| *c == raised && r.contains(align.center()) && r.height() < 30.0), "Align stays raised while its submenu is open");
 }

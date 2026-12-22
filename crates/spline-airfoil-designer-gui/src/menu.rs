@@ -205,8 +205,15 @@ impl Columns {
         let Entry { text, key, check, why_not, tip, does } = entry;
         let (width, enabled) = (self.width, why_not.is_none());
         let letter_pressed = |ui: &Ui| letters && access_key_pressed(ui, &text);
-        // What an entry looks like, and is for assistive tools.
+        // What an entry looks like, and is for assistive tools. The pointer
+        // moved over an available one gives it the keys, so one item at a
+        // time is the one Enter chooses.
         let draw = |ui: &Ui, response: &egui::Response, open: bool| {
+            if enabled && response.hovered() && !response.has_focus() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                response.request_focus();
+                // The item that had them may be drawn already.
+                ui.ctx().request_repaint();
+            }
             self.paint(ui, p, response, (&text, key), enabled, check, open);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(&text).0));
         };
@@ -274,8 +281,8 @@ impl Columns {
         }
     }
 
-    /// Paints an item: raised under the pointer or with the keys (and open,
-    /// a submenu's), the selected fill pressed; the check, the text with
+    /// Paints an item: raised with the keys, which the pointer gives it (and
+    /// open, a submenu's), the selected fill pressed; the check, the text with
     /// its access key, the shortcut in pencil; all in disabled grey when
     /// not available.
     #[allow(clippy::too_many_arguments)]
@@ -284,7 +291,7 @@ impl Columns {
         if enabled {
             let fill = if response.is_pointer_button_down_on() {
                 Some(p.selected)
-            } else if response.hovered() || response.has_focus() || open {
+            } else if response.has_focus() || open {
                 Some(p.raised)
             } else {
                 None
