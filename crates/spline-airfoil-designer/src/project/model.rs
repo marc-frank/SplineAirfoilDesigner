@@ -610,8 +610,9 @@ impl Run {
     }
 
     /// [`Self::fitted_continuity`] where it has a label for each junction
-    /// of the curve, which is what the run table, the info box and a spline
-    /// file show; None for a run whose cut is not known and whose settings
+    /// of the curve, which is what the run table, the report (the Curve
+    /// group's continuity and the Junctions group) and a spline file show;
+    /// None for a run whose cut is not known and whose settings
     /// place another number of junctions than its curve has, which says
     /// nothing rather than something wrong.
     pub fn curve_continuity(&self) -> Option<Vec<String>> {

@@ -1702,7 +1702,7 @@ impl App {
     }
 
     /// Selects one run (or a search's row), as a plain click on it does:
-    /// it shows in the plots, on its airfoil, and in the info box.
+    /// it shows in the plots, on its airfoil, and in the report column.
     pub fn select_run(&mut self, row: Row) {
         self.click_run(row, &[row], egui::Modifiers::NONE);
     }
