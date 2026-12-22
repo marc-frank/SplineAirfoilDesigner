@@ -179,15 +179,6 @@ actions-remove-airfoils-title = { $count ->
         [one] Remove airfoil
        *[other] Remove airfoils
     }
-actions-remove-airfoils-question =
-    Remove { $airfoils ->
-        [one] { $name }
-       *[other] { $airfoils } airfoils
-    }{ $searches ->
-        [0] {""}
-        [one] , and 1 tolerance search,
-       *[other] , and { $searches } tolerance searches,
-    } from the project?
 actions-delete-runs-title = { $count ->
         [one] Delete run
        *[other] Delete runs

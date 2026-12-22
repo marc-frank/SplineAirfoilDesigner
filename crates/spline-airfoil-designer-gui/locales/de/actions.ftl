@@ -176,15 +176,6 @@ actions-remove-airfoils-title = { $count ->
         [one] Profil entfernen
        *[other] Profile entfernen
     }
-actions-remove-airfoils-question =
-    { $airfoils ->
-        [one] { $name }
-       *[other] { $airfoils } Profile
-    } { $searches ->
-        [0] aus dem Projekt entfernen?
-        [one] und 1 Toleranzsuche aus dem Projekt entfernen?
-       *[other] und { $searches } Toleranzsuchen aus dem Projekt entfernen?
-    }
 actions-delete-runs-title = { $count ->
         [one] Lauf löschen
        *[other] Läufe löschen
