@@ -22986,6 +22986,38 @@ fn plotting_a_column_from_its_head_shows_the_chart() {
     assert_eq!(h.state().explorer.x_axis, crate::runs::XAxis::Column(column));
 }
 
+/// A comparison leaves an airfoil that is not fitted in the list, as text
+/// still in the filter's field and as the token Enter makes of it. Review
+/// finding 120.
+#[test]
+fn a_comparison_typed_leaves_an_airfoil_not_fitted() {
+    let (mut h, ids) = three_airfoils();
+    let listed = |h: &mut Harness<'static, App>| {
+        let table = h.state_mut().table();
+        (table.order.contains(&Row::Airfoil(ids[0])), table.order.contains(&Row::Airfoil(ids[2])))
+    };
+    for (typed, invert, fitted) in [(">1e-9", false, true), ("<1e-9", false, false), (">1e-9", true, false), ("<1e-9", true, true)] {
+        h.state_mut().clear_filters();
+        key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+        h.input_mut().events.push(egui::Event::Text(typed.into()));
+        h.run_steps(2);
+        h.state_mut().explorer.grid.filters.invert = invert;
+        h.run_steps(2);
+        assert_eq!(h.state().explorer.grid.filters.text, typed);
+        assert_eq!(listed(&mut h), (fitted, true), "{typed} as text, inverted: {invert}");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(h.state().explorer.grid.filters.comparisons.len(), 1, "a token");
+        assert_eq!(listed(&mut h), (fitted, true), "{typed} as a token, inverted: {invert}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    }
+    // A word beside it still decides.
+    h.state_mut().clear_filters();
+    h.state_mut().explorer.grid.filters.text = ">1e-9 2412".into();
+    assert_eq!(listed(&mut h), (true, false));
+}
+
 /// The head of the report's Solver group closes and opens it at once
 /// while a fit runs, and what it was left at is what the fit's end shows.
 /// Review finding 119.
