@@ -3272,7 +3272,7 @@ pub fn shape_height(ui: &Ui, p: &Palette, view: &View, width: f32) -> f32 {
 }
 
 /// Thickness and camber along the chord, in percent, each maximum marked.
-pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bspline_varpro::airfoil::Shape, view: &mut View) {
+pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bspline_varpro::airfoil::Shape, view: &mut View, motion_ms: u64) {
     let pct = |xs: &[f64], ys: &[f64]| xs.iter().zip(ys).map(|(x, y)| [100.0 * x, 100.0 * y]).collect::<Vec<_>>();
     let thickness = pct(&shape.stations, &shape.thickness);
     let camber = pct(&shape.stations, &shape.camber);
@@ -3283,7 +3283,7 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bsp
     }
     let key = shape_key(p);
     let axes = shape_axes(&key);
-    show_plot(ui, p, "shape_plot", view, &axes, 0, |c| {
+    show_plot(ui, p, "shape_plot", view, &axes, motion_ms, |c| {
         c.polyline(thickness.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
         c.polyline(camber.iter().copied(), Stroke::new(Line::Medium.width(), p.edge), Line::Dashed);
         c.markers(
