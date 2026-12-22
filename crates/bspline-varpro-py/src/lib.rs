@@ -6,7 +6,7 @@
 //! Points go in as any sequence of `(x, y)` rows (a NumPy array shaped
 //! `(n, 2)` included) and come back as NumPy arrays (as lists without NumPy).
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -320,7 +320,7 @@ impl Fit {
     /// straight segment across a blunt trailing edge. Returns the path
     /// written.
     #[pyo3(signature = (path, scale = 1.0, units = "mm", merge = false, close_trailing_edge = false))]
-    fn export(&self, path: &str, scale: f64, units: &str, merge: bool, close_trailing_edge: bool) -> PyResult<String> {
+    fn export(&self, path: PathBuf, scale: f64, units: &str, merge: bool, close_trailing_edge: bool) -> PyResult<String> {
         let units: export::Units = units.parse().map_err(value_error)?;
         let mut curves = self.curves();
         if merge {
@@ -329,7 +329,7 @@ impl Fit {
         if close_trailing_edge {
             curves.extend(airfoil::trailing_edge_segment(&curves));
         }
-        let written = export::write(Path::new(path), &curves, scale, units).map_err(value_error)?;
+        let written = export::write(&path, &curves, scale, units).map_err(value_error)?;
         Ok(written.to_string_lossy().into_owned())
     }
 
@@ -357,10 +357,10 @@ impl Fit {
 /// of floating point, whatever the file.
 #[pyfunction]
 #[pyo3(signature = (path, normalize = false, align = false))]
-fn read_airfoil<'py>(py: Python<'py>, path: &str, normalize: bool, align: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
-    let parsed = app::io::parse_airfoil_file(Path::new(path))
+fn read_airfoil<'py>(py: Python<'py>, path: PathBuf, normalize: bool, align: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
+    let parsed = app::io::parse_airfoil_file(&path)
         .map_err(value_error)?
-        .ok_or_else(|| value_error(format!("No coordinates in {path}.")))?;
+        .ok_or_else(|| value_error(format!("No coordinates in {}.", path.display())))?;
     let (points, precision) = parsed.corrected(app::io::LoadFrame { normalize, align });
     Ok((parsed.name, point_array(py, &points)?, precision))
 }
@@ -374,8 +374,8 @@ fn read_airfoil<'py>(py: Python<'py>, path: &str, normalize: bool, align: bool) 
 /// pyarrow can be imported, else `None`: the file is there either way, for
 /// `pandas.read_parquet` or `polars.read_parquet`.
 #[pyfunction]
-fn runs_table<'py>(py: Python<'py>, project: &str, parquet: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
-    py.detach(|| app::runs_parquet::project_to_parquet(Path::new(project), Path::new(parquet))).map_err(value_error)?;
+fn runs_table<'py>(py: Python<'py>, project: PathBuf, parquet: PathBuf) -> PyResult<Option<Bound<'py, PyAny>>> {
+    py.detach(|| app::runs_parquet::project_to_parquet(&project, &parquet)).map_err(value_error)?;
     match py.import("pyarrow.parquet") {
         Ok(pq) => pq.call_method1("read_table", (parquet,)).map(Some),
         Err(_) => Ok(None),

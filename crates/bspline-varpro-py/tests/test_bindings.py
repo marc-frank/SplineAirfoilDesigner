@@ -158,14 +158,16 @@ def test_mix_is_the_weighted_sum_of_the_fits(naca2412):
 def test_export_writes_every_format(naca2412, tmp_path):
     fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
     for suffix, marker in ((".step", "B_SPLINE_CURVE_WITH_KNOTS"), (".igs", "126,"), (".dxf", "SPLINE")):
-        path = fit.export(str(tmp_path / f"a{suffix}"), scale=100.0, merge=True)
+        path = fit.export(tmp_path / f"a{suffix}", scale=100.0, merge=True)
         assert marker in open(path).read()
 
 
 def test_read_airfoil_keeps_the_file_values(naca2412, tmp_path):
     path = tmp_path / "naca2412.dat"
     path.write_text("NACA 2412\n" + "".join(f"{x:.6f} {y:.6f}\n" for x, y in naca2412))
-    name, points, precision = bv.read_airfoil(str(path))
+    name, points, precision = bv.read_airfoil(path)
+    # A path as text names the same file.
+    assert bv.read_airfoil(str(path))[0] == name
     assert name == "NACA 2412" and precision == 6
     assert len(points) == len(naca2412)
     assert [v for p in points for v in p] == pytest.approx([v for p in naca2412 for v in p])
@@ -178,15 +180,15 @@ def test_read_airfoil_places_the_points_only_when_asked(naca2412, tmp_path):
     drawn = [(40 + 250 * (c * x - s * y), -12 + 250 * (s * x + c * y)) for x, y in naca2412]
     path = tmp_path / "drawn.dat"
     path.write_text("Drawn\n" + "".join(f"{x:.3f} {y:.3f}\n" for x, y in drawn))
-    _, points, precision = bv.read_airfoil(str(path))
+    _, points, precision = bv.read_airfoil(path)
     assert precision == 3 and points[80] == pytest.approx((40.0, -12.0))
     assert points[0] == pytest.approx(drawn[0], abs=1e-3)
     # Turned level about the leading edge, in millimetres.
-    _, points, precision = bv.read_airfoil(str(path), align=True)
+    _, points, precision = bv.read_airfoil(path, align=True)
     assert precision == 3 and points[80] == pytest.approx((40.0, -12.0))
     assert points[0] == pytest.approx((290.0, -12.0), abs=2e-3)
     # A unit chord from (0, 0) to (1, 0), with the decimals scaled.
-    _, points, precision = bv.read_airfoil(str(path), normalize=True, align=True)
+    _, points, precision = bv.read_airfoil(path, normalize=True, align=True)
     assert precision == 5 and tuple(points[80]) == (0.0, 0.0)
     assert points[0] == pytest.approx((1.0, 0.0), abs=1e-5)
 
@@ -195,7 +197,7 @@ def test_read_airfoil_keeps_a_percent_file_unless_asked(naca2412, tmp_path):
     # In percent of the chord, with two decimals, level.
     path = tmp_path / "percent.dat"
     path.write_text("Percent\n" + "".join(f"{100 * x:.2f} {100 * y:.2f}\n" for x, y in naca2412))
-    _, points, precision = bv.read_airfoil(str(path))
+    _, points, precision = bv.read_airfoil(path)
     assert precision == 2 and tuple(points[0]) == (100.0, 0.0) and tuple(points[80]) == (0.0, 0.0)
 
     def chord(points):
@@ -205,13 +207,13 @@ def test_read_airfoil_keeps_a_percent_file_unless_asked(naca2412, tmp_path):
     # Align turns it about the leading edge (the point farthest from the
     # trailing edge, above the nose on this camber) until the trailing
     # edge is exactly level with it, in percent still.
-    _, aligned, precision = bv.read_airfoil(str(path), align=True)
+    _, aligned, precision = bv.read_airfoil(path, align=True)
     le, te = chord(aligned)
     assert precision == 2 and te[1] == pytest.approx(le[1], abs=1e-12) and te[1] != 0
     assert math.dist(le, te) == pytest.approx(100, abs=0.1)
     # Divided by 100, the leading edge exactly at (0, 0), the chord 1
     # long: the decimals with it.
-    _, points, precision = bv.read_airfoil(str(path), normalize=True)
+    _, points, precision = bv.read_airfoil(path, normalize=True)
     le, te = chord(points)
     assert precision == 4 and tuple(le) == (0.0, 0.0) and math.dist(le, te) == pytest.approx(1, abs=1e-12)
     assert points[40] == pytest.approx(naca2412[40], abs=5e-3)
@@ -220,7 +222,7 @@ def test_read_airfoil_keeps_a_percent_file_unless_asked(naca2412, tmp_path):
     tilted = [(5 + x * math.cos(turn) - y * math.sin(turn), 2 + x * math.sin(turn) + y * math.cos(turn)) for x, y in naca2412]
     for name, outline in [("Level", naca2412), ("Tilted", tilted)]:
         path.write_text(f"{name}\n" + "".join(f"{100 * x:.2f} {100 * y:.2f}\n" for x, y in outline))
-        _, both, precision = bv.read_airfoil(str(path), normalize=True, align=True)
+        _, both, precision = bv.read_airfoil(path, normalize=True, align=True)
         le, te = chord(both)
         assert precision == 4 and le == pytest.approx((0, 0), abs=1e-12) and te == pytest.approx((1, 0), abs=1e-12)
 
@@ -368,7 +370,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "spline-airfoil-designer" / "te
 def test_runs_table_writes_the_logs_table_as_parquet(tmp_path):
     project = FIXTURES / "format3.asfproj"
     out = tmp_path / "runs.parquet"
-    table = bv.runs_table(str(project), str(out))
+    table = bv.runs_table(project, out)
     assert out.exists()
     pa = pytest.importorskip("pyarrow")
     assert table is not None and table.num_rows >= 3
