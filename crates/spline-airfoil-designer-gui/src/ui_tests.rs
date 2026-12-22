@@ -5531,6 +5531,95 @@ fn several_files_wait_in_one_load_window() {
     shot(&mut h, "s_load_many_loaded");
 }
 
+/// The row of the load window's table that has the keys, by its name.
+#[cfg(test)]
+fn row_with_the_keys(h: &Harness<'static, App>) -> Option<String> {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let rows = h.query_all_by_role(egui::accesskit::Role::ListItem);
+    rows.map(|n| n.accesskit_node()).find(|n| n.is_focused()).and_then(|n| n.label())
+}
+
+/// NACA 2412 as text, its first `twice` points after the trailing edge
+/// written twice, a mistake each.
+#[cfg(test)]
+fn naca_with_mistakes(twice: usize) -> String {
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let line = |(i, q): (usize, &spline_airfoil_designer::Vec2)| format!("{:.6} {:.6}\n", q.x, q.y).repeat(if (1..=twice).contains(&i) { 2 } else { 1 });
+    std::iter::once("t\n".to_string()).chain(points.iter().enumerate().map(line)).collect()
+}
+
+/// The list of files and the table of mistakes are one table: the arrows,
+/// Page Up, Page Down, Home and End select a row, which has the keys and
+/// keeps them where the wheel scrolls it out of view; Space makes a
+/// mistake's correction or leaves it; every row and box has a name (review
+/// finding 450).
+#[test]
+fn the_load_windows_tables_take_the_same_keys() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let (_dir, [a, b, c]) = airfoil_folder();
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().open_airfoil_paths(&[a, b, c]);
+    h.run_steps(4);
+    for (press, at, name) in [(egui::Key::ArrowDown, 1, "b.dat"), (egui::Key::ArrowDown, 2, "c.dat"), (egui::Key::ArrowDown, 2, "c.dat"), (egui::Key::Home, 0, "a.dat"), (egui::Key::End, 2, "c.dat"), (egui::Key::ArrowUp, 1, "b.dat")] {
+        key(&mut h, press, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!((load_many_window(&h).selected, row_with_the_keys(&h).as_deref()), (at, Some(name)), "{press:?}");
+    }
+
+    // Ten mistakes, six in view.
+    let mut h = harness();
+    h.state_mut().paste_text(&naca_with_mistakes(10));
+    h.run_steps(4);
+    assert_eq!(load_window(&h).findings().len(), 10);
+    // The box in the head has the keys first; Tab goes on to the table.
+    let boxes: Vec<_> = h.query_all_by_role(egui::accesskit::Role::CheckBox).filter_map(|n| n.accesskit_node().label()).collect();
+    assert!(boxes.iter().all(|name| !name.is_empty()), "{boxes:?}");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let first = row_with_the_keys(&h).expect("a row has the keys");
+    assert!(first.starts_with("4 ") && first.ends_with(&load_window(&h).findings()[0].description()), "{first}");
+    assert_eq!(load_window(&h).selected, None);
+    for (press, at) in [(egui::Key::ArrowDown, 0), (egui::Key::ArrowDown, 1), (egui::Key::PageDown, 7), (egui::Key::End, 9), (egui::Key::ArrowDown, 9)] {
+        key(&mut h, press, egui::Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(load_window(&h).selected, Some(at), "{press:?}");
+    }
+    let last = row_with_the_keys(&h).expect("the last row has the keys");
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(load_window(&h).accept.iter().position(|made| !made), Some(9), "Space leaves the mistake in");
+    assert_eq!(load_window(&h).selected, Some(9), "and the preview on it");
+    // Scrolled out of view, the row keeps the keys.
+    let row = h.get_by_role_and_label(egui::accesskit::Role::ListItem, last.as_str()).rect();
+    h.hover_at(row.center());
+    h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, 500.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE, source: egui::MouseWheelSource::Wheel });
+    h.run_steps(20);
+    let shown = h.get_by_role_and_label(egui::accesskit::Role::ListItem, first.as_str()).rect();
+    assert!((row.bottom() - shown.top() - 6.0 * crate::theme::size::ROW_HEIGHT).abs() < 1.0, "scrolled to the top, six rows in view: {shown:?} {row:?}");
+    assert_eq!(row_with_the_keys(&h), Some(last));
+    key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(load_window(&h).selected, Some(8));
+    shot(&mut h, "r_file_mistakes_keys");
+
+    // Beside the list of files too, the table shows six mistakes at once:
+    // only the list and the table could scroll, and neither does.
+    let folder = tempfile::tempdir().unwrap();
+    let paths = ["clean.dat", "six.dat"].map(|n| folder.path().join(n));
+    std::fs::write(&paths[0], naca_with_mistakes(0)).unwrap();
+    std::fs::write(&paths[1], naca_with_mistakes(6)).unwrap();
+    let bars = |h: &Harness<'static, App>| h.query_all_by_role(egui::accesskit::Role::ScrollBar).count();
+    let mut h = harness();
+    h.state_mut().open_airfoil_paths(&paths);
+    h.run_steps(4);
+    let before = bars(&h);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert_eq!(load_many_window(&h).report().unwrap().findings().len(), 6);
+    assert_eq!(bars(&h), before);
+}
+
 /// File > Open folder of airfoils takes every airfoil file of the folder,
 /// by name (not spline files, not other files); Cancel loads none, and an
 /// airfoil the project holds already is not added again. A folder without

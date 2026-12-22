@@ -57,6 +57,7 @@ mod parent;
 mod perf;
 #[cfg(test)]
 mod perf_tests;
+mod plain_table;
 mod plots;
 mod profiles;
 mod radar;

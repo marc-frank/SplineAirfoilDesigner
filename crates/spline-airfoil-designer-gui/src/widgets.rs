@@ -153,6 +153,15 @@ fn state(ui: &Ui) -> State {
     }
 }
 
+/// A control laid on a rect already taken (a tool in a group head's row, a
+/// check box in a table's row): unlike `Ui::put`, the cursor stays where
+/// it is.
+pub fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let builder = egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown));
+    let mut child = ui.new_child(builder);
+    add(&mut child)
+}
+
 /// The frame of a popover, `margin` round its content: the sheet, a rule
 /// border, the menus' radius and the level-1 shadow, as the theme gives
 /// them (`Palette::visuals`).

@@ -26,6 +26,7 @@ use crate::actions::{Loading, Origin};
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
 use crate::overlays::quantity_names;
+use crate::plain_table::{self, Checks, Column, PlainTable, Row};
 use crate::plots::{MainPlot, View};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
@@ -163,6 +164,8 @@ pub struct ReadReport {
     pub align: bool,
     /// The finding the preview is zoomed to.
     pub selected: Option<usize>,
+    /// The row of the table that takes the keys: the finding last selected.
+    current: usize,
     pub view: View,
     /// What `App::set_airfoil` takes besides.
     pub filename: String,
@@ -203,6 +206,7 @@ impl ReadReport {
             parsed,
             align,
             selected: None,
+            current: 0,
             view: View::default(),
             filename: filename.to_string(),
             name: name.to_string(),
@@ -313,6 +317,7 @@ impl ReadReport {
     pub fn toggle_selected(&mut self, i: usize) {
         self.place();
         self.selected = if self.selected == Some(i) { None } else { Some(i) };
+        self.current = i;
         match self.selected {
             Some(i) => self.zoom_to(i),
             None => self.view.follow = true,
@@ -394,10 +399,6 @@ pub struct LoadMany {
     /// The height of the column right of the list, the tallest drawn yet:
     /// the list is as tall.
     column: f32,
-    /// A row the keys moved the selection to: it takes the focus.
-    focus_row: Option<usize>,
-    /// How far the list is scrolled, as last drawn.
-    offset: f32,
     /// The list's rows and the widths of its columns, made once: the
     /// files do not change while the window is open.
     list: Option<FileList>,
@@ -411,8 +412,9 @@ struct FileList {
     mistakes_width: f32,
 }
 
-/// A row of the load window's list: the file's name, its points, the count
-/// of its mistakes, its tooltip, and whether it was read.
+/// A row of the load window's list: the file's name, its points and the
+/// count of its mistakes as they are drawn, its tooltip, and whether it was
+/// read.
 struct FileLine {
     name: String,
     points: String,
@@ -425,7 +427,7 @@ impl LoadMany {
     /// The window for `files`, every one aligned to its data or none.
     pub fn new(files: Vec<Result<ReadReport, Unread>>, align: bool) -> Self {
         let files = files.into_iter().map(|f| f.map(|r| r.aligned(align))).collect();
-        LoadMany { files, selected: 0, align, column: 0.0, focus_row: None, offset: 0.0, list: None }
+        LoadMany { files, selected: 0, align, column: 0.0, list: None }
     }
 
     /// How many of the files were read: the airfoils Load loads.
@@ -1383,15 +1385,6 @@ fn open_address(ctx: &egui::Context, address: &str) -> Result<(), String> {
     }
 }
 
-/// A control laid on a rect already taken (a tool in a group head's row, a
-/// check box in a table's row): unlike `Ui::put`, the cursor stays where
-/// it is.
-fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let builder = egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::centered_and_justified(egui::Direction::TopDown));
-    let mut child = ui.new_child(builder);
-    add(&mut child)
-}
-
 /// A control of text alone (a link, a disclosure) `width` wide: it has no
 /// frame, so its rect reaches a cell's padding past the text each side,
 /// into the gap before it, for the focus border on it (a field's, the
@@ -1991,7 +1984,7 @@ impl App {
         let answer = open_dialog(ctx, &p, Spec::modeless(title, i18n::s("dialogs-prefs-title"), size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
             let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
-                let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
+                let r = widgets::on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
                 widgets::answers_enter(ui, &r);
                 r.clicked()
             };
@@ -2188,7 +2181,7 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     let copy = egui::Rect::from_center_size(egui::pos2(right - size::CONTROL_HEIGHT / 2.0, line.center().y), egui::Vec2::splat(size::CONTROL_HEIGHT));
     // What it copies, as the tooltip says it: the name and the version.
     let tip = i18n::tf("dialogs-copy-version", &[("text", text.as_str().into())]);
-    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
+    let copied = widgets::on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
     widgets::answers_enter(ui, &copied);
     if copied.clicked() && crate::parent::copy_text(ui.ctx(), text).is_ok() {
         widgets::mark_copied(ui.ctx(), &copied);
@@ -2390,16 +2383,11 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
     align_row(ui, p, &mut many.align, i18n::s("dialogs-align-all"), i18n::s("dialogs-align-all-tip"));
 }
 
-/// The list of the load window for several files: per file its name, its
-/// points and the count of its mistakes where it has any (in alert), or
-/// that it was not read, under a head on the frame as the mistakes table's.
-/// A click selects a file; with the keys Up and Down move the selection,
-/// Home and End to the ends. The selected row's tooltip says it all.
+/// The list of the load window for several files, `height` tall with its
+/// head: per file its name, its points and the count of its mistakes where
+/// it has any (in alert), or that it was not read. A click or the keys
+/// select a file; its tooltip says it all.
 fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
-    const ROW: f32 = size::ROW_HEIGHT;
-    const HEAD: f32 = size::CONTROL_HEIGHT;
-    let font = egui::FontId::proportional(typeface::BASE);
-    let header = crate::fonts::bold_id(typeface::BASE);
     let heads = [i18n::s("dialogs-file"), i18n::s("dialogs-points"), i18n::s("dialogs-mistakes")];
     if many.list.is_none() {
         let lines: Vec<FileLine> = many
@@ -2421,132 +2409,26 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
                 Err(u) => FileLine { name: u.source.clone(), points: String::new(), mistakes: String::new(), tip: u.reason.clone(), read: false },
             })
             .collect();
-        let painter = ui.painter();
-        let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
-        // The digits are tabular: the longest text is the widest.
-        let widest = |text: fn(&FileLine) -> &str| lines.iter().map(text).max_by_key(|t| t.chars().count()).map_or(0.0, |t| width(t, &font));
-        let points_width = widest(|l| &l.points).max(width(heads[1], &header)) + size::INSET;
-        let mistakes_width = widest(|l| &l.mistakes).max(width(heads[2], &header)) + size::INSET;
+        let points_width = plain_table::numbers_width(ui, heads[1], lines.iter().map(|l| l.points.as_str()));
+        let mistakes_width = plain_table::numbers_width(ui, heads[2], lines.iter().map(|l| l.mistakes.as_str()));
         many.list = Some(FileList { lines, points_width, mistakes_width });
     }
-    let list = many.list.take().expect("made above");
-    let (lines, points_w, mistakes_w) = (&list.lines, list.points_width, list.mistakes_width);
-    let not_read = i18n::s("dialogs-not-read");
-    let cells = |ui: &Ui, r: egui::Rect, line: Option<&FileLine>| {
-        let name_room = r.width() - points_w - mistakes_w - 2.0 * size::CELL_PADDING;
-        let right = |x: f32, text: &str, font: egui::FontId, color: egui::Color32| {
-            ui.painter().text(egui::pos2(x - size::CELL_PADDING, r.center().y), egui::Align2::RIGHT_CENTER, text, font, color);
-        };
-        let (points_end, end) = (r.right() - mistakes_w, r.right());
-        let at = egui::pos2(r.left() + size::CELL_PADDING, r.center().y);
-        match line {
-            None => {
-                ui.painter().text(at, egui::Align2::LEFT_CENTER, heads[0], header.clone(), p.ink);
-                right(points_end, heads[1], header.clone(), p.ink);
-                right(end, heads[2], header.clone(), p.ink);
-            }
-            Some(line) => {
-                let name = cut_name(ui, "", &line.name, "", &font, name_room.max(0.0));
-                ui.painter().text(at, egui::Align2::LEFT_CENTER, name, font.clone(), p.ink);
-                if line.read {
-                    right(points_end, &line.points, font.clone(), p.ink);
-                    right(end, &line.mistakes, font.clone(), p.alert);
-                } else {
-                    right(end, not_read, font.clone(), p.pencil);
-                }
-            }
-        }
-    };
-
-    let outline = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
-    ui.spacing_mut().item_spacing.y = 0.0;
-    let (head, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEAD), egui::Sense::hover());
-    ui.painter().rect_filled(head, 0.0, p.frame);
-    cells(ui, head, None);
-
-    // The keys move the selection while a row has them.
-    let rows = many.files.len();
-    let mut moved = None;
-    let scope = ui.scope_id();
-    let row_id = move |i: usize| scope.with(("load_many_row", i));
-    if ui.memory(|m| m.focused()).is_some_and(|f| (0..rows).any(|i| row_id(i) == f)) {
-        let page = ((height - HEAD) / ROW).floor().max(1.0) as usize;
-        ui.input_mut(|i| {
-            let s = many.selected;
-            for (key, to) in [
-                (egui::Key::ArrowDown, (s + 1).min(rows - 1)),
-                (egui::Key::ArrowUp, s.saturating_sub(1)),
-                (egui::Key::PageDown, (s + page).min(rows - 1)),
-                (egui::Key::PageUp, s.saturating_sub(page)),
-                (egui::Key::Home, 0),
-                (egui::Key::End, rows - 1),
-            ] {
-                if i.consume_key(egui::Modifiers::NONE, key) {
-                    moved = Some(to);
-                }
-            }
-        });
-    }
-    if let Some(to) = moved {
-        many.select(to);
-        many.focus_row = Some(to);
-    }
-
-    // A row the keys moved to is scrolled into view by as little as shows it.
-    let view = height - HEAD;
-    let mut area = egui::ScrollArea::vertical().id_salt("load_many_list").max_height(view).auto_shrink([false, false]);
-    if let Some(to) = moved {
-        let (top, bottom) = (to as f32 * ROW, (to + 1) as f32 * ROW);
-        let offset = if top < many.offset { top } else if bottom > many.offset + view { bottom - view } else { many.offset };
-        area = area.vertical_scroll_offset(offset);
-    }
-    let mut clicked = None;
-    let mut focused = false;
+    let list = many.list.as_ref().expect("made above");
+    let columns = [
+        Column { head: heads[0], width: None },
+        Column { head: heads[1], width: Some(list.points_width) },
+        Column { head: heads[2], width: Some(list.mistakes_width) },
+    ];
     // The list takes the keys as the window opens: its first row.
     focus_here(ui, load_many_title());
-    let shown = area.show_rows(ui, ROW, rows, |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for i in range {
-            let line = &lines[i];
-            let rect = ui.allocate_space(egui::vec2(ui.available_width(), ROW)).1;
-            let row = ui.interact(rect, row_id(i), egui::Sense::click());
-            let fill = if many.selected == i {
-                Some(p.selected)
-            } else if row.hovered() {
-                Some(p.hover)
-            } else if (i / 3) % 2 == 1 {
-                Some(p.band)
-            } else {
-                None
-            };
-            if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, 0.0, fill);
-            }
-            if row.has_focus() {
-                ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
-            }
-            cells(ui, rect, Some(line));
-            if many.focus_row == Some(i) {
-                row.request_focus();
-                focused = true;
-            }
-            let selected = many.selected == i;
-            row.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &line.name));
-            let row = row.on_hover_text(&line.tip);
-            if row.clicked() {
-                row.request_focus();
-                clicked = Some(i);
-            }
-        }
+    let table = PlainTable { id: "load_many_list", columns: &columns, rows: list.lines.len(), view: height - plain_table::HEAD, current: many.selected, selected: true };
+    let chosen = table.show(ui, p, None, |ui, i, room| {
+        let line = &list.lines[i];
+        let name = cut_name(ui, "", &line.name, "", &egui::FontId::proportional(typeface::BASE), room);
+        let last = if line.read { (line.mistakes.clone(), p.alert) } else { (i18n::t("dialogs-not-read"), p.pencil) };
+        Row { cells: vec![(name, p.ink), (line.points.clone(), p.ink), last], name: line.name.clone(), tip: &line.tip }
     });
-    many.offset = shown.state.clamped_offset().y;
-    many.list = Some(list);
-    if focused {
-        many.focus_row = None;
-    }
-    ui.painter().rect_stroke(outline, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-    ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-    if let Some(i) = clicked {
+    if let Some(i) = chosen {
         many.select(i);
     }
 }
@@ -2568,7 +2450,6 @@ fn with_lines_left_out(text: String, skipped: &[usize]) -> String {
 /// many rows as leave the preview its least (3 at least, 6 at most).
 fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32, preview_min: f32) {
     const ROW: f32 = size::ROW_HEIGHT;
-    const HEAD: f32 = size::CONTROL_HEIGHT;
     const MAX_ROWS: usize = 6;
     const FEWEST_ROWS: usize = 3;
     let mistakes = report.findings().len();
@@ -2584,12 +2465,10 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     // The table, its preview and what is under it share what the window
     // leaves: the table shows 6 rows, fewer (3 at least) where the preview
     // would otherwise be smaller than its least.
-    let left = room(ui) - ui.min_rect().height() - HEAD - size::INSET - after;
+    let left = room(ui) - ui.min_rect().height() - plain_table::HEAD - size::INSET - after;
     let rows_fit = ((left - preview_min) / ROW).floor().max(0.0) as usize;
     let rows_shown = mistakes.min(rows_fit.clamp(FEWEST_ROWS, MAX_ROWS));
 
-    let font = egui::FontId::proportional(typeface::BASE);
-    let header = crate::fonts::bold_id(typeface::BASE);
     let decimals = report.table_decimals();
     let coordinate = |v: f64| number(v, &format!(".{decimals}f"));
     let rows: Vec<[String; 4]> = report
@@ -2597,77 +2476,21 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
         .iter()
         .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), coordinate(f.point.x), coordinate(f.point.y), f.description()])
         .collect();
-    let painter = ui.painter().clone();
-    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
-    let heads = [i18n::s("dialogs-line"), "x", "y", i18n::s("dialogs-mistake")];
-    // The check box, then line, x and y as wide as their widest text; the mistake takes the rest.
-    let check = size::CONTROL_HEIGHT;
-    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &font)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
-    let cells = |ui: &Ui, r: egui::Rect, texts: [&str; 4], head: bool| {
-        let mut x = r.left() + check;
-        for (c, text) in texts.iter().enumerate() {
-            let font = if head { header.clone() } else { font.clone() };
-            let color = p.ink;
-            // Numbers right-aligned in their column, the words left.
-            if c < 3 {
-                let right = x + widths[c] - size::CELL_PADDING;
-                ui.painter().text(egui::pos2(right, r.center().y), egui::Align2::RIGHT_CENTER, *text, font, color);
-                x += widths[c];
-            } else {
-                let at = egui::pos2(x + size::CELL_PADDING, r.center().y);
-                let room = (r.right() - at.x - size::CELL_PADDING).max(0.0);
-                let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                let galley = ui.painter().layout_job(job);
-                ui.painter().galley(egui::pos2(at.x, at.y - galley.size().y / 2.0), galley, color);
-            }
-        }
+    let column = |c: usize, head: &'static str| Column { head, width: Some(plain_table::numbers_width(ui, head, rows.iter().map(|r| r[c].as_str()))) };
+    let columns = [column(0, i18n::s("dialogs-line")), column(1, "x"), column(2, "y"), Column { head: i18n::s("dialogs-mistake"), width: None }];
+    let table = PlainTable {
+        id: "read_report",
+        columns: &columns,
+        rows: rows.len(),
+        view: ROW * rows_shown as f32,
+        current: report.current,
+        selected: report.selected.is_some(),
     };
-    let check_rect = |r: egui::Rect| egui::Rect::from_min_size(egui::pos2(r.left() + (check - size::CHECK_BOX) / 2.0, r.center().y - size::CHECK_BOX / 2.0), egui::Vec2::splat(size::CHECK_BOX));
-    ui.spacing_mut().item_spacing.y = 0.0;
-
-    // The head, on the frame: a check box for all of them.
-    let (head, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEAD), egui::Sense::hover());
-    ui.painter().rect_filled(head, 0.0, p.frame);
-    let mut every = report.accept.iter().all(|a| *a);
-    let partly = !every && report.accept.iter().any(|a| *a);
-    let all_box = on_top(ui, check_rect(head), "check_all", |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
-    let toggled = all_box.on_hover_text(i18n::s("dialogs-make-all-tip")).changed();
-    if toggled {
-        report.accept.iter_mut().for_each(|a| *a = every);
-    }
-    cells(ui, head, heads, true);
-
-    let mut clicked = None;
-    egui::ScrollArea::vertical().id_salt("read_report").max_height(ROW * rows_shown as f32).auto_shrink([false, true]).show_rows(ui, ROW, rows.len(), |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for i in range {
-            let r = &rows[i];
-            let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
-            // Banded in threes; the row shown in the preview selected.
-            let fill = if report.selected == Some(i) {
-                Some(p.selected)
-            } else if row.hovered() {
-                Some(p.hover)
-            } else if (i / 3) % 2 == 1 {
-                Some(p.band)
-            } else {
-                None
-            };
-            if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, 0.0, fill);
-            }
-            // With the keys, the row's outline in the edge grey, as a field's.
-            if row.has_focus() {
-                ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
-            }
-            let check = on_top(ui, check_rect(rect), ("check", i), |ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
-            check.on_hover_text(i18n::s("dialogs-make-one-tip"));
-            cells(ui, rect, [&r[0], &r[1], &r[2], &r[3]], false);
-            if row.on_hover_text(i18n::s("dialogs-show-in-preview-tip")).clicked() {
-                clicked = Some(i);
-            }
-        }
+    let checks = Checks { checked: &mut report.accept, all_tip: i18n::s("dialogs-make-all-tip"), one_tip: i18n::s("dialogs-make-one-tip") };
+    let chosen = table.show(ui, p, Some(checks), |_, i, _| Row {
+        cells: rows[i].iter().map(|text| (text.clone(), p.ink)).collect(),
+        name: rows[i].iter().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(" "),
+        tip: i18n::s("dialogs-show-in-preview-tip"),
     });
     // Ctrl+C copies the row shown in the preview, tab separated as the
     // rows of the explorer's tables.
@@ -2676,9 +2499,8 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
             ui.ctx().copy_text(row.join("\t"));
         }
     }
-    ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
     group_gap(ui);
-    if let Some(i) = clicked {
+    if let Some(i) = chosen {
         report.toggle_selected(i);
     }
 }
