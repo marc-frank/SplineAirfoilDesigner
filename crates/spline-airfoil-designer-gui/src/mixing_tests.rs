@@ -5072,6 +5072,34 @@ fn a_name_cut_in_the_add_list_is_whole_on_hover() {
     assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0]]);
 }
 
+/// The mix column's chart gives up height so that the column need not
+/// scroll; where the column has to scroll with the smallest chart too, the
+/// chart has its full height (review finding 37). Whatever the window's
+/// height, to a fraction of a point, a column whose chart gave way has
+/// nothing to scroll (review finding 36).
+#[test]
+fn the_chart_gives_way_only_where_that_keeps_the_column_from_scrolling() {
+    let mut h = three_mixed();
+    h.set_size(egui::vec2(1100.0, 1400.0));
+    h.run_steps(4);
+    let chart = |h: &Harness<'static, App>| h.state().mix.chart_rects.expect("the chart").0.height();
+    let full = chart(&h);
+    let (mut gave_way, mut scrolls) = (0, 0);
+    for step in 0..160 {
+        let height = 900.0 - 0.3 * (step % 4) as f32 - 10.0 * (step / 4) as f32;
+        h.set_size(egui::vec2(1100.0, height));
+        h.run_steps(3);
+        let (content, view) = h.state().mix.scrolled;
+        if content > view {
+            assert_eq!(chart(&h), full, "{content} in {view} at {height}: full height in a column that scrolls");
+            scrolls += 1;
+        } else {
+            gave_way += usize::from(chart(&h) < full);
+        }
+    }
+    assert!(gave_way > 0 && scrolls > 0, "{gave_way} {scrolls}");
+}
+
 /// A view of the Mixing profile the user zoomed stays for another mix of
 /// about the same size in it, and is fitted to one it would not show: of
 /// airfoils in millimetres after a unit chord (review finding 41).
