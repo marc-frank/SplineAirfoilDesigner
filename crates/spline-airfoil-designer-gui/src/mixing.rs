@@ -289,9 +289,12 @@ pub struct MixState {
     /// Where the mix column was on the last frame.
     pub column_rect: Option<Rect>,
     /// The height the chart may take in the mix column: what the column
-    /// leaves beside its other groups (as of the last frame), so it does
-    /// not scroll while the chart can be smaller.
+    /// leaves beside its other groups (as of the last frame, to half a
+    /// point), so it does not scroll while the chart can be smaller.
     chart_room: Option<f32>,
+    /// The heights of the mix column's scrolled content and of its view.
+    #[cfg(test)]
+    pub scrolled: (f32, f32),
     /// Where the chart was laid out and what it drew there, the last
     /// frame (the tests read it).
     pub chart_rects: Option<(Rect, Rect)>,
@@ -350,6 +353,8 @@ impl MixState {
             probe: Default::default(),
             column_rect: None,
             chart_room: None,
+            #[cfg(test)]
+            scrolled: (0.0, 0.0),
             chart_rects: None,
             index: None,
             live: None,
@@ -2218,8 +2223,8 @@ impl App {
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
             // The chart takes what the other groups leave of the column's
-            // height (not less than its least), so the column scrolls only
-            // where the window is too short for that.
+            // height, so the column scrolls only where that is less than
+            // the chart's least.
             let free = ui.available_rect_before_wrap().height();
             let mut chart = 0.0;
             widgets::scroll_in_the_inset(ui);
@@ -2251,6 +2256,10 @@ impl App {
             }
             if asked.is_some() {
                 ui.ctx().request_repaint();
+            }
+            #[cfg(test)]
+            {
+                self.mix.scrolled = (scrolled.content_size.y, scrolled.inner_rect.height());
             }
             let room = free - (scrolled.content_size.y - chart);
             if self.mix.chart_room.is_none_or(|r| (r - room).abs() > 0.5) {
@@ -2369,8 +2378,9 @@ impl App {
 
     /// The Weights group: its head with Equal weights at the top right,
     /// then the radar chart across the column, as tall as its disc and
-    /// labels need at that width, or as the column has room for (not less
-    /// than its least). The chart's height, and whether Equal weights was clicked
+    /// labels need at that width, or as the column has room for; where that
+    /// is less than its least the column scrolls, and the chart gives up
+    /// nothing. The chart's height, and whether Equal weights was clicked
     /// ([`Self::mix_column`] makes them equal once the rows are drawn).
     fn mix_weights_group(&mut self, ui: &mut Ui) -> (f32, bool) {
         let p = self.palette.clone();
@@ -2383,8 +2393,11 @@ impl App {
         let height = if n < 2 {
             3.0 * size::CONTROL_HEIGHT
         } else {
-            let room = self.mix.chart_room.unwrap_or(f32::INFINITY).floor();
-            crate::radar::RadarChart::height_for(ui, width, n).min(room).max(crate::radar::RadarChart::least_height(n))
+            let full = crate::radar::RadarChart::height_for(ui, width, n);
+            // A point less than the room, which is known to half a point:
+            // the content is never a fraction taller than its view.
+            let room = (self.mix.chart_room.unwrap_or(f32::INFINITY) - 1.0).floor();
+            if room < crate::radar::RadarChart::least_height(n) { full } else { full.min(room) }
         };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let chart = Rect::from_x_y_ranges(head.label.left()..=head.slot.right(), rect.y_range());

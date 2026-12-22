@@ -1530,9 +1530,10 @@ tool and spend no new tokens: the radar chart is its one bold element.
   from the label column's left to the slot's right, as tall as its disc
   and labels need at that width, found from the spokes' directions (so
   the column holds no empty space, also where no spoke points straight
-  down), or as the column's height leaves beside its other groups, but
-  not less than a disc of radius 40 (`radar::LEAST_RADIUS`): the column
-  scrolls only in a window too short for that. Drawn on the frame; Mix, the mix's facts as label rows of 22
+  down), or as the column's height leaves beside its other groups, so
+  that the column does not scroll. In a window too short for that with a
+  disc of radius 40 (`radar::LEAST_RADIUS`) too the column scrolls, and
+  the chart has its full height. Drawn on the frame; Mix, the mix's facts as label rows of 22
   (label pencil left, value ink right, tabular digits; the value a label
   of the toolkit's, selectable, as the report's facts). At its foot,
   pinned as the Fit area is, a line says where the mix is: in ink after a
