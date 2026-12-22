@@ -1087,6 +1087,11 @@ impl Canvas {
     }
 }
 
+/// The part of `line` inside `rect`: the ends of each segment's part there.
+fn inside(line: &[Pos2], rect: Rect) -> impl Iterator<Item = Pos2> + '_ {
+    line.windows(2).filter_map(move |w| crate::theme::clip_segment(w[0], w[1], rect).map(|(t0, t1)| [w[0].lerp(w[1], t0), w[0].lerp(w[1], t1)])).flatten()
+}
+
 fn xy(p: &Vec2) -> [f64; 2] {
     [p.x, p.y]
 }
@@ -2086,7 +2091,7 @@ impl MainPlot {
     /// curve, and its label ("run 9410") in Micro on a sheet halo 6 points
     /// past its trailing edge, or where it leaves the plot area at the
     /// right; labels that would overlap stand 13 apart, in the log's order
-    /// from the top.
+    /// from the top, and all of them inside the plot area.
     fn paint_compared(&self, c: &Canvas, p: &Palette, drawn: &mut Drawn) {
         let frame = c.frame();
         let font = egui::FontId::proportional(typeface::MICRO);
@@ -2111,7 +2116,7 @@ impl MainPlot {
                     Some((te.x + size::COMPARED_LABEL_OUT, te.y))
                 } else {
                     // Where it leaves the plot area: its rightmost point in view.
-                    screen.iter().flatten().filter(|q| frame.contains(**q)).max_by(|a, b| a.x.total_cmp(&b.x)).map(|q| (q.x, q.y))
+                    screen.iter().flat_map(|s| inside(s, frame)).max_by(|a, b| a.x.total_cmp(&b.x)).map(|q| (q.x, q.y))
                 };
                 // A mix's sources are labelled only while lit.
                 if let Some((x, y)) = at.filter(|_| lit || !self.compared_as_sources) {
@@ -2131,10 +2136,11 @@ impl MainPlot {
         // about where they want to be; else (the autoscaled view leaves
         // the edge little room, or the curve leaves the plot area) stacked
         // 13 apart above where it ends, right-aligned to it, in the log's
-        // order from the top.
+        // order from the top; either way moved together into the plot area.
         let galleys: Vec<_> = labels.iter().map(|(_, _, text, color)| c.painter.layout_no_wrap(text.clone(), font.clone(), *color)).collect();
         let pad = 2.0;
         let fits = labels.iter().zip(&galleys).all(|((x, ..), g)| x + g.size().x + 2.0 * pad <= frame.right() - 1.0);
+        let half = galleys.iter().map(|g| g.size().y / 2.0).fold(0.0f32, f32::max);
         let n = labels.len();
         let mut places: Vec<(f32, f32, bool)> = vec![];
         if fits {
@@ -2147,19 +2153,21 @@ impl MainPlot {
             places = labels.iter().zip(ys).map(|(l, y)| (l.0, y + shift, false)).collect();
         } else if n > 0 {
             let end = labels.iter().map(|l| l.0 - size::COMPARED_LABEL_OUT).fold(f32::INFINITY, f32::min).min(frame.right() - 1.0);
-            // Clear of every curve and point under them.
+            // Clear of what is in view of every curve and point under them.
             let widest = galleys.iter().map(|g| g.size().x + 2.0 * pad).fold(0.0f32, f32::max);
-            let under = (end - widest)..=end;
-            let lines = drawn.curve.iter().chain(drawn.compared.iter().flatten()).flatten().chain(drawn.data.iter());
-            let top = lines.filter(|q| under.contains(&q.x)).map(|q| q.y).fold(f32::INFINITY, f32::min);
-            let half = galleys.iter().map(|g| g.size().y / 2.0).fold(0.0f32, f32::max);
+            let under = Rect::from_x_y_ranges((end - widest)..=end, frame.y_range());
+            let lines = drawn.curve.iter().chain(drawn.compared.iter().flatten()).flat_map(|line| inside(line, under));
+            let points = drawn.data.iter().copied().filter(|q| under.contains(*q));
+            let top = lines.chain(points).map(|q| q.y).fold(f32::INFINITY, f32::min);
             let base = (labels.iter().map(|l| l.1).fold(f32::INFINITY, f32::min) - size::COMPARED_LABEL_STACK).min(top - half - 2.0);
             places = (0..n).map(|k| (end, base - size::COMPARED_LABEL_STACK * (n - 1 - k) as f32, true)).collect();
         }
+        let (first, last) = (places.first().map_or(0.0, |q| q.1), places.last().map_or(0.0, |q| q.1));
+        let into = (frame.bottom() - 1.0 - half - last).min(0.0).max(frame.top() + 1.0 + half - first);
         for (((_, _, text, color), galley), (x, y, right_aligned)) in labels.into_iter().zip(galleys).zip(places) {
             let width = galley.size().x + 2.0 * pad;
-            let left = if right_aligned { x - width } else { x };
-            let rect = Rect::from_min_size(Pos2::new(left, y - galley.size().y / 2.0), EVec2::new(width, galley.size().y));
+            let left = if right_aligned { (x - width).max(frame.left() + 1.0) } else { x };
+            let rect = Rect::from_min_size(Pos2::new(left, y + into - galley.size().y / 2.0), EVec2::new(width, galley.size().y));
             c.painter.rect_filled(rect, 0.0, p.sheet);
             c.painter.galley(rect.min + EVec2::new(pad, 0.0), galley, color);
             drawn.compared_labels.push((rect, text));
