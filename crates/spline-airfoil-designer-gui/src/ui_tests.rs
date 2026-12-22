@@ -5616,6 +5616,7 @@ fn several_files_wait_in_one_load_window() {
     let (a_points, b_points) = (read(&a), read(&b));
     assert!(h.query_by_label_contains(&format!("a.dat holds {a_points} points, written with 6 decimals.")).is_some(), "the first file is shown");
     assert!(h.query_by_label("Load 2 airfoils").is_some() && h.query_by_label("Cancel").is_some());
+    assert!(h.query_by_label("1 file has mistakes, 1 was not read").is_some(), "of all the files, whichever is shown");
     assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load as read").is_none());
     let first = h.get_by_role_and_label(egui::accesskit::Role::ListItem, "a.dat");
     assert!(egui_kittest::kittest::NodeT::accesskit_node(&first).is_focused(), "the list has the keys");
@@ -5826,7 +5827,9 @@ fn an_airfoil_loads_whatever_sections_is() {
 
 /// File > Open folder of airfoils takes every airfoil file of the folder,
 /// by name (not spline files, not other files); Cancel loads none, and an
-/// airfoil the project holds already is not added again. A folder without
+/// airfoil the project holds already is not added again. The status says
+/// how many airfoils loaded corrected, and the message log which (review
+/// finding 178). A folder without
 /// airfoils says so; one with a single airfoil opens it as one file.
 #[test]
 fn a_folder_of_airfoils_opens_in_the_load_window() {
@@ -5853,14 +5856,16 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
     assert!(h.state().dialog.is_none() && h.state().projects.airfoils().is_empty());
     assert_eq!(h.state().status, "Cancelled: the airfoils were not loaded");
     // Enter loads (the list has the keys); a second time adds nothing.
-    for _ in 0..2 {
+    for time in 1..=2 {
         h.state_mut().open_airfoil_paths(&[dir.path().to_path_buf()]);
         h.run_steps(3);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         h.run_steps(3);
         assert!(h.state().dialog.is_none());
         assert_eq!(h.state().projects.airfoils().len(), 2);
-        assert_eq!(h.state().status, "Loaded 2 airfoils | 1 could not be read");
+        assert_eq!(h.state().status, "Loaded 2 airfoils, 1 of them corrected | 1 could not be read");
+        let said: Vec<&str> = h.state().messages.shown(false).map(|m| m.text.as_str()).filter(|t| t.starts_with("Loaded b")).collect();
+        assert_eq!(said, vec!["Loaded b with its correction: 81 points"; time]);
     }
     // No airfoils in a folder; one alone opens as one file.
     let empty = tempfile::tempdir().unwrap();

@@ -53,7 +53,14 @@ actions-loaded-airfoils =
         [aligned] , aligned
        *[none] {""}
     }
-# $status: actions-loaded-airfoils.
+# $status: actions-loaded-airfoils; $corrected of the $count airfoils
+# loaded with corrections.
+actions-loaded-corrected =
+    { $status }, { $count ->
+        [one] corrected
+       *[other] { $corrected } of them corrected
+    }
+# $status: actions-loaded-airfoils or actions-loaded-corrected.
 actions-loaded-some-unread = { $status } | { $count } could not be read
 # The status after an airfoil loads: "Loaded e387: 61 points", "Pasted
 # Pasted airfoil with 1 of 2 corrections, aligned: 61 points".
