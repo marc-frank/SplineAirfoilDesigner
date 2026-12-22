@@ -17677,7 +17677,8 @@ fn a_held_key_steps_without_measuring_every_run_s_shape() {
 }
 
 /// A change of a display choice (a layer of the profile toggled in the
-/// legend) writes the settings file once, not once a key.
+/// legend) writes the settings file once, not once a key, and that choice
+/// alone, so that another window's keep (review finding 187).
 #[test]
 fn a_display_choice_is_written_once() {
     let mut h = harness();
@@ -17686,6 +17687,7 @@ fn a_display_choice_is_written_once() {
     h.state_mut().main_plot.show_knots = !h.state().main_plot.show_knots;
     h.run_steps(2);
     assert_eq!(h.state().store.writes - before, 1);
+    assert!(h.state().store.value("display/knots").is_some() && h.state().store.value("display/curve").is_none());
     let before = h.state().store.writes;
     h.state_mut().set_log_view(1);
     assert_eq!(h.state().store.writes - before, 1, "the log's view, once");

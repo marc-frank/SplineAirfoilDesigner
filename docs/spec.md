@@ -2216,6 +2216,8 @@ Kept between sessions (`store.rs`), each written when it changes and restored at
 
 The tolerance kept is in chords of the airfoil (12.3 [Rust]), and `cad_scale` is the chord of the exported airfoil (19.15.3), so both mean the same for the next airfoil whatever its units. The desktop keeps them in `settings.json` in the configuration folder's `SplineAirfoilDesigner` (the app id), and eframe keeps egui's memory in `app.ron` in its own folder for that id. Versions up to 0.2.1 used the id `AirfoilSplineFitter`: at start, before either is read, each of the two files that the app does not have yet is copied from the earlier id's folder, and the earlier file is left in place (`migrate.rs`).
 
+Several windows (in the browser, tabs) share the settings. Each keeps the values it read at its start and those it set, and at a change writes only the values it changed into the settings as they are kept then, so the values another window changed stay (the fit settings of the settings column are one value together); a value set to what the window has already is no change. The recent files are read again before a file is added to them or removed, so they are those of all windows. The desktop's file is replaced only by a whole one (`project::write_whole`). Settings that are damaged (no JSON object) are put aside as `settings.json.bad` (in the browser under their key with `.bad`), and at the start the defaults are taken; settings that are there and cannot be read now are not written over: what was changed is written with the next change, once they can be read. Each of these, and a write that fails, is a line of the message log, `Could not save the settings: {why}`; while it goes on failing it is said once.
+
 ---
 
 ### 19.24 Updates [Rust, desktop]
