@@ -98,8 +98,26 @@ fn files_to_open(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<std:
         .collect()
 }
 
+/// From now on a DLL loaded by its bare name is one of Windows' own, never
+/// one that lies beside the program (in a Downloads folder, a stranger's).
+/// Those the program is linked with are loaded before `main`: build.rs has
+/// the same rule for them.
+#[cfg(windows)]
+fn dlls_of_windows_only() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetDefaultDllDirectories(flags: u32) -> i32;
+    }
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+    // SAFETY: a flag Windows knows since version 8; nothing is read or
+    // written.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    dlls_of_windows_only();
     // Every panic is written down, from the start.
     crash::record_panics(crash::file());
     // A panic on this thread, the window's, ends the app: it is told once
@@ -154,6 +172,42 @@ fn open_window() -> eframe::Result {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    /// No file beside the program is taken for a DLL of Windows, neither
+    /// for one the program is linked with nor for one loaded by its bare
+    /// name later. The tests' own program, linked as the app is, runs once
+    /// more from a folder with such files in it.
+    #[cfg(windows)]
+    #[test]
+    fn no_dll_beside_the_program_is_loaded() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LoadLibraryW(name: *const u16) -> isize;
+            fn SetErrorMode(mode: u32) -> u32;
+        }
+        const COPY: &str = "SPLINE_AIRFOIL_DESIGNER_DLL_TEST";
+        // A DLL of Windows that the program is not linked with.
+        const LATER: &str = "cabinet.dll";
+        if std::env::var_os(COPY).is_some() {
+            super::dlls_of_windows_only();
+            let name: Vec<u16> = LATER.encode_utf16().chain([0]).collect();
+            // SAFETY: the name ends in a null.
+            assert_ne!(unsafe { LoadLibraryW(name.as_ptr()) }, 0, "{LATER}: {}", std::io::Error::last_os_error());
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let copy = folder.path().join("copy.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        for name in ["dwmapi.dll", "uxtheme.dll", "hid.dll", "cfgmgr32.dll", "opengl32.dll", "mmdevapi.dll", LATER] {
+            std::fs::write(folder.path().join(name), "no program code").unwrap();
+        }
+        // SAFETY: a file that is no program is an error, here and in the
+        // copy, not a message box of the system.
+        unsafe { SetErrorMode(0x8003) };
+        let ran = std::process::Command::new(&copy).args(["--exact", "tests::no_dll_beside_the_program_is_loaded"]).env(COPY, "1").output().unwrap();
+        assert!(ran.status.success(), "{:?}\n{}", ran.status, String::from_utf8_lossy(&ran.stdout));
+        assert!(String::from_utf8_lossy(&ran.stdout).contains("1 passed"), "the copy ran no test");
+    }
+
     /// The command line's files are paths, made absolute; the process
     /// number of older macOS is passed over.
     #[test]

@@ -1519,6 +1519,8 @@ In this order:
 5. Create the settings history (19.8) over these widgets, in this order: optimizer, goal, Auto tolerance, tolerance, knot placement, parameterization, grow points, sections, degree, continuity level, continuity type, control points, per-junction text, smoothing weight, optimize junctions, then the sweep widgets in creation order (degree, control points, sections, smoothing). Undo/Redo actions follow its `changed` signal.
 6. Accept drops (19.11).
 
+[Rust, Windows: before all of this the program sees to it that DLLs are loaded from Windows' own folder only (`System32`), never from the folder it lies in: the standalone `.exe` is mostly started from a Downloads folder, where another download could be named as one. The linker says so for the DLLs the program is linked with (`build.rs`), `main` for those loaded later. An `opengl32.dll` put beside the program is not used.]
+
 On the first show, `size_sidebar()` runs (19.2). On every resize, while no splitter handle has been dragged, the sidebar and explorer are reset to their default widths. On close: if the project manager's `confirm_discard()` (19.16) is false the close is ignored; if a fit runs, the cancel flag is set; then the window closes.
 
 ### 19.2 Layout
