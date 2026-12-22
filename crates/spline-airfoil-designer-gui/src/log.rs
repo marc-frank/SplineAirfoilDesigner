@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
+use eframe::egui::{self, Align, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 use spline_airfoil_designer::runs_table::Kind;
 
@@ -21,8 +21,7 @@ use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::grid::{
-    english_cells, hint, row_popup, tokens_kept, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value,
-    Values, FILTER_MIN as LOG_FILTER_MIN, ROW,
+    self, english_cells, hint, row_popup, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
 };
 use crate::runs::{
     alignment, run_attention, search_attention, Attention, Cell, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
@@ -1472,179 +1471,80 @@ impl App {
         self.explorer.grid.find_keys(ctx) || pressed
     }
 
-    /// The log's top row: the project's name, the tokens and the filter
-    /// with its "not" icon, the count, the view, then Align, Load settings,
-    /// Delete and Copy, and the chevron that hides the log. As it narrows, the name gives way first, then the view's
-    /// segments become a dropdown, then the count shortens and goes, and
-    /// the tokens fold into one, so the filter keeps `LOG_FILTER_MIN`.
+    /// The log's top row ([`grid::bar`]): the project's name, the filter,
+    /// the count of its runs, the view, then Align, Load settings, Delete
+    /// and Copy.
     fn log_top_row(&mut self, ui: &mut Ui, table: &Table) {
         let p = self.palette.clone();
-        let base = FontId::proportional(typeface::BASE);
-        let measure = |ui: &Ui, s: &str, f: &FontId| crate::fonts::layout_width(ui, s, f);
-        let name_font = crate::fonts::bold_id(typeface::BASE);
         let name = match &self.projects.file {
             None => i18n::t("runlog-no-project"),
             Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
         };
-        let filters = &self.explorer.grid.filters;
+        let filtered = self.explorer.grid.filters.is_set();
         let (airfoils, total) = (("airfoils", i18n::count(table.airfoils_total)), ("runs", i18n::count(table.total)));
-        let runs = match (table.grouped, filters.is_set()) {
+        let text = match (table.grouped, filtered) {
             // The airfoils shown, then the runs.
             (true, true) => i18n::tf("runlog-count-shown-airfoils-runs", &[("shown", i18n::count(table.airfoils_shown)), airfoils.clone(), total.clone()]),
             (true, false) => i18n::tf("runlog-count-airfoils-runs", &[airfoils.clone(), total.clone()]),
             (false, true) => i18n::tf("runlog-count-shown-runs", &[("shown", i18n::count(table.passed)), total.clone()]),
             (false, false) => i18n::tf("runlog-count-runs", &[total.clone()]),
         };
-        // Each after a comma, as the count goes on.
-        let missed = (table.missed > 0).then(|| format!(", {}", i18n::tf("runlog-count-missed", &[("count", i18n::count(table.missed))])));
-        let k = self.projects.selected.len();
-        let selected = (k >= 2).then(|| format!(", {}", i18n::tf("runlog-count-selected", &[("count", i18n::count(k))])));
         // The count in full, as sentences.
-        let mut count_tip = if filters.is_set() {
-            i18n::tf("runlog-count-tip-passed", &[("passed", i18n::count(table.passed)), total.clone()])
+        let mut tip = if filtered {
+            i18n::tf("runlog-count-tip-passed", &[("passed", i18n::count(table.passed)), total])
         } else {
-            i18n::tf("runlog-count-tip-runs", &[total.clone()])
+            i18n::tf("runlog-count-tip-runs", &[total])
         };
         if table.grouped {
-            let listed = if filters.is_set() {
-                i18n::tf("runlog-count-tip-shown-airfoils", &[("shown", i18n::count(table.airfoils_shown)), airfoils.clone()])
+            let listed = if filtered {
+                i18n::tf("runlog-count-tip-shown-airfoils", &[("shown", i18n::count(table.airfoils_shown)), airfoils])
             } else {
-                i18n::tf("runlog-count-tip-airfoils", &[airfoils.clone()])
+                i18n::tf("runlog-count-tip-airfoils", &[airfoils])
             };
-            count_tip = format!("{listed} {count_tip}");
+            tip = format!("{listed} {tip}");
         }
-        if table.missed > 0 {
-            count_tip += &format!(" {}", i18n::tf("runlog-count-tip-missed", &[("count", i18n::count(table.missed))]));
-        }
-        if k >= 2 {
-            count_tip += &format!(" {}", i18n::tf("runlog-count-tip-selected", &[("count", i18n::count(k))]));
-        }
-        let tokens = self.explorer.grid.tokens(&table.tokens);
-        // What each part takes.
-        let gap = size::LABEL_GAP;
-        let icons = 5.0 * size::CONTROL_HEIGHT + 3.0 * size::CONTROL_GAP + gap;
-        let (rows_label, columns_label, chart_label) = (i18n::s("tab-rows"), i18n::s("tab-columns"), i18n::s("tab-chart"));
-        let segments = widgets::segmented_by_labels_width(ui, &[rows_label, columns_label, chart_label]);
-        let dropdown = widgets::combo_width(ui, &[columns_label, chart_label, rows_label]);
-        let count_full = [Some(&runs), missed.as_ref(), selected.as_ref()].iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
-        let count_short = measure(ui, &runs, &base);
-        let name_width = measure(ui, &name, &name_font) + gap;
-        let token_widths: Vec<f32> = tokens.iter().map(|t| widgets::token_width(ui, t.text(), true) + size::CONTROL_GAP).collect();
-        let row = ui.available_width();
-        let field_room = |name: bool, view: f32, count: f32, tokens: f32| {
-            row - if name { name_width } else { 0.0 } - tokens - (size::CONTROL_HEIGHT + size::CONTROL_GAP) - gap - count - if count > 0.0 { gap } else { 0.0 } - view - gap - icons
+        let bar = grid::Bar {
+            name,
+            name_tip: Some(self.projects.label()),
+            count: grid::Count { text, tip, missed: table.missed, selected: self.projects.selected.len() },
+            tokens: &table.tokens,
+            views: &[
+                (0, i18n::s("tab-rows"), i18n::s("log-view-rows-tip")),
+                (1, i18n::s("tab-columns"), i18n::s("log-view-columns-tip")),
+                (2, i18n::s("tab-chart"), i18n::s("log-view-chart-tip")),
+            ],
+            view: if self.explorer.chart { 2 } else { usize::from(self.explorer.grid.columns_view) },
+            dropdown: ("log_view", i18n::s("runlog-log-view"), i18n::s("log-view-switcher-tip")),
+            icons: 4,
+            hide: i18n::s("log-hide"),
         };
-        let all_tokens: f32 = token_widths.iter().sum();
-        let fits = |name, view, count| field_room(name, view, count, all_tokens) >= LOG_FILTER_MIN;
-        let (show_name, view_width, count) = if fits(true, segments, count_full) {
-            (true, segments, 2)
-        } else if fits(false, segments, count_full) {
-            (false, segments, 2)
-        } else if fits(false, dropdown, count_full) {
-            (false, dropdown, 2)
-        } else if fits(false, dropdown, count_short) {
-            (false, dropdown, 1)
-        } else {
-            (false, dropdown, 0)
-        };
-        let count_width = [0.0, count_short, count_full][count];
-        // Tokens that do not fit fold, the earliest first, into one.
-        let room = field_room(show_name, view_width, count_width, 0.0) - LOG_FILTER_MIN;
-        let folded = tokens.len() - tokens_kept(ui, &tokens, room);
-        let as_dropdown = view_width == dropdown;
-        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-        if show_name {
-            ui.add(egui::Label::new(RichText::new(name).font(name_font).color(p.ink)).truncate()).on_hover_text(self.projects.label());
-            ui.add_space(gap - size::CONTROL_GAP);
-        }
-        let mut changed = false;
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            // The log's own chevron, apart from the actions on runs.
-            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, crate::i18n::s("log-hide")).clicked() {
-                self.set_explorer_visible(false);
-            }
-            ui.add_space(gap - size::CONTROL_GAP);
-            let fitting = self.fitting();
-            let k = self.projects.selected.len();
-            let tip = crate::i18n::s("log-copy-runs-tip");
-            let copy = widgets::copy_button(ui, &p, k > 0, tip);
-            if copy.clicked() && self.copy_selected_runs(ui.ctx(), table) {
+        let asked = grid::bar(self, |app| &mut app.explorer.grid, ui, &p, bar, |app, ui| {
+            let fitting = app.fitting();
+            let k = app.projects.selected.len();
+            let copy = widgets::copy_button(ui, &p, k > 0, i18n::s("log-copy-runs-tip"));
+            if copy.clicked() && app.copy_selected_runs(ui.ctx(), table) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
-            let tip = crate::i18n::s("log-delete-runs-tip");
-            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), tip).clicked() {
-                self.confirm_delete_runs();
+            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), i18n::s("log-delete-runs-tip")).clicked() {
+                app.confirm_delete_runs();
             }
-            let load = self.settings_to_load();
-            let icon = widgets::named_icon_button(ui, &p, Glyph::LoadSettings, load.is_ok(), i18n::s("runlog-load-settings"), &self.load_settings_tip(&load));
+            let load = app.settings_to_load();
+            let icon = widgets::named_icon_button(ui, &p, Glyph::LoadSettings, load.is_ok(), i18n::s("runlog-load-settings"), &app.load_settings_tip(&load));
             if let Some(row) = load.ok().filter(|_| icon.clicked()) {
-                self.load_settings(row);
+                app.load_settings(row);
             }
-            self.align_button(ui, &p);
-            ui.add_space(gap - size::CONTROL_GAP);
-            let mut view = if self.explorer.chart { 2 } else if self.explorer.grid.columns_view { 1 } else { 0 };
-            let items = [
-                (0, crate::i18n::s("tab-rows"), crate::i18n::s("log-view-rows-tip")),
-                (1, crate::i18n::s("tab-columns"), crate::i18n::s("log-view-columns-tip")),
-                (2, crate::i18n::s("tab-chart"), crate::i18n::s("log-view-chart-tip")),
-            ];
-            let chose = if as_dropdown {
-                let tip = crate::i18n::s("log-view-switcher-tip");
-                let names = [crate::i18n::s("tab-rows"), crate::i18n::s("tab-columns"), crate::i18n::s("tab-chart")];
-                widgets::named_combo(ui, &p, "log_view", i18n::s("runlog-log-view"), &mut view, &names, 0.0, tip)
-            } else {
-                widgets::segmented_by_labels(ui, &p, &mut view, &items)
-            };
-            if chose {
-                self.set_log_view(view);
-            }
-            if count > 0 {
-                ui.add_space(gap - size::CONTROL_GAP);
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    if count == 2 {
-                        if let Some(text) = &selected {
-                            ui.label(RichText::new(text).color(p.pencil)).on_hover_text(&count_tip);
-                        }
-                        // The misses: a text button that goes to the next
-                        // run that needs attention, as F8 does.
-                        // With the keys it shows the focus border round
-                        // its words, the comma before it left out.
-                        if let Some(text) = &missed {
-                            let words = text.trim_start_matches(", ");
-                            let font = base.clone();
-                            let space = crate::fonts::layout_width(ui, ", x", &font) - crate::fonts::layout_width(ui, ",x", &font);
-                            let galley = ui.painter().layout_no_wrap(words.to_string(), font, p.alert);
-                            // The room after the words reaches into the gap
-                            // before the view's choice (a point where the
-                            // selected count follows); the space before them
-                            // is the room on their left.
-                            let room = if selected.is_some() { crate::theme::Line::Thin.width() } else { size::CONTROL_GAP };
-                            ui.add_space(-room);
-                            let (rect, clause) = ui.allocate_exact_size(egui::vec2(space + galley.size().x + room, size::CONTROL_HEIGHT), Sense::click());
-                            ui.painter().galley(egui::pos2(rect.right() - room - galley.size().x, rect.center().y - galley.size().y / 2.0), galley, p.alert);
-                            if clause.has_focus() {
-                                ui.painter().add(widgets::focus_border(&p, rect, widgets::control_radius()));
-                            }
-                            clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
-                            if clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&count_tip).clicked() {
-                                self.next_attention(true);
-                            }
-                            ui.label(RichText::new(",").color(p.alert)).on_hover_text(&count_tip);
-                        }
-                    }
-                    ui.label(RichText::new(&runs).color(p.pencil)).on_hover_text(&count_tip);
-                });
-            }
-            ui.add_space(gap - size::CONTROL_GAP);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                changed |= self.explorer.grid.filter_tokens(ui, &p, &tokens, folded);
-                changed |= self.explorer.grid.filter_field(ui, &p);
-            });
+            app.align_button(ui, &p);
         });
-        if changed {
+        if asked.hide {
+            self.set_explorer_visible(false);
+        }
+        if let Some(view) = asked.view {
+            self.set_log_view(view);
+        }
+        if asked.next_missed {
+            self.next_attention(true);
+        }
+        if asked.filtered {
             self.filters_changed();
         }
     }

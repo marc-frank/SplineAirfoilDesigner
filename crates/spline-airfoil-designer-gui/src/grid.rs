@@ -11,7 +11,10 @@
 //! log's folders and its chart, what a click on a row opens) stays with the
 //! view.
 
+mod bar;
 mod columns;
+
+pub(crate) use bar::{bar, Bar, Count};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1889,7 +1892,7 @@ pub(crate) fn more_text(n: usize) -> String {
 
 /// How many of `tokens` stand before a filter field with `room` for them,
 /// the others, the earliest first, folded into one.
-pub(crate) fn tokens_kept(ui: &Ui, tokens: &[Token], room: f32) -> usize {
+fn tokens_kept(ui: &Ui, tokens: &[Token], room: f32) -> usize {
     let width = |t: &Token| widgets::token_width(ui, t.text(), true) + size::CONTROL_GAP;
     let more = |n: usize| if n > 0 { widgets::token_width(ui, &more_text(n), false) + size::CONTROL_GAP } else { 0.0 };
     let mut kept = tokens.len();
