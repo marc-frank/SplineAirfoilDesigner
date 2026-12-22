@@ -141,11 +141,15 @@ const REMAINDER_ORDER: i32 = 7;
 /// remainder add in squares, so what the measure of every other point
 /// gains over the measure of every point is the remainder's growth, and
 /// the remainder in the measure of every point is that gain over 2¹⁴ - 1,
-/// taken out of it. The measure of every third point tells whether the
-/// polynomial follows the curve at these spacings: where it has no window,
+/// taken out of it. Where the measure of every third point has no window,
 /// or grows from that of every other point faster than a remainder does
-/// ((3/2)⁷ ≈ 17 times), the points are too few for it, and their remainder
-/// may grow far less. Then a measure every other point at least
+/// ((3/2)⁷ ≈ 17 times), the points are too few for the polynomial to follow
+/// their curve, and their remainder may grow far less. A measure of every
+/// third point that grows less does not show that it follows: of eight
+/// exact NACA outlines with 24 to 42 points a side, 66 of 152 grow 8 to 75
+/// times from every point to every other point, not 2⁷, and 81 to 99.8 % of
+/// their measure is taken for noise. Where the points are too few by that
+/// sign, a measure every other point at least
 /// [`NOISE_GROWTH`] times the measure of every point is remainder, and none
 /// of it is taken for noise (0); one that grows less may have grown by the
 /// scatter of a median of few windows alone, and is taken as above. A
