@@ -1088,8 +1088,8 @@ impl App {
     }
 
     /// Z: the profile zooms to the shown run's worst point (its width a
-    /// twentieth of the autoscaled one) and the trace to the stations
-    /// inside the profile's new view; a second Z puts both back.
+    /// twentieth of the autoscaled one) and the trace to the stretch of the
+    /// outline round it inside the profile's new view; a second Z puts both back.
     pub(crate) fn zoom_to_worst(&mut self) {
         // Autoscaled since, the views are the user's again: Z zooms anew.
         if let Some((profile, trace)) = self.worst_zoom.take().filter(|_| !self.main_plot.view.follow) {
@@ -1100,8 +1100,8 @@ impl App {
         self.go_to_worst();
     }
 
-    /// The profile zoomed to the worst point, and the trace to the stations
-    /// inside its view; the views before the first such zoom are kept for
+    /// The profile zoomed to the worst point, and the trace to the stretch
+    /// of the outline round it inside that view; the views before the first such zoom are kept for
     /// Z to put back. With no worst point the status line says why.
     pub(crate) fn go_to_worst(&mut self) {
         let Some(i) = self.worst_point() else {
@@ -1126,7 +1126,7 @@ impl App {
         };
         let Some(bounds) = self.main_plot.zoom_on(i, size::WORST_ZOOM) else { return };
         let inside = self.main_plot.data_in(&bounds);
-        self.trace.zoom_to_points(&inside, self.zoom_ms);
+        self.trace.zoom_to_points(i, &inside, self.zoom_ms);
         self.worst_zoom = Some(back);
     }
 

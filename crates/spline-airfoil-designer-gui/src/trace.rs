@@ -961,16 +961,19 @@ impl Trace {
         self.go(stretch, motion_ms);
     }
 
-    /// Glides to the stations of the data points `points` (as last
-    /// measured), with a point's spacing round them; nothing where none
-    /// is measured.
-    pub fn zoom_to_points(&mut self, points: &[usize], motion_ms: u64) {
+    /// Glides to the stretch of the outline round data point `i` whose data
+    /// points are all among `points` (stations as last measured), with a
+    /// point's spacing round it; nothing where `i` is not measured. Points
+    /// of the other side, near a thin trailing edge, lie at the other end
+    /// of the axis and are left out.
+    pub fn zoom_to_points(&mut self, i: usize, points: &[usize], motion_ms: u64) {
         let Some(m) = &self.measured else { return };
-        let stations: Vec<f64> = points.iter().filter_map(|&i| m.station.get(i).copied()).collect();
-        let (lo, hi) = stations.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(*s), h.max(*s)));
-        if lo > hi {
-            return;
-        }
+        let Some(at) = m.order.iter().position(|j| *j == i) else { return };
+        let inside: std::collections::HashSet<usize> = points.iter().copied().collect();
+        let within = |k: &usize| inside.contains(&m.order[*k]);
+        let first = (0..at).rev().take_while(within).last().unwrap_or(at);
+        let last = (at + 1..m.order.len()).take_while(within).last().unwrap_or(at);
+        let (lo, hi) = (m.station[m.order[first]], m.station[m.order[last]]);
         let pad = (1.0 / m.station.len().max(1) as f64).max((hi - lo) * 0.05);
         self.go((lo - pad, hi + pad), motion_ms);
     }
