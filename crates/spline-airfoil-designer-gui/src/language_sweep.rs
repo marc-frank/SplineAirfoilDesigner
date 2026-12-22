@@ -864,7 +864,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.combos(h);
     h.state_mut().preferences = None;
     s.steps(h, 2);
-    h.state_mut().toggle_shortcuts();
+    h.state_mut().shortcuts_to_front();
     s.screen(h, "Keyboard shortcuts", true);
     h.state_mut().shortcuts.as_mut().unwrap().filter = "qqqq".into();
     s.screen(h, "Keyboard shortcuts with a filter that matches nothing", true);

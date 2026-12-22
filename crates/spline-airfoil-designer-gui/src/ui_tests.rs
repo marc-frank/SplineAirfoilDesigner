@@ -10050,7 +10050,7 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
     h.get_by_label("Show the licence").click();
     settles(&mut h, "the font licence");
     h.state_mut().dialog = None;
-    h.state_mut().toggle_shortcuts();
+    h.state_mut().shortcuts_to_front();
     settles(&mut h, "the list of shortcuts");
 }
 
@@ -15431,6 +15431,28 @@ fn the_status_line_menus_and_notices_in_their_states() {
     }
 }
 
+/// Help > Keyboard shortcuts does what F1 does from the main window: it
+/// opens the window, and open, gives its filter the keys again; its item
+/// has no check mark. Review finding 101.
+#[test]
+fn the_menu_brings_keyboard_shortcuts_to_the_front() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.run_steps(2);
+    let mut choose = || {
+        h.get_by_label("Help").click();
+        h.run_steps(2);
+        let item = h.query_all_by_label("Keyboard shortcuts").find(|n| n.accesskit_node().role() == egui::accesskit::Role::Button).expect("the item");
+        assert_eq!(item.accesskit_node().toggled(), None, "no check mark");
+        item.click();
+        h.run_steps(5);
+        assert!(h.state().shortcuts.is_some(), "it is open");
+        focused(&h).map(|(id, _)| id).expect("its filter has the keys")
+    };
+    let filter = choose();
+    assert_eq!(choose(), filter);
+}
+
 /// F1 opens Keyboard shortcuts, which finds a key by its action or the
 /// key itself, and leaves the window live; F1 again closes it.
 #[test]
@@ -15578,7 +15600,7 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
     commit_a_field(&mut h);
     assert!(h.state().preferences.is_some(), "Enter in the main window left Preferences open");
     h.state_mut().preferences = None;
-    h.state_mut().toggle_shortcuts();
+    h.state_mut().shortcuts_to_front();
     h.run_steps(4);
     commit_a_field(&mut h);
     assert!(h.state().shortcuts.is_some(), "Enter in the main window left Keyboard shortcuts open");
@@ -15861,7 +15883,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         ("about", Box::new(|h| h.state_mut().dialog = Some(Dialog::about()))),
         ("about_licence", Box::new(|h| h.state_mut().dialog = Some(Dialog::About { licence: true }))),
-        ("shortcuts", Box::new(|h| h.state_mut().toggle_shortcuts())),
+        ("shortcuts", Box::new(|h| h.state_mut().shortcuts_to_front())),
     ];
     for (name, setup) in states {
         if only.is_some_and(|only| !only.contains(&name)) {
@@ -19560,7 +19582,7 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         h.state_mut().messages.set_open(true);
         assert_eq!(scroll_bars(&mut h, &name("messages")).len(), window + 1);
         h.state_mut().messages.set_open(false);
-        h.state_mut().toggle_shortcuts();
+        h.state_mut().shortcuts_to_front();
         assert_eq!(scroll_bars(&mut h, &name("shortcuts")).len(), window + 1);
         h.state_mut().shortcuts = None;
         h.state_mut().dialog = Some(Dialog::About { licence: true });
