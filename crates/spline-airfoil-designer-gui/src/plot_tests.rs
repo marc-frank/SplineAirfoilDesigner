@@ -6,7 +6,10 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
-use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, shot, small_project, sweep_counts};
+use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
+use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+use spline_airfoil_designer::geometry::Outline;
+use spline_airfoil_designer::Vec2;
 
 /// An airfoil of 41 points a side fitted with `count` control points a
 /// section, without glides.
@@ -446,4 +449,121 @@ fn the_last_grid_line_of_a_framed_chart_has_its_number() {
     let label = drawn.x_labels.iter().find(|l| (l.center().x - at).abs() < 1.0).expect("its number");
     assert!(label.right() > frame.right(), "{label:?} reaches past {frame:?}");
     assert!(drawn.x_labels.iter().chain(&drawn.y_labels).all(|l| drawn.outer.unwrap().contains_rect(*l)));
+}
+
+/// Shows `points` as another airfoil of the project.
+fn show_points(h: &mut Harness<'static, App>, name: &str, points: Vec<Vec2>) {
+    let outline = Outline { coordinates: points, filename: format!("{name}.dat"), name: name.into(), precision: 6 };
+    assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)), "{}", h.state().status);
+    h.run_steps(4);
+}
+
+/// The points of a NACA section of 41 points a side.
+fn naca(code: &str) -> Vec<Vec2> {
+    Naca4::new(code, true).unwrap().points(41)
+}
+
+/// Whether every data point of the profile is inside its plot area.
+fn whole(h: &Harness<'static, App>) -> bool {
+    let frame = profile_frame(h);
+    let drawn = &h.state().main_plot.drawn.data;
+    !drawn.is_empty() && drawn.iter().all(|q| frame.contains(*q))
+}
+
+/// The profile's frame made wider or lower, by a column folded or the
+/// window resized, shows the airfoil whole again; a view the user zoomed is
+/// not fitted to it (review finding 16).
+#[test]
+fn a_resized_profile_shows_the_airfoil_whole() {
+    let mut h = harness_of(911.0, 512.0);
+    fitted(&mut h, "2430", 10);
+    assert!(whole(&h));
+    let fold = |h: &mut Harness<'static, App>| {
+        key(h, egui::Key::B, egui::Modifiers::COMMAND);
+        h.run_steps(5);
+    };
+    fold(&mut h);
+    assert!(whole(&h) && h.state().main_plot.view.follow, "the settings column folded");
+    h.set_size(egui::vec2(1300.0, 460.0));
+    h.run_steps(5);
+    assert!(whole(&h) && h.state().main_plot.view.follow, "the window wider and lower");
+    let at = profile_frame(&h).center();
+    wheel(&mut h, at, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let zoomed = h.state().main_plot.view.shown.unwrap();
+    fold(&mut h);
+    let shown = h.state().main_plot.view.shown.unwrap();
+    assert!((shown.width() / zoomed.width() - 1.0).abs() < 1e-9 && !h.state().main_plot.view.follow, "a zoomed view is the user's: {zoomed:?} {shown:?}");
+}
+
+/// The zoom readout says how much autoscale would widen the view, also
+/// where another airfoil took the place of the one the view was last fitted
+/// to (review finding 38).
+#[test]
+fn the_zoom_readout_is_of_the_airfoil_on_screen() {
+    let mut h = harness();
+    h.state_mut().zoom_ms = 0;
+    show_points(&mut h, "unit", naca("2412"));
+    let at = profile_frame(&h).center();
+    wheel(&mut h, at, egui::Modifiers::NONE);
+    h.run_steps(2);
+    // Thicker and larger: its autoscaled view is not as much wider as it is.
+    show_points(&mut h, "larger", naca("0030").iter().map(|p| *p * 1.9).collect());
+    h.set_size(egui::vec2(1500.0, 700.0));
+    h.run_steps(4);
+    let view = &h.state().main_plot.view;
+    assert!(!view.follow, "the zoomed view stays");
+    let (zoomed, readout) = (view.shown.unwrap(), view.zoom_readout.clone());
+    double_click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    let auto = h.state().main_plot.view.shown.unwrap();
+    assert!(whole(&h));
+    assert_eq!(readout, crate::plots::zoom_words(auto.width() / zoomed.width()));
+}
+
+/// Another airfoil in a view the user has not moved shows whole: the view
+/// stays where it holds it, else it is fitted. A view the user zoomed stays
+/// (review finding 39).
+#[test]
+fn another_airfoil_is_not_cut_off_in_a_view_nobody_moved() {
+    let mut h = harness_of(911.0, 512.0);
+    h.state_mut().zoom_ms = 0;
+    let flapped = || naca("0012").iter().map(|p| Vec2::new(p.x, p.y - (p.x - 0.6).max(0.0))).collect::<Vec<_>>();
+    show_points(&mut h, "plain", naca("0012"));
+    let plain = h.state().main_plot.view.shown.unwrap();
+    show_points(&mut h, "flapped", flapped());
+    assert!(whole(&h) && h.state().main_plot.view.follow, "the flap in view");
+    let view = h.state().main_plot.view.shown.unwrap();
+    assert_ne!(view, plain);
+    show_points(&mut h, "thin", naca("0009"));
+    assert_eq!(h.state().main_plot.view.shown.unwrap(), view, "whole in the view there is, which stays");
+    // Held, a frame of another size still shows it whole.
+    h.set_size(egui::vec2(1100.0, 440.0));
+    h.run_steps(5);
+    assert!(whole(&h));
+    let at = profile_frame(&h).center();
+    wheel(&mut h, at, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let zoomed = h.state().main_plot.view.shown.unwrap();
+    show_points(&mut h, "flapped again", flapped());
+    assert_eq!(h.state().main_plot.view.shown.unwrap(), zoomed, "the user's view stays");
+}
+
+/// A run opened on an empty sheet follows its data, though the airfoil is
+/// placed twice before the first frame: as the project holds it, then as
+/// the run is aligned (review finding 40).
+#[test]
+fn a_run_shown_on_an_empty_sheet_is_not_marked_as_zoomed() {
+    let mut h = harness();
+    fitted(&mut h, "4412", 10);
+    let held = h.state().main_plot.data().to_vec();
+    h.state_mut().align_shown_to_curve();
+    h.run_steps(3);
+    let run = h.state().shown().cloned().expect("the run");
+    h.state_mut().clear_airfoil();
+    h.run_steps(2);
+    h.state_mut().show_run(&run);
+    assert_ne!(h.state().main_plot.data(), held.as_slice(), "aligned to its curve");
+    h.run_steps(3);
+    assert!(h.state().main_plot.view.follow && whole(&h));
 }

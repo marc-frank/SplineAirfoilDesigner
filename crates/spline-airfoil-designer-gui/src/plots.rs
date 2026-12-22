@@ -59,15 +59,17 @@ pub struct View {
     /// The profile: an automatic range keeps the data below this screen
     /// height (a notice floating over the frame's top).
     pub clear_below: Option<f32>,
-    /// The points at the frame's top the last automatic range kept clear.
+    /// The size of the frame on the last frame drawn, and the points at its
+    /// top kept clear for the notice.
+    frame: EVec2,
     clear_top: f32,
     /// The profile: the points on each side of the data (left, right, below,
-    /// above) its comb takes, and the settings the comb is drawn with in a
-    /// frame of this size; none while it is off ([`MainPlot::comb_room`]).
-    comb: Option<(CombSettings, EVec2)>,
+    /// above) its comb takes, and the settings the comb is drawn with; none
+    /// while it is off ([`MainPlot::comb_room`]).
+    comb: Option<CombSettings>,
     comb_room: [f32; 4],
     /// The same as the last automatic range kept clear.
-    comb_kept: (Option<(CombSettings, EVec2)>, [f32; 4]),
+    comb_kept: (Option<CombSettings>, [f32; 4]),
     /// The user zoomed or panned since the range was last fitted: the view
     /// is the user's.
     moved: bool,
@@ -75,10 +77,6 @@ pub struct View {
     pub box_select: bool,
     /// A box is being drawn (it goes on if Shift is let go): no pan.
     pub boxing: bool,
-    /// The width of the autoscaled view: as last drawn, and for other data
-    /// since as much wider or narrower as they are. How far the view is
-    /// zoomed is told against it.
-    auto_span: Option<f64>,
     /// The zoom readout beside the autoscale icon, as last drawn.
     #[cfg(test)]
     pub zoom_readout: Option<String>,
@@ -123,6 +121,7 @@ impl Default for View {
             gutter_left: size::PROFILE_GUTTER[0],
             in_page: false,
             clear_below: None,
+            frame: EVec2::ZERO,
             clear_top: 0.0,
             comb: None,
             comb_room: [0.0; 4],
@@ -130,7 +129,6 @@ impl Default for View {
             moved: false,
             box_select: false,
             boxing: false,
-            auto_span: None,
             #[cfg(test)]
             zoom_readout: None,
             clear_bottom: 0.0,
@@ -160,18 +158,10 @@ impl View {
     pub fn fit(&mut self, bounds: Option<PlotBounds>) {
         if let Some(b) = bounds {
             self.pending = Some(b);
-            self.set_home(b);
+            self.home = Some(b);
         }
         self.glide = None;
         self.moved = false;
-    }
-
-    /// The data's bounds are `home`: autoscale shows them, in a view wider
-    /// or narrower as they are.
-    fn set_home(&mut self, home: PlotBounds) {
-        let grown = self.home.map(|b| home.width() / b.width());
-        self.auto_span = self.auto_span.zip(grown).map(|(span, grown)| span * grown).filter(|w| w.is_finite() && *w > 0.0);
-        self.home = Some(home);
     }
 
     /// Whether the view is fitted to its data on the next frame.
@@ -182,11 +172,80 @@ impl View {
 
     /// Other data, with the view held where it is: autoscale shows `bounds`.
     pub fn hold(&mut self, bounds: Option<PlotBounds>) {
-        if let Some(b) = bounds {
-            self.set_home(b);
-        }
+        self.home = bounds.or(self.home);
+        self.pending = None;
         self.follow = false;
         self.glide = None;
+    }
+
+    /// Shows `part` (padded as an automatic range) of data within `all` on
+    /// the next frame, as asked for: the view is the user's.
+    pub fn show_part(&mut self, part: PlotBounds, all: Option<PlotBounds>) {
+        self.hold(all);
+        self.pending = Some(part);
+        self.moved = true;
+    }
+
+    /// Whether the view, `shown` when last drawn, stays for other data
+    /// within `b`: of about the size of those before, and in a view the user
+    /// zoomed or panned in part, else whole and under the notice's band. A
+    /// view whose fit is not drawn yet is of data that were never on screen:
+    /// it does not stay.
+    fn stays_for(&self, shown: Option<PlotBounds>, b: &PlotBounds) -> bool {
+        let undrawn = self.follow && self.pending.is_some();
+        let band = f64::from(self.clear_top / self.frame.y.max(1.0));
+        let in_view = |v: PlotBounds| if self.moved { overlap(&v, b) } else { holds(&v, b) && b.max()[1] <= v.max()[1] - band * v.height() };
+        !undrawn && self.home.is_none_or(|home| alike(&home, b)) && shown.is_none_or(in_view)
+    }
+
+    /// The range that shows data within `b` whole in a frame of `size`:
+    /// padded, clear of what is drawn over the frame's edges, and with
+    /// equal scales of the frame's shape.
+    fn automatic(&self, b: &PlotBounds, axes: &Axes, size: EVec2) -> PlotBounds {
+        // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
+        // The markers' pixels widen the range first, as in pyqtgraph.
+        let pad = axes.marker_pad as f64;
+        let range = |lo: f64, hi: f64, pixels: f32, below: f32, above: f32| {
+            if axes.profile {
+                // The data with a fixed margin of points round it, and the
+                // room kept clear on either side of it.
+                let margin = f64::from(size::AUTOSCALE_MARGIN);
+                let (below, above) = (margin + f64::from(below), margin + f64::from(above));
+                let inner = (f64::from(pixels) - below - above).max(1.0);
+                if hi <= lo {
+                    return axes::padded(lo, hi, 0.0);
+                }
+                let per_point = (hi - lo) / inner;
+                return (lo - per_point * below, hi + per_point * above);
+            }
+            let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
+            axes::padded(lo - (pad + f64::from(below)) * px, hi + pad * px, axes::auto_padding(pixels as f64))
+        };
+        let [left, right, under, over] = self.comb_room;
+        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], size.x, left, right);
+        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], size.y, under + self.clear_bottom, over + self.clear_top);
+        // With equal scales the range has the frame's shape. The axis with
+        // room to spare is widened to it here; left to the plot, the height
+        // is cut to the width about its middle, and what was asked for at
+        // the top and bottom (the point a zoom is on) is out of view.
+        if axes.equal_aspect && size.x > 0.0 && size.y > 0.0 && x1 > x0 && y1 > y0 {
+            let shape = (size.x / size.y) as f64;
+            let (width, height) = (x1 - x0, y1 - y0);
+            if width < height * shape {
+                let middle = (x0 + x1) / 2.0;
+                (x0, x1) = (middle - height * shape / 2.0, middle + height * shape / 2.0);
+            } else {
+                let middle = (y0 + y1) / 2.0;
+                (y0, y1) = (middle - width / shape / 2.0, middle + width / shape / 2.0);
+            }
+        }
+        PlotBounds::from_min_max([x0, y0], [x1, y1])
+    }
+
+    /// The width autoscale gives the view in the frame last drawn: how far
+    /// the view is zoomed is told against it. None before that.
+    fn autoscaled_width(&self, axes: &Axes) -> Option<f64> {
+        self.home.filter(|_| self.frame.x > 0.0).map(|b| self.automatic(&b, axes, self.frame).width()).filter(|w| w.is_finite() && *w > 0.0)
     }
 
     /// Autoscale (pyqtgraph's "A" button, or a double-click): the data in
@@ -562,26 +621,23 @@ pub fn show_plot(
     if boxing || touch.is_some() {
         plot = plot.allow_drag(false);
     }
-    // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
-    // The markers' pixels widen the range first, as in pyqtgraph.
-    let pad = axes.marker_pad as f64;
     let profile = axes.profile;
     // A notice floating over the profile's top: the automatic range keeps
-    // its band clear, in every view the user has not zoomed or panned
-    // (those fit their data again when the band changes); a view the user
+    // its band clear. Every view the user has not zoomed or panned fits its
+    // data again when the band or the frame's size changes; a view the user
     // moved is theirs, and its autoscale keeps the band clear.
     let clear_top = if profile { view.clear_below.map_or(0.0, |y| (y - frame.top()).max(0.0).round()) } else { 0.0 };
-    if (clear_top - view.clear_top).abs() >= 1.0 {
-        view.clear_top = clear_top;
+    if (frame.size(), clear_top) != (view.frame, view.clear_top) {
+        (view.frame, view.clear_top) = (frame.size(), clear_top);
         if !view.moved && view.home.is_some() {
             view.autoscale();
         }
     }
     // The profile's comb: a view that follows its data is fitted again when
-    // the comb is switched on or off or drawn another way, or the frame is
-    // resized under it, and when its teeth need more room than was kept.
-    // Room they no longer need stays until then, so that the view does not
-    // move at each step of a running fit.
+    // the comb is switched on or off or drawn another way, and when its
+    // teeth need more room than was kept. Room they no longer need stays
+    // until then, so that the view does not move at each step of a running
+    // fit.
     let grown = view.comb_room.iter().zip(view.comb_kept.1).any(|(need, kept)| *need >= kept + 1.0);
     if view.follow && (view.comb != view.comb_kept.0 || grown) {
         view.pending = view.pending.or(view.home);
@@ -589,44 +645,8 @@ pub fn show_plot(
     if view.pending.is_some() {
         view.comb_kept = (view.comb, view.comb_room);
     }
-    let [left, right, under, over] = view.comb_room;
-    let range = |lo: f64, hi: f64, pixels: f32, below: f32, above: f32| {
-        if profile {
-            // The data with a fixed margin of points round it, and the
-            // room kept clear on either side of it.
-            let margin = f64::from(size::AUTOSCALE_MARGIN);
-            let (below, above) = (margin + f64::from(below), margin + f64::from(above));
-            let inner = (f64::from(pixels) - below - above).max(1.0);
-            if hi <= lo {
-                return axes::padded(lo, hi, 0.0);
-            }
-            let per_point = (hi - lo) / inner;
-            return (lo - per_point * below, hi + per_point * above);
-        }
-        let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
-        axes::padded(lo - (pad + f64::from(below)) * px, hi + pad * px, axes::auto_padding(pixels as f64))
-    };
     let exact = view.exact.take();
-    let pending = view.pending.take().map(|b| {
-        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), left, right);
-        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), under + view.clear_bottom, over + clear_top);
-        // With equal scales the range has the frame's shape. The axis with
-        // room to spare is widened to it here; left to the plot, the height
-        // is cut to the width about its middle, and what was asked for at
-        // the top and bottom (the point a zoom is on) is out of view.
-        if axes.equal_aspect && frame.width() > 0.0 && frame.height() > 0.0 && x1 > x0 && y1 > y0 {
-            let shape = (frame.width() / frame.height()) as f64;
-            let (width, height) = (x1 - x0, y1 - y0);
-            if width < height * shape {
-                let middle = (x0 + x1) / 2.0;
-                (x0, x1) = (middle - height * shape / 2.0, middle + height * shape / 2.0);
-            } else {
-                let middle = (y0 + y1) / 2.0;
-                (y0, y1) = (middle - width / shape / 2.0, middle + width / shape / 2.0);
-            }
-        }
-        PlotBounds::from_min_max([x0, y0], [x1, y1])
-    });
+    let pending = view.pending.take().map(|b| view.automatic(&b, axes, frame.size()));
     let pending = exact.or(pending);
     let in_page = view.in_page;
     let glide = &mut view.glide;
@@ -771,10 +791,7 @@ pub fn show_plot(
     }
     let bounds = *transform.bounds();
     // Beside it, how far the view is zoomed against its autoscaled span.
-    if view.follow {
-        view.auto_span = Some(bounds.width()).filter(|w| w.is_finite() && *w > 0.0);
-    }
-    let readout = view.auto_span.filter(|_| !view.follow).and_then(|span| zoom_words(span / bounds.width()));
+    let readout = view.autoscaled_width(axes).filter(|_| !view.follow).and_then(|width| zoom_words(width / bounds.width()));
     #[cfg(test)]
     {
         view.zoom_readout = readout.clone();
@@ -1509,6 +1526,11 @@ fn overlap(a: &PlotBounds, b: &PlotBounds) -> bool {
     a.min()[0] <= b.max()[0] && b.min()[0] <= a.max()[0] && a.min()[1] <= b.max()[1] && b.min()[1] <= a.max()[1]
 }
 
+/// Whether all of `b` is within `a`.
+fn holds(a: &PlotBounds, b: &PlotBounds) -> bool {
+    (0..2).all(|k| a.min()[k] <= b.min()[k] && b.max()[k] <= a.max()[k])
+}
+
 /// The median distance between neighbouring points.
 fn median_spacing(coords: &[Vec2]) -> f64 {
     let mut gaps: Vec<f64> = coords.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
@@ -1519,11 +1541,12 @@ fn median_spacing(coords: &[Vec2]) -> f64 {
 impl MainPlot {
     /// New data points: clears every fit item. An empty plot fits its
     /// range to them. A plot that shows an airfoil keeps its view when
-    /// another of about its size takes its place where the view shows it,
-    /// so that one airfoil after the other shows in the same frame, zoomed
-    /// in or not; autoscale (a double-click, the button) fits the range to
-    /// the new one. One the view would not show (elsewhere, or in other
-    /// units: millimetres after a unit chord) is fitted.
+    /// another of about its size takes its place where the view shows it
+    /// (whole, unless the user zoomed or panned), so that one airfoil after
+    /// the other shows in the same frame; autoscale (a double-click, the
+    /// button) fits the range to the new one. One the view would not show
+    /// so (cut off, elsewhere, or in other units: millimetres after a unit
+    /// chord) is fitted.
     pub fn set_data(&mut self, coords: &[Vec2]) {
         let shown = !self.data.is_empty();
         self.clear_items();
@@ -1533,8 +1556,14 @@ impl MainPlot {
         self.unit_chord = coords.is_empty() || ChordFrame::at_unit_chord(coords);
         self.data_spacing = median_spacing(coords);
         let bounds = bounds_of(coords.iter().map(xy));
-        let view = self.drawn.transform.map(|t| *t.bounds());
-        if shown && bounds.is_some_and(|b| self.view.home.is_none_or(|home| alike(&home, &b)) && view.is_none_or(|v| overlap(&v, &b))) {
+        self.hold_or_fit(shown, bounds);
+    }
+
+    /// The view for other data within `bounds`: held if it `may` be and it
+    /// stays for them ([`View::stays_for`]), else fitted to them.
+    fn hold_or_fit(&mut self, may: bool, bounds: Option<PlotBounds>) {
+        let shown = self.drawn.transform.map(|t| *t.bounds());
+        if may && bounds.is_some_and(|b| self.view.stays_for(shown, &b)) {
             self.view.hold(bounds);
         } else {
             self.view.fit(bounds);
@@ -1572,15 +1601,10 @@ impl MainPlot {
     }
 
     /// Fits the view to `extent` (every line drawn, where there are no
-    /// data points to fit it to) while it follows; a view the user zoomed
-    /// or panned is held.
+    /// data points to fit it to); a view the user zoomed or panned is held
+    /// where it shows some of lines of about the size of those before.
     pub fn fit_view_to(&mut self, extent: &[Vec2]) {
-        let bounds = bounds_of(extent.iter().map(xy));
-        if self.view.follow {
-            self.view.fit(bounds);
-        } else {
-            self.view.hold(bounds);
-        }
+        self.hold_or_fit(!self.view.follow, bounds_of(extent.iter().map(xy)));
     }
 
     /// A profile whose compared runs are the sources of what it shows
@@ -1816,7 +1840,7 @@ impl MainPlot {
         let at = *self.data.get(i)?;
         // Never drawn, the data's own width.
         let home = self.view.home.map(|b| b.width()).filter(|w| *w > 0.0);
-        let whole = self.view.auto_span.or(home).unwrap_or(1.0);
+        let whole = self.view.autoscaled_width(&self.axes()).or(home).unwrap_or(1.0);
         Some(self.zoom_to(at, share * whole))
     }
 
@@ -1967,14 +1991,14 @@ impl MainPlot {
         }
     }
 
-    /// Draws the profile and records the pointer's target in `drawn`.
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) {
+    /// The profile's axes, of equal scales.
+    fn axes(&self) -> Axes<'static> {
         // x is x/c where the data are at unit chord and level (within
         // 5e-3, by their farthest point or as their designer placed them,
         // `ChordFrame::at_unit_chord`): the titles only, as every measure
         // is in the true chord.
         let unit = self.unit_chord;
-        let axes = Axes {
+        Axes {
             x_label: if unit { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") },
             y_label: if unit { crate::i18n::s("plots-axis-yc") } else { crate::i18n::s("plots-axis-y") },
             log_x: false,
@@ -1987,11 +2011,16 @@ impl MainPlot {
             marker_pad: 0.0,
             profile: true,
             key: &[],
-        };
+        }
+    }
+
+    /// Draws the profile and records the pointer's target in `drawn`.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) {
+        let axes = self.axes();
         let mut view = std::mem::take(&mut self.view);
         view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
         let frame = profile_frame(ui.available_rect_before_wrap(), view.gutter_left);
-        view.comb = self.comb_on.then_some((self.comb, frame.size()));
+        view.comb = self.comb_on.then_some(self.comb);
         view.comb_room = view.home.map_or([0.0; 4], |home| self.comb_room(&home, frame, view.clear_below.map_or(0.0, |y| y - frame.top())));
         let zoomed = !view.follow;
         let mut drawn = Drawn::default();
@@ -2921,15 +2950,16 @@ impl LossPlot {
         let axes = self.axes();
         let (log_x, log_y) = (axes.log_x, axes.log_y);
         let points = self.points();
+        let logged = points.iter().filter_map(|q| {
+            let x = if log_x { (q[0] > 0.0).then(|| q[0].log10())? } else { q[0] };
+            let y = if log_y { (q[1] > 0.0).then(|| q[1].log10())? } else { q[1] };
+            Some([x, y])
+        });
+        let bounds = bounds_of(logged);
         if self.view.follow {
-            let logged = points.iter().filter_map(|q| {
-                let x = if log_x { (q[0] > 0.0).then(|| q[0].log10())? } else { q[0] };
-                let y = if log_y { (q[1] > 0.0).then(|| q[1].log10())? } else { q[1] };
-                Some([x, y])
-            });
-            if let Some(b) = bounds_of(logged) {
-                self.view.fit(Some(b));
-            }
+            self.view.fit(bounds);
+        } else {
+            self.view.home = bounds;
         }
         show_plot(ui, p, "loss_plot", &mut self.view, &axes, motion_ms, |c| {
             c.markers(points.iter().copied(), Marker::Circle, size::RUN_DOT, p.pencil, Stroke::NONE);
@@ -3444,6 +3474,20 @@ mod tests {
         plot.set_data(&millimetres);
         assert!(plot.view.follow && plot.view.fits_next(), "fitted");
         assert!(!plot.unit_chord);
+    }
+
+    /// A view nobody moved stays for data it holds under the notice's band,
+    /// not for data the notice would cover; one the user moved stays for
+    /// data it shows a part of.
+    #[test]
+    fn a_view_nobody_moved_stays_for_what_it_holds_clear_of_the_notice() {
+        let shown = Some(PlotBounds::from_min_max([0.0, 0.0], [1.0, 1.0]));
+        let data = |top: f64| PlotBounds::from_min_max([0.1, 0.1], [0.9, top]);
+        let mut view = View { frame: EVec2::splat(100.0), clear_top: 40.0, home: Some(data(0.5)), ..View::default() };
+        let stays = |view: &View| [0.55, 0.7, 1.1].map(|top| view.stays_for(shown, &data(top)));
+        assert_eq!(stays(&view), [true, false, false]);
+        view.moved = true;
+        assert_eq!(stays(&view), [true; 3]);
     }
 
     /// Autoscale shows the data last fitted again and follows it.
