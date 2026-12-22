@@ -38,7 +38,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
-use spline_airfoil_designer::analysis::jump_text;
+use spline_airfoil_designer::analysis::{jump_text, junction_texts};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
 use spline_airfoil_designer::formatting::number;
@@ -907,16 +907,8 @@ impl App {
         let joints = &m.facts.joints;
         let chip = |(k, (label, j)): (usize, &(String, JunctionMeasure))| {
             let at = crate::report::place_of_junction(self.mix.plot.data(), joints.len() + 1, k, (k + 1) * (OUTLINE_SAMPLES - 1));
-            let args = [
-                ("at", at.into()),
-                ("label", label.as_str().into()),
-                ("gap", jump_text(j.gap, ".1e").into()),
-                ("angle", (jump_text(j.tangent_angle.to_degrees(), ".2e") + "°").into()),
-                ("dk", jump_text(j.curvature_jump, ".2e").into()),
-                ("ddk", jump_text(j.curvature_slope_jump, ".2e").into()),
-                ("mix", "yes".into()),
-            ];
-            crate::plots::JunctionChip { text: label.clone(), tip: i18n::tf("window-junction-fitted-measured", &args), caution: false }
+            let measured = junction_texts(j.gap, j.tangent_angle.to_degrees(), j.curvature_jump, j.curvature_slope_jump);
+            crate::plots::JunctionChip::new(&at, label, false, Some(&measured), true, None)
         };
         joints.iter().enumerate().map(chip).collect()
     }

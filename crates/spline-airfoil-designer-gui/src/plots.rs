@@ -1181,6 +1181,31 @@ pub struct JunctionChip {
     pub caution: bool,
 }
 
+impl JunctionChip {
+    /// The chip of the junction at the place `at`, of continuity `label`
+    /// and joined by Corners or not, on a fit or a `mix`: its tooltip says
+    /// so with what is `measured` there ([`junction_texts`]), under the
+    /// jump that contradicts the continuity.
+    ///
+    /// [`junction_texts`]: spline_airfoil_designer::analysis::junction_texts
+    pub fn new(at: &str, label: &str, corner: bool, measured: Option<&[String; 4]>, mix: bool, caution: Option<&str>) -> Self {
+        use crate::i18n::tf;
+        let text = if corner { tf("window-chip-corner", &[("label", label.into())]) } else { label.to_string() };
+        let mut args = vec![("at", at.into()), ("label", label.into()), ("mix", if mix { "yes" } else { "no" }.into())];
+        let mut tip = match measured {
+            Some([gap, angle, dk, ddk]) => {
+                args.extend([("gap", gap.as_str().into()), ("angle", angle.as_str().into()), ("dk", dk.as_str().into()), ("ddk", ddk.as_str().into())]);
+                tf("window-junction-fitted-measured", &args)
+            }
+            None => tf("window-junction-fitted", &args),
+        };
+        if let Some(caution) = caution {
+            tip = format!("{caution}\n{tip}");
+        }
+        JunctionChip { text, tip, caution: caution.is_some() }
+    }
+}
+
 /// What the profile shows of the shown run beside its curve, as the app
 /// knows it on this frame.
 #[derive(Debug, Clone, Default)]
@@ -3293,6 +3318,21 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bsp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A junction's chip says the same of the same junction on a fit and on
+    /// a mix, except that the mix was not fitted; Corners on the chip, the
+    /// jump that contradicts the continuity above the rest.
+    #[test]
+    fn a_junctions_chip_says_the_same_of_a_fit_and_of_a_mix() {
+        let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
+        let texts = spline_airfoil_designer::analysis::junction_texts(0.0, 0.0, 0.125, 2.0);
+        let chip = |mix: bool| JunctionChip::new("at the nose", "C3", false, Some(&texts), mix, None);
+        let measures = format!("gap 0, angle 0°, Δκ {}, Δ dκ/ds {}", texts[2], texts[3]);
+        assert_eq!(chip(true), JunctionChip { text: "C3".into(), tip: format!("Junction at the nose, C3: {measures}"), caution: false });
+        assert_eq!(chip(false), JunctionChip { tip: format!("Junction at the nose, fitted C3: {measures}"), ..chip(true) });
+        let corner = JunctionChip::new("1", "G0", true, None, false, Some("It jumps."));
+        assert_eq!(corner, JunctionChip { text: "G0, corner".into(), tip: "It jumps.\nJunction 1, fitted G0".into(), caution: true });
+    }
 
     /// The worst point's triangle in a frame too small for its inset (a
     /// window made tiny) points from the frame's middle on that axis.
