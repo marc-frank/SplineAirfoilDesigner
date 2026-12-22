@@ -214,9 +214,9 @@ window-head-from = from { $count }
 window-head-sections = { $sections } sections
 window-head-one-section = 1 section
 window-head-varpro-uniform = VarPro LM, uniform knots, smoothing { $smoothing }
-window-head-varpro-free = VarPro LM, free knots, smoothing { $smoothing }
+window-head-varpro-free = VarPro LM, free knots, spacing { $spacing }, smoothing { $smoothing }
 window-head-varpro-uniform-short = VarPro LM, uniform, smoothing { $smoothing }
-window-head-varpro-free-short = VarPro LM, free, smoothing { $smoothing }
+window-head-varpro-free-short = VarPro LM, free, spacing { $spacing }, smoothing { $smoothing }
 window-head-lsq-centripetal = Direct LSQ, centripetal
 window-head-lsq-arc-length = Direct LSQ, arc length
 

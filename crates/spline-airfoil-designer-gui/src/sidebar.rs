@@ -555,6 +555,10 @@ fn curve_values(s: &Settings, continuity: String) -> HeadValues {
     if s.has_junctions() || s.sections.active {
         full.push(continuity.clone());
         short.push(continuity);
+        if !s.corners {
+            full.push(i18n::t("window-used-corners-none"));
+            short.push(i18n::t("window-used-corners-none"));
+        }
     }
     if s.bezier {
         full.push("Bézier".into());
@@ -565,21 +569,22 @@ fn curve_values(s: &Settings, continuity: String) -> HeadValues {
 
 /// What Solver's closed head says: in short the knots without the word.
 fn solver_values(s: &Settings) -> HeadValues {
-    if s.varpro() {
+    let (full, short, args) = if s.varpro() {
         let smoothing = if s.smoothing.active { range_words(number(s.smoothing.value, ".3g"), number(s.smoothing.end, ".3g")) } else { number(s.smoothing.value, ".3g") };
         let (full, short) = match s.knot_placement {
             KnotPlacement::Uniform => ("window-head-varpro-uniform", "window-head-varpro-uniform-short"),
             KnotPlacement::Free => ("window-head-varpro-free", "window-head-varpro-free-short"),
         };
-        let args = [("smoothing", smoothing.into())];
-        HeadValues { full: i18n::tf(full, &args), short: i18n::tf(short, &args) }
+        (full, short, vec![("smoothing", smoothing.into()), ("spacing", number(s.knot_gap, ".3f").into())])
     } else {
-        let full = i18n::t(match s.parameterization {
+        let only = match s.parameterization {
             Parameterization::Centripetal => "window-head-lsq-centripetal",
             Parameterization::ArcLength => "window-head-lsq-arc-length",
-        });
-        HeadValues { full: full.clone(), short: full }
-    }
+        };
+        (only, only, Vec::new())
+    };
+    let positions = if s.optimize_junctions && s.has_junctions() { format!(", {}", i18n::t("window-used-optimized-positions")) } else { String::new() };
+    HeadValues { full: i18n::tf(full, &args) + &positions, short: i18n::tf(short, &args) + &positions }
 }
 
 impl App {
@@ -1692,6 +1697,31 @@ mod tests {
         t.tolerance = 2e-6;
         assert_eq!(goal_values(&t), HeadValues { full: "Tolerance 2e-06, max deviation".into(), short: "Tolerance 2e-06".into() });
         assert_eq!(curve_values(&t, "G3".into()).short, "Degree 5, from 2 × 10, G3");
+    }
+
+    /// A closed head names the settings that change the fit where they are
+    /// not as by default: Corners off, the junction positions fitted, both
+    /// only where a fit has junctions, and the spacing of free knots
+    /// (review finding 49).
+    #[test]
+    fn closed_heads_name_what_is_not_as_by_default() {
+        let mut s = Settings { corners: false, optimize_junctions: true, ..Settings::default() };
+        assert_eq!(
+            curve_values(&s, "C3".into()),
+            HeadValues { full: "Degree 5, 10 control points, 2 sections, C3, no G0 at corners".into(), short: "Degree 5, 2 × 10, C3, no G0 at corners".into() }
+        );
+        s.knot_placement = KnotPlacement::Free;
+        s.knot_gap = 0.02;
+        assert_eq!(
+            solver_values(&s),
+            HeadValues {
+                full: "VarPro LM, free knots, spacing 0.020, smoothing 5e-12, optimized positions".into(),
+                short: "VarPro LM, free, spacing 0.020, smoothing 5e-12, optimized positions".into()
+            }
+        );
+        s.sections.value.set(1);
+        assert_eq!(curve_values(&s, String::new()).full, "Degree 5, 10 control points, 1 section");
+        assert_eq!(solver_values(&s).full, "VarPro LM, free knots, spacing 0.020, smoothing 5e-12");
     }
 
     #[test]
