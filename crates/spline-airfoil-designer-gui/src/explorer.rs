@@ -939,10 +939,11 @@ impl App {
     /// Adds a fit of an airfoil of the project as a run, fitted on `cut`,
     /// with the settings as they were set, and says where the project keeps
     /// it ([`Kept`]; none without a project). A fit of that airfoil, cut
-    /// and settings again takes the earlier run's place and number
-    /// ([`Run::same_fit`]); a cancelled fit does not replace a finished run.
-    /// An error, the project unchanged, when the project has no number left
-    /// to give. What the sheet shows is the caller's ([`App::show`]).
+    /// and settings again takes the earlier run's place, number and
+    /// alignment ([`Run::same_fit`]); a cancelled fit does not replace a
+    /// finished run. An error, the project unchanged, when the project has
+    /// no number left to give. What the sheet shows is the caller's
+    /// ([`App::show`]).
     #[allow(clippy::too_many_arguments)]
     pub fn add_run(
         &mut self,
@@ -969,11 +970,11 @@ impl App {
             transform: None,
             mix: None,
         };
-        run = file.aligned_as_airfoil(run);
         let existing = file.runs.iter().position(|r| r.same_fit(&run));
         if let Some(i) = existing.filter(|&i| run.result.cancelled && !file.runs[i].result.cancelled) {
             return Ok(Some(Kept::Finished(file.runs[i].number)));
         }
+        run = file.aligned_as(existing.map(|i| &*file.runs[i]), run);
         match existing {
             Some(i) => {
                 run.number = file.runs[i].number;

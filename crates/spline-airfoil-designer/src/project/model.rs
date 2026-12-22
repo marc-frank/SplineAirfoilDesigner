@@ -396,10 +396,13 @@ impl ProjectFile {
         Some(Transform { to, chord })
     }
 
-    /// `run`, a new run, aligned as its airfoil is
-    /// ([`ProjectAirfoil::align`]).
-    pub fn aligned_as_airfoil(&self, run: Run) -> Run {
-        let to = self.airfoil(run.airfoil).and_then(|a| a.align);
+    /// `run`, a new run, aligned as `earlier` is, the run whose place it
+    /// takes; without one, as its airfoil is ([`ProjectAirfoil::align`]).
+    pub fn aligned_as(&self, earlier: Option<&Run>, run: Run) -> Run {
+        let to = match earlier {
+            Some(earlier) => earlier.aligned_to(),
+            None => self.airfoil(run.airfoil).and_then(|a| a.align),
+        };
         Run { transform: self.transform_for(&run, to), ..run }
     }
 
@@ -462,20 +465,20 @@ impl ProjectFile {
     /// by the rule of every run (19.16.4, [`Run::same_fit`]), a run of
     /// that airfoil that is the same mix (the same sources and weights, on
     /// the same cut and settings, which the same outline gives) takes the
-    /// new run in its place and keeps its number. Returns the airfoil's
-    /// key and the run's number; an error, the project unchanged, where
-    /// there is no number left to give.
+    /// new run in its place and keeps its number and alignment. Returns
+    /// the airfoil's key and the run's number; an error, the project
+    /// unchanged, where there is no number left to give.
     pub fn add_mix(&mut self, outline: Outline, run: Run) -> Result<(AirfoilKey, u32)> {
         let held = self.held_airfoil(&outline);
         let run = Run { airfoil: held.unwrap_or(AirfoilKey(0)), search: None, ..run };
         if let Some(i) = self.held_mix_at(&outline, &run) {
             let number = self.runs[i].number;
-            self.runs[i] = Arc::new(self.aligned_as_airfoil(Run { number, ..run }));
+            self.runs[i] = Arc::new(self.aligned_as(Some(&self.runs[i]), Run { number, ..run }));
             return Ok((self.runs[i].airfoil, number));
         }
         let number = self.take_run_number()?;
         let key = self.add_airfoil(outline);
-        self.runs.push(Arc::new(self.aligned_as_airfoil(Run { number, airfoil: key, ..run })));
+        self.runs.push(Arc::new(self.aligned_as(None, Run { number, airfoil: key, ..run })));
         Ok((key, number))
     }
 
@@ -537,11 +540,9 @@ impl ProjectFile {
         let at = self.runs.binary_search_by_key(&number, |r| r.number).map_err(|_| Error::new(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())])))?;
         let key = self.runs[at].airfoil;
         let a = self.airfoils.binary_search_by_key(&key, |a| a.key).map_err(|_| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])))?;
-        // Aligned as they were, on the new outline and curve.
-        let to = self.runs[at].transform.map(|t| t.to);
         self.airfoils[a] = Arc::new(ProjectAirfoil { outline, ..ProjectAirfoil::clone(&self.airfoils[a]) });
-        let run = Run { number, airfoil: key, search: None, ..run };
-        self.runs[at] = Arc::new(Run { transform: self.transform_for(&run, to), ..run });
+        // Aligned as they were, on the new outline and curve.
+        self.runs[at] = Arc::new(self.aligned_as(Some(&self.runs[at]), Run { number, airfoil: key, search: None, ..run }));
         Ok(key)
     }
 
@@ -1141,13 +1142,16 @@ pub(crate) mod tests {
         // A new run is aligned as its airfoil is, whatever the others are.
         project.align(&none, &BTreeSet::from([1, 2, 3]), None);
         let new = Run { transform: None, ..project.run(2).unwrap().clone() };
-        assert_eq!(project.aligned_as_airfoil(new.clone()).aligned_to(), Some(AlignTo::Data));
+        assert_eq!(project.aligned_as(None, new.clone()).aligned_to(), Some(AlignTo::Data));
+        // One that takes a run's place, as that run is.
+        assert_eq!(project.aligned_as(project.run(2), new.clone()), new);
         project.align(&all, &BTreeSet::new(), Some(AlignTo::Curve));
         assert_eq!(project.airfoil(key).unwrap().chord(), Some(of_data), "without a run, on its points");
-        assert_eq!(project.aligned_as_airfoil(new.clone()).transform, Some(Transform { to: AlignTo::Curve, chord }));
+        assert_eq!(project.aligned_as(None, new.clone()).transform, Some(Transform { to: AlignTo::Curve, chord }));
         project.align(&all, &BTreeSet::new(), None);
         assert_eq!(project, before);
-        assert_eq!(project.aligned_as_airfoil(new.clone()), new);
+        assert_eq!(project.aligned_as(None, new.clone()), new);
+        assert_eq!(project.aligned_as(Some(&run1), new.clone()).transform, Some(Transform { to: AlignTo::Curve, chord }));
     }
 
     /// What has no chord stays as it was, and is counted.

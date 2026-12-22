@@ -20650,3 +20650,41 @@ fn a_search_that_missed_its_tolerance_says_its_fit_converged() {
     assert_eq!(cells[crate::runs::column_named("Converged").unwrap()].1, "yes");
     assert_eq!(crate::runs::search_attention(search), Some(crate::runs::Attention::Missed));
 }
+
+/// A run and a tolerance search aligned alone, fitted again with the same
+/// settings, keep their numbers and their alignment, on the new curve's own
+/// chord; a fit of a new number is aligned as its airfoil is (review
+/// finding 7).
+#[test]
+fn a_fit_again_keeps_the_alignment_of_the_run_it_replaces() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::project::AlignTo;
+    let (mut h, search, own) = a_search_and_a_fit();
+    for row in [Row::Run(own), Row::Search(search)] {
+        h.state_mut().align(Scope::Row(row), Some(AlignTo::Curve));
+    }
+    h.run_steps(3);
+    let fits = |h: &Harness<'static, App>| -> Vec<Option<AlignTo>> { h.state().projects.runs().iter().filter(|r| r.search == Some(search)).map(|r| r.aligned_to()).collect() };
+    let before = fits(&h);
+    assert!(before.len() > 1 && before.iter().all(|to| *to == Some(AlignTo::Curve)));
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let run = h.state().projects.run(own).unwrap();
+    assert_eq!((run.aligned_to(), h.state().shown_run()), (Some(AlignTo::Curve), Some(own)));
+    assert_eq!(run.transform.map(|t| t.chord), run.curve_chord());
+    let start = h.state().projects.search(search).unwrap().spline_config.num_control_points;
+    h.state_mut().settings.control_points.value.set(start);
+    h.state_mut().settings.tolerance_goal = true;
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.searches().len(), 1, "the search in its place");
+    assert_eq!(fits(&h), before);
+    // Another count: a new run, as the airfoil lies.
+    h.state_mut().settings.tolerance_goal = false;
+    h.state_mut().settings.control_points.value.set(9);
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().shown().map(|r| r.aligned_to()), Some(None));
+}
