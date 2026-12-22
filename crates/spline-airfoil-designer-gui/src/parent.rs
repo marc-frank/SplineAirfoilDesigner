@@ -83,11 +83,7 @@ mod native {
         arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(clipboard_refused)
     }
 
-    /// The clipboard's text, empty where it holds none.
-    pub fn clipboard_text() -> Result<String, String> {
-        text_or_why(arboard::Clipboard::new().and_then(|mut c| c.get_text()))
-    }
-
+    /// The text read, empty where the clipboard holds none.
     fn text_or_why(read: Result<String, arboard::Error>) -> Result<String, String> {
         match read {
             Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
@@ -100,6 +96,29 @@ mod native {
         match error {
             arboard::Error::ClipboardOccupied => crate::i18n::t("actions-clipboard-in-use"),
             e => spline_airfoil_designer::said::system(&e.to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// The clipboard of a test, its files and its text: a test does
+        /// not read the clipboard of the computer it runs on.
+        pub static CLIPBOARD: std::cell::RefCell<(Vec<PathBuf>, String)> = const { std::cell::RefCell::new((Vec::new(), String::new())) };
+    }
+
+    #[cfg(test)]
+    pub fn clipboard() -> Result<(Vec<PathBuf>, String), String> {
+        Ok(CLIPBOARD.with_borrow(Clone::clone))
+    }
+
+    /// The files on the clipboard, or its text where it holds none, empty
+    /// where it holds no text either; why not, where it cannot be read.
+    #[cfg(not(test))]
+    pub fn clipboard() -> Result<(Vec<PathBuf>, String), String> {
+        let mut clipboard = arboard::Clipboard::new().map_err(clipboard_refused)?;
+        match clipboard.get().file_list() {
+            Ok(files) if !files.is_empty() => Ok((files, String::new())),
+            _ => Ok((Vec::new(), text_or_why(clipboard.get_text())?)),
         }
     }
 

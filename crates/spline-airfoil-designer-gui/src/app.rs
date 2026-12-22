@@ -52,6 +52,45 @@ pub const DEFAULT_SCROLL_MS: u64 = 350;
 pub const DEFAULT_ZOOM_MS: u64 = 650;
 pub const MAX_MOTION_MS: u64 = 1000;
 
+/// Ctrl+V as the window sees it. The toolkit takes the key's press and
+/// tells the window of the text it pastes; with no text on the clipboard,
+/// as where files were copied, it tells of none. V's release it always
+/// tells: one before which the window was told of neither a press nor a
+/// text is such a paste.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct PasteKeys {
+    /// Ctrl was held since V was last let go of.
+    ctrl: bool,
+    /// The window was told of a press of V, or of the text pasted.
+    told: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PasteKeys {
+    /// Whether this frame ends a Ctrl+V the window was not told of. A
+    /// window without the keys forgets what it saw.
+    fn untold(&mut self, i: &egui::InputState) -> bool {
+        if !i.focused {
+            *self = Self::default();
+            return false;
+        }
+        self.ctrl |= i.modifiers.command;
+        let mut untold = false;
+        for event in &i.events {
+            match event {
+                egui::Event::Paste(_) | egui::Event::Key { key: Key::V, pressed: true, .. } => self.told = true,
+                egui::Event::Key { key: Key::V, pressed: false, modifiers, .. } => {
+                    untold |= !self.told && (self.ctrl || modifiers.command);
+                    *self = Self { ctrl: i.modifiers.command, told: false };
+                }
+                _ => {}
+            }
+        }
+        untold
+    }
+}
+
 /// The application window.
 pub struct App {
     pub palette: Palette,
@@ -190,6 +229,9 @@ pub struct App {
     /// Ctrl+B was pressed: the left column hides or shows once a field
     /// being typed in has taken its text.
     column_toggle_requested: bool,
+    /// What the window saw of Ctrl+V since V was last let go of.
+    #[cfg(not(target_arch = "wasm32"))]
+    paste_keys: PasteKeys,
     /// Ctrl+1 or Ctrl+2 was pressed: the mode switches once a field being
     /// typed in has taken its text.
     mode_requested: Option<crate::mixing::Mode>,
@@ -371,6 +413,8 @@ impl App {
             command_requested: None,
             close_when_drawn: false,
             column_toggle_requested: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            paste_keys: PasteKeys::default(),
             mode_requested: None,
             adjusted: Vec::new(),
             discard_confirmed: false,
@@ -1133,6 +1177,8 @@ impl App {
                 (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let untold_paste = ctx.input(|i| self.paste_keys.untold(i));
         if !typing {
             let pasted = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
@@ -1141,13 +1187,13 @@ impl App {
                 })
             });
             // The browser hands the pasted text over with the event; the
-            // desktop reads the clipboard (which may hold a file).
+            // desktop reads the clipboard (which may hold files).
             #[cfg(target_arch = "wasm32")]
             if let Some(text) = pasted {
                 self.paste_text(&text);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if pasted.is_some() {
+            if pasted.is_some() || untold_paste {
                 Command::Paste.run(self, ctx);
             }
         }
@@ -1780,6 +1826,11 @@ impl eframe::App for App {
         let live = !self.modal_open();
         if live {
             self.shortcuts(&ctx);
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.paste_keys = PasteKeys::default();
+            }
         }
         #[cfg(target_arch = "wasm32")]
         let arrived = crate::web::take();
