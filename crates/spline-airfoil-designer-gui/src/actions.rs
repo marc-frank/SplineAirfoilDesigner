@@ -114,11 +114,44 @@ fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<String>>) -
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 thread_local! {
-    /// The folder a test's saves go to, in the picker's place.
+    /// What a test's save pickers answer with, as they are not shown: a
+    /// folder, for the name proposed in it, or a file named as typed.
     pub(crate) static SAVE_INTO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// While set, the airfoil reader panics on this thread: a test's
     /// program error of the reader.
     pub(crate) static READER_TRIPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The desktop's native file pickers. Each remembers the folder it was last
+/// used in, under its name in the settings (`folder/ExportCad`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) enum Picker {
+    Open,
+    OpenFolder,
+    OpenProject,
+    SaveProject,
+    SaveAirfoil,
+    SaveSpline,
+    SaveSplines,
+    ExportCad,
+    ExportRuns,
+}
+
+/// What a save picker asks for, on the desktop ([`App::ask_where`]).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct SaveAs<'a> {
+    picker: Picker,
+    title: &'static str,
+    /// The file name proposed.
+    default: String,
+    /// The filter: its words, and the extensions it lists. A name typed
+    /// without one of them gets the first.
+    filter: (&'static str, &'a [&'a str]),
+    /// Other extensions that name such a file, taken where they are typed.
+    also: &'a [&'a str],
+    /// The words that say how it went.
+    words: Words,
 }
 
 /// The spline files File > Save splines of the selected runs writes.
@@ -341,12 +374,22 @@ pub enum SaveAnswer {
     GivenUp { emptied: Option<String> },
 }
 
-/// The words a file written ends with: those of the action that wrote it
-/// (File > Save spline and Save fitted airfoil, or Export CAD).
+/// The words a file written ends with: those of the action that wrote it,
+/// one of File's Save or of its Export items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Words {
     Save,
     Export,
+}
+
+impl Words {
+    /// The status when no place was chosen.
+    fn cancelled(self) -> &'static str {
+        i18n::s(match self {
+            Words::Save => "actions-save-cancelled",
+            Words::Export => "actions-export-cancelled",
+        })
+    }
 }
 
 /// How the writing of a file went, other than a project's: at once on the
@@ -776,14 +819,15 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(paths) = self
-            .file_dialog()
-            .set_title(i18n::s("actions-dialog-open"))
-            .set_directory(crate::parent::home())
+            .picker(Picker::Open, i18n::s("actions-dialog-open"))
             .add_filter(i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE)
             .add_filter(i18n::s("actions-filter-airfoil-data"), &["dat"])
             .add_filter(i18n::s("actions-filter-spline-project"), &project::EXTENSIONS)
             .pick_files()
         {
+            if let Some(first) = paths.first() {
+                self.picked(Picker::Open, first);
+            }
             self.open_airfoil_paths(&paths);
         }
         #[cfg(target_arch = "wasm32")]
@@ -798,7 +842,8 @@ impl App {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(folder) = self.file_dialog().set_title(i18n::s("actions-dialog-open-folder")).set_directory(crate::parent::home()).pick_folder() {
+        if let Some(folder) = self.picker(Picker::OpenFolder, i18n::s("actions-dialog-open-folder")).pick_folder() {
+            self.picked(Picker::OpenFolder, &folder);
             self.open_airfoil_paths(&[folder]);
         }
         #[cfg(target_arch = "wasm32")]
@@ -1288,39 +1333,97 @@ impl App {
         self.set_airfoil(outline, "", Loading::plain(Origin::Created));
     }
 
-    /// Asks where to save (a browser that cannot ask downloads `default`),
-    /// writes the text `make` returns for that file and says how it went in
-    /// `words` ([`Self::file_written`]).
-    fn save_text_as(&mut self, words: Words, title: &str, default: &str, filter: (&str, &[&str]), make: impl FnOnce(&Path) -> Result<String>) {
+    /// The native file picker `picker`, titled `title`, where it starts
+    /// ([`Self::picker_folder`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picker(&self, picker: Picker, title: &str) -> rfd::FileDialog {
+        self.file_dialog().set_title(title).set_directory(self.picker_folder(picker))
+    }
+
+    /// The folder `picker` starts in: the one it was last used in; else
+    /// that of the file the airfoil was read from, or of the project's (of
+    /// the project's first where it picks a project); else the home folder.
+    /// A folder that is gone is passed over.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn picker_folder(&self, picker: Picker) -> PathBuf {
+        let last = PathBuf::from(self.store.string(&format!("folder/{picker:?}"), ""));
+        let mut files = [PathBuf::from(self.airfoil_source()), self.projects.path.clone().unwrap_or_default()];
+        if matches!(picker, Picker::OpenProject | Picker::SaveProject) {
+            files.reverse();
+        }
+        let near = files.iter().filter_map(|f| f.parent()).map(Path::to_path_buf);
+        std::iter::once(last).chain(near).find(|f| f.is_dir()).unwrap_or_else(crate::parent::home)
+    }
+
+    /// Keeps the folder of `path`, chosen in `picker` (itself where it is a
+    /// folder), as the one the picker starts in next.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picked(&mut self, picker: Picker, path: &Path) {
+        let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+        self.store.set_string(&format!("folder/{picker:?}"), &folder.to_string_lossy());
+    }
+
+    /// Asks where to save, then does `then` with the file chosen. The
+    /// pickers of Windows and macOS add the extension to a name typed
+    /// without it and ask before a file is replaced; those of Linux give
+    /// the name as it was typed. So one without an extension of its kind
+    /// gets it here, and the question comes where that names a file that is
+    /// there already.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask_where(&mut self, ask: SaveAs<'_>, then: impl FnOnce(&mut App, PathBuf) + 'static) {
+        let SaveAs { picker, title, default, filter, also, words } = ask;
+        #[cfg(test)]
+        let answer = SAVE_INTO.with(|f| f.borrow().clone());
+        #[cfg(not(test))]
+        let answer: Option<PathBuf> = None;
+        let chosen = match answer {
+            Some(folder) if folder.is_dir() => Some(folder.join(default)),
+            Some(typed) => Some(typed),
+            None => self.picker(picker, title).set_file_name(default).add_filter(filter.0, filter.1).save_file(),
+        };
+        let Some(chosen) = chosen else { return self.file_written(words, Written::Cancelled) };
+        self.picked(picker, &chosen);
+        let path = with_extension(&chosen, filter.1, also);
+        if path == chosen || !path.exists() {
+            return then(self, path);
+        }
+        let name = file_name(&path);
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            default: Choice::Cancel,
+            cancelled: words.cancelled().into(),
+            ..Confirm::new(
+                title.into(),
+                tf("actions-file-exists", &[("name", name.as_str().into())]),
+                Reply::naming(&name, "actions-replace-named", "actions-replace-file").destructive(),
+                move |app, _| then(app, path),
+            )
+        }));
+    }
+
+    /// Asks where to save (a browser that cannot ask downloads the file
+    /// under its proposed name), writes the text `make` returns for that
+    /// file and says how it went ([`Self::file_written`]).
+    fn save_text_as(&mut self, ask: SaveAs<'_>, make: impl FnOnce(&Path) -> Result<String> + 'static) {
+        let words = ask.words;
         #[cfg(not(target_arch = "wasm32"))]
-        let written = {
-            #[cfg(test)]
-            let into = SAVE_INTO.with(|f| f.borrow().clone());
-            #[cfg(not(test))]
-            let into: Option<PathBuf> = None;
-            // A test names the folder; the picker would wait for a user.
-            let path = into.map(|folder| folder.join(default)).or_else(|| {
-                self.file_dialog().set_title(title).set_directory(crate::parent::home()).set_file_name(default).add_filter(filter.0, filter.1).save_file()
-            });
-            match path {
-                None => Written::Cancelled,
-                Some(path) => match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| io_error(e).0)) {
-                    Ok(()) => Written::To(path.display().to_string()),
-                    Err(why) => Written::Failed { name: file_name(&path), why },
-                },
-            }
-        };
+        self.ask_where(ask, move |app, path| {
+            let written = match make(&path).map_err(|e| e.0).and_then(|text| std::fs::write(&path, text).map_err(|e| io_error(e).0)) {
+                Ok(()) => Written::To(path.display().to_string()),
+                Err(why) => Written::Failed { name: file_name(&path), why },
+            };
+            app.file_written(words, written);
+        });
         #[cfg(target_arch = "wasm32")]
-        let written = {
+        {
             // Chrome and Edge ask where (the answer arrives later); others download.
-            let _ = title;
-            match make(Path::new(default)).map_err(|e| e.0).and_then(|text| crate::web::save_as(words, default, filter.0, filter.1, &text)) {
+            let name = ask.default;
+            let written = match make(Path::new(&name)).map_err(|e| e.0).and_then(|text| crate::web::save_as(words, &name, ask.filter.0, ask.filter.1, &text)) {
                 Ok(crate::web::Saving::Asked) => return,
-                Ok(crate::web::Saving::Downloaded) => Written::Downloaded(default.to_string()),
-                Err(why) => Written::Failed { name: default.to_string(), why },
-            }
-        };
-        self.file_written(words, written);
+                Ok(crate::web::Saving::Downloaded) => Written::Downloaded(name),
+                Err(why) => Written::Failed { name, why },
+            };
+            self.file_written(words, written);
+        }
     }
 
     /// Says how the writing of a file went, in the words of the action that
@@ -1330,7 +1433,7 @@ impl App {
         match written {
             Written::To(path) => self.set_status(tf(if export { "actions-exported" } else { "actions-saved" }, &[("path", path.into())])),
             Written::Downloaded(name) => self.set_status(tf(if export { "actions-exported" } else { "actions-downloaded" }, &[("path", name.into())])),
-            Written::Cancelled => self.set_status(i18n::s(if export { "actions-export-cancelled" } else { "actions-save-cancelled" })),
+            Written::Cancelled => self.set_status(words.cancelled()),
             Written::Failed { name, why } => {
                 let id = if export { "actions-could-not-export" } else { "actions-could-not-save" };
                 self.fail(tf(id, &[("name", name.into()), ("reason", clause(&why).into())]));
@@ -1368,8 +1471,15 @@ impl App {
     pub fn save_airfoil(&mut self, per_side: usize) {
         let Ok((fit, airfoil, _)) = self.exported() else { return };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
-        let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
-        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make);
+        let ask = SaveAs {
+            picker: Picker::SaveAirfoil,
+            title: i18n::s("actions-dialog-save-airfoil"),
+            default,
+            filter: (i18n::s("actions-filter-airfoil-data"), &["dat"]),
+            also: &[],
+            words: Words::Save,
+        };
+        self.save_text_as(ask, move |_| fitted_airfoil_text(&fit, &airfoil, per_side));
     }
 
     /// File > Save spline: of the fit on screen, in Mixing of the mix.
@@ -1402,8 +1512,15 @@ impl App {
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
-        let filter = (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"][..]);
-        self.save_text_as(Words::Save, i18n::s("actions-dialog-save-spline"), &default, filter, |_| spline_text(&fit, name, continuity));
+        let ask = SaveAs {
+            picker: Picker::SaveSpline,
+            title: i18n::s("actions-dialog-save-spline"),
+            default,
+            filter: (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]),
+            also: &[],
+            words: Words::Save,
+        };
+        self.save_text_as(ask, move |_| spline_text(&fit, name, continuity));
     }
 
     /// File > Save splines of the selected runs: a spline file of each
@@ -1421,9 +1538,11 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let picked = self.file_dialog().set_title(i18n::s("actions-dialog-save-splines")).set_directory(crate::parent::home()).pick_folder();
-            match picked {
-                Some(folder) => self.save_splines_to(plan, folder),
+            match self.picker(Picker::SaveSplines, i18n::s("actions-dialog-save-splines")).pick_folder() {
+                Some(folder) => {
+                    self.picked(Picker::SaveSplines, &folder);
+                    self.save_splines_to(plan, folder);
+                }
                 None => self.set_status(i18n::s("actions-save-cancelled")),
             }
         }
@@ -1626,8 +1745,15 @@ impl App {
         self.store.set_bool("cad_close_te", choice.close_te);
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
-        let make = |path: &Path| cad_text(&fit, &airfoil, &choice, path);
-        self.save_text_as(Words::Export, i18n::s("actions-dialog-export-cad"), &default, (label, &[suffix.trim_start_matches('.')]), make);
+        let ask = SaveAs {
+            picker: Picker::ExportCad,
+            title: i18n::s("actions-dialog-export-cad"),
+            default,
+            filter: (label, &[suffix.trim_start_matches('.')]),
+            also: &[["stp"], ["iges"], ["dxf"]][choice.format],
+            words: Words::Export,
+        };
+        self.save_text_as(ask, move |path| cad_text(&fit, &airfoil, &choice, path));
     }
 
     /// File > Export runs as Parquet (desktop): the log's table, a row a
@@ -1645,17 +1771,15 @@ impl App {
             (None, _) => String::new(),
         };
         let default = format!("{}_runs.parquet", file_stem(&base, "project"));
-        let Some(path) = self
-            .file_dialog()
-            .set_title(i18n::s("actions-dialog-export-runs"))
-            .set_directory(crate::parent::home())
-            .set_file_name(default)
-            .add_filter("Parquet", &["parquet"])
-            .save_file()
-        else {
-            return self.set_status(i18n::s("actions-export-cancelled"));
+        let ask = SaveAs {
+            picker: Picker::ExportRuns,
+            title: i18n::s("actions-dialog-export-runs"),
+            default,
+            filter: ("Parquet", &["parquet"]),
+            also: &[],
+            words: Words::Export,
         };
-        self.export_runs(&path);
+        self.ask_where(ask, |app, path| app.export_runs(&path));
     }
 
     /// Writes the runs table to `path` (File > Export runs as Parquet) on a
@@ -1892,13 +2016,12 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self
-            .file_dialog()
-            .set_title(i18n::s("actions-dialog-open-project"))
-            .set_directory(crate::parent::home())
+            .picker(Picker::OpenProject, i18n::s("actions-dialog-open-project"))
             .add_filter(i18n::s("actions-filter-spline-project"), &project::EXTENSIONS)
             .add_filter(i18n::s("actions-filter-all-files"), &["*"])
             .pick_file()
         {
+            self.picked(Picker::OpenProject, &path);
             self.open_project(&path);
         }
         #[cfg(target_arch = "wasm32")]
@@ -2179,81 +2302,41 @@ impl App {
         if self.refused(Command::SaveProjectAs) {
             return;
         }
-        let Some((folder, default)) = self.save_as_proposal() else { return };
+        let Some(default) = self.save_as_proposal() else { return };
         // The browser asks where (Chrome, Edge) or downloads the file under
         // its default name.
         #[cfg(target_arch = "wasm32")]
-        {
-            let _ = folder;
-            self.save_project_to(PathBuf::from(default), then);
-        }
+        self.begin_saving(PathBuf::from(default), true, false, then);
         #[cfg(not(target_arch = "wasm32"))]
-        self.ask_project_path(folder.unwrap_or_else(crate::parent::home), default, then);
+        {
+            let ask = SaveAs {
+                picker: Picker::SaveProject,
+                title: i18n::s("actions-dialog-save-project-as"),
+                default,
+                filter: (i18n::s("actions-filter-spline-project"), &[project::EXTENSION]),
+                also: &[project::OLD_EXTENSION],
+                words: Words::Save,
+            };
+            self.ask_where(ask, move |app, path| app.begin_saving(path, true, false, then));
+        }
     }
 
-    /// What Save project as proposes: the folder (None: the home folder)
-    /// and the file name, always with the extension projects are saved
-    /// with. A project that has a file proposes its own name in its own
-    /// folder (`library.asfproj` of an older version: `library.splineairfoil`
-    /// beside it); one that has none is named after its airfoil while it
-    /// has one, else `project`. None without a project.
-    pub(crate) fn save_as_proposal(&self) -> Option<(Option<PathBuf>, String)> {
+    /// The file name Save project as proposes, always with the extension
+    /// projects are saved with. A project that has a file proposes its own
+    /// name (`library.asfproj` of an older version: `library.splineairfoil`);
+    /// one that has none is named after its airfoil while it has one, else
+    /// `project`. None without a project.
+    pub(crate) fn save_as_proposal(&self) -> Option<String> {
         let file = self.projects.file.as_ref()?;
-        let own = self.projects.path.as_deref().and_then(|path| {
-            let stem = path.file_stem()?.to_string_lossy().into_owned();
-            // The browser's paths name a file it was given, in no folder
-            // it can show: there the name alone is proposed.
-            let folder = path.parent().filter(|f| cfg!(not(target_arch = "wasm32")) && f.is_dir()).map(Path::to_path_buf);
-            Some((folder, stem))
-        });
-        let (folder, stem) = own.unwrap_or_else(|| {
+        let own = self.projects.path.as_deref().and_then(Path::file_stem).map(|stem| stem.to_string_lossy().into_owned());
+        let stem = own.unwrap_or_else(|| {
             let base = match &file.airfoils[..] {
                 [only] => only.outline.file_base(),
                 _ => "",
             };
-            (None, file_stem(base, "project"))
+            file_stem(base, "project")
         });
-        Some((folder, project::project_file_name(&stem)))
-    }
-
-    /// Asks where to save the project, then saves it there and goes on
-    /// with `then` once it is written.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn ask_project_path(&mut self, folder: PathBuf, default: String, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        let Some(chosen) = self
-            .file_dialog()
-            .set_title(i18n::s("actions-dialog-save-project-as"))
-            .set_directory(folder)
-            .set_file_name(default)
-            .add_filter(i18n::s("actions-filter-spline-project"), &[project::EXTENSION])
-            .save_file()
-        else {
-            return self.set_status(i18n::s("actions-save-cancelled"));
-        };
-        let path = with_project_extension(&chosen);
-        if path != chosen {
-            if path.exists() {
-                let base = file_name(&path);
-                self.dialog = Some(Dialog::Confirm(Confirm {
-                    default: Choice::Cancel,
-                    cancelled: i18n::t("actions-save-cancelled"),
-                    ..Confirm::new(
-                        i18n::t("actions-dialog-save-project-as"),
-                        tf("actions-file-exists", &[("name", base.as_str().into())]),
-                        Reply::naming(&base, "actions-replace-named", "actions-replace-file").destructive(),
-                        move |app, _| app.save_project_to(path, then),
-                    )
-                }));
-                return;
-            }
-        }
-        self.save_project_to(path, then);
-    }
-
-    /// Saves the project to `path`, which becomes its file, then goes on
-    /// with `then`.
-    fn save_project_to(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        self.begin_saving(path, true, false, then);
+        Some(project::project_file_name(&stem))
     }
 
     /// Saves the project to `path`: at once when it is written within a
@@ -2513,19 +2596,19 @@ impl App {
     }
 }
 
-/// The file a project chosen to be saved at `path` is written to: `path`
-/// when it names a project (`.splineairfoil`, or `.asfproj` where the user
-/// typed that), else `path` with `.splineairfoil` added. (The browser's
-/// picker adds the extension itself.)
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn with_project_extension(path: &Path) -> PathBuf {
-    if is_project(path) {
+/// The file one chosen to be saved at `path` is written to: `path` where
+/// its name ends in one of the extensions of its kind (`exts`, or `also`,
+/// in any case), else `path` with the first of `exts` added.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn with_extension(path: &Path, exts: &[&str], also: &[&str]) -> PathBuf {
+    let name = file_name(path).to_lowercase();
+    if exts.iter().chain(also).any(|e| name.strip_suffix(e).is_some_and(|stem| stem.len() > 1 && stem.ends_with('.'))) {
         return path.to_path_buf();
     }
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".");
-    name.push(project::EXTENSION);
-    PathBuf::from(name)
+    let mut named = path.as_os_str().to_os_string();
+    named.push(".");
+    named.push(exts[0]);
+    PathBuf::from(named)
 }
 
 /// Opens the file a project is saved to. The desktop writes a temporary
