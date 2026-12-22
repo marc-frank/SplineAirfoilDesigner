@@ -8,8 +8,8 @@
 //! with its runs and searches, and says in its warnings what it changed on
 //! the way: a number that appeared twice, a run naming a search the file
 //! does not hold, a search no run names, a fit of another airfoil or cut
-//! than its search's, a search that ended on a fit it does not hold, and a
-//! cut the file does not tell. (A continuity of no known name, read as G1,
+//! than its search's, a search that ended on a fit it does not hold, a
+//! report that does not fit its curve, and a cut the file does not tell. (A continuity of no known name, read as G1,
 //! is said by the reader of before, which knows the name.)
 //!
 //! A run gets the cut it was fitted on by format 2's own rule, applied
@@ -25,15 +25,19 @@
 //! the import leaves them out: they are measured anew, as any measure a
 //! report lacks ([`crate::analysis::Report::complete`]), and never taken
 //! for this version's.
+//!
+//! What is imported can be saved: each run and search passes the checks of
+//! the writer of now ([`v3::check_run`], [`v3::check_search`]), or the
+//! import fails with what is wrong, at its place.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
-use super::places;
+use super::{places, v3};
 use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Outline, Ties};
-use crate::models::{FitResult, OptimizationConfig, SplineConfig};
+use crate::models::{FitResult, SplineConfig};
 use crate::{bail, Result};
 
 /// The share of the progress that reading the file takes; converting what
@@ -382,10 +386,10 @@ impl Conversion {
         for i in plan.runs {
             let old = self.runs[i].take().expect("a run is converted once");
             let number = self.run_numbers[i];
-            check_curve(&old.result, &places::within(&place, &places::run(number)))?;
             let (cut, path) = cuts.of(&old.spline_config, &old.result);
             self.found(number, &cut, path);
-            self.project.runs.push(Arc::new(own_run(old, number, key, cut, &data)));
+            let place = places::within(&place, &places::run(number));
+            self.add(converted(old, number, key, None, cut), None, &data, &place)?;
         }
 
         for (k, fits) in plan.searches {
@@ -396,8 +400,7 @@ impl Conversion {
                 fits.into_iter().map(|i| (self.run_numbers[i], self.runs[i].take().expect("a run is converted once"))).collect();
             fits.sort_by_key(|(n, _)| *n);
             let mut found = Vec::with_capacity(fits.len());
-            for (n, fit) in &fits {
-                check_curve(&fit.result, &places::within(&place, &places::search_fit(number, *n)))?;
+            for (_, fit) in &fits {
                 found.push(cuts.of(&fit.spline_config, &fit.result));
             }
             // A fit of the search that is gone (deleted) leaves it without
@@ -427,17 +430,21 @@ impl Conversion {
                 },
                 ended_on: ended_on.map(|i| fits[i].0),
             };
+            v3::check_search(&search, &data.coordinates, &places::within(&place, &places::search(number)))?;
             for ((n, fit), (cut, path)) in fits.into_iter().zip(found) {
                 self.found(n, &cut, path);
+                let place = places::within(&place, &places::search_fit(number, n));
                 // The file holds a fit with its search, and so on its
                 // search's cut: a fit of another cut is a run of its own,
                 // as one of another airfoil is.
                 if cut != search.cut {
                     self.warnings.push(crate::i18n::tf("core-import-fit-other-cut", &[("run", n.into()), ("search", number.into())]));
-                    self.project.runs.push(Arc::new(own_run(fit, n, key, cut, &data)));
+                    self.add(converted(fit, n, key, None, cut), None, &data, &place)?;
                     continue;
                 }
-                self.project.runs.push(Arc::new(fit_run(fit, n, &search, &data)));
+                // Of its search's date, as the file holds it.
+                let run = Run { timestamp: search.timestamp.clone(), ..converted(fit, n, key, Some(number), cut) };
+                self.add(run, Some(&search), &data, &place)?;
             }
             self.project.searches.push(Arc::new(search));
         }
@@ -446,6 +453,35 @@ impl Conversion {
         let AirfoilData { coordinates, filename, name, precision, .. } = data;
         self.project.airfoils.push(Arc::new(ProjectAirfoil::new(key, Outline { coordinates, filename, name, precision })));
         Ok(true)
+    }
+
+    /// Adds a run converted, of its own or a fit of `search`, once it
+    /// passes the writer's checks; `place` names it where it does not.
+    ///
+    /// Its report keeps its deviations, and what it tells of the fit and
+    /// its settings is filled again, as reading a file of format 3 fills
+    /// it: the tolerance and its metric those of its settings, or of its
+    /// search, as a search measures its fits; the rounding of the data that
+    /// of the airfoil's decimals, in its chords. Its curvature measures and
+    /// its shape, which formats 1 and 2 took otherwise, are left out, to be
+    /// measured. One that is not of its curve's sections is left out whole.
+    fn add(&mut self, mut run: Run, search: Option<&Search>, airfoil: &AirfoilData, place: &str) -> Result<()> {
+        let report = run.result.report.take();
+        v3::check_run(&run, search, &airfoil.coordinates, place)?;
+        if let Some(mut report) = report {
+            let options = search.map_or(&run.optimization_config, |s| &s.optimization_config);
+            report.echo(&run.result, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
+            report.fairness = None;
+            report.shape = None;
+            report.shape_measured = false;
+            if v3::check_report(&report, run.result.section_control_points.len(), airfoil.coordinates.len()).is_ok() {
+                run.result.report = Some(report);
+            } else {
+                self.warnings.push(crate::i18n::tf("core-import-report", &[("run", run.number.into())]));
+            }
+        }
+        self.project.runs.push(Arc::new(run));
+        Ok(())
     }
 
     /// Counts the way run `number` got its cut, and warns where the file
@@ -468,62 +504,18 @@ impl Conversion {
     }
 }
 
-/// A curve that cannot be drawn or measured is an error at `place`, as it
-/// is in a file of format 3.
-fn check_curve(result: &FitResult, place: &str) -> Result<()> {
-    result.check().map_err(|e| places::error_in(place, "curve", &e.0))
-}
-
-/// A report keeps its deviations, and what it tells of the fit and its
-/// settings is filled again, as reading a file of format 3 fills it: the
-/// tolerance and its metric those of `options`, the rounding of the data
-/// that of `airfoil`'s decimals, in its chords. Its curvature measures and
-/// its shape, which formats 1 and 2 took otherwise, are left out, to be
-/// measured.
-fn echo(result: &mut FitResult, airfoil: &AirfoilData, options: &OptimizationConfig) {
-    if let Some(mut report) = result.report.take() {
-        report.echo(result, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
-        report.fairness = None;
-        report.shape = None;
-        report.shape_measured = false;
-        result.report = Some(report);
-    }
-}
-
-/// A run of its own, as it was read, with its number and cut.
-fn own_run(old: OptimizationRun, number: u32, airfoil: AirfoilKey, cut: Option<Cut>, data: &AirfoilData) -> Run {
-    let mut result = old.result;
-    echo(&mut result, data, &old.optimization_config);
+/// A run as it was read, with its number and cut: of its own, or a fit of
+/// `search`.
+fn converted(old: OptimizationRun, number: u32, airfoil: AirfoilKey, search: Option<u32>, cut: Option<Cut>) -> Run {
     Run {
         number,
         airfoil,
-        search: None,
+        search,
         timestamp: old.timestamp,
         spline_config: old.spline_config,
         optimization_config: old.optimization_config,
         cut,
-        result,
-        loss_history: old.loss_history,
-        transform: None,
-        mix: None,
-    }
-}
-
-/// A fit of `search`, as it was read, with its number: of its search's
-/// airfoil, date and cut, and with its report measured against its search's
-/// tolerance, as a search measures its fits.
-fn fit_run(old: OptimizationRun, number: u32, search: &Search, data: &AirfoilData) -> Run {
-    let mut result = old.result;
-    echo(&mut result, data, &search.optimization_config);
-    Run {
-        number,
-        airfoil: search.airfoil,
-        search: Some(search.number),
-        timestamp: search.timestamp.clone(),
-        spline_config: old.spline_config,
-        optimization_config: old.optimization_config,
-        cut: search.cut.clone(),
-        result,
+        result: old.result,
         loss_history: old.loss_history,
         transform: None,
         mix: None,

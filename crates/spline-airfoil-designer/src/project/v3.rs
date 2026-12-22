@@ -892,22 +892,24 @@ fn check_points(points: usize) -> Said {
     Ok(())
 }
 
-/// Settings as the file holds them: counts of 1 at least, continuities
-/// such as G2, and what the settings' own checks ask.
-fn check_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
+/// Settings as the file holds them, of a fit of an outline of `points`
+/// points: counts of 1 at least, no more sections than the outline can be
+/// cut into, and what the settings' own checks ask.
+fn check_settings(config: &SplineConfig, options: &OptimizationConfig, points: usize) -> Said {
     for (key, value) in [("degree", config.degree), ("control_points", config.num_control_points), ("sections", config.num_sections)] {
         if value < 1 {
             return Err(at_least_one(key, value));
         }
     }
+    crate::geometry::check_sections(config.num_sections, points).map_err(|e| e.0)?;
     config.clone().validated().map_err(|e| e.0)?;
     options.clone().validated().map_err(|e| e.0)?;
     Ok(())
 }
 
 /// A search's settings: with a tolerance.
-fn check_search_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
-    check_settings(config, options)?;
+fn check_search_settings(config: &SplineConfig, options: &OptimizationConfig, points: usize) -> Said {
+    check_settings(config, options, points)?;
     if options.tolerance.is_none() {
         return Err(crate::i18n::t("core-check-no-tolerance"));
     }
@@ -968,7 +970,7 @@ fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Opt
 /// points: a deviation per section, the continuity measured at each
 /// junction, and its worst point and the point it runs back after two of
 /// the outline's.
-fn check_report(report: &Report, sections: usize, points: usize) -> Said {
+pub(super) fn check_report(report: &Report, sections: usize, points: usize) -> Said {
     let has = report.section_max_deviation.len();
     if has != sections {
         return Err(crate::i18n::tf(
@@ -1234,8 +1236,9 @@ impl<'de> Deserialize<'de> for Scanned {
     }
 }
 
-/// Settings of the file, checked.
-fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
+/// Settings of the file, of a fit of an outline of `points` points,
+/// checked.
+fn settings_of(s: SettingsDto, points: usize) -> Said<(SplineConfig, OptimizationConfig)> {
     let listed: Option<Vec<Junction>> = s.per_junction.map(|List(specs)| specs.into_iter().map(|Spec(s)| s).collect());
     let config = SplineConfig {
         degree: s.degree.0 as usize,
@@ -1256,7 +1259,7 @@ fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
         knot_placement: s.knots.0,
         min_knot_gap: s.min_knot_gap.0,
     };
-    check_settings(&config, &options)?;
+    check_settings(&config, &options, points)?;
     // A list is one entry per junction; the settings keep an empty one as
     // none, so it is said here.
     let sections = config.num_sections;
@@ -1508,8 +1511,8 @@ fn check_mix(sources: &[MixSource], number: u32) -> Said {
 fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Checked<Run> {
     let number = dto.number.0;
     numbers.run(number)?;
-    let (spline_config, optimization_config) = settings_of(dto.settings).map_err(Wrong::of("settings"))?;
     let points = airfoil.outline.coordinates.len();
+    let (spline_config, optimization_config) = settings_of(dto.settings, points).map_err(Wrong::of("settings"))?;
     let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(Wrong::of("cut"))?;
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
@@ -1543,8 +1546,8 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
 fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Checked<Run> {
     let number = dto.number.0;
     numbers.run(number)?;
-    let own = dto.settings.map(settings_of).transpose().map_err(Wrong::of("settings"))?;
     let points = airfoil.outline.coordinates.len();
+    let own = dto.settings.map(|s| settings_of(s, points)).transpose().map_err(Wrong::of("settings"))?;
     if let (Some((config, _)), Some(cut)) = (&own, &search.cut) {
         check_fit_cut(cut, &airfoil.outline.coordinates, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
     }
@@ -1579,8 +1582,9 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
 fn search_of(dto: SearchDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers, place: &str) -> Result<(Search, Vec<Run>)> {
     let number = dto.number.0;
     numbers.search(number).map_err(|w| w.at(place))?;
-    let (spline_config, optimization_config) = settings_of(dto.settings)
-        .and_then(|(config, options)| check_search_settings(&config, &options).map(|()| (config, options)))
+    let points = airfoil.outline.coordinates.len();
+    let (spline_config, optimization_config) = settings_of(dto.settings, points)
+        .and_then(|(config, options)| check_search_settings(&config, &options, points).map(|()| (config, options)))
         .map_err(|p| Wrong::new("settings", p).at(place))?;
     let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(|p| Wrong::new("cut", p).at(place))?;
     if dto.fits.0.is_empty() {
@@ -2791,9 +2795,90 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
     })
 }
 
-/// A run's or fit's curve, outcome, history and report, checked and
-/// viewed; of an outline of `points` points.
-fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>, points: usize) -> Checked<(CurveView<'_>, OutcomeView<'_>, Option<HistoryView<'_>>, Option<ReportView<'_>>)> {
+/// A run's or fit's curve, outcome, history and report.
+type Parts<'a> = (CurveView<'a>, OutcomeView<'a>, Option<HistoryView<'a>>, Option<ReportView<'a>>);
+
+/// The settings of a run of its own, and its parts, on an outline of these
+/// points, checked as the reader checks them and viewed.
+fn run_parts<'a>(run: &'a Run, points: &[Vec2]) -> Checked<(SettingsView, Parts<'a>)> {
+    let (config, options) = (&run.spline_config, &run.optimization_config);
+    check_settings(config, options, points.len()).map_err(Wrong::of("settings"))?;
+    let settings = settings_view(config, options).map_err(Wrong::of("settings"))?;
+    if let Some(cut) = &run.cut {
+        check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
+    }
+    Ok((settings, fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points.len())?))
+}
+
+/// The settings of a fit of `search`, where they are not those the search
+/// gives it, and its parts, as [`run_parts`].
+fn search_fit_parts<'a>(search: &Search, fit: &'a Run, points: &[Vec2]) -> Checked<(Option<SettingsView>, Parts<'a>)> {
+    let (config, options) = (&fit.spline_config, &fit.optimization_config);
+    let derived = search.derived_fit_settings(&fit.result);
+    let own = !same_settings((config, options), (&derived.0, &derived.1));
+    let settings = match own {
+        false => None,
+        true => {
+            check_settings(config, options, points.len()).map_err(Wrong::of("settings"))?;
+            if let Some(cut) = &search.cut {
+                check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
+            }
+            Some(settings_view(config, options).map_err(Wrong::of("settings"))?)
+        }
+    };
+    Ok((settings, fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points.len())?))
+}
+
+/// A search without its fits, on an outline of these points, checked as
+/// the reader checks it and viewed.
+fn search_view<'a>(search: &'a Search, points: &[Vec2]) -> Checked<SearchView<'a>> {
+    let (config, options) = (&search.spline_config, &search.optimization_config);
+    check_search_settings(config, options, points.len()).map_err(Wrong::of("settings"))?;
+    let settings = settings_view(config, options).map_err(Wrong::of("settings"))?;
+    if let Some(cut) = &search.cut {
+        check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
+    }
+    let o = &search.outcome;
+    let count = |key: &str, value: usize| whole(key, value).map_err(Wrong::of(""));
+    Ok(SearchView {
+        number: search.number,
+        date: &search.timestamp,
+        settings,
+        cut: search.cut.as_ref().map(|cut| cut_view(cut, config.num_sections)),
+        outcome: SearchOutcomeView {
+            met: o.met,
+            cancelled: o.cancelled,
+            control_points: count("control_points", o.control_points)?,
+            deviation: o.deviation.map(F64),
+            max_deviation: F64(o.max_deviation),
+            fits: count("fits", o.fits)?,
+            evaluations: count("evaluations", o.evaluations)?,
+            seconds: F64(o.seconds),
+            message: Some(o.message.as_str()).filter(|m| !m.is_empty()),
+        },
+        ended_on: search.ended_on,
+    })
+}
+
+/// Whether the writer would write `run`, of its own or a fit of `search`,
+/// on an outline of these points, but for its numbers, transform and mix;
+/// the error is at `place`.
+pub(super) fn check_run(run: &Run, search: Option<&Search>, points: &[Vec2], place: &str) -> Result<()> {
+    match search {
+        None => run_parts(run, points).map(drop),
+        Some(search) => search_fit_parts(search, run, points).map(drop),
+    }
+    .map_err(|w| w.at(place))
+}
+
+/// [`check_run`] of a search without its fits.
+pub(super) fn check_search(search: &Search, points: &[Vec2], place: &str) -> Result<()> {
+    search_view(search, points).map(drop).map_err(|w| w.at(place))
+}
+
+/// A run's or fit's [`Parts`], checked and viewed; of an outline of
+/// `points` points.
+fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>, points: usize) -> Checked<Parts<'_>> {
     check_curve(&run.result, settings_degree, sections).map_err(Wrong::of("curve"))?;
     let curve = curve_view(&run.result).map_err(Wrong::of("curve"))?;
     let outcome = outcome_view(&run.result).map_err(Wrong::of("outcome"))?;
@@ -3127,20 +3212,14 @@ impl<S: Sink> ProjectWriter<S> {
     fn run_view<'a>(&mut self, run: &'a Run, points: &[Vec2]) -> Checked<RunView<'a>> {
         self.numbers.run(run.number)?;
         check_below(run.number, self.head.next_run, "next_run")?;
-        let (config, options) = (&run.spline_config, &run.optimization_config);
-        check_settings(config, options).map_err(Wrong::of("settings"))?;
-        let settings = settings_view(config, options).map_err(Wrong::of("settings"))?;
-        if let Some(cut) = &run.cut {
-            check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
-        }
-        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points.len())?;
+        let (settings, (curve, outcome, history, report)) = run_parts(run, points)?;
         let transform = transform_view(run)?;
         let mix = mix_view(run, &self.held)?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,
             settings,
-            cut: run.cut.as_ref().map(|cut| cut_view(cut, config.num_sections)),
+            cut: run.cut.as_ref().map(|cut| cut_view(cut, run.spline_config.num_sections)),
             curve,
             transform,
             mix,
@@ -3154,36 +3233,10 @@ impl<S: Sink> ProjectWriter<S> {
     fn write_search(&mut self, search: &Search, fits: &[Arc<Run>], points: &[Vec2], place: &str, first: bool) -> Result<()> {
         self.numbers.search(search.number).map_err(|w| w.at(place))?;
         check_below(search.number, self.head.next_search, "next_search").map_err(|w| w.at(place))?;
-        let (config, options) = (&search.spline_config, &search.optimization_config);
-        check_search_settings(config, options).map_err(|p| Wrong::new("settings", p).at(place))?;
-        let settings = settings_view(config, options).map_err(|p| Wrong::new("settings", p).at(place))?;
-        if let Some(cut) = &search.cut {
-            check_cut(cut, points, config).map_err(|p| Wrong::new("cut", p).at(place))?;
-        }
+        let head = search_view(search, points).map_err(|w| w.at(place))?;
         if fits.is_empty() {
             return Err(Wrong::new("", crate::i18n::t("core-check-no-fits")).at(place));
         }
-        let o = &search.outcome;
-        let counts = (|| Ok::<_, String>((whole("control_points", o.control_points)?, whole("fits", o.fits)?, whole("evaluations", o.evaluations)?)))();
-        let (control_points, fits_run, evaluations) = counts.map_err(|p| Wrong::new("", p).at(place))?;
-        let head = SearchView {
-            number: search.number,
-            date: &search.timestamp,
-            settings,
-            cut: search.cut.as_ref().map(|cut| cut_view(cut, config.num_sections)),
-            outcome: SearchOutcomeView {
-                met: o.met,
-                cancelled: o.cancelled,
-                control_points,
-                deviation: o.deviation.map(F64),
-                max_deviation: F64(o.max_deviation),
-                fits: fits_run,
-                evaluations,
-                seconds: F64(o.seconds),
-                message: Some(o.message.as_str()).filter(|m| !m.is_empty()),
-            },
-            ended_on: search.ended_on,
-        };
         let mut views = Vec::with_capacity(fits.len());
         for fit in fits {
             let fit_place = places::within(place, &places::fit(fit.number));
@@ -3218,20 +3271,7 @@ impl<S: Sink> ProjectWriter<S> {
         }
         self.numbers.run(fit.number)?;
         check_below(fit.number, self.head.next_run, "next_run")?;
-        let (config, options) = (&fit.spline_config, &fit.optimization_config);
-        let derived = search.derived_fit_settings(&fit.result);
-        let own = !same_settings((config, options), (&derived.0, &derived.1));
-        let settings = match own {
-            false => None,
-            true => {
-                check_settings(config, options).map_err(Wrong::of("settings"))?;
-                if let Some(cut) = &search.cut {
-                    check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
-                }
-                Some(settings_view(config, options).map_err(Wrong::of("settings"))?)
-            }
-        };
-        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points.len())?;
+        let (settings, (curve, outcome, history, report)) = search_fit_parts(search, fit, points)?;
         let transform = transform_view(fit)?;
         // A mix is a run of its own; a fit of a search has none to write.
         if fit.mix.is_some() {

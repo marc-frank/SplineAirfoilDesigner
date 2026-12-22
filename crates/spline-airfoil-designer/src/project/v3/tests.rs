@@ -734,7 +734,8 @@ impl Dice {
                 _ => self.unit() * 0.5,
             },
         };
-        check_settings(&config, &options).unwrap();
+        // (The smallest outline has 6 points.)
+        check_settings(&config, &options, 6).unwrap();
         (config, options)
     }
 
@@ -1072,7 +1073,7 @@ impl Dice {
             result.report = self.report(&result, &airfoil.outline, &search.optimization_config);
             let derived = search.derived_fit_settings(&result);
             let other = (derived.0.clone(), OptimizationConfig { smoothing_weight: self.float(), ..derived.1.clone() });
-            let settings = match own && check_settings(&other.0, &other.1).is_ok() && !same_settings((&other.0, &other.1), (&derived.0, &derived.1)) {
+            let settings = match own && check_settings(&other.0, &other.1, airfoil.outline.coordinates.len()).is_ok() && !same_settings((&other.0, &other.1), (&derived.0, &derived.1)) {
                 true => {
                     self.note("fit settings of its own");
                     other
@@ -1604,6 +1605,12 @@ fn every_refusal_names_its_place() {
         (
             golden_edit("{\"number\":5,", "0.4731", "1.0"),
             "Airfoil 2 (wedge10), search 1, fit 5 curve: section 1 is no curve of degree 3 (Interior knots must lie strictly inside (0, 1).).",
+        ),
+        // More sections than its outline's points can be cut into, which
+        // no cut is there to say (review finding 216).
+        (
+            golden_edit("{\"number\":2,", "\"cut\":{\"junctions\":[],\"corners\":[]},", "").replacen("\"sections\":1,", "\"sections\":4294967295,", 1),
+            "Airfoil 1 (naca0012), run 2 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
         ),
         // Integers are whole numbers, without a fraction or an exponent.
         (golden_edit("\"next_run\"", "8", "8.0"), "Head next_run: invalid type: floating point `8.0`, expected a whole number."),
