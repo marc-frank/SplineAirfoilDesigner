@@ -1017,7 +1017,7 @@ pub(crate) mod tests {
             let airfoil = cut(parsed.coords.clone(), &config);
             let raw = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap();
             assert!(raw.success, "{}", raw.message);
-            let fit = raw.fit_result(0.0, false).unwrap();
+            let fit = raw.fit_result(0.0).unwrap();
             let curves = fit.curves();
             let nose = curves[1].start();
             // The tangent where a curve is 1e-6 from the junction, bisected.
