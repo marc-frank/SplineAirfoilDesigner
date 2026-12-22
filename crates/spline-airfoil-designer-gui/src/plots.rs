@@ -2786,9 +2786,15 @@ impl LossPlot {
         self.view.reset();
     }
 
-    /// `(iteration, seconds, error)` records; errors floored at 1e-12.
+    /// `(iteration, seconds, error)` records; errors floored at 1e-12. A
+    /// view the user zoomed or panned is of the history it shows: it stays
+    /// while that one goes on (a running fit's), and another one is fitted.
     pub fn set_data(&mut self, data: Vec<(usize, f64, f64)>) {
-        self.data = data.into_iter().map(|(i, t, e)| (i, t, e.max(1e-12))).collect();
+        let data: Vec<_> = data.into_iter().map(|(i, t, e)| (i, t, e.max(1e-12))).collect();
+        if !data.starts_with(&self.data) {
+            self.view.reset();
+        }
+        self.data = data;
     }
 
     /// How many records it holds.

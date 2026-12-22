@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
-use crate::ui_tests::{finish, harness, hover_at, shot, small_project};
+use crate::ui_tests::{finish, harness, harness_of, hover_at, shot, small_project};
 
 /// An airfoil of 41 points a side fitted with `count` control points a
 /// section, without glides.
@@ -185,4 +185,38 @@ fn the_chord_line_is_the_one_the_run_is_aligned_to() {
             assert!(high - low < 0.05, "it leans by {} points", high - low);
         }
     }
+}
+
+/// A convergence chart the user zoomed follows its data again when another
+/// history takes the place of its own: another run's, or a search's. The
+/// run shown again with the same history keeps the zoom (review finding
+/// 306).
+#[test]
+fn another_runs_convergence_chart_is_fitted() {
+    let mut h = harness_of(1500.0, 2000.0);
+    fitted(&mut h, "2412", 6);
+    fit(&mut h, 14);
+    h.run_steps(3);
+    let zoom = |h: &mut Harness<'static, App>| {
+        let at = h.state().loss().view.drawn.frame.expect("the chart is drawn").right_bottom() - egui::vec2(3.0, 3.0);
+        assert!(h.state().convergence_seen.unwrap().contains(at), "{:?} {at:?}", h.state().convergence_seen);
+        for _ in 0..4 {
+            wheel(h, at, egui::Modifiers::COMMAND);
+            h.run_steps(2);
+        }
+        assert!(!h.state().loss().view.follow, "zoomed");
+    };
+    zoom(&mut h);
+    let zoomed = h.state().loss().view.shown;
+    // Aligned, the run is shown anew with its history.
+    h.state_mut().align(crate::align::Scope::All, Some(spline_airfoil_designer::project::AlignTo::Curve));
+    h.run_steps(3);
+    assert_eq!((h.state().loss().view.follow, h.state().loss().view.shown), (false, zoomed), "the same history keeps the zoom");
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let app = h.state();
+    let (_, _, error) = app.loss().last().unwrap();
+    let shown = app.loss().view.shown.unwrap();
+    assert!(app.loss().view.follow, "another run's");
+    assert!((shown.min()[1]..=shown.max()[1]).contains(&error.log10()), "its last step {error} is in {shown:?}");
 }
