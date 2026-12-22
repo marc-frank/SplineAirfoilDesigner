@@ -262,7 +262,7 @@ window-doing-airfoils-step = { $name } wird angepasst, Profil { $n } von { $of }
 
 window-junction-number = Übergang { $number }
 window-junction-at = Übergang { $place }
-window-junction-set-own = { $spec }, abweichend von „Stetigkeit“
+window-junction-set-own = { $spec }, unabhängig von „Stetigkeit“
 window-junction-set-continuity = { $spec }, wie „Stetigkeit“
 window-junction-tip = { $title }: { $set }
 window-junction-tip-corner =
