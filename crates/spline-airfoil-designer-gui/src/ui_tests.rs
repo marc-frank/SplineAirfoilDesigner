@@ -5445,7 +5445,7 @@ fn airfoil_folder() -> (tempfile::TempDir, [std::path::PathBuf; 3]) {
 /// Several files open in one load window, titled Open airfoils: the list
 /// of them at its left by name (points, the count of mistakes), the file
 /// selected in it as the window shows one file, with its own mistakes and
-/// checks, a file that cannot be read listed with why; the boxes place them
+/// checks, a file that cannot be read listed with why; one box aligns them
 /// all. Load 2 airfoils loads the two that were read, each with its own
 /// corrections, shows the first and says how many could not be read.
 #[test]
