@@ -5249,3 +5249,29 @@ fn show_in_project_waits_for_the_fit() {
     h.state_mut().on_cancel();
     finish(&mut h);
 }
+
+/// Edit > Undo and Redo keep the & of an airfoil's name: single, it would
+/// mark an access key. Review finding 132.
+#[test]
+fn undo_and_redo_name_an_airfoil_with_an_ampersand() {
+    let (mut h, keys) = three_airfoils();
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let at = file.airfoils.iter().position(|a| a.key == keys[0]).unwrap();
+        std::sync::Arc::make_mut(&mut file.airfoils[at]).outline.filename = "B&W".into();
+        app.projects.changed();
+        app.set_mode(Mode::Mixing);
+    }
+    h.run_steps(3);
+    assert!(h.state_mut().choose_airfoil(keys[0]));
+    h.run_steps(3);
+    for (item, then) in [("Undo add B&W", egui::Key::Z), ("Redo add B&W", egui::Key::Y)] {
+        h.get_by_label("Edit").click();
+        h.run_steps(2);
+        assert!(h.query_by_role_and_label(Role::Button, item).is_some(), "{item}: {} {}", h.state().mix_undo_text(), h.state().mix_redo_text());
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        key(&mut h, then, egui::Modifiers::COMMAND);
+        h.run_steps(3);
+    }
+}
