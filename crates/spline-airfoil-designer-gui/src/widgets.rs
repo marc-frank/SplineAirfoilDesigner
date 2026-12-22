@@ -716,7 +716,8 @@ pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, wi
 
 /// A text field with a clear button (a cross at the right while it holds
 /// text); true with the response when the button was clicked. The caller
-/// empties the field (it may first use what it held).
+/// empties the field (it may first use what it held), which has the keys
+/// then.
 pub fn clearable_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str) -> (Response, bool) {
     field_body(ui, p, id_salt, text, width, hint, 0, true)
 }
@@ -802,6 +803,7 @@ fn field_body(
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
     let response = whole_on_hover(ui, response, if text.is_empty() { hint } else { text.as_str() }, edit_rect.width() - 2.0 * padding);
     select_on_focus(ui, &response, text.chars().count());
+    let mut hovered = response.hovered() || frame_response.hovered();
     let mut cleared = false;
     if show_clear {
         let button = egui::Rect::from_min_max(egui::pos2(outer.right() - CLEAR, outer.top()), outer.max);
@@ -813,9 +815,14 @@ fn field_body(
         if clear.has_focus() {
             ui.painter().add(focus_border(p, button, control_radius()));
         }
+        // The cross is part of the field: the pointer on it is on the field,
+        // and a click there leaves the keys in the text.
+        hovered |= clear.hovered();
         cleared = clear.clicked();
+        if cleared {
+            response.request_focus();
+        }
     }
-    let hovered = response.hovered() || frame_response.hovered();
     ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus(), false));
     (response, cleared)
 }
@@ -2104,11 +2111,13 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
 /// scroll as shows it. Called at the end of the area's content.
 pub fn keys_into_view(ui: &Ui) {
     let ctx = ui.ctx();
-    let Some(id) = ctx.memory(|m| m.focused()) else { return };
-    let Some(response) = ctx.read_response(id) else { return };
-    if !response.gained_focus() || ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+    // Asked first: on a click elsewhere, reading a control's response takes
+    // the keys from it, also where they were given to it since.
+    if ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
         return;
     }
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    let Some(response) = ctx.read_response(id).filter(|r| r.gained_focus()) else { return };
     let rect = response.rect;
     if response.layer_id == ui.layer_id() && ui.min_rect().contains(rect.center()) && !ui.clip_rect().contains_rect(rect) {
         ui.scroll_to_rect(rect, None);
@@ -2649,7 +2658,6 @@ pub fn list_search(ui: &mut Ui, p: &Palette, id: egui::Id, width: f32, hint: &st
     let (field, cleared) = ui.push_id(id, |ui| clearable_field(ui, p, "search", &mut search.text, width, hint)).inner;
     if cleared {
         search.text.clear();
-        search.focused = false;
     }
     // Asked again until it has the keys: a popup's first pass only sizes
     // it, and drops a request.

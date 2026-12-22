@@ -866,8 +866,10 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
 /// Whether the widget with the keys is one of this `ui`'s layer (a window
 /// inside the main window has the keys).
 fn widget_has_keys(ui: &Ui) -> bool {
-    let layer = ui.layer_id();
-    ui.memory(|m| m.focused()).and_then(|f| ui.ctx().read_response(f)).is_some_and(|r| r.layer_id == layer)
+    let Some(id) = ui.memory(|m| m.focused()) else { return false };
+    // Its layer alone: on a click elsewhere, reading a control's response
+    // takes the keys from it, also where they were given to it since.
+    ui.ctx().viewport(|v| v.this_pass.widgets.get(id).or_else(|| v.prev_pass.widgets.get(id)).is_some_and(|w| w.layer_id == ui.layer_id()))
 }
 
 /// A dialog in a window of its own, `width` wide; its height follows the
