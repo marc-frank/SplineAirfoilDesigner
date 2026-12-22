@@ -31,10 +31,9 @@ pub struct Sweep {
     /// The fits that finished: their combination, their fit, and the run
     /// the project keeps it as.
     results: Vec<(Combination, FitResult, Option<u32>)>,
-    /// The combinations fitted so far, those that failed too.
-    made: Vec<Combination>,
     left_out: Vec<Combination>,
-    failed: usize,
+    /// The combinations whose fit failed.
+    failed: Vec<Combination>,
     cancelled: bool,
     /// The run the fit that was cancelled left: the one it was stored as,
     /// or the finished run kept in its place.
@@ -241,16 +240,17 @@ impl Sweep {
             x_axis: self.x_axis,
             planned: self.combos.clone(),
             left_out: self.left_out.clone(),
-            done: self.made.clone(),
-            best: self.best().map(|(c, fit, _)| (c.clone(), fit.rms_deviation())),
+            made: self.results.iter().map(|(c, ..)| c.clone()).collect(),
+            failed: self.failed.clone(),
         }
     }
 }
 
 /// A sweep as the runs chart draws it: its settings, the axis along x,
-/// the fits it makes and the combinations it leaves out, the fits made
-/// (a fit that failed is made too: the message log says why) and the best
-/// so far.
+/// the fits it makes and the combinations it leaves out, and the
+/// combinations whose fit finished (their runs are the project's: one
+/// deleted is not made any more) and whose fit failed (the message log says
+/// why).
 #[derive(Clone)]
 pub struct SweepChart {
     base: SplineConfig,
@@ -258,8 +258,16 @@ pub struct SweepChart {
     x_axis: Axis,
     planned: Vec<Combination>,
     left_out: Vec<Combination>,
-    done: Vec<Combination>,
-    best: Option<(Combination, f64)>,
+    made: Vec<Combination>,
+    failed: Vec<Combination>,
+}
+
+/// A run in the sweep's chart: its values of the swept settings, in the
+/// sweep's order, and its point.
+pub(crate) struct SweepPoint {
+    combo: Combination,
+    pub(crate) at: [f64; 2],
+    cancelled: bool,
 }
 
 /// How far a running job is.
@@ -898,9 +906,8 @@ impl App {
             base,
             opt,
             results: vec![],
-            made: vec![],
             left_out,
-            failed: 0,
+            failed: vec![],
             cancelled: false,
             cancelled_run: None,
             started: Instant::now(),
@@ -926,11 +933,10 @@ impl App {
                 Ok(a) => a,
                 Err(e) => {
                     let mut sweep = sweep;
-                    sweep.failed += 1;
+                    let combo = sweep.combos[sweep.index].clone();
                     sweep.index += 1;
-                    let combo = sweep.combos[sweep.index - 1].clone();
                     self.log_error(step_failed(&sweep_words(&combo), &e.0));
-                    sweep.made.push(combo);
+                    sweep.failed.push(combo);
                     self.draw_sweep_chart(sweep.chart());
                     return self.next_sweep_step(sweep);
                 }
@@ -954,9 +960,8 @@ impl App {
             Err(_) if stopped => {}
             Err(e) => {
                 eprintln!("Sweep fit failed: {e}");
-                sweep.failed += 1;
                 self.log_error(step_failed(&sweep_words(&combo), &e.to_string()));
-                sweep.made.push(combo);
+                sweep.failed.push(combo);
                 self.draw_sweep_chart(sweep.chart());
             }
             Ok(outcome) => {
@@ -972,9 +977,8 @@ impl App {
                 match added {
                     Err(e) => {
                         // Fitted, but not kept.
-                        sweep.failed += 1;
                         self.log_error(step_failed(&sweep_words(&combo), &e.0));
-                        sweep.made.push(combo);
+                        sweep.failed.push(combo);
                         self.draw_sweep_chart(sweep.chart());
                     }
                     Ok(kept) if outcome.cancelled => {
@@ -983,7 +987,6 @@ impl App {
                     }
                     Ok(kept) => {
                         let run = kept.map(Kept::run);
-                        sweep.made.push(combo.clone());
                         sweep.results.push((combo, outcome.fit.clone(), run));
                         // On its own cut, and on the data as the sweep shows
                         // them: each run's own alignment waits for its end.
@@ -1020,7 +1023,7 @@ impl App {
         let axes = sweep_axes(&self.settings);
         let x_axis = sweep_x_axis(&axes)?;
         let (planned, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
-        Some(SweepChart { base, opt, x_axis, planned, left_out, done: vec![], best: None })
+        Some(SweepChart { base, opt, x_axis, planned, left_out, made: vec![], failed: vec![] })
     }
 
     /// What the sweep chart is drawn from, to redraw it when it changes:
@@ -1053,13 +1056,18 @@ impl App {
     pub(crate) fn draw_sweep_chart(&mut self, chart: SweepChart) {
         let _s = crate::perf::span("draw_sweep_chart");
         let swept: Vec<Axis> = chart.planned.iter().chain(&chart.left_out).next().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
-        let points = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
+        let runs = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
+        let points: Vec<[f64; 2]> = runs.iter().map(|r| r.at).collect();
         let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);
+        // The sweep's own runs, in its order, as far as the project holds
+        // them; the best is the first of the lowest.
+        let made: Vec<&SweepPoint> = chart.made.iter().filter_map(|c| runs.iter().find(|r| r.combo == *c && !r.cancelled)).collect();
+        let best = made.iter().map(|r| r.at).reduce(|best, at| if best[1] <= at[1] { best } else { at });
         let x_of = |combo: &[(Axis, AxisValue)]| combo.iter().find(|(a, _)| *a == chart.x_axis).map_or(0.0, |(_, v)| v.as_f64());
         // A value along x is done when every fit there is.
         let mut planned: Vec<(f64, bool)> = Vec::new();
         for combo in &chart.planned {
-            let (x, done) = (x_of(combo), chart.done.contains(combo));
+            let (x, done) = (x_of(combo), chart.failed.contains(combo) || made.iter().any(|r| r.combo == *combo));
             match planned.iter_mut().find(|q| q.0 == x) {
                 Some(q) => q.1 &= done,
                 None => planned.push((x, done)),
@@ -1068,9 +1076,7 @@ impl App {
         let mut left_out: Vec<f64> = chart.left_out.iter().map(|c| x_of(c)).filter(|x| !planned.iter().any(|q| q.0 == *x)).collect();
         left_out.sort_by(f64::total_cmp);
         left_out.dedup();
-        let plan = crate::plots::SweepPlan { planned, left_out, best: chart.best.as_ref().map(|(c, rms)| [x_of(c), *rms]),
-            x_column: chart.x_axis.column(),
-        };
+        let plan = crate::plots::SweepPlan { planned, left_out, best, x_column: chart.x_axis.column() };
         let c = &mut self.comparison;
         c.x_label = chart.x_axis.name().into();
         c.y_label = i18n::t("fitting-axis-rms-deviation");
@@ -1085,8 +1091,9 @@ impl App {
         self.explorer.forget_points();
     }
 
-    /// `(axis value, comparison error)` of the runs of the airfoil on screen
-    /// that a step of this sweep would fit again, sorted; of runs at the same
+    /// The runs of the airfoil on screen that a step of this sweep would fit
+    /// again, each at its value of `axis` and its RMS deviation, sorted by
+    /// their points; of runs at the same
     /// swept values the latest counts. A run is a point where the sweep's
     /// settings with the run's own values of the swept settings, as a step
     /// is made of them ([`combination_configs`]: with Bézier the count
@@ -1097,20 +1104,14 @@ impl App {
     /// searches (each as its settings and the fit it ended on), so a search
     /// within another tolerance or metric is none of its points. A mix was
     /// not fitted with any settings, so it is no point of a sweep.
-    pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<[f64; 2]> {
+    pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<SweepPoint> {
         let setting = |run: &Run, a: Axis| match a {
             Axis::ControlPoints => AxisValue::Int(run.spline_config.num_control_points),
             Axis::Degree => AxisValue::Int(run.spline_config.degree),
             Axis::Sections => AxisValue::Int(run.spline_config.num_sections),
             Axis::Smoothing => AxisValue::Float(run.optimization_config.smoothing_weight),
         };
-        let value_of = |run: &Run, a: Axis| match a {
-            // A search's: per section, of the fit it ended on, as the runs
-            // plot has it.
-            Axis::ControlPoints if run.optimization_config.tolerance.is_some() => run.control_points_per_section() as f64,
-            _ => setting(run, a).as_f64(),
-        };
-        let mut by_values: Vec<(Vec<f64>, [f64; 2])> = Vec::new();
+        let mut points: Vec<SweepPoint> = Vec::new();
         // A tolerance sweep compares searches (each as its settings and the
         // fit it ended on); a fixed-count sweep, runs.
         let searches: Vec<Run>;
@@ -1127,15 +1128,13 @@ impl App {
             if !same_fit_settings((&step, &step_opt), (&run.spline_config, &run.optimization_config), seams) {
                 continue;
             }
-            let key: Vec<f64> = swept.iter().map(|a| value_of(run, *a)).collect();
-            let point = [value_of(run, axis), run.result.rms_deviation()];
-            match by_values.iter_mut().find(|(k, _)| *k == key) {
-                Some(entry) => entry.1 = point,
-                None => by_values.push((key, point)),
+            let point = SweepPoint { at: [setting(run, axis).as_f64(), run.result.rms_deviation()], cancelled: run.result.cancelled, combo };
+            match points.iter_mut().find(|p| p.combo == point.combo) {
+                Some(earlier) => *earlier = point,
+                None => points.push(point),
             }
         }
-        let mut points: Vec<[f64; 2]> = by_values.into_iter().map(|(_, p)| p).collect();
-        points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        points.sort_by(|a, b| a.at[0].total_cmp(&b.at[0]).then(a.at[1].total_cmp(&b.at[1])));
         points
     }
 
@@ -1180,9 +1179,9 @@ impl App {
             status += " ";
             status += &i18n::tf("fitting-sweep-left-out", &[("count", count(sweep.left_out.len()))]);
         }
-        if sweep.failed > 0 {
-            let failed = i18n::tf("fitting-sweep-failed", &[("count", count(sweep.failed))]);
-            status += &format!(" {failed} {}", self.failures_words(sweep.failed, sweep.first_message));
+        if !sweep.failed.is_empty() {
+            let failed = i18n::tf("fitting-sweep-failed", &[("count", count(sweep.failed.len()))]);
+            status += &format!(" {failed} {}", self.failures_words(sweep.failed.len(), sweep.first_message));
             self.fail_after_logged(status);
         } else {
             self.set_status(status);

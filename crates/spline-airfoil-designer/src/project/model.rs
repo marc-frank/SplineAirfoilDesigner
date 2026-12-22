@@ -621,13 +621,6 @@ impl Run {
         (labels.len() + 1 == self.result.section_control_points.len()).then_some(labels)
     }
 
-    /// Control points per section as one number, as the sidebar sets them:
-    /// where the sections differ, the most of any
-    /// ([`FitResult::control_points_per_section`]).
-    pub fn control_points_per_section(&self) -> usize {
-        self.result.control_points_per_section()
-    }
-
     /// What it is aligned to; None: Original, shown as fitted.
     pub fn aligned_to(&self) -> Option<AlignTo> {
         self.transform.map(|t| t.to)

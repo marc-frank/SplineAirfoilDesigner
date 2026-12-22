@@ -5900,7 +5900,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         assert_eq!((app.settings.sections.value.value, app.settings.continuity), (2, 3));
         let run = app.projects.runs().last().unwrap();
         assert!(run.spline_config.split_at_corners && run.result.cancelled);
-        assert_eq!(run.control_points_per_section(), 8);
+        assert_eq!(run.result.control_points_per_section(), 8);
     }
     shot(&mut h, "n_flap_corner_fit");
     // The table's Per junction says what each run's curve is: G0 where it
@@ -21165,4 +21165,61 @@ fn a_search_keeps_the_view_zoomed_in_its_chart() {
     assert_eq!(h.state().comparison.view.shown, shown);
     h.state_mut().cancel_now();
     finish(&mut h);
+}
+
+/// The chart a cancelled sweep keeps follows the runs the project holds: with
+/// its best run deleted the other is ringed, with all deleted no mark is
+/// filled and no best is ringed, and restored they are again (review finding
+/// 301).
+#[test]
+fn a_cancelled_sweeps_chart_follows_its_runs_deleted_and_restored() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_live_mode(crate::job::LiveMode::Detailed);
+    h.state_mut().set_log_view(2);
+    sweep_degrees(&mut h, 3, 9);
+    h.state_mut().on_fit();
+    let marks = |h: &Harness<'static, App>| {
+        let plan = h.state().comparison.plan.clone().expect("the sweep's chart");
+        (plan.planned.iter().filter(|q| q.1).map(|q| q.0).collect::<Vec<_>>(), plan.best)
+    };
+    for _ in 0..60_000 {
+        h.step();
+        if marks(&h).0.len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    h.run_steps(3);
+    let made = marks(&h);
+    assert_eq!(made.0, [3.0, 4.0], "the cancelled fit is not made");
+    let best = made.1.expect("the best is ringed");
+    // One of the two deleted: its mark goes, and the other is the best.
+    let runs: Vec<(u32, f64, bool)> = h.state().projects.runs().iter().map(|r| (r.number, r.result.rms_deviation(), r.result.cancelled)).collect();
+    let lowest = runs.iter().find(|r| r.1 == best[1]).unwrap().0;
+    let delete = |h: &mut Harness<'static, App>, rows: Vec<Row>| {
+        h.state_mut().projects.selected = rows.into_iter().collect();
+        h.state_mut().delete_selected_runs();
+        h.run_steps(3);
+    };
+    delete(&mut h, vec![Row::Run(lowest)]);
+    let (left, other) = marks(&h);
+    assert_eq!(left.len(), 1);
+    assert_eq!(other.map(|q| q[0]), Some(left[0]));
+    delete(&mut h, runs.iter().filter(|r| r.0 != lowest).map(|r| Row::Run(r.0)).collect());
+    assert_eq!(marks(&h), (vec![], None));
+    h.state_mut().restore_deleted_runs();
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(marks(&h), made);
+}
+
+/// A sweep over `degree` switched on in the settings, the chart showing it.
+fn sweep_degrees(h: &mut Harness<'static, App>, from: usize, to: usize) {
+    let s = &mut h.state_mut().settings;
+    s.degree.value.set(from);
+    s.degree.toggle(true);
+    s.degree.end.set(to);
+    h.run_steps(4);
 }
