@@ -279,8 +279,8 @@ For each kept line `i` (0-based), `parts = _number_fields(content)`. If `parts` 
 Definitions on the list `rows`:
 
 - `is_point_counts(x, y)`: `x >= 2` and `y >= 2` and both are whole numbers (`x == floor(x)`, `y == floor(y)`). Rows are finite (3.4), so no case raises `[D3]`.
-- `is_lednicer(rows)`: `len(rows) > 4`, `is_point_counts` of `rows[0]`, `|rows[0].x + rows[0].y - (len(rows)-1)| <= max(2, (len(rows)-1) // 10)`, and with `xs` = x of `rows[1:]`: `xs[0] - min(xs) < max(xs) - xs[0]`.
-- `is_stray_first_row(rows)`: `len(rows) > 4` and `rows[0]` lies outside the box `[min-m, max+m]` in x or y of `rows[1:]`, where `m = 0.5·max(x range, y range)` of `rows[1:]` (bounds inclusive: inside means `min-m <= v <= max+m` in both axes).
+- `is_lednicer(rows)`: `len(rows) > 4`, `is_point_counts` of `rows[0]`, `|rows[0].x + rows[0].y - (len(rows)-1)| <= max(2, (len(rows)-1) // 10)`, and with `xs` = x of `rows[1:]`: `xs[0] - min(xs) < max(xs) - xs[0]`. [Rust: `min` and `max` without the points far off the outline (3.7 step 1), as in the next definition.]
+- `is_stray_first_row(rows)`: `len(rows) > 4` and `rows[0]` lies outside the box `[min-m, max+m]` in x or y of `rows[1:]`, where `m = 0.5·max(x range, y range)` of `rows[1:]` (bounds inclusive: inside means `min-m <= v <= max+m` in both axes). [Rust: the box of `rows[1:]` without the points far off the outline (3.7 step 1), so an end-of-data mark such as `999 999` does not widen it and `0012 64` stays the name.]
 
 Procedure:
 

@@ -52,6 +52,20 @@ fn airfoil_reader_matches_python() {
             assert!(read.cleanup.findings.iter().all(|f| f.mistake != Mistake::FarOff), "case {i}\n{text}");
             text = text.trim_end().strip_suffix("999 999").unwrap();
         }
+        // A name that reads as numbers (`0012 64`) before an outline with a
+        // point far off it, a mark at its end or point counts that are not
+        // its own (3, 161, 288, 452): Python judged that row with the far
+        // point, which widened the box of the points, and read it as a point.
+        // Rust judges it without the points far off and reads the file as it
+        // does with a name in words.
+        if [3, 24, 41, 54, 108, 161, 288, 452].contains(&i) {
+            let (name, rows) = text.trim_start_matches('\u{feff}').split_once('\n').unwrap();
+            let p = parse_airfoil_text(text, Some("file")).unwrap();
+            assert_eq!((p.name.as_deref(), case["name"].as_str()), (Some(name), Some("file")), "case {i}\n{text}");
+            assert_eq!(p.cleanup.findings.iter().filter(|f| f.mistake == Mistake::FarOff).count(), 1, "case {i}\n{text}");
+            assert_eq!(p.coords, parse_airfoil_text(&format!("name\n{rows}"), None).unwrap().coords, "case {i}\n{text}");
+            continue;
+        }
         let parsed = parse_airfoil_text(text, Some("file"));
         match (&case["coords"], parsed) {
             (Value::Null, None) => {}
@@ -84,22 +98,12 @@ fn airfoil_reader_matches_python() {
                 // e-notation gave the file none; Rust counts the decimals the
                 // values use, which an integer fills none of.
                 let python = case["precision"].as_i64().unwrap();
-                // The ends of these points are the farthest from their
-                // midpoint: no leading edge apart from the trailing edge, so
-                // no chord, and Normalize leaves the points as they are
-                // (Python measured its chord along x).
-                if i == 3 {
-                    assert_eq!((coords, precision), p.with_corrections(&far, LoadFrame::default()), "case {i}
-{text}");
-                    continue;
-                }
                 let decimals = match i {
                     2 => 3,
                     36 => 4,
                     81 => 2,
                     188 => 5,
                     399 => 3,
-                    452 => 6,
                     581 => 5,
                     _ => python,
                 };
@@ -128,7 +132,7 @@ fn airfoil_reader_matches_python() {
     }
     // Normalize places every file exactly by the farthest-point rule, one
     // within 5e-3 of a unit chord too (Python kept those as written).
-    assert_eq!(placed_otherwise, 81);
+    assert_eq!(placed_otherwise, 76);
 }
 
 /// `text` with Python's commas: in a line whose numbers have no dot and
