@@ -205,7 +205,9 @@ phantom pencil line 1.25 wide under the shown curve, labelled "run 9410"
 ("run 9410, cancelled") in Micro on a sheet halo 6 points past its
 trailing edge; where the labels do not all fit there (the autoscaled view
 leaves the edge little room) they stack 13 apart above the trailing edge,
-clear of every curve and point, in the log's order from the top. In the
+clear of what is in view of every curve and point, in the log's order from
+the top. Either way the stack is moved into the plot area where it would
+leave it, so a line in view has its name however the profile is zoomed. In the
 trace each is a phantom pencil line through its deviations (no stems)
 and its curvature, mapped onto the shown run's stations through each data
 point's foot (a deviation beyond the channel's scale takes the line out

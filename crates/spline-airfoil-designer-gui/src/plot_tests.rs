@@ -4,7 +4,9 @@ use eframe::egui;
 use egui_kittest::Harness;
 
 use crate::app::App;
-use crate::ui_tests::{finish, harness, hover_at};
+use crate::explorer::Row;
+use crate::theme::size;
+use crate::ui_tests::{finish, harness, hover_at, shot, small_project};
 
 /// An airfoil of 41 points a side fitted with `count` control points a
 /// section, without glides.
@@ -58,6 +60,50 @@ fn drag(h: &mut Harness<'static, App>, button: egui::PointerButton, from: egui::
     h.input_mut().events.push(egui::Event::PointerButton { pos: to, button, pressed: false, modifiers });
     h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
     h.run_steps(2);
+}
+
+/// Every compared run whose line is in view has its label whole inside the
+/// plot area, 13 points or more from the next, wherever the profile is
+/// zoomed to: the lower side, the upper side, the nose and the trailing
+/// edge, near the top and the bottom of the plot area (review finding 288).
+#[test]
+fn the_labels_of_compared_runs_stay_inside_the_plot() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for n in [2, 3, 24] {
+        h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(4);
+    let shape = f64::from(profile_frame(&h).height() / profile_frame(&h).width());
+    // The view's left end, its width, and its middle height.
+    for (name, x, width, y) in [
+        ("the lower side", 0.30, 0.10, -0.058),
+        ("the lower side at the top", 0.30, 0.10, -0.058 - 0.045 * shape),
+        ("the lower side at the bottom", 0.30, 0.10, -0.058 + 0.045 * shape),
+        ("the upper side", 0.30, 0.10, 0.058),
+        ("the nose", -0.01, 0.04, 0.0),
+        ("the trailing edge", 0.90, 0.20, 0.0),
+        ("the trailing edge at the top", 0.90, 0.20, -0.095 * shape),
+        ("the trailing edge at the bottom", 0.90, 0.20, 0.095 * shape),
+        ("the whole", -0.1, 1.2, 0.0),
+    ] {
+        let half = width * shape / 2.0;
+        h.state_mut().main_plot.put_back(Some(egui_plot::PlotBounds::from_min_max([x, y - half], [x + width, y + half])));
+        h.run_steps(4);
+        let frame = profile_frame(&h);
+        shot(&mut h, &format!("compared_{}", name.replace(' ', "_")));
+        let labels = &h.state().main_plot.drawn.compared_labels;
+        assert_eq!(labels.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run 2", "run 3", "run 24, cancelled"], "{name}");
+        for (rect, text) in labels {
+            assert!(frame.contains_rect(*rect), "{name}: {text} at {rect:?} in {frame:?}");
+        }
+        for w in labels.windows(2) {
+            assert!(w[1].0.center().y - w[0].0.center().y >= size::COMPARED_LABEL_STACK - 0.01, "{name}: {labels:?}");
+        }
+    }
 }
 
 /// Only the primary button pans a plot or draws a box in the runs chart: a
