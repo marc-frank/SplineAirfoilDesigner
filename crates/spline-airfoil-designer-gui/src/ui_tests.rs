@@ -616,7 +616,7 @@ fn the_comb_settings_choose_the_quantity() {
 /// The runs chart (the log's Chart view) reads "Y axis, X axis" left to
 /// right, the x axis at the right; the convergence chart's choices are
 /// under it in the report's Solver group: X axis [Iterations | Time], then
-/// Log scale. (Today's plot headers, moved by the Logbook frame.)
+/// Log scale.
 #[test]
 fn the_x_axis_choice_is_at_the_right() {
     use egui::accesskit::Role;
@@ -722,23 +722,21 @@ fn the_curve_and_its_polygon_can_be_hidden() {
     assert!(h.state().main_plot.show_polygon);
     assert_eq!(h.state().main_plot.curve_points(), 2 * 1000);
 
-    // The density: a step up the 1, 2, 5 ladder from the field's arrow keys.
+    // The density: Up in its field is a step up the 1, 2, 5 ladder.
     h.get_by_label("Curve settings").click();
     h.run_steps(3);
     assert!(crate::dialogs::settings_open(&h.ctx, "curve_settings"));
     shot(&mut h, "t_curve_settings");
-    {
-        let plot = &mut h.state_mut().main_plot;
-        plot.curve_density = 50;
-        plot.refresh_curve();
-    }
+    h.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| n.value().as_deref() == Some("1000")).expect("the density field").focus();
     h.run_steps(2);
-    assert_eq!(h.state().main_plot.curve_points(), 2 * 50);
-    assert_eq!(h.state().store.int("display/curve_density", 0), 50);
+    key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().main_plot.curve_points(), 2 * 2000);
+    assert_eq!(h.state().store.int("display/curve_density", 0), 2000);
     // The next session starts with it.
     h.state_mut().main_plot.curve_density = 1000;
     h.state_mut().load_display();
-    assert_eq!(h.state().main_plot.curve_density, 50);
+    assert_eq!(h.state().main_plot.curve_density, 2000);
 }
 
 /// The version of this copy stands at the right end of the menu bar,
@@ -1317,10 +1315,8 @@ fn nothing_happens_behind_a_dialog() {
 /// the project's name, then the view's segments, give way (Logbook
 /// section 5: the name drops first, then the view becomes a dropdown),
 /// down to 911 wide (1366 x 768 at 150 %).
-/// (Today's plot headers are gone with the bottom blocks; this checks the
-/// row that took their place.)
 #[test]
-fn plot_headers_do_not_overlap_when_narrow() {
+fn the_logs_top_row_keeps_its_parts_apart_when_narrow() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     for (width, named, segmented) in [(1500.0, true, true), (1366.0, true, true), (1280.0, true, true), (911.0, false, false), (880.0, false, false)] {
@@ -1350,7 +1346,7 @@ fn plot_headers_do_not_overlap_when_narrow() {
             }
         }
         if width == 1366.0 {
-            shot(&mut h, "n_narrow_headers");
+            shot(&mut h, "n_narrow_log_row");
         }
     }
 }
@@ -1888,8 +1884,7 @@ fn the_zoom_shows_every_mistake_of_a_library() {
 /// coordinates of the airfoil on screen, and the control points of the fit
 /// on screen, a table a section, chosen by [Data | Control points]. They
 /// list them as text that can be copied; the tab and the choice are kept
-/// between sessions. (Today's explorer tabs Coordinates and Control points,
-/// moved by the Logbook frame.)
+/// between sessions.
 #[test]
 fn the_report_has_tables_of_the_points() {
     use egui_kittest::kittest::Queryable;
@@ -2203,8 +2198,7 @@ fn values_are_copied_from_the_tables() {
     assert_eq!(h.state().status, "Copied 2 runs");
 
     // A value of the report and the status line are texts that can be
-    // selected (a double-click takes a word) and copied. (The info box and
-    // the readouts of today's sidebar are in the report column now.)
+    // selected (a double-click takes a word) and copied.
     h.state_mut().store.set_bool("report/open/Curve", true);
     click_at(&mut h, cell.center().x, cell.center().y);
     let word = |h: &mut Harness<'static, App>, at: egui::Pos2| {
@@ -2217,8 +2211,8 @@ fn values_are_copied_from_the_tables() {
         texts
     };
     let column = h.state().regions.report.unwrap();
-    let in_info = h.get_all_by_label("VarPro LM").map(|n| n.rect()).find(|r| column.contains(r.center())).unwrap();
-    assert_eq!(word(&mut h, in_info.left_center() + egui::vec2(8.0, 0.0)), ["VarPro"]);
+    let method = h.get_all_by_label("VarPro LM").map(|n| n.rect()).find(|r| column.contains(r.center())).unwrap();
+    assert_eq!(word(&mut h, method.left_center() + egui::vec2(8.0, 0.0)), ["VarPro"]);
     // The control points of the result in the report.
     let counts: Vec<egui::Rect> = h.get_all_by_label("2 × 10").map(|n| n.rect()).filter(|r| column.contains(r.center())).collect();
     assert_eq!(counts.len(), 1, "{counts:?}");
@@ -2855,7 +2849,7 @@ fn the_curvature_points_are_marked() {
     assert!(app.main_plot.inflections.is_empty(), "{:?}", app.main_plot.inflections);
     assert!(app.store.bool("display/extrema", false));
 
-    // A fresh window: replacing the fitted airfoil would ask first.
+    // A concave stretch, in a window of its own.
     let mut h = harness();
     h.state_mut().main_plot.show_extrema = true;
     h.state_mut().new_naca_airfoil("6412", 41, true);
@@ -3027,7 +3021,7 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
         for (k, l) in [(0, 1), (1, 0)] {
             assert_eq!(a.sections[k].len(), b.sections[l].len());
             for (s, t) in a.sections[k].iter().zip(b.sections[l].iter().rev()) {
-                // The two fits agree to 1e-8 of the largest value.
+                // The two fits agree to 1e-6 of the largest value.
                 assert!((s.base - t.base).norm() < 1e-9 && (s.normal - t.normal).norm() < 1e-6, "{quantity}: {s:?} against {t:?}");
                 assert!((s.value - t.value).abs() <= 1e-6 * largest, "{quantity}: {s:?} against {t:?}");
             }
@@ -3514,9 +3508,12 @@ fn the_target_can_be_the_rms_deviation() {
         app.settings.tolerance = 2e-5;
     }
     h.run_steps(2);
-    assert!(h.query_by_label("Max deviation").is_some());
+    // The choice names both, the field's row the one chosen.
+    let named = |h: &Harness<'static, App>| ["Max deviation", "RMS deviation"].map(|name| painted_texts(h).iter().filter(|t| *t == name).count());
+    assert_eq!(named(&h), [2, 1]);
     h.get_by_label("RMS deviation").click();
     h.run_steps(2);
+    assert_eq!(named(&h), [1, 2]);
     assert_eq!(h.state().settings.tolerance_metric, ToleranceMetric::RmsDeviation);
     shot(&mut h, "t_rms_target");
     h.state_mut().on_fit();
@@ -5616,7 +5613,7 @@ fn files_read_together_wait_in_one_load_window() {
 }
 
 /// A folder of `n` airfoil files (NACA 2412 drawn at chords 1 to `n`,
-/// a.dat on), and a text file beside them, which is listed as not read.
+/// a000.dat on).
 #[cfg(test)]
 fn many_airfoils(n: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -5923,8 +5920,8 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
 /// Where a run's sections have different control-point counts (both
 /// sections of a sharp nose end at its corner, and each takes of the count
 /// what its points determine), whatever shows its control points says each
-/// section's, "13, 12": the status line, the plan line, the info box, the
-/// report, the control points' table, the run table and the runs plot's
+/// section's, "13, 12": the status line, the report and its line on what
+/// was fitted, the control points' table, the run table and the runs plot's
 /// labels. Sections alike keep "2 × 8" (the run table: "8", beside its
 /// Sections). The run table sorts the column by the total of the sections;
 /// the runs plot and a condition take the most of any section.
@@ -6067,8 +6064,7 @@ fn a_sweep_compares_the_continuity_as_fitted() {
 }
 
 /// A project holds several airfoils: opening another adds it, every run
-/// names its own, and the runs table and the sidebar's list switch between
-/// them.
+/// names its own, and selecting a run in the log shows its airfoil.
 #[test]
 fn a_project_holds_several_airfoils() {
     use crate::runs::COLUMNS;
@@ -6109,10 +6105,10 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(cells, vec!["naca2412", "naca0012", "naca0012"]);
     }
     shot(&mut h, "s_two_airfoils");
-    // The Data section names the airfoil on screen; another is picked in
-    // the table, by one of its runs.
+    // The settings column and the plot's head name the airfoil on screen;
+    // another is picked in the log, by one of its runs.
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "naca0012");
-    assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the table, the Data section and the info box");
+    assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the log, the settings column and the plot's head");
     // Selecting a run of the other airfoil shows that airfoil and the fit.
     let first = h.state().projects.runs()[0].number;
     h.state_mut().select_run(Row::Run(first));
@@ -6194,7 +6190,7 @@ fn a_project_holds_several_airfoils() {
     assert!(h.query_all_by_label("naca0012").next().is_none());
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
-    assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the table, the Data section and the info box");
+    assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the log, the settings column and the plot's head");
     {
         let app = h.state();
         assert_eq!(app.status, "Restored naca0012 and its 2 runs");
@@ -7385,8 +7381,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
 
 /// The run table fills the log, in Columns or Rows, under the log's top row
 /// with Load settings at its right; what the file of the airfoil says of
-/// it heads the report, with the facts of the shown run. (Today's
-/// explorer info box, moved into the report column by the Logbook frame.)
+/// it heads the report, with the facts of the shown run.
 #[test]
 fn the_log_fills_its_band_and_the_report_has_the_info() {
     use egui_kittest::kittest::Queryable;
