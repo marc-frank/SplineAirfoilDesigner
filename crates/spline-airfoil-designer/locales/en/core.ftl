@@ -118,32 +118,6 @@ core-mix-step-source = Run { $run } is a source of the mix { $airfoil }.
 core-summary = max deviation { $max }, RMS { $rms }, { $count } control points
 core-summary-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (tolerance { $tolerance })
 core-summary-rms-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (RMS tolerance { $tolerance })
-# The rows of the report as text (copied to the clipboard).
-core-report-max-deviation = Max orthogonal deviation
-core-report-rms-deviation = RMS orthogonal deviation
-core-report-max-per-section = Max deviation per section
-core-report-tolerance = Tolerance
-core-report-rms-tolerance = RMS tolerance
-core-report-met = met
-core-report-not-met = not met
-core-report-rounding = Rounding error of the data
-core-report-below-rounding = tolerance is below the data rounding
-core-report-degree = Degree
-core-report-control-points = Control points (chain)
-core-report-control-points-per-section = Control points per section
-core-report-interior-knots = Interior knots per section
-core-report-max-curvature = Max curvature
-core-report-curvature-extrema = Curvature extrema (wiggles)
-core-report-roughness = Roughness ∫(dκ/ds)² ds
-core-report-le-radius = Leading-edge radius
-core-report-le-radius-sharp = sharp
-# A thickness or camber in percent of the chord, at its place in percent.
-core-report-at-chord = { $value }% at { $at }% chord
-core-report-max-thickness = Max thickness
-core-report-max-camber = Max camber
-core-junction-column-junction = Junction
-core-junction-column-gap = Gap
-core-junction-column-tangent-angle = Tangent angle
 
 ## Run log columns (runs_table.rs): names and tooltips as the window shows them
 

@@ -117,8 +117,6 @@ plots-yes = yes
 plots-no = no
 plots-not-counted = not counted
 
-# The title the report is copied under when its airfoil has no file or name.
-plots-fit-report = Fit report
 plots-copied-report = Copied the report
 plots-copy-report-failed = Could not copy the report: { $reason }
 

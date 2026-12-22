@@ -139,32 +139,6 @@ core-mix-step-source = Lauf { $run } ist eine Quelle der Mischung { $airfoil }.
 core-summary = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte
 core-summary-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (Toleranz { $tolerance })
 core-summary-rms-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (RMS-Toleranz { $tolerance })
-# Die Zeilen des Berichts als Text (in die Zwischenablage kopiert).
-core-report-max-deviation = Maximale orthogonale Abweichung
-core-report-rms-deviation = Orthogonale RMS-Abweichung
-core-report-max-per-section = Maximale Abweichung je Abschnitt
-core-report-tolerance = Toleranz
-core-report-rms-tolerance = RMS-Toleranz
-core-report-met = eingehalten
-core-report-not-met = nicht eingehalten
-core-report-rounding = Rundungsfehler der Daten
-core-report-below-rounding = Toleranz liegt unter der Datenrundung
-core-report-degree = Grad
-core-report-control-points = Kontrollpunkte (Kette)
-core-report-control-points-per-section = Kontrollpunkte je Abschnitt
-core-report-interior-knots = Innere Knoten je Abschnitt
-core-report-max-curvature = Maximale Krümmung
-core-report-curvature-extrema = Krümmungsextrema (Welligkeit)
-core-report-roughness = Rauheit ∫(dκ/ds)² ds
-core-report-le-radius = Nasenradius
-core-report-le-radius-sharp = spitz
-# Eine Dicke oder Wölbung in Prozent der Profiltiefe, an ihrer Stelle in Prozent.
-core-report-at-chord = { $value } % bei { $at } % der Profiltiefe
-core-report-max-thickness = Maximale Dicke
-core-report-max-camber = Maximale Wölbung
-core-junction-column-junction = Übergang
-core-junction-column-gap = Spalt
-core-junction-column-tangent-angle = Tangentenwinkel
 
 ## Spalten des Laufprotokolls (runs_table.rs): Namen und Tooltips, wie das Fenster sie zeigt
 

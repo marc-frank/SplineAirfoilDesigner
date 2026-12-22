@@ -118,8 +118,6 @@ plots-yes = ja
 plots-no = nein
 plots-not-counted = nicht gezählt
 
-# Der Titel, unter dem der Bericht kopiert wird, wenn sein Profil weder Datei noch Namen hat.
-plots-fit-report = Anpassungsbericht
 plots-copied-report = Bericht kopiert
 plots-copy-report-failed = Der Bericht konnte nicht kopiert werden: { $reason }
 

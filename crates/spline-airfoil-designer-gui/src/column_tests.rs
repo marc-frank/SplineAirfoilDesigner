@@ -1,12 +1,13 @@
 //! Window tests of the left column, one frame for both modes
-//! ([`crate::column`]).
+//! ([`crate::column`]), and of the report column's content, shown and
+//! copied ([`crate::report`]).
 
 use eframe::egui;
 use egui_kittest::Harness;
 
 use crate::app::App;
 use crate::mixing::Mode;
-use crate::ui_tests::{double_click_at, drag, finish, harness, harness_of, key, painted_text_colors, painted_texts, three_airfoils};
+use crate::ui_tests::{copied_report, double_click_at, drag, finish, harness, harness_of, key, painted_text_colors, painted_texts, three_airfoils};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -125,4 +126,57 @@ fn the_spline_label_dims_while_there_are_no_fits() {
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
     assert_eq!((color(&h, "Spline"), color(&h, "Name")), (p.ink, p.ink));
+}
+
+/// A line of the copied report: a fact's label and value.
+fn has_fact(text: &str, (label, value): &(String, String)) -> bool {
+    let line = format!("{label}\t{value}");
+    text.lines().any(|l| l == line || l.strip_prefix(&line).is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')')))
+}
+
+/// Copy writes what the Report tab shows: the title and the lines under it,
+/// every fact of its groups in the tab's own words and digits, the note in
+/// parentheses, then the junctions as a table. Thickness and camber have
+/// three decimals, and a sharp leading edge is said, in both. Review
+/// finding 462.
+#[test]
+fn copy_writes_the_report_column() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    for sharp in [false, true] {
+        if sharp {
+            let mut report = h.state().fit().unwrap().report.clone().unwrap();
+            report.fairness.as_mut().unwrap().leading_edge_radius = Some(0.0);
+            h.state_mut().keep_report(report);
+            h.run_steps(3);
+        }
+        let text = copied_report(&mut h);
+        let (_, title) = h.state_mut().report_head();
+        let mut head = vec![title];
+        head.extend(h.state_mut().report_sub());
+        assert_eq!(text.lines().take(head.len()).collect::<Vec<_>>(), head, "{text}");
+        assert!(head[0] == "Run 1" && head[1].starts_with("naca2412"), "{head:?}");
+        for group in ["Deviation", "Fairness", "Curve", "Shape", "Solver"] {
+            for fact in h.state_mut().report_facts(group).unwrap() {
+                assert!(has_fact(&text, &fact), "{fact:?} in {text}");
+            }
+        }
+        let shape = h.state_mut().report_facts("Shape").unwrap();
+        for label in ["Max thickness", "Max camber"] {
+            let value = &shape.iter().find(|(l, _)| l == label).unwrap().1;
+            assert_eq!(value.split('%').next().unwrap().split('.').nth(1).map(str::len), Some(3), "{value}");
+        }
+        assert_eq!(shape.iter().any(|(l, v)| l == "Leading-edge radius" && v == "sharp"), sharp, "{shape:?}");
+        // The worst point, the note of the largest deviation.
+        assert!(text.lines().any(|l| l.starts_with("Max deviation\t") && l.contains(" (at ")), "{text}");
+        // The junctions last: their heads across, a line a junction.
+        let junctions = h.state_mut().report_facts("Junctions").unwrap();
+        let table: Vec<&str> = text.split("\n\n").nth(1).expect("a table").lines().collect();
+        assert_eq!(table[0], "Junctions\tGap\tTangent angle\tΔκ\tΔ dκ/ds");
+        let row: Vec<String> = std::iter::once(junctions[0].0.clone()).chain(junctions[1..].iter().map(|f| f.1.clone())).collect();
+        assert_eq!(table[1..], [row.join("\t")], "{text}");
+    }
 }

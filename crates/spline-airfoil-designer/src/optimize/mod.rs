@@ -1228,8 +1228,7 @@ pub(crate) mod tests {
         };
         let report = crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(6), Some(2e-5), ToleranceMetric::RmsDeviation);
         assert!((report.rms_deviation - by_rms.deviation).abs() <= 1e-3 * by_rms.deviation, "{} {}", report.rms_deviation, by_rms.deviation);
-        assert_eq!((report.target(), report.within_tolerance()), (report.rms_deviation, Some(true)));
-        assert!(report.rows(None).iter().any(|row| row.label == "RMS tolerance"));
+        assert!(report.meets(2e-5, ToleranceMetric::RmsDeviation));
         assert!(report.summary_line().ends_with("(RMS tolerance 2.00e-05)"), "{}", report.summary_line());
     }
 
