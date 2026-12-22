@@ -112,10 +112,12 @@ impl Fit {
 
     /// Chain parameter of every data point, in `[0, sections]`: a point of
     /// section `k` between `k` and `k + 1`, a shared junction point at its
-    /// integer.
+    /// integer. `None` where the fit has none: `fit` and `fit_to_tolerance`
+    /// give them, `fit_airfoil` and `mix` do not.
     #[getter]
-    fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        array(py, &self.inner.parameters)
+    fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let parameters = &self.inner.parameters;
+        (!parameters.is_empty()).then(|| array(py, parameters)).transpose()
     }
 
     /// RMS distance of the data to their curve points: in the units of
@@ -721,8 +723,8 @@ fn fit_airfoil(
 /// `align` each is first placed on its own chord, as
 /// `normalized_and_aligned` places it, so the mix is of the shapes at unit
 /// chord. Fits joined with C1 to C3 mix into a curve joined so too; of fits
-/// joined with G1 to G3 only the junction point is sure to be shared. It has no data: no parameters and no errors
-/// (`rms_error` NaN).
+/// joined with G1 to G3 only the junction point is sure to be shared. It has no data: no parameters (`None`)
+/// and no errors (`rms_error` NaN).
 #[pyfunction]
 #[pyo3(signature = (fits, weights, align = false))]
 fn mix(fits: Vec<PyRef<'_, Fit>>, weights: Vec<f64>, align: bool) -> PyResult<Fit> {

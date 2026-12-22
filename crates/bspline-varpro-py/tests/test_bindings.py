@@ -155,6 +155,18 @@ def test_mix_is_the_weighted_sum_of_the_fits(naca2412):
         bv.mix([a, bv.fit(bv.split_sections(naca0012, 4), 8)], [0.5, 0.5])
 
 
+def test_only_fits_of_sections_have_parameters(naca2412):
+    sections = bv.split_sections(naca2412, 2)
+    fit = bv.fit(sections, 10)
+    # One a point, the shared junction point once.
+    assert len(fit.parameters) == len(naca2412)
+    assert [v for p in fit.evaluate(fit.parameters) for v in p] == pytest.approx([v for p in naca2412 for v in p], abs=1e-3)
+    assert len(bv.fit_to_tolerance(sections, 1e-3).parameters) == len(naca2412)
+    # The application's fits and mixes have none: not an empty array.
+    assert bv.fit_airfoil(naca2412, 1e-4).parameters is None
+    assert bv.mix([fit, fit], [0.5, 0.5]).parameters is None
+
+
 def test_export_writes_every_format(naca2412, tmp_path):
     fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
     for suffix, marker in ((".step", "B_SPLINE_CURVE_WITH_KNOTS"), (".igs", "126,"), (".dxf", "SPLINE")):

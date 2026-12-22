@@ -42,7 +42,8 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `runs_table(project, parquet)` | Writes the runs table of a project file (any format the app opens) to a Parquet file as File > Export runs as Parquet does, in the log's first order; returns it as a `pyarrow.Table` when pyarrow is installed, else `None` (read the file with `pandas.read_parquet` or `polars.read_parquet`) |
 
 A `Fit` holds `control_points`, `knots`, `degree`, `rms_error`,
-`max_deviation`, `success`, `message` and `chord` (the curve's leading
+`max_deviation`, `success`, `message`, `parameters` (the chain parameter
+of every point, of a fit of `fit` or `fit_to_tolerance`; else `None`) and `chord` (the curve's leading
 edge, its point farthest from the midpoint of its ends, and that
 midpoint), and has `evaluate(u)`, `resample(n)`, `deviations(points)`,
 `measure(points)`, `refine(knots)` (the same curve on finer knots, one vector per section), `normalized_and_aligned(points=None)` (the fit and
