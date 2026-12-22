@@ -488,7 +488,7 @@ impl App {
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
         if below.height() < 1.0 {
             // Nothing drawn that F6 could give the keys to.
-            self.main_plot.drawn = Default::default();
+            self.main_plot.not_drawn();
             self.trace.hide();
             return;
         }
