@@ -2210,7 +2210,7 @@ Pivot (`set_pivoted`): keeps the selected runs selected, the visual column order
 
 #### 19.17.4 Column filter drop-down
 
-Popup (closes on outside click, deleted on close), 12 px padding, width `max(260, natural)`, placed under the header section's left edge, or right-aligned to the section's right edge when it would pass the window's right edge, kept on screen (pivoted: right of the row name). [Rust: A click in it leaves the keys where they were, also where it reaches above the log.] Contents:
+Popup (closes on outside click, deleted on close), 12 px padding, width `max(260, natural)`, placed under the header section's left edge, or right-aligned to the section's right edge when it would pass the window's right edge, kept on screen (pivoted: right of the row name). [Rust: a click on the glyph, or on the filter's token, opens it, and the next one there closes it. A click in it leaves the keys where they were, also where it reaches above the log.] Contents:
 
 1. caption = column name upper-cased;
 2. buttons `Sort ascending`, `Sort descending` (sort and close);

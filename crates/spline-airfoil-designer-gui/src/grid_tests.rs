@@ -8,12 +8,22 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::ui_tests::{append_runs, click_at, drag, key, run_cell};
+use crate::ui_tests::{append_runs, click_at, drag, key, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
 fn button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
     egui::Event::PointerButton { pos, button, pressed, modifiers }
+}
+
+/// A click whose press and release fall into one frame.
+fn click_in_one_frame(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(button(pos, egui::PointerButton::Primary, pressed, NONE));
+    }
+    h.run_steps(3);
 }
 
 /// A click on the row of run `number`, `modifiers` held.
@@ -179,4 +189,108 @@ fn shift_click_starts_anew_where_its_first_row_is_not_listed() {
     assert_eq!(selected(&h), [Row::Run(3)]);
     click_run(&mut h, 5, primary, egui::Modifiers::SHIFT);
     assert_eq!(selected(&h), [Row::Run(3), Row::Run(4), Row::Run(5)]);
+}
+
+/// In the Columns view a column's drop-down opens right of its name, from
+/// the funnel, Alt+Down and the menu's Filter this column alike. Review
+/// finding 106.
+#[test]
+fn in_the_columns_view_a_drop_down_opens_beside_the_name() {
+    let mut h = three_fits();
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let column = crate::runs::column_named("Control points").unwrap();
+    let place = |h: &mut Harness<'static, App>| {
+        h.run_steps(3);
+        assert_eq!(open(h), Some(column));
+        let at = h.ctx.memory(|m| m.area_rect(egui::Id::unique("column_popup"))).expect("the drop-down");
+        key(h, egui::Key::Escape, NONE);
+        h.run_steps(2);
+        assert_eq!(open(h), None);
+        at
+    };
+    let at = funnel(&h, column);
+    click_at(&mut h, at.x, at.y);
+    let by_funnel = place(&mut h);
+    assert!(by_funnel.left() >= head(&h, column).right(), "{by_funnel:?} right of the name");
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::head_id(column)));
+    h.run_steps(2);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
+    assert_eq!(place(&mut h), by_funnel, "Alt+Down");
+    let at = head(&h, column).left_center() + egui::vec2(12.0, 0.0);
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(button(at, egui::PointerButton::Secondary, pressed, NONE));
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    h.get_by_label_contains("Filter this column").click();
+    assert_eq!(place(&mut h), by_funnel, "Filter this column");
+}
+
+/// A click whose press and release fall into one frame opens a column's
+/// drop-down, from the funnel and from the filter's token, and closes it
+/// again. Review finding 109.
+#[test]
+fn a_click_within_one_frame_opens_and_closes_a_drop_down() {
+    let mut h = three_fits();
+    let column = crate::runs::column_named("Control points").unwrap();
+    let at = funnel(&h, column);
+    for expected in [Some(column), None, Some(column), None] {
+        click_in_one_frame(&mut h, at);
+        assert_eq!(open(&h), expected);
+    }
+    let token = control_points_token(&mut h, column);
+    for expected in [Some(column), None, Some(column), None] {
+        click_in_one_frame(&mut h, token);
+        assert_eq!(open(&h), expected);
+    }
+    let token = control_points_token(&mut h, column);
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    click_at(&mut h, token.x, token.y);
+    assert_eq!(open(&h), Some(column), "in the Chart");
+}
+
+/// Sets the filter of Control points to 8 and 10; where its token is.
+fn control_points_token(h: &mut Harness<'static, App>, column: usize) -> egui::Pos2 {
+    let app = h.state_mut();
+    app.explorer.grid.filters.excluded.insert(column, ["12".to_string()].into());
+    app.filters_changed();
+    h.run_steps(3);
+    let said = h.state_mut().table().tokens[&column].clone();
+    rects_of(h, &said).first().expect("the filter's token").center()
+}
+
+/// A click on the token of a column's filter opens the drop-down, and the
+/// next one closes it, in the rows and in the Chart; there a click after
+/// one elsewhere opens it at once, and so does Space on the token. Review
+/// finding 130.
+#[test]
+fn a_filter_s_token_closes_its_open_drop_down() {
+    let mut h = three_fits();
+    let column = crate::runs::column_named("Control points").unwrap();
+    let token = control_points_token(&mut h, column);
+    for view in [0, 2] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        for expected in [Some(column), None, Some(column)] {
+            click_at(&mut h, token.x, token.y);
+            assert_eq!(open(&h), expected, "view {view}");
+        }
+        click_at(&mut h, 700.0, 300.0);
+        assert_eq!(open(&h), None, "a click elsewhere closes it");
+        click_at(&mut h, token.x, token.y);
+        assert_eq!(open(&h), Some(column), "view {view}");
+        click_at(&mut h, 700.0, 300.0);
+        let said = h.state_mut().table().tokens[&column].clone();
+        h.get_by_label(&said).focus();
+        h.run_steps(2);
+        key(&mut h, egui::Key::Space, NONE);
+        h.run_steps(2);
+        assert_eq!(open(&h), Some(column), "Space on the token, view {view}");
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(2);
+    }
 }
