@@ -66,7 +66,8 @@ mod native {
         }
     }
 
-    /// The user's home folder, where the file pickers start.
+    /// The user's home folder, where the file pickers start with no better
+    /// folder known.
     pub fn home() -> PathBuf {
         dirs::home_dir().unwrap_or_default()
     }

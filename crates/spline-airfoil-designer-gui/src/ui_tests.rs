@@ -2335,6 +2335,116 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     assert_eq!(again.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
 }
 
+/// Each file picker starts in the folder it was last used in, whatever the
+/// others were used for; before its first use in the folder of the file the
+/// airfoil was read from or of the project's file, for a project the
+/// project's first; with neither, or a folder that is gone, further down
+/// to the home folder (review finding 194).
+#[test]
+fn each_file_picker_starts_where_it_was_last_used() {
+    use crate::actions::{Picker, SAVE_INTO};
+    let dir = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder
+    };
+    let (airfoils, projects, splines) = (folder("airfoils"), folder("projects"), folder("splines"));
+    let starts = |h: &Harness<'static, App>, picker| h.state().picker_folder(picker);
+    let mut h = harness();
+    assert_eq!(starts(&h, Picker::Open), crate::parent::home());
+    let dat = airfoils.join("e387.dat");
+    std::fs::write(&dat, drawn_naca(1.0, 0.0, (0.0, 0.0), 6)).unwrap();
+    h.state_mut().open_path(&dat);
+    h.run_steps(3);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    for picker in [Picker::Open, Picker::SaveSpline, Picker::ExportCad, Picker::SaveProject] {
+        assert_eq!(starts(&h, picker), airfoils, "{picker:?}: beside the airfoil's file");
+    }
+    SAVE_INTO.with(|f| *f.borrow_mut() = Some(splines.clone()));
+    h.state_mut().on_save_spline();
+    assert!(h.state().status.starts_with("Saved "), "{}", h.state().status);
+    assert_eq!(starts(&h, Picker::SaveSpline), splines, "where it was last used");
+    assert_eq!(starts(&h, Picker::ExportCad), airfoils, "each its own");
+    h.state_mut().projects.path = Some(projects.join("a.splineairfoil"));
+    assert_eq!(starts(&h, Picker::SaveProject), projects);
+    assert_eq!(starts(&h, Picker::ExportRuns), airfoils);
+    h.state_mut().on_save_project_as();
+    assert_eq!(starts(&h, Picker::SaveProject), splines);
+    assert_eq!(starts(&h, Picker::OpenProject), splines, "the project's file is there now");
+    SAVE_INTO.with(|f| *f.borrow_mut() = None);
+    std::fs::remove_dir_all(&splines).unwrap();
+    assert_eq!(starts(&h, Picker::SaveSpline), airfoils, "the folder is gone");
+}
+
+/// A name typed without its extension, which the pickers of Linux give as it
+/// was typed, gets the one of the kind of file chosen, whatever is saved;
+/// where that names a file there already, the app asks before it replaces
+/// it, and an action that waits for the project's save goes on after the
+/// answer (review findings 197, 203).
+#[test]
+fn a_name_typed_without_its_extension_gets_it() {
+    use crate::actions::SAVE_INTO;
+    use crate::dialogs::{CadChoice, Dialog};
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let typed = |name: &str| SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().join(name)));
+    let files = || {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let cad = |format| CadChoice { format, units: "mm", scale: 1.0, merge: false, close_te: false };
+    typed("wing 1.2");
+    h.state_mut().export_cad(cad(0));
+    h.state_mut().export_cad(cad(1));
+    h.state_mut().save_airfoil(21);
+    h.state_mut().on_save_spline();
+    h.state_mut().on_export_runs();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while h.state().exporting.is_some() && std::time::Instant::now() < deadline {
+        h.step();
+    }
+    assert_eq!(files(), ["wing 1.2.dat", "wing 1.2.igs", "wing 1.2.parquet", "wing 1.2.spline.dat", "wing 1.2.step"]);
+    // The other extension of the format is kept, in any case.
+    typed("a.STP");
+    h.state_mut().export_cad(cad(0));
+    assert!(files().contains(&"a.STP".to_string()), "{:?}", files());
+    // There already: asked first, Cancel the default.
+    let step = dir.path().join("wing 1.2.step");
+    std::fs::write(&step, "old").unwrap();
+    typed("wing 1.2");
+    for answer in ["Cancel", "Replace wing 1.2.step"] {
+        h.state_mut().export_cad(cad(0));
+        h.run_steps(3);
+        assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == "wing 1.2.step already exists. Replace it?" && c.default == crate::dialogs::Choice::Cancel));
+        assert_eq!(std::fs::read_to_string(&step).unwrap(), "old");
+        h.get_by_label(answer).click();
+        h.run_steps(3);
+        assert_eq!(std::fs::read_to_string(&step).unwrap() == "old", answer == "Cancel", "{}", h.state().status);
+    }
+    // New project, answered Save, waits for the project's name and for the
+    // question about the file there, then goes on.
+    std::fs::write(dir.path().join("wing.splineairfoil"), "old").unwrap();
+    typed("wing");
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    h.get_by_label("Save the project").click();
+    h.run_steps(3);
+    assert!(h.state().projects.file.is_some());
+    h.get_by_label("Replace file").click();
+    h.run_steps(3);
+    assert!(h.state().projects.file.is_none() && h.state().status == "New project", "{}", h.state().status);
+    assert_eq!(read_project(&dir.path().join("wing.splineairfoil")).runs.len(), 1);
+    SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// Projects are saved as .splineairfoil: Save project as proposes the
 /// project's own name with it (a project without a file: its airfoil's
 /// name, else "project"), and a name chosen without it gets it. A project
@@ -2345,7 +2455,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
 /// path, several files at once.
 #[test]
 fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
-    use crate::actions::with_project_extension;
+    use crate::actions::{with_extension, Picker};
     use std::path::{Path, PathBuf};
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness();
@@ -2353,10 +2463,10 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
     assert_eq!(h.state().save_as_proposal(), None, "no project");
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    assert_eq!(h.state().save_as_proposal(), Some((None, "naca2412.splineairfoil".to_string())));
+    assert_eq!(h.state().save_as_proposal(), Some("naca2412.splineairfoil".to_string()));
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
-    assert_eq!(h.state().save_as_proposal(), Some((None, "project.splineairfoil".to_string())));
+    assert_eq!(h.state().save_as_proposal(), Some("project.splineairfoil".to_string()));
 
     // A name chosen without the extension gets it; one of a project, of
     // either extension and in any case, is taken as chosen.
@@ -2367,7 +2477,7 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
         ("C:/data/Wings.SPLINEAIRFOIL", "C:/data/Wings.SPLINEAIRFOIL"),
         ("C:/data/wings.asfproj", "C:/data/wings.asfproj"),
     ] {
-        assert_eq!(with_project_extension(Path::new(chosen)), PathBuf::from(saved), "{chosen}");
+        assert_eq!(with_extension(Path::new(chosen), &["splineairfoil"], &["asfproj"]), PathBuf::from(saved), "{chosen}");
     }
 
     // Saved as .splineairfoil, it opens again; so does the same file under
@@ -2378,7 +2488,8 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
     h.run_steps(2);
     assert!(!h.state().projects.modified);
     assert_eq!(h.state().status, format!("Saved {}", new.display()));
-    assert_eq!(h.state().save_as_proposal(), Some((Some(dir.path().to_path_buf()), "library.splineairfoil".to_string())));
+    assert_eq!(h.state().save_as_proposal(), Some("library.splineairfoil".to_string()));
+    assert_eq!(h.state().picker_folder(Picker::SaveProject), dir.path());
     let old = dir.path().join("library.asfproj");
     std::fs::copy(&new, &old).unwrap();
     std::fs::remove_file(&new).unwrap();
@@ -2390,7 +2501,8 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
     finish(&mut opened);
     assert_eq!(opened.state().projects.path.as_deref(), Some(old.as_path()));
     assert_eq!(opened.state().projects.airfoils().len(), 2);
-    assert_eq!(opened.state().save_as_proposal(), Some((Some(dir.path().to_path_buf()), "library.splineairfoil".to_string())));
+    assert_eq!(opened.state().save_as_proposal(), Some("library.splineairfoil".to_string()));
+    assert_eq!(opened.state().picker_folder(Picker::SaveProject), dir.path());
     opened.state_mut().new_naca_airfoil("4415", 41, true);
     opened.run_steps(2);
     assert!(opened.state().projects.modified);
@@ -19809,14 +19921,14 @@ fn a_file_written_is_said_in_the_words_of_its_action() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = small_project(1500.0, 950.0);
     h.run_steps(2);
-    SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().join("gone")));
+    SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().join("gone").join("wing")));
     h.state_mut().save_airfoil(41);
     let save = h.state().status.clone();
     h.state_mut().export_cad(crate::dialogs::CadChoice { format: 0, units: "mm", scale: 1.0, merge: false, close_te: true });
     let export = h.state().status.clone();
     SAVE_INTO.with(|f| *f.borrow_mut() = None);
-    assert!(save.starts_with("Could not save ") && save.contains("_fitted.dat: "), "{save}");
-    assert!(export.starts_with("Could not export ") && export.contains(".step: "), "{export}");
+    assert!(save.starts_with("Could not save wing.dat: "), "{save}");
+    assert!(export.starts_with("Could not export wing.step: "), "{export}");
 }
 
 /// Every icon button shows the pointer alike: no fill until it is under
