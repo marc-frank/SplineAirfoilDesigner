@@ -552,7 +552,7 @@ fn curve_values(s: &Settings, continuity: String) -> HeadValues {
     let together = if from { i18n::tf("window-head-from", &[("count", together.into())]) } else { together };
     let mut full = vec![degree.clone(), counted, sections];
     let mut short = vec![degree, together];
-    if s.has_junctions() || s.sections.active {
+    if s.has_junctions() {
         full.push(continuity.clone());
         short.push(continuity);
         if !s.corners {
@@ -1092,10 +1092,12 @@ impl App {
                     place: cut.as_ref().and_then(|c| c.places.get(i)).cloned().unwrap_or(chain::Place::Unknown),
                 })
                 .collect();
-            let tip = if view.has_junctions { crate::i18n::s("sidebar-per-junction-tip") } else { none };
-            let row = form.row(ui, "Per junction", "per_junction", view.has_junctions, tip, chain::chain_height());
+            // Those of the sections set: none at the start of a sweep from one.
+            let settable = !junctions.is_empty();
+            let tip = if settable { crate::i18n::s("sidebar-per-junction-tip") } else { none };
+            let row = form.row(ui, "Per junction", "per_junction", settable, tip, chain::chain_height());
             let continuity = s.continuity_spec();
-            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, view.has_junctions, &continuity));
+            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, settable, &continuity));
             // Nothing in the column changes while a fit runs.
             if let Some((i, spec)) = edit.filter(|_| !fitting) {
                 s.set_junction(i, spec.as_deref());
@@ -1464,8 +1466,7 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], cont
         parts.push(i18n::tf("window-head-sections", &[sections_arg]));
     }
     // How they join, wherever a step has junctions.
-    let most_sections = if s.sections.active { s.sections.values().into_iter().max().unwrap_or(1) } else { sections };
-    if most_sections > 1 {
+    if s.has_junctions() {
         parts.push(continuity);
     }
     if s.smoothing.active {

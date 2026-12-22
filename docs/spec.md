@@ -1595,12 +1595,12 @@ Fit spline stands at the settings column's foot, Live preview (19.12.2) above it
 
 ### 19.6 Visibility and enabling (`on_optimizer_changed`)
 
-Runs when the optimizer, goal, Knots, Auto, or section count changes, after undo/redo, after applying a run, and when a fit starts or ends. Let `varpro` = optimizer is VarPro, `tolerance_mode = varpro and goal is Tolerance`, `has_junctions = sections > 1`, `editable = not is_fitting`. The rules of 19.7 that ask `count_used` always run: in tolerance mode the control points are the start count.
+Runs when the optimizer, goal, Knots, Auto, or section count changes, after undo/redo, after applying a run, and when a fit starts or ends. Let `varpro` = optimizer is VarPro, `tolerance_mode = varpro and goal is Tolerance`, `has_junctions = sections > 1` [Rust: of either end while Sections sweeps, as a step of the sweep then has junctions; before, only of the start, so a sweep from one section upwards fixed the junction positions], `editable = not is_fitting`. The rules of 19.7 that ask `count_used` always run: in tolerance mode the control points are the start count.
 
 1. Shown only for VarPro: Per junction, Knots, Knot spacing, Smoothing. Shown only for Direct LSQ: Parameterization. Goal is enabled iff `varpro`.
 2. Target enabled iff `tolerance_mode`; the tolerance, labelled with the target chosen, editable iff `editable and tolerance_mode and not Auto`; Auto enabled iff `editable and tolerance_mode`. `Knot spacing` enabled iff `varpro and Knots is Free` (its field iff `editable` too) `[D22]`.
 3. Control points label text `Start count` if `tolerance_mode` else `Control points`. In tolerance mode the control-point sweep is turned off and its toggle is not available; the smoothing sweep stays allowed, since tolerance fits use the smoothing weight. Under Direct LSQ, which reads no smoothing weight (`OptimizerType::reads_smoothing`) and hides Smoothing (item 1), the smoothing sweep is turned off, keeping its range for its next turn on; before, it stayed on unseen, and Fit spline fitted the same curve once for each of its values.
-4. Continuity, Per junction and Junctions enabled iff `has_junctions`. The orders read `G{i}` when VarPro and the kind is geometric, else `C{i}`.
+4. Continuity, Per junction and Junctions enabled iff `has_junctions` [Rust: Per junction iff the Sections value is above 1, as the chain shows the junctions of that value]. The orders read `G{i}` when VarPro and the kind is geometric, else `C{i}`.
 5. The curve rule (19.7) runs with `changed = ""`.
 
 The rule also runs when `Bézier` changes. With it in tolerance mode the degree sweep is turned off and disallowed too (the search goes through the degrees itself); the degree is then the start degree as the count is the start count.
@@ -1652,7 +1652,7 @@ Quiet changes: the automatic tolerance set when an airfoil loads, restoring afte
 
 `spline_config()`: `junctions` = for VarPro, the continuity of each junction, its own or Continuity's, or `()` where all are Continuity's; else `()`. `SplineConfig(degree, control points, sections, Continuity data, geometric = VarPro and Type is Geometric, junctions)`. Its `ValueError`s reach the user (19.12). [Rust: and `split_at_corners` = the Corners check box. The fit cuts the airfoil by `config.split()` when its `split` differs, and opening or pasting an airfoil cuts it by the Sections value and the Corners check box.]
 
-`optimization_config()`: tolerance = `None` unless VarPro and goal Tolerance; then, if Auto and an airfoil is loaded, the spin box is first set to `default_tolerance(coords, precision)` (any exception ignored), and the tolerance is the spin value. `OptimizationConfig(optimizer, optimize_le_position = checked and sections > 1, smoothing_weight = spin, tolerance, knot_placement, min_knot_gap = spin, parameterization)`.
+`optimization_config()`: tolerance = `None` unless VarPro and goal Tolerance; then, if Auto and an airfoil is loaded, the spin box is first set to `default_tolerance(coords, precision)` (any exception ignored), and the tolerance is the spin value. `OptimizationConfig(optimizer, optimize_le_position = checked and has_junctions (19.6), smoothing_weight = spin, tolerance, knot_placement, min_knot_gap = spin, parameterization)`.
 
 `apply_run_settings(run)` (explorer double-click, Load settings, opening a project), each `choose` selects the item with that data if present:
 

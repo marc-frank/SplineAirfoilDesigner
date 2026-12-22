@@ -10537,6 +10537,32 @@ fn undo_brings_back_what_the_rules_cut() {
     assert_eq!((&steps[0].0, &steps[1].0), (&vec![2], &vec![3]));
 }
 
+/// Continuity and Optimize positions are available for a sweep of the
+/// sections from one: its later steps have junctions (review finding 59).
+#[test]
+fn a_sections_sweep_from_one_keeps_the_junction_controls() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().settings.sections.value.set(1);
+    h.run_steps(3);
+    let dimmed = |h: &Harness<'static, App>| h.get_by_label("Optimize positions").accesskit_node().is_disabled();
+    assert!(dimmed(&h), "one section has no junctions");
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(2);
+    }
+    h.run_steps(3);
+    assert!(!dimmed(&h));
+    h.get_by_label("Optimize positions").click();
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let two = h.state().projects.runs().iter().find(|r| r.spline_config.num_sections == 2).expect("the step of two sections");
+    assert!(two.optimization_config.optimize_le_position);
+}
+
 /// Saves the settings column's head row and state line when
 /// `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
 fn head_shot(h: &mut Harness<'static, App>, name: &str) {
