@@ -21356,3 +21356,55 @@ fn no_line_of_a_sweeps_chart_joins_a_cancelled_search() {
     plot_rms_along(&mut h, crate::runs::XAxis::Sorted);
     assert!(h.state().comparison.cancelled.is_empty() && said(&h).is_empty());
 }
+
+/// The dashes of the compared runs' lines in channel `k` of the trace, as
+/// drawn.
+fn compared_dashes(h: &Harness<'static, App>, k: usize) -> Vec<[egui::Pos2; 2]> {
+    let area = h.state().trace.drawn.channels[k].2;
+    h.output()
+        .shapes
+        .iter()
+        .filter(|s| area.expand(1.5).contains_rect(s.clip_rect))
+        .filter_map(|s| match &s.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.width == crate::theme::size::COMPARED_LINE => Some(*points),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A compared run whose deviations go beyond the scale of the shown run's
+/// leaves the deviation channel and comes back; it does not run level along
+/// the channel's edge, as a tolerance would (review finding 290). However
+/// far it goes and however deep the trace is zoomed, only the dashes in
+/// view are cut (review finding 419).
+#[test]
+fn a_compared_run_leaves_the_deviation_channel_where_it_leaves_the_scale() {
+    let mut h = harness();
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(2);
+    for count in [6, 16] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(1);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let order = h.state_mut().table().order.clone();
+    h.state_mut().select_run(Row::Run(2));
+    h.run_steps(2);
+    h.state_mut().click_run(Row::Run(1), &order, egui::Modifiers::COMMAND);
+    h.run_steps(4);
+    shot(&mut h, "trace_compared_beyond_the_scale");
+    assert_eq!(h.state().shown_run(), Some(2));
+    let area = h.state().trace.drawn.channels[0].2;
+    let dashes = compared_dashes(&h, 0);
+    assert!(!dashes.is_empty() && dashes.len() < 2000, "{}", dashes.len());
+    let level = |[a, b]: &&[egui::Pos2; 2]| (a.y - b.y).abs() < 0.01 && ((a.y - area.top()).abs() < 1.5 || (a.y - area.bottom()).abs() < 1.5);
+    assert_eq!(dashes.iter().filter(level).count(), 0, "no dash along the channel's edge");
+    h.state_mut().trace.put_back((0.3, 0.3001), 0);
+    h.run_steps(3);
+    for k in [0, 1] {
+        let dashes = compared_dashes(&h, k);
+        assert!(dashes.len() < 2000, "channel {k}: {} dashes", dashes.len());
+    }
+}

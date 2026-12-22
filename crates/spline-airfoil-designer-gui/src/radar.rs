@@ -1094,11 +1094,11 @@ impl RadarChart<'_> {
         // The rings and the spokes are the chart's scale; the mesh stands
         // for no value, fainter and under them.
         for part in mesh(weights, warped) {
-            Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.grid), 0.0);
+            Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.grid));
         }
         if n >= 2 {
             for w in disc.rings() {
-                Line::Thin.draw(&painter, &disc.ring(w), thin(p.rule), 0.0);
+                Line::Thin.draw(&painter, &disc.ring(w), thin(p.rule));
             }
         }
         for i in 0..n {
@@ -1109,7 +1109,7 @@ impl RadarChart<'_> {
         }
         let ink = egui::Stroke::new(Line::Medium.width(), p.ink);
         if n > 2 {
-            Line::Medium.draw(&painter, &disc.outline(weights), ink, 0.0);
+            Line::Medium.draw(&painter, &disc.outline(weights), ink);
         } else {
             // One spoke: from the middle to its tip; two: a line through it.
             let other = if n == 1 { disc.center } else { disc.vertex(1, weights[1]) };
