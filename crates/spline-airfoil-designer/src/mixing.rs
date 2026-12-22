@@ -821,6 +821,22 @@ mod tests {
         assert_eq!(project.run(number).unwrap().aligned_to(), Some(AlignTo::Data));
     }
 
+    /// A mix added again takes the place of the run it is already, and its
+    /// alignment with it, on its own chord, though its airfoil lies as
+    /// stored.
+    #[test]
+    fn a_mix_added_again_keeps_the_alignment_of_its_run() {
+        use crate::project::AlignTo;
+        let (mut project, store) = two_fitted();
+        let (outline, run) = store([0.6, 0.4], "Mix");
+        let (key, number) = project.add_mix(outline.clone(), run.clone()).unwrap();
+        project.align(&Default::default(), &[number].into(), Some(AlignTo::Curve));
+        assert_eq!(project.add_mix(outline, run).unwrap(), (key, number));
+        let run = project.run(number).unwrap();
+        assert_eq!((project.airfoil(key).unwrap().align, run.aligned_to()), (None, Some(AlignTo::Curve)));
+        assert_eq!(run.transform, project.transform_for(run, Some(AlignTo::Curve)));
+    }
+
     /// A step is refused, the project unchanged, where something made
     /// since would go with the mix or lose what it is of.
     #[test]

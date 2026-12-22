@@ -655,10 +655,10 @@ impl App {
     /// loss history of its own fit; where the project keeps it ([`Kept`]:
     /// the fit it ended on; none without a project or a search). That
     /// airfoil's search of the same cut and settings ([`Search::same_fit`])
-    /// is replaced, its number kept; a cancelled search does not replace a
-    /// finished one. An error, the project unchanged, when the project has
-    /// no number left to give. What the sheet shows is the caller's
-    /// ([`App::show`]).
+    /// is replaced, its number and the alignment of its fits kept; a
+    /// cancelled search does not replace a finished one. An error, the
+    /// project unchanged, when the project has no number left to give. What
+    /// the sheet shows is the caller's ([`App::show`]).
     fn add_search(
         &mut self,
         airfoil: AirfoilKey,
@@ -724,8 +724,12 @@ impl App {
         search.number = number;
         // The fits of the search it replaces go, and so do those deleted:
         // restored, they would be fits of a search that is no more.
-        if existing.is_some() {
-            file.runs.retain(|r| r.search != Some(number));
+        let mut replaced: Vec<Arc<Run>> = Vec::new();
+        let mut stood_for: Option<Arc<Run>> = None;
+        if let Some(i) = existing {
+            (replaced, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| r.search == Some(number));
+            let ended_on = file.searches[i].ended_on;
+            stood_for = replaced.iter().find(|r| Some(r.number) == ended_on).or(replaced.last()).cloned();
             for deleted in &mut self.projects.deleted {
                 deleted.forget_fits_of(number);
             }
@@ -767,7 +771,10 @@ impl App {
                 transform: None,
                 mix: None,
             };
-            let fit = file.aligned_as_airfoil(fit);
+            // Aligned as the replaced search's fit of as many control
+            // points, else as the fit that search's row stood for.
+            let earlier = replaced.iter().find(|r| r.result.section_counts() == fit.result.section_counts()).or(stood_for.as_ref());
+            let fit = file.aligned_as(earlier.map(|r| &**r), fit);
             file.runs.push(Arc::new(fit));
         }
         // The log, following a job of several fits, follows its last fit.
