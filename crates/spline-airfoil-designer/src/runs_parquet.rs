@@ -324,7 +324,7 @@ mod tests {
         (reader.num_row_groups(), nulls, held)
     }
 
-    /// The runs of a project of format 3 (measured: its reports hold the
+    /// The runs of a project of format 4 (measured: its reports hold the
     /// curvature and junction measures) and of the Python application's
     /// (imported: those not measured, null), written and read back.
     #[test]

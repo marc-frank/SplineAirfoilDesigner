@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(fitted, SplineConfig { junction_continuity: list(&["G3", "G0", "G3"]), ..four.clone() });
         let listed = SplineConfig { junction_continuity: list(&["G2", "C3", "G1"]), ..four.clone() };
         assert_eq!(listed.as_fitted(&seams).junction_continuity, list(&["G2", "G0", "G1"]));
-        // A corner that stands for two junctions of the layout: both.
+        // A junction of the layout the cut does not have keeps what is set.
         assert_eq!(four.as_fitted(&[layout(0), corner(Some(1))]).junction_continuity, list(&["G3", "G0", "G3"]));
         // Of a project written while corners cut the outline themselves: a
         // corner beside the layout's junctions, which the settings cannot
