@@ -222,22 +222,27 @@ impl App {
         }
     }
 
+    /// The fits of search `n` the project holds, in the order they ran
+    /// (their numbers).
+    pub(crate) fn fits_of_search(&self, n: u32) -> impl Iterator<Item = &Run> {
+        self.projects.file.iter().flat_map(move |file| file.fits_of(n))
+    }
+
     /// The history the convergence chart shows with `run` shown: of what
     /// the report's Solver group, which holds the chart, gives. That is the
     /// run's own; where the report is of a search ([`Self::reported_run`]:
     /// its row alone selected and `run` the fit that row stands for, the
-    /// group then giving the search's fits, evaluations and time), the
-    /// histories of all the search's fits one after the other, as the
-    /// search ran them.
+    /// group then giving the number, the evaluations and the time of the
+    /// search's fits the project holds), the histories of those fits one
+    /// after the other.
     pub(crate) fn history_of(&self, run: &Run) -> Vec<Record> {
         let Some((Some(search), _)) = self.reported_run() else {
             return run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect();
         };
         let mut joined: Vec<Record> = Vec::new();
         let mut seconds = 0.0;
-        // Its fits, each counted and timed from its own start, in the order
-        // they ran (their numbers).
-        for fit in self.projects.runs().iter().filter(|r| r.search == Some(search)) {
+        // Each counted and timed from its own start.
+        for fit in self.fits_of_search(search) {
             let at = joined.len();
             joined.extend(fit.loss_history.iter().enumerate().map(|(i, r)| (at + i + 1, seconds + r.elapsed_seconds, r.error)));
             seconds += fit.result.elapsed_seconds;
