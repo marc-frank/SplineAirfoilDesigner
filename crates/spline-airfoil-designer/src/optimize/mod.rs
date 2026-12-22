@@ -72,7 +72,7 @@ pub struct RawResult {
     pub iterations: usize,
     pub evaluations: usize,
     pub success: bool,
-    /// Stopped part way by its monitor: its curves are the last step's. Of
+    /// Stopped part way by its monitor: its curves are its best step's. Of
     /// a tolerance search it is the fit's own: a stopped search ends on a
     /// fit it finished, where it finished one ([`stopped_search`]).
     pub stopped: bool,

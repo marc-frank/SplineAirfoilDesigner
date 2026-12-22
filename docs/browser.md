@@ -14,7 +14,10 @@ In the browser:
   between fits and started with the page (starting one takes 30 to 300 ms,
   as long as a fit); Cancel ends it, keeps what it reported as the desktop
   keeps a fit it stops (of a tolerance search the fits it finished, else
-  the last step) and starts the next. Fits use one thread there, so free-knot fits are slower than on the
+  the best step) and starts the next. The worker sends a step's curves at
+  most every 30 ms, and the best step is the one of the lowest error among
+  those that came with their curves; the desktop keeps the best of all its
+  steps. Fits use one thread there, so free-knot fits are slower than on the
   desktop, and the Detailed live mode draws as often as it can instead of
   after every step. The worker also measures each fit's report (and the
   reports of a search's earlier fits) and sends them with the fit, so the
