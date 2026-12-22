@@ -799,7 +799,10 @@ In the body:
   comparing runs above). The
   header is not pinned: it is the first part of the content and scrolls
   away with the groups, at every height, so the groups and the
-  convergence chart get the whole column. The report's charts sit in a page
+  convergence chart get the whole column. The report of a search's row
+  begins with the group Search: its target, start count and result. The
+  copy icon copies the tab's title, the lines under it and the facts of
+  its groups, open or closed. The report's charts sit in a page
   that scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
   (`View::in_page`). Each report chart is as tall as what `show_plot`
   keeps round its plot area (the insets, the band above it, the tick
