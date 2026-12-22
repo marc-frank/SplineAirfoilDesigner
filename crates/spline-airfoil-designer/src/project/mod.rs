@@ -125,6 +125,22 @@ fn resolved(path: &Path) -> Result<std::path::PathBuf> {
     Ok(whole.unwrap_or_else(|| path.to_path_buf()))
 }
 
+/// Waits until `file` is on the disk.
+#[cfg(not(target_arch = "wasm32"))]
+fn flush(file: &std::fs::File) -> std::io::Result<()> {
+    let flushed = file.sync_all();
+    // On Apple systems that is a full flush of the drive (F_FULLFSYNC),
+    // which network file systems may not know: a plain fsync does there.
+    #[cfg(target_vendor = "apple")]
+    if let Err(e) = &flushed {
+        use rustix::io::Errno;
+        if matches!(Errno::from_io_error(e), Some(Errno::NOTSUP | Errno::NOTTY | Errno::INVAL)) {
+            return Ok(rustix::fs::fsync(file)?);
+        }
+    }
+    flushed
+}
+
 /// What a project's file is like on the disk: the time it last changed
 /// and its length. Taken when a window reads the file and after it writes
 /// it, it tells whether something else wrote the file since: another
@@ -184,7 +200,7 @@ impl FileSink {
     /// either the old file or the new one whole. A failure leaves the
     /// target as it was and removes the temporary file.
     pub fn commit(self) -> Result<()> {
-        self.temp.as_file().sync_all().map_err(io_error)?;
+        flush(self.temp.as_file()).map_err(io_error)?;
         self.put()
     }
 
