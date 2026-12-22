@@ -9,10 +9,11 @@ use std::f64::consts::PI;
 use nalgebra::DMatrix;
 
 use crate::basis::linspace;
-use crate::chain::largest_extent;
+use crate::chain::{largest_extent, locate};
 use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
 use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
+use crate::farthest::{climb, crossing, Outline, Spot};
 use crate::linalg::{median, CompleteOrthogonal};
 use crate::{bail, Result, Vec2};
 
@@ -246,9 +247,14 @@ impl Chord {
     pub fn of(points: &[Vec2]) -> Option<Chord> {
         let (first, last) = (points.first()?, points.last()?);
         let trailing = (first + last) * 0.5;
-        let leading = farthest_place(points, trailing)?.point(points);
+        Chord::ahead_of(farthest_place(points, trailing)?.point(points), trailing, *first)
+    }
+
+    /// The chord from `leading` to `trailing`, where that is a finite length
+    /// and longer than from the outline's end `end` (by more than 1e-12 of it).
+    fn ahead_of(leading: Vec2, trailing: Vec2, end: Vec2) -> Option<Chord> {
         let length = (trailing - leading).norm();
-        let ends = (first - trailing).norm();
+        let ends = (end - trailing).norm();
         (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(Chord { leading, trailing })
     }
 
@@ -363,7 +369,7 @@ fn chain_end(curves: &[BSpline]) -> Vec2 {
 
 /// Where the leading edge of a chain is: the point farthest from the
 /// trailing-edge midpoint, or where several tie for it, the point between
-/// them on the line through their middle ([`leading_edge`]).
+/// them ([`leading_edge`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LeadingEdge {
     /// The curve it is on; on a junction, the curve that ends there.
@@ -407,9 +413,13 @@ pub struct LeadingEdge {
 /// are apart, as the two mirror-image tops of a symmetric outline whose
 /// nose is flat or bulges out on both sides of its middle, the leading edge
 /// is where the curve between the first and the last of them crosses the
-/// line from the trailing-edge midpoint through their middle (the farthest
+/// ray from the trailing-edge midpoint through their middle (the farthest
 /// such point): on a symmetric outline its axis, so the chord is the axis
-/// and the outline has no camber, listed either way.
+/// and the outline has no camber, listed either way. Where the curve tells
+/// no such place (it crosses the ray only behind that midpoint, or the
+/// middle is the midpoint, as of an arc whose farthest points are its ends),
+/// the leading edge is halfway between them in the chain's parameter, as
+/// [`farthest_place`] takes the middle of tied points.
 pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
     leading_of(curves, &farthest(curves))
 }
@@ -420,19 +430,50 @@ fn leading_of(curves: &[BSpline], Farthest { tops, te, tie }: &Farthest) -> Lead
     if (last.point - first.point).norm() <= *tie {
         return tops.iter().copied().find(|t| t.junction.is_some()).unwrap_or(first);
     }
-    crossing(curves, *te, first, last).unwrap_or(first)
+    let spot = |t: LeadingEdge| Spot { piece: t.section, parameter: t.parameter, point: t.point };
+    if let Some(s) = crossing(&Chain(curves), *te, spot(first), spot(last), *tie) {
+        return on_chain(curves, s.piece, s.parameter);
+    }
+    let along = |t: LeadingEdge| {
+        let (lo, hi) = curves[t.section].domain();
+        t.section as f64 + (t.parameter - lo) / (hi - lo)
+    };
+    let (section, share) = locate(0.5 * (along(first) + along(last)), curves.len());
+    let (lo, hi) = curves[section].domain();
+    on_chain(curves, section, lo + share * (hi - lo))
 }
 
-/// The leading edge of a chain that has one apart from its trailing edge,
-/// farther from the trailing-edge midpoint than the ends are (by more than
-/// 1e-12 of their distance) and a finite point: what has a chord
-/// ([`Chord::of_curves`]). `None` of an open curve whose ends are its
-/// farthest points, as a mean line or one surface.
+/// The leading edge of a chain that has one apart from its trailing edge
+/// ([`Chord::ahead_of`]): what has a chord ([`Chord::of_curves`]). `None` of
+/// an open curve whose ends are its farthest points, as a mean line or one
+/// surface.
 fn nose(curves: &[BSpline], farthest: &Farthest) -> Option<LeadingEdge> {
     let le = leading_of(curves, farthest);
-    let length = (farthest.te - le.point).norm();
-    let ends = (chain_start(curves) - farthest.te).norm();
-    (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(le)
+    Chord::ahead_of(le.point, farthest.te, chain_start(curves)).map(|_| le)
+}
+
+/// Fitted curves as one [`Outline`], a curve a piece, sampled at
+/// [`SAMPLES`] parameters and bisected to neighbouring numbers.
+struct Chain<'a>(&'a [BSpline]);
+
+impl Outline for Chain<'_> {
+    fn point(&self, s: usize, u: f64) -> Vec2 {
+        self.0[s].point(u)
+    }
+
+    fn slope(&self, s: usize, u: f64, from: Vec2) -> f64 {
+        let d = self.0[s].derivatives(u, 1);
+        (d[0] - from).dot(&d[1])
+    }
+
+    fn samples(&self, s: usize) -> Vec<f64> {
+        let (lo, hi) = self.0[s].domain();
+        linspace(lo, hi, SAMPLES)
+    }
+
+    fn halfway(&self, lo: f64, hi: f64) -> Option<f64> {
+        Some(0.5 * (lo + hi)).filter(|m| lo < *m && *m < hi)
+    }
 }
 
 /// Samples of each curve the leading edge is looked for on
@@ -460,47 +501,19 @@ fn farthest_among(curves: &[BSpline], all: bool) -> Farthest {
     let n = curves.len();
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
     let distance = |s: usize, u: f64| (curves[s].point(u) - te).norm();
-    // Half the derivative of the squared distance along curve `s`.
-    let slope = |s: usize, u: f64| {
-        let d = curves[s].derivatives(u, 1);
-        (d[0] - te).dot(&d[1])
-    };
+    let chain = Chain(curves);
+    let slope = |s: usize, u: f64| chain.slope(s, u, te);
     // The top of the distance between parameters `lo`, where it grows, and
     // `hi`, where it does not; the end it grows to when it does not turn.
-    let climb = |s: usize, lo: f64, hi: f64| -> f64 {
+    let top = |s: usize, lo: f64, hi: f64| -> f64 {
         if slope(s, hi) > 0.0 {
             return hi;
         }
         // Not growing at `lo` (also a NaN): no top inside.
         let grows = slope(s, lo) > 0.0;
-        if !grows {
-            return lo;
-        }
-        let (mut a, mut b) = (lo, hi);
-        loop {
-            let m = 0.5 * (a + b);
-            if !(a < m && m < b) {
-                break;
-            }
-            if slope(s, m) > 0.0 {
-                a = m;
-            } else {
-                b = m;
-            }
-        }
-        if distance(s, a) >= distance(s, b) {
-            a
-        } else {
-            b
-        }
+        if grows { climb(&chain, s, lo, hi, te).parameter } else { lo }
     };
-    let grids: Vec<Vec<f64>> = curves
-        .iter()
-        .map(|c| {
-            let (lo, hi) = c.domain();
-            linspace(lo, hi, SAMPLES)
-        })
-        .collect();
+    let grids: Vec<Vec<f64>> = (0..n).map(|s| chain.samples(s)).collect();
     let d = far_samples(curves, &grids, distance, all);
     let mut tops = Vec::new();
     for s in 0..n {
@@ -528,16 +541,16 @@ fn farthest_among(curves: &[BSpline], all: bool) -> Farthest {
                     tops.push(on_chain(curves, s, end));
                 }
                 if !grows_to_end {
-                    tops.push(on_chain(curves, s, climb(s, grids[s][last - 1], end)));
+                    tops.push(on_chain(curves, s, top(s, grids[s][last - 1], end)));
                 }
                 if !falls_from_start {
-                    tops.push(on_chain(curves, s + 1, climb(s + 1, start, grids[s + 1][1])));
+                    tops.push(on_chain(curves, s + 1, top(s + 1, start, grids[s + 1][1])));
                 }
             } else {
                 let (grid, g) = (&grids[s], slope(s, grids[s][j]));
                 let v = match j {
-                    _ if g > 0.0 && j < last => climb(s, grid[j], grid[j + 1]),
-                    _ if g < 0.0 && j > 0 => climb(s, grid[j - 1], grid[j]),
+                    _ if g > 0.0 && j < last => top(s, grid[j], grid[j + 1]),
+                    _ if g < 0.0 && j > 0 => top(s, grid[j - 1], grid[j]),
                     _ => grid[j],
                 };
                 tops.push(on_chain(curves, s, v));
@@ -612,53 +625,6 @@ fn greatest_speed(curve: &BSpline) -> f64 {
 /// the largest distance of a control point or `te` from the origin.
 fn size(curves: &[BSpline], te: Vec2) -> f64 {
     curves.iter().flat_map(|c| &c.control_points).fold(te.norm(), |m, p| m.max(p.norm()))
-}
-
-/// Where the chain between the tops `a` and `b` (in chain order) crosses
-/// the line from `te` through their middle, the farthest such point from
-/// `te`; `None` when it does not (the middle is `te`).
-fn crossing(curves: &[BSpline], te: Vec2, a: LeadingEdge, b: LeadingEdge) -> Option<LeadingEdge> {
-    let toward = 0.5 * (a.point + b.point) - te;
-    // The side of the line a point is on, by sign.
-    let side = |s: usize, u: f64| cross(toward, curves[s].point(u) - te);
-    let mut found = Vec::new();
-    for s in a.section..=b.section {
-        let (lo, hi) = curves[s].domain();
-        let from = if s == a.section { a.parameter } else { lo };
-        let to = if s == b.section { b.parameter } else { hi };
-        let mut us = vec![from];
-        us.extend(linspace(lo, hi, SAMPLES).into_iter().filter(|&u| from < u && u < to));
-        us.push(to);
-        let f: Vec<f64> = us.iter().map(|&u| side(s, u)).collect();
-        for i in 0..us.len() {
-            if f[i] == 0.0 {
-                found.push(on_chain(curves, s, us[i]));
-            }
-            if i + 1 < us.len() && f[i] * f[i + 1] < 0.0 {
-                let (mut lo, mut hi) = (us[i], us[i + 1]);
-                let sign = f[i] > 0.0;
-                loop {
-                    let m = 0.5 * (lo + hi);
-                    if !(lo < m && m < hi) {
-                        break;
-                    }
-                    if (side(s, m) > 0.0) == sign {
-                        lo = m;
-                    } else {
-                        hi = m;
-                    }
-                }
-                let v = if side(s, lo).abs() <= side(s, hi).abs() { lo } else { hi };
-                found.push(on_chain(curves, s, v));
-            }
-        }
-        // Across a junction whose two ends are on either side.
-        if s < b.section && f[f.len() - 1] * side(s + 1, curves[s + 1].domain().0) < 0.0 {
-            found.push(on_chain(curves, s, hi));
-        }
-    }
-    let far = |t: &LeadingEdge| (t.point - te).norm();
-    found.into_iter().reduce(|p, q| if far(&q) > far(&p) { q } else { p })
 }
 
 /// Lengths and parameters closer than this fraction of their size (the
@@ -1654,6 +1620,35 @@ mod tests {
         let taken = std::cell::Cell::new(0);
         far_samples(&nose, &grids, |s, u| { taken.set(taken.get() + 1); (nose[s].point(u) - nose[0].start()).norm() }, false);
         assert!(taken.get() < SAMPLES, "{} of {}", taken.get(), 2 * SAMPLES);
+    }
+
+    /// Two tops as far whose curve gives no place between them, as it
+    /// crosses the ray through their middle only behind the trailing edge
+    /// or there is no ray: the leading edge is halfway between them along
+    /// the chain, as [`farthest_place`] has it for points, and the order the
+    /// points are listed in does not decide it.
+    #[test]
+    fn tied_tops_without_a_crossing_meet_in_the_middle() {
+        let polyline = |points: &[(f64, f64)]| BSpline::uniform(1, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        // From (10, 0) the points (4, -8) and (4, 8) are farthest, and the
+        // line between them passes to the right of it.
+        let behind = polyline(&[(10.0, 1.0), (4.0, -8.0), (12.28, -4.10), (12.35, 3.67), (4.0, 8.0), (10.0, -1.0)]);
+        // An arch, whose ends are its farthest points.
+        let arch = polyline(&[(0.0, 0.0), (0.2, 0.3), (0.7, 0.3), (1.0, 0.0)]);
+        for curve in [behind, arch] {
+            let middle = curve.point(0.5);
+            for chain in [vec![curve.clone()], reversed(&[curve.clone()])] {
+                let le = leading_edge(&chain);
+                assert_eq!((le.section, le.parameter), (0, 0.5));
+                assert!((le.point - middle).norm() < 1e-14, "{:?} {middle:?}", le.point);
+            }
+        }
+        // Cut in two, the middle of the chain is its junction.
+        let halves = [polyline(&[(0.0, 0.0), (0.2, 0.3), (0.5, 0.3)]), polyline(&[(0.5, 0.3), (0.8, 0.3), (1.0, 0.0)])];
+        assert_eq!(leading_edge(&halves).junction, Some(0));
+        // Such a curve is no airfoil.
+        assert_eq!(Chord::of_curves(&halves), None);
+        assert_eq!(thickness_and_camber(&halves).unwrap_err().0, "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
     }
 
     /// A level peak is at the middle of the level, and a camber within

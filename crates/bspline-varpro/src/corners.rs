@@ -10,6 +10,7 @@
 use crate::airfoil::{outline_size, precision_floor, ROUNDING};
 use crate::chain::{largest_extent, one_point};
 use crate::curve::cross;
+use crate::farthest::{climb, crossing, Outline, Spot};
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -296,51 +297,33 @@ impl<'a> Smoothest<'a> {
         let (p, q, m, n) = (self.points[g], self.points[g + 1], self.second[g], self.second[g + 1]);
         (q - p) + (n * (3.0 * b * b - 1.0) - m * (3.0 * a * a - 1.0)) * self.scale[g]
     }
+}
 
-    /// Half the derivative of the squared distance from `from`, which grows
-    /// where it is positive.
+/// Its pieces are the gaps, each sampled at `k / 32` and bisected to binary
+/// fractions of 52 bits.
+impl Outline for Smoothest<'_> {
+    fn point(&self, g: usize, b: f64) -> Vec2 {
+        self.at(g, b)
+    }
+
     fn slope(&self, g: usize, b: f64, from: Vec2) -> f64 {
         (self.at(g, b) - from).dot(&self.tangent(g, b))
     }
 
-    /// The top of the distance from `from` in gap `g` between `lo`, where
-    /// it grows, and `hi`, where it falls: bisected to a zero of its
-    /// derivative, or to two neighbouring parameters, of which the farther
-    /// (both as far: their mean).
-    fn climb(&self, g: usize, lo: f64, hi: f64, from: Vec2) -> (f64, Vec2) {
-        let (mut lo, mut hi) = (lo, hi);
-        while hi - lo > GAP_RESOLUTION {
-            let mid = 0.5 * (lo + hi);
-            let s = self.slope(g, mid, from);
-            if s == 0.0 {
-                return (mid, self.at(g, mid));
-            }
-            if s > 0.0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let (p, q) = (self.at(g, lo), self.at(g, hi));
-        let (dp, dq) = ((p - from).norm_squared(), (q - from).norm_squared());
-        if dp > dq {
-            (lo, p)
-        } else if dq > dp {
-            (hi, q)
-        } else {
-            (lo, (p + q) * 0.5)
-        }
+    fn samples(&self, _: usize) -> Vec<f64> {
+        (0..=GAP_SAMPLES).map(|k| k as f64 / GAP_SAMPLES as f64).collect()
+    }
+
+    fn halfway(&self, lo: f64, hi: f64) -> Option<f64> {
+        (hi - lo > GAP_RESOLUTION).then(|| 0.5 * (lo + hi))
     }
 }
 
-/// The samples of gaps `first..=last` (each gap's parameters `k / 32`, a
-/// point the gaps share once): `(gap, parameter)`.
-fn gap_samples(first: usize, last: usize) -> Vec<(usize, f64)> {
-    let mut samples = vec![(first, 0.0)];
-    for g in first..=last {
-        samples.extend((1..=GAP_SAMPLES).map(|k| (g, k as f64 / GAP_SAMPLES as f64)));
-    }
-    samples
+/// The samples of gaps `first..=last` (a point the gaps share once):
+/// `(gap, parameter)`.
+fn gap_samples(curve: &Smoothest, first: usize, last: usize) -> Vec<(usize, f64)> {
+    let of = |g: usize| curve.samples(g).into_iter().map(move |b| (g, b));
+    of(first).take(1).chain((first..=last).flat_map(|g| of(g).skip(1))).collect()
 }
 
 /// The stretch of the curve between samples `j` and `j + 1` of
@@ -421,7 +404,7 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
             (place, _) => place,
         });
     }
-    let samples = gap_samples(first, last - 1);
+    let samples = gap_samples(&curve, first, last - 1);
     let far = |s: &(usize, f64)| (curve.at(s.0, s.1) - from).norm_squared();
     let d: Vec<f64> = samples.iter().map(far).collect();
     // The slope at a sample; on a point between two gaps, of the mean of
@@ -437,7 +420,7 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     };
     // Every sample at least as far as its neighbours, refined to the top
     // of the curve beside it.
-    let mut tops: Vec<(usize, f64, Vec2)> = Vec::new();
+    let mut tops: Vec<Spot> = Vec::new();
     for j in 0..samples.len() {
         let before = if j > 0 { d[j - 1] } else { f64::NEG_INFINITY };
         let after = if j + 1 < samples.len() { d[j + 1] } else { f64::NEG_INFINITY };
@@ -453,22 +436,19 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
             None
         };
         tops.push(match toward {
-            Some((g, lo, hi)) => {
-                let (b, p) = curve.climb(g, lo, hi, from);
-                (g, b, p)
-            }
-            None => (samples[j].0, samples[j].1, curve.at(samples[j].0, samples[j].1)),
+            Some((g, lo, hi)) => climb(&curve, g, lo, hi, from),
+            None => Spot { piece: samples[j].0, parameter: samples[j].1, point: curve.at(samples[j].0, samples[j].1) },
         });
     }
-    let far_point = |p: &Vec2| (p - from).norm();
-    let top_distance = tops.iter().map(|t| far_point(&t.2)).fold(f64::NEG_INFINITY, f64::max);
-    tops.retain(|t| far_point(&t.2) >= top_distance - tie);
+    let far_point = |t: &Spot| (t.point - from).norm();
+    let top_distance = tops.iter().map(far_point).fold(f64::NEG_INFINITY, f64::max);
+    tops.retain(|t| far_point(t) >= top_distance - tie);
     // One top, refined from the samples on both sides of it.
-    if tops.iter().all(|t| same(t.2, tops[0].2)) {
-        tops.retain(|t| far_point(&t.2) == top_distance);
+    if tops.iter().all(|t| same(t.point, tops[0].point)) {
+        tops.retain(|t| far_point(t) == top_distance);
     }
-    tops.dedup_by(|a, b| a.2 == b.2);
-    let place_of = |g: usize, p: Vec2| -> Place {
+    tops.dedup_by(|a, b| a.point == b.point);
+    let place_of = |Spot { piece: g, point: p, .. }: Spot| -> Place {
         if same(p, points[g]) || one_point(points[g], points[g + 1], extent) {
             Place::Point(g)
         } else if same(p, points[g + 1]) {
@@ -479,8 +459,8 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     };
     match tops.as_slice() {
         [] => Some(middle()),
-        [one] => Some(place_of(one.0, one.2)),
-        [a, .., z] => Some(crossing(&curve, from, tie, *a, *z).map_or_else(middle, |(g, p)| place_of(g, p))),
+        [one] => Some(place_of(*one)),
+        [a, .., z] => Some(crossing(&curve, from, *a, *z, tie).map_or_else(middle, place_of)),
     }
 }
 
@@ -498,75 +478,6 @@ fn middle_place(points: &[Vec2], curve: &Smoothest, first: usize, last: usize, e
         Place::Point(half)
     } else {
         Place::Inserted { after: half, point: curve.at(half, 0.5) }
-    }
-}
-
-/// Where the smoothest curve between the tops `a` and `z` (in order along
-/// it: gap, parameter, point) crosses the ray from `from` through their
-/// middle, the farthest such point; `None` where there is no ray (the
-/// middle is `from`, within `tie`), no crossing in front of `from`, or several as far at
-/// different points (which only rounding can make: a ray has one point at
-/// each distance), as no order may pick one.
-fn crossing(curve: &Smoothest, from: Vec2, tie: f64, a: (usize, f64, Vec2), z: (usize, f64, Vec2)) -> Option<(usize, Vec2)> {
-    let toward = (a.2 + z.2) * 0.5 - from;
-    if toward.norm() <= tie {
-        return None;
-    }
-    let side = |g: usize, b: f64| cross(toward, curve.at(g, b) - from);
-    let mut samples: Vec<(usize, f64)> = vec![(a.0, a.1)];
-    samples.extend(gap_samples(a.0, z.0).into_iter().filter(|&(g, b)| (g, b) > (a.0, a.1) && (g, b) < (z.0, z.1)));
-    samples.push((z.0, z.1));
-    let mut found: Vec<(usize, Vec2)> = Vec::new();
-    for j in 0..samples.len() {
-        let (g, b) = samples[j];
-        let f = side(g, b);
-        if f == 0.0 {
-            found.push((g, curve.at(g, b)));
-        }
-        if j + 1 == samples.len() {
-            continue;
-        }
-        let (g, lo, hi) = gap_between(&samples, j);
-        let (fl, fh) = (side(g, lo), side(g, hi));
-        if !(fl * fh < 0.0) {
-            continue;
-        }
-        let (mut lo, mut hi) = (lo, hi);
-        let mut zero = None;
-        while hi - lo > GAP_RESOLUTION {
-            let mid = 0.5 * (lo + hi);
-            let fm = side(g, mid);
-            if fm == 0.0 {
-                zero = Some(curve.at(g, mid));
-                break;
-            }
-            if (fm > 0.0) == (fl > 0.0) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let point = zero.unwrap_or_else(|| {
-            let (p, q) = (curve.at(g, lo), curve.at(g, hi));
-            let (sp, sq) = (side(g, lo).abs(), side(g, hi).abs());
-            if sp < sq {
-                p
-            } else if sq < sp {
-                q
-            } else {
-                (p + q) * 0.5
-            }
-        });
-        found.push((g, point));
-    }
-    // On the ray, not behind `from`.
-    found.retain(|(_, p)| (p - from).dot(&toward) > 0.0);
-    let far = |p: &Vec2| (p - from).norm_squared();
-    let best = found.iter().map(|f| far(&f.1)).fold(f64::NEG_INFINITY, f64::max);
-    found.retain(|f| far(&f.1) == best);
-    match found.as_slice() {
-        [one, rest @ ..] if rest.iter().all(|f| f.1 == one.1) => Some(*one),
-        _ => None,
     }
 }
 

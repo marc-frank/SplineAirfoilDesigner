@@ -19,6 +19,7 @@ pub mod curve;
 pub mod diagnostics;
 mod dual;
 pub mod export;
+mod farthest;
 mod fitting;
 mod kkt;
 mod linalg;
