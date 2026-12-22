@@ -1796,8 +1796,7 @@ The design's section 7.7. Every dialog is built from one kit:
 - **Body.** A sentence that says what happens or is asked (Reading, ink,
   at most 440 wide, about 64 characters a line), then a form (labels 112
   wide in Base ink, then the control column; a note under a control in
-  Micro pencil, alert for what stands in the way), then the buttons;
-  12 between the groups.
+  Micro pencil), then the buttons; 12 between the groups.
 - **Buttons** 26 tall, at least 72 wide, 8 apart, right-aligned in
   Windows order: the action asked for (the default) first, then the
   alternatives, then Cancel or Close. A question before files are
