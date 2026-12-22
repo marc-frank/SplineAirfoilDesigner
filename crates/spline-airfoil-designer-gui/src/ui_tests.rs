@@ -2361,6 +2361,30 @@ fn a_project_of_another_extension_opens_from_the_recent_files() {
     assert!(h.state().status.starts_with("Cannot open notes.bak: "), "{}", h.state().status);
 }
 
+/// Save fitted airfoil writes as many decimals as tell neighbouring points
+/// apart, however many a side; with few those of a millionth of the
+/// chord. Read again, no point is found twice, up to the counts whose
+/// closest points the reader takes as one whatever the decimals, 1e-9 of
+/// the outline's size apart (review finding 219).
+#[test]
+fn a_fitted_airfoil_of_many_points_has_no_point_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    for (per_side, decimals) in [(200, 6..=6), (5_000, 7..=9), (20_000, 8..=10), (100_000, 9..=12)] {
+        h.state_mut().save_airfoil(per_side);
+        let text = std::fs::read_to_string(dir.path().join("naca2412_fitted.dat")).unwrap();
+        assert!(text.lines().zip(text.lines().skip(1)).all(|(line, next)| line != next), "{per_side} points a side");
+        let parsed = spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap();
+        assert_eq!(parsed.read_points.len(), 2 * per_side - 1);
+        assert_eq!(parsed.cleanup.findings.is_empty(), per_side <= 20_000, "{per_side} points a side");
+        assert!(decimals.contains(&parsed.precision), "{per_side} points a side: {} decimals", parsed.precision);
+    }
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// Each file picker starts in the folder it was last used in, whatever the
 /// others were used for; before its first use in the folder of the file the
 /// airfoil was read from or of the project's file, for a project the

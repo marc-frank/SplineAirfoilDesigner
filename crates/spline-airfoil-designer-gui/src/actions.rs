@@ -2673,12 +2673,20 @@ fn end_saving(sink: ProjectSink) -> Result<Option<u64>> {
 
 /// What Save fitted airfoil writes: `per_side` points a side of the fit's
 /// curve, where the airfoil was loaded, in its units: with its decimals,
-/// and at least those that resolve a millionth of the chord (6 at unit
-/// chord, 4 for a chord of 250 mm).
+/// at least those that resolve a millionth of the chord (6 at unit chord,
+/// 4 for a chord of 250 mm), and as many more, up to 16, as it takes that
+/// no point is written as the one before it.
 pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, per_side: usize) -> Result<String> {
     let name = if airfoil.name.is_empty() { &airfoil.filename } else { &airfoil.name };
-    let decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
-    resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(decimals)))
+    let points = resample(&fit.curves(), per_side)?;
+    let mut decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
+    loop {
+        let text = airfoil_data_text(&points, Some(name), Some(decimals))?;
+        if decimals >= 16 || text.lines().zip(text.lines().skip(1)).all(|(line, next)| line != next) {
+            return Ok(text);
+        }
+        decimals += 1;
+    }
 }
 
 /// What Export CAD writes to `path` (its suffix names the format): the
