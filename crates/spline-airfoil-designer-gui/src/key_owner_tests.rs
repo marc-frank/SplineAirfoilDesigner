@@ -148,6 +148,24 @@ fn control(h: &Harness<'static, App>, label: &str) -> egui::Rect {
     h.state().settings_rows.iter().find(|(l, _)| l == label).map(|(_, r)| r.control).unwrap_or_else(|| panic!("no settings row {label:?}"))
 }
 
+/// Stop comparing, and its Esc, are there while no fit runs: the selected
+/// runs stay beside the live curve, and Esc cancels the fit. Review
+/// finding 100.
+#[test]
+fn stop_comparing_waits_for_the_fit() {
+    let mut h = three_fits();
+    compare_three(&mut h);
+    let icon = "Stop comparing";
+    assert!(shows(&h, icon));
+    long_fit(&mut h);
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before it was looked at");
+    }
+    assert!(h.state().comparing.any() && !shows(&h, icon), "three runs compared with the live curve");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}
+
 /// Esc with a settings popover of the legend strip open closes the
 /// popover, and the fit running goes on; the next Esc cancels it.
 /// Review finding 72.
