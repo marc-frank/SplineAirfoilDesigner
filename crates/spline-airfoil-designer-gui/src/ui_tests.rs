@@ -1613,7 +1613,6 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
 #[test]
 fn a_late_answer_counts_for_its_own_save_and_project() {
     use crate::actions::{SaveAnswer, SavedLater};
-    use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
@@ -1626,8 +1625,7 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
     browser_save(&mut h, 1, Some(Box::new(|app| app.set_status("Went on"))));
     h.state_mut().on_new_project();
     h.run_steps(3);
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     let new = h.state().projects.id;
     assert_ne!(new, old);
     h.state_mut().new_naca_airfoil("0012", 41, true);
@@ -2489,7 +2487,7 @@ fn a_name_typed_without_its_extension_gets_it() {
         assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == "wing 1.2.step already exists. Replace it?" && c.default == crate::dialogs::Choice::Cancel));
         assert_eq!(std::fs::read_to_string(&step).unwrap(), "old");
         h.get_by_label(answer).click();
-        h.run_steps(3);
+        h.run_steps(5);
         assert_eq!(std::fs::read_to_string(&step).unwrap() == "old", answer == "Cancel", "{}", h.state().status);
     }
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old", "the file is replaced whole (review finding 198)");
@@ -2499,11 +2497,9 @@ fn a_name_typed_without_its_extension_gets_it() {
     typed("wing");
     h.state_mut().on_new_project();
     h.run_steps(3);
-    h.get_by_label("Save the project").click();
-    h.run_steps(3);
+    answer(&mut h, "Save the project");
     assert!(h.state().projects.file.is_some());
-    h.get_by_label("Replace file").click();
-    h.run_steps(3);
+    answer(&mut h, "Replace file");
     assert!(h.state().projects.file.is_none() && h.state().status == "New project", "{}", h.state().status);
     assert_eq!(read_project(&dir.path().join("wing.splineairfoil")).runs.len(), 1);
     SAVE_INTO.with(|f| *f.borrow_mut() = None);
@@ -2647,6 +2643,15 @@ fn load_offered(h: &mut Harness<'static, App>) {
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "the load window loaded");
+}
+
+/// Answers the question open with the button `label`, and draws until the
+/// answer was carried out: it waits for the question's window to go
+/// ([`App::after_dialog`]).
+pub(crate) fn answer(h: &mut Harness<'static, App>, label: &str) {
+    use egui_kittest::kittest::Queryable;
+    h.get_by_label(label).click();
+    h.run_steps(5);
 }
 
 /// Presses a key with modifiers.
@@ -4927,8 +4932,7 @@ fn questions_are_dialogs_of_the_app() {
     // Don't save goes on to the new project.
     h.state_mut().on_new_project();
     h.run_steps(3);
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "New project");
     assert!(h.state().airfoil().is_none() && h.state().fit().is_none());
@@ -4947,8 +4951,7 @@ fn questions_are_dialogs_of_the_app() {
     shot(&mut h, "q_delete_runs");
     assert_eq!(h.state().projects.runs().len(), 1, "asked first");
     // The dialog's button names what it deletes.
-    h.get_by_label("Delete 1 run").click();
-    h.run_steps(3);
+    answer(&mut h, "Delete 1 run");
     assert!(h.state().projects.runs().is_empty());
     // Replacing a file: Enter answers Cancel, as Qt's question defaulted to No.
     use crate::dialogs::{Choice, Confirm, Dialog, Reply};
@@ -4975,8 +4978,7 @@ fn questions_are_dialogs_of_the_app() {
         })
     }));
     h.run_steps(3);
-    h.get_by_label("Elsewhere").click();
-    h.run_steps(2);
+    answer(&mut h, "Elsewhere");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Saved elsewhere");
 }
@@ -6587,8 +6589,7 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))), "it has runs: asked first");
     shot(&mut h, "s_remove_airfoil");
-    h.get_by_label("Remove naca0012").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove naca0012");
     {
         let app = h.state();
         assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project. Edit > Restore deleted runs brings them back.");
@@ -7103,14 +7104,12 @@ fn airfoils_are_folders_of_their_runs() {
 /// its runs; Restore brings them back.
 #[test]
 fn deleting_an_airfoil_row_removes_the_airfoil() {
-    use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     h.state_mut().select_run(Row::Airfoil(ids[1]));
     h.run_steps(2);
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
-    h.get_by_label("Remove naca0012").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove naca0012");
     {
         let app = h.state();
         assert_eq!(app.status, "Removed naca0012 and its run from the project. Edit > Restore deleted runs brings them back.");
@@ -7127,7 +7126,6 @@ fn deleting_an_airfoil_row_removes_the_airfoil() {
 /// counted apart, in the question and the status.
 #[test]
 fn removing_airfoils_says_what_else_goes() {
-    use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     let of_2412: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == ids[0]).map(|r| r.number).collect();
     h.state_mut().projects.selected = [Row::Airfoil(ids[1]), Row::Run(of_2412[0])].into_iter().collect();
@@ -7140,8 +7138,7 @@ fn removing_airfoils_says_what_else_goes() {
         "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore deleted runs brings them back."
     );
     assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete 2 runs", Some("Remove naca0012")));
-    h.get_by_label("Remove naca0012").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove naca0012");
     assert_eq!(h.state().status, "Removed naca0012 and its run, and 1 other run, from the project. Edit > Restore deleted runs brings them back.");
     assert_eq!(h.state().projects.runs().len(), 1);
     h.state_mut().restore_deleted_runs();
@@ -7156,8 +7153,7 @@ fn removing_airfoils_says_what_else_goes() {
         c.message,
         "Delete the 3 runs of the 2 airfoils and keep the airfoils, or remove the 2 airfoils from the project with their runs? Edit > Restore deleted runs brings them back."
     );
-    h.get_by_label("Remove 2 airfoils").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove 2 airfoils");
     assert_eq!(h.state().status, "Removed 2 airfoils and their 3 runs from the project. Edit > Restore deleted runs brings them back.");
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -7330,7 +7326,6 @@ fn deleting_a_run_in_the_columns_view_keeps_the_airfoil() {
 #[test]
 fn deleting_an_airfoil_asks_whether_to_keep_it() {
     use crate::dialogs::{Choice, Dialog};
-    use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     let runs = |h: &Harness<'static, App>| h.state().projects.runs().iter().map(|r| r.number).collect::<Vec<_>>();
     let keys = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>();
@@ -7361,8 +7356,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     assert_eq!((keys(&h), runs(&h)), (ids.clone(), all.clone()));
     // Delete 1 run: the airfoil stays, on screen, not fitted, selected.
     ask(&mut h);
-    h.get_by_label("Delete 1 run").click();
-    h.run_steps(3);
+    answer(&mut h, "Delete 1 run");
     {
         let app = h.state();
         assert_eq!(app.status, "Deleted 1 run. Edit > Restore deleted runs brings them back.");
@@ -7393,8 +7387,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     h.state_mut().select_run(Row::Airfoil(ids[1]));
     h.run_steps(2);
     ask(&mut h);
-    h.get_by_label("Remove naca0012").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove naca0012");
     assert_eq!(h.state().status, "Removed naca0012 and its run from the project. Edit > Restore deleted runs brings them back.");
     assert_eq!(keys(&h), [ids[0], ids[2]]);
     h.state_mut().restore_deleted_runs();
@@ -7407,8 +7400,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
         assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
     }
-    h.get_by_label("Delete 3 runs").click();
-    h.run_steps(3);
+    answer(&mut h, "Delete 3 runs");
     assert_eq!(h.state().status, "Deleted 3 runs. Edit > Restore deleted runs brings them back.");
     assert_eq!((keys(&h), runs(&h)), (ids.clone(), vec![]));
     h.state_mut().restore_deleted_runs();
@@ -7444,8 +7436,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
     let room = crate::theme::size::DIALOG_CONFIRM - 2.0 * crate::theme::size::INSET;
     let row = h.get_by_label("Remove naca2412").rect().union(h.get_by_label("Cancel").rect());
     assert!(row.width() <= room + 0.5, "the buttons take {} of {room}", row.width());
-    h.get_by_label("Delete 2 runs").click();
-    h.run_steps(3);
+    answer(&mut h, "Delete 2 runs");
     {
         let app = h.state();
         assert_eq!(app.status, "Deleted 2 runs. Edit > Restore deleted runs brings them back.");
@@ -7948,8 +7939,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))));
     assert_eq!(h.state().projects.label(), "Unsaved project*\n2 airfoils, 1 run");
     h.run_steps(3);
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, LOADED);
     assert_eq!(h.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
@@ -8111,8 +8101,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     let (mut asked, path) = made("asked.asfproj", true);
     asked.state_mut().on_new_project();
     asked.run_steps(3);
-    asked.get_by_label("Save asked.asfproj").click();
-    asked.run_steps(2);
+    answer(&mut asked, "Save asked.asfproj");
     assert!(share(&asked).is_some(), "it is being saved");
     assert!(asked.state().projects.file.is_some(), "nothing went on yet");
     to_the_end(&mut asked);
@@ -8245,9 +8234,7 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     h.state_mut().on_save_project();
     h.run_steps(3);
     if let Some(crate::dialogs::Dialog::Confirm(_)) = &h.state().dialog {
-        use egui_kittest::kittest::Queryable;
-        h.get_by_label("Convert python.asfproj").click();
-        h.run_steps(3);
+        answer(&mut h, "Convert python.asfproj");
     }
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"curvature_slope\":[") && text.contains("\"worst_point\":") && text.contains("\"run_back\":") && text.contains("\"shape\":{"));
@@ -8349,8 +8336,7 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     // Replace: the file is the second window's, and its next save asks
     // nothing.
     save(&mut b);
-    b.get_by_label("Replace a.splineairfoil").click();
-    b.run_steps(3);
+    answer(&mut b, "Replace a.splineairfoil");
     assert!(saved(&b));
     assert_eq!(in_file(), [14]);
     fitted(&mut b, 12);
@@ -8363,12 +8349,10 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     fitted(&mut a, 8);
     a.state_mut().on_new_project();
     a.run_steps(3);
-    a.get_by_label("Save a.splineairfoil").click();
-    a.run_steps(3);
+    answer(&mut a, "Save a.splineairfoil");
     assert!(asked(&a));
     assert!(a.state().projects.file.is_some(), "nothing went on yet");
-    a.get_by_label("Replace a.splineairfoil").click();
-    a.run_steps(3);
+    answer(&mut a, "Replace a.splineairfoil");
     assert!(a.state().dialog.is_none());
     assert!(a.state().projects.file.is_none(), "the new project");
     assert_eq!(in_file(), [10, 8]);
@@ -8483,7 +8467,6 @@ fn measures_that_arrive_during_a_save_leave_the_project_saved() {
 #[test]
 fn a_file_changed_while_a_save_is_under_way_is_asked_about() {
     use crate::dialogs::Dialog;
-    use egui_kittest::kittest::Queryable;
     const PYTHON: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("python.asfproj");
@@ -8501,8 +8484,7 @@ fn a_file_changed_while_a_save_is_under_way_is_asked_about() {
         h.run_steps(3);
     };
     let press = |h: &mut Harness<'static, App>, label: &str| {
-        h.get_by_label(label).click();
-        h.run_steps(3);
+        answer(h, label);
     };
     let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message.contains("was changed by another window or program"));
     let (mut a, mut b) = (opened("2408"), opened("4418"));
@@ -8597,8 +8579,7 @@ fn opening_the_open_project_again_keeps_the_work() {
     added(&mut h, "6409");
     h.state_mut().open_path(&dir.path().join("sub").join("..").join("a.splineairfoil"));
     h.run_steps(3);
-    h.get_by_label("Save a.splineairfoil").click();
-    h.run_steps(3);
+    answer(&mut h, "Save a.splineairfoil");
     assert!(h.state().dialog.is_none());
     let four = vec!["NACA 2412".to_string(), "NACA 0012".into(), "NACA 4415".into(), "NACA 6409".into()];
     assert_eq!(in_file(), (four.clone(), 1));
@@ -8609,8 +8590,7 @@ fn opening_the_open_project_again_keeps_the_work() {
     added(&mut h, "0009");
     h.state_mut().open_path(&path);
     h.run_steps(3);
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none());
     assert_eq!(names(&h), four);
     assert!(!h.state().projects.modified);
@@ -8712,8 +8692,7 @@ fn saving_over_an_older_file_asks_first() {
     // Convert: the file is of format 4.
     h.state_mut().on_save_project();
     h.run_steps(3);
-    h.get_by_label("Convert python.asfproj").click();
-    h.run_steps(3);
+    answer(&mut h, "Convert python.asfproj");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, saved);
     let text = std::fs::read_to_string(&path).unwrap();
@@ -8735,12 +8714,10 @@ fn saving_over_an_older_file_asks_first() {
     h.state_mut().on_new_project();
     h.run_steps(3);
     assert!(h.query_by_label("Save the changes to python.asfproj? Changes that are not saved are lost.").is_some());
-    h.get_by_label("Save python.asfproj").click();
-    h.run_steps(3);
+    answer(&mut h, "Save python.asfproj");
     assert!(asked(&h));
     assert!(h.state().projects.file.is_some(), "nothing went on yet");
-    h.get_by_label("Convert python.asfproj").click();
-    h.run_steps(3);
+    answer(&mut h, "Convert python.asfproj");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "New project");
     assert!(h.state().projects.file.is_none());
@@ -8758,8 +8735,7 @@ fn saving_over_an_older_file_asks_first() {
     h.run_steps(3);
     let question = "three.splineairfoil was saved by an older version. Saving converts it to format 4, which versions before 0.4 cannot open.";
     assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == question));
-    h.get_by_label("Convert project").click();
-    h.run_steps(3);
+    answer(&mut h, "Convert project");
     assert!(std::fs::read_to_string(&three).unwrap().starts_with("{\"format_version\":4,"));
     let mut h = harness();
     assert!(h.state_mut().open_project(&three));
@@ -9506,7 +9482,6 @@ fn numbers_are_not_given_again_after_reopening() {
 /// opened again, an airfoil the project holds is none.
 #[test]
 fn adding_an_airfoil_marks_the_project_modified() {
-    use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("airfoils.asfproj");
     let mut h = harness();
@@ -9530,8 +9505,7 @@ fn adding_an_airfoil_marks_the_project_modified() {
     h.state_mut().on_new_project();
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
-    h.get_by_label("Save airfoils.asfproj").click();
-    h.run_steps(3);
+    answer(&mut h, "Save airfoils.asfproj");
     assert_eq!(h.state().status, "New project");
     assert_eq!(read_project(&path).airfoils.len(), 2);
     // Removed from a saved project: a change too.
@@ -13413,8 +13387,7 @@ fn the_log_in_its_views_and_states() {
     for token in ["Not", "Control points: not 8", "RMS deviation > 1e-06"] {
         assert!(h.query_by_label(token).is_some(), "the token {token}");
     }
-    h.get_by_label("Remove Not").click();
-    h.run_steps(3);
+    answer(&mut h, "Remove Not");
     assert!(!h.state().explorer.grid.filters.invert);
     shot(&mut h, "log_filtered");
     // The column popup, under its head.
@@ -17480,6 +17453,52 @@ fn a_picker_opens_after_its_dialog_is_gone() {
     assert_eq!(h.state().status, "after", "two passes later");
 }
 
+/// So does the answer to a question, which may open the picker of Save
+/// project as: Save the project of one without a file (as it is closed,
+/// or before another opens), and Save as... before an older file is
+/// converted or a changed one replaced. While it waits the main window
+/// takes no other answer, and told to close it stays (review finding 182).
+#[test]
+fn a_question_s_answer_waits_until_its_window_is_gone() {
+    use egui_kittest::kittest::Queryable;
+    const PYTHON: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let waits = |h: &mut Harness<'static, App>, button: &str, file: &str| {
+        let saved = dir.path().join(file);
+        h.run_steps(2);
+        h.get_by_label(button).click();
+        h.run_steps(1);
+        while h.state().dialog.is_some() {
+            h.run_steps(1);
+        }
+        assert!(!saved.exists(), "{button}: the picker waits for the window to go");
+        assert!(h.state().after_dialog.is_some() && h.state().modal_open(), "{button}");
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        let stays = h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose));
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        assert!(stays && h.state().dialog.is_none(), "{button}: a close asks nothing while the answer waits");
+        h.run_steps(3);
+        assert!(saved.exists() && !h.state().modal_open(), "{button}: {}", h.state().status);
+    };
+    // New project over one that has no file.
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().on_new_project();
+    waits(&mut h, "Save the project", "naca2412.splineairfoil");
+    assert_eq!(h.state().status, "New project");
+    // An older file saved over: Save as...
+    let old = dir.path().join("python.asfproj");
+    std::fs::write(&old, PYTHON).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&old));
+    h.state_mut().on_save_project();
+    waits(&mut h, "Save as...", "python.splineairfoil");
+    assert_eq!(std::fs::read(&old).unwrap(), PYTHON);
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// Coordinates pasted from a spreadsheet with their head row: the airfoil
 /// is called "x y", without the tab between the two cells, and its run's
 /// row copied has each value under its head. A name with a tab or a line
@@ -18383,7 +18402,6 @@ fn a_change_made_while_a_close_saves_is_asked_about() {
 #[test]
 fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
     use crate::dialogs::Dialog;
-    use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.splineairfoil");
     let names = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
@@ -18402,8 +18420,7 @@ fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
     h.state_mut().finish_saving(saving);
     h.run_steps(3);
     assert_eq!(names(&h), ["NACA 2412", "NACA 0012", "NACA 4415"], "nothing is lost without an answer");
-    h.get_by_label("Don't save").click();
-    h.run_steps(3);
+    answer(&mut h, "Don't save");
     assert_eq!(names(&h), ["NACA 2412", "NACA 0012"]);
     assert!(h.state().dialog.is_none() && !h.state().projects.modified);
 }
@@ -18890,8 +18907,7 @@ fn saving_splines_asks_before_replacing_files() {
     // 198): another name of the old file keeps what it held.
     let kept = dir.path().join("kept");
     std::fs::hard_link(&old, &kept).unwrap();
-    h.get_by_label("Replace 3 files").click();
-    h.run_steps(2);
+    answer(&mut h, "Replace 3 files");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old");
     assert_eq!(h.state().status, format!("Saved 3 splines to {}", dir.path().display()));
     assert_ne!(std::fs::read_to_string(&old).unwrap(), "old", "replaced");

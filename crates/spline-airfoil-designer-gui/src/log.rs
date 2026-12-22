@@ -1327,7 +1327,7 @@ impl App {
         self.run_keys(ui, &table);
         self.explorer.follow.frame_done(!self.explorer.chart && self.projects.file.is_some());
         // The log holds the keys by default (Logbook section 7.4, Keys).
-        if self.dialog.is_none() {
+        if !self.modal_open() {
             self.explorer.grid.take_free_keys(ui);
         }
     }
@@ -1341,7 +1341,7 @@ impl App {
     /// section 7.4, Keys), from a field that gives them up or a word
     /// selected in the report.
     pub(crate) fn log_takes_keys(&mut self, ctx: &egui::Context, rect: Rect) {
-        let esc = self.dialog.is_none() && !self.explorer.grid.popup_open();
+        let esc = !self.modal_open() && !self.explorer.grid.popup_open();
         let left = self.explorer.grid.closed_by_press.is_some();
         if self.explorer.grid.take_keys(ctx, rect, esc) == Some(true) || (esc && ctx.input(|i| i.key_pressed(Key::Escape))) {
             self.explorer.points_have_keys = false;

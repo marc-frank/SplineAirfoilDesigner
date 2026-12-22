@@ -1455,11 +1455,11 @@ fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
 }
 
 impl App {
-    /// Whether a modal dialog is open (the main window then takes no input,
-    /// as behind a modal dialog). Preferences and Keyboard shortcuts leave
-    /// it live.
+    /// Whether a modal dialog is open, or what it answered still waits for
+    /// its window to go ([`App::after_dialog`]): the main window then takes
+    /// no input. Preferences and Keyboard shortcuts leave it live.
     pub fn modal_open(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.after_dialog.is_some()
     }
 
     /// Edit > Preferences (Ctrl+,): opens Preferences; open already, it
@@ -1533,7 +1533,9 @@ impl App {
                     Answer::Open => true,
                     Answer::Accept | Answer::Other => {
                         let Dialog::Confirm(c) = dialog else { unreachable!() };
-                        (c.answer)(self, if answer == Answer::Accept { Choice::Accept } else { Choice::Other });
+                        let choice = if answer == Answer::Accept { Choice::Accept } else { Choice::Other };
+                        // It may open a file picker.
+                        self.after_dialog(move |app| (c.answer)(app, choice));
                         return;
                     }
                     Answer::Reject => {

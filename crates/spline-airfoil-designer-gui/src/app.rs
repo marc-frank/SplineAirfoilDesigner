@@ -987,7 +987,7 @@ impl App {
     /// Delete and Ctrl+C would act on the selection and Enter on the shown
     /// run, not on the row the menu is for.
     pub(crate) fn table_keys_free(&self, ctx: &egui::Context) -> bool {
-        !self.typing(ctx) && self.dialog.is_none() && !self.popover_open(ctx)
+        !self.typing(ctx) && !self.modal_open() && !self.popover_open(ctx)
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -1873,11 +1873,11 @@ impl eframe::App for App {
             self.column_popup(&ctx);
         }
         self.paint_scrim(&ctx);
-        let had_modal = self.modal_open();
+        let had_dialog = self.dialog.is_some();
         self.show_dialogs(&ctx);
         // A dialog window that closes hands the keys back to the main
         // window (Windows would activate whatever window is next).
-        if had_modal && !self.modal_open() && !ctx.embed_viewports() {
+        if had_dialog && self.dialog.is_none() && !ctx.embed_viewports() {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
 
