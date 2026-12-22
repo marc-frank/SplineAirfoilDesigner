@@ -2,7 +2,7 @@
 //! junction continuity.
 
 use crate::basis::{basis_derivatives, distinct, find_span, linspace, runs};
-use crate::curve::{cross, curvature_and_slope};
+use crate::curve::{cross, curvature, curvature_and_slope};
 use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
@@ -71,7 +71,7 @@ fn derivatives_at(curve: &BSpline, (u, left): Sample, order: usize) -> Vec<Vec2>
 /// `κ` at a sample, from its side.
 fn curvature_at(curve: &BSpline, sample: Sample) -> f64 {
     let d = derivatives_at(curve, sample, 2);
-    cross(d[1], d[2]) / d[1].norm().powi(3)
+    curvature(d[1], d[2])
 }
 
 /// The largest length, on each knot span of `curve` that has a length (in
@@ -1220,6 +1220,10 @@ pub struct JunctionMeasure {
     pub tangent_angle: f64,
     pub curvature_jump: f64,
     pub curvature_slope_jump: f64,
+    /// The larger `|κ|` of the two sides.
+    pub curvature: f64,
+    /// The larger `|dκ/ds|` of the two sides.
+    pub curvature_slope: f64,
 }
 
 /// The angle in radians between the directions of two tangents, from the
@@ -1271,25 +1275,28 @@ pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
                 tangent_angle: tangent_angle(da[1], db[1]),
                 curvature_jump: (ka - kb).abs(),
                 curvature_slope_jump: (sa - sb).abs(),
+                curvature: ka.abs().max(kb.abs()),
+                curvature_slope: sa.abs().max(sb.abs()),
             }
         })
         .collect()
 }
 
-/// [`junctions`] with every measure that cannot be told from zero in double
-/// precision ([`junction_rounding`]) given as 0: what to show of them. A
-/// jump past its rounding, however small, keeps its value, and one that is
-/// no number stays so.
+/// [`junctions`] with every gap, angle and jump that cannot be told from
+/// zero in double precision ([`junction_rounding`]) given as 0: what to show
+/// of them. A jump past its rounding, however small, keeps its value, and
+/// one that is no number stays so.
 pub fn resolved_junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
     let resolved = |v: f64, rounding: f64| if v <= rounding { 0.0 } else { v };
     junctions(curves)
         .iter()
         .zip(junction_rounding(curves))
         .map(|(j, r)| JunctionMeasure {
-            gap: resolved(j.gap, r.gap),
-            tangent_angle: resolved(j.tangent_angle, r.tangent_angle),
-            curvature_jump: resolved(j.curvature_jump, r.curvature_jump),
-            curvature_slope_jump: resolved(j.curvature_slope_jump, r.curvature_slope_jump),
+            gap: resolved(j.gap, r[0]),
+            tangent_angle: resolved(j.tangent_angle, r[1]),
+            curvature_jump: resolved(j.curvature_jump, r[2]),
+            curvature_slope_jump: resolved(j.curvature_slope_jump, r[3]),
+            ..*j
         })
         .collect()
 }
@@ -1342,24 +1349,20 @@ fn rounding_at(curve: &BSpline, (u, left): Sample, unit: f64) -> [f64; 3] {
     ]
 }
 
-/// How large rounding alone can make each measure of [`junctions`], where
-/// the curves themselves join without a jump: what the control points of
-/// the two are known to ([`control_point_rounding`]) makes of the gap, and
-/// both sides' [`rounding_at`] added. Where a side has no direction the
-/// bounds but the gap's are no numbers.
-fn junction_rounding(curves: &[BSpline]) -> Vec<JunctionMeasure> {
+/// How large rounding alone can make the gap, the tangent angle and the
+/// jumps of `κ` and `dκ/ds` of [`junctions`], in this order, where the
+/// curves themselves join without a jump: what the control points of the
+/// two are known to ([`control_point_rounding`]) makes of the gap, and both
+/// sides' [`rounding_at`] added. Where a side has no direction the bounds
+/// but the gap's are no numbers.
+fn junction_rounding(curves: &[BSpline]) -> Vec<[f64; 4]> {
     curves
         .windows(2)
         .map(|w| {
             let unit = control_point_rounding(w, curves);
             let (a, b) = (&w[0], &w[1]);
             let (x, y) = (rounding_at(a, (a.knots[a.knots.len() - 1], false), unit), rounding_at(b, (b.knots[0], false), unit));
-            JunctionMeasure {
-                gap: 2.0 * unit,
-                tangent_angle: x[0] + y[0],
-                curvature_jump: x[1] + y[1],
-                curvature_slope_jump: x[2] + y[2],
-            }
+            [2.0 * unit, x[0] + y[0], x[1] + y[1], x[2] + y[2]]
         })
         .collect()
 }
@@ -1395,7 +1398,7 @@ mod tests {
             for k in 0..40 {
                 let curves = halves(scale, Vec2::new(offset, -0.3 * offset), 0.1 * k as f64);
                 let raw = measures(&junctions(&curves)[0]);
-                let rounding = measures(&junction_rounding(&curves)[0]);
+                let rounding = junction_rounding(&curves)[0];
                 assert_eq!(measures(&resolved_junctions(&curves)[0]), [0.0; 4], "{scale} {offset} {k}: {raw:?} {rounding:?}");
                 for i in 0..4 {
                     noisy[i] |= raw[i] > 0.0;

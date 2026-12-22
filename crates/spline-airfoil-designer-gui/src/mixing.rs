@@ -508,6 +508,8 @@ impl Facts {
             gap: chord.per_chord(j.gap),
             curvature_jump: j.curvature_jump * chord.curvature_factor(0),
             curvature_slope_jump: j.curvature_slope_jump * chord.curvature_factor(1),
+            curvature: j.curvature * chord.curvature_factor(0),
+            curvature_slope: j.curvature_slope * chord.curvature_factor(1),
             ..*j
         };
         let joints = continuity.iter().cloned().zip(junctions.iter().map(in_chords)).collect();

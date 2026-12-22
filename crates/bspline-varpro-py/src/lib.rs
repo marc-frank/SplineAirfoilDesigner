@@ -332,14 +332,14 @@ impl Fit {
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);
-        for (j, size) in diagnostics::junctions(&curves).into_iter().zip(app::analysis::junction_sizes(&curves, 1.0)) {
+        for j in diagnostics::junctions(&curves) {
             let item = PyDict::new(py);
             item.set_item("gap", j.gap)?;
             item.set_item("tangent_angle", j.tangent_angle)?;
             item.set_item("curvature_jump", j.curvature_jump)?;
             item.set_item("curvature_slope_jump", j.curvature_slope_jump)?;
-            item.set_item("curvature", size.curvature)?;
-            item.set_item("curvature_slope", size.curvature_slope)?;
+            item.set_item("curvature", j.curvature)?;
+            item.set_item("curvature_slope", j.curvature_slope)?;
             junctions.append(item)?;
         }
         out.set_item("junctions", junctions)?;

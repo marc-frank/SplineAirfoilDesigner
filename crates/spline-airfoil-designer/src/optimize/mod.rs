@@ -658,7 +658,7 @@ pub(crate) mod tests {
             .windows(2)
             .map(|w| {
                 let (u, v) = (w[0][w[0].len() - 1] - w[0][w[0].len() - 2], w[1][1] - w[1][0]);
-                (u.x * v.y - u.y * v.x).atan2(u.dot(&v)).abs().to_degrees()
+                bspline_varpro::curve::cross(u, v).atan2(u.dot(&v)).abs().to_degrees()
             })
             .collect()
     }
