@@ -42,7 +42,7 @@ use spline_airfoil_designer::analysis::jump_text;
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
 use spline_airfoil_designer::formatting::number;
-use spline_airfoil_designer::geometry::{AirfoilData, Outline};
+use spline_airfoil_designer::geometry::{AirfoilData, ChordFrame, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
 use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::{now_iso, AirfoilKey, MixSource, Run, StoreKind, StoreStep};
@@ -492,25 +492,19 @@ pub struct Facts {
     pub joints: Vec<(String, JunctionMeasure)>,
 }
 
-/// The length of the chord of `curves`, which lie as the project has them
-/// (1 without a chord): what makes a measure of theirs one in chords.
-fn chord_length(curves: &[BSpline]) -> f64 {
-    spline_airfoil_designer::geometry::Chord::of_curves(curves).map_or(1.0, |c| c.length())
-}
-
 impl Facts {
     pub fn of(curves: &[BSpline]) -> Facts {
         use spline_airfoil_designer::bspline_varpro::{airfoil, diagnostics};
         let shape = airfoil::thickness_and_camber(curves).ok();
-        let chord = chord_length(curves);
-        let radius = airfoil::leading_edge_radius(curves) / chord;
+        let chord = ChordFrame::of_curves(curves);
+        let radius = chord.per_chord(airfoil::leading_edge_radius(curves));
         let junctions = diagnostics::resolved_junctions(curves);
         let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
         let mut continuity = core::continuity_of(curves);
         let in_chords = |j: &JunctionMeasure| JunctionMeasure {
-            gap: j.gap / chord,
-            curvature_jump: j.curvature_jump * chord,
-            curvature_slope_jump: j.curvature_slope_jump * chord * chord,
+            gap: chord.per_chord(j.gap),
+            curvature_jump: j.curvature_jump * chord.curvature_factor(0),
+            curvature_slope_jump: j.curvature_slope_jump * chord.curvature_factor(1),
             ..*j
         };
         let joints = continuity.iter().cloned().zip(junctions.iter().map(in_chords)).collect();
@@ -523,7 +517,7 @@ impl Facts {
             camber: shape.as_ref().map(|s| (s.max_camber, s.max_camber_x)),
             leading_edge_radius: Some(radius).filter(|r| r.is_finite()),
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
-            curvature_jump: largest(|j| j.curvature_jump).map(|jump| jump * chord),
+            curvature_jump: largest(|j| j.curvature_jump).map(|jump| jump * chord.curvature_factor(0)),
             joints,
         }
     }
@@ -539,7 +533,7 @@ fn shape_of(run: &Run, placed: &[BSpline]) -> Shape {
     Shape {
         thickness: shape.map(|s| (s.max_thickness, s.max_thickness_x)),
         camber: shape.map(|s| (s.max_camber, s.max_camber_x)),
-        radius: Some(leading_edge_radius(placed) / chord_length(placed)).filter(|r| r.is_finite()),
+        radius: Some(ChordFrame::of_curves(placed).per_chord(leading_edge_radius(placed))).filter(|r| r.is_finite()),
     }
 }
 
@@ -566,7 +560,6 @@ fn measured(shapes: &mut HashMap<u32, (Vec<BSpline>, Shape)>, run: &Run, placed:
 /// is not aligned either: the mix takes it as it lies, so it must be
 /// aligned to mix with airfoils at unit chord.
 fn off_unit_chord(file: &spline_airfoil_designer::project::ProjectFile, run: &Run) -> bool {
-    use spline_airfoil_designer::geometry::ChordFrame;
     run.transform.is_none() && file.airfoil(run.airfoil).is_some_and(|a| !ChordFrame::at_unit_chord(&a.outline.coordinates))
 }
 

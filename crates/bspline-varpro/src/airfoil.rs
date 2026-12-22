@@ -300,13 +300,6 @@ impl Chord {
     }
 }
 
-/// The length of the chord of `points` ([`Chord`]); 0 where it has none.
-/// A size of an outline that does not change when it is turned, which the
-/// largest extent along x or y does.
-pub fn chord_length(points: &[Vec2]) -> f64 {
-    Chord::of(points).map_or(0.0, |c| c.length())
-}
-
 /// The size of ordered points that the default tolerance's Size rule and
 /// the corner test's sparse spacing scale with: the length of their chord
 /// ([`Chord`]), which does not change when they are turned, or, for points
@@ -1100,7 +1093,7 @@ mod tests {
         assert_eq!(outline_size(&arc), largest_extent(&arc));
         assert!((outline_size(&arc) - 250.0 * 3f64.sqrt()).abs() < 1e-12);
         assert_eq!(default_tolerance_and_source(&arc, Some(12)), (1e-6 * largest_extent(&arc), ToleranceSource::Size));
-        assert_eq!(outline_size(&scaled), chord_length(&scaled));
+        assert_eq!(outline_size(&scaled), Chord::of(&scaled).unwrap().length());
     }
 
     /// Noise is the share of the noise measure that does not grow with the
@@ -1228,8 +1221,7 @@ mod tests {
             assert!((chord.along(*p) - other.along(*q)).abs() < 1e-13 && (chord.across(*p) - other.across(*q)).abs() < 1e-13);
         }
         assert!((other.along(other.trailing) - 1.0).abs() < 1e-15 && other.along(other.leading) == 0.0);
-        assert!((chord_length(&moved) - 120.0).abs() < 1e-11);
-        assert_eq!((Chord::of(&[]), chord_length(&[Vec2::new(1.0, 2.0)])), (None, 0.0));
+        assert_eq!((Chord::of(&[]), Chord::of(&[Vec2::new(1.0, 2.0)])), (None, None));
     }
 
     fn bezier(points: [(f64, f64); 4]) -> BSpline {

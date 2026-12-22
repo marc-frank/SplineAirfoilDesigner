@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke};
+use spline_airfoil_designer::bspline_varpro::airfoil::{outline_size, Chord};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile};
 use spline_airfoil_designer::Vec2;
 
@@ -71,49 +72,34 @@ pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
     fitted(coordinates, room).into_iter().map(|q| q + egui::vec2(inset, inset)).collect()
 }
 
-/// An outline turned and moved so its chord runs from the leading edge
-/// (the point farthest from the trailing edge) to the trailing edge
-/// (between the first and the last point) left to right, up stretched by
-/// `PROFILE_STRETCH`, and scaled as large as fits in `room`: the largest
-/// scale at which both its width and its height fit, whatever reaches
-/// farthest (the nose, a cambered side, a spike). From the room's left,
-/// its height centred; simplified. Points from the room's top left; the
-/// log's profiles and the New NACA airfoil dialog's.
+/// An outline transformed so its chord ([`Chord`]) runs from the leading
+/// edge to the trailing edge left to right (one without a chord, an arc,
+/// as it lies), up stretched by `PROFILE_STRETCH`, and scaled as large as
+/// fits in `room`: the largest scale at which both its width and its height
+/// fit, whatever reaches farthest (the nose, a cambered side, a spike).
+/// From the room's left, its height centred; simplified. Points from the
+/// room's top left; the log's profiles and the New NACA airfoil dialog's.
 pub fn fitted(coordinates: &[Vec2], room: egui::Vec2) -> Vec<Pos2> {
-    let points = on_chord(coordinates, 1.0);
+    let points = on_chord(coordinates);
     let Some(first) = points.first() else { return points };
     let (low, high) = points.iter().fold((*first, *first), |(l, h), q| (l.min(*q), h.max(*q)));
     let span = high - low;
-    // A chord's points run at least from 0 to 1 along it, so the width is
-    // never zero; a flat outline's height is, and only the width counts.
+    // A flat outline's height is zero, and only the width counts; the
+    // points are not all in one place.
     let scale = (room.x / span.x).min(if span.y > 0.0 { room.y / span.y } else { f32::INFINITY });
     let middle = (low.y + high.y) / 2.0;
     let points: Vec<Pos2> = points.iter().map(|q| egui::pos2((q.x - low.x) * scale, (q.y - middle) * scale + room.y / 2.0)).collect();
     simplified(&points, TOLERANCE)
 }
 
-/// The points of an outline on a chord `width` long from the origin,
-/// up stretched by `PROFILE_STRETCH`, y down.
-fn on_chord(coordinates: &[Vec2], width: f32) -> Vec<Pos2> {
-    let (Some(first), Some(last)) = (coordinates.first(), coordinates.last()) else { return Vec::new() };
-    let trailing = Vec2::new((first.x + last.x) / 2.0, (first.y + last.y) / 2.0);
-    let distance = |q: &Vec2| (q.x - trailing.x).hypot(q.y - trailing.y);
-    let Some(leading) = coordinates.iter().copied().max_by(|a, b| distance(a).total_cmp(&distance(b))) else { return Vec::new() };
-    let chord = Vec2::new(trailing.x - leading.x, trailing.y - leading.y);
-    let length2 = chord.x * chord.x + chord.y * chord.y;
-    if !(length2 > 0.0 && length2.is_finite()) {
-        return Vec::new();
-    }
-    coordinates
-        .iter()
-        .map(|q| {
-            let (dx, dy) = (q.x - leading.x, q.y - leading.y);
-            let along = (dx * chord.x + dy * chord.y) / length2;
-            let up = (chord.x * dy - chord.y * dx) / length2;
-            egui::pos2(along as f32 * width, -(up as f32) * width * size::PROFILE_STRETCH)
-        })
-        .filter(|q| q.x.is_finite() && q.y.is_finite())
-        .collect()
+/// The points of an outline on a chord from (0, 0) to (1, 0), up stretched
+/// by `PROFILE_STRETCH`, y down; without a chord, as they lie from the
+/// first, in shares of their size. None where they are all in one place.
+fn on_chord(coordinates: &[Vec2]) -> Vec<Pos2> {
+    let Some(&first) = coordinates.first() else { return Vec::new() };
+    let chord = Chord::of(coordinates).unwrap_or_else(|| Chord { leading: first, trailing: first + Vec2::new(outline_size(coordinates), 0.0) });
+    let place = |q: &Vec2| egui::pos2(chord.along(*q) as f32, -(chord.across(*q) as f32) * size::PROFILE_STRETCH);
+    coordinates.iter().map(place).filter(|q| q.x.is_finite() && q.y.is_finite()).collect()
 }
 
 /// Ramer-Douglas-Peucker: the points of `line` that keep it within
@@ -254,5 +240,35 @@ mod tests {
     fn a_degenerate_outline_draws_nothing() {
         assert!(drawn(&[]).is_empty());
         assert!(drawn(&[Vec2::new(1.0, 1.0); 4]).is_empty());
+    }
+
+    /// A symmetric outline whose nose is between two points, as far from
+    /// the trailing edge each, lies on its axis whichever end its points
+    /// are listed from: it reaches as far up as down from its trailing
+    /// edge (review finding 456).
+    #[test]
+    fn a_nose_between_two_points_does_not_tilt_the_outline() {
+        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(9);
+        points.remove(8);
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        for points in [points, back] {
+            let d = drawn(&points);
+            let middle = d[0].y;
+            let (top, bottom) = d.iter().fold((f32::MAX, f32::MIN), |(t, b), q| (t.min(q.y), b.max(q.y)));
+            assert!((top + bottom - 2.0 * middle).abs() < 0.02, "{top} {middle} {bottom}");
+        }
+    }
+
+    /// An open curve whose ends are its farthest points (an arc) has no
+    /// chord: it is drawn as it lies, listed either way.
+    #[test]
+    fn an_arc_is_drawn_as_it_lies() {
+        let arc: Vec<Vec2> = (0..=20).map(|k| Vec2::new(k as f64 / 20.0, 0.2 * (k as f64 / 20.0 * std::f64::consts::PI).sin())).collect();
+        let back: Vec<Vec2> = arc.iter().rev().copied().collect();
+        for points in [arc, back] {
+            let d = drawn(&points);
+            let high = d.iter().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+            assert!(high.y < d[0].y - 1.0, "the arc bulges up: {d:?}");
+        }
     }
 }

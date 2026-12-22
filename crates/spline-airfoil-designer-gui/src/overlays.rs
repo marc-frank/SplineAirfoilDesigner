@@ -121,15 +121,6 @@ fn chain_samples(curves: &[BSpline]) -> Vec<Vec2> {
     curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u))).collect()
 }
 
-/// The chord of the curves, which the report's measures are in
-/// ([`ChordFrame`] of their points at 200 parameters each): from the
-/// leading edge, the point farthest from the trailing-edge midpoint, to
-/// that midpoint, whatever their size, place or tilt; 1 for curves at unit
-/// chord, and for curves without a chord.
-pub fn chord_of_curves(curves: &[BSpline]) -> f64 {
-    ChordFrame::of(&chain_samples(curves)).length
-}
-
 /// How the comb's teeth grow with the quantity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CombLaw {
@@ -166,10 +157,10 @@ pub struct Tooth {
 /// The comb of a chain of curves before it is scaled: the teeth of each
 /// section, the chord, and the reference: the median size of the quantity
 /// over points spread evenly along the whole outline.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CombTeeth {
     pub sections: Vec<Vec<Tooth>>,
-    pub chord: f64,
+    pub chord: ChordFrame,
     pub reference: f64,
 }
 
@@ -182,20 +173,14 @@ fn arc_length(curve: &BSpline) -> f64 {
     points.windows(2).map(|w| (w[1] - w[0]).norm()).sum()
 }
 
-/// What a value of the comb's `quantity` on curves of chord `chord` is
-/// multiplied by to be the value on the airfoil scaled to a unit chord.
-pub fn unit_chord_factor(chord: f64, quantity: usize) -> f64 {
-    chord.powi(quantity as i32 + 1)
-}
-
-/// The chord of a chain of curves ([`chord_of_curves`]) and the reference
+/// The chord of a chain of curves ([`ChordFrame::of_curves`]) and the reference
 /// of the comb's `quantity` along it: the median size of the quantity, on the
 /// airfoil scaled to a unit chord, over points spread evenly along the
 /// whole outline, so a short section counts for as little as it is long.
 /// The comb's compressed law and the trace's curvature channel share it.
-pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
-    let chord = chord_of_curves(curves);
-    let unit = unit_chord_factor(chord, quantity);
+pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (ChordFrame, f64) {
+    let chord = ChordFrame::of_curves(curves);
+    let unit = chord.curvature_factor(quantity);
     let lengths: Vec<f64> = curves.iter().map(arc_length).collect();
     let total: f64 = lengths.iter().sum();
     let mut sizes: Vec<f64> = Vec::new();
@@ -258,7 +243,7 @@ pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTe
     let density = density.max(5);
     let (chord, reference) = comb_reference(curves, quantity);
     let turning = chain_orientation(curves);
-    let unit = shown_sign(turning, quantity) * unit_chord_factor(chord, quantity);
+    let unit = shown_sign(turning, quantity) * chord.curvature_factor(quantity);
     let sections = curves
         .iter()
         .map(|curve| {

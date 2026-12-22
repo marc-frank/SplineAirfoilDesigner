@@ -129,7 +129,7 @@ where egui's half would leave 1.5:1).
 |---|---|
 | The fitted curve | ink, thick (2; 1.75 in dark) |
 | The curve while a fit runs, or of a cancelled run (provisional) | ink, long dashed (8 on, 5 off) |
-| Chord line | thin chain in rule, from the leading edge (the point farthest from the trailing edge's midpoint) to that midpoint; a reference, never a toggle |
+| Chord line | thin chain in rule, from the leading edge (the point farthest from the trailing edge's midpoint; where two are as far, the place between them the outline is cut at) to that midpoint: the chord x/c is measured along; none for an open curve that has no leading edge (an arc); a reference, never a toggle |
 | Data points | 5-point rings in edge, 1 stroke, sheet fill, under the curve; 2-point edge dots where their median spacing on screen is under 6 |
 | Control polygon | thin dashed (4 on, 3 off) in edge |
 | Control points | 5-point hollow squares in pencil |

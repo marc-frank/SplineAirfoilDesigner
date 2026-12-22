@@ -18,7 +18,7 @@ use spline_airfoil_designer::geometry::{ChordFrame, Place};
 use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::overlays::{
-    chain_orientation, chord_of_curves, comb_reference, comb_values, data_curvature, orientation, polyline_stations, shown_sign, unit_chord_factor,
+    chain_orientation, comb_reference, comb_values, data_curvature, orientation, polyline_stations, shown_sign,
     Stations,
 };
 use crate::menu::{self, Menu};
@@ -565,16 +565,8 @@ impl Measured {
         // leading edge (the point farthest from their trailing-edge
         // midpoint, where a cut puts its junction), not at the curve's own
         // farthest point, which a fit places a little elsewhere.
-        let leading = match spline_airfoil_designer::geometry::leading_edge(&data) {
-            Ok(Place::Point(i)) => Some((m.station[i], data[i])),
-            Ok(Place::Inserted { after, point }) if after + 1 < n => {
-                let (a, b) = (data[after], data[after + 1]);
-                let t = if (b - a).norm() > 0.0 { (point - a).norm() / (b - a).norm() } else { 0.5 };
-                Some((m.station[after] + t * (m.station[after + 1] - m.station[after]), point))
-            }
-            _ => None,
-        };
-        if let Some((le, point)) = leading.filter(|_| n >= 3) {
+        if n >= 3 {
+            let (le, point) = leading_on_data(&data, &m.station);
             let trailing = (data[0] + data[n - 1]) / 2.0;
             m.axis = axis_on(&curve_samples(stations, &m.curves), le, point, trailing);
         }
@@ -598,17 +590,17 @@ impl Measured {
     /// comb's, sign included ([`shown_sign`], by the curves' orientation,
     /// the data's own curvature too): the trace and the comb show the same
     /// value at the same place, whichever end the points are listed from.
-    fn shape_of_curves(curves: Vec<BSpline>, data: &[Vec2], comb: Option<(f64, f64)>, key: Key, x: Vec<f64>) -> Self {
+    fn shape_of_curves(curves: Vec<BSpline>, data: &[Vec2], comb: Option<(ChordFrame, f64)>, key: Key, x: Vec<f64>) -> Self {
         let (_, quantity, points_on, curvature) = key;
         let mut m = Self::empty(key, x);
         let stations = Stations::of_curves(&curves);
         let (chord, reference) = match comb {
-            _ if !curvature => (chord_of_curves(&curves), 1.0),
+            _ if !curvature => (ChordFrame::of_curves(&curves), 1.0),
             Some(measured) => measured,
             None => comb_reference(&curves, quantity),
         };
         let turning = chain_orientation(&curves);
-        m.unit = if curvature { shown_sign(turning, quantity) } else { 1.0 } * unit_chord_factor(chord, quantity);
+        m.unit = if curvature { shown_sign(turning, quantity) } else { 1.0 } * chord.curvature_factor(quantity);
         m.reference = if reference.is_finite() && reference > 0.0 { reference } else { 1.0 };
         // The axis from the curve, sampled on the stations' grid; along
         // the data's own chord once the data are placed on it ([`Self::of`]).
@@ -621,9 +613,9 @@ impl Measured {
             m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
         }
         if curvature {
-            m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord)).collect();
+            m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord.length)).collect();
         }
-        m.chord = chord;
+        m.chord = chord.length;
         m.stations = Some(stations);
         m.curves = curves;
         m.data_only = false;
@@ -2058,6 +2050,24 @@ mod tests {
         assert_eq!(dragged(471.0, channels(471.0, &both, Channel::Deviation), Some(400.0)), vec![(Channel::Deviation, 150.0), (Channel::Curvature, 150.0)]);
         assert_eq!(dragged(300.0, channels(300.0, &both, Channel::Curvature), Some(10.0)), vec![(Channel::Curvature, 48.0)]);
         assert!(dragged(253.0, channels(253.0, &both, Channel::Deviation), Some(94.0)).is_empty());
+    }
+
+    /// The axis's 0 is where a symmetric outline whose nose is between two
+    /// points is cut, in the middle of the stations of a symmetric fit,
+    /// though that place bulges out past the line between the two (review
+    /// finding 456).
+    #[test]
+    fn a_nose_between_two_points_is_in_the_middle_of_the_axis() {
+        let mut data = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(15);
+        data.remove(14);
+        let upper: Vec<Vec2> = [(1.0, 0.0), (0.6, 0.06), (0.1, 0.07), (0.0, 0.04), (0.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let lower: Vec<Vec2> = upper.iter().rev().map(|q| Vec2::new(q.x, -q.y)).collect();
+        let mut plot = MainPlot::default();
+        plot.set_data(&data);
+        plot.show_curves(vec![BSpline::uniform(4, upper).unwrap(), BSpline::uniform(4, lower).unwrap()], false);
+        let (m, _) = Measured::of(&mut plot, (0, 0, false, true), None, false);
+        let nose = m.axis.leading.expect("two sides");
+        assert!((nose - 0.5).abs() < 1e-6, "{nose}");
     }
 
     /// An outline from the upper trailing edge round the nose to the lower

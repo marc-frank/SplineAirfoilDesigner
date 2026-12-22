@@ -12,6 +12,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_airfoil_designer::analysis::{foot_points, FootPoints};
 use spline_airfoil_designer::geometry::ChordFrame;
+use spline_airfoil_designer::bspline_varpro::airfoil::outline_size;
 use spline_airfoil_designer::bspline_varpro::basis::{distinct, linspace};
 use spline_airfoil_designer::{BSpline, Vec2};
 
@@ -1370,11 +1371,9 @@ pub struct MainPlot {
     /// for the fits.
     pub of_mix: bool,
     data: Vec<Vec2>,
-    /// The chord: from the leading edge (the point farthest from the
-    /// trailing edge's midpoint) to that midpoint.
-    chord: Option<(Vec2, Vec2)>,
-    /// The chord lengths are given in: the tolerance (in chords) is drawn
-    /// in the units of the data, a deviation said in chords.
+    /// The chord, drawn, and what lengths are given in: the tolerance (in
+    /// chords) is drawn in the units of the data, a deviation said in
+    /// chords.
     frame: ChordFrame,
     /// The data lie at unit chord and level: the axes say x/c and y/c.
     unit_chord: bool,
@@ -1446,7 +1445,6 @@ impl Default for MainPlot {
             deviation_scale: 100.0,
             of_mix: false,
             data: vec![],
-            chord: None,
             frame: ChordFrame::UNIT,
             unit_chord: true,
             data_spacing: 0.0,
@@ -1480,15 +1478,6 @@ impl Default for MainPlot {
 /// parameter) of `at`, a junction the end of the section before it.
 fn outline_places(sections: usize, at: &[f64]) -> Vec<(usize, f64)> {
     (0..sections).flat_map(|k| at.iter().skip(usize::from(k > 0)).map(move |&u| (k, u))).collect()
-}
-
-/// The chord of an outline: from its leading edge, the point farthest
-/// from the trailing edge's midpoint, to that midpoint.
-fn chord_of(coords: &[Vec2]) -> Option<(Vec2, Vec2)> {
-    let (first, last) = (coords.first()?, coords.last()?);
-    let trailing = (first + last) / 2.0;
-    let leading = coords.iter().copied().max_by(|a, b| (a - trailing).norm().total_cmp(&(b - trailing).norm()))?;
-    ((leading - trailing).norm() > 0.0).then_some((leading, trailing))
 }
 
 /// Whether two airfoils' bounds are of about one size: neither is more
@@ -1525,7 +1514,6 @@ impl MainPlot {
         self.clear_items();
         self.data_stamp += 1;
         self.data = coords.to_vec();
-        self.chord = chord_of(coords);
         self.frame = ChordFrame::of(coords);
         self.unit_chord = coords.is_empty() || ChordFrame::at_unit_chord(coords);
         self.data_spacing = median_spacing(coords);
@@ -1551,7 +1539,6 @@ impl MainPlot {
         let places = outline_places(self.curves.len(), at);
         self.data = places.iter().map(|&(k, u)| self.curves[k].point(u)).collect();
         self.data_stamp += 1;
-        self.chord = chord_of(&self.data);
         self.frame = ChordFrame::of(&self.data);
         self.unit_chord = self.data.is_empty() || ChordFrame::at_unit_chord(&self.data);
         // Each point is its own foot: measured on nothing.
@@ -1753,7 +1740,7 @@ impl MainPlot {
     /// The chord and the reference of the comb's quantity along the
     /// curves, where the comb on screen has measured them (the trace
     /// shares them rather than measuring them again).
-    pub fn comb_reference(&self) -> Option<(f64, f64)> {
+    pub fn comb_reference(&self) -> Option<(ChordFrame, f64)> {
         self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()).map(|t| (t.chord, t.reference))
     }
 
@@ -1800,12 +1787,12 @@ impl MainPlot {
         self.ensure_feet().and_then(|f| f.foot.get(i).copied()).unwrap_or(data)
     }
 
-    /// Zooms the profile to a window `share` of the chord wide round data
-    /// point `i`'s place on the curve.
+    /// Zooms the profile to a window `share` of the chord wide (of points
+    /// without one, of their [`outline_size`]) round data point `i`'s place
+    /// on the curve.
     pub fn show_place(&mut self, i: usize, share: f64) {
-        let chord = self.chord.map_or(1.0, |(a, b)| (a - b).norm());
         let at = self.point_of(i);
-        self.zoom_to(at, share * chord);
+        self.zoom_to(at, share * outline_size(&self.data));
     }
 
     /// Z: the view `share` of the autoscaled width, centred on data point
@@ -1985,8 +1972,8 @@ impl MainPlot {
         drawn.curve = self.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
         let thin = Line::Thin.width();
         // 1. The chord: a reference, never a toggle.
-        if let Some((leading, trailing)) = self.chord {
-            c.polyline([xy(&leading), xy(&trailing)], Stroke::new(Line::Chain.width(), p.rule), Line::Chain);
+        if let Some(chord) = self.frame.chord() {
+            c.polyline([xy(&chord.leading), xy(&chord.trailing)], Stroke::new(Line::Chain.width(), p.rule), Line::Chain);
             drawn.layers.push("chord");
         }
         // 2. The comb: teeth in the section's tooth colour, the envelope in
@@ -2588,7 +2575,7 @@ fn walk(path: &[Pos2], distance: f32) -> Option<Pos2> {
 /// value draws one length in every run.
 fn comb_scale(teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> (f64, f64) {
     if !settings.auto {
-        return (teeth.chord * settings.height, 1.0);
+        return (teeth.chord.length * settings.height, 1.0);
     }
     let reference = teeth.reference;
     let unit = settings.law.length(reference, reference);
@@ -3370,7 +3357,7 @@ mod tests {
     /// automatic scale the median is what is fixed (8 points).
     #[test]
     fn a_fixed_comb_draws_one_value_one_length() {
-        let run = |reference: f64| CombTeeth { sections: vec![], chord: 1.0, reference };
+        let run = |reference: f64| CombTeeth { sections: vec![], chord: ChordFrame::UNIT, reference };
         let length = |teeth: &CombTeeth, settings: &CombSettings, value: f64| {
             let (factor, reference) = comb_scale(teeth, settings, 400.0);
             factor * settings.law.length(value, reference)
