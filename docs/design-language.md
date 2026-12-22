@@ -1214,7 +1214,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the funnel, or on the filter's token, closes the popup it opened; a
   head's menu, a menu as the others (above), has Plot as x
   axis and Plot as y axis (which show the Chart), Filter this column, Clear all filters (not
-  available with "No filter is set"), Hide this column (never Run), Shown
+  available with "No filter is set"; Invert filter alone is one), Hide
+  this column (never Run), Shown
   columns (the menu of Runs > Shown columns: each column checked while it
   shows, the menu staying open as columns are chosen, so several are
   shown or hidden in turn, the list scrolled where the window is too low, over Reset column

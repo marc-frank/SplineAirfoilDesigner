@@ -476,6 +476,12 @@ impl Filters {
         *self = Filters::default();
     }
 
+    /// Why Clear all filters is not available: no filter is set, nor the
+    /// inverting on.
+    pub fn clear_why_not(&self) -> Option<&'static str> {
+        (!self.is_set() && !self.invert).then(|| crate::i18n::s("window-no-filter-set"))
+    }
+
     /// The filters ready to match rows, leaving out the filter of column
     /// `skip`.
     #[cfg(test)]
