@@ -7,7 +7,7 @@
 //! have very few points; [`smoothest_through`] gives the points a fit of it
 //! needs.
 
-use crate::airfoil::{outline_size, precision_floor};
+use crate::airfoil::{outline_size, precision_floor, ROUNDING};
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -341,22 +341,31 @@ fn gap_between(samples: &[(usize, f64)], j: usize) -> (usize, f64, f64) {
     (h, if g == h { b } else { 0.0 }, c)
 }
 
+/// The length within which lengths measured on `points` are the same: 1e-12
+/// of the largest distance of a point from the origin, as for the leading
+/// edge of curves ([`crate::airfoil::leading_edge`]). The rounding of points
+/// that were turned, scaled or moved is some 1e-16 of it.
+pub fn rounding(points: &[Vec2]) -> f64 {
+    ROUNDING * points.iter().map(|p| p.norm()).fold(0.0, f64::max)
+}
+
 /// The place of ordered points farthest from `from`; `None` without points.
 ///
-/// Where one point is farthest, it is that point. Where several are exactly
-/// as far (bit for bit; a symmetric outline without a nose point has two
-/// mirror-image nose points as far from its trailing edge), the points
+/// Where one point is farthest, it is that point. Where several are as far
+/// to rounding ([`rounding`]; a symmetric outline without a nose point has
+/// two mirror-image nose points as far from its trailing edge), the points
 /// cannot say which is farther, and a tie is never broken by the order they
 /// are listed in: the place is on the smoothest curve through them
 /// ([`Smoothest`]) between the first and the last of them, its point
 /// farthest from `from`. That is a point inserted between two of the given
-/// points, or one of them where the curve is farthest there. Where the
-/// curve too has several tops as far, the place is where the curve between
+/// points, or one of them where the curve is farthest there (to rounding).
+/// Where the curve too has several tops as far, the place is where the curve between
 /// the first and the last of them crosses the ray from `from` through their
 /// middle (on a symmetric outline its axis), the farthest such point.
-/// Points that tie because they coincide (one point listed twice) are one
-/// point: the place is the first. Where the curve tells no place between the
-/// tied points (as far on opposite sides of `from`, as an outline whose
+/// Points that tie because they coincide and follow each other (one point
+/// listed twice) are one point: the place is the first. Where the curve
+/// tells no place between the tied points (copies of one point with others
+/// between them; as far on opposite sides of `from`, as an outline whose
 /// farthest points are its own ends, so that no ray leads between them; a
 /// ray the curve crosses only behind `from`; crossings as far at different
 /// points), the place is the middle of the first and the last tied point in
@@ -365,9 +374,11 @@ fn gap_between(samples: &[(usize, f64)], j: usize) -> (usize, f64, f64) {
 /// The place is the same, with the same point bit for bit, whichever end the
 /// points are listed from, and is mirrored with them.
 pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
-    let distance: Vec<f64> = points.iter().map(|p| (p - from).norm_squared()).collect();
+    let tie = rounding(points).max(ROUNDING * from.norm());
+    let same = |p: Vec2, q: Vec2| (p - q).norm() <= tie;
+    let distance: Vec<f64> = points.iter().map(|p| (p - from).norm()).collect();
     let best = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let tied: Vec<usize> = (0..points.len()).filter(|&i| distance[i] == best).collect();
+    let tied: Vec<usize> = (0..points.len()).filter(|&i| distance[i] >= best - tie).collect();
     if points.is_empty() {
         return None;
     }
@@ -375,10 +386,11 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
     let (Some(&first), Some(&last)) = (tied.first(), tied.last()) else {
         return Some(Place::Point(0));
     };
-    if tied.iter().all(|&i| points[i] == points[first]) {
-        return Some(Place::Point(first));
-    }
     let curve = Smoothest::new(points);
+    let middle = || middle_place(points, &curve, first, last);
+    if tied.iter().all(|&i| same(points[i], points[first])) {
+        return Some(if last - first + 1 == tied.len() { Place::Point(first) } else { middle() });
+    }
     let samples = gap_samples(first, last - 1);
     let far = |s: &(usize, f64)| (curve.at(s.0, s.1) - from).norm_squared();
     let d: Vec<f64> = samples.iter().map(far).collect();
@@ -418,24 +430,27 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
             None => (samples[j].0, samples[j].1, curve.at(samples[j].0, samples[j].1)),
         });
     }
-    let far_point = |p: &Vec2| (p - from).norm_squared();
+    let far_point = |p: &Vec2| (p - from).norm();
     let top_distance = tops.iter().map(|t| far_point(&t.2)).fold(f64::NEG_INFINITY, f64::max);
-    tops.retain(|t| far_point(&t.2) == top_distance);
+    tops.retain(|t| far_point(&t.2) >= top_distance - tie);
+    // One top, refined from the samples on both sides of it.
+    if tops.iter().all(|t| same(t.2, tops[0].2)) {
+        tops.retain(|t| far_point(&t.2) == top_distance);
+    }
     tops.dedup_by(|a, b| a.2 == b.2);
     let place_of = |g: usize, p: Vec2| -> Place {
-        if p == points[g] {
+        if same(p, points[g]) {
             Place::Point(g)
-        } else if p == points[g + 1] {
+        } else if same(p, points[g + 1]) {
             Place::Point(g + 1)
         } else {
             Place::Inserted { after: g, point: p }
         }
     };
-    let middle = || middle_place(points, &curve, first, last);
     match tops.as_slice() {
         [] => Some(middle()),
         [one] => Some(place_of(one.0, one.2)),
-        [a, .., z] => Some(crossing(&curve, from, *a, *z).map_or_else(middle, |(g, p)| place_of(g, p))),
+        [a, .., z] => Some(crossing(&curve, from, tie, *a, *z).map_or_else(middle, |(g, p)| place_of(g, p))),
     }
 }
 
@@ -458,12 +473,12 @@ fn middle_place(points: &[Vec2], curve: &Smoothest, first: usize, last: usize) -
 /// Where the smoothest curve between the tops `a` and `z` (in order along
 /// it: gap, parameter, point) crosses the ray from `from` through their
 /// middle, the farthest such point; `None` where there is no ray (the
-/// middle is `from`), no crossing in front of `from`, or several as far at
+/// middle is `from`, within `tie`), no crossing in front of `from`, or several as far at
 /// different points (which only rounding can make: a ray has one point at
 /// each distance), as no order may pick one.
-fn crossing(curve: &Smoothest, from: Vec2, a: (usize, f64, Vec2), z: (usize, f64, Vec2)) -> Option<(usize, Vec2)> {
+fn crossing(curve: &Smoothest, from: Vec2, tie: f64, a: (usize, f64, Vec2), z: (usize, f64, Vec2)) -> Option<(usize, Vec2)> {
     let toward = (a.2 + z.2) * 0.5 - from;
-    if toward == Vec2::zeros() {
+    if toward.norm() <= tie {
         return None;
     }
     let side = |g: usize, b: f64| cross(toward, curve.at(g, b) - from);
@@ -843,5 +858,54 @@ mod tests {
             assert_eq!(smoothest_between(&reversed(&naca), n - 2 - after), p, "{after}");
             assert!((p - 0.5 * (naca[after] + naca[after + 1])).norm() < (naca[after + 1] - naca[after]).norm(), "{after}");
         }
+    }
+
+    /// A tie is one to the rounding of the coordinates, so points that were
+    /// turned, scaled or moved have the place they had before: a symmetric
+    /// outline without a nose point its point on the axis, one with a notch
+    /// at the nose the point in the notch, ends as far as each other the
+    /// middle of the two. (Equal to the last bit, two mirror-image points
+    /// tied only as long as nothing had rounded them apart, and the place
+    /// was then one of the two.)
+    #[test]
+    fn a_tie_survives_a_transform() {
+        let naca = |code: &str, n: usize| {
+            let mut points: Vec<Vec2> = Naca4::new(code, true).unwrap().points(n).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+            points.remove(n - 1);
+            points
+        };
+        let notched = points(&[[1.0, 0.1], [0.5, 0.3], [0.0, 0.2], [0.05, 0.0], [0.0, -0.2], [0.5, -0.3], [1.0, -0.1]]);
+        let open: Vec<Vec2> = notched.iter().copied().filter(|p| p.y != 0.0).collect();
+        let ends = points(&[[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]]);
+        for (k, outline) in [naca("0012", 21), naca("0012", 81), naca("0006", 41), notched, open, ends].into_iter().enumerate() {
+            let place = farthest_place(&outline, trailing_edge(&outline)).unwrap();
+            for step in 0..200 {
+                let (sin, cos) = (0.0314 * step as f64).sin_cos();
+                let (scale, shift) = ([1.0, 1.0 / 3.0, 254.0][step % 3], [Vec2::zeros(), Vec2::new(-3.0, 1.7)][step % 2]);
+                let at = |p: Vec2| scale * Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) + shift;
+                let moved: Vec<Vec2> = outline.iter().map(|&p| at(p)).collect();
+                for (points, expected) in [(moved.clone(), place), (reversed(&moved), place.reversed(outline.len()))] {
+                    let found = farthest_place(&points, trailing_edge(&points)).unwrap();
+                    assert_eq!(found.order(), expected.order(), "outline {k}, step {step}: {found:?} for {expected:?}");
+                    let off = (found.point(&points) - at(place.point(&outline))).norm();
+                    assert!(off < 1e-10 * scale, "outline {k}, step {step}: {off:e}");
+                }
+            }
+        }
+    }
+
+    /// Copies of the farthest point with another point between them are two
+    /// places in the list: the place is the one in the middle of them, the
+    /// same listed either way (eh3012-uiuc's nose; it was the copy listed
+    /// first). Copies that follow each other are one point, the first.
+    #[test]
+    fn copies_of_the_farthest_point_apart_meet_in_the_middle() {
+        let apart = points(&[[1.0, 0.0], [0.0005, 0.00328], [0.0, 0.00095], [0.0, 0.0], [0.0, 0.00095], [0.0005, -0.0024], [1.0, 0.0]]);
+        let te = trailing_edge(&apart);
+        assert_eq!(farthest_place(&apart, te), Some(Place::Point(3)));
+        assert_eq!(farthest_place(&reversed(&apart), te), Some(Place::Point(3)));
+        let together = [&apart[..3], &[apart[2]], &apart[5..]].concat();
+        assert_eq!(farthest_place(&together, te), Some(Place::Point(2)));
+        assert_eq!(farthest_place(&reversed(&together), te), Some(Place::Point(2)));
     }
 }

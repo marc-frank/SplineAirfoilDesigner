@@ -2,7 +2,7 @@
 
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::shared_junctions;
-use bspline_varpro::corners::{clear_corners, farthest_place, smoothest_between};
+use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
 pub use bspline_varpro::airfoil::Chord;
 pub use bspline_varpro::corners::{corners, Corner, Place};
 
@@ -22,10 +22,10 @@ pub enum Ties {
 
 /// Where the leading edge of an outline is: the place farthest from the
 /// trailing-edge midpoint ([`farthest_place`]). One point farthest is the
-/// leading edge. Two exactly as far (the two mirror-image nose points of a
-/// symmetric outline without a nose point) are a tie that no index breaks:
-/// the leading edge is then a point inserted between them, the farthest
-/// point of the smoothest curve through the points there, on the axis of a
+/// leading edge. Two as far to rounding (the two mirror-image nose points
+/// of a symmetric outline without a nose point, transformed or not)
+/// are a tie that no index breaks: the leading edge is then a point
+/// inserted between them, the farthest point of the smoothest curve through the points there, on the axis of a
 /// symmetric outline.
 pub fn leading_edge(points: &[Vec2]) -> Result<Place> {
     leading_edge_by(points, Ties::Between)
@@ -263,15 +263,15 @@ pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
 /// length, each at least one step long: for each, the point whose chord
 /// parameter is nearest `i / count`, measured with [`Ties::Between`] so
 /// that it is the same listed either way ([`length_offsets`]). Two points
-/// exactly as near (one each side) are a tie: with [`Ties::Between`] the
-/// place is then the point of
-/// the smoothest curve through the polyline halfway between them in
-/// parameter ([`smoothest_between`]), which is where `i / count` is. A
+/// as near to rounding ([`rounding`], one each side) are a tie: with
+/// [`Ties::Between`] the place is then the point of the smoothest curve
+/// through the polyline halfway between them in parameter ([`smoothest_between`]), which is where `i / count` is. A
 /// place's order ([`Place::order`]) is at least `least` and at most
 /// `most`; one out of order, or out of them, is moved to the nearest point
 /// that keeps the places in order, as far as the points allow.
 fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usize) -> Vec<Place> {
     let u = arc_length_parameters(points);
+    let tie = rounding(points);
     let mut places: Vec<Place> = (1..count)
         .map(|i| {
             if ties == Ties::First {
@@ -282,12 +282,12 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
             let signed = length_offsets(points, i, count);
             let off: Vec<f64> = signed.iter().map(|d| d.abs()).collect();
             let nearest = (0..off.len()).fold(0, |best, k| if off[k] < off[best] { k } else { best });
-            let tied: Vec<usize> = (0..off.len()).filter(|&k| off[k] == off[nearest]).collect();
+            let tied: Vec<usize> = (0..off.len()).filter(|&k| off[k] <= off[nearest] + tie).collect();
             // The last before the target and the first after it.
             let below = tied.iter().copied().filter(|&k| signed[k] < 0.0).last();
             let above = tied.iter().copied().find(|&k| signed[k] > 0.0);
             match (below, above) {
-                (Some(b), Some(a)) if a == b + 1 && points[a] != points[b] => Place::Inserted { after: b, point: smoothest_between(points, b) },
+                (Some(b), Some(a)) if a == b + 1 && (points[a] - points[b]).norm() > tie => Place::Inserted { after: b, point: smoothest_between(points, b) },
                 _ => Place::Point(nearest),
             }
         })
@@ -315,8 +315,8 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
 /// `(count - i) / count`, halfway by half the difference of the two; the
 /// whole length is the sum of the halves summed from each end. (Lengths
 /// summed from one end and divided by a total summed the same way are not
-/// exact under reversal: two points exactly as near a place would be a tie
-/// listed one way and not the other.) Coincident points give each step the
+/// exact under reversal: which of two points is nearer a place could depend
+/// on the way they are listed.) Coincident points give each step the
 /// same length, as [`arc_length_parameters`] does.
 fn length_offsets(points: &[Vec2], i: usize, count: usize) -> Vec<f64> {
     let mut steps: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
@@ -1481,5 +1481,32 @@ pub(crate) mod tests {
         let back: Vec<Vec2> = pts.iter().rev().copied().collect();
         let reversed = Cut { junctions: vec![Place::Point(pts.len() - 1 - 79)], seams: cut.seams.clone() };
         assert_eq!(side_on_cut(&back, Some(&reversed), 2, &Place::Point(pts.len() - 1 - 80)), Side::Lower);
+    }
+
+    /// Points that were turned, scaled or moved are cut where they were cut
+    /// before: a tie is one to rounding. A symmetric outline without a nose
+    /// point keeps its cut on the axis, and sides of an odd number of equal
+    /// steps their cuts halfway between two points.
+    #[test]
+    fn a_cut_between_two_points_survives_a_transform() {
+        let r6 = |v: f64| (v * 1e6).round_ties_even() / 1e6;
+        let rounded: Vec<Vec2> = naca0012_without_nose().iter().map(|p| p.map(r6)).collect();
+        // A wedge of five equal steps a side.
+        let wedge: Vec<Vec2> = (-5..=5).map(|i: i32| Vec2::new(0.2 * f64::from(i.abs()), -0.02 * f64::from(i))).collect();
+        for (outline, count) in [(&rounded, 2), (&rounded, 4), (&wedge, 4)] {
+            let (_, places) = split_into_sections(outline, count).unwrap();
+            assert!(places.iter().any(|p| matches!(p, Place::Inserted { .. })), "{places:?}");
+            for step in 0..200 {
+                let (sin, cos) = (0.0314 * step as f64).sin_cos();
+                let (scale, shift) = ([1.0, 1.0 / 3.0, 254.0][step % 3], [Vec2::zeros(), Vec2::new(-3.0, 1.7)][step % 2]);
+                let at = |p: Vec2| scale * Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) + shift;
+                let moved: Vec<Vec2> = outline.iter().map(|&p| at(p)).collect();
+                let (_, found) = split_into_sections(&moved, count).unwrap();
+                assert_eq!(found.iter().map(Place::order).collect::<Vec<_>>(), places.iter().map(Place::order).collect::<Vec<_>>(), "{count}, step {step}");
+                for (f, p) in found.iter().zip(&places) {
+                    assert!((f.point(&moved) - at(p.point(outline))).norm() < 1e-10 * scale, "{count}, step {step}: {f:?}");
+                }
+            }
+        }
     }
 }

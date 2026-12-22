@@ -672,7 +672,7 @@ fn crossing(curves: &[BSpline], te: Vec2, a: LeadingEdge, b: LeadingEdge) -> Opt
 /// junction, rounding decides the sign of its derivative there and the
 /// top's refinement stops a few units in the last place beside the
 /// junction, on either side.
-const ROUNDING: f64 = 1e-12;
+pub(crate) const ROUNDING: f64 = 1e-12;
 
 /// The leading edge at parameter `v` of curve `s`, put on the junction
 /// when `v` is, to within rounding, an end that another curve continues
