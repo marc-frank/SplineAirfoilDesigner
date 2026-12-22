@@ -49,7 +49,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   one is on; the airfoils of a folder open together and join the project.
 - **Mixing** (View > Mixing, Ctrl+2): mix the fits of any number of airfoils of
   a project that share a degree and a number of sections, by weights set
-  on a radar chart (equal weights halfway out, or on a linear scale) or
+  on a radar chart (equal weights halfway out) or
   typed, with locks and equal shares. The mix is
   exact: its control points are the weighted sum of the fits'. Fits joined
   with C3 mix into a curve that is C3 at its junctions; of fits joined

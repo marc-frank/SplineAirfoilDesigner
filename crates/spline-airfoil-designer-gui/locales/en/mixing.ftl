@@ -168,12 +168,6 @@ mixing-add-airfoil-tip = Choose an airfoil of the project to mix
 mixing-equal = Equal weights
 mixing-equal-tip = Give the unlocked airfoils equal shares of what the locked leave
 mixing-equal-done = The unlocked weights are equal already
-# The radar chart's scale, a choice of two cells side by side, and their tooltips; the last where two airfoils are mixed.
-mixing-scale-linear = Linear
-mixing-scale-linear-tip = Twice the weight stands twice as far out
-mixing-scale-curved = Curved
-mixing-scale-curved-tip = Equal weights stand halfway out, however many airfoils are mixed, so small weights are easier to tell apart
-mixing-scale-two = With two airfoils the scale is always linear
 mixing-needs-two = A mix needs two airfoils: add another
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
