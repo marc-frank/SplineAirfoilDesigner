@@ -1118,6 +1118,18 @@ mod tests {
         assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&fit.curves())[0].0, 1, "on the lower section");
     }
 
+    /// A fitted mean line, whose ends are its farthest points, has no
+    /// leading edge: its report gives no leading-edge radius and no shape.
+    #[test]
+    fn a_mean_line_has_no_leading_edge_radius() {
+        let line: Vec<Vec2> = (0..=40).map(|i| 1.0 - i as f64 / 40.0).map(|x| Vec2::new(x, 0.2 * x * (1.0 - x))).collect();
+        let airfoil = crate::geometry::AirfoilData::new(line, 1, "", "", 6).unwrap();
+        let config = SplineConfig { num_sections: 1, num_control_points: 8, ..Default::default() };
+        let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
+        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
+        assert_eq!((r.fairness.unwrap().leading_edge_radius, r.shape), (None, None));
+    }
+
     /// The curvature measures do not depend on the end the points are
     /// listed from: the same curves listed the other way measure the same
     /// (their junctions in the other order), and a file listed clockwise

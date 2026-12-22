@@ -511,7 +511,6 @@ core-lib-max-iterations = max_iterations must be at least 1.
 core-lib-naca-digits = NACA 4-digit code must have four digits.
 core-lib-two-points-per-side = Need at least two points per side.
 core-lib-nose-at-end = Leading edge found at an end; expected an airfoil (TE -> LE -> TE).
-core-lib-nose-at-trailing-edge = The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).
 core-lib-insert-inside = A knot to insert must lie strictly inside the curve's domain.
 core-lib-refine-knots = The knots to refine to must hold every knot of the curve.
 core-lib-mix-weights = Weights must be finite and nonnegative, and add up to 1.
