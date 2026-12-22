@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use eframe::egui::containers::menu::MenuState;
 use eframe::egui::{self, Key, Modifiers, Ui};
 
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -117,12 +118,15 @@ impl<A> Menu<A> {
     }
 
     /// Draws the menu's items in `ui`, the inside of a menu's popup; what
-    /// the one chosen does, which closes the menu.
+    /// the one chosen does, which closes the menu. Letters choose items
+    /// only while no submenu of the menu is open: then they are the
+    /// submenu's.
     pub(crate) fn show(self, ui: &mut Ui, p: &Palette) -> Option<A> {
         let columns = Columns::of(ui, &self.entries);
+        let letters = MenuState::from_ui(ui, |state, _| state.open_item.is_none());
         let mut list = self.entries;
         let under = list.split_off(self.scrolled);
-        let draw = |ui: &mut Ui, entries: Vec<Entry<A>>| entries.into_iter().fold(None, |chosen, entry| columns.show(ui, p, entry).or(chosen));
+        let draw = |ui: &mut Ui, entries: Vec<Entry<A>>| entries.into_iter().fold(None, |chosen, entry| columns.show(ui, p, entry, letters).or(chosen));
         if list.is_empty() {
             return draw(ui, under);
         }
@@ -194,9 +198,12 @@ impl Columns {
         Columns { width: (Self::TEXT_X + text + shortcuts.max(chevron) + Self::PAD_RIGHT).ceil() }
     }
 
-    fn show<A>(&self, ui: &mut Ui, p: &Palette, entry: Entry<A>) -> Option<A> {
+    /// Draws `entry`; what it does where it is chosen, also by its letter
+    /// while `letters` holds.
+    fn show<A>(&self, ui: &mut Ui, p: &Palette, entry: Entry<A>, letters: bool) -> Option<A> {
         let Entry { text, key, check, why_not, tip, does } = entry;
         let (width, enabled) = (self.width, why_not.is_none());
+        let letter_pressed = |ui: &Ui| letters && access_key_pressed(ui, &text);
         // What an entry looks like, and is for assistive tools.
         let draw = |ui: &Ui, response: &egui::Response, open: bool| {
             self.paint(ui, p, response, (&text, key), enabled, check, open);
@@ -234,7 +241,7 @@ impl Columns {
                 let (button, inner) = egui::containers::menu::SubMenuButton::from_button(button).ui(ui, |ui| menu.show(ui, p));
                 draw(ui, &button, inner.is_some());
                 chevron(ui, button.rect);
-                if access_key_pressed(ui, &text) {
+                if letter_pressed(ui) {
                     ui.data_mut(|d| d.insert_temp(chosen, button.id));
                     ui.ctx().request_repaint();
                 }
@@ -243,7 +250,7 @@ impl Columns {
             Does::Action(_) | Does::Submenu(_) => {
                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Self::ROW), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
                 draw(ui, &response, false);
-                let clicked = enabled && (response.clicked() || access_key_pressed(ui, &text));
+                let clicked = enabled && (response.clicked() || letter_pressed(ui));
                 if let Some(tip) = why_not.or(tip) {
                     response.on_hover_text(tip);
                 }

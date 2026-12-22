@@ -990,7 +990,8 @@ action, measured and drawn by `Menu::show`.
   three every desktop app has first, then the app's own), each
   with its access key underlined (Alt and the key opens it, also in
   place of a menu that is open; the key alone chooses an item of the open
-  menu, and with Alt it is the bar's). A menu opened by its key has the
+  menu, of its submenu where one is open, and with Alt it is the
+  bar's). A menu opened by its key has the
   keys: a field being typed in takes what was typed first, the arrows
   and Enter work the menu, not the table behind it, and closed it gives
   them up to what holds them by default (the log; in Mixing the list of
