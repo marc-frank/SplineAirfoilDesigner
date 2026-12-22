@@ -23,7 +23,8 @@ use crate::Vec2;
 /// The version of the curvature measuring a report's curvature measures
 /// are taken with ([`FairnessReport::version`]): 4 since both limits of the
 /// curvature's slope are sampled at a knot where it may jump, as at every
-/// knot of a cubic. Version 3 was the first whose roughness is the integral
+/// knot of a cubic, and rounding on a straight chain is told from its
+/// curvature by a bound from the control points. Version 3 was the first whose roughness is the integral
 /// it names ([`bspline_varpro::diagnostics::roughness`]). Version 2
 /// integrated every knot span with one fixed 8-point rule, which a narrow
 /// peak of the integrand at a tight nose escaped, at times by many powers of
@@ -1130,6 +1131,23 @@ mod tests {
         let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
         assert_eq!((r.fairness.unwrap().leading_edge_radius, r.shape), (None, None));
+    }
+
+    /// A straight side has no wiggles, whatever its count: the curvature
+    /// its rounding makes grows with the square of the number of spans.
+    #[test]
+    fn a_straight_side_of_many_control_points_has_no_extrema() {
+        for (count, scale, shift) in [(10, 1.0, 0.0), (25, 1.0, 0.0), (35, 1.0, 0.0), (25, 254.0, 0.0), (25, 1.0, 10.0)] {
+            let side: Vec<Vec2> = (0..41)
+                .map(|i| 1.0 - 0.0125 * f64::from(i))
+                .map(|x| Vec2::new(x, ((1.0 - x) * 0.12 * 1e6).round_ties_even() / 1e6) * scale + Vec2::new(shift, shift))
+                .collect();
+            let airfoil = crate::geometry::AirfoilData::new(side, 1, "", "", 6).unwrap();
+            let config = SplineConfig { num_sections: 1, num_control_points: count, ..Default::default() };
+            let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
+            let f = fairness_report(&fit.curves(), config.degree, 1.0).unwrap();
+            assert_eq!((f.curvature_extrema, f.inflections), (0, Some(0)), "{count} {scale} {shift}: {:e}", f.max_curvature);
+        }
     }
 
     /// The curvature measures do not depend on the end the points are

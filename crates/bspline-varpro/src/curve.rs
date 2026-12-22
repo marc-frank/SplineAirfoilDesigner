@@ -64,12 +64,18 @@ impl BSpline {
     /// the one that starts there (they differ where the knot's multiplicity
     /// lets the derivative jump). Elsewhere the same.
     pub fn left_derivatives(&self, u: f64, order: usize) -> Vec<Vec2> {
+        self.derivatives_on(self.left_span(u), u, order)
+    }
+
+    /// The knot span that ends at `u` where `u` is an interior breakpoint,
+    /// elsewhere the one that holds it.
+    pub(crate) fn left_span(&self, u: f64) -> usize {
         let p = self.degree;
         let mut span = find_span(&self.knots, p, u);
         if self.knots[span] == u && u > self.knots[p] {
             span = (p..span).rev().find(|&i| self.knots[i] < self.knots[i + 1]).unwrap_or(span);
         }
-        self.derivatives_on(span, u, order)
+        span
     }
 
     fn derivatives_on(&self, span: usize, u: f64, order: usize) -> Vec<Vec2> {
