@@ -2966,6 +2966,10 @@ pub struct ComparisonPlot {
     /// The points of runs that need the user (a tolerance missed, a fit
     /// that failed), drawn in alert over the others.
     pub exceptions: Vec<usize>,
+    /// The points of cancelled runs, each only the step its fit had
+    /// reached, and in a sweep's chart of cancelled searches: hollow, and
+    /// in no line.
+    pub cancelled: std::collections::BTreeSet<usize>,
     /// Marked points (the selected runs or the best of a sweep): a ring.
     pub marked: Vec<[f64; 2]>,
     /// The shown run's point: an ink ring.
@@ -3041,6 +3045,7 @@ impl ComparisonPlot {
         self.plan = plan;
         self.series.clear();
         self.exceptions.clear();
+        self.cancelled.clear();
         self.shown = None;
         self.airfoils.clear();
         let lx = self.log_x;
@@ -3097,7 +3102,7 @@ impl ComparisonPlot {
             key: &[],
         };
         let (points, marked, tolerance) = (&self.points, &self.marked, self.tolerance);
-        let (series, exceptions, shown, plan) = (&self.series, &self.exceptions, self.shown, self.plan.as_ref());
+        let (series, exceptions, cancelled, shown, plan) = (&self.series, &self.exceptions, &self.cancelled, self.shown, self.plan.as_ref());
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
         let mut best_label = None;
         let response = show_plot(ui, p, "comparison_plot", &mut self.view, &axes, motion_ms, |c| {
@@ -3118,15 +3123,19 @@ impl ComparisonPlot {
                 c.polyline(s.iter().map(|&i| points[i]), line, Line::Medium);
             }
             // Ink dots with a sheet halo; past a few hundred, small grey
-            // ones, so a cloud of runs reads as its density. Exceptions in
-            // alert over them.
+            // ones, so a cloud of runs reads as its density. Cancelled runs
+            // are hollow over them, exceptions in alert over all.
+            let finished = points.iter().enumerate().filter(|(i, _)| !cancelled.contains(i)).map(|(_, q)| *q);
+            let hollow = || c.markers(cancelled.iter().map(|&i| points[i]), Marker::Circle, size::RUN_MARK, p.sheet, line);
             let alert = exceptions.iter().map(|&i| points[i]);
             if points.len() > size::DENSE_RUNS {
-                c.markers(points.iter().copied(), Marker::Circle, size::RUN_MARK_DENSE, p.dense_dot, Stroke::NONE);
+                c.markers(finished, Marker::Circle, size::RUN_MARK_DENSE, p.dense_dot, Stroke::NONE);
+                hollow();
                 c.markers(alert, Marker::Circle, size::RUN_MARK_DENSE, p.alert, Stroke::NONE);
             } else {
                 let (side, halo) = (size::RUN_MARK + size::RUN_MARK_HALO, Stroke::new(size::RUN_MARK_HALO, p.sheet));
-                c.markers(points.iter().copied(), Marker::Circle, side, p.ink, halo);
+                c.markers(finished, Marker::Circle, side, p.ink, halo);
+                hollow();
                 c.markers(alert, Marker::Circle, side, p.alert, halo);
             }
             let ring = |color| Stroke::new(Line::Medium.width(), color);

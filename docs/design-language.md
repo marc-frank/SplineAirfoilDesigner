@@ -1344,7 +1344,12 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   grouped dropdowns (`widgets::searchable_combo`: Results, Fairness,
   Junctions, Curve, Method, Identity, and Sorted for x). Up to 500 runs,
   6-point ink dots with a 1.5 sheet halo; past that, 3-point `dense_dot`
-  dots. Exceptions (the alert lamps) in alert on top; selected runs a
+  dots. A cancelled run (its value is only that of the step it had
+  reached) is a hollow 6-point pencil ring at either size, in no line,
+  its tooltip "Run 12, cancelled: ...", in the sweep's chart too. There,
+  within a tolerance, a point is a search, and a cancelled search is drawn
+  so, its tooltip "Run 12 of a cancelled search: ...".
+  Exceptions (the alert lamps) in alert on top; selected runs a
   9-point pencil ring, the shown run an 11-point ink ring (the run shown
   now, however it came to be), the point under the pointer a 9-point ink
   ring with its tooltip. Lines (1.5 pencil) join only the runs that differ

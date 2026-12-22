@@ -183,6 +183,8 @@ runlog-runs-sorted-by = Runs sorted by { $column }
 # A point's tooltip: $counts as the sidebar writes them ("2 × 30"),
 # $quantity the y axis' column inside a sentence, $value its value.
 runlog-chart-point = Run { $run }: { $counts } control points, { $quantity } { $value }
+runlog-chart-point-cancelled = Run { $run }, cancelled: { $counts } control points, { $quantity } { $value }
+runlog-chart-point-search-cancelled = Run { $run } of a cancelled search: { $counts } control points, { $quantity } { $value }
 # "Plot [y] against [x]", with a dropdown for each; while a sweep runs,
 # runlog-chart-the-sweep follows them.
 runlog-chart-plot = Plot
