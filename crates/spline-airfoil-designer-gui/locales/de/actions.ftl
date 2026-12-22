@@ -148,6 +148,8 @@ actions-new-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
 actions-pasted-source = Das eingefügte Profil
 # Warum nichts kopiert oder eingefügt wurde: ein Grund nach einem Doppelpunkt.
 actions-clipboard-in-use = Ein anderes Programm verwendet die Zwischenablage
+actions-clipboard-unread = Die Zwischenablage konnte nicht gelesen werden: { $reason }
+actions-copy-failed = Kopieren fehlgeschlagen: { $reason }
 actions-no-coordinates-pasted = Keine Profilkoordinaten in der Zwischenablage: je Zeile einen Punkt als x-y-Paar kopieren
 actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
 
@@ -380,4 +382,6 @@ actions-web-no-document = kein Dokument
 actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
 actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
 actions-web-no-read-file = der Browser hat das Lesen von { $name } nicht erlaubt
+actions-web-clipboard-unread = Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Zum Einfügen Strg+V drücken.
+actions-web-no-clipboard = der Browser gibt einer Seite die Zwischenablage nur über https
 actions-web-left-empty = { $name } bleibt leer: Der Browser leert eine Datei, sobald sie als Speicherziel gewählt wird.

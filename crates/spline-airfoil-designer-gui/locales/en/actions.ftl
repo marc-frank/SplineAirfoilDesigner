@@ -151,6 +151,8 @@ actions-new-project-cancelled = Cancelled: the project stays open
 actions-pasted-source = The pasted airfoil
 # Why nothing was copied or pasted: a reason that follows a colon.
 actions-clipboard-in-use = Another program is using the clipboard
+actions-clipboard-unread = Could not read the clipboard: { $reason }
+actions-copy-failed = Could not copy: { $reason }
 actions-no-coordinates-pasted = No airfoil coordinates on the clipboard: copy x y pairs, one point per line
 actions-cannot-create-naca = Cannot create the airfoil: { $reason }
 
@@ -385,4 +387,6 @@ actions-web-no-document = no document
 actions-web-no-write-folder = the browser did not allow writing to the folder
 actions-web-no-write-file = the browser did not allow writing { $name }
 actions-web-no-read-file = the browser did not allow reading { $name }
+actions-web-clipboard-unread = The browser did not allow reading the clipboard. Press Ctrl+V to paste.
+actions-web-no-clipboard = the browser gives a page a clipboard only over https
 actions-web-left-empty = { $name } is left empty: the browser empties a file as soon as it is chosen to save to.

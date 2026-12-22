@@ -5,8 +5,10 @@
 # Usage: packaging/web/package.sh [--skip-build]
 #
 # Needs: trunk and the wasm32-unknown-unknown target. The zip holds a self-contained static site
-# in SplineAirfoilDesigner-<version>-web/ that works from any URL path (public_url = "./" in Trunk.toml);
-# the Pages workflow (.github/workflows/pages.yml) publishes the same site on GitHub Pages.
+# in SplineAirfoilDesigner-<version>-web/ that works from any URL path (public_url = "./" in Trunk.toml)
+# but must be served over https: over plain http a browser gives a page neither the clipboard nor
+# offline use, and Chrome and Edge no files in place. The Pages workflow
+# (.github/workflows/pages.yml) publishes the same site on GitHub Pages.
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"

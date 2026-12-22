@@ -1761,8 +1761,9 @@ impl App {
                 let table = self.point_table(self.point_kind + 1);
                 let Some(selection) = self.explorer.point_selection else { return };
                 let (text, count) = table.selected_text(selection);
-                ui.ctx().copy_text(text);
-                self.set_status(i18n::tf("runlog-copied-values", &[("count", count.into())]));
+                if self.copy(ui.ctx(), text) {
+                    self.set_status(i18n::tf("runlog-copied-values", &[("count", count.into())]));
+                }
             }
         }
     }
