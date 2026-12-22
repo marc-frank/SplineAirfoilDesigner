@@ -349,7 +349,10 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   junction's chip (as on the profile, its caution's alert border too) in
   the curvature channel's title line; while a fit runs, the continuity it
   is fitted with.
-- **The axis row**: a rule, 4-point ticks where the outline passes x/c 1,
+- **The axis row**: a rule from the plot areas' left edge on (the gutter
+  holds the curvature scale's numbers, the lowest across the rule's
+  height; where the channel's zero line would lie on the row beside the
+  rule, the rule alone stands for it), 4-point ticks where the outline passes x/c 1,
   0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.02, 0.01 and 0.002 on each side (x/c
   measured along the chord from the leading edge, as every place the app
   names, "x 0.570" included: the same in millimetres, moved or tilted) and

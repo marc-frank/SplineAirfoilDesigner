@@ -1734,7 +1734,9 @@ impl Trace {
     ) -> Option<usize> {
         let m = self.measured.as_ref()?;
         let thin = Stroke::new(Line::Thin.width(), p.rule);
-        painter.hline(axis.x_range(), axis.top() + 0.5, thin);
+        // From the plot area on: the gutter holds the curvature scale's
+        // lowest number, which stands across this line.
+        painter.hline(x0..=axis.right(), axis.top() + 0.5, thin);
         let font = FontId::proportional(typeface::MICRO);
         let label_y = axis.top() + size::AXIS_TICK + 1.0;
         let x_title = if m.axis.leading.is_some() { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") };
@@ -1984,7 +1986,11 @@ fn paint_curvature(
     // The zero line and the scale: ticks at 0, ±1, ±10, ±100 of the
     // quantity, each label kept clear of those placed.
     let zero = to_y(0.0).round() + 0.5;
-    painter.hline(area.x_range(), zero, Stroke::new(thin, p.rule));
+    // (Not on the row beside the axis's rule under the channel, where the
+    // two would read as one thick line.)
+    if zero < area.bottom() - 1.0 {
+        painter.hline(area.x_range(), zero, Stroke::new(thin, p.rule));
+    }
     painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
     let mut taken = crate::axes::Taken::new(size::TRACE_LABEL_GAP);
     let candidates = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));

@@ -1272,7 +1272,7 @@ fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
 
 /// The texts the last frame painted that start in `rect` (points), each
 /// with where it stands.
-fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect)> {
+pub(crate) fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),

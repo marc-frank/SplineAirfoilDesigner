@@ -21447,3 +21447,40 @@ fn z_zooms_the_trace_to_a_worst_point_near_a_thin_trailing_edge() {
         points[k] = whole;
     }
 }
+
+/// The level and upright lines the last frame drew inside `rect`: their
+/// ends (from the left or the top), how thick and in what colour.
+fn lines_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
+    let mut out = vec![];
+    for s in &h.output().shapes {
+        if let egui::Shape::LineSegment { points, stroke } = &s.shape {
+            if rect.contains(points[0]) && rect.contains(points[1]) && (points[0].x == points[1].x || points[0].y == points[1].y) {
+                out.push((*points, *stroke));
+            }
+        }
+    }
+    out
+}
+
+/// The rule of the trace's axis row stops at the plot area: no line runs
+/// through the curvature scale's numbers in the gutter, and where the zero
+/// line would lie beside the rule there is the rule alone (review finding
+/// 291).
+#[test]
+fn the_traces_axis_rule_leaves_the_curvature_scale_clear() {
+    let mut h = fitted(12);
+    h.run_steps(2);
+    shot(&mut h, "trace_axis_rule");
+    let d = h.state().trace.drawn.clone();
+    let (trace, area, axis) = (d.rect.unwrap(), d.channels[1].2, d.axis.unwrap());
+    let level: Vec<_> = lines_in(&h, trace.expand(1.0)).into_iter().filter(|(q, _)| q[0].y == q[1].y).collect();
+    let gutter = egui::Rect::from_min_max(egui::pos2(trace.left(), area.top()), egui::pos2(area.left() - crate::theme::size::AXIS_TICK - 1.0, axis.top() + 8.0));
+    let numbers = crate::mixing_tests::texts_in(&h, gutter);
+    assert!(numbers.iter().any(|(t, _)| t == "0"), "{numbers:?}");
+    for (text, at) in &numbers {
+        let through = level.iter().find(|(q, _)| at.y_range().contains(q[0].y) && q[0].x < at.right() && q[1].x > at.left());
+        assert!(through.is_none(), "{text} at {at:?} struck through by {through:?}");
+    }
+    let wide: Vec<f32> = level.iter().filter(|(q, _)| q[1].x - q[0].x > area.width() - 2.0 && (q[0].y - axis.top()).abs() < 3.0).map(|(q, _)| q[0].y).collect();
+    assert_eq!(wide, [axis.top() + 0.5], "one line under the channel");
+}
