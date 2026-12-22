@@ -8,6 +8,7 @@ use egui_kittest::Harness;
 use spline_airfoil_designer::models::{OptimizerType, ToleranceMetric};
 use spline_airfoil_designer::project::ProjectFile;
 
+use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
 
@@ -1730,7 +1731,7 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_airfoil_d
     let span = all.width().max(all.height());
     let list = parsed.cleanup.findings.clone();
     assert!(!list.is_empty(), "{name}: a file with mistakes");
-    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened").aligned(align)));
+    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", Origin::Loaded).aligned(align)));
     h.run_steps(2);
     let shown = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::ReadReport(r)) => r.view.shown.expect("a frame was drawn"),
@@ -2240,7 +2241,7 @@ fn values_are_copied_from_the_tables() {
     let text: String = std::iter::once("made up\n".to_string()).chain(points.iter().map(|(x, y)| format!("{x:.6} {y:.6}\n"))).collect();
     let parsed = spline_airfoil_designer::io::parse_airfoil_text(&text, Some("made_up")).unwrap();
     let finding = parsed.cleanup.findings[0].clone();
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::ReadReport(crate::dialogs::ReadReport::new(parsed, "made_up", "made_up", "made_up", "", "Opened")));
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::ReadReport(crate::dialogs::ReadReport::new(parsed, "made_up", "made_up", "made_up", "", Origin::Loaded)));
     h.run_steps(2);
     assert!(copied(&mut h).is_empty(), "no row is selected yet");
     if let Some(crate::dialogs::Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
@@ -2970,7 +2971,7 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
     let mut windows = vec![];
     for (coords, name) in [(points.clone(), "ccw"), (points.iter().rev().copied().collect(), "cw")] {
         let mut h = harness();
-        assert!(h.state_mut().set_airfoil(outline(coords, &format!("naca6412_{name}"), "NACA 6412", 6), "", "Created", false));
+        assert!(h.state_mut().set_airfoil(outline(coords, &format!("naca6412_{name}"), "NACA 6412", 6), "", Loading::plain(Origin::Created)));
         h.state_mut().settings.control_points.value.set(12);
         h.state_mut().trace.data_curvature = true;
         h.run_steps(3);
@@ -6221,7 +6222,7 @@ fn naca0012_without_nose(h: &mut Harness<'static, App>) {
     use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
     let mut points: Vec<spline_airfoil_designer::Vec2> = Naca4::new("0012", true).unwrap().points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     points.remove(80);
-    assert!(h.state_mut().set_airfoil(outline(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6), "", "Created", false));
+    assert!(h.state_mut().set_airfoil(outline(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6), "", Loading::plain(Origin::Created)));
     h.state_mut().settings.sections.value.set(2);
     h.state_mut().settings.control_points.value.set(10);
     h.run_steps(2);
@@ -10564,7 +10565,7 @@ fn the_folded_title_row_drops_by_priority() {
         h.state_mut().new_naca_airfoil("2412", 12, true);
         let mut long_named = h.state().stored_outline().unwrap().clone();
         long_named.filename = "naca4415_modified_smoothed_v2_final_for_the_wind_tunnel".into();
-        assert!(h.state_mut().set_airfoil(long_named, "", "Created", false));
+        assert!(h.state_mut().set_airfoil(long_named, "", Loading::plain(Origin::Created)));
         h.run_steps(2);
         {
             let app = h.state_mut();
@@ -12161,7 +12162,7 @@ fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zoo
     use spline_airfoil_designer::Vec2;
     let points: Vec<Vec2> = Naca4::new("4424", true).unwrap().points(81).into_iter().rev().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     let mut h = harness_of(1500.0, 950.0);
-    assert!(h.state_mut().set_airfoil(outline(points.clone(), "naca4424_cw", "NACA 4424", 6), "", "Created", false));
+    assert!(h.state_mut().set_airfoil(outline(points.clone(), "naca4424_cw", "NACA 4424", 6), "", Loading::plain(Origin::Created)));
     h.run_steps(3);
     // The data points either side of x/c 0.5 on each side, nearest the
     // nose: the lower side's (y < 0) first, then the upper side's.
@@ -14061,13 +14062,13 @@ fn align_to_curve_aligns_the_shown_run_alone() {
         .map(|q| Vec2::new(30.0, 8.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y))
         .map(|p| p.map(|v| (v * 1e3).round_ties_even() / 1e3))
         .collect();
-    assert!(h.state_mut().set_airfoil(outline(mm, "naca4415_mm", "NACA 4415", 3), "", "Created", false));
+    assert!(h.state_mut().set_airfoil(outline(mm, "naca4415_mm", "NACA 4415", 3), "", Loading::plain(Origin::Created)));
     fit(&mut h, 12);
     assert_eq!(h.state().align_offer(), None);
     // At unit chord by its farthest point, 6 decimals.
     let placed = Chord::of(&unit).unwrap();
     let data: Vec<Vec2> = unit.iter().map(|&q| placed.place(q).map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
-    assert!(h.state_mut().set_airfoil(outline(data.clone(), "naca4415", "NACA 4415", 6), "", "Created", false));
+    assert!(h.state_mut().set_airfoil(outline(data.clone(), "naca4415", "NACA 4415", 6), "", Loading::plain(Origin::Created)));
     // Two runs of the airfoil; the second is shown.
     fit(&mut h, 10);
     fit(&mut h, 12);
@@ -14209,7 +14210,7 @@ fn turned_airfoils() -> (Harness<'static, App>, Vec<spline_airfoil_designer::pro
         let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(41);
         let text = drawn(code, &naca, 250.0, degrees, (40.0, -15.0), 4);
         let points = spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap().read_points;
-        assert!(h.state_mut().set_airfoil(outline(points, &format!("naca{code}"), code, 4), "", "Created", false));
+        assert!(h.state_mut().set_airfoil(outline(points, &format!("naca{code}"), code, 4), "", Loading::plain(Origin::Created)));
         h.run_steps(2);
     }
     h.state_mut().settings.control_points.value.set(10);
@@ -20095,7 +20096,7 @@ fn biconvex(chord: f64, side: usize, decimals: i32) -> spline_airfoil_designer::
 fn an_aligned_airfoil_shows_the_corner_its_fit_joins_with_g0() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    assert!(h.state_mut().set_airfoil(biconvex(800.0, 200, 1), "", "Created", true));
+    assert!(h.state_mut().set_airfoil(biconvex(800.0, 200, 1), "", Loading { aligned: true, ..Loading::plain(Origin::Created) }));
     h.run_steps(3);
     assert!(h.state().projects.airfoils()[0].align.is_some(), "aligned to its data");
     assert!(h.query_by_label("At the leading edge").is_some(), "the note under Corners");
@@ -20124,7 +20125,7 @@ fn the_plan_line_says_the_fit_that_is_made() {
     for (corner, sections, per_junction, count) in [(false, 2, "G2", 10), (true, 2, "", 25), (true, 4, "G2, G2, C1", 12), (false, 1, "", 10)] {
         let mut h = harness();
         if corner {
-            h.state_mut().set_airfoil(biconvex(1.0, 14, 6), "", "Created", false);
+            h.state_mut().set_airfoil(biconvex(1.0, 14, 6), "", Loading::plain(Origin::Created));
         } else {
             h.state_mut().new_naca_airfoil("2412", 41, true);
         }
@@ -20183,7 +20184,7 @@ fn while_several_are_fitted_the_column_and_the_points_are_of_the_one_being_fitte
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     // Its own count of points, its own decimals; on its chord, as aligned.
-    assert!(h.state_mut().set_airfoil(biconvex(200.0, 30, 2), "", "Created", true));
+    assert!(h.state_mut().set_airfoil(biconvex(200.0, 30, 2), "", Loading { aligned: true, ..Loading::plain(Origin::Created) }));
     h.run_steps(2);
     h.state_mut().new_naca_airfoil("4415", 41, true);
     h.run_steps(2);
@@ -20272,7 +20273,7 @@ fn an_aligned_airfoil_is_described_with_the_decimals_of_its_file() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     // One decimal of 800 mm: half of it in x and y is 8.839e-05 of the chord.
-    assert!(h.state_mut().set_airfoil(biconvex(800.0, 60, 1), "", "Created", true));
+    assert!(h.state_mut().set_airfoil(biconvex(800.0, 60, 1), "", Loading { aligned: true, ..Loading::plain(Origin::Created) }));
     h.run_steps(3);
     assert!(h.query_by_label("119 points, 1 decimal").is_some(), "{:?}", painted_texts(&h));
     {
@@ -20490,7 +20491,7 @@ fn a_search_missed_by_its_run_back_names_it() {
     // As the file has them, not aligned, and of the 8 decimals it writes,
     // not the 4 it uses, whose rounding is above these tolerances.
     let outline = outline(parsed.coords, "coanda1", "Coanda 1", 8);
-    h.state_mut().set_airfoil(outline, "", "Loaded", false);
+    h.state_mut().set_airfoil(outline, "", Loading::plain(Origin::Loaded));
     {
         let s = &mut h.state_mut().settings;
         (s.corners, s.tolerance_goal, s.auto_tolerance, s.tolerance) = (false, true, false, 8e-6);
@@ -20584,7 +20585,7 @@ fn the_chord_line_of_a_nose_between_two_points_is_the_axis() {
     let back = points.iter().rev().copied().collect();
     for (listed, points) in [("over the upper side first", points), ("over the lower side first", back)] {
         let mut h = harness();
-        h.state_mut().set_airfoil(outline(points, "", "nose between", 6), "", "Loaded", false);
+        h.state_mut().set_airfoil(outline(points, "", "nose between", 6), "", Loading::plain(Origin::Loaded));
         h.run_steps(4);
         let app = h.state();
         let frame = crate::plots::profile_frame(app.regions.profile, app.main_plot.left_gutter());
@@ -20806,7 +20807,7 @@ fn a_long_name_in_a_column_s_drop_down_ends_before_its_profile() {
     let mut h = harness_of(1500.0, 950.0);
     let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
     for name in [long, "e387"] {
-        h.state_mut().set_airfoil(outline(points.clone(), name, name, 6), "", "Loaded", false);
+        h.state_mut().set_airfoil(outline(points.clone(), name, name, 6), "", Loading::plain(Origin::Loaded));
         h.run_steps(2);
     }
     let column = crate::runs::AIRFOIL_COLUMN;

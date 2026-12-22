@@ -79,8 +79,6 @@ actions-airfoil-status =
             }aligned
        *[none] {""}
     }: { $points }
-# The same for a status verb of another form, as it is.
-actions-airfoil-status-other = { $action } { $name }{ $how }: { $points }
 actions-opened-project =
     Opened { $name } with { $airfoils ->
         [one] { $airfoils } airfoil

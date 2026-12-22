@@ -43,96 +43,59 @@ fn restore_hint() -> String {
     i18n::t("actions-restore-hint")
 }
 
-/// The status verb the load window hands [`App::set_airfoil`], taken
-/// apart: "Loaded", "Pasted" or "Created", the corrections made ("as
-/// read", "with its correction", "with all 2 corrections", "with 1 of 2
-/// corrections") and whether it loads "aligned", as
-/// `crate::dialogs::ReadReport` puts them together, so the status is one
-/// message in every language.
-#[derive(Debug, PartialEq)]
-struct LoadVerb {
-    action: &'static str,
-    corrections: &'static str,
-    made: usize,
-    all: usize,
-    placed: &'static str,
+/// How an airfoil comes to the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Loaded,
+    Pasted,
+    Created,
 }
 
-/// The status after an airfoil loads, of the load window's `verb`:
-/// "Loaded e387: 61 points", "Pasted t with 1 of 2 corrections,
-/// aligned: 61 points".
-fn airfoil_status(verb: &str, name: &str, points: &str) -> String {
-    match LoadVerb::parse(verb) {
-        Some(v) => tf(
-            "actions-airfoil-status",
-            &[
-                ("action", v.action.into()),
-                ("name", name.into()),
-                ("corrections", v.corrections.into()),
-                ("made", plain(v.made)),
-                ("all", plain(v.all)),
-                ("placed", v.placed.into()),
-                ("points", points.into()),
-            ],
-        ),
-        // A verb of no known form: as it is.
-        None => {
-            let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
-            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
-            tf("actions-airfoil-status-other", &[("action", action.into()), ("name", name.into()), ("how", how.into()), ("points", points.into())])
-        }
+/// How [`App::set_airfoil`] puts an airfoil in the project, as its status
+/// says it: where it comes from, how many of `all` the corrections found
+/// were `made`, and whether it is aligned to its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Loading {
+    pub origin: Origin,
+    pub made: usize,
+    pub all: usize,
+    pub aligned: bool,
+}
+
+impl Loading {
+    /// An airfoil without mistakes, as it is.
+    pub fn plain(origin: Origin) -> Self {
+        Loading { origin, made: 0, all: 0, aligned: false }
     }
 }
 
-impl LoadVerb {
-    /// The verb taken apart: its token ("Loaded", "Pasted", "Created",
-    /// never translated), then how the airfoil loads as the load window
-    /// says it (`dialogs-load-how`), in the active language or in English.
-    /// The how is matched whole against that message, so this works in
-    /// every language.
-    fn parse(verb: &str) -> Option<Self> {
-        let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
-        let action = match action {
-            "Loaded" => "loaded",
-            "Pasted" => "pasted",
-            "Created" => "created",
-            _ => return None,
-        };
-        let how = how.trim();
-        let (corrections, made, all, placed) = if how.is_empty() { ("none", 0, 0, "none") } else { said_how(how).or_else(|| i18n::english(|| said_how(how)))? };
-        Some(LoadVerb { action, corrections, made, all, placed })
-    }
-}
-
-/// The corrections (`actions-airfoil-status`'s selector, `$made` of
-/// `$all`) and the placing whose `dialogs-load-how` in the active language
-/// is `how`: each form of the message is said with the numbers `how`
-/// holds, and compared with it.
-fn said_how(how: &str) -> Option<(&'static str, usize, usize, &'static str)> {
-    let numbers: Vec<usize> = how.split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
-    let n = |k: usize| numbers.get(k).copied();
-    // The message's selector, this one's, and the numbers it says.
-    let forms = [
-        ("none", "none", Some((0, 0))),
-        ("as-read", "read", Some((0, 0))),
-        ("its", "its", Some((1, 1))),
-        ("all", "all", n(0).map(|a| (a, a))),
-        ("some", "some", n(0).zip(n(1))),
-    ];
-    for (key, corrections, counted) in forms {
-        let Some((made, all)) = counted else { continue };
-        for placed in ["none", "aligned"] {
-            // Never both none: the load window then says no how at all.
-            if (key, placed) == ("none", "none") {
-                continue;
-            }
-            let args = [("corrections", key.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())];
-            if i18n::tf("dialogs-load-how", &args) == how {
-                return Some((corrections, made, all, placed));
-            }
-        }
-    }
-    None
+/// The status after an airfoil loads: "Loaded e387: 61 points", "Pasted t
+/// with 1 of 2 corrections, aligned: 61 points".
+fn airfoil_status(how: Loading, name: &str, points: &str) -> String {
+    let action = match how.origin {
+        Origin::Loaded => "loaded",
+        Origin::Pasted => "pasted",
+        Origin::Created => "created",
+    };
+    let corrections = match how.made {
+        _ if how.all == 0 => "none",
+        0 => "read",
+        1 if how.all == 1 => "its",
+        m if m == how.all => "all",
+        _ => "some",
+    };
+    tf(
+        "actions-airfoil-status",
+        &[
+            ("action", action.into()),
+            ("name", name.into()),
+            ("corrections", corrections.into()),
+            ("made", plain(how.made)),
+            ("all", plain(how.all)),
+            ("placed", if how.aligned { "aligned" } else { "none" }.into()),
+            ("points", points.into()),
+        ],
+    )
 }
 
 /// The text of a spline file of `fit`, as Save spline writes it: the
@@ -577,7 +540,7 @@ impl ToRead {
                 (source, stem.clone(), read_airfoil_text(&decode(bytes), Some(&stem)), f.path.clone().unwrap_or_default())
             }
         };
-        read_report(parsed, &stem, &path, "Loaded", align).map_err(|reason| Unread { source, reason })
+        read_report(parsed, &stem, &path, Origin::Loaded, align).map_err(|reason| Unread { source, reason })
     }
 }
 
@@ -720,7 +683,7 @@ impl SavingSplines {
 /// the status line says it, where it could not be read or holds no
 /// coordinates. `path` is empty for a file the browser read. `align`: to
 /// load aligned to its data.
-fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str, verb: &str, align: bool) -> std::result::Result<ReadReport, String> {
+fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str, origin: Origin, align: bool) -> std::result::Result<ReadReport, String> {
     let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
     // A browser's path (fsa/<id>/<name>) ends in the name too.
     match parsed {
@@ -728,7 +691,7 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
         Ok(None) => Err(tf("actions-no-coordinates", &[("name", source.as_str().into())])),
         Ok(Some(parsed)) => {
             let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
-            Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, verb, align))
+            Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, origin, align))
         }
     }
 }
@@ -1063,7 +1026,7 @@ impl App {
     /// Makes a read airfoil file the airfoil; `path` is empty for one the
     /// browser read.
     fn set_parsed_airfoil(&mut self, parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str) {
-        match read_report(parsed, filename, path, "Loaded", self.load_align()) {
+        match read_report(parsed, filename, path, Origin::Loaded, self.load_align()) {
             Ok(report) => self.offer(report),
             Err(e) => self.fail(e),
         }
@@ -1080,9 +1043,9 @@ impl App {
 
     /// Puts `outline` on screen as an airfoil of the project: added to it,
     /// or the one it holds already, with its latest fit, aligned to its
-    /// data with `align` (a file's `path` goes to the recent files); false
-    /// when the coordinates cannot be split.
-    pub fn set_airfoil(&mut self, outline: Outline, path: &str, verb: &str, align: bool) -> bool {
+    /// data where `how` says so (a file's `path` goes to the recent files);
+    /// false when the coordinates cannot be split.
+    pub fn set_airfoil(&mut self, outline: Outline, path: &str, how: Loading) -> bool {
         let key = match self.add_outline(outline, path) {
             Ok(key) => key,
             Err(e) => {
@@ -1093,7 +1056,7 @@ impl App {
         if !path.is_empty() {
             self.store.add_recent(Path::new(path));
         }
-        if align {
+        if how.aligned {
             self.align_loaded(&[key]);
         }
         self.show_airfoil(key);
@@ -1101,8 +1064,7 @@ impl App {
             self.show_run(&run);
         }
         if let Some(a) = self.airfoil() {
-            // "Loaded e387: ...", "Pasted t with 1 of 2 corrections: ...".
-            let status = airfoil_status(verb, a.display_name(), &points_words(a));
+            let status = airfoil_status(how, a.display_name(), &points_words(a));
             self.set_status(status);
         }
         true
@@ -1295,7 +1257,7 @@ impl App {
             Ok(Some(parsed)) if parsed.coords.len() >= MIN_PASTED_POINTS => {
                 // The name is the airfoil's, kept in the project: English.
                 let name = parsed.name.clone().unwrap_or_else(|| "Pasted airfoil".into());
-                self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", "Pasted", self.load_align()));
+                self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", Origin::Pasted, self.load_align()));
             }
             // A program error of the reader counts as no coordinates, as
             // an exception of the reader did in the Python app (19.11.4).
@@ -1322,7 +1284,7 @@ impl App {
             Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", spline_airfoil_designer::said::library(&e.to_string()).into())])),
         };
         let outline = Outline { coordinates: points, filename: format!("naca{code}"), name: format!("NACA {code}"), precision: 6 };
-        self.set_airfoil(outline, "", "Created", false);
+        self.set_airfoil(outline, "", Loading::plain(Origin::Created));
     }
 
     /// Asks where to save (a browser that cannot ask downloads `default`),
@@ -2722,60 +2684,46 @@ mod i18n_tests {
     use super::*;
     use crate::i18n::{Locale, ThreadLocale};
 
-    /// The status verbs of the load window, as `ReadReport::verb` makes
-    /// them, with the status the app said before its texts were messages.
-    fn verbs() -> Vec<String> {
-        let mut verbs = Vec::new();
-        for action in ["Loaded", "Pasted", "Created"] {
-            for corrections in ["", " as read", " with its correction", " with all 2 corrections", " with 1 of 3 corrections", " with 12 of 1600 corrections"] {
-                for placed in ["", "aligned"] {
-                    let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
-                    let space = if placed.is_empty() { "" } else { " " };
-                    verbs.push(format!("{action}{corrections}{comma}{space}{placed}"));
-                }
-            }
-        }
-        verbs
+    fn how(origin: Origin, made: usize, all: usize, aligned: bool) -> Loading {
+        Loading { origin, made, all, aligned }
     }
 
     #[test]
     fn the_airfoil_status_is_said_in_english_as_before() {
         let _en = ThreadLocale::new(Locale::En);
-        for verb in verbs() {
-            assert!(LoadVerb::parse(&verb).is_some(), "{verb}");
-            let (action, how) = verb.split_once(' ').unwrap_or((&verb, ""));
-            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
-            let before = format!("{action} e387{how}: 61 points");
-            assert_eq!(airfoil_status(&verb, "e387", "61 points"), before);
+        let corrections = [
+            (0, 0, ""),
+            (0, 1, " as read"),
+            (0, 3, " as read"),
+            (1, 1, " with its correction"),
+            (2, 2, " with all 2 corrections"),
+            (1, 3, " with 1 of 3 corrections"),
+            (12, 1600, " with 12 of 1600 corrections"),
+        ];
+        for (origin, action) in [(Origin::Loaded, "Loaded"), (Origin::Pasted, "Pasted"), (Origin::Created, "Created")] {
+            for (made, all, said) in corrections {
+                assert_eq!(airfoil_status(how(origin, made, all, false), "e387", "61 points"), format!("{action} e387{said}: 61 points"));
+                let comma = if said.is_empty() { "" } else { "," };
+                assert_eq!(airfoil_status(how(origin, made, all, true), "e387", "61 points"), format!("{action} e387{said}{comma} aligned: 61 points"));
+            }
         }
-        assert_eq!(airfoil_status("Imported with care", "e387", "61 points"), "Imported e387 with care: 61 points");
-        let v = LoadVerb::parse("Pasted with 1 of 3 corrections, aligned").unwrap();
-        assert_eq!(v, LoadVerb { action: "pasted", corrections: "some", made: 1, all: 3, placed: "aligned" });
     }
 
     #[test]
     fn the_airfoil_status_is_one_german_sentence() {
         let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(airfoil_status("Loaded", "e387", "61 Punkte"), "e387 geladen: 61 Punkte");
-        assert_eq!(airfoil_status("Pasted with 1 of 3 corrections, aligned", "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt, ausgerichtet: 61 Punkte");
-        assert_eq!(airfoil_status("Created aligned", "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
-        assert_eq!(airfoil_status("Loaded as read", "e387", "61 Punkte"), "e387 ohne Korrekturen geladen: 61 Punkte");
-    }
-
-    /// The load window says how an airfoil loads in the window's language:
-    /// the status still reads it, one whole sentence.
-    #[test]
-    fn the_load_windows_own_words_are_read_in_german() {
-        let _de = ThreadLocale::new(Locale::De);
-        let verb = |action: &str, corrections: &str, placed: &str, made: usize, all: usize| {
-            let args = [("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())];
-            format!("{action} {}", i18n::tf("dialogs-load-how", &args))
-        };
-        assert_eq!(airfoil_status(&verb("Loaded", "all", "aligned", 2, 2), "e387", "61 Punkte"), "e387 mit allen 2 Korrekturen geladen, ausgerichtet: 61 Punkte");
-        assert_eq!(airfoil_status(&verb("Pasted", "some", "none", 1, 3), "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt: 61 Punkte");
-        assert_eq!(airfoil_status(&verb("Created", "none", "aligned", 0, 0), "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
-        assert_eq!(airfoil_status(&verb("Loaded", "as-read", "aligned", 0, 2), "e387", "61 Punkte"), "e387 ohne Korrekturen geladen, ausgerichtet: 61 Punkte");
-        assert_eq!(airfoil_status(&verb("Loaded", "its", "none", 1, 1), "e387", "61 Punkte"), "e387 mit seiner Korrektur geladen: 61 Punkte");
+        for (loading, name, said) in [
+            (how(Origin::Loaded, 0, 0, false), "e387", "e387 geladen: 61 Punkte"),
+            (how(Origin::Pasted, 1, 3, true), "t", "t mit 1 von 3 Korrekturen eingefügt, ausgerichtet: 61 Punkte"),
+            (how(Origin::Pasted, 1, 3, false), "t", "t mit 1 von 3 Korrekturen eingefügt: 61 Punkte"),
+            (how(Origin::Created, 0, 0, true), "NACA 2412", "NACA 2412 erstellt, ausgerichtet: 61 Punkte"),
+            (how(Origin::Loaded, 0, 2, false), "e387", "e387 ohne Korrekturen geladen: 61 Punkte"),
+            (how(Origin::Loaded, 0, 2, true), "e387", "e387 ohne Korrekturen geladen, ausgerichtet: 61 Punkte"),
+            (how(Origin::Loaded, 2, 2, true), "e387", "e387 mit allen 2 Korrekturen geladen, ausgerichtet: 61 Punkte"),
+            (how(Origin::Loaded, 1, 1, false), "e387", "e387 mit seiner Korrektur geladen: 61 Punkte"),
+        ] {
+            assert_eq!(airfoil_status(loading, name, "61 Punkte"), said);
+        }
     }
 
     #[test]
@@ -2865,7 +2813,7 @@ mod i18n_tests {
     fn every_text_is_a_message() {
         let _p = ThreadLocale::pseudo();
         let texts = [
-            airfoil_status("Pasted with its correction, aligned", "t", "61"),
+            airfoil_status(how(Origin::Pasted, 1, 1, true), "t", "61"),
             cannot_open_type(".txt"),
             not_an_airfoil("a.txt"),
             no_airfoils_in("uiuc"),

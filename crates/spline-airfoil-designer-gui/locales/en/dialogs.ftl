@@ -19,35 +19,6 @@ dialogs-load = Load
 dialogs-airfoil-not-loaded = Cancelled: the airfoil was not loaded
 dialogs-airfoils-not-loaded = Cancelled: the airfoils were not loaded
 
-# What the status line says after the verb as an airfoil loads ("Loaded
-# e387 with all 2 corrections, aligned: ..."). $corrections: none,
-# as-read, its (the one correction of one), all, some ($made of $all);
-# $placed: none, aligned. Never both none.
-dialogs-load-how =
-    { $corrections ->
-        [as-read]
-            { $placed ->
-                [aligned] as read, aligned
-               *[none] as read
-            }
-        [its]
-            { $placed ->
-                [aligned] with its correction, aligned
-               *[none] with its correction
-            }
-        [all]
-            { $placed ->
-                [aligned] with all { $all } corrections, aligned
-               *[none] with all { $all } corrections
-            }
-        [some]
-            { $placed ->
-                [aligned] with { $made } of { $all } corrections, aligned
-               *[none] with { $made } of { $all } corrections
-            }
-       *[none] aligned
-    }
-
 dialogs-align = Normalize and align to data
 dialogs-align-tip =
     Show the airfoil with its leading edge at (0, 0) and its trailing edge at (1, 0): moved, turned level and scaled to chord 1.

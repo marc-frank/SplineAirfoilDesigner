@@ -22,6 +22,7 @@ use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
 
+use crate::actions::{Loading, Origin};
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
 use crate::overlays::quantity_names;
@@ -167,7 +168,7 @@ pub struct ReadReport {
     pub filename: String,
     pub name: String,
     pub path: String,
-    pub verb: String,
+    pub origin: Origin,
     /// Every point read, where it shows with the corrections and the
     /// alignment chosen ([`ParsedAirfoil::placement`]), and the points kept
     /// there: worked out again when either changes.
@@ -189,13 +190,13 @@ impl ReadReport {
     /// The load window's report of `parsed`, read from `source`, placed as
     /// it was read.
     #[cfg(test)]
-    pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) -> Self {
-        Self::placed_in(parsed, source, filename, name, path, verb, false)
+    pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, origin: Origin) -> Self {
+        Self::placed_in(parsed, source, filename, name, path, origin, false)
     }
 
     /// The load window's report of `parsed`, read from `source`, to load
     /// aligned to its data with `align`.
-    pub fn placed_in(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str, align: bool) -> Self {
+    pub fn placed_in(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, origin: Origin, align: bool) -> Self {
         let mut report = ReadReport {
             source: source.to_string(),
             accept: vec![true; parsed.cleanup.findings.len()],
@@ -206,7 +207,7 @@ impl ReadReport {
             filename: filename.to_string(),
             name: name.to_string(),
             path: path.to_string(),
-            verb: verb.to_string(),
+            origin,
             placed: PlacedPoints::default(),
         };
         report.place();
@@ -253,7 +254,7 @@ impl ReadReport {
     pub fn title(&self) -> &'static str {
         if self.has_mistakes() {
             i18n::s("dialogs-read-title-mistakes")
-        } else if self.verb == "Pasted" {
+        } else if self.origin == Origin::Pasted {
             i18n::s("dialogs-read-title-paste")
         } else {
             i18n::s("dialogs-read-title-open")
@@ -351,44 +352,10 @@ impl ReadReport {
         self.view.follow = false;
     }
 
-    /// The status verb for the corrections chosen and the alignment:
-    /// "Loaded with all 2 corrections, aligned", "Pasted as read"
-    /// ([`status_verb`]).
-    fn verb(&self) -> String {
-        status_verb(&self.verb, self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.align)
+    /// How it loads with the corrections chosen and the alignment.
+    fn loading(&self) -> Loading {
+        Loading { origin: self.origin, made: self.accept.iter().filter(|a| **a).count(), all: self.accept.len(), aligned: self.align }
     }
-}
-
-/// The status verb `App::set_airfoil` takes apart, in every language the
-/// same English: the verb ("Loaded", "Pasted", "Created"), then how the
-/// airfoil loads with `made` of its `all` corrections, aligned or not
-/// ([`load_how`]). The status line it makes of it is one message in the
-/// window's language.
-fn status_verb(verb: &str, made: usize, all: usize, align: bool) -> String {
-    let how = i18n::english(|| load_how(made, all, align));
-    if how.is_empty() {
-        verb.to_string()
-    } else {
-        format!("{verb} {how}")
-    }
-}
-
-/// How an airfoil loads with `made` of its `all` corrections, aligned or
-/// not, one message: the corrections chosen and the alignment ("with all 2
-/// corrections, aligned", "as read"), or nothing.
-fn load_how(made: usize, all: usize, align: bool) -> String {
-    let corrections = match made {
-        _ if all == 0 => "none",
-        0 => "as-read",
-        1 if all == 1 => "its",
-        m if m == all => "all",
-        _ => "some",
-    };
-    let placed = if align { "aligned" } else { "none" };
-    if (corrections, placed) == ("none", "none") {
-        return String::new();
-    }
-    i18n::tf("dialogs-load-how", &[("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())])
 }
 
 /// The load window's title for several files.
@@ -1603,7 +1570,7 @@ impl App {
                         crate::actions::keep_load_align(&mut self.store, r.align);
                         let (coordinates, precision) = r.take_loads();
                         let outline = Outline { coordinates, filename: std::mem::take(&mut r.filename), name: std::mem::take(&mut r.name), precision };
-                        self.set_airfoil(outline, &r.path, &r.verb(), r.align);
+                        self.set_airfoil(outline, &r.path, r.loading());
                         return;
                     }
                 }
@@ -3120,7 +3087,7 @@ mod tests {
 mod language_tests {
     //! The dialogs' texts in the languages: English as it always was,
     //! German whole, and nothing that bypasses the catalog.
-    use super::{around_name, chord_words, decode, load_how, points_note, status_verb, NAME_SLOT};
+    use super::{around_name, chord_words, decode, points_note, NAME_SLOT};
     use crate::i18n::{self, Locale, ThreadLocale};
     use spline_airfoil_designer::Vec2;
 
@@ -3130,32 +3097,9 @@ mod language_tests {
         [(1.0, rise), (0.5, 0.05), (0.0, 0.0), (0.5, -0.05), (1.0, rise)].iter().map(|&(x, y)| Vec2::new(chord * x, chord * y)).collect()
     }
 
-    /// The status words of a load as they were glued before they were one
-    /// message: the English the window has always shown.
-    fn old_how(made: usize, all: usize, align: bool) -> String {
-        let corrections = match made {
-            _ if all == 0 => String::new(),
-            0 => " as read".to_string(),
-            1 if all == 1 => " with its correction".to_string(),
-            m if m == all => format!(" with all {all} corrections"),
-            m => format!(" with {m} of {all} corrections"),
-        };
-        let placed = if align { "aligned" } else { "" };
-        let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
-        let space = if placed.is_empty() { "" } else { " " };
-        format!("{corrections}{comma}{space}{placed}").trim_start().to_string()
-    }
-
-    const CASES: [(usize, usize); 7] = [(0, 0), (0, 1), (1, 1), (0, 3), (2, 3), (3, 3), (1, 2)];
-
     #[test]
-    fn the_load_words_read_in_english_as_they_always_did() {
+    fn the_dialog_texts_read_in_english_as_they_always_did() {
         let _en = ThreadLocale::new(Locale::En);
-        for (made, all) in CASES {
-            for f in [false, true] {
-                assert_eq!(load_how(made, all, f), old_how(made, all, f), "{made} of {all}, aligned {f}");
-            }
-        }
         assert_eq!(points_note(81), "161 points in all, closer toward the leading and trailing edges");
         assert_eq!(points_note(1), "1 point in all, closer toward the leading and trailing edges");
         assert_eq!(around_name("dialogs-reading", &[("name", NAME_SLOT.into())]), ("Reading ".to_string(), String::new()));
@@ -3165,29 +3109,12 @@ mod language_tests {
         assert_eq!(chord_words(&outline(250.0, 0.0)), "The chord is 250 long and level.");
     }
 
-    /// The status verb the load window hands `App::set_airfoil` is the
-    /// same English in every language: the status takes it apart and says
-    /// it as one message in the window's language.
-    #[test]
-    fn the_status_verb_stays_english_to_be_taken_apart() {
-        let english = {
-            let _en = ThreadLocale::new(Locale::En);
-            status_verb("Loaded", 1, 2, true)
-        };
-        assert_eq!(english, "Loaded with 1 of 2 corrections, aligned");
-        let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(status_verb("Loaded", 1, 2, true), english);
-        assert_eq!(status_verb("Pasted", 0, 0, false), "Pasted");
-    }
-
     #[test]
     fn the_dialog_texts_read_in_german() {
         let _de = ThreadLocale::new(Locale::De);
         assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % Dicke.");
         assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % Dicke.");
         assert_eq!(points_note(1), "1 Punkt insgesamt, zur Vorder- und Hinterkante hin dichter");
-        assert_eq!(load_how(2, 3, true), "mit 2 von 3 Korrekturen, ausgerichtet");
-        assert_eq!(load_how(0, 0, true), "ausgerichtet");
         let (before, after) = around_name("dialogs-reading-files", &[("count", i18n::count(3)), ("files", NAME_SLOT.into())]);
         assert_eq!((before.as_str(), after.as_str()), ("", " werden gelesen"));
     }
@@ -3202,11 +3129,6 @@ mod language_tests {
             assert_eq!(leftover(&decode(code)), "", "{code}");
         }
         assert_eq!(leftover(&points_note(81)), "");
-        for (made, all) in CASES {
-            for f in [false, true] {
-                assert_eq!(leftover(&load_how(made, all, f)), "", "{made} of {all}, aligned {f}");
-            }
-        }
         assert_eq!(leftover(&chord_words(&outline(1.0, 0.0))), "");
         assert_eq!(leftover(&chord_words(&outline(1.0, 0.1))), "");
         assert_eq!(leftover(&chord_words(&[])), "");
