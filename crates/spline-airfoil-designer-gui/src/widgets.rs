@@ -1225,16 +1225,6 @@ pub struct NumberFormat<'a> {
     pub step: &'a dyn Fn(f64, i32) -> f64,
 }
 
-/// Whether the edge at `x` of a resizable panel spanning `rect` was
-/// double-clicked this frame.
-pub fn edge_double_clicked(ctx: &egui::Context, rect: egui::Rect, x: f32) -> bool {
-    let grab = ctx.global_style().interaction.resize_grab_radius_side;
-    ctx.input(|i| {
-        i.pointer.button_double_clicked(egui::PointerButton::Primary)
-            && i.pointer.interact_pos().is_some_and(|p| (p.x - x).abs() <= grab && rect.y_range().contains(p.y))
-    })
-}
-
 /// Normalize browser wheel distances to the default three-line notch.
 /// Chrome on Windows sends 100 pixels for three lines. At one line per
 /// notch it sends a third of that, preserving the user's scroll speed.

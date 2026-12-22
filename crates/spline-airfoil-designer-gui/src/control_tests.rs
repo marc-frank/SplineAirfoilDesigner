@@ -11,7 +11,7 @@ use crate::mixing_tests::tooltips_at;
 use crate::log::column_label;
 use crate::runs::{column_named, XAxis};
 use crate::theme::size;
-use crate::ui_tests::{click_at, finish, harness_of, key, naca_airfoils, rects_of, three_airfoils};
+use crate::ui_tests::{click_at, double_click_at, drag, finish, harness_of, key, naca_airfoils, rects_of, three_airfoils};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -357,6 +357,38 @@ fn the_spline_list_shows_the_group_mixed() {
         }
         key(&mut h, egui::Key::Escape, NONE);
         h.run_steps(3);
+    }
+}
+
+/// A double-click in a dialog drawn over the edge of the left column is
+/// the dialog's: the column keeps its width, in both modes. On the edge
+/// itself it puts the default width back. Review finding 135.
+#[test]
+fn a_double_click_over_the_columns_edge_is_the_dialogs() {
+    for mode in [Mode::Fitting, Mode::Mixing] {
+        let mut h = harness_of(900.0, 700.0);
+        h.run_steps(3);
+        h.state_mut().set_mode(mode);
+        h.run_steps(3);
+        let column = |h: &Harness<'static, App>| h.state().mix.column_rect.filter(|_| mode == Mode::Mixing).unwrap_or(h.state().sidebar_rect);
+        let default = column(&h).width();
+        let edge = column(&h).right();
+        drag(&mut h, egui::pos2(edge, 350.0), egui::pos2(edge + 40.0, 350.0));
+        h.run_steps(2);
+        let (wide, edge) = (column(&h).width(), column(&h).right());
+        assert!(wide > default + 20.0, "{mode:?}: {wide} over {default}");
+        h.state_mut().on_new_naca();
+        h.run_steps(4);
+        let layer = h.ctx.layer_id_at(egui::pos2(edge, 350.0)).expect("a layer");
+        assert_ne!(layer.order, egui::Order::Background, "{mode:?}: the dialog over the edge");
+        double_click_at(&mut h, edge, 350.0);
+        h.run_steps(4);
+        assert_eq!(column(&h).width(), wide, "{mode:?}: the column keeps its width");
+        h.state_mut().dialog = None;
+        h.run_steps(4);
+        double_click_at(&mut h, edge, 350.0);
+        h.run_steps(4);
+        assert_eq!(column(&h).width(), default, "{mode:?}: the default width");
     }
 }
 

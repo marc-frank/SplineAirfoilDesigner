@@ -655,21 +655,8 @@ impl App {
         });
         self.settings_rows = rows;
         let rect = shown.response.rect;
-        // egui's grab on the column's edge takes the keys too: it shows
-        // them as the app's rules do, the edge line in the edge grey.
-        let grab = ui.ctx().memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id)).filter(|r| {
-            r.sense.senses_drag() && r.rect.width() <= 2.0 * size::GRAB && r.rect.x_range().contains(rect.right()) && r.rect.y_range().contains(rect.center().y)
-        });
-        if grab.is_some() {
-            ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge));
-        }
         self.sidebar_rect = rect;
-        self.remember_width(ui.ctx(), "panels/sidebar_width", rect.width());
-        // Double-clicking the edge puts the default width back.
-        if widgets::edge_double_clicked(ui.ctx(), rect, rect.right()) {
-            self.reset_sidebar = true;
-            ui.ctx().request_repaint();
-        }
+        self.column_edge(ui, rect);
         // The top row's icon clicked, now that the fields have taken what
         // was typed into them: what it sets is not written over by a field,
         // and the frame drawn next, at once, shows it.

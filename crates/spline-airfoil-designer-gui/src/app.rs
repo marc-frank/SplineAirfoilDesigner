@@ -798,15 +798,27 @@ impl App {
         self.before = self.settings.clone();
     }
 
-    /// Keeps a side panel's width between sessions, once the mouse lets go
-    /// of its edge (not on every frame of a drag).
-    pub fn remember_width(&mut self, ctx: &egui::Context, key: &str, width: f32) {
-        if ctx.input(|i| i.pointer.any_down()) || width <= 0.0 {
-            return;
+    /// The right edge of the left column, just drawn over `rect` in `ui`
+    /// (the settings or the mix, one egui panel): its width is kept once
+    /// the pointer is up, a double-click on egui's handle there puts the
+    /// default width back, and the handle shows the keys by the edge line in
+    /// the edge grey.
+    pub fn column_edge(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        let ctx = ui.ctx();
+        let stored = self.store.float("panels/sidebar_width", -1.0) as f32;
+        if !ctx.input(|i| i.pointer.any_down()) && rect.width() > 0.0 && (stored - rect.width()).abs() > 0.5 {
+            self.store.set_float("panels/sidebar_width", f64::from(rect.width()));
         }
-        let stored = self.store.float(key, -1.0) as f32;
-        if (stored - width).abs() > 0.5 {
-            self.store.set_float(key, f64::from(width));
+        // The id egui's panel gives its handle.
+        let Some(handle) = ctx.read_response(ui.make_persistent_id("sidebar").with("__resize")) else { return };
+        if handle.has_focus() {
+            ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(crate::theme::Line::Thin.width(), self.palette.edge));
+        }
+        // Not the handle's own double-click: the log's rows, over its outer
+        // half, take the clicks there. A dialog over it has the pointer.
+        if handle.contains_pointer() && ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+            self.reset_sidebar = true;
+            ctx.request_repaint();
         }
     }
 
