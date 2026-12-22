@@ -1314,7 +1314,8 @@ impl App {
     /// which every click is outside of). A click in the log takes the keys
     /// from the report's Points table and gives the log its keys again; a
     /// click elsewhere leaves them there (a word selected in the report is
-    /// what Ctrl+C copies). Esc returns the keys to the log (Logbook
+    /// what Ctrl+C copies), and one in a menu, a drop-down or a modal
+    /// dialog changes nothing. Esc returns the keys to the log (Logbook
     /// section 7.4, Keys), from a field that gives them up or a word
     /// selected in the report.
     pub(crate) fn log_takes_keys(&mut self, ctx: &egui::Context, rect: Rect) {
