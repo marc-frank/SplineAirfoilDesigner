@@ -182,8 +182,9 @@ press Z, to go there."), and a click on it goes there. Where Z has no
 worst point the status line says why (no airfoil, a fit running, a fit
 that failed, no fit yet). While the profile is zoomed away from its
 autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro
-pencil on a sheet halo 6 points right of the autoscale icon. A junction
-out of view has no chip.
+pencil on a sheet halo 6 points right of the autoscale icon. Both are
+drawn over the grid and the marks, and a junction's chip keeps clear of
+them where it has room. A junction out of view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, compared runs, curve, knots, junctions, curvature

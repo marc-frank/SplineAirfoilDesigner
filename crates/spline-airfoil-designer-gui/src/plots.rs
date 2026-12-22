@@ -407,13 +407,9 @@ fn autoscale_rect(frame: Rect) -> Rect {
     Rect::from_min_size(egui::pos2(frame.left() + 4.0, frame.bottom() - 4.0 - side), EVec2::splat(side))
 }
 
-/// The autoscale button in the lower left corner of `frame`; true when
-/// clicked.
-fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
+/// The autoscale button's look, in the lower left corner of `frame`.
+fn paint_autoscale(ui: &Ui, p: &Palette, frame: Rect, response: &Response) {
     let rect = autoscale_rect(frame);
-    let response = ui.interact(rect, ui.make_persistent_id((id, "autoscale")), egui::Sense::click());
-    // With the keys, Enter presses it, not a dialog's default button.
-    crate::widgets::answers_enter(ui, &response);
     let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
     let fill = if response.hovered() { p.raised } else { p.field };
     ui.painter().rect_filled(rect, radius, fill);
@@ -421,10 +417,6 @@ fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     let border = if response.hovered() || response.has_focus() { p.edge } else { p.rule };
     ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     Glyph::Autoscale.paint(ui.painter(), rect.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response.on_hover_text(crate::i18n::s("plot-autoscale-tip")).clicked()
 }
 
 /// The zoom readout for a view `factor` times narrower than its
@@ -687,13 +679,14 @@ pub fn show_plot(
         view.autoscale();
         ui.ctx().request_repaint();
     }
+    let transform = response.transform;
+    let frame = *transform.frame();
     // Zoomed or panned: the autoscale button in the plot's lower left
     // corner, as pyqtgraph's "A".
     #[cfg(test)]
     {
         view.autoscale_at = (!view.follow).then(|| autoscale_rect(frame).center());
     }
-    let transform = response.transform;
     let bounds = *transform.bounds();
     // Beside it, how far the view is zoomed against its autoscaled span.
     if view.follow {
@@ -704,20 +697,27 @@ pub fn show_plot(
     {
         view.zoom_readout = readout.clone();
     }
-    if !view.follow && autoscale_button(ui, p, id, frame) {
-        view.autoscale();
-        ui.ctx().request_repaint();
-    }
-    if let Some(text) = readout.filter(|_| !view.follow) {
+    // Both take their place and the click now and are drawn over the grid
+    // and the marks, which come after.
+    let button = (!view.follow).then(|| {
+        let response = ui.interact(autoscale_rect(frame), ui.make_persistent_id((id, "autoscale")), egui::Sense::click());
+        // With the keys, Enter presses it, not a dialog's default button.
+        crate::widgets::answers_enter(ui, &response);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::s("plot-autoscale-tip"));
+        if response.clicked() {
+            view.autoscale();
+            ui.ctx().request_repaint();
+        }
+        response
+    });
+    const HALO: EVec2 = EVec2::new(2.0, 1.0);
+    let readout = readout.filter(|_| !view.follow).map(|text| {
         let galley = ui.painter().layout_no_wrap(text, egui::FontId::proportional(typeface::MICRO), p.pencil);
         let icon = autoscale_rect(frame);
-        let halo = EVec2::new(2.0, 1.0);
-        let rect = Rect::from_min_size(egui::pos2(icon.right() + size::ZOOM_READOUT_GAP, icon.center().y - galley.size().y / 2.0), galley.size()).expand2(halo);
-        let painter = ui.painter().with_clip_rect(frame);
-        painter.rect_filled(rect, 0.0, p.sheet);
-        painter.galley(rect.min + halo, galley, p.pencil);
-    }
-    let frame = *transform.frame();
+        let at = egui::pos2(icon.right() + size::ZOOM_READOUT_GAP, icon.center().y - galley.size().y / 2.0);
+        (Rect::from_min_size(at, galley.size()).expand2(HALO), galley)
+    });
+    let corner = button.iter().map(|b| b.rect).chain(readout.iter().map(|(r, _)| *r)).fold(Rect::NOTHING, Rect::union);
     #[cfg(test)]
     {
         view.shown = Some(bounds);
@@ -765,8 +765,16 @@ pub fn show_plot(
         painter.hline(frame.x_range(), y.round() + 0.5, grid);
     }
 
-    let canvas = Canvas { painter: ui.painter_at(frame), transform, log_x, log_y };
+    let canvas = Canvas { painter: ui.painter_at(frame), transform, log_x, log_y, corner };
     paint(&canvas);
+    if let Some(response) = &button {
+        paint_autoscale(ui, p, frame, response);
+    }
+    if let Some((rect, galley)) = readout {
+        let painter = ui.painter_at(frame);
+        painter.rect_filled(rect, 0.0, p.sheet);
+        painter.galley(rect.min + HALO, galley, p.pencil);
+    }
 
     // Axis lines, tick labels and axis labels.
     let painter = ui.painter_at(outer);
@@ -966,6 +974,9 @@ pub struct Canvas {
     transform: PlotTransform,
     log_x: bool,
     log_y: bool,
+    /// What the autoscale button and the zoom readout, drawn over the
+    /// items, cover (nothing while the view follows the data).
+    corner: Rect,
 }
 
 /// Marker shapes.
@@ -2139,7 +2150,8 @@ impl MainPlot {
 
     /// The junctions of a chain of more than one section: an ink tick
     /// across the curve at each, and its chip out along the normal, slid
-    /// along the curve (by up to 24) until it covers no data point.
+    /// along the curve (by up to 24) until it covers no data point and is
+    /// clear of the autoscale button and the zoom readout.
     fn paint_junctions(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, data: &[Pos2]) -> Vec<(Rect, String, String, bool)> {
         let mut chips = Vec::new();
         if self.curves.len() < 2 {
@@ -2178,8 +2190,8 @@ impl MainPlot {
                 u.iter().filter_map(|&t| c.screen(xy(&curve.point(t)))).collect()
             };
             let (back, ahead) = (path(before, true), path(after, false));
-            // Out along the normal, slid along the curve until it covers no
-            // data point; where the outside has no room in the frame (the
+            // Out along the normal, slid along the curve until it is clear
+            // of the data points and the plot's corner; where the outside has no room in the frame (the
             // nose at its left edge), inside the outline; else pushed into
             // the frame.
             let inside = c.frame().shrink(size::CONTROL_GAP);
@@ -2205,7 +2217,7 @@ impl MainPlot {
                 );
                 rect.translate(shift)
             };
-            let clear = |r: &Rect| !data.iter().any(|q| r.expand(size::DATA_RING / 2.0).contains(*q));
+            let clear = |r: &Rect| !r.intersects(c.corner) && !data.iter().any(|q| r.expand(size::DATA_RING / 2.0).contains(*q));
             let step = size::CHIP_SLIDE / 4.0;
             let slide = |reach: i32| -> Vec<f32> { (0..=reach).flat_map(|i| [i as f32 * step, -(i as f32) * step]).collect() };
             let offsets = slide(4);
