@@ -273,7 +273,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   (`trace::channel_range`); remembered (`panels/trace_height`), a
   double-click gives the steps back. A channel turned off leaves the
   other at that height.
-  Where it does not fit it is a Trace tab of the title row, after
+  Where it does not fit it is a Trace tab of the title row (once it fits
+  again the sheet, in Mixing too, is back on the profile), after
   Profile (Profile | Trace | Report | Points), and takes all of the sheet
   there, its channels sharing the height down to the axis row (with no
   rule).

@@ -11,9 +11,9 @@ use spline_airfoil_designer::models::ToleranceMetric;
 
 use crate::app::{App, Command};
 use crate::menu::{self, Menu};
-use crate::plots::{ProfileFacts, Swatch, WorstPoint};
-use crate::trace::{Channel, Corridor, State, TraceFacts};
-use crate::theme::{size, typeface, Glyph};
+use crate::plots::{MainPlot, ProfileFacts, Swatch, WorstPoint};
+use crate::trace::{Channel, Corridor, Probe, State, Trace, TraceFacts};
+use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
 use crate::i18n;
@@ -25,6 +25,103 @@ use crate::i18n;
 /// The empty window's one line.
 #[cfg_attr(not(test), allow(dead_code))]
 pub const INVITATION: &str = "Start with an airfoil";
+
+/// The title row of a sheet, of either view: the frame's fill, the icons
+/// of the right `end` first, so that the texts at the left take what they
+/// leave. Returns where those go and how wide they may be.
+pub(crate) fn title_frame(ui: &mut Ui, p: &Palette, rect: Rect, end: impl FnOnce(&mut Ui)) -> (Ui, f32) {
+    ui.painter().rect_filled(rect, 0.0, p.frame);
+    let inner = rect.shrink2(egui::vec2(size::INSET, 2.0));
+    let mut row = ui.new_child(egui::UiBuilder::new().id_salt("title_row").max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+    row.set_clip_rect(rect.intersect(ui.clip_rect()));
+    row.spacing_mut().item_spacing.x = size::LABEL_GAP;
+    let right = row.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        end(ui);
+        ui.min_rect().width()
+    });
+    let room = (inner.width() - right.inner - size::LABEL_GAP).max(0.0);
+    let left = Rect::from_min_size(inner.min, egui::vec2(room, inner.height()));
+    (row.new_child(egui::UiBuilder::new().max_rect(left).layout(Layout::left_to_right(Align::Center))), room)
+}
+
+/// The name in a sheet's title row, in Title Bold, cut short past `room`.
+pub(crate) fn title_name(ui: &mut Ui, p: &Palette, name: String, room: f32) -> egui::Response {
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate())
+    })
+    .inner
+}
+
+/// The tabs of a sheet's title row: Trace where the trace does not fit
+/// (`trace_tab`), Report and Points while the report column is folded,
+/// after Profile; none where the profile is alone.
+pub(crate) fn sheet_tabs(trace_tab: bool, folded: bool) -> Vec<usize> {
+    let tabs: Vec<usize> = TAB_IDS.into_iter().filter(|t| match *t { TAB_TRACE => trace_tab, TAB_REPORT | TAB_POINTS => folded, _ => true }).collect();
+    if tabs.len() > 1 { tabs } else { vec![] }
+}
+
+fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
+    tabs.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect()
+}
+
+/// The room the `tabs` take after the texts, with the gap before them.
+pub(crate) fn sheet_tabs_width(ui: &Ui, tabs: &[usize]) -> f32 {
+    if tabs.is_empty() { 0.0 } else { widgets::caption_tabs_width(ui, &sheet_tab_names(tabs)) + size::LABEL_GAP }
+}
+
+/// The profile, the legend strip under it and, where it has `channels`, the
+/// trace at the bottom of `below`, the sheet under its title row, of either
+/// view.
+pub(crate) fn profile_rects(below: Rect, channels: &[(Channel, f32)], regions: &mut Regions) -> (Rect, Rect, Option<Rect>) {
+    let strip = size::BAR_HEIGHT.min(below.height());
+    let trace = crate::trace::height(channels);
+    let profile = below.with_max_y(below.bottom() - strip - trace);
+    let legend = Rect::from_x_y_ranges(below.x_range(), profile.bottom()..=profile.bottom() + strip);
+    regions.profile = profile;
+    regions.legend = legend;
+    (profile, legend, (trace > 0.0).then(|| below.with_min_y(legend.bottom())))
+}
+
+/// A view's profile in `rect`, with its probe's ring: the pointer on a data
+/// point or the curve moves the probe, a click there pins it (in Fitting it
+/// also selects the point in the Points tab).
+pub(crate) fn show_profile(ui: &mut Ui, p: &Palette, rect: Rect, (plot, probe, trace): (&mut MainPlot, &mut Probe, &Trace), zoom_ms: u64, facts: &ProfileFacts) {
+    let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("profile").max_rect(rect).layout(Layout::top_down(Align::Min)));
+    inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let at = probe.shown().filter(|i| *i < plot.data_len());
+    plot.probe = at.map(|i| plot.point_of(i));
+    plot.probe_pinned = at.is_some() && at == probe.pinned();
+    plot.show(&mut inside, p, zoom_ms, facts);
+    if let Some(i) = plot.drawn.probe_hover {
+        probe.hovered(i);
+    }
+    if plot.drawn.probe_clicked {
+        probe.choose(plot.drawn.probe_hover.map(|i| (i, trace.station_of(i, plot))));
+    }
+}
+
+/// The width of an empty sheet's invitation in `rect`.
+pub(crate) fn invitation_width(rect: Rect) -> f32 {
+    size::INVITATION_WIDTH.min(rect.width() - 2.0 * size::INSET).max(0.0)
+}
+
+/// An empty sheet's invitation, of either view: a block `height` tall
+/// centred on `rect`, which it fills, begun with its `heading`. Returns
+/// where the rest goes.
+pub(crate) fn invitation_block(ui: &mut Ui, p: &Palette, rect: Rect, heading: &str, height: f32) -> Ui {
+    ui.painter().rect_filled(rect, 0.0, p.sheet);
+    let width = invitation_width(rect);
+    let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
+    let block = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, top), egui::vec2(width, height));
+    let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("invitation").max_rect(block).layout(Layout::top_down(Align::Min)));
+    inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+    inside.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+    inside.label(RichText::new(heading).size(typeface::DISPLAY).color(p.ink));
+    inside.add_space(size::INSET - size::CONTROL_GAP);
+    inside
+}
 
 /// The recent files the empty window offers.
 const RECENT_SHOWN: usize = 5;
@@ -328,6 +425,20 @@ impl App {
         vec![(Channel::Curvature, channels.iter().map(|c| c.1).sum())]
     }
 
+    /// The trace of a sheet `sheet` tall, of either view: its channels as
+    /// drawn, and how many the rule above it sets the height of; whether it
+    /// is a tab, which `regions` are told. The Trace tab gone, the sheet is
+    /// back on the profile.
+    pub(crate) fn sheet_trace(&mut self, sheet: f32, regions: &mut Regions) -> (Vec<(Channel, f32)>, usize) {
+        let (channels, trace_tab) = self.trace_channels(sheet);
+        regions.trace_tab = trace_tab;
+        if self.sheet_tab == TAB_TRACE && !trace_tab {
+            self.sheet_tab = TAB_PROFILE;
+        }
+        let sized = channels.len();
+        (self.drawn_channels(channels), sized)
+    }
+
     /// The report column's width in a sheet `sheet` wide, in a window
     /// `window` wide; none where it does not fit. Its default is 280, or
     /// 320 in windows of 1440 and more. It shows while the smaller of the
@@ -385,18 +496,13 @@ impl App {
         };
         let title = Rect::from_min_size(left.min, egui::vec2(left.width(), size::BAR_HEIGHT.min(left.height())));
         regions.title = title;
-        let (channels, trace_tab) = self.trace_channels(rect.height());
-        // The rule above the trace sets the height of as many as there are.
-        let sized = channels.len();
-        let channels = self.drawn_channels(channels);
-        regions.trace_tab = trace_tab;
+        let (channels, sized) = self.sheet_trace(rect.height(), regions);
         // A tab that is gone shows the profile.
-        let report_tab = matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS);
-        if (report_tab && column.is_some()) || (self.sheet_tab == TAB_TRACE && !trace_tab) {
+        if column.is_some() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.sheet_tab = TAB_PROFILE;
         }
         let title_span = crate::perf::span("title_row");
-        self.title_row(ui, title, column.is_none(), fits.is_some(), trace_tab);
+        self.title_row(ui, title, column.is_none(), fits.is_some(), regions.trace_tab);
         drop(title_span);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
@@ -427,12 +533,7 @@ impl App {
             self.invitation(ui, below);
             return;
         }
-        let strip = size::BAR_HEIGHT.min(below.height());
-        let trace_height = crate::trace::height(&channels);
-        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip - trace_height));
-        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), egui::pos2(below.right(), profile.bottom() + strip));
-        regions.profile = profile;
-        regions.legend = legend;
+        let (profile, legend, trace) = profile_rects(below, &channels, regions);
         let facts_span = crate::perf::span("profile_facts");
         let tolerance = self.profile_tolerance();
         let facts = self.profile_facts(tolerance);
@@ -448,24 +549,9 @@ impl App {
                 regions.notice = self.floating_notice(ui, profile);
                 self.main_plot.notice = regions.notice;
             }
-            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
-            inside.set_clip_rect(profile.intersect(ui.clip_rect()));
-            // The probe's ring, where the probe stands.
-            let at = self.probe.shown().filter(|i| *i < self.main_plot.data_len());
-            self.main_plot.probe = at.map(|i| self.main_plot.point_of(i));
-            self.main_plot.probe_pinned = at.is_some() && at == self.probe.pinned();
             let profile_span = crate::perf::span("profile");
-            self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts);
+            show_profile(ui, &p, profile, (&mut self.main_plot, &mut self.probe, &self.trace), self.zoom_ms, &facts);
             drop(profile_span);
-            // The pointer on a data point or the curve moves the probe;
-            // a click selects that point across all three views.
-            if let Some(i) = self.main_plot.drawn.probe_hover {
-                self.probe.hovered(i);
-            }
-            if self.main_plot.drawn.probe_clicked {
-                let at = self.main_plot.drawn.probe_hover.map(|i| (i, self.trace.station_of(i, &self.main_plot)));
-                self.probe.choose(at);
-            }
             // A compared run's line under the pointer: its row in the log
             // has the hover fill; a click shows it.
             let hover = self.main_plot.drawn.compared_hover;
@@ -483,8 +569,7 @@ impl App {
         let legend_span = crate::perf::span("legend");
         self.legend_strip(ui, legend, false);
         drop(legend_span);
-        if trace_height > 0.0 {
-            let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
+        if let Some(trace) = trace {
             let facts = self.trace_facts(facts);
             self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
         } else {
@@ -656,15 +741,7 @@ impl App {
     /// the icon that shows a hidden report column where it fits.
     fn title_row(&mut self, ui: &mut Ui, rect: Rect, folded: bool, column_fits: bool, trace_tab: bool) {
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect, 0.0, p.frame);
-        let mut row = ui.new_child(
-            egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)),
-        );
-        row.set_clip_rect(rect.intersect(ui.clip_rect()));
-        row.spacing_mut().item_spacing.x = size::LABEL_GAP;
-        // The right end first, so the texts at the left take what it leaves.
-        let right = row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        let (mut left, room) = title_frame(ui, &p, rect, |ui| {
             if folded
                 && !self.report_column
                 && column_fits
@@ -679,16 +756,8 @@ impl App {
             if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
                 self.stop_comparing();
             }
-            ui.min_rect().width()
         });
         let gap = size::LABEL_GAP;
-        let room = (rect.width() - 2.0 * size::INSET - right.inner - gap).max(0.0);
-        let mut left = row.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_size(row.max_rect().min, egui::vec2(room, row.max_rect().height())))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        left.spacing_mut().item_spacing.x = gap;
         let name = self.stored_outline().map_or_else(|| i18n::t("window-no-airfoil"), |o| o.display_name().to_string());
         let title_font = crate::fonts::bold_id(typeface::TITLE);
         let base = egui::FontId::proportional(typeface::BASE);
@@ -704,14 +773,8 @@ impl App {
         } else {
             None
         };
-        // The tabs: Trace where the trace does not fit, Report and Points
-        // while the column is folded, after Profile.
-        let ids: Vec<usize> =
-            TAB_IDS.into_iter().filter(|t| match *t { TAB_TRACE => trace_tab, TAB_REPORT | TAB_POINTS => folded, _ => true }).collect();
-        let ids = if ids.len() > 1 { ids } else { vec![] };
-        let names: Vec<&str> = ids.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect();
-        let tabs = if ids.is_empty() { 0.0 } else { widgets::caption_tabs_width(&left, &names) + gap };
-        let texts = (room - tabs).max(0.0);
+        let tabs = sheet_tabs(trace_tab, folded);
+        let texts = (room - sheet_tabs_width(&left, &tabs)).max(0.0);
         let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
         let name_width = crate::fonts::layout_width(&left, &name, &title_font);
         // Compared runs follow the run: "compared with run 9410 and run
@@ -743,10 +806,7 @@ impl App {
         let run_width = width(&run, &base);
         let verdict_width = verdict.as_ref().map_or(0.0, |_| lamp + width(&short, &base));
         let name_room = (texts - verdict_width - if show_run { run_width } else { 0.0 }).max(0.0);
-        left.scope(|ui| {
-            ui.set_max_width(name_room);
-            ui.add(egui::Label::new(RichText::new(name).font(title_font).color(p.ink)).truncate());
-        });
+        title_name(&mut left, &p, name, name_room);
         if show_run && !run.is_empty() {
             let label = left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
             if compared.is_some() {
@@ -765,12 +825,17 @@ impl App {
             });
             shown.response.on_hover_text(&v.full);
         }
-        if ids.is_empty() {
+        self.show_sheet_tabs(&mut left, &tabs);
+    }
+
+    /// The title row's `tabs` ([`sheet_tabs`]); a click chooses one.
+    pub(crate) fn show_sheet_tabs(&mut self, ui: &mut Ui, tabs: &[usize]) {
+        if tabs.is_empty() {
             return;
         }
-        let mut tab = ids.iter().position(|t| *t == self.sheet_tab).unwrap_or(0);
-        if widgets::caption_tabs(&mut left, &p, &mut tab, &names) {
-            self.set_sheet_tab(ids[tab]);
+        let mut tab = tabs.iter().position(|t| *t == self.sheet_tab).unwrap_or(0);
+        if widgets::caption_tabs(ui, &self.palette.clone(), &mut tab, &sheet_tab_names(tabs)) {
+            self.set_sheet_tab(tabs[tab]);
         }
     }
 
@@ -1091,23 +1156,15 @@ impl App {
     /// has the keys.
     fn invitation(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect, 0.0, p.sheet);
         let mut recent: Vec<String> = self.store.recent_files().into_iter().take(RECENT_SHOWN).collect();
-        let width = size::INVITATION_WIDTH.min(rect.width() - 2.0 * size::INSET).max(0.0);
+        let width = invitation_width(rect);
         let lines = 24.0 + size::INSET + 3.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + size::INSET + typeface::BASE_LINE;
         // As many recent files as have room, whole (and their keys).
         let head = size::WIDE_GAP + typeface::BASE_LINE + size::CONTROL_GAP;
         let room = rect.height() - 2.0 * size::INSET - lines - head;
         recent.truncate((room / size::ROW_HEIGHT).floor().max(0.0) as usize);
         let list = if recent.is_empty() { 0.0 } else { head + recent.len() as f32 * size::ROW_HEIGHT };
-        let height = lines + list;
-        let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
-        let block = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, top), egui::vec2(width, height));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(block).layout(Layout::top_down(Align::Min)));
-        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-        ui.label(RichText::new(i18n::s("window-invitation")).size(typeface::DISPLAY).color(p.ink));
-        ui.add_space(size::INSET - size::CONTROL_GAP);
+        let mut ui = invitation_block(ui, &p, rect, i18n::s("window-invitation"), lines + list);
         if widgets::key_button(&mut ui, &p, i18n::s("window-start-open"), "Ctrl+O", width).clicked() {
             self.on_open();
         }

@@ -138,11 +138,8 @@ impl App {
         let title = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         regions.title = title;
         let empty = self.mix.chosen.is_empty() && self.mix.missing.is_empty();
-        let (channels, trace_tab) = if empty { (vec![], false) } else { self.trace_channels(rect.height()) };
-        let sized = channels.len();
-        let channels = self.drawn_channels(channels);
-        regions.trace_tab = trace_tab;
-        self.mix_title_row(ui, title, trace_tab);
+        let (channels, sized) = if empty { (vec![], 0) } else { self.sheet_trace(rect.height(), regions) };
+        self.mix_title_row(ui, title, regions.trace_tab);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
         if below.height() < 1.0 {
@@ -153,30 +150,23 @@ impl App {
         if empty {
             self.mix.trace.hide();
             regions.profile = below;
-            ui.painter().rect_filled(below, 0.0, p.sheet);
             return Some(self.mix_invitation(ui, below));
         }
         self.plot_mix();
         let active = self.mix_active();
         self.mix.plot.compared_ink = self.mix.hovered.and_then(|i| active.iter().position(|&(k, _)| k == i));
         let facts = crate::trace::TraceFacts { state: crate::trace::State::Fitted, of_mix: true, junctions: self.mix_junctions(), live: self.mix.dragging, ..Default::default() };
-        if trace_tab && self.sheet_tab == crate::sheet::TAB_TRACE {
+        if self.sheet_tab == crate::sheet::TAB_TRACE {
             self.trace_tab(ui, below, facts, regions);
             // The quantity chosen there is the comb's, Fitting's too.
             self.main_plot.take_display(&self.mix.plot);
             return None;
         }
-        let strip = size::BAR_HEIGHT.min(below.height());
-        let trace_height = crate::trace::height(&channels);
-        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip - trace_height));
-        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), egui::pos2(below.right(), profile.bottom() + strip));
-        regions.profile = profile;
-        regions.legend = legend;
+        let (profile, legend, trace) = crate::sheet::profile_rects(below, &channels, regions);
         self.mix_profile(ui, profile);
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend, true);
-        if trace_height > 0.0 {
-            let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
+        if let Some(trace) = trace {
             self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
         } else {
             self.mix.trace.hide();
@@ -192,22 +182,9 @@ impl App {
     /// the right Export (the mix, as File's exports in Mixing).
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect, trace_tab: bool) {
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect, 0.0, p.frame);
-        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mix_title").max_rect(rect.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
-        row.set_clip_rect(rect.intersect(ui.clip_rect()));
-        row.spacing_mut().item_spacing.x = size::LABEL_GAP;
-        let right = row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            self.export_menu(ui, i18n::s("mixing-export-tip"));
-            ui.min_rect().width()
-        });
-        let room = (rect.width() - 2.0 * size::INSET - right.inner - size::LABEL_GAP).max(0.0);
-        let mut left = row.new_child(
-            egui::UiBuilder::new().max_rect(Rect::from_min_size(row.max_rect().min, Vec2::new(room, row.max_rect().height()))).layout(Layout::left_to_right(Align::Center)),
-        );
-        left.spacing_mut().item_spacing.x = size::LABEL_GAP;
-        let tabs = [i18n::s("tab-profile"), i18n::s("tab-trace")];
-        let room = if trace_tab { (room - widgets::caption_tabs_width(&left, &tabs) - size::LABEL_GAP).max(0.0) } else { room };
+        let (mut left, room) = crate::sheet::title_frame(ui, &p, rect, |ui| self.export_menu(ui, i18n::s("mixing-export-tip")));
+        let tabs = crate::sheet::sheet_tabs(trace_tab, false);
+        let room = (room - crate::sheet::sheet_tabs_width(&left, &tabs)).max(0.0);
         let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
         let words = match self.mix.entry {
             Some(e) => i18n::tf("mixing-title-run", &[("run", e.run.into()), ("airfoils", count.into())]),
@@ -222,22 +199,14 @@ impl App {
         let words_width = crate::fonts::layout_width(&left, &words, &base) + size::LABEL_GAP;
         let words = if crate::fonts::layout_width(&left, &name, &title_font).ceil() + words_width <= room { words } else { String::new() };
         let composition = self.mix_composition().join(", ");
-        left.scope(|ui| {
-            ui.set_max_width(if words.is_empty() { room } else { room - words_width });
-            let label = ui.add(egui::Label::new(RichText::new(name).font(title_font).color(p.ink)).truncate());
-            if !composition.is_empty() {
-                label.on_hover_text(&composition);
-            }
-        });
+        let label = crate::sheet::title_name(&mut left, &p, name, if words.is_empty() { room } else { room - words_width });
+        if !composition.is_empty() {
+            label.on_hover_text(&composition);
+        }
         if !words.is_empty() {
             left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate());
         }
-        if trace_tab {
-            let mut tab = usize::from(self.sheet_tab == crate::sheet::TAB_TRACE);
-            if widgets::caption_tabs(&mut left, &p, &mut tab, &tabs) {
-                self.set_sheet_tab(if tab == 1 { crate::sheet::TAB_TRACE } else { crate::sheet::TAB_PROFILE });
-            }
-        }
+        self.show_sheet_tabs(&mut left, &tabs);
     }
 
     /// The profile of the mix: the Fitting view's profile, the mix as its
@@ -252,19 +221,8 @@ impl App {
             return;
         }
         ui.painter().rect_filled(rect, 0.0, p.sheet);
-        let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("mix_profile").max_rect(rect).layout(Layout::top_down(Align::Min)));
-        inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         let crate::mixing::MixState { plot, probe, trace, .. } = &mut self.mix;
-        let at = probe.shown().filter(|i| *i < plot.data_len());
-        plot.probe = at.map(|i| plot.point_of(i));
-        plot.probe_pinned = at.is_some() && at == probe.pinned();
-        plot.show(&mut inside, &p, self.zoom_ms, &crate::plots::ProfileFacts::default());
-        if let Some(i) = plot.drawn.probe_hover {
-            probe.hovered(i);
-        }
-        if plot.drawn.probe_clicked {
-            probe.choose(plot.drawn.probe_hover.map(|i| (i, trace.station_of(i, plot))));
-        }
+        crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, &crate::plots::ProfileFacts::default());
         if let Some(k) = self.mix.plot.drawn.compared_hover {
             self.mix.hover_now = active.get(k).map(|&(i, _)| i);
         }
@@ -451,7 +409,7 @@ impl App {
     /// to mix", what a mix is, and Add airfoil, whose button it gives.
     fn mix_invitation(&mut self, ui: &mut Ui, rect: Rect) -> egui::Response {
         let p = self.palette.clone();
-        let width = size::INVITATION_WIDTH.min(rect.width() - 2.0 * size::INSET).max(0.0);
+        let width = crate::sheet::invitation_width(rect);
         let why = self.add_airfoil_why_not();
         let text = why.clone().unwrap_or_else(|| i18n::t("mixing-invitation-text"));
         let galley = ui.painter().layout(text.clone(), egui::FontId::proportional(typeface::BASE), p.pencil, width);
@@ -461,13 +419,8 @@ impl App {
         let stored = if self.explorer_visible { vec![] } else { self.stored_mixes() };
         let more = if stored.is_empty() { 0.0 } else { size::LABEL_GAP + size::CONTROL_HEIGHT };
         let height = heading_height + size::INSET + galley.size().y + size::INSET + size::CONTROL_HEIGHT + more;
-        let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
-        let block = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, top), Vec2::new(width, height));
-        let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("mix_invitation").max_rect(block).layout(Layout::top_down(Align::Min)));
-        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let mut ui = crate::sheet::invitation_block(ui, &p, rect, heading, height);
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(RichText::new(heading).size(typeface::DISPLAY).color(p.ink));
-        ui.add_space(size::INSET);
         ui.add(egui::Label::new(galley).selectable(false));
         ui.add_space(size::INSET);
         let button = widgets::push_button_sized(&mut ui, &p, why.is_none(), i18n::s("mixing-add-airfoil"), width);
