@@ -1153,7 +1153,8 @@ impl<R: RowKey> Grid<R> {
     /// The filter field and its "not" icon; true when the filter changed.
     /// Enter returns to the log, the field's bare comparisons becoming
     /// tokens; Esc empties the field, and from an empty field returns to
-    /// the log; Backspace at its start removes the last token.
+    /// the log; Backspace pressed at its start, not held on from the text,
+    /// removes the last token.
     pub fn filter_field(&mut self, ui: &mut Ui, p: &Palette) -> bool {
         let mut changed = false;
         let tip = i18n::s(self.spec.texts.filter_tip);
@@ -1169,7 +1170,8 @@ impl<R: RowKey> Grid<R> {
             self.filters.text.clear();
             changed = true;
         }
-        let (enter, escape, backspace) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Backspace)));
+        let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        let backspace = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Backspace, pressed: true, repeat: false, .. })));
         if edit.lost_focus() && enter {
             let (comparisons, rest) = split_comparisons(&self.filters.text);
             if !comparisons.is_empty() {

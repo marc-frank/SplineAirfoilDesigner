@@ -229,6 +229,36 @@ fn in_the_columns_view_a_drop_down_opens_beside_the_name() {
     assert_eq!(place(&mut h), by_funnel, "Filter this column");
 }
 
+/// Backspace held in the filter field empties its text and takes no
+/// filter; pressed anew at the field's start it takes the last one, and
+/// held on takes no other. Review finding 107.
+#[test]
+fn a_held_backspace_takes_no_filter_with_the_text() {
+    let mut h = three_fits();
+    h.state_mut().explorer.grid.filters.comparisons = crate::runs::parse_filter(">1e-9 <1");
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("var".into()));
+    h.run_steps(2);
+    let backspace = |h: &mut Harness<'static, App>, pressed: bool| {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed, repeat: false, modifiers: NONE });
+        h.run_steps(1);
+    };
+    let left = |h: &Harness<'static, App>| {
+        let filters = &h.state().explorer.grid.filters;
+        (filters.text.clone(), filters.comparisons.len())
+    };
+    for _ in 0..8 {
+        backspace(&mut h, true);
+    }
+    assert_eq!(left(&h), (String::new(), 2));
+    backspace(&mut h, false);
+    for _ in 0..4 {
+        backspace(&mut h, true);
+    }
+    assert_eq!(left(&h), (String::new(), 1));
+}
+
 /// A click whose press and release fall into one frame opens a column's
 /// drop-down, from the funnel and from the filter's token, and closes it
 /// again. Review finding 109.

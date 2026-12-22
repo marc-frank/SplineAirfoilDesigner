@@ -1093,8 +1093,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   or / reach the filter
   (in the browser too: `web/fs.js` keeps Ctrl+F from its Find bar), where
   Enter keeps it and returns (the Enter is the field's alone), Esc
-  empties the field and then returns, and Backspace at its start takes
-  the last token back. The
+  empties the field and then returns, and Backspace pressed at its start
+  takes the last token back (held on from the text it takes none). The
   keys start from the focus row (below). Shift selects from the row
   clicked last; where that is not listed, with the keys from the focus
   row, and a Shift-click selects its row alone, from which the next one
