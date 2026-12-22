@@ -797,6 +797,10 @@ impl RadarChart<'_> {
         // pointer first moves) is held.
         let chart = ui.interact(rect, self.id, egui::Sense::DRAG);
         let grab_id = self.id.with("grab");
+        let handle_id = |target: Target| match target {
+            Target::Vertex(i) => self.id.with(("handle", i)),
+            Target::Centre => self.id.with("centre"),
+        };
         // The weights the centre handle leads back to (`move_centre`).
         let rest_id = self.id.with("rest");
         let mut rest: Vec<f64> = ui.data(|d| d.get_temp(rest_id)).unwrap_or_default();
@@ -864,7 +868,7 @@ impl RadarChart<'_> {
             // the next pass. So the drag goes on from the number typed, and
             // the field has nothing left to write over it.
             if out.drag_started {
-                let own = |id: egui::Id| id == self.id.with("centre") || (0..n).any(|i| id == self.id.with(("handle", i)));
+                let own = |id: egui::Id| id == handle_id(Target::Centre) || (0..n).any(|i| id == handle_id(Target::Vertex(i)));
                 took = ui.memory_mut(|m| match m.focused().filter(|&id| !own(id)) {
                     Some(id) => {
                         m.surrender_focus(id);
@@ -926,6 +930,11 @@ impl RadarChart<'_> {
                 };
             }
         }
+        let taken = match &grab {
+            Some(Grab::Held(target, ..)) => Some(*target),
+            Some(Grab::Jump(i)) => Some(Target::Vertex(*i)),
+            _ => None,
+        };
         // Let go (or a drag the chart no longer sees): nothing is held.
         out.drag_stopped = chart.drag_stopped() && grab.is_some();
         if !chart.dragged() {
@@ -938,11 +947,7 @@ impl RadarChart<'_> {
             }
             None => d.remove::<Hold>(grab_id),
         });
-        let held = match &grab {
-            Some(Grab::Held(target, ..)) => Some(*target),
-            Some(Grab::Jump(i)) => Some(Target::Vertex(*i)),
-            _ => None,
-        };
+        let held = taken.filter(|_| grab.is_some());
         // Under the pointer: the handle a press would take (the centre
         // where handles lie on one another), else a spoke's track.
         let hover_pos = chart.hover_pos().filter(|_| grab.is_none());
@@ -961,7 +966,7 @@ impl RadarChart<'_> {
             let at = disc.vertex(i, weights[i]);
             // One that does not move is a slider not available.
             let rect = egui::Rect::from_center_size(at, egui::Vec2::splat(size::RADAR_HIT));
-            let handle = ui.add_enabled_ui(moves(i), |ui| ui.interact(rect, self.id.with(("handle", i)), egui::Sense::FOCUSABLE)).inner;
+            let handle = ui.add_enabled_ui(moves(i), |ui| ui.interact(rect, handle_id(Target::Vertex(i)), egui::Sense::FOCUSABLE)).inner;
             let name = self.texts.handle_names.get(i).unwrap_or(&self.names[i]).clone();
             let (value, enabled) = (weights[i], moves(i));
             handle.widget_info(move || egui::WidgetInfo::slider(enabled, value, &name));
@@ -989,7 +994,7 @@ impl RadarChart<'_> {
         if n >= 2 {
             let at = disc.centre(weights);
             let rect = egui::Rect::from_center_size(at, egui::Vec2::splat(size::RADAR_HIT));
-            let handle = ui.add_enabled_ui(centre_moves, |ui| ui.interact(rect, self.id.with("centre"), egui::Sense::FOCUSABLE)).inner;
+            let handle = ui.add_enabled_ui(centre_moves, |ui| ui.interact(rect, handle_id(Target::Centre), egui::Sense::FOCUSABLE)).inner;
             let s = warp_point(centroid(weights), warped);
             let (value, name) = (s[0].hypot(s[1]), self.texts.centre_name.to_string());
             handle.widget_info(move || egui::WidgetInfo::slider(centre_moves, value, &name));
@@ -1017,6 +1022,13 @@ impl RadarChart<'_> {
                     out.changed |= equalize(weights, locked);
                 }
             }
+        }
+        // The handle the pointer holds has the keys, so that after the drag
+        // the arrows move it on. (Here, and in the pass that lets it go too:
+        // a handle drawn as a press or a click lies off it gives up the keys
+        // it had, as one that came to a click on its track does.)
+        if let Some(target) = taken {
+            ui.memory_mut(|m| m.request_focus(handle_id(target)));
         }
         ui.data_mut(|d| d.insert_temp(rest_id, rest));
 

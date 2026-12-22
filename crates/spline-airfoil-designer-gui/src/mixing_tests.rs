@@ -777,8 +777,7 @@ fn a_weight_field_with_the_keys_leaves_the_chart_s_drag() {
     let w = chosen_weights(&h);
     assert!((w[1] - 0.25).abs() > 0.01, "the drag moved naca0012: {w:?}");
     assert!((w[0] / w[2] - 2.0).abs() < 1e-9, "the typed number counted first: {w:?}");
-    let focused = h.ctx.memory(|m| m.focused());
-    assert!(focused.is_none(), "the drag took the keys: {focused:?}");
+    assert!(h.get_by_label("Weight of naca0012 on the chart").is_focused(), "the drag took the keys to its handle");
 }
 
 /// A press on a spoke's track, off its handle, takes the handle there once
@@ -798,8 +797,7 @@ fn a_press_on_a_track_takes_the_number_typed_first() {
         let w = chosen_weights(h);
         assert!(w[1] > 0.45, "{what} moved naca0012 out: {w:?}");
         assert!((w[0] / w[2] - 2.0).abs() < 1e-9, "{what}: the typed number counted first: {w:?}");
-        let focused = h.ctx.memory(|m| m.focused());
-        assert!(focused.is_none(), "{what} took the keys: {focused:?}");
+        assert!(h.get_by_label("Weight of naca0012 on the chart").is_focused(), "{what} took the keys to its handle");
     };
     type_weight(&mut h, "naca2412", "0.5");
     click_at(&mut h, track.x, track.y);
@@ -5274,4 +5272,37 @@ fn undo_and_redo_name_an_airfoil_with_an_ampersand() {
         key(&mut h, then, egui::Modifiers::COMMAND);
         h.run_steps(3);
     }
+}
+
+/// A handle of the chart taken with the pointer has the keys, as its
+/// tooltip says: after a press or a drag the arrow keys move it, also where
+/// a field had the keys before. Review finding 118.
+#[test]
+fn a_handle_taken_with_the_pointer_has_the_arrow_keys() {
+    let mut h = three_mixed();
+    let weight = |h: &Harness<'static, App>, k: usize| h.state().mix.chosen[k].weight;
+    let handle = rect_of(&h, "Weight of naca2412 on the chart").center();
+    drag(&mut h, handle, handle - egui::vec2(0.0, 40.0));
+    h.run_steps(3);
+    let dragged = weight(&h, 0);
+    key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!((weight(&h, 0) - dragged - 0.01).abs() < 1e-12, "{dragged} -> {}", weight(&h, 0));
+    // From a weight field that has the keys, by a click on another handle.
+    let field = h.get_by_role_and_label(Role::TextInput, "Weight of naca4415").rect().center();
+    click_at(&mut h, field.x, field.y);
+    let at = rect_of(&h, "Weight of naca0012 on the chart").center();
+    let before = weight(&h, 1);
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(2);
+    assert_eq!(weight(&h, 1), before, "a click moves nothing");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!((weight(&h, 1) - before + 0.01).abs() < 1e-12, "{before} -> {}", weight(&h, 1));
+    // The centre handle: Home gives equal weights.
+    let at = rect_of(&h, "Centre of the mix").center();
+    click_at(&mut h, at.x, at.y);
+    key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!((0..3).all(|k| (weight(&h, k) - 1.0 / 3.0).abs() < 1e-12), "{:?}", weights(h.state()));
 }
