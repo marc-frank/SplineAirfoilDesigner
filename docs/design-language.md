@@ -310,22 +310,34 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   ("Tolerance 2e-05", "Data rounding 3.5e-07", each after its swatch).
   The title's tooltip says what the channel shows ("Deviation of each
   data point from the curve, along the outline: up for a point outside
-  the curve, down for one inside."), and names any legend entry that gave
-  way to the worst tag.
+  the curve, down for one inside."), and names any legend entry the title
+  line has no room for.
   The scale is linear: the larger of 1.15 times the largest deviation and
   1.6 times the tolerance; while a fit runs, 1.6 times its tolerance, so
   the corridor stays where it is and the stems come and go inside it.
+  While a fit runs the largest deviation of the step drawn stands after
+  the title ("Largest deviation 3.10e-05", Micro pencil): without a
+  tolerance the scale follows the deviations, and the stems alone would
+  not show them fall.
   After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
   ink, alert beyond the tolerance, on a sheet halo with a rule border and
   a 1-point leader) in the title line, after the title drawn: over its
   stem, or slid as near it as the line allows with the leader slanting
   down to the tip, so it covers no stem. The tag wins the line (the
-  collision order of the plot kit): where it would meet the legend, the
-  legend gives way, the data's rounding first, then all of it. Only where
-  the title line has no room for it at all does it stand beside the stem
-  at the top of the channel.
+  collision order of the plot kit): where it takes the legend's place at
+  the right end, the legend stands directly left of it, and gives up
+  entries, the data's rounding first, only where it does not fit there
+  either. Only where the title line has no room for the tag at all does it
+  stand beside the stem at the top of the channel.
+- **The title lines**: what stands in a channel's title line takes its
+  place in turn (the title, the junctions' chips, a running fit's largest
+  deviation, the worst tag, the words at the right end, the probe's
+  readout), each as near its own place as the line has room beside those
+  before it, 8 apart, so none covers another (`trace::TitleLine`). A chip,
+  the largest deviation or "Compressed scale" without room is left out.
 - **Curvature**: the comb's quantity, titled as the comb names it
-  ("Curvature (κ)"), "Compressed scale" at the right. Its values are the
+  ("Curvature (κ)"), "Compressed scale" at the right (left of a chip that
+  stands there). Its values are the
   comb's teeth, sign included, signed by the outline's orientation
   (`overlays::shown_sign`): κ positive where the outline is convex, its
   derivatives along the arc run counterclockwise, the same whichever end
@@ -347,9 +359,10 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   point and its neighbours) as 2.5 edge dots: always before a fit, after
   one from the Curvature points popover ("Also show each point's own
   curvature in the trace").
-- **Junctions**: a 1-point pencil line through both channels with the
-  junction's chip (as on the profile, its caution's alert border too) in
-  the curvature channel's title line; while a fit runs, the continuity it
+- **Junctions**: a 1-point pencil line through each channel's
+  plot area with the junction's chip (as on the profile, its caution's
+  alert border too) in the curvature channel's title line, clear of the
+  title and its chevron; while a fit runs, the continuity it
   is fitted with.
 - **The axis row**: a rule from the plot areas' left edge on (the gutter
   holds the curvature scale's numbers, the lowest across the rule's
@@ -385,8 +398,12 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   nearest station), on the profile (a data point within 6, or the curve
   within 12 at the data point whose foot is nearest) or in the Points
   table's data (its row). The trace draws an ink hairline through both
-  channels there with its readout ("x 0.300, upper side: deviation
-  +3.10e-07; κ 0.68", ".2e" as every readout) on a sheet halo; the
+  channels' plot areas there with its readout ("x 0.300, upper side:
+  deviation +3.10e-07; κ 0.68", ".2e" as every readout) on a sheet halo in
+  the first channel's title line, over the hairline or as near it as the
+  line has room, so it covers no stem; where the line has none, beside the
+  hairline in the half of the channel, above or below zero, where it is
+  clear of the worst tag and covers the fewer tips; the
   profile rings the point's foot on the curve; its row in the Points
   table has the hover fill. A click on a data point, the curve, a trace
   station or a data-table row pins it and selects that same point in all three

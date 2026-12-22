@@ -248,10 +248,14 @@ pub struct Drawn {
     pub stems: usize,
     pub beyond: usize,
     pub bands: usize,
+    /// Where the stems and the bands end.
+    pub tips: Vec<Pos2>,
+    /// A running fit's largest deviation, as the title line says it.
+    pub largest: Option<String>,
     /// The corridor's lines (screen y) and the legend's entries.
     pub corridor: Vec<f32>,
     pub legend: Vec<String>,
-    /// The legend's entries the worst tag took the room of: the title's
+    /// The legend's entries the title line had no room for: the title's
     /// tooltip says them.
     pub legend_dropped: Vec<String>,
     pub rounding_band: bool,
@@ -270,6 +274,8 @@ pub struct Drawn {
     pub extrema: usize,
     pub inflections: usize,
     pub junctions: Vec<(Rect, String, bool)>,
+    /// "Compressed scale" in the curvature channel's title line.
+    pub compressed: Option<Rect>,
     /// The curvature scale's labels (y, text).
     pub scale: Vec<(f32, String)>,
     /// The station axis's labels (x, text), from the left, where each it
@@ -289,6 +295,7 @@ pub struct Drawn {
     /// probe is pinned elsewhere.
     pub hairline: Option<f32>,
     pub readout: Option<String>,
+    pub readout_at: Option<Rect>,
     pub pin: Option<Rect>,
     /// Selected data stations visible in the trace.
     #[cfg(test)]
@@ -1313,7 +1320,13 @@ impl Trace {
         drawn.quantity = quantity;
         drawn.generation = measured.key.0;
         let font = FontId::proportional(typeface::MICRO);
-        // The title lines and the channels.
+        // The title lines and the channels. The junctions' chips stand in
+        // the curvature channel's title line (else the deviation's); no
+        // junction shows through a mix's one line where only the deviation
+        // is on.
+        let junctions = !measured.data_only && !failed && (curvature || !facts.of_mix);
+        let chips = if curvature { Channel::Curvature } else { Channel::Deviation };
+        let mut lines: Vec<TitleLine> = vec![];
         let mut title_tip = None;
         for (channel, title, area) in drawn.channels.clone() {
             let clipped = painter.with_clip_rect(area.expand2(EVec2::new(0.0, 1.0)));
@@ -1323,6 +1336,8 @@ impl Trace {
                     let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
                     title_tip = Some(at);
+                    lines.push(TitleLine::new(at.right() + size::LABEL_GAP, x1));
+                    let line = lines.last_mut().unwrap();
                     if failed {
                         message(&painter, p, area, failed_line(), &mut drawn);
                         continue;
@@ -1335,14 +1350,17 @@ impl Trace {
                         message(&painter, p, area, mix_line(), &mut drawn);
                         continue;
                     }
-                    self.paint_deviation(&painter, &clipped, p, (title, area), measured, facts, plot.compared_ink, to_x, &mut drawn);
+                    if junctions && chips == channel {
+                        paint_chips(ui, &painter, p, (title, line), measured, facts, &to_x, (lo, hi), &mut drawn);
+                    }
+                    self.paint_deviation(&painter, &clipped, p, (title, area, line), measured, facts, plot.compared_ink, to_x, &mut drawn);
                 }
                 Channel::Curvature => {
                     let text = crate::overlays::quantity_names()[quantity];
                     let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
-                    let compressed = crate::i18n::s("plots-trace-compressed-scale");
-                    painter.text(Pos2::new(x1, title.center().y), Align2::RIGHT_CENTER, compressed, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
+                    lines.push(TitleLine::new(at.right() + size::GLYPH + size::LABEL_GAP, x1));
+                    let title_line = lines.last_mut().unwrap();
                     // With a curve the title chooses the quantity, the
                     // comb's: changing it here changes both.
                     if !measured.data_only && !failed {
@@ -1353,6 +1371,15 @@ impl Trace {
                             }
                             ui.ctx().request_repaint();
                         }
+                    }
+                    if junctions {
+                        paint_chips(ui, &painter, p, (title, title_line), measured, facts, &to_x, (lo, hi), &mut drawn);
+                    }
+                    let compressed = painter.layout_no_wrap(crate::i18n::s("plots-trace-compressed-scale").into(), font.clone(), p.pencil);
+                    if let Some(left) = title_line.place(x1, compressed.size().x) {
+                        let at = Rect::from_min_size(Pos2::new(left, title.center().y - compressed.size().y / 2.0), compressed.size());
+                        painter.galley(at.min, compressed, p.pencil);
+                        drawn.compressed = Some(at);
                     }
                     if failed {
                         message(&painter, p, area, failed_line(), &mut drawn);
@@ -1371,7 +1398,7 @@ impl Trace {
             }
         }
         // The deviation's title says what the channel shows, and the
-        // legend entries the worst tag took the room of.
+        // legend entries its line had no room for.
         if let Some(at) = title_tip {
             let mut tip = deviation_tip().to_string();
             if !drawn.legend_dropped.is_empty() {
@@ -1384,32 +1411,10 @@ impl Trace {
             let r = ui.interact(at, id.with("deviation_title"), Sense::hover());
             r.on_hover_text(tip);
         }
-        // The junctions: a line through both channels, the chip in the
-        // curvature channel's title line (else the deviation's); none
-        // through a mix's one line where only the deviation is on.
-        if !measured.data_only && !failed && (curvature || !facts.of_mix) {
-            let top = drawn.channels.first().map_or(body.top(), |c| c.2.top());
-            let bottom = drawn.channels.last().map_or(body.bottom(), |c| c.2.bottom());
-            let chip_line = drawn.channels.iter().find(|c| c.0 == Channel::Curvature).or(drawn.channels.first()).map(|c| c.1);
-            for (k, s) in measured.junctions.iter().enumerate() {
-                if *s < lo || *s > hi {
-                    continue;
-                }
-                let x = to_x(*s).round() + 0.5;
-                painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.pencil));
-                let (Some(line), Some(crate::plots::JunctionChip { text, tip, caution })) = (chip_line, facts.junctions.get(k)) else { continue };
-                let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
-                let w = galley.size().x + 2.0 * size::CONTROL_GAP;
-                let chip = Rect::from_center_size(Pos2::new(x, line.center().y), EVec2::new(w, size::CHIP_HEIGHT - 1.0));
-                let chip = chip.translate(EVec2::new((x0 - chip.left()).max(0.0) + (x1 - chip.right()).min(0.0), 0.0));
-                // An alert border where a jump contradicts the continuity fitted.
-                let border = if *caution { p.alert } else { p.rule };
-                painter.rect(chip, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(Line::Thin.width(), border), egui::StrokeKind::Inside);
-                painter.galley(Pos2::new(chip.left() + size::CONTROL_GAP, chip.center().y - galley.size().y / 2.0), galley, p.ink);
-                let r = ui.interact(chip, id.with(("chip", k)), Sense::hover());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-                r.on_hover_text(tip);
-                drawn.junctions.push((chip, text.clone(), *caution));
+        // The junctions: a line through both channels, over their marks.
+        if junctions {
+            for s in measured.junctions.iter().filter(|s| (lo..=hi).contains(*s)) {
+                upright(&painter, &drawn, to_x(*s), p.pencil);
             }
         }
         // The axis row.
@@ -1419,27 +1424,22 @@ impl Trace {
         // The hairline and its readout; pinned, a triangle on the station
         // axis points down to it, and the pointer's place elsewhere is a
         // pencil hairline.
-        let (top, bottom) = (drawn.channels[0].2.top(), drawn.channels[drawn.channels.len() - 1].2.bottom());
         let in_view = |i: &usize| measured.station.get(*i).is_some_and(|s| (lo..=hi).contains(s));
         // The table's selected set is shared with the profile. A range
         // keeps its cells and shows each of its stations, with one active
         // pinned hairline for the keyboard and readout.
         for &i in facts.selected_points.iter().filter(|i| in_view(i)) {
-            let x = to_x(measured.station[i]).round() + 0.5;
             #[cfg(test)]
-            drawn.selected_stations.push((i, x));
+            drawn.selected_stations.push((i, to_x(measured.station[i]).round() + 0.5));
             if shown != Some(i) {
-                painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.ink));
+                upright(&painter, &drawn, to_x(measured.station[i]), p.ink);
             }
         }
         if let Some(i) = hovered.filter(|i| probe.pinned().is_some_and(|pin| pin != *i)).filter(in_view) {
-            let x = to_x(measured.station[i]).round() + 0.5;
-            painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.pencil));
-            drawn.pointer_line = Some(x);
+            drawn.pointer_line = Some(upright(&painter, &drawn, to_x(measured.station[i]), p.pencil));
         }
         if let Some(i) = shown.filter(in_view) {
-            let x = to_x(measured.station[i]).round() + 0.5;
-            painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.ink));
+            let x = upright(&painter, &drawn, to_x(measured.station[i]), p.ink);
             drawn.hairline = Some(x);
             if probe.pinned() == Some(i) {
                 let [w, h] = size::PROBE_TRIANGLE;
@@ -1472,13 +1472,25 @@ impl Trace {
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
             let pad = EVec2::new(size::CONTROL_GAP, 1.0);
             let box_size = galley.size() + 2.0 * pad;
-            let y = top + 1.0;
-            let fits_right = x + size::CONTROL_GAP + box_size.x <= x1;
-            let left_x = if fits_right { x + size::CONTROL_GAP } else { (x - size::CONTROL_GAP - box_size.x).max(rect.left()) };
-            let tag = Rect::from_min_size(Pos2::new(left_x, y), box_size);
+            // In the first title line, over the hairline or as near it as
+            // the words there leave room, so it covers no stem; else beside
+            // the hairline at the channel's top or its bottom, where it
+            // covers the fewer tips (and not the worst point's tag).
+            let (_, title, area) = drawn.channels[0];
+            let tag = match lines[0].place(x - box_size.x / 2.0, box_size.x) {
+                Some(left) => Rect::from_min_size(Pos2::new(left, title.center().y - box_size.y / 2.0), box_size),
+                None => {
+                    let fits_right = x + size::CONTROL_GAP + box_size.x <= x1;
+                    let left = if fits_right { x + size::CONTROL_GAP } else { (x - size::CONTROL_GAP - box_size.x).max(rect.left()) };
+                    let [above, below] = [area.top() + 1.0, area.bottom() - 1.0 - box_size.y].map(|y| Rect::from_min_size(Pos2::new(left, y), box_size));
+                    let covered = |r: &Rect| (drawn.worst_tag.is_some_and(|t| t.intersects(*r)), drawn.tips.iter().filter(|q| r.contains(**q)).count());
+                    if covered(&below) < covered(&above) { below } else { above }
+                }
+            };
             painter.rect_filled(tag, 0.0, p.sheet);
             painter.galley(tag.min + pad, galley, p.ink);
             drawn.readout = Some(text);
+            drawn.readout_at = Some(tag);
         }
         if background.clicked() {
             probe.choose(None);
@@ -1502,14 +1514,15 @@ impl Trace {
 
     /// The deviation channel: the rounding band, the wash beyond the
     /// limit, the corridor, the zero line, the stems (a band per pixel
-    /// column where they crowd), the worst stem's tag and the legend.
+    /// column where they crowd), and in its title line a running fit's
+    /// largest deviation, the worst stem's tag and the legend.
     #[allow(clippy::too_many_arguments)]
     fn paint_deviation(
         &self,
         painter: &egui::Painter,
         clipped: &egui::Painter,
         p: &Palette,
-        (title, area): (Rect, Rect),
+        (title, area, line): (Rect, Rect, &mut TitleLine),
         m: &Measured,
         facts: &TraceFacts,
         ink: Option<usize>,
@@ -1630,6 +1643,7 @@ impl Trace {
             let tip = Pos2::new(x, to_y(*d));
             clipped.line_segment([Pos2::new(x, zero), tip], Stroke::new(width, color));
             clipped.circle_filled(tip, dot / 2.0, color);
+            drawn.tips.push(tip);
             drawn.stems += 1;
             drawn.beyond += usize::from(miss);
         }
@@ -1637,6 +1651,7 @@ impl Trace {
             let color = if *miss { p.alert } else { p.pencil };
             let band = Rect::from_min_max(Pos2::new(*x as f32, to_y(*high).min(zero)), Pos2::new(*x as f32 + 1.0, to_y(*low).max(zero)));
             clipped.rect_filled(band, 0.0, color);
+            drawn.tips.extend([band.center_top(), band.center_bottom()].into_iter().filter(|q| q.y != zero));
             drawn.beyond += usize::from(*miss);
         }
         drawn.bands = columns.len();
@@ -1667,40 +1682,72 @@ impl Trace {
         }
         let [sw, sh] = size::SWATCH;
         let width = |text: &str| painter.layout_no_wrap(text.to_string(), font.clone(), p.pencil).size().x + size::CONTROL_GAP + sw;
-        // Where the legend of `items` begins.
-        let left_of = |items: &[(String, Swatch)]| area.right() - items.iter().map(|(t, _)| width(t) + size::LABEL_GAP).sum::<f32>() + if items.is_empty() { 0.0 } else { size::LABEL_GAP };
-        // The worst stem's tag: its size and its x, on a halo in the title
-        // line with a leader to the tip; at the end of a fit, not during.
+        // While a fit runs its largest deviation, after the title: at a
+        // scale that follows the deviations the stems do not show them fall.
+        if fitting && !m.deviation.is_empty() {
+            let text = crate::i18n::tf("plots-trace-largest", &[("deviation", number(largest, ".2e").into())]);
+            let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
+            if let Some(left) = line.place(area.left(), galley.size().x) {
+                painter.galley(Pos2::new(left, title.center().y - galley.size().y / 2.0), galley, p.pencil);
+                drawn.largest = Some(text);
+            }
+        }
+        // The worst stem's tag, on a halo in the title line with a leader
+        // to the tip; at the end of a fit, not during. It has its place
+        // before the legend (the collision order of the plot kit): over its
+        // stem, or as near it as the line has room, the leader slanting down
+        // to the tip, so it covers no stem. Only where the line has no room
+        // for it at all, beside the stem at the top of the channel.
         let worst = (!fitting && !m.deviation.is_empty())
             .then(|| (0..m.deviation.len()).max_by(|a, b| m.deviation[*a].abs().total_cmp(&m.deviation[*b].abs())))
             .flatten()
             .map(|w| (w, to_x(m.station[w]).round() + 0.5))
             .filter(|(_, x)| (area.left() - 0.5..=area.right() + 0.5).contains(x));
-        let title_text = deviation_title(facts.state);
-        let title_end = area.left() + painter.layout_no_wrap(title_text.into(), font.clone(), p.pencil).size().x + size::LABEL_GAP;
-        let pad = EVec2::new(size::CONTROL_GAP, 1.0);
-        let tag_text = worst.map(|(w, _)| {
-            crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(m.deviation[w].abs(), ".2e").into()), ("x", number(m.x[w], ".3f").into())])
-        });
-        let box_size = tag_text.as_ref().map(|t| painter.layout_no_wrap(t.clone(), font.clone(), p.ink).size() + 2.0 * pad);
-        // The tag wins the lane (the collision order of the plot kit): it
-        // stands centred over its stem, clamped inside the lane, and the
-        // legend gives way, the data's rounding first, then all of it.
-        if let (Some((_, x)), Some(b)) = (worst, box_size) {
-            // A lane narrower than the title and the tag: the tag's right
-            // end at the lane's (f32::clamp needs its bounds in order).
-            let wanted = (x + b.x / 2.0).clamp((title_end + b.x).min(area.right()), area.right());
-            let collides = |items: &[(String, Swatch)]| !items.is_empty() && left_of(items) - size::LABEL_GAP < wanted;
-            if collides(&items) {
-                if let Some(k) = items.iter().position(|(_, s)| *s == Swatch::Rounding) {
-                    drawn.legend_dropped.push(items.remove(k).0);
+        if let Some((w, x)) = worst {
+            let d = m.deviation[w];
+            let color = if beyond(d) { p.alert } else { p.ink };
+            let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(d.abs(), ".2e").into()), ("x", number(m.x[w], ".3f").into())]);
+            let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
+            let pad = EVec2::new(size::CONTROL_GAP, 1.0);
+            let box_size = galley.size() + 2.0 * pad;
+            let in_line = line.place(x - box_size.x / 2.0, box_size.x);
+            let corner = match in_line {
+                Some(left) => Pos2::new(left, title.center().y - box_size.y / 2.0),
+                None => {
+                    let gap = size::CONTROL_GAP;
+                    let left = if x + gap + box_size.x <= area.right() { x + gap } else { x - gap - box_size.x };
+                    Pos2::new(left, area.top() + 1.0)
                 }
+            };
+            let tag = Rect::from_min_size(corner, box_size);
+            let tip = Pos2::new(x, to_y(d));
+            let inset = size::CONTROL_RADIUS as f32;
+            let from = if in_line.is_some() {
+                Pos2::new(x.clamp(tag.left() + inset, tag.right() - inset), tag.bottom())
+            } else {
+                Pos2::new(if tag.left() > x { tag.left() } else { tag.right() }, tag.center().y)
+            };
+            if !tag.contains(tip) {
+                painter.line_segment([from, tip], Stroke::new(thin, p.pencil));
             }
-            if collides(&items) {
-                drawn.legend_dropped.extend(items.drain(..).map(|(t, _)| t));
-            }
+            painter.rect(tag, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
+            painter.galley(tag.min + pad, galley, color);
+            drawn.worst = Some(text);
+            drawn.worst_tag = Some(tag);
+            drawn.worst_stem = Some(x);
         }
+        // The legend, as far right as the line has room, so directly left of
+        // a tag that has the right end; its entries go one by one, the
+        // data's rounding first, only where it fits nowhere.
         let mut right = area.right();
+        while !items.is_empty() {
+            let whole = items.iter().map(|(t, _)| width(t) + size::LABEL_GAP).sum::<f32>() - size::LABEL_GAP;
+            if let Some(left) = line.place(area.right(), whole) {
+                right = left + whole;
+                break;
+            }
+            drawn.legend_dropped.push(items.remove(0).0);
+        }
         for (text, swatch) in &items {
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
             let at = Pos2::new(right - galley.size().x, title.center().y - galley.size().y / 2.0);
@@ -1731,40 +1778,6 @@ impl Trace {
             right = s.left() - size::LABEL_GAP;
             drawn.legend.push(text.clone());
         }
-        let (Some((w, x)), Some(text), Some(box_size)) = (worst, tag_text, box_size) else { return };
-        let d = m.deviation[w];
-        let miss = beyond(d);
-        let color = if miss { p.alert } else { p.ink };
-        let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
-        // In the title line, between the title drawn and the legend: over
-        // its stem, or as near it as that room allows, the leader slanting
-        // down to the tip, so it covers no stem. Only where the line has no
-        // room for it at all, beside the stem at the top of the channel.
-        let room = (title_end, if items.is_empty() { area.right() } else { right });
-        let in_row = room.1 - room.0 >= box_size.x;
-        let tag = if in_row {
-            let left = (x - box_size.x / 2.0).clamp(room.0, room.1 - box_size.x);
-            Rect::from_min_size(Pos2::new(left, title.center().y - box_size.y / 2.0), box_size)
-        } else {
-            let gap = size::CONTROL_GAP;
-            let left = if x + gap + box_size.x <= area.right() { x + gap } else { x - gap - box_size.x };
-            Rect::from_min_size(Pos2::new(left, area.top() + 1.0), box_size)
-        };
-        let tip = Pos2::new(x, to_y(d));
-        let inset = size::CONTROL_RADIUS as f32;
-        let from = if in_row {
-            Pos2::new(x.clamp(tag.left() + inset, tag.right() - inset), tag.bottom())
-        } else {
-            Pos2::new(if tag.left() > x { tag.left() } else { tag.right() }, tag.center().y)
-        };
-        if !tag.contains(tip) {
-            painter.line_segment([from, tip], Stroke::new(thin, p.pencil));
-        }
-        painter.rect(tag, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
-        painter.galley(tag.min + pad, galley, color);
-        drawn.worst = Some(text);
-        drawn.worst_tag = Some(tag);
-        drawn.worst_stem = Some(x);
     }
 
     /// The axis row: the rule, the ticks and their labels (thinned by the
@@ -1893,6 +1906,76 @@ fn deviation_title(state: State) -> &'static str {
         crate::i18n::s("plots-trace-deviation-last-step")
     } else {
         crate::i18n::s("plots-trace-deviation")
+    }
+}
+
+/// The free stretches of a channel's title line, left to right. What stands
+/// in the line takes its place in turn, so nothing covers another: the
+/// title, the junctions' chips, a running fit's largest deviation, the
+/// worst point's tag, the words at the right end and the probe's readout.
+struct TitleLine(Vec<(f32, f32)>);
+
+impl TitleLine {
+    /// The line from `left`, the title's end and the gap after it, to `right`.
+    fn new(left: f32, right: f32) -> Self {
+        TitleLine(vec![(left, right)])
+    }
+
+    /// Takes a place `width` wide with its left end as near `wanted` as
+    /// there is room, a gap from what stands beside it: that left end; none
+    /// where no stretch is wide enough.
+    fn place(&mut self, wanted: f32, width: f32) -> Option<f32> {
+        let held = self.0.iter().enumerate().filter(|(_, (from, to))| to - from >= width);
+        // (Not `clamp`, whose bounds rounding can cross.)
+        let places = held.map(|(k, (from, to))| (k, wanted.min(to - width).max(*from)));
+        let (k, left) = places.min_by(|a, b| (a.1 - wanted).abs().total_cmp(&(b.1 - wanted).abs()))?;
+        let (from, to) = self.0[k];
+        self.0.splice(k..=k, [(from, left - size::LABEL_GAP), (left + width + size::LABEL_GAP, to)]);
+        Some(left)
+    }
+}
+
+/// An upright line at `x` through each channel's plot area, whose title
+/// lines stay free: where it stands, on the pixel.
+fn upright(painter: &egui::Painter, drawn: &Drawn, x: f32, color: egui::Color32) -> f32 {
+    let x = x.round() + 0.5;
+    for (_, _, area) in &drawn.channels {
+        painter.vline(x, area.y_range(), Stroke::new(Line::Thin.width(), color));
+    }
+    x
+}
+
+/// The junctions' chips in the title line `title`, each over its junction's
+/// line or as near it as the line has room.
+#[allow(clippy::too_many_arguments)]
+fn paint_chips(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    p: &Palette,
+    (title, line): (Rect, &mut TitleLine),
+    m: &Measured,
+    facts: &TraceFacts,
+    to_x: impl Fn(f64) -> f32,
+    (lo, hi): (f64, f64),
+    drawn: &mut Drawn,
+) {
+    for (k, (s, crate::plots::JunctionChip { text, tip, caution })) in m.junctions.iter().zip(&facts.junctions).enumerate() {
+        if !(lo..=hi).contains(s) {
+            continue;
+        }
+        let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(typeface::MICRO), p.ink);
+        let w = galley.size().x + 2.0 * size::CONTROL_GAP;
+        let Some(left) = line.place(to_x(*s).round() + 0.5 - w / 2.0, w) else { continue };
+        let h = size::CHIP_HEIGHT - 1.0;
+        let chip = Rect::from_min_size(Pos2::new(left, title.center().y - h / 2.0), EVec2::new(w, h));
+        // An alert border where a jump contradicts the continuity fitted.
+        let border = if *caution { p.alert } else { p.rule };
+        painter.rect(chip, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(Line::Thin.width(), border), egui::StrokeKind::Inside);
+        painter.galley(Pos2::new(chip.left() + size::CONTROL_GAP, chip.center().y - galley.size().y / 2.0), galley, p.ink);
+        let r = ui.interact(chip, egui::Id::unique("trace").with(("chip", k)), Sense::hover());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+        r.on_hover_text(tip);
+        drawn.junctions.push((chip, text.clone(), *caution));
     }
 }
 
