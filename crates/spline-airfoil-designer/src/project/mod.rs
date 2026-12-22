@@ -132,7 +132,8 @@ impl FileMark {
 /// file beside the target (`.<name>.XXXXXX.tmp`, of a long name its start),
 /// which replaces the target only when [`Self::commit`] is called: until
 /// then the target is as it was, or is not there. Dropping the sink without committing it (Cancel,
-/// a failure) removes the temporary file.
+/// a failure) removes the temporary file. Where the target is a symbolic
+/// link, the file it leads to is replaced and the link stays.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FileSink {
     temp: tempfile::NamedTempFile,
@@ -145,16 +146,17 @@ impl FileSink {
     /// anything is written, as is a folder where no file can be made.
     pub fn create(path: &Path) -> Result<Self> {
         check_writable(path)?;
+        let path = if path.is_symlink() { std::fs::canonicalize(path).map_err(io_error)? } else { path.to_path_buf() };
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let prefix = temp_prefix(&path);
         // Opened here, not by `tempfile_in`, whose error names the hidden
-        // file and holds the system's code no more; as there, on Unix the
-        // file is its owner's alone.
+        // file and holds the system's code no more, and which on Unix makes
+        // a file for the user alone: this one is for whom the user's umask
+        // says, as any file made.
         let mut options = std::fs::OpenOptions::new();
         options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let temp = tempfile::Builder::new().prefix(&temp_prefix(path)).suffix(".tmp").make_in(dir, |p| options.open(p)).map_err(io_error)?;
-        Ok(FileSink { temp, path: path.to_path_buf() })
+        let temp = tempfile::Builder::new().prefix(&prefix).suffix(".tmp").make_in(dir, |p| options.open(p)).map_err(io_error)?;
+        Ok(FileSink { temp, path })
     }
 
     /// Puts the written file in the target's place in one step, on disk
@@ -162,13 +164,35 @@ impl FileSink {
     /// either the old file or the new one whole. A failure leaves the
     /// target as it was and removes the temporary file.
     pub fn commit(self) -> Result<()> {
+        self.temp.as_file().sync_all().map_err(io_error)?;
+        self.put()
+    }
+
+    /// Puts the written file in the target's place, as [`Self::commit`]
+    /// does but without waiting for the disk.
+    fn put(self) -> Result<()> {
         let FileSink { temp, path } = self;
-        temp.as_file().sync_all().map_err(io_error)?;
         if let Ok(meta) = std::fs::metadata(&path) {
             temp.as_file().set_permissions(meta.permissions()).map_err(io_error)?;
         }
         temp.persist(&path).map_err(|e| io_error(e.error))?;
         Ok(())
+    }
+}
+
+/// Writes `bytes` to `path` so that the file there is replaced only once
+/// they are written whole ([`FileSink`]): a write that fails leaves it as
+/// it was. `flush`: it waits until they are on the disk, so that not even
+/// a power cut leaves the file cut short; without it for files written by
+/// the thousand or many times in a session.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_whole(path: &Path, bytes: &[u8], flush: bool) -> Result<()> {
+    let mut sink = FileSink::create(path)?;
+    v3::Sink::write(&mut sink, bytes)?;
+    if flush {
+        sink.commit()
+    } else {
+        sink.put()
     }
 }
 
@@ -213,6 +237,48 @@ mod tests {
         }
         assert_eq!(project_file_name("library"), "library.splineairfoil");
         assert!(is_project_file(Path::new(&project_file_name("e387"))));
+    }
+
+    /// A file written whole takes the place of the one there, which is never
+    /// opened for writing: another name of the old file (a hard link) keeps
+    /// what it held. One that cannot be written is left as it was, and no
+    /// temporary file stays (review finding 198).
+    #[test]
+    fn a_file_written_whole_replaces_the_one_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, kept) = (dir.path().join("wing.step"), dir.path().join("kept"));
+        for flush in [false, true] {
+            std::fs::write(&path, "old").unwrap();
+            std::fs::hard_link(&path, &kept).unwrap();
+            write_whole(&path, b"new", flush).unwrap();
+            assert_eq!((std::fs::read(&path).unwrap(), std::fs::read(&kept).unwrap()), (b"new".to_vec(), b"old".to_vec()));
+            std::fs::remove_file(&kept).unwrap();
+        }
+        assert!(write_whole(&dir.path().join("gone").join("a.dat"), b"new", false).is_err());
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(write_whole(&folder, b"new", false).is_err(), "a folder has the name");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "wing.step and the folder alone");
+    }
+
+    /// On Linux and macOS a new file is one others may read as the umask
+    /// says, a file there keeps its permissions, and a symbolic link stays
+    /// one: the file it leads to is written (review finding 198).
+    #[cfg(unix)]
+    #[test]
+    fn a_file_written_whole_has_the_permissions_of_any_file_and_follows_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let (made, path, link) = (dir.path().join("made"), dir.path().join("wing.step"), dir.path().join("link"));
+        std::fs::write(&made, "any file").unwrap();
+        write_whole(&path, b"new", false).unwrap();
+        assert_eq!(mode(&path), mode(&made));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        write_whole(&link, b"newer", false).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!((std::fs::read(&path).unwrap(), mode(&path)), (b"newer".to_vec(), 0o640));
     }
 
     /// A file's mark changes where something writes it, in its length or

@@ -82,7 +82,7 @@ impl Store {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(path, text);
+            let _ = spline_airfoil_designer::project::write_whole(path, text.as_bytes(), false);
         }
     }
 
@@ -195,5 +195,25 @@ impl Store {
         let key = path.to_lowercase();
         let files: Vec<String> = self.recent_files().into_iter().filter(|f| f.to_lowercase() != key).collect();
         self.set_recent_files(&files);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// The settings are written whole before they take the place of those
+    /// kept, so a write cut off cannot leave a file that does not parse and
+    /// reads as every setting at its default (review finding 198).
+    #[test]
+    fn the_settings_file_is_replaced_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, kept) = (dir.path().join("settings.json"), dir.path().join("kept"));
+        std::fs::write(&path, "{}").unwrap();
+        std::fs::hard_link(&path, &kept).unwrap();
+        let mut store = Store { path: Some(path.clone()), values: Map::new(), holding: false, writes: 0 };
+        store.set_string("theme", "dark");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"theme\":\"dark\"}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{}", "the old file was not written into");
     }
 }
