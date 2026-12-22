@@ -251,7 +251,7 @@ impl App {
             egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(&icon));
             return;
         }
-        let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(size::INSET as i8));
+        let frame = widgets::popover_frame(ui.style(), size::INSET);
         let mut chosen = None;
         egui::Popup::from_toggle_button_response(&icon).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;

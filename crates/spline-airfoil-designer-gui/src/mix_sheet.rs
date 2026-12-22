@@ -347,7 +347,7 @@ impl App {
             _ => return,
         };
         self.mix.add_anchor = Some(anchor);
-        let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(size::CONTROL_GAP as i8));
+        let frame = widgets::popover_frame(ui.style(), size::CONTROL_GAP);
         popup.id(popup_id).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             let width = LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
             ui.set_width(width);
