@@ -10537,6 +10537,34 @@ fn undo_brings_back_what_the_rules_cut() {
     assert_eq!((&steps[0].0, &steps[1].0), (&vec![2], &vec![3]));
 }
 
+/// The best values of a sweep of the sections are the settings its best
+/// run was fitted with, the junctions' too: a step of another section
+/// count than the fields' joins every junction with Continuity, and so do
+/// the fields then (review finding 66).
+#[test]
+fn a_sections_sweep_leaves_the_junctions_of_its_best_run() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().settings.continuity = 1;
+    h.state_mut().settings.set_junction(0, Some("C3"));
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(3);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let app = h.state();
+    assert_eq!(app.projects.runs().iter().map(|r| r.spline_config.junction_specs()).collect::<Vec<_>>(), [vec!["C3"], vec!["C1", "C1"]]);
+    let best = app.shown().expect("the best run is shown");
+    assert_eq!(best.spline_config.num_sections, 3, "{}", app.status);
+    assert_eq!(app.settings.junction_specs(), ["C1", "C1"]);
+    assert_eq!(app.settings.spline_config().unwrap(), best.spline_config);
+}
+
 /// Continuity and Optimize positions are available for a sweep of the
 /// sections from one: its later steps have junctions (review finding 59).
 #[test]
