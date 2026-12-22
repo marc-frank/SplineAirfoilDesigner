@@ -181,7 +181,8 @@ pub(crate) struct Grid<R> {
     pub shaded: Option<(usize, Rect)>,
     /// The column whose drop-down the press of the mouse button that is
     /// still down closed: its release on that column's glyph or token is
-    /// the end of that click, not a click that opens the drop-down again.
+    /// the end of that click, not a click that opens the drop-down again,
+    /// and until then the table keeps its rows ([`Self::filters_listed`]).
     pub closed_by_press: Option<usize>,
     /// Offsets a scroll bar of the table asked for: sideways, down.
     pub scroll_to: [Option<f32>; 2],
@@ -346,6 +347,13 @@ impl<R: RowKey> Grid<R> {
     #[cfg(test)]
     pub fn scroll_across_to(&mut self, offset: f32) {
         self.scroll_to[0] = Some(offset);
+    }
+
+    /// The filters the rows are listed by, where those listed now are by
+    /// `listed`: while the mouse button is down whose press closed a
+    /// drop-down still those, so that the click ends on what it began on.
+    pub fn filters_listed(&self, listed: Option<&crate::runs::Filters>) -> crate::runs::Filters {
+        listed.filter(|_| self.closed_by_press.is_some()).unwrap_or(&self.filters).clone()
     }
 
     /// The filters ready to match rows, leaving out the filter of column
@@ -1247,17 +1255,17 @@ impl<R: RowKey> Grid<R> {
     /// Opens the drop-down of column `column`'s filter under `anchor`.
     pub fn open_popup(&mut self, column: usize, anchor: Rect) {
         let excluded = self.filters.excluded.get(&column).cloned().unwrap_or_default();
-        self.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, drawn: false, focused: false, values: None });
+        self.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, drawn: false, left_for: None, focused: false, values: None });
     }
 
     /// A click on the funnel or the token of `column`: opens its drop-down,
     /// or closes it where it is open. The click's press, being outside the
-    /// drop-down, has closed it already, unless the release is of the same
-    /// frame.
+    /// open drop-down, has closed that already, unless the release is of the
+    /// same frame: then [`Self::show_popup`] closes it, and opens this one.
     fn toggle_popup(&mut self, column: usize, anchor: Rect) {
-        if self.popup.as_ref().is_some_and(|popup| popup.column == column) {
-            self.close_popup();
-        } else if self.closed_by_press.take() != Some(column) {
+        if let Some(popup) = self.popup.as_mut() {
+            popup.left_for = Some((popup.column != column).then_some((column, anchor)));
+        } else if self.closed_by_press != Some(column) {
             self.open_popup(column, anchor);
         }
     }
@@ -1319,7 +1327,8 @@ impl<R: RowKey> Grid<R> {
         let x = if anchor.left() + width > screen.right() { anchor.right().min(screen.right()) - width } else { anchor.left() };
         let position = egui::pos2(x.max(screen.left()), anchor.bottom());
         let outlines: Vec<Option<Outline>> = values.iter().map(|v| airfoil(v.airfoil.filter(|_| column == AIRFOIL_COLUMN)?)).collect();
-        let mut close = false;
+        let left_for = popup.left_for;
+        let mut close = left_for.is_some();
         let mut sort = None;
         let filtered = self.filters.excluded.contains_key(&column);
         let mut said = self.filters.said.get(&column).cloned();
@@ -1498,6 +1507,9 @@ impl<R: RowKey> Grid<R> {
         changed |= self.apply_popup();
         if close || escape {
             self.popup = None;
+        }
+        if let Some((column, anchor)) = left_for.flatten() {
+            self.open_popup(column, anchor);
         }
         changed
     }
@@ -1977,6 +1989,9 @@ pub(crate) struct ColumnPopup {
     anchor: Rect,
     /// It has been drawn once.
     drawn: bool,
+    /// A click closes it, and opens the drop-down of another column where
+    /// it was on that one's.
+    left_for: Option<Option<(usize, Rect)>>,
     /// The condition field has had the focus it gets on opening.
     focused: bool,
     /// The column's values with their counts, for the filters they were

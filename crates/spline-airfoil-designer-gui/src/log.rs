@@ -913,10 +913,10 @@ impl App {
     /// them, made anew only when the project, the filters, the sorting or
     /// the open searches changed.
     pub(crate) fn table(&mut self) -> Rc<Table> {
-        let key = TableKey {
+        let mut key = TableKey {
             stamp: self.projects.stamp,
             counts: [self.projects.airfoils().len(), self.projects.runs().len(), self.projects.searches().len()],
-            filters: self.explorer.grid.filters.clone(),
+            filters: self.explorer.grid.filters_listed(self.explorer.table.as_ref().map(|t| &t.key.filters)),
             sort: self.explorer.grid.sort,
             expanded: self.explorer.expanded.clone(),
             grouped: self.explorer.grouped(),
@@ -926,6 +926,7 @@ impl App {
         if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key == key) {
             return table.clone();
         }
+        key.filters = self.explorer.grid.filters.clone();
         // Another language: the runs plot's axes and tooltips are said anew.
         if self.explorer.table.as_ref().is_some_and(|t| t.key.locale != key.locale) {
             self.explorer.forget_points();
@@ -1341,8 +1342,13 @@ impl App {
     /// selected in the report.
     pub(crate) fn log_takes_keys(&mut self, ctx: &egui::Context, rect: Rect) {
         let esc = self.dialog.is_none() && !self.explorer.grid.popup_open();
+        let left = self.explorer.grid.closed_by_press.is_some();
         if self.explorer.grid.take_keys(ctx, rect, esc) == Some(true) || (esc && ctx.input(|i| i.key_pressed(Key::Escape))) {
             self.explorer.points_have_keys = false;
+        }
+        // The click that left a drop-down is over.
+        if left && self.explorer.grid.closed_by_press.is_none() {
+            self.filters_changed();
         }
     }
 
@@ -2157,7 +2163,9 @@ impl App {
         }
         let file = self.projects.file.as_ref().filter(|_| self.explorer.profiles);
         let outlines = &mut self.explorer.outlines;
-        if self.explorer.grid.show_popup(ctx, &self.palette, |airfoil| crate::profiles::airfoil_of(file?, airfoil).map(|a| outlines.of(a))) {
+        if self.explorer.grid.show_popup(ctx, &self.palette, |airfoil| crate::profiles::airfoil_of(file?, airfoil).map(|a| outlines.of(a)))
+            && self.explorer.grid.closed_by_press.is_none()
+        {
             self.filters_changed();
         }
     }

@@ -664,6 +664,10 @@ impl App {
         self.take_name();
         self.explorer.grid.close_popup();
         self.mix.grid.close_popup();
+        // The log's rows follow the filter of a drop-down this click left.
+        if self.explorer.grid.closed_by_press.take().is_some() {
+            self.filters_changed();
+        }
         self.mode = mode;
         self.store.set_string("panels/mode", mode.value());
         if mode == Mode::Mixing {
