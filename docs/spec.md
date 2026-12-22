@@ -1731,7 +1731,7 @@ Dialog `New NACA airfoil`:
 - `Trailing edge`: segmented `Closed` (true: the modified thickness coefficient, a sharp trailing edge), `Open` (false: the original one, a thin blunt trailing edge); initial `naca_closed_te` (default true).
 - Buttons `Create` (default) and `Cancel`. `Create` is enabled exactly while the digits are acceptable (updated on every edit).
 
-On Create: save the three values (19.23), then `new_naca_airfoil(code, n, closed)`: ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as File > New NACA airfoil's tooltip does (19.3)]; `NACA4(code, closed).points(n)` rounded to 6 decimals (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
+On Create: save the three values (19.23), then `new_naca_airfoil(code, n, closed)`: ignored while fitting [Rust: the status says why, `Cancel the fit first (Esc)`, as File > New NACA airfoil's tooltip does (19.3)]; `NACA4(code, closed).points(n)` rounded to 6 decimals [Rust: a point equal to the one before it once rounded left out: from about 2,500 points a side the cosine spacing puts neighbours at the edges closer than 6 decimals tell apart, and the app's own airfoil held points a file is corrected for] (a `ValueError`: status `Cannot create the airfoil: {e}`, error chime); `set_airfoil(points, filename="naca{code}", name="NACA {code}", precision=6, verb="Created")`.
 
 #### 19.11.6 Section count changes
 

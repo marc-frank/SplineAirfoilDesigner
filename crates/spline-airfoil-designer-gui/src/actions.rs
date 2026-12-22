@@ -1340,15 +1340,16 @@ impl App {
 
     /// Makes the NACA airfoil `code` with `per_side` points a side and
     /// puts it on screen as an airfoil of the project (New NACA airfoil's
-    /// Create).
+    /// Create). A point that rounds to the one before it is left out.
     pub fn new_naca_airfoil(&mut self, code: &str, per_side: usize, closed: bool) {
         if self.refused(Command::NewNaca) {
             return;
         }
-        let points = match Naca4::new(code, closed) {
+        let mut points: Vec<_> = match Naca4::new(code, closed) {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
             Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", spline_airfoil_designer::said::library(&e.to_string()).into())])),
         };
+        points.dedup();
         let outline = Outline { coordinates: points, filename: format!("naca{code}"), name: format!("NACA {code}"), precision: 6 };
         self.set_airfoil(outline, "", Loading::plain(Origin::Created));
     }

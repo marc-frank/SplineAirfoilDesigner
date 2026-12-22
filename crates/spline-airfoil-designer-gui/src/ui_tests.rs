@@ -1511,6 +1511,17 @@ fn naca_points_have_an_end() {
     assert!(matches!(dialog, Dialog::Naca(crate::dialogs::Naca { per_side: 100_000, .. })));
 }
 
+/// The points of a new NACA airfoil are spaced closer toward the edges than
+/// its six decimals resolve when there are thousands a side. No point is
+/// there twice in a row.
+#[test]
+fn a_new_naca_airfoil_holds_no_point_twice_in_a_row() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 5000, true);
+    let made = &h.state().airfoil().unwrap().coordinates;
+    assert!(made.len() > 9900 && made.windows(2).all(|w| w[0] != w[1]), "{}", made.windows(2).filter(|w| w[0] == w[1]).count());
+}
+
 /// A click on the filter glyph opens the column's drop-down, and a click on
 /// the glyph of the open drop-down closes it; another column's glyph opens
 /// that column's.
