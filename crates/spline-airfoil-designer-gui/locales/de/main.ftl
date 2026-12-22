@@ -248,7 +248,6 @@ log-clear-filters-tip = Filtertext leeren, Filterbegriffe und Spaltenfilter entf
 log-hide = Projekt-Explorer ausblenden (Strg+Umschalt+E)
 log-copy-runs-tip = Ausgewählte Läufe mit Spaltenköpfen als tabulatorgetrennten Text kopieren (Strg+C)
 log-delete-runs-tip = Ausgewählte Läufe löschen (Entf). Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-log-load-settings-tip = Einstellungen des ausgewählten Laufs in die Seitenleiste laden (Eingabe oder Doppelklick)
 log-view-rows-tip = Tabelle mit einer Zeile je Lauf (R; mit P zur Spaltenansicht transponieren)
 log-view-columns-tip = Transponierte Tabelle mit einer Spalte je Lauf (P; erneut P für die Zeilenansicht)
 log-view-chart-tip = Streudiagramm der Läufe über zwei gewählte Spalten (C)

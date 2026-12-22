@@ -76,9 +76,6 @@ struct State {
     line: String,
     /// (key, tooltip) of every row that differs.
     ticks: Vec<(&'static str, String)>,
-    /// The row selected in the log is the run compared, and its settings
-    /// are these: Load settings has nothing to load.
-    loaded: bool,
 }
 
 /// An icon of the column's top row that was clicked. It acts once the
@@ -704,6 +701,12 @@ impl App {
         Some(differences(&self.settings, &then))
     }
 
+    /// Whether the fields hold the settings of `row`, so that Load settings
+    /// has nothing to load.
+    pub(crate) fn fields_hold(&self, row: Row) -> bool {
+        self.differences_from(row).is_some_and(|d| d.is_empty())
+    }
+
     /// The state line and the ticks: how these settings stand to the row
     /// compared. A mix was not fitted, so nothing is compared with it: the
     /// line says so, without ticks.
@@ -711,12 +714,8 @@ impl App {
         if self.fitting() {
             return State { line: i18n::t("window-state-fitting"), ..State::default() };
         }
-        // Load settings has nothing to load where the fields hold the
-        // settings of the row selected, compared or not.
-        let selected = self.projects.selected.iter().next().copied().filter(|_| self.projects.selected.len() == 1);
-        let holds = |row: Row| self.differences_from(row).is_some_and(|d| d.is_empty());
         if let Some(line) = self.compared_row().and_then(|(_, row)| self.mix_without_settings(row)) {
-            return State { line, ticks: vec![], loaded: selected.is_some_and(holds) };
+            return State { line, ticks: vec![] };
         }
         let Some((found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
             return State { line: i18n::t("window-state-no-run"), ..State::default() };
@@ -728,12 +727,7 @@ impl App {
             Row::Airfoil(_) => value.to_string(),
         };
         let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
-        let loaded = match selected {
-            Some(s) if s == row => found.is_empty(),
-            Some(s) => holds(s),
-            None => false,
-        };
-        State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, used(&d.used))).collect(), loaded }
+        State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, used(&d.used))).collect() }
     }
 
     /// The rows of the column that a tick marks, by their keys.
@@ -754,21 +748,8 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = grid.row(rect);
         let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
-        let k = self.projects.selected.len();
-        // An airfoil's row loads its best run's settings: that run's.
-        let selected = self.projects.selected.iter().next().copied().filter(|_| k == 1).and_then(|row| match row {
-            Row::Airfoil(key) => self.projects.best_run_of(key).map(|r| Row::Run(r.number)),
-            row => Some(row),
-        });
-        let no_settings = selected.and_then(|row| self.mix_without_settings(row));
-        let enabled = selected.is_some() && no_settings.is_none() && !self.fitting() && !state.loaded;
-        let tip = no_settings.unwrap_or_else(|| match selected {
-            Some(Row::Run(n)) if state.loaded => i18n::tf("window-load-holds-run", &[("run", n.to_string().into())]),
-            Some(Row::Search(n)) if state.loaded => i18n::tf("window-load-holds-search", &[("search", n.to_string().into())]),
-            Some(Row::Run(n)) => i18n::tf("window-load-run", &[("run", n.to_string().into())]),
-            Some(Row::Search(n)) => i18n::tf("window-load-search", &[("search", n.to_string().into())]),
-            _ => i18n::t("window-load-select-one"),
-        });
+        let selected = self.settings_to_load();
+        let tip = self.load_settings_tip(&selected);
         // Restore default settings just left of it, the same kind of icon.
         let restore = load.translate(Vec2::new(-(size::CONTROL_HEIGHT + size::CONTROL_GAP), 0.0));
         // The mode's tabs where the column's name would stand.
@@ -781,8 +762,8 @@ impl App {
             asked = Some(HeadAction::RestoreDefaults);
         }
         let load_name = i18n::s("window-load-settings");
-        if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, load_name, &tip)).clicked() {
-            asked = selected.map(HeadAction::LoadSettings).or(asked);
+        if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, selected.is_ok(), load_name, &tip)).clicked() {
+            asked = selected.ok().map(HeadAction::LoadSettings).or(asked);
         }
         if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-hide-sidebar"))).clicked() {
             asked = Some(HeadAction::Hide);

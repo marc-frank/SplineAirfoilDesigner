@@ -897,26 +897,46 @@ impl App {
         made.of_some(Row::Search(search.number), Made::Search(search, result, airfoil), || self.search_cells(search))
     }
 
-    /// The run whose settings Enter in the log and Fit > Load settings
-    /// load: the shown run's row where the log lists it (a closed search's,
-    /// for its fit), else the one run selected.
-    pub(crate) fn settings_row(&mut self) -> Option<Row> {
-        let table = self.table();
-        self.settings_row_in(|row| table.places.contains_key(&row))
+    /// The row whose settings Load settings loads in its four places (the
+    /// settings column's icon and the log's, Enter in the log and Fit >
+    /// Load settings): the one selected in the log (of an airfoil's row, its
+    /// best run's); or why there is nothing to load.
+    pub(crate) fn settings_to_load(&self) -> Result<Row, String> {
+        if self.fitting() {
+            return Err(crate::app::busy().into());
+        }
+        let row = match self.projects.selected.iter().next() {
+            Some(&row) if self.projects.selected.len() == 1 => row,
+            _ => return Err(i18n::t("runlog-select-run-to-load")),
+        };
+        if self.projects.run_of_row(row).is_none() {
+            return Err(i18n::t("runlog-menu-unfitted"));
+        }
+        if let Some(why) = self.mix_without_settings(row) {
+            return Err(why);
+        }
+        if self.fields_hold(row) {
+            return Err(self.words_of(row, "window-load-holds-run", "window-load-holds-search"));
+        }
+        Ok(row)
     }
 
-    /// The same, with `listed` saying which rows the log lists.
-    fn settings_row_in(&self, listed: impl Fn(Row) -> bool) -> Option<Row> {
-        let shown = self.shown_run().and_then(|n| {
-            let row = Row::Run(n);
-            if listed(row) {
-                return Some(row);
-            }
-            let search = Row::Search(self.projects.run(n)?.search?);
-            listed(search).then_some(search)
-        });
-        let one = (self.projects.selected.len() == 1).then(|| *self.projects.selected.iter().next().unwrap());
-        shown.or(one)
+    /// The tooltip of Load settings for `to`, [`Self::settings_to_load`]:
+    /// the run it loads the settings of, or why it is not available.
+    pub(crate) fn load_settings_tip(&self, to: &Result<Row, String>) -> String {
+        match to {
+            Ok(row) => self.words_of(*row, "window-load-run", "window-load-search"),
+            Err(why) => why.clone(),
+        }
+    }
+
+    /// The message `of_search` with a search's row's number, `of_run` with
+    /// that of the run any other row stands for.
+    fn words_of(&self, row: Row, of_run: &'static str, of_search: &'static str) -> String {
+        match row {
+            Row::Search(n) => i18n::tf(of_search, &[("search", n.to_string().into())]),
+            _ => i18n::tf(of_run, &[("run", self.projects.run_of_row(row).map_or(0, |r| r.number).to_string().into())]),
+        }
     }
 
     /// The log's rows ([`Self::build_rows`]) and what is worked out from
@@ -1556,10 +1576,9 @@ impl App {
             if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), tip).clicked() {
                 self.confirm_delete_runs();
             }
-            let mix = self.projects.selected.iter().next().filter(|_| k == 1).and_then(|&row| self.mix_without_settings(row));
-            let tip = mix.as_deref().unwrap_or(crate::i18n::s("log-load-settings-tip"));
-            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1 && mix.is_none(), i18n::s("runlog-load-settings"), tip).clicked() {
-                let row = *self.projects.selected.iter().next().unwrap();
+            let load = self.settings_to_load();
+            let icon = widgets::named_icon_button(ui, &p, Glyph::LoadSettings, load.is_ok(), i18n::s("runlog-load-settings"), &self.load_settings_tip(&load));
+            if let Some(row) = load.ok().filter(|_| icon.clicked()) {
                 self.load_settings(row);
             }
             self.align_button(ui, &p);
@@ -1908,17 +1927,17 @@ impl App {
     /// Ctrl+Home and Ctrl+End (there Home and End) to the first and
     /// last. Shift selects from the anchor to there; Ctrl moves without
     /// selecting, and Ctrl+Space then selects or deselects the run. Enter
-    /// loads the shown run's settings. The run moved to, to scroll into
-    /// view.
+    /// loads the selected run's settings ([`Self::settings_to_load`]). The
+    /// run moved to, to scroll into view.
     fn table_keys(&mut self, ui: &Ui, order: &[Row], columns_view: bool, page: usize) -> Option<usize> {
         if order.is_empty() || !self.explorer.grid.has_keys(ui) {
             return None;
         }
         if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
-            // With neither a shown run nor one selected, the status says why.
-            match self.settings_row_in(|row| order.contains(&row)) {
-                Some(row) => self.load_settings(row),
-                None => self.set_status(i18n::t("runlog-select-run-to-load")),
+            // With nothing to load, the status says why.
+            match self.settings_to_load() {
+                Ok(row) => self.load_settings(row),
+                Err(why) => self.set_status(why),
             }
             return None;
         }

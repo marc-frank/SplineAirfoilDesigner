@@ -553,8 +553,16 @@ the window, at 342 and at 420 with every kind of row showing, and
   settings (`Glyph::Reset`, as Preferences' resets, named "Restore
   default settings") and 4 to its right Load settings (an icon, named
   "Load settings") ending on the control edge, the hide chevron in the
-  slot. Load settings dims where the fields already hold the selected
-  run's settings, and for a stored mix, which has none.
+  slot. Load settings loads the run selected in the log, whichever is
+  shown (after a fit the new run is shown and the old one still
+  selected). It has four places that act alike (`App::settings_to_load`):
+  this icon, the log's, Enter in the log and Fit > Load settings. The
+  tooltips name the run ("Load the settings of run 9, selected in the
+  log, into the fields (Enter in the log)"). It is not available, and
+  says why, where the fields already hold those settings ("The fields
+  hold the settings of run 9"), with none or several selected ("Select
+  one run in the log to load its settings"), for an airfoil without a
+  run, for a stored mix, which has no settings, and while a fit runs.
   Restore default settings sets every fit setting to the
   value the window starts with on a first run (`Settings::default`: Auto
   checked, every sweep off; not Live preview or the airfoil) as one undo
@@ -934,8 +942,8 @@ action, measured and drawn by `Menu::show`.
   wider window; the Report tab holds the report). The sizes are
   `theme::size::MENU_*`.
 - **An item does what its shortcut does**: Fit > Load settings loads the
-  run Enter in the log loads (the shown run's, else the one selected;
-  `App::settings_row`). For a stored mix the item is not available, and
+  run Enter in the log loads (the one selected;
+  `App::settings_to_load`). For a stored mix the item is not available, and
   Enter says the same on the status line ("Run 5 is a mix and has no fit
   settings"). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
@@ -1079,8 +1087,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   airfoils; Down and Up in the Columns view; with Ctrl all of them),
   Delete and
   Ctrl+C as before, none of them while a menu is open (a row's menu
-  holds the keys, its arrows moving among its items); Enter loads the shown run's settings (a closed
-  search's row for its fit; without a shown run, the one selected);
+  holds the keys, its arrows moving among its items); Enter loads the selected run's settings, or says
+  on the status line why it cannot;
   Ctrl+A selects every row. With the log hidden (Ctrl+Shift+E) its keys
   still do what the menu items that name them do (`App::hidden_table_keys`,
   the list of the mixes' too): R, P, C, Ctrl+F and / show it and act
