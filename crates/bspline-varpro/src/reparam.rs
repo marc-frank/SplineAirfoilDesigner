@@ -311,8 +311,9 @@ fn gaps(interior: &[f64]) -> Vec<f64> {
 /// gap parameterization: gap `i` of a section is `floor_i + (1 - Σfloor)
 /// softplus(ξ_i) / Σsoftplus(ξ)`, so the floor holds in the knots. A
 /// span's floor is the section's closest spacing of the data parameters (or
-/// the minimum knot gap, if larger), or just under the span's starting
-/// length if that is shorter: knots packed closer than any two points leave
+/// the minimum knot gap, if larger, but at most what gives all the spans
+/// half of the section together), or just under the span's starting length
+/// if that is shorter: knots packed closer than any two points leave
 /// spans without data where the curve can wobble unseen. Sections with a
 /// repeated interior knot keep their knots, and so do all sections of a fit
 /// that keeps its knots: it has no knot unknowns.
@@ -341,9 +342,8 @@ impl KnotGaps {
                 ts.sort_by(f64::total_cmp);
                 ts.dedup();
                 let closest = ts.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
-                let floor: Vec<f64> = gaps(inner).iter().map(|g| closest.max(min_knot_gap).min(0.999 * g)).collect();
-                let factor = (0.5 / floor.iter().sum::<f64>()).min(1.0);
-                Some(floor.into_iter().map(|f| f * factor).collect())
+                let floor = closest.max(min_knot_gap).min(0.5 / (inner.len() + 1) as f64);
+                Some(gaps(inner).iter().map(|g| floor.min(0.999 * g)).collect())
             })
             .collect();
         KnotGaps { degree, floors, fixed: knots }
@@ -532,6 +532,27 @@ mod tests {
                 assert!(((up[r] - u[r]) / 1e-7 - j[(r, c)]).abs() < 1e-6);
             }
         }
+    }
+
+    /// A span at the smallest width a fit allows keeps it in the next fit,
+    /// also where the widths of all spans would add up to more than half the
+    /// section.
+    #[test]
+    fn the_smallest_span_does_not_shrink_from_fit_to_fit() {
+        let points: Vec<Vec2> = (0..101).map(|i| Vec2::new(i as f64 / 100.0, (i as f64 / 16.0).sin())).collect();
+        let sections = std::slice::from_ref(&points);
+        let u = crate::chain::initial_chain_parameters(sections);
+        let mut knots = vec![crate::open_uniform_knots(3, 19).unwrap()]; // 16 spans
+        let mut narrowest = Vec::new();
+        for _ in 0..4 {
+            let gaps = KnotGaps::new(knots, 3, &u, 0.05, true);
+            // The first span squeezed to its floor.
+            let mut xi = vec![1.0; 16];
+            xi[0] = -40.0;
+            knots = gaps.knots(&xi);
+            narrowest.push(self::gaps(interior_knots(&knots[0], 3))[0]);
+        }
+        assert!(narrowest.iter().all(|w| (w / (0.5 / 16.0) - 1.0).abs() < 0.01), "{narrowest:?}");
     }
 
     #[test]

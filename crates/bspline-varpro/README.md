@@ -36,17 +36,23 @@ write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
 ## Tolerance search
 
 1. Start with the fewest control points the junction conditions allow.
+   A start count asked for is held between that and the limit.
 2. Fit, measure the orthogonal deviation of every point, and refine every
    section that holds a point beyond the tolerance: uniform knots take one
    control point more, free knots a knot at each peak of the tied worst
-   deviations, in the worst span or the spans tied for it (neighbouring tied
+   deviations, in the worst span that can be split at `min_knot_gap` or the
+   spans tied for it (neighbouring tied
    points are one peak, so a span can take more than one, as the two
    trailing-edge ends of an outline in one section do). Repeat until every
-   point is within it.
+   point is within it. A search that cannot get there, because of the limit,
+   the knot spacing or the rounds, or that is stopped before, ends on the
+   closest of its fits, not on its last.
 3. Lower the counts (uniform knots) or remove knots (free knots, least useful
    first) in rounds from one common fit: every section tries a step down,
    the trial of least deviation within the tolerance is kept, and trials
-   tied with it are taken together.
+   tied with it are taken together. Where that joint step misses the
+   tolerance it counts as a miss of each of them: uniform knots try smaller
+   steps, free knots the next knots.
 
 A tie is a tie: deviations that agree to 1e-4 of their size, what the fits'
 stopping test resolves, are equal and nothing picks one by its index, so no
@@ -54,8 +60,9 @@ section goes first and a symmetric outline gets a symmetric result, whichever
 end its points are listed from, as far as its fits are symmetric. Where
 rounding turns a fit of a symmetric outline to one side, as fits with G1 to G3
 junctions at the search's weak smoothing can, the search goes on from that
-fit, and the surface listed first can end with more control points (NACA
-0012, 61 points a side, two sections, G3, uniform knots, 2e-6: 9 and 7).
+fit, and one surface can end with more control points, by the order of the
+points (NACA 0012, 61 points a side, two sections, G3, uniform knots, 2e-6:
+7 and 9).
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least
