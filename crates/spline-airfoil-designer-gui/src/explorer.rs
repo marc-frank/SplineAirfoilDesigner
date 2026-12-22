@@ -446,12 +446,20 @@ const CONTROL_POINTS: &str = "control points";
 /// A column's name inside a sentence ("Runs sorted by max deviation"): in
 /// English lower case but for RMS ("RMS deviation"), in German as it is
 /// (its nouns keep their capitals).
-fn in_sentence(name: &str) -> String {
+pub(crate) fn in_sentence(name: &str) -> String {
     match i18n::active() {
         i18n::Locale::De => name.to_string(),
         _ if name.starts_with("RMS") => name.to_string(),
         _ => name.to_lowercase(),
     }
+}
+
+/// What a run's point in the runs chart says when it is hovered: "Run 12:
+/// 2 × 30 control points, max deviation 8.71e-06", the control points as
+/// the readout writes them ("13, 12" where the sections differ).
+pub(crate) fn point_words(run: u32, counts: &[usize], quantity: &str, value: String) -> String {
+    let counts = crate::sidebar::count_text(counts);
+    i18n::tf("runlog-chart-point", &[("run", run.into()), ("counts", counts.into()), ("quantity", quantity.into()), ("value", value.into())])
 }
 
 /// Decimals of a control point's coordinates in its table: as many as a
@@ -1429,10 +1437,8 @@ impl App {
             [bits] if bits != u64::MAX => Some(f64::from_bits(bits)),
             _ => None,
         };
-        // Each point's tooltip, said when it is hovered: "Run 12: 2 × 30
-        // control points, max deviation 8.71e-06", the control points as the
-        // readout writes them ("13, 12" where the sections differ), the y
-        // value as the cell's text for text, a number as a readout shows it.
+        // Each point's tooltip, said when it is hovered, the y value as the
+        // cell's text for text, a number as a readout shows it.
         let texts = y_ticks.is_some();
         let named = in_sentence(crate::log::column_label(yc));
         let said: Vec<(u32, crate::grid::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
@@ -1443,20 +1449,23 @@ impl App {
                 (false, true) => format!("{y}"),
                 (false, false) => spline_airfoil_designer::formatting::format_error(*y),
             };
-            let counts = match &cells[crate::runs::CONTROL_POINTS_COLUMN].0 {
-                Cell::Counts(counts) => crate::sidebar::count_text(counts),
-                _ => String::new(),
+            let counts: &[usize] = match &cells[crate::runs::CONTROL_POINTS_COLUMN].0 {
+                Cell::Counts(counts) => counts,
+                _ => &[],
             };
-            i18n::tf("runlog-chart-point", &[("run", (*number).into()), ("counts", counts.into()), ("quantity", named.as_str().into()), ("value", value.into())])
+            point_words(*number, counts, &named, value)
         });
         c.ticks = ticks;
         c.y_ticks = y_ticks;
         drop(labels_span);
         let set_span = crate::perf::span("refresh.set");
-        c.set(xy.iter().map(|p| p.1).collect(), x_axis == XAxis::Sorted, None, self.explorer.follow.active());
+        c.set(xy.iter().map(|p| p.1).collect(), None, self.explorer.follow.active());
         // Runs that differ only in the setting along x are a series (a
         // sweep's), and the fits of a search are one: each is joined by a
-        // line. Along a result, or sorted, nothing is.
+        // line. Along a result nothing is, and the runs sorted are one line.
+        if x_axis == XAxis::Sorted {
+            c.series = vec![(0..xy.len()).collect()];
+        }
         let settings = crate::runs::setting_columns();
         let along_setting = x_column.filter(|c| settings.contains(c));
         // Each point's run as the project holds it.

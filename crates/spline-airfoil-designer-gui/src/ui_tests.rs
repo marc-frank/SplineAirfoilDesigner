@@ -8588,7 +8588,7 @@ fn the_runs_plot_plots_any_column_and_sorted() {
         assert_eq!((c.x_label.as_str(), c.y_label.as_str()), ("Runs sorted by RMS deviation", "RMS deviation"));
         assert_eq!(c.points.iter().map(|q| q[0]).collect::<Vec<_>>(), (1..=7).map(f64::from).collect::<Vec<_>>());
         assert!(c.points.windows(2).all(|w| w[0][1] <= w[1][1]), "{:?}", c.points);
-        assert!(c.connected && c.log_y && !c.log_x && c.ticks.is_none());
+        assert!(c.series == [(0..7).collect::<Vec<_>>()] && c.log_y && !c.log_x && c.ticks.is_none());
         let mut values: Vec<f64> = app.projects.runs().iter().map(|r| r.result.rms_deviation()).collect();
         values.sort_by(f64::total_cmp);
         assert_eq!(c.points.iter().map(|q| q[1]).collect::<Vec<_>>(), values);
@@ -12746,7 +12746,6 @@ fn the_log_in_its_views_and_states() {
         assert!(c.series.iter().all(|s| s.windows(2).all(|w| c.points[w[0]][0] <= c.points[w[1]][0])), "along x");
         let shown = h.state().projects.run(5).unwrap().spline_config.num_control_points as f64;
         assert_eq!(c.shown.map(|q| q[0]), Some(shown));
-        assert!(!c.connected);
     }
     // The rows: results first, the gutter's lamps, the search closed.
     let table = h.state_mut().table();
@@ -21222,4 +21221,50 @@ fn sweep_degrees(h: &mut Harness<'static, App>, from: usize, to: usize) {
     s.degree.toggle(true);
     s.degree.end.set(to);
     h.run_steps(4);
+}
+
+/// The points a chart's lines join, each line by its points' x values.
+fn joined(app: &App) -> Vec<Vec<f64>> {
+    app.comparison.series.iter().map(|s| s.iter().map(|&i| app.comparison.points[i][0]).collect()).collect()
+}
+
+/// The chart of a sweep over the degree and the control points joins a line
+/// for each count along the degree, and each point has the runs chart's
+/// tooltip; a click or a box picks nothing there (review finding 302).
+#[test]
+fn a_sweep_over_two_settings_joins_a_line_for_each_value_of_the_other() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_log_view(2);
+    let sweep = |h: &mut Harness<'static, App>| {
+        let s = &mut h.state_mut().settings;
+        s.control_points.value.set(10);
+        s.control_points.toggle(true);
+        s.control_points.end.set(11);
+        sweep_degrees(h, 3, 5);
+    };
+    sweep(&mut h);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    sweep(&mut h);
+    let labels: Vec<String> = h.state().comparison.labels.iter().collect();
+    assert_eq!(joined(h.state()), [[3.0, 4.0, 5.0], [3.0, 4.0, 5.0]]);
+    let counts: Vec<Vec<bool>> = h.state().comparison.series.iter().map(|s| s.iter().map(|&i| labels[i].contains(": 2 × 10 control points, RMS deviation ")).collect()).collect();
+    assert!(counts.contains(&vec![true; 3]) && counts.contains(&vec![false; 3]), "{labels:?}");
+    for (i, label) in labels.iter().enumerate() {
+        let app = h.state();
+        let run = app.projects.runs().iter().find(|r| label.starts_with(&format!("Run {}: ", r.number))).expect("the point names its run");
+        assert_eq!(app.comparison.points[i], [run.spline_config.degree as f64, run.result.rms_deviation()]);
+    }
+    shot(&mut h, "sweep_over_two_settings");
+    let (point, at) = h.state().comparison.drawn_points[0];
+    hover_at(&mut h, at);
+    std::thread::sleep(Duration::from_millis(700));
+    h.run_steps(4);
+    assert!(h.query_by_label(&labels[point]).is_some(), "the tooltip: {}", labels[point]);
+    let shown = h.state().shown_run();
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(2);
+    assert!(h.state().projects.selected.is_empty() && h.state().shown_run() == shown);
+    assert!(!h.state().comparison.view.box_select);
 }

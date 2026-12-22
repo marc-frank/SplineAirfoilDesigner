@@ -2957,13 +2957,11 @@ pub struct ComparisonPlot {
     pub ticks: Option<Vec<(f64, String)>>,
     /// The same of the y axis (a column of text plotted up it).
     pub y_ticks: Option<Vec<(f64, String)>>,
-    /// One line through every point (a sweep's, or the runs sorted).
-    pub connected: bool,
     /// `(x, y)` of the trace.
     pub points: Vec<[f64; 2]>,
     /// Lines through some of the points, each in x order: the runs that
-    /// differ only in the column along x (a sweep's series), or the fits
-    /// of one tolerance search.
+    /// differ only in the column along x (a sweep's series), the fits of
+    /// one tolerance search, or the runs sorted.
     pub series: Vec<Vec<usize>>,
     /// The points of runs that need the user (a tolerance missed, a fit
     /// that failed), drawn in alert over the others.
@@ -2980,7 +2978,8 @@ pub struct ComparisonPlot {
     /// The tolerance the plotted runs share, drawn as a dashed line when
     /// the y axis is their deviation.
     pub tolerance: Option<f64>,
-    /// A tooltip for each point (the run it stands for); none in a sweep.
+    /// A tooltip for each point (the run it stands for); none for the
+    /// refits of a running search.
     pub labels: Labels,
     /// The sweep the chart follows: where its fits fall along x.
     pub plan: Option<SweepPlan>,
@@ -3037,9 +3036,8 @@ impl ComparisonPlot {
     /// `hold`: a running job adds the points one after another, so a view
     /// the user zoomed or panned stays where they put it while the axes
     /// stay, and autoscale shows every point again and follows them.
-    pub fn set(&mut self, points: Vec<[f64; 2]>, connected: bool, plan: Option<SweepPlan>, hold: bool) {
+    pub fn set(&mut self, points: Vec<[f64; 2]>, plan: Option<SweepPlan>, hold: bool) {
         self.points = points;
-        self.connected = connected;
         self.plan = plan;
         self.series.clear();
         self.exceptions.clear();
@@ -3069,9 +3067,10 @@ impl ComparisonPlot {
     /// Draws the plot; a labelled point clicked, or the labelled points
     /// a Shift-drag boxed.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Option<ChartPick> {
-        // A box selects runs: only where the points are runs to pick (a
-        // sweep's are not; there Shift-drag pans, as a drag does).
-        self.view.box_select = !self.labels.is_empty();
+        // The labelled points are runs to pick, by a click or a box; not in
+        // a sweep's chart, where Shift-drag pans, as a drag does.
+        let picks = self.plan.is_none() && !self.labels.is_empty();
+        self.view.box_select = picks;
         self.view.boxing = self.box_from.is_some();
         // A plan keeps the data clear of its baseline and rings.
         self.view.clear_bottom = if self.plan.is_some() { size::PLAN_BASELINE + size::PLAN_RING } else { 0.0 };
@@ -3097,7 +3096,7 @@ impl ComparisonPlot {
             profile: false,
             key: &[],
         };
-        let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
+        let (points, marked, tolerance) = (&self.points, &self.marked, self.tolerance);
         let (series, exceptions, shown, plan) = (&self.series, &self.exceptions, self.shown, self.plan.as_ref());
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
         let mut best_label = None;
@@ -3115,9 +3114,6 @@ impl ComparisonPlot {
                 }
             }
             let line = Stroke::new(Line::Medium.width(), p.pencil);
-            if connected {
-                c.polyline(points.iter().copied(), line, Line::Medium);
-            }
             for s in series {
                 c.polyline(s.iter().map(|&i| points[i]), line, Line::Medium);
             }
@@ -3170,7 +3166,8 @@ impl ComparisonPlot {
             }
             return None;
         }
-        // The run under the pointer: its tooltip, and a click selects it.
+        // The run under the pointer: its tooltip, and where runs are picked
+        // a click selects it.
         let near = response.hover_pos().and_then(|at| {
             screen
                 .iter()
@@ -3178,14 +3175,16 @@ impl ComparisonPlot {
                 .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
                 .map(|&(i, _)| i)
         })?;
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        if picks {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         // Which dot the tooltip is of: a 9-point ink ring on it.
         if let Some(&(_, at)) = screen.iter().find(|(i, _)| *i == near) {
             let width = Line::Medium.width();
             let ring = Stroke::new(width, p.ink);
             ui.painter().with_clip_rect(response.rect).circle_stroke(at, size::MARKED_RING / 2.0 - width / 2.0, ring);
         }
-        let clicked = response.clicked();
+        let clicked = picks && response.clicked();
         let outline = self.airfoils.get(near).cloned().flatten().map(|a| self.profiles.of(&a));
         let label = self.labels.get(near).unwrap_or_default();
         response.on_hover_ui_at_pointer(|ui| {

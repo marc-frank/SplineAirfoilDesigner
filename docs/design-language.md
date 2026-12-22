@@ -1359,12 +1359,15 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   and 1 search"); a box with no run inside leaves the selection as it was
   ("No run is inside the box: the selection stays"). The box belongs to
   the drag that drew it: a release the chart did not see drops it, and the
-  view does not pan under it. The sweep's own chart has no box.
+  view does not pan under it. The sweep's own chart has no box, and a
+  click on a point picks nothing there.
 - **The sweep in the chart**: while a sweep is switched on (an airfoil
   open, no other fit running) and while it runs, the chart follows it on
   its own axes: RMS deviation, on a log axis, against the swept setting
   with the most values, every run of the project with the sweep's other
-  settings a point. The sentence names those axes with both dropdowns
+  settings a point with a run's tooltip. A line (1.5 pencil) joins the
+  points along x, of a sweep over several settings one for each value of
+  the others. The sentence names those axes with both dropdowns
   disabled and adds ": the sweep"; their tooltip says "The chart follows
   the sweep and returns to your columns when it ends", and it does when
   the sweep is switched off (a finished sweep switches itself off). Its
