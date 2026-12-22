@@ -8,7 +8,8 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::mixing::Mode;
 use crate::mixing_tests::tooltips_at;
-use crate::runs::column_named;
+use crate::log::column_label;
+use crate::runs::{column_named, XAxis};
 use crate::theme::size;
 use crate::ui_tests::{click_at, finish, harness_of, key, naca_airfoils, rects_of, three_airfoils};
 
@@ -181,6 +182,7 @@ fn an_axis_list_takes_the_letters_typed_as_it_opens() {
         let list = list(&h);
         assert!(in_view(&h, "RMS deviation", list), "{name}: found");
         assert!(!in_view(&h, "Control points", list), "{name}: the search holds what was typed");
+        assert_eq!(h.get_all_by_role(Role::TextInput).filter(|n| n.value().as_deref() == Some("rms")).count(), 1, "{name}: every letter");
         key(&mut h, egui::Key::Escape, NONE);
         h.run_steps(3);
         assert!(!egui::Popup::is_any_open(&h.ctx));
@@ -234,6 +236,130 @@ fn a_field_emptied_by_its_cross_keeps_the_keys() {
     assert_eq!(keys_at(&h), condition, "the condition has the keys");
 }
 
+/// Enter in an axis list with nothing typed closes the list and leaves the
+/// axis as it was; with a search it takes the first found; where nothing
+/// matches the list says so, stays open and its search keeps the keys.
+/// Review finding 125.
+#[test]
+fn enter_in_an_axis_list_takes_only_what_was_searched_for() {
+    let mut h = charted();
+    let points = column_named("Control points").unwrap();
+    h.state_mut().explorer.x_axis = XAxis::Column(points);
+    h.run_steps(3);
+    let open = |h: &mut Harness<'static, App>| {
+        let at = axis(h, "X axis").center();
+        click_at(h, at.x, at.y);
+        h.run_steps(3);
+        assert!(egui::Popup::is_any_open(&h.ctx));
+    };
+    let is = |h: &Harness<'static, App>, column: usize| h.state().explorer.x_axis == XAxis::Column(column);
+    open(&mut h);
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Enter closes the list");
+    assert!(is(&h, points), "the axis stays");
+    open(&mut h);
+    let search = keys_at(&h);
+    type_keys(&mut h, "zzz");
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(3);
+    assert!(h.query_by_label("No column matches").is_some(), "the list says so");
+    assert!(keys_at(&h).is_some() && keys_at(&h) == search, "the search keeps the keys");
+    assert!(is(&h, points));
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    open(&mut h);
+    type_keys(&mut h, "rms");
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert!(is(&h, column_named("RMS deviation").unwrap()), "the first found");
+}
+
+/// An open list shows the item chosen, whatever it was scrolled to before,
+/// and an axis list's search field stays above the rows while they scroll.
+/// Review finding 126.
+#[test]
+fn an_open_list_shows_the_item_chosen() {
+    let mut h = charted();
+    // A column far down the list.
+    let groups = crate::runs::GROUPS;
+    let last = *groups.last().unwrap().1.last().unwrap();
+    for name in ["Control points", last, "RMS deviation"] {
+        h.state_mut().explorer.x_axis = XAxis::Column(column_named(name).unwrap());
+        h.run_steps(2);
+        let label = column_label(column_named(name).unwrap());
+        let at = axis(&h, "X axis").center();
+        quick_click(&mut h, at);
+        h.run_steps(1);
+        let room = list(&h);
+        // Under the search field, on the first frame that shows the list.
+        let rows = room.with_min_y(room.top() + size::CONTROL_HEIGHT + size::CONTROL_GAP);
+        assert!(in_view(&h, label, rows), "{name} in {rows:?}: {:?}", rects_of(&h, label));
+        h.run_steps(1);
+        let search = h.ctx.read_response(keys_at(&h).expect("the search has the keys")).unwrap().rect;
+        // Scrolled away: the search stays.
+        h.input_mut().events.push(egui::Event::PointerMoved(rows.center()));
+        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, if name == last { 20.0 } else { -20.0 }), modifiers: NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+        h.run_steps(40);
+        assert_eq!(h.ctx.read_response(keys_at(&h).unwrap()).unwrap().rect, search, "{name}: the search field stays");
+        assert!(!in_view(&h, label, rows), "{name}: the rows scrolled");
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(3);
+    }
+}
+
+/// The Spline list of Mixing opens on the group mixed, and Tab brings the
+/// group with the keys into view. Review finding 126.
+#[test]
+fn the_spline_list_shows_the_group_mixed() {
+    let (mut h, airfoils) = naca_airfoils(&["2412"]);
+    for degree in 2..=7usize {
+        for sections in [1usize, 2] {
+            let s = &mut h.state_mut().settings;
+            s.degree.value.set(degree);
+            s.sections.value.set(sections);
+            s.continuity = 1;
+            s.control_points.value.set(12);
+            h.run_steps(1);
+            h.state_mut().on_fit();
+            finish(&mut h);
+        }
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    assert!(h.state_mut().choose_airfoil(airfoils[0]));
+    h.run_steps(3);
+    let groups = h.state().mix_groups();
+    assert!(groups.len() >= 10, "{}", groups.len());
+    for &(group, _) in [groups.last().unwrap(), &groups[0]] {
+        h.state_mut().set_mix_group(group);
+        h.run_steps(3);
+        let combo = h.get_by_role_and_label(Role::ComboBox, "Spline group").rect();
+        quick_click(&mut h, combo.center());
+        h.run_steps(1);
+        let room = list(&h);
+        let words = h.state().group_words("mixing-group", group, &[]);
+        let label = format!("{words}, 1 airfoil");
+        assert!(in_view(&h, &label, room), "{label:?} in {room:?}: {:?}", rects_of(&h, &label));
+        if group == groups[0].0 {
+            let mut reached = 0;
+            // From the menu bar on, through the column to the list.
+            for _ in 0..40 {
+                key(&mut h, egui::Key::Tab, NONE);
+                h.run_steps(2);
+                let at = h.ctx.read_response(keys_at(&h).expect("the keys")).unwrap().rect;
+                if rects_of(&h, &label)[0].x_range() == at.x_range() {
+                    reached += 1;
+                    assert!(room.contains_rect(at), "the group with the keys in view: {at:?} in {room:?}");
+                }
+            }
+            assert!(reached == groups.len(), "Tab reaches the groups: {reached} of {}", groups.len());
+        }
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(3);
+    }
+}
+
 /// A click on the × leaves the filter the keys also while Keyboard shortcuts
 /// is open, drawn inside the main window as in the browser. Review finding
 /// 124.
@@ -272,5 +398,27 @@ fn a_fields_cross_is_part_of_the_field_under_the_pointer() {
         h.input_mut().events.push(egui::Event::PointerMoved(at));
         h.run_steps(3);
         assert!(framed(&h), "the pointer at {at:?} of {field:?}");
+    }
+}
+
+/// Enter in the Add airfoil list adds the first airfoil found and leaves the
+/// search the keys: the list stays open for the next. Review finding 125.
+#[test]
+fn enter_in_the_add_airfoil_list_leaves_its_search_the_keys() {
+    let (mut h, _) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let button = h.query_all_by_role_and_label(Role::Button, "Add airfoil").next().expect("Add airfoil").rect();
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(3);
+    let search = keys_at(&h);
+    for (n, text) in [(0, "zzz"), (1, "naca")] {
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        type_keys(&mut h, text);
+        key(&mut h, egui::Key::Enter, NONE);
+        h.run_steps(3);
+        assert_eq!(h.state().mix.chosen.len(), n, "{text}");
+        assert!(egui::Popup::is_any_open(&h.ctx), "{text}: the list stays");
+        assert_eq!(keys_at(&h), search, "{text}: the search has the keys");
     }
 }
