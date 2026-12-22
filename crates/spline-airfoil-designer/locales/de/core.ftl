@@ -589,7 +589,6 @@ core-lib-max-iterations = max_iterations muss mindestens 1 sein.
 core-lib-naca-digits = Ein vierstelliger NACA-Code muss vier Ziffern haben.
 core-lib-two-points-per-side = Jede Seite braucht mindestens zwei Punkte.
 core-lib-nose-at-end = Die Vorderkante liegt an einem Ende; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).
-core-lib-nose-at-trailing-edge = Die Vorderkante liegt an der Hinterkante; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).
 core-lib-insert-inside = Ein einzufügender Knoten muss echt innerhalb des Parameterbereichs der Kurve liegen.
 core-lib-refine-knots = Die Knoten der Verfeinerung müssen jeden Knoten der Kurve enthalten.
 core-lib-mix-weights = Die Gewichte müssen endlich und nicht negativ sein und sich zu 1 addieren.

@@ -285,12 +285,11 @@ impl Chord {
     /// where no chain point is farther from that midpoint than the ends are
     /// (within 1e-12 of their distance), as [`Chord::of`].
     pub fn of_curves(curves: &[BSpline]) -> Option<Chord> {
-        let (first, last) = (curves.first()?.start(), curves.last()?.end());
-        let trailing = (first + last) * 0.5;
-        let leading = leading_edge(curves).point;
-        let length = (trailing - leading).norm();
-        let ends = (first - trailing).norm();
-        (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(Chord { leading, trailing })
+        if curves.is_empty() {
+            return None;
+        }
+        let farthest = farthest(curves);
+        nose(curves, &farthest).map(|le| Chord { leading: le.point, trailing: farthest.te })
     }
 
     /// Where `point` goes when the chord is placed from (0, 0) to (1, 0):
@@ -415,12 +414,28 @@ pub struct LeadingEdge {
 /// such point): on a symmetric outline its axis, so the chord is the axis
 /// and the outline has no camber, listed either way.
 pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
-    let Farthest { tops, te, tie } = farthest(curves);
+    leading_of(curves, &farthest(curves))
+}
+
+/// [`leading_edge`] from the tops of the distance.
+fn leading_of(curves: &[BSpline], Farthest { tops, te, tie }: &Farthest) -> LeadingEdge {
     let (first, last) = (tops[0], tops[tops.len() - 1]);
-    if (last.point - first.point).norm() <= tie {
+    if (last.point - first.point).norm() <= *tie {
         return tops.iter().copied().find(|t| t.junction.is_some()).unwrap_or(first);
     }
-    crossing(curves, te, first, last).unwrap_or(first)
+    crossing(curves, *te, first, last).unwrap_or(first)
+}
+
+/// The leading edge of a chain that has one apart from its trailing edge,
+/// farther from the trailing-edge midpoint than the ends are (by more than
+/// 1e-12 of their distance) and a finite point: what has a chord
+/// ([`Chord::of_curves`]). `None` of an open curve whose ends are its
+/// farthest points, as a mean line or one surface.
+fn nose(curves: &[BSpline], farthest: &Farthest) -> Option<LeadingEdge> {
+    let le = leading_of(curves, farthest);
+    let length = (farthest.te - le.point).norm();
+    let ends = (chain_start(curves) - farthest.te).norm();
+    (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(le)
 }
 
 /// Samples of each curve the leading edge is looked for on
@@ -689,7 +704,9 @@ fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
     }
 }
 
-/// Radius of curvature at the leading edge (infinite for zero curvature).
+/// Radius of curvature at the leading edge (infinite for zero curvature, not
+/// a number where the curvature is none and for a chain without a leading
+/// edge, one without a chord: [`Chord::of_curves`]).
 ///
 /// Where pieces meet, on a junction or on a knot inside a curve, the point
 /// belongs to both pieces: where their tangents turn (a corner, such as a
@@ -702,8 +719,12 @@ fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
 /// edge, and the radius is the smallest of theirs: a flat nose between two
 /// corners is sharp.
 pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
+    let farthest = farthest(curves);
+    if nose(curves, &farthest).is_none() {
+        return f64::NAN;
+    }
     // The smallest, and NaN if one is.
-    farthest(curves).tops.iter().map(|top| radius_at(curves, top)).fold(f64::INFINITY, |m, r| if r.is_nan() || r < m { r } else { m })
+    farthest.tops.iter().map(|top| radius_at(curves, top)).fold(f64::INFINITY, |m, r| if r.is_nan() || r < m { r } else { m })
 }
 
 /// The radius of curvature of the chain at `top` ([`leading_edge_radius`]).
@@ -835,7 +856,9 @@ pub fn cosine_spacing(n: usize) -> Vec<f64> {
 
 /// Selig-ordered points on a fitted airfoil, `n_per_side` per side of the
 /// geometric leading edge (shared), cosine spaced in arc length so they
-/// cluster at both edges.
+/// cluster at both edges. A chain without a leading edge (without a chord,
+/// [`Chord::of_curves`]: a mean line, one surface) has no sides: as many
+/// points are cosine spaced over its whole length.
 pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
     Ok(sample(curves, n_per_side, false)?.0)
 }
@@ -861,18 +884,25 @@ fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result
         starts.push(starts[k] + table.length());
     }
     let ends = &starts[1..];
-    let LeadingEdge { section: i, parameter: u_le, point: p_le, .. } = leading_edge(curves);
-    let s_le = starts[i] + tables[i].at(u_le);
     let total = ends[ends.len() - 1];
-    let f = cosine_spacing(n_per_side);
+    let nose = nose(curves, &farthest(curves));
     // The arc length of every point.
-    let place: Vec<f64> = f.iter().map(|v| v * s_le).chain(f[1..].iter().map(|v| s_le + v * (total - s_le))).collect();
+    let place: Vec<f64> = match nose {
+        Some(le) => {
+            let s_le = starts[le.section] + tables[le.section].at(le.parameter);
+            let f = cosine_spacing(n_per_side);
+            f.iter().map(|v| v * s_le).chain(f[1..].iter().map(|v| s_le + v * (total - s_le))).collect()
+        }
+        None => cosine_spacing(2 * n_per_side - 1).iter().map(|v| v * total).collect(),
+    };
     let at = |value: f64| {
         let k = ends.partition_point(|&end| end <= value).min(curves.len() - 1);
         curves[k].point(tables[k].parameter(value - starts[k]))
     };
     let mut out: Vec<Vec2> = place.iter().map(|&v| at(v)).collect();
-    out[n_per_side - 1] = p_le;
+    if let Some(le) = nose {
+        out[n_per_side - 1] = le.point;
+    }
     out[0] = chain_start(curves);
     let n = out.len();
     out[n - 1] = chain_end(curves);
@@ -1004,18 +1034,10 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const STATIONS: usize = 201;
     // Of the peaks: about four samples apart ([`peak`]).
     const PEAK_STATIONS: usize = SAMPLES / 4;
-    let LeadingEdge { section, parameter: u_le, point: le, .. } = leading_edge(curves);
-    let start = curves[0].domain().0;
-    let end = curves[curves.len() - 1].domain().1;
-    if (section == 0 && u_le <= start) || (section == curves.len() - 1 && u_le >= end) {
+    let Some(Chord { leading: le, trailing: te }) = Chord::of_curves(curves) else {
         bail!("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
-    }
-    let te = 0.5 * (chain_start(curves) + chain_end(curves));
+    };
     let chord = (te - le).norm();
-    let has_chord = chord > 0.0;
-    if !has_chord {
-        bail!("The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).");
-    }
     // The chord's direction: x along it, y a quarter turn counterclockwise.
     let along = (te - le) / chord;
     // The leading edge is the resampled points' middle one, exactly.
@@ -1725,5 +1747,32 @@ mod tests {
             assert!((shape.max_thickness_x - top.x).abs() < 1e-5, "{n}: {} for {}", shape.max_thickness_x, top.x);
             assert!((shape.max_thickness - 2.0 * top.y).abs() < 1e-7, "{n}: {} for {}", shape.max_thickness, 2.0 * top.y);
         }
+    }
+
+    /// A curve whose ends are its farthest points (a mean line, one
+    /// surface) has no leading edge: its points are spaced over its whole
+    /// length, all apart, the first and last on its ends, and it has no
+    /// leading-edge radius and no thickness. (Its last end was taken for
+    /// the leading edge, and half of the points fell on it.)
+    #[test]
+    fn a_curve_without_a_leading_edge_is_sampled_over_its_length() {
+        let mean = bezier([(1.0, 0.0), (0.6, 0.05), (0.3, 0.06), (0.0, 0.0)]);
+        let halves = [bezier([(1.0, 0.0), (0.8, 0.1), (0.7, 0.1), (0.5, 0.1)]), bezier([(0.5, 0.1), (0.3, 0.1), (0.2, 0.1), (0.0, 0.0)])];
+        for chain in [vec![mean.clone()], vec![mean.reversed()], halves.to_vec(), placed(&halves, 40.0, 250.0, Vec2::new(3.0, -1.0))] {
+            assert_eq!(Chord::of_curves(&chain), None);
+            let n = 100;
+            let points = resample(&chain, n).unwrap();
+            assert_eq!(points.len(), 2 * n - 1);
+            assert_eq!((points[0], points[2 * n - 2]), (chain_start(&chain), chain_end(&chain)));
+            // Cosine spacing: the steps grow to the middle and fall from it.
+            let steps: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
+            assert!(steps[..n - 1].windows(2).all(|w| w[1] > w[0]) && steps[n - 1..].windows(2).all(|w| w[1] < w[0]), "{steps:?}");
+            assert!(leading_edge_radius(&chain).is_nan());
+            assert_eq!(thickness_and_camber(&chain).unwrap_err().to_string(), "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
+        }
+        // With the junction among them, each point still once.
+        let (points, junctions) = resample_with_junctions(&halves, 100).unwrap();
+        assert_eq!(points[junctions[0]], halves[0].end());
+        assert!(points.windows(2).all(|w| w[0] != w[1]));
     }
 }

@@ -203,7 +203,9 @@ impl Fit {
     }
 
     /// Selig-ordered points on the fitted airfoil, `n_per_side` per side
-    /// with cosine spacing (the leading-edge point shared).
+    /// with cosine spacing (the leading-edge point shared). A curve whose
+    /// ends are its farthest points (a mean line, one surface) has no
+    /// leading edge: as many points are spaced so over its whole length.
     #[pyo3(signature = (n_per_side = 100))]
     fn resample<'py>(&self, py: Python<'py>, n_per_side: usize) -> PyResult<Bound<'py, PyAny>> {
         point_array(py, &airfoil::resample(&self.curves(), n_per_side).map_err(value_error)?)
@@ -258,7 +260,9 @@ impl Fit {
     /// radii. Where two tops are equally far from the trailing edge (a
     /// symmetric nose that is flat or bulges on both sides of its middle),
     /// both are the leading edge: the chord runs through their middle and
-    /// the radius is the smaller of theirs. A camber within rounding of zero
+    /// the radius is the smaller of theirs. A curve whose ends are its
+    /// farthest points (a mean line, one surface) has no leading edge, and
+    /// no `leading_edge_radius`, thickness or camber. A camber within rounding of zero
     /// (1e-12 of the chord) is 0, at `max_camber_x` 0.5.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
@@ -282,8 +286,9 @@ impl Fit {
             junctions.append(item)?;
         }
         out.set_item("junctions", junctions)?;
-        if curves.len() >= 2 {
-            out.set_item("leading_edge_radius", airfoil::leading_edge_radius(&curves))?;
+        let radius = airfoil::leading_edge_radius(&curves);
+        if curves.len() >= 2 && !radius.is_nan() {
+            out.set_item("leading_edge_radius", radius)?;
         }
         if let Ok(shape) = airfoil::thickness_and_camber(&curves) {
             out.set_item("chord", shape.chord)?;

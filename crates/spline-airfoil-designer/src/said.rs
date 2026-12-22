@@ -91,7 +91,6 @@ static ERRORS: LazyLock<Vec<Said>> = LazyLock::new(|| {
         said(r"NACA 4-digit code must have four digits\.", "core-lib-naca-digits", &[]),
         said(r"Need at least two points per side\.", "core-lib-two-points-per-side", &[]),
         said(r"Leading edge found at an end; expected an airfoil \(TE -> LE -> TE\)\.", "core-lib-nose-at-end", &[]),
-        said(r"The leading edge is at the trailing edge; expected an airfoil \(TE -> LE -> TE\)\.", "core-lib-nose-at-trailing-edge", &[]),
         said(r"A knot to insert must lie strictly inside the curve's domain\.", "core-lib-insert-inside", &[]),
         said(r"The knots to refine to must hold every knot of the curve\.", "core-lib-refine-knots", &[]),
         said(r"Weights must be finite and nonnegative, and add up to 1\.", "core-lib-mix-weights", &[]),
@@ -162,7 +161,7 @@ mod tests {
     use crate::i18n::{outside_markers, with_locale, Locale};
 
     /// One text of every error the list knows, as the library writes it.
-    const SAID: [&str; 49] = [
+    const SAID: [&str; 48] = [
         "Degree must be at least 1, got 0.",
         "Number of control points (3) must be greater than degree (5).",
         "Knot vector needs at least 8 finite values.",
@@ -203,7 +202,6 @@ mod tests {
         "NACA 4-digit code must have four digits.",
         "Need at least two points per side.",
         "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).",
-        "The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).",
         "A knot to insert must lie strictly inside the curve's domain.",
         "The knots to refine to must hold every knot of the curve.",
         "Weights must be finite and nonnegative, and add up to 1.",

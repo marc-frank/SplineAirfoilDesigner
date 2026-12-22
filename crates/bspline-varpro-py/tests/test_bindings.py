@@ -14,6 +14,15 @@ def naca2412():
     return [(round(x, 6), round(y, 6)) for x, y in bv.naca4("2412", 81)]
 
 
+def test_a_mean_line_has_no_leading_edge():
+    line = [(1 - i / 40, 0.2 * (i / 40) * (1 - i / 40)) for i in range(41)]
+    fit = bv.fit([line[:21], line[20:]], 8)
+    points = [tuple(p) for p in fit.resample(50)]
+    assert len(points) == 99 and len(set(points)) == 99
+    measured = fit.measure()
+    assert "leading_edge_radius" not in measured and "max_thickness" not in measured
+
+
 def test_naca_points_in_selig_order(naca2412):
     assert len(naca2412) == 161
     assert naca2412[0] == pytest.approx((1.0, 0.0), abs=1e-9)
