@@ -1261,7 +1261,15 @@ impl App {
         for axis in [Axis::Sections, Axis::Degree, Axis::ControlPoints, Axis::Smoothing] {
             if let Some((_, v)) = combo.iter().find(|(a, _)| *a == axis) {
                 match (axis, v) {
-                    (Axis::Sections, AxisValue::Int(i)) => self.settings.sections.value.set(*i),
+                    (Axis::Sections, AxisValue::Int(i)) => {
+                        // As the step was fitted (`combination_configs`):
+                        // of another section count, every junction with
+                        // Continuity.
+                        if self.settings.sections.value.value != *i {
+                            self.settings.per_junction.clear();
+                        }
+                        self.settings.sections.value.set(*i);
+                    }
                     (Axis::Degree, AxisValue::Int(i)) => self.settings.degree.value.set(*i),
                     (Axis::ControlPoints, AxisValue::Int(i)) => self.settings.control_points.value.set(*i),
                     (Axis::Smoothing, AxisValue::Float(f)) => self.settings.smoothing.value = *f,

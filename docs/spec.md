@@ -1812,7 +1812,7 @@ A sweep runs when Fit is pressed with at least one sweep widget sweeping. Axes, 
 
 #### 19.13.1 Applying the best values
 
-Inside one history group (19.8) `[D14]`: turn off every swept widget's sweep (sections first, then degree, then the others), then set their values in the same order. One undo step returns to the sweep settings.
+Inside one history group (19.8) `[D14]`: turn off every swept widget's sweep (sections first, then degree, then the others), then set their values in the same order. [Rust: with a best section count other than the Sections value, no junction keeps a continuity of its own, as that step was fitted without them (19.13), so the fields hold the settings of the best run; before, those of the junctions still there stayed.] One undo step returns to the sweep settings.
 
 ### 19.14 Plots
 
