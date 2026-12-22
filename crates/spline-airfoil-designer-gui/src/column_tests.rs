@@ -221,3 +221,30 @@ fn the_search_group_keeps_three_facts() {
     }
     assert!(text.lines().any(|l| l == "Tolerance\t1e-05, met"), "{text}");
 }
+
+/// The Solver group of a search's row and the convergence chart in it are of
+/// the same fits, those the project holds: a fit deleted leaves both. Review
+/// finding 806.
+#[test]
+fn the_solver_group_counts_the_fits_its_chart_shows() {
+    let (mut h, search) = a_search_selected();
+    let fits = |h: &Harness<'static, App>| h.state().projects.file.as_ref().unwrap().fits_of(search).cloned().collect::<Vec<_>>();
+    let all = fits(&h);
+    assert!(all.len() >= 3, "{} fits", all.len());
+    let check = |h: &mut Harness<'static, App>, held: usize| {
+        let runs = fits(h);
+        assert_eq!(runs.len(), held);
+        let evaluations: usize = runs.iter().map(|r| r.result.num_evaluations).sum();
+        let seconds: f64 = runs.iter().map(|r| r.result.elapsed_seconds).sum();
+        let facts = h.state_mut().report_facts("Solver").expect("the Solver group");
+        let time = spline_airfoil_designer::formatting::format_duration(seconds);
+        let expected = [("Fits", held.to_string()), ("Evaluations", evaluations.to_string()), ("Time", time)];
+        assert_eq!(facts[..3], expected.map(|(l, v)| (l.to_string(), v)));
+        assert_eq!(h.state().loss().len(), evaluations, "the chart's records");
+    };
+    check(&mut h, all.len());
+    h.state_mut().delete_rows(&[Row::Run(all[0].number)].into_iter().collect(), false);
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    check(&mut h, all.len() - 1);
+}

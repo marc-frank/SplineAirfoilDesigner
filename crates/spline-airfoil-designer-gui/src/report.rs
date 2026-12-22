@@ -1379,18 +1379,16 @@ impl App {
         if run.is_some_and(Run::is_mix) {
             return c;
         }
-        // The solver: the convergence chart first.
-        let (fits, label) = match (search_row, &search) {
-            (Some(_), Some(s)) => (Some(s.outcome.fits), t("plots-fact-fits")),
-            _ => (None, t("plots-fact-iterations")),
-        };
-        let evaluations = match (search_row, &search) {
-            (Some(_), Some(s)) => s.outcome.evaluations,
-            _ => fit.num_evaluations,
-        };
-        let seconds = match (search_row, &search) {
-            (Some(_), Some(s)) => s.outcome.seconds,
-            _ => fit.elapsed_seconds,
+        // The solver: the convergence chart first, which with a search's row
+        // selected is of the search's fits ([`App::history_of`]): so are
+        // their number, their evaluations and their time.
+        let (label, count, evaluations, seconds) = match search_row {
+            Some(s) => {
+                let results = || self.fits_of_search(s).map(|r| &r.result);
+                let (evaluations, seconds) = (results().map(|r| r.num_evaluations).sum(), results().map(|r| r.elapsed_seconds).sum());
+                (t("plots-fact-fits"), results().count(), evaluations, seconds)
+            }
+            None => (t("plots-fact-iterations"), fit.num_iterations, fit.num_evaluations, fit.elapsed_seconds),
         };
         let args = [
             ("optimizer", optimizer.into()),
@@ -1399,7 +1397,7 @@ impl App {
         ];
         let lead = tf(if optimizer.is_empty() { "plots-solver-lead" } else { "plots-solver-lead-optimizer" }, &args);
         let facts = vec![
-            fact(label, fits.unwrap_or(fit.num_iterations).to_string()),
+            fact(label, count.to_string()),
             fact(t("plots-fact-evaluations"), evaluations.to_string()),
             fact(t("plots-fact-time"), format_duration(seconds)),
             fact(t("plots-fact-converged"), yes_no(fit.converged)),

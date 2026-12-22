@@ -19563,8 +19563,9 @@ fn a_sweep_cancelled_in_its_first_fit_shows_the_run_it_stored() {
 
 /// The convergence chart after a tolerance search is the chart of the fit
 /// it ended on, which the sheet shows, not of all the search's fits; with
-/// the search's row selected, whose report gives the whole search's
-/// evaluations, it holds those of all its fits (review finding 282).
+/// the search's row selected, whose report gives the evaluations of the
+/// search's fits the project holds, it holds those of all of them (review
+/// finding 282).
 #[test]
 fn the_chart_after_a_search_is_its_fits() {
     let mut h = harness();
