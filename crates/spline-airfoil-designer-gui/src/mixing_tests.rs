@@ -5000,3 +5000,37 @@ fn a_dimmed_airfoil_says_that_no_fit_is_left() {
         assert_eq!(tooltips_at(&mut h, at.center()), [why], "{label}");
     }
 }
+
+/// A name cut in the Add airfoil list is whole on hover, over the reason
+/// where the airfoil cannot be added; one that is not cut and can be added
+/// has no tooltip (review finding 34).
+#[test]
+fn a_name_cut_in_the_add_list_is_whole_on_hover() {
+    let (mut h, keys) = three_airfoils();
+    let long = "a name far too long for the list of the airfoils, ending in";
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        for (k, key) in [(0, keys[0]), (2, keys[2])] {
+            let at = file.airfoils.iter().position(|a| a.key == key).unwrap();
+            std::sync::Arc::make_mut(&mut file.airfoils[at]).outline.filename = format!("{long} {k}");
+        }
+        app.projects.changed();
+        app.set_mode(Mode::Mixing);
+    }
+    h.run_steps(3);
+    h.query_all_by_role_and_label(Role::Button, "Add airfoil").next().unwrap().click();
+    h.run_steps(3);
+    let tips = |h: &mut Harness<'static, App>, name: &str| {
+        let at = h.get_by_role_and_label(Role::Button, name).rect().center();
+        tooltips_at(h, at)
+    };
+    assert_eq!(tips(&mut h, &format!("{long} 0")), [format!("{long} 0")]);
+    let cannot = tips(&mut h, &format!("{long} 2")).join("\n");
+    assert!(cannot.starts_with(&format!("{long} 2\nNo fit with degree")), "{cannot}");
+    assert!(tips(&mut h, "naca0012").is_empty(), "nothing more to say");
+    // A click still adds it.
+    h.get_by_role_and_label(Role::Button, &format!("{long} 0")).click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0]]);
+}
