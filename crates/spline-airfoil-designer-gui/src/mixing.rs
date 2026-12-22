@@ -1966,7 +1966,7 @@ impl App {
         if step.is_empty() {
             i18n::t("window-undo")
         } else {
-            i18n::tf("window-undo-step", &[("step", step.into())])
+            i18n::tf("window-undo-step", &[("step", step.replace('&', "&&").into())])
         }
     }
 
@@ -1976,7 +1976,7 @@ impl App {
         if step.is_empty() {
             i18n::t("window-redo")
         } else {
-            i18n::tf("window-redo-step", &[("step", step.into())])
+            i18n::tf("window-redo-step", &[("step", step.replace('&', "&&").into())])
         }
     }
 
