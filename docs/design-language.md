@@ -1084,7 +1084,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   farther (F8, a chart click) it comes a third of the way down.
 - **Heads** (34, frame): Base ink, on one line each where the table has the
   room for all its columns so, else on up to two lines broken where the head
-  is narrowest, left over text and right over numbers, ending where the
+  is narrowest, left over text and right over numbers (a property of the
+  column, `Spec::numbers`, whatever is listed), ending where the
   numbers end (`NUMBER_RIGHT`, 22 in from the column's edge: left of the
   funnel's box, which never covers a head); two lines stand in the
   middle, one where the second would. A 1-point rule 16 tall

@@ -18879,3 +18879,48 @@ fn shown_columns_ends_inside_a_low_window() {
         }
     }
 }
+
+
+/// Whether a column holds numbers is the column's own: its head stands
+/// over text at the left and over numbers at the right whatever is listed,
+/// so no head jumps as the first run is listed or as a filter leaves no
+/// row (review finding 327).
+#[test]
+fn heads_stand_the_same_whatever_is_listed() {
+    use crate::theme::size;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    let check = |h: &Harness<'static, App>, said: &str| {
+        let mut seen = 0;
+        for (name, numbers) in [("Max deviation", true), ("Tolerance", true), ("Control points", true), ("Continuity", false), ("Converged", false), ("Worst point", false), ("Alignment", false), ("Date", false)] {
+            let c = crate::runs::column_named(name).unwrap();
+            let Some(&(_, head)) = h.state().explorer.grid.sections.iter().find(|(s, _)| *s == c) else { continue };
+            // The head's words, on one line or on two.
+            let words: Vec<egui::Rect> = h.output().shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if name.contains(t.galley.text()) => Some(t.galley.rect.translate(t.pos.to_vec2())),
+                _ => None,
+            }).filter(|r| head.contains(r.center())).collect();
+            assert!(!words.is_empty(), "{said}: the head {name}");
+            for r in words {
+                if numbers {
+                    assert!((head.right() - r.right() - size::FUNNEL_BOX - size::CONTROL_GAP).abs() < 1.0, "{said}: {name} at {r:?} in {head:?}");
+                } else {
+                    assert!((r.left() - head.left() - size::CELL_PADDING).abs() < 1.0, "{said}: {name} at {r:?} in {head:?}");
+                }
+            }
+            seen += 1;
+        }
+        assert!(seen >= 5, "{said}: {seen} heads seen");
+    };
+    h.set_size(egui::vec2(3600.0, 950.0));
+    h.run_steps(3);
+    assert!(h.state().projects.runs().is_empty());
+    check(&h, "an airfoil alone");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    check(&h, "a run listed");
+    h.state_mut().explorer.grid.filters.text = "nothing has this name".into();
+    h.state_mut().filters_changed();
+    h.run_steps(3);
+    assert!(h.state_mut().table().rows.is_empty());
+    check(&h, "nothing listed");
+}

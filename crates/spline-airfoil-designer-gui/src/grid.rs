@@ -69,6 +69,8 @@ pub(crate) struct Spec {
     /// shows them.
     pub label: fn(usize) -> &'static str,
     pub help: fn(usize) -> &'static str,
+    /// Whether a column holds numbers: its cells and its head stand right.
+    pub numbers: fn(usize) -> bool,
     /// The columns in their first order.
     pub order: fn() -> Vec<usize>,
     /// What its rows are sorted by at first, and whether ascending.
@@ -557,7 +559,7 @@ impl<R: RowKey> Grid<R> {
                 cells += size::PROFILE[0] + size::CELL_PADDING;
             }
             // Numbers end where their head does, left of the funnel's box.
-            let cell_extra = if c != RUN_COLUMN && list.numeric[c] { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
+            let cell_extra = if (self.spec.numbers)(c) { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
             width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
             heads.push(lines);
             names.push(measure(name));
@@ -683,7 +685,7 @@ impl<R: RowKey> Grid<R> {
         let mut double: Option<usize> = None;
         let mut hovered: Option<usize> = None;
         let mut drawn = egui::Vec2::ZERO;
-        let numeric = |c: usize| c != RUN_COLUMN && list.numeric[c];
+        let numeric = self.spec.numbers;
         let row_of = |y: f32, offset: f32| row_at(y - body.top() + offset, rows);
         let fill_of = |i: usize, hovered: Option<usize>| {
             row_fill(p, i, selected.contains(&list.rows[i].0) && linked != Some(i), hovered == Some(i) || linked == Some(i))
@@ -1519,8 +1521,6 @@ pub(crate) struct List<R> {
     pub order: Vec<R>,
     /// Where each row is in `order`.
     pub places: HashMap<R, usize>,
-    /// Per column: every cell that holds something holds a number.
-    pub numeric: Vec<bool>,
     /// Per column: the rows do not all say the same.
     pub differs: Vec<bool>,
     /// The column filters' tokens, by column.
@@ -1555,13 +1555,11 @@ impl<R: RowKey> List<R> {
         let order: Vec<R> = rows.iter().map(|(id, _)| *id).collect();
         let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         // In one pass along the rows (each row's cells are together).
-        let mut numeric = vec![!rows.is_empty(); spec.columns];
         let mut differs = vec![false; spec.columns];
         let mut before: Option<&Cells> = None;
         for (row, cells) in &rows {
             let compared = compared(row);
-            for (c, (cell, text)) in cells.iter().enumerate() {
-                numeric[c] &= cell.is_none() || cell.is_number();
+            for (c, (_, text)) in cells.iter().enumerate() {
                 differs[c] |= compared && before.is_some_and(|b| b[c].1 != *text);
             }
             if compared {
@@ -1572,7 +1570,6 @@ impl<R: RowKey> List<R> {
             rows,
             order,
             places,
-            numeric,
             differs,
             tokens,
             attention: Vec::new(),
