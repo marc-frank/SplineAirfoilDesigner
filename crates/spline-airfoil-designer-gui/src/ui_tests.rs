@@ -7945,6 +7945,31 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     assert_eq!(in_file(), [10, 8]);
 }
 
+/// A repeated point and a mark in e-notation after the trailing edge: the
+/// mistakes table writes their coordinates with the decimals of the points
+/// that load, not with the mark's (review finding 815); a mistyped point
+/// that is removed shows all of its own.
+#[test]
+fn the_mistakes_table_writes_the_decimals_of_the_points() {
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let copied = |edit: &dyn Fn(usize, String) -> String, end: &str| {
+        let lines: String = naca.iter().enumerate().map(|(i, q)| edit(i, format!("{:.6} {:.6}\n", q.x, q.y))).collect();
+        let mut h = harness();
+        h.state_mut().paste_text(&format!("n\n{lines}{end}"));
+        h.run_steps(3);
+        h.state().dialog.as_ref().and_then(|d| match d {
+            crate::dialogs::Dialog::ReadReport(r) => Some(r.table_decimals()),
+            _ => None,
+        })
+    };
+    let twice = |i: usize, line: String| if i == 9 { line.repeat(2) } else { line };
+    for mark in ["0E+00 0E+00\n", "9.99E+02 9.99E+02\n"] {
+        assert_eq!(copied(&twice, mark), Some(6), "{mark}");
+    }
+    let mistyped = |i: usize, line: String| if i == 20 { format!("{:.6} 0.3000001\n", naca[20].x) } else { line };
+    assert_eq!(copied(&mistyped, ""), Some(7));
+}
+
 /// The project that is open, opened again (Open recent) with changes not
 /// saved: Save writes them to its file, which then holds the project as it
 /// is, not what was read before the question. So the project stays open

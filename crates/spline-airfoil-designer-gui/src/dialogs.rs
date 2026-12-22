@@ -208,6 +208,15 @@ impl ReadReport {
         &self.parsed.cleanup.findings
     }
 
+    /// The decimals the mistakes table writes coordinates with: those of the
+    /// points kept with every correction, or of all the points read where
+    /// these have more (a mistyped value shows its own). The latter alone can
+    /// be fewer than the outline's: a mark in e-notation caps them
+    /// ([`ParsedAirfoil::read_precision`]).
+    pub fn table_decimals(&self) -> usize {
+        self.parsed.read_precision().max(self.parsed.precision).clamp(0, 12) as usize
+    }
+
     /// Whether the reader found mistakes: the window lists them.
     pub fn has_mistakes(&self) -> bool {
         !self.findings().is_empty()
@@ -2641,9 +2650,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
 
     let font = egui::FontId::proportional(typeface::BASE);
     let header = crate::fonts::bold_id(typeface::BASE);
-    // x and y with the decimals the file's values use (a mistyped value
-    // with more shows them, as it counts among the values read).
-    let decimals = report.parsed.read_precision().clamp(0, 12);
+    let decimals = report.table_decimals();
     let coordinate = |v: f64| number(v, &format!(".{decimals}f"));
     let rows: Vec<[String; 4]> = report
         .findings()
