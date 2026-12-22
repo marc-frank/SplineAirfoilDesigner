@@ -185,8 +185,8 @@ pub(crate) struct Grid<R> {
     pub scroll_to: [Option<f32>; 2],
     /// The row under the pointer on the last frame.
     pub hovered_row: Option<R>,
-    /// The row a right-click opened the row menu on.
-    pub menu_row: Option<R>,
+    /// The row a right-click opened the row menu on, and that menu's id.
+    menu_row: Option<(egui::Id, R)>,
     /// The width of each row's cells as drawn, measured once.
     pub measured: CellMeasures<R>,
 }
@@ -536,11 +536,19 @@ impl<R: RowKey> Grid<R> {
     /// for the menu, whose arrows then move among its items.
     pub fn menu_row_of(&mut self, response: &egui::Response, at: impl Fn(egui::Pos2) -> Option<R>) -> Option<R> {
         if response.secondary_clicked() {
-            self.menu_row = response.interact_pointer_pos().and_then(at);
+            self.menu_row = response.interact_pointer_pos().and_then(at).map(|row| (egui::Popup::default_response_id(response), row));
             response.ctx.memory_mut(|m| m.surrender_focus(self.spec.focus()));
         }
-        self.menu_row
+        self.menu_row.map(|(_, row)| row)
     }
+
+    /// The place in `list` of the row whose menu is open: it has the hover
+    /// fill, in place of the row under the pointer.
+    fn menu_place(&self, ctx: &egui::Context, list: &List<R>) -> Option<usize> {
+        let (id, row) = self.menu_row?;
+        list.places.get(&row).copied().filter(|_| egui::Popup::is_id_open(ctx, id))
+    }
+
     /// Sorts entries by their cells, as the table is sorted.
     pub fn sort_rows<T>(&self, rows: &mut [T], cells: impl Fn(&T) -> &Cells) {
         let (column, ascending) = self.sort;
@@ -733,6 +741,7 @@ impl<R: RowKey> Grid<R> {
         }
         let focused = ui.memory(|m| m.has_focus(self.spec.focus()));
         let current = self.focus_place(list, shown);
+        let menu = self.menu_place(ui.ctx(), list);
         let mut clicked: Option<(usize, egui::Modifiers)> = None;
         let mut double: Option<usize> = None;
         let mut hovered: Option<usize> = None;
@@ -740,7 +749,7 @@ impl<R: RowKey> Grid<R> {
         let numeric = self.spec.numbers;
         let row_of = |y: f32, offset: f32| row_at(y - body.top() + offset, rows);
         let fill_of = |i: usize, hovered: Option<usize>| {
-            row_fill(p, i, selected.contains(&list.rows[i].0) && linked != Some(i), hovered == Some(i) || linked == Some(i))
+            row_fill(p, i, selected.contains(&list.rows[i].0) && linked != Some(i), menu.or(hovered) == Some(i) || linked == Some(i))
         };
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
