@@ -8,7 +8,7 @@ use web_time::Instant;
 
 use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
-use spline_airfoil_designer::models::{same_fit_settings, FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
+use spline_airfoil_designer::models::{junctions_text, same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::{fitted_junctions, SearchEnd};
 use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
 use spline_airfoil_designer::BSpline;
@@ -128,7 +128,7 @@ impl Running {
 
     /// The junctions of the fit running now, in chain order: the
     /// continuity each is fitted with, and whether it is a corner.
-    pub fn junctions(&self) -> Vec<(String, bool)> {
+    pub fn junctions(&self) -> Vec<(Junction, bool)> {
         let (Running::Fit(j) | Running::Sweep(j, _) | Running::Airfoils(j, _)) = self;
         let labels = fitted_junctions(&j.config, &j.options, &j.cut.seams);
         labels.into_iter().enumerate().map(|(k, l)| (l, j.cut.seams.get(k).is_some_and(|s| s.corner))).collect()
@@ -522,7 +522,7 @@ impl App {
     /// LSQ with C continuity): at the junctions the next fit has (a corner
     /// of the data is G0, C0) when it is cut as `config` cuts it, else at
     /// the junctions of the layout.
-    pub fn junction_labels(&self, config: &SplineConfig, options: &OptimizationConfig) -> Vec<String> {
+    pub fn junction_labels(&self, config: &SplineConfig, options: &OptimizationConfig) -> Vec<Junction> {
         match self.next_cut().as_ref().and_then(|c| c.airfoil.as_ref()) {
             Some(a) if a.split == config.split() => fitted_junctions(config, options, &a.seams),
             _ => {
@@ -577,7 +577,7 @@ impl App {
         let joined = !specs.is_empty();
         let mut args = vec![("name", airfoil.display_name().into()), ("degree", config.degree.to_string().into())];
         if joined {
-            args.push(("mode", specs.join(", ").into()));
+            args.push(("mode", junctions_text(&specs, ", ").into()));
         }
         let id = match opt.tolerance {
             Some(t) => {
@@ -873,9 +873,9 @@ impl App {
                 let continuity = if specs.is_empty() {
                     "none".to_string()
                 } else if specs.iter().all(|s| *s == specs[0]) {
-                    specs[0].clone()
+                    specs[0].to_string()
                 } else {
-                    specs.join("/")
+                    junctions_text(&specs, "/")
                 };
                 match log.save(job.options.optimizer.value(), &format!("continuity={continuity}, degree={}", job.config.degree)) {
                     Ok(Some(path)) => println!("Log saved: {}", path.display()),

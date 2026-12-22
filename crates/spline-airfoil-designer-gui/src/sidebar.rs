@@ -17,13 +17,13 @@ use spline_airfoil_designer::analysis::ToleranceSource;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::geometry::{corners, leading_edge, side_of_place, AirfoilData, ChordFrame, Corner, Outline, Place, Side, Split};
-use spline_airfoil_designer::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
+use spline_airfoil_designer::models::{junctions_text, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::fitted_counts;
 use spline_airfoil_designer::project::ProjectAirfoil;
 use spline_airfoil_designer::Vec2 as Point;
 
 use crate::app::{App, Command};
-use crate::chain::{self, Junction};
+use crate::chain::{self, Joint};
 use crate::column::settings_row;
 use crate::explorer::Row;
 use crate::fitting::Progress;
@@ -342,10 +342,10 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     add("bezier", "window-field-bezier", now.bezier != then.bezier, spans);
     let then_sections = then.sections.value.value;
     add("sections", "window-field-sections", now.sections.active || now.sections.value.value != then_sections, then_sections.to_string());
-    add("continuity", "window-field-continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
+    add("continuity", "window-field-continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec().to_string());
     let overrides = |s: &Settings| s.junction_overrides().contains(&true);
     let junctions_differ = now.junction_specs() != then.junction_specs() && (overrides(now) || overrides(then));
-    add("per_junction", "window-field-per-junction", now.varpro() && !now.junction_specs().is_empty() && junctions_differ, then.junction_specs().join(", "));
+    add("per_junction", "window-field-per-junction", now.varpro() && !now.junction_specs().is_empty() && junctions_differ, junctions_text(&then.junction_specs(), ", "));
     let corners = said(if then.corners { "window-used-corners-g0" } else { "window-used-corners-none" });
     add("corners", "window-field-corners", now.corners != then.corners, corners);
     add("optimizer", "window-field-optimizer", now.optimizer != then.optimizer, then.optimizer.display_name().into());
@@ -501,7 +501,7 @@ fn range_of(w: &IntSweep) -> String {
 /// `counts` each section gets where they are known, as the readout writes
 /// them ("25, 12" where a section at a corner takes fewer), and the label
 /// each junction is joined with.
-fn fit_words(c: &SplineConfig, counts: Option<&[usize]>, junctions: &[String]) -> String {
+fn fit_words(c: &SplineConfig, counts: Option<&[usize]>, junctions: &[Junction]) -> String {
     let count = count_text(counts.unwrap_or(&vec![c.num_control_points; c.num_sections.max(1)]));
     let args = [("count", count.into()), ("degree", c.degree.to_string().into()), ("continuity", continuity_words(junctions).into())];
     i18n::tf(if junctions.is_empty() { "window-fit-words" } else { "window-fit-words-joined" }, &args)
@@ -945,7 +945,7 @@ impl App {
         let s = &self.settings;
         match (s.spline_config(), s.optimization_config()) {
             (Ok(config), Ok(options)) if !s.sections.active => continuity_words(&self.junction_labels(&config, &options)),
-            _ => s.continuity_spec(),
+            _ => s.continuity_spec().to_string(),
         }
     }
 
@@ -995,7 +995,7 @@ impl App {
                 continuity_tip(order, geometric)
             }
         };
-        let chosen = (s.continuity, s.geometric && varpro);
+        let chosen = (s.continuity.order, s.continuity_spec().geometric);
         let picked = place(ui, row.control, "continuity", |ui| {
             ui.add_enabled_ui(view.has_junctions, |ui| {
                 widgets::continuity_matrix(ui, &p, ui.make_persistent_id("continuity_matrix"), chosen, [varpro, true], row.control.width(), &cell_tip)
@@ -1003,25 +1003,26 @@ impl App {
             .inner
         });
         if let Some((order, geometric)) = picked {
-            s.continuity = order;
+            s.continuity.order = order;
             if varpro {
-                s.geometric = geometric;
+                s.continuity.geometric = geometric;
             }
         }
         form.adjustment(ui, "continuity");
         // The junction chain: one chip a junction (VarPro LM only, as the
-        // Per junction text was).
+        // Per junction entries are).
         if varpro {
             let overrides = s.junction_overrides();
-            let corner = format!("{}0", s.continuity_letter());
-            let junctions: Vec<Junction> = s
+            let continuity = s.continuity_spec();
+            let corner = Junction { order: 0, ..continuity };
+            let junctions: Vec<Joint> = s
                 .junction_specs()
                 .into_iter()
                 .enumerate()
-                .map(|(i, spec)| Junction {
+                .map(|(i, spec)| Joint {
                     spec,
                     overridden: overrides.get(i).copied().unwrap_or(false),
-                    corner: on_corner(i).then(|| corner.clone()),
+                    corner: on_corner(i).then_some(corner),
                     place: cut.as_ref().and_then(|c| c.places.get(i)).cloned().unwrap_or(chain::Place::Unknown),
                 })
                 .collect();
@@ -1029,11 +1030,10 @@ impl App {
             let settable = !junctions.is_empty();
             let tip = if settable { crate::i18n::s("sidebar-per-junction-tip") } else { none };
             let row = form.row(ui, "Per junction", "per_junction", settable, tip, chain::chain_height());
-            let continuity = s.continuity_spec();
-            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, settable, &continuity));
+            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, settable, continuity));
             // Nothing in the column changes while a fit runs.
             if let Some((i, spec)) = edit.filter(|_| !fitting) {
-                s.set_junction(i, spec.as_deref());
+                s.set_junction(i, spec);
             }
         }
         // Corners: whether a junction on a corner of the data is joined
@@ -1286,7 +1286,7 @@ impl crate::fitting::Running {
         use crate::fitting::Running;
         let (config, options) = self.configs();
         let fitting = |counts| {
-            let junctions: Vec<String> = self.junctions().into_iter().map(|j| j.0).collect();
+            let junctions: Vec<Junction> = self.junctions().into_iter().map(|j| j.0).collect();
             i18n::tf("window-doing-fit", &[("what", fit_words(config, counts, &junctions).into())])
         };
         match (self, self.progress()) {
@@ -1456,10 +1456,10 @@ pub(crate) fn count_text(counts: &[usize]) -> String {
 
 /// The labels of a curve's junctions as one readout: "G3" where all have
 /// it, else each junction's from the start of the outline on, "G2, G0, G2".
-fn continuity_words(junctions: &[String]) -> String {
+fn continuity_words(junctions: &[Junction]) -> String {
     match junctions {
-        [one, rest @ ..] if rest.iter().all(|j| j == one) => one.clone(),
-        _ => junctions.join(", "),
+        [one, rest @ ..] if rest.iter().all(|j| j == one) => one.to_string(),
+        _ => junctions_text(junctions, ", "),
     }
 }
 
@@ -1490,7 +1490,7 @@ mod tests {
         let mut to = from.clone();
         to.optimize_junctions = true;
         assert_eq!(step_words(&from, &to), "junctions");
-        to.continuity = 2;
+        to.continuity.order = 2;
         assert_eq!(step_words(&from, &to), "continuity and junctions");
     }
 
@@ -1544,7 +1544,7 @@ mod tests {
     /// LSQ.
     #[test]
     fn the_differences_follow_what_is_used() {
-        let now = Settings { geometric: true, ..Settings::default() };
+        let now = Settings { continuity: Junction::G3, ..Settings::default() };
         let mut then = now.clone();
         then.tolerance_metric = ToleranceMetric::RmsDeviation;
         then.tolerance = 1.0;
@@ -1582,7 +1582,7 @@ mod tests {
         // of, is not.
         let mut then = now.clone();
         then.keep_curve_valid(crate::settings::Change::Other);
-        then.set_junction(0, Some("G1"));
+        then.set_junction(0, Some(Junction::G1));
         then.optimize_junctions = true;
         let mut swept = now.clone();
         swept.sections.value.set(1);
@@ -1596,11 +1596,11 @@ mod tests {
     #[test]
     fn the_sweep_plan_names_every_setting() {
         let plan_of = |s: &Settings, fits, left_out| sweep_plan(s, fits, left_out, &[10, 10], "G3".into());
-        let mut s = Settings { geometric: true, ..Settings::default() };
+        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
         s.degree.toggle(true);
         s.degree.end.set(9);
         assert_eq!(plan_of(&s, 5, 0), "5 fits: 2 × 10 control points, degree 5 to 9, G3.");
-        let mut count = Settings { geometric: true, ..Settings::default() };
+        let mut count = Settings { continuity: Junction::G3, ..Settings::default() };
         count.control_points.toggle(true);
         count.control_points.value.set(8);
         count.control_points.end.set(30);
@@ -1614,7 +1614,7 @@ mod tests {
         assert!(plan_of(&search, 1, 0).starts_with("1 tolerance search: "), "{}", plan_of(&search, 1, 0));
         assert!(plan_of(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
         // Sections swept from 1: the continuity of the steps with junctions.
-        let mut sections = Settings { geometric: true, ..Settings::default() };
+        let mut sections = Settings { continuity: Junction::G3, ..Settings::default() };
         sections.sections.value.set(1);
         sections.sections.toggle(true);
         sections.sections.end.set(3);
@@ -1623,7 +1623,7 @@ mod tests {
             "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions or too low a degree for its continuity."
         );
         // Smoothing alone: the count and the sections as they are.
-        let mut smoothing = Settings { geometric: true, ..Settings::default() };
+        let mut smoothing = Settings { continuity: Junction::G3, ..Settings::default() };
         smoothing.smoothing.toggle(true);
         let plan = plan_of(&smoothing, 10, 0);
         assert!(plan.starts_with("10 fits: 2 × 10 control points, degree 5, G3, smoothing 5e-12 to 5e-11"), "{plan}");
@@ -1633,7 +1633,7 @@ mod tests {
     /// every value.
     #[test]
     fn closed_heads_say_every_value_in_short() {
-        let s = Settings { geometric: true, ..Settings::default() };
+        let s = Settings { continuity: Junction::G3, ..Settings::default() };
         assert_eq!(curve_values(&s, "G3".into()), HeadValues { full: "Degree 5, 10 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 10, G3".into() });
         assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 5e-12");
         let mut t = s.clone();

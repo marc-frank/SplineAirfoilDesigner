@@ -13,7 +13,7 @@ use bspline_varpro::numfmt::{exponent, general};
 use bspline_varpro::KnotPlacement;
 
 use crate::io::LoadFrame;
-use crate::models::{OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
+use crate::models::{junctions_text, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::project::Run;
 use crate::Result;
 
@@ -100,7 +100,7 @@ fn curve_parts(stem: &str, config: &SplineConfig) -> Vec<String> {
     let specs = config.junction_specs();
     if !specs.is_empty() {
         let all_equal = specs.iter().all(|s| *s == specs[0]);
-        parts.push(if all_equal { specs[0].clone() } else { specs.join("-") });
+        parts.push(if all_equal { specs[0].to_string() } else { junctions_text(&specs, "-") });
     }
     parts
 }
@@ -174,6 +174,7 @@ pub fn is_airfoil_file(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::Junction;
 
     #[test]
     fn numbers() {
@@ -214,7 +215,7 @@ mod tests {
 
     #[test]
     fn output_names() {
-        let (spline, opt) = (SplineConfig { geometric_continuity: true, ..SplineConfig::default() }, OptimizationConfig::default());
+        let (spline, opt) = (SplineConfig { continuity: Junction::G3, ..SplineConfig::default() }, OptimizationConfig::default());
         assert_eq!(
             output_name("naca0012", &spline, &opt, false, LoadFrame::default()),
             "naca0012.deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12.spline.dat"
@@ -222,7 +223,7 @@ mod tests {
         let config = SplineConfig {
             num_control_points: 30,
             num_sections: 3,
-            junction_continuity: vec!["G2".into(), "C1".into()],
+            junction_continuity: vec![Junction::G2, Junction::C1],
             ..SplineConfig::default()
         };
         let o = OptimizationConfig {
@@ -251,8 +252,7 @@ mod tests {
         );
         let config = SplineConfig {
             degree: 3,
-            continuity: crate::models::ContinuityMode::G2,
-            geometric_continuity: false,
+            continuity: Junction::C2,
             ..SplineConfig::default()
         };
         let o = OptimizationConfig {
@@ -279,7 +279,7 @@ mod tests {
             output_name("x", &one, &opt, false, LoadFrame::default()),
             "x.deg5.n10.s1.corners.varpro.knots-uniform.smooth5e-12.spline.dat"
         );
-        let smooth = SplineConfig { split_at_corners: false, continuity: crate::models::ContinuityMode::G2, ..spline };
+        let smooth = SplineConfig { split_at_corners: false, continuity: Junction::G2, ..spline };
         assert_eq!(
             output_name("x", &smooth, &opt, false, LoadFrame::default()),
             "x.deg5.n10.s2.G2.no-corners.varpro.knots-uniform.smooth5e-12.spline.dat"

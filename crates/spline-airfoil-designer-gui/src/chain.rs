@@ -8,6 +8,7 @@
 //! draws in sky and earth: the colour says which section is which side.
 
 use eframe::egui::{self, FontId, Ui, Vec2};
+use spline_airfoil_designer::models::Junction;
 
 use crate::i18n;
 use crate::theme::{size, typeface, Line, Palette};
@@ -50,20 +51,20 @@ impl Place {
 }
 
 /// A junction as the chain shows it.
-pub struct Junction {
-    /// Its continuity as set: its own entry, or Continuity's ("G3").
-    pub spec: String,
+pub struct Joint {
+    /// Its continuity as set: its own entry, or Continuity's.
+    pub spec: Junction,
     /// It has a continuity of its own, not Continuity's.
     pub overridden: bool,
     /// It sits on a corner of the data and Corners is checked: the next
-    /// fit joins it with this ("G0", "C0") whatever is set for it.
-    pub corner: Option<String>,
+    /// fit joins it with this (G0, C0) whatever is set for it.
+    pub corner: Option<Junction>,
     /// Where it is: at the nose, at x 0.400 on the upper side; not known
     /// without an airfoil.
     pub place: Place,
 }
 
-impl Junction {
+impl Joint {
     /// "Junction at the nose", or "Junction 2" where its place is not known.
     fn title(&self, number: usize) -> String {
         match &self.place {
@@ -73,16 +74,16 @@ impl Junction {
     }
 
     /// The continuity the next fit gives it: the corner's, else as set.
-    fn fitted(&self) -> &str {
-        self.corner.as_deref().unwrap_or(&self.spec)
+    fn fitted(&self) -> Junction {
+        self.corner.unwrap_or(self.spec)
     }
 
     /// What its chip says on hover.
     fn tip(&self, number: usize) -> String {
         let title = self.title(number);
-        let set = i18n::tf(if self.overridden { "window-junction-set-own" } else { "window-junction-set-continuity" }, &[("spec", self.spec.as_str().into())]);
+        let set = i18n::tf(if self.overridden { "window-junction-set-own" } else { "window-junction-set-continuity" }, &[("spec", self.spec.to_string().into())]);
         match &self.corner {
-            Some(corner) => i18n::tf("window-junction-tip-corner", &[("title", title.into()), ("corner", corner.as_str().into()), ("set", set.into())]),
+            Some(corner) => i18n::tf("window-junction-tip-corner", &[("title", title.into()), ("corner", corner.to_string().into()), ("set", set.into())]),
             None => i18n::tf("window-junction-tip", &[("title", title.into()), ("set", set.into())]),
         }
     }
@@ -90,14 +91,14 @@ impl Junction {
 
 /// A change the chain asks for: junction `.0` to `.1`, or None back to
 /// Continuity.
-pub type Edit = (usize, Option<String>);
+pub type Edit = (usize, Option<Junction>);
 
 /// The chain across `width` (the control column), the chips 26 tall with
 /// a gap each side, and the junctions' places under them in Micro.
 /// `editable`: the junctions can be set apart (VarPro LM; not while a fit
 /// runs, when `ui` is disabled and an open popover closes). `continuity`
-/// is Continuity's entry ("G3").
-pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], editable: bool, continuity: &str) -> Option<Edit> {
+/// is Continuity's own.
+pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Joint], editable: bool, continuity: Junction) -> Option<Edit> {
     let height = chain_height();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
     let live = ui.is_enabled() && editable;
@@ -110,7 +111,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
     let least_chip = size::CONTROL_HEIGHT + 2.0 * gap;
     let most = ((rect.width() - size::CHAIN_SECTION_MIN) / (size::CHAIN_SECTION_MIN + least_chip)).floor().max(0.0) as usize;
     let measured = junctions.len().min(most);
-    let chips: Vec<f32> = junctions[..measured].iter().map(|j| widgets::chip_width(ui, j.fitted())).collect();
+    let chips: Vec<f32> = junctions[..measured].iter().map(|j| widgets::chip_width(ui, &j.fitted().to_string())).collect();
     // Of the first k chips with their gaps.
     let taken_by: Vec<f32> = std::iter::once(0.0).chain(chips.iter().scan(0.0, |sum, c| {
         *sum += c + 2.0 * gap;
@@ -156,7 +157,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         let title = j.title(section + 1);
         let look = widgets::ChipLook { overridden: j.overridden, derived: j.corner.is_some() };
         let id = ui.make_persistent_id(("junction", section));
-        let response = ui.add_enabled_ui(live, |ui| widgets::chip(ui, p, chip, id, j.fitted(), look, &title, &j.tip(section + 1))).inner;
+        let response = ui.add_enabled_ui(live, |ui| widgets::chip(ui, p, chip, id, &j.fitted().to_string(), look, &title, &j.tip(section + 1))).inner;
         if j.place != Place::Unknown {
             // "nose", "x 0.400": the place without its article and side.
             let short = j.place.short();
@@ -223,17 +224,17 @@ fn popover(ui: &mut Ui, live: bool, chip: &egui::Response, content: impl FnOnce(
 /// The popover's content for junction `k`: its title, the continuity
 /// matrix and "Same as Continuity"; on a corner, a note that Corners joins
 /// it with G0 meanwhile.
-fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) -> Option<Edit> {
+fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Joint, continuity: Junction) -> Option<Edit> {
     let mut edit = None;
     widgets::caption(ui, p, &j.title(k + 1));
-    let chosen = parse(&j.spec);
+    let chosen = (j.spec.order, j.spec.geometric);
     let tip = |order: usize, geometric: bool| crate::sidebar::continuity_tip(order, geometric);
     let width = 4.0 * (size::CONTROL_HEIGHT + 2.0 * size::LABEL_GAP);
     let matrix = ui.make_persistent_id(("junction_matrix", k));
     if let Some((order, geometric)) = widgets::continuity_matrix(ui, p, matrix, chosen, [true, true], width, &tip) {
-        edit = Some((k, Some(format!("{}{order}", if geometric { 'G' } else { 'C' }))));
+        edit = Some((k, Some(Junction { order, geometric })));
     }
-    let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.into())]);
+    let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.to_string().into())]);
     let same = widgets::push_button(ui, p, j.overridden, &same).tip(crate::i18n::s("chain-same-as-continuity-tip"));
     if same.clicked() {
         edit = Some((k, None));
@@ -243,26 +244,19 @@ fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) ->
         }
     }
     if let Some(corner) = &j.corner {
-        let note = crate::i18n::tf("chain-corner-override-tip", &[("corner", corner.as_str().into())]);
+        let note = crate::i18n::tf("chain-corner-override-tip", &[("corner", corner.to_string().into())]);
         let galley = ui.painter().layout(note, FontId::proportional(typeface::MICRO), p.pencil, width);
         ui.add(egui::Label::new(galley).selectable(false));
     }
     edit
 }
 
-/// The order and kind of an entry: "G3" is (3, geometric).
-fn parse(spec: &str) -> (usize, bool) {
-    let b = spec.as_bytes();
-    let order = b.get(1).map_or(0, |d| d.saturating_sub(b'0') as usize).min(3);
-    (order, b.first() == Some(&b'G'))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn junction(place: Place, corner: Option<&str>) -> Junction {
-        Junction { spec: "G2".into(), overridden: false, corner: corner.map(str::to_string), place }
+    fn junction(place: Place, corner: Option<Junction>) -> Joint {
+        Joint { spec: Junction::G2, overridden: false, corner, place }
     }
 
     /// A junction's title and tip say where it is, in English and in
@@ -272,12 +266,12 @@ mod tests {
         let upper = junction(Place::Upper("0.400".into()), None);
         assert_eq!(upper.title(2), "Junction at x 0.400, upper side");
         assert_eq!(junction(Place::Unknown, None).title(2), "Junction 2");
-        assert_eq!(junction(Place::Nose, Some("G0")).tip(1), "Junction at the nose: G0, on a corner of the data (Corners).\nWithout Corners: G2, as Continuity");
+        assert_eq!(junction(Place::Nose, Some(Junction::G0)).tip(1), "Junction at the nose: G0, on a corner of the data (Corners).\nWithout Corners: G2, as Continuity");
         assert_eq!(Place::Nose.short(), "nose");
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         assert_eq!(upper.title(2), "Übergang bei x 0.400, Oberseite");
         assert_eq!(junction(Place::Unknown, None).title(2), "Übergang 2");
-        assert_eq!(junction(Place::Nose, Some("G0")).tip(1), "Übergang an der Nase: G0, auf einer Ecke der Daten („Ecken“).\nOhne „Ecken“: G2, wie „Stetigkeit“");
+        assert_eq!(junction(Place::Nose, Some(Junction::G0)).tip(1), "Übergang an der Nase: G0, auf einer Ecke der Daten („Ecken“).\nOhne „Ecken“: G2, wie „Stetigkeit“");
         assert_eq!(Place::Nose.short(), "Nase");
         assert_eq!(Place::Lower("0.250".into()).short(), "x 0.250");
     }

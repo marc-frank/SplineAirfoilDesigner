@@ -40,7 +40,7 @@ use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{Chord, Cut, Outline, Place, Seam};
 use crate::models::{
-    ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric,
+    FitResult, IterationRecord, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric,
 };
 use crate::{bail, Error, Result, Vec2};
 
@@ -338,10 +338,12 @@ impl<'de> Deserialize<'de> for Flat {
 
 /// A continuity: G (geometric) or C (parametric), then the order, 0 to 3.
 #[derive(Debug)]
-struct Spec(String);
+struct Spec(Junction);
 
-fn is_spec(text: &str) -> bool {
-    matches!(text.as_bytes(), [b'G' | b'C', b'0'..=b'3'])
+impl Serialize for Spec {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
 }
 
 impl<'de> Deserialize<'de> for Spec {
@@ -355,11 +357,9 @@ impl<'de> Deserialize<'de> for Spec {
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Spec, E> {
-                if is_spec(v) {
-                    Ok(Spec(v.to_string()))
-                } else {
-                    Err(E::invalid_value(Unexpected::Str(v), &self))
-                }
+                // As it is written, not in lower case.
+                let read = v.parse::<Junction>().ok().filter(|j| j.to_string() == v);
+                read.map(Spec).ok_or_else(|| E::invalid_value(Unexpected::Str(v), &self))
             }
         }
         deserializer.deserialize_str(Text)
@@ -900,9 +900,6 @@ fn check_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
             return Err(at_least_one(key, value));
         }
     }
-    if let Some(spec) = config.junction_continuity.iter().find(|s| !is_spec(s)) {
-        return Err(crate::i18n::tf("core-settings-invalid-continuity", &[("spec", bspline_varpro::numfmt::quoted(spec).into())]));
-    }
     config.clone().validated().map_err(|e| e.0)?;
     options.clone().validated().map_err(|e| e.0)?;
     Ok(())
@@ -1239,14 +1236,12 @@ impl<'de> Deserialize<'de> for Scanned {
 
 /// Settings of the file, checked.
 fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
-    let Spec(continuity) = s.continuity;
-    let listed: Option<Vec<String>> = s.per_junction.map(|List(specs)| specs.into_iter().map(|Spec(s)| s).collect());
+    let listed: Option<Vec<Junction>> = s.per_junction.map(|List(specs)| specs.into_iter().map(|Spec(s)| s).collect());
     let config = SplineConfig {
         degree: s.degree.0 as usize,
         num_control_points: s.control_points.0 as usize,
         num_sections: s.sections.0 as usize,
-        continuity: ContinuityMode::from_order((continuity.as_bytes()[1] - b'0') as usize),
-        geometric_continuity: continuity.starts_with('G'),
+        continuity: s.continuity.0,
         junction_continuity: listed.clone().unwrap_or_default(),
         bezier: s.bezier,
         split_at_corners: s.corners,
@@ -2396,10 +2391,6 @@ impl Serialize for Layout<'_> {
     }
 }
 
-fn is_empty<T>(list: &&[T]) -> bool {
-    list.is_empty()
-}
-
 #[derive(Serialize)]
 struct AirfoilHeadView<'a> {
     name: &'a str,
@@ -2411,14 +2402,14 @@ struct AirfoilHeadView<'a> {
 }
 
 #[derive(Serialize)]
-struct SettingsView<'a> {
+struct SettingsView {
     optimizer: &'static str,
     degree: u32,
     control_points: u32,
     sections: u32,
-    continuity: &'static str,
-    #[serde(skip_serializing_if = "is_empty")]
-    per_junction: &'a [String],
+    continuity: Spec,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    per_junction: Vec<Spec>,
     corners: bool,
     bezier: bool,
     smoothing: F64,
@@ -2595,7 +2586,7 @@ fn mix_view<'a>(run: &'a Run, held: &[u32]) -> Checked<Option<Vec<MixSourceView<
 struct RunView<'a> {
     number: u32,
     date: &'a str,
-    settings: SettingsView<'a>,
+    settings: SettingsView,
     #[serde(skip_serializing_if = "Option::is_none")]
     cut: Option<CutView<'a>>,
     curve: CurveView<'a>,
@@ -2614,7 +2605,7 @@ struct RunView<'a> {
 struct FitView<'a> {
     number: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    settings: Option<SettingsView<'a>>,
+    settings: Option<SettingsView>,
     curve: CurveView<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     transform: Option<TransformView>,
@@ -2645,7 +2636,7 @@ struct SearchOutcomeView<'a> {
 struct SearchView<'a> {
     number: u32,
     date: &'a str,
-    settings: SettingsView<'a>,
+    settings: SettingsView,
     #[serde(skip_serializing_if = "Option::is_none")]
     cut: Option<CutView<'a>>,
     outcome: SearchOutcomeView<'a>,
@@ -2659,20 +2650,14 @@ fn whole(key: &str, value: usize) -> Said<u32> {
         .map_err(|_| crate::i18n::tf("core-check-too-large", &[("key", key.into()), ("value", crate::formatting::whole(value as u64))]))
 }
 
-/// The continuity of the settings as the file writes it: `G2`, `C1`.
-fn continuity_text(config: &SplineConfig) -> &'static str {
-    const TEXTS: [&str; 8] = ["G0", "G1", "G2", "G3", "C0", "C1", "C2", "C3"];
-    TEXTS[if config.geometric_continuity { 0 } else { 4 } + config.continuity.order()]
-}
-
-fn settings_view<'a>(config: &'a SplineConfig, options: &OptimizationConfig) -> Said<SettingsView<'a>> {
+fn settings_view(config: &SplineConfig, options: &OptimizationConfig) -> Said<SettingsView> {
     Ok(SettingsView {
         optimizer: options.optimizer.value(),
         degree: whole("degree", config.degree)?,
         control_points: whole("control_points", config.num_control_points)?,
         sections: whole("sections", config.num_sections)?,
-        continuity: continuity_text(config),
-        per_junction: &config.junction_continuity,
+        continuity: Spec(config.continuity),
+        per_junction: config.junction_continuity.iter().copied().map(Spec).collect(),
         corners: config.split_at_corners,
         bezier: config.bezier,
         smoothing: F64(options.smoothing_weight),

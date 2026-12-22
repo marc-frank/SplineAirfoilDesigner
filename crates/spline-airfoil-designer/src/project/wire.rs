@@ -13,7 +13,7 @@
 use super::legacy::{decode_airfoil_with, decode_optimization_config, decode_spline_config, Json, Part};
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{AirfoilData, Place};
-use crate::models::{placement_value, OptimizationConfig, SplineConfig, ToleranceMetric};
+use crate::models::{placement_value, Junction, OptimizationConfig, SplineConfig, ToleranceMetric};
 use crate::optimize::{RawResult, SearchFit, SearchOutcome, Update, UpdateKind};
 use crate::{Error, Result, Vec2};
 
@@ -108,9 +108,9 @@ fn encode_spline_config(c: &SplineConfig) -> Json {
         ("degree", int(c.degree)),
         ("num_control_points", int(c.num_control_points)),
         ("num_sections", int(c.num_sections)),
-        ("continuity", string(c.continuity.name())),
-        ("geometric_continuity", Json::Bool(c.geometric_continuity)),
-        ("junction_continuity", Json::Array(c.junction_continuity.iter().map(|s| string(s)).collect())),
+        ("continuity", string(&Junction { geometric: true, ..c.continuity }.to_string())),
+        ("geometric_continuity", Json::Bool(c.continuity.geometric)),
+        ("junction_continuity", Json::Array(c.junction_continuity.iter().map(|j| string(&j.to_string())).collect())),
     ]);
     // Written only when set: settings without it keep the layout of format
     // 1.0, and are read as they were made, without it.
@@ -802,14 +802,14 @@ mod tests {
     }
 
     fn config4() -> SplineConfig {
-        SplineConfig { num_sections: 4, junction_continuity: vec!["G2".into(); 3], ..SplineConfig::default() }
+        SplineConfig { num_sections: 4, junction_continuity: vec![Junction::G2; 3], ..SplineConfig::default() }
     }
 
     #[test]
     fn a_fit_crosses_to_the_worker_and_back_exactly() {
         let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
         let airfoil = AirfoilData::new(coords, 2, "naca2412", "NACA 2412", 6).unwrap();
-        let config = SplineConfig { junction_continuity: vec!["G2".into()], ..SplineConfig::default() };
+        let config = SplineConfig { junction_continuity: vec![Junction::G2], ..SplineConfig::default() };
         let options = OptimizationConfig { tolerance: Some(1e-4), smoothing_weight: 0.1 + 0.2, ..Default::default() };
         let (c, o, a) = parse_request(&request(&config, &options, &airfoil)).unwrap();
         assert_eq!((&c, &o, &a), (&config, &options, &airfoil));

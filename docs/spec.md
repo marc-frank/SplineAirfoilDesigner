@@ -408,7 +408,7 @@ The smoothest curve through ordered points, for a place between them: the natura
 
 ### 5.1 `ContinuityMode`
 
-Members `G0, G1, G2, G3` (Python `Enum` with `auto()` values 1..4; persisted by name). `order` = the digit. `minimum_degree`: G0 -> 1, G1 -> 1, G2 -> 2, G3 -> 3.
+Members `G0, G1, G2, G3` (Python `Enum` with `auto()` values 1..4; persisted by name). `order` = the digit. `minimum_degree`: G0 -> 1, G1 -> 1, G2 -> 2, G3 -> 3. [Rust: gone. A continuity is the library's `Junction` (7.2), order and kind, in the settings, the seams' continuity, the junction chain, a run's fitted continuity and the report; it is text (`G2`, `C1`) only in files, in the worker's messages, in the spline file's labels and on screen, and is read where a file or a message is. A junction's text that is no continuity is an error there; `continuity` of formats 1 and 2 is `G1` then, with a warning (15.9).]
 
 ### 5.2 Minimum control points
 
@@ -438,7 +438,7 @@ Tooltips (shown on the optimizer segments, lines separated by `\n`):
 | `num_control_points` | 25 [Rust: 10] |
 | `num_sections` | 2 |
 | `continuity` | `G3` `[D7]` |
-| `geometric_continuity` | `True` `[D7]` [Rust: `False`, so C3: a mix keeps it (19.25), and not G3] |
+| `geometric_continuity` | `True` `[D7]` [Rust: `False`, so C3: a mix keeps it (19.25), and not G3; `continuity` is a `Junction`, `C3`, and holds the kind too: this field is gone] |
 | `junction_continuity` | `()` |
 
 The model defaults, the window's start values (19.4) and the batch reference settings (16) are one set of values `[D7]`, and the models are where it is written down: the window reads its start values from a default-constructed `SplineConfig()` and `OptimizationConfig()` (19.4) and the batch module uses the same two objects (16). Neither repeats a value, so changing a model default changes all three.
@@ -446,7 +446,7 @@ The model defaults, the window's start values (19.4) and the batch reference set
 Construction (in this order):
 
 1. `num_sections < 1`: `ValueError("num_sections must be >= 1, got {S}")`.
-2. `junction_continuity` becomes a tuple of `s.strip().upper()`.
+2. `junction_continuity` becomes a tuple of `s.strip().upper()`. [Rust: a list of `Junction`; the readers of formats 1 and 2 and of the worker's messages read the texts so, and give the error of step 4 for one that is no continuity.]
 3. If `S > 1`, `junction_continuity` empty and `degree < continuity.minimum_degree`: `ValueError("{continuity name} continuity requires degree >= {continuity.minimum_degree}, got {degree}")` (for example `G2 continuity requires degree >= 2, got 1`) [Rust: the label as set, `C2` where it is parametric].
 4. If `junction_continuity` non-empty: length must be `S - 1`, else `ValueError("{S} sections have {S-1} junction(s), but {k} continuity entries were given")`; each entry must be 2 characters, first in `CG`, second in `0123`, else `ValueError("Invalid junction continuity {spec!r}; use e.g. G2 or C1")`; `int(spec[1]) > degree`: `ValueError("{spec} continuity requires degree >= {digit}")`.
 
@@ -455,9 +455,9 @@ Construction (in this order):
 
 [Rust: a field `bezier`, default `False`: every section is one Bezier curve, a single span whose control points are one more than its degree. Validation with it: `num_control_points != degree + 1` -> `ValueError("A Bezier curve of degree {degree} has {degree + 1} control points, got {num_control_points}")`. A fixed-count fit with it is the fit of that degree and count; a tolerance search with it is the Bezier search of 11.3.]
 
-[Rust: one more field, `split_at_corners`, default `True`: a junction that sits on a corner of the data is joined with G0, whatever is set for it (4.2, 11.2). `split()` = `Split(num_sections, split_at_corners, 0)`. `junction_specs()` and `minimum_control_points` describe the junctions as set, as above. `seam_specs(seams)` gives one spec per junction of a cut outline: `G0` (`C0` when `geometric_continuity` is false) for a corner, else `junction_specs()[seam.layout]`.
+[Rust: one more field, `split_at_corners`, default `True`: a junction that sits on a corner of the data is joined with G0, whatever is set for it (4.2, 11.2). `split()` = `Split(num_sections, split_at_corners, 0)`. `junction_specs()` and `minimum_control_points` describe the junctions as set, as above. `seam_specs(seams)` gives one spec per junction of a cut outline: `G0` (`C0` when `continuity` is parametric) for a corner, else `junction_specs()[seam.layout]`.
 
-`as_fitted(seams)` gives the settings with the continuity a curve fitted on an outline cut for them has (a run stores its settings as set, 15.4; `as_fitted` serves to compare fits, 19.16.4, and the sweep comparison, 19.13). Without a corner among the seams: the settings. Else with `specs = seam_specs(seams)`: when all specs are equal, `continuity` is their order, `geometric_continuity` whether they are `G`, and `junction_continuity` is empty (two sections at a sharp nose: `G0`; one section cut there too). Otherwise `junction_continuity` is `junction_specs()` with, for every seam that has a `layout` index, the seam's spec at that index (four sections at a sharp nose: `G3, G0, G3`), and `continuity` stays; when that list is `junction_specs()` (only a corner beside the layout's junctions, in an airfoil of a project of an earlier version, 4.2), the settings as they are. `as_fitted` of the result with the same seams is the result, and its `seam_specs` are those of the settings.]
+`as_fitted(seams)` gives the settings with the continuity a curve fitted on an outline cut for them has (a run stores its settings as set, 15.4; `as_fitted` serves to compare fits, 19.16.4, and the sweep comparison, 19.13). Without a corner among the seams: the settings. Else with `specs = seam_specs(seams)`: when all specs are equal, `continuity` is that one and `junction_continuity` is empty (two sections at a sharp nose: `G0`; one section cut there too). Otherwise `junction_continuity` is `junction_specs()` with, for every seam that has a `layout` index, the seam's spec at that index (four sections at a sharp nose: `G3, G0, G3`), and `continuity` stays; when that list is `junction_specs()` (only a corner beside the layout's junctions, in an airfoil of a project of an earlier version, 4.2), the settings as they are. `as_fitted` of the result with the same seams is the result, and its `seam_specs` are those of the settings.]
 
 ### 5.5 `OptimizationConfig` (immutable)
 
@@ -2438,7 +2438,7 @@ These were found in the same review and not changed, because the better behaviou
 1. **Direct LSQ stopped at an arbitrary point (resolved, `[D10]`).** Its refinement ended at 100 steps whatever the state. The refinement is removed; Direct LSQ is the single solve.
 2. **`fun`, `final_error` and the `Error` shown mean three things**: the parametric RMS (Direct LSQ), the RMS at the fitted parameters (VarPro, fixed count) and the maximum orthogonal deviation (tolerance goal). The status line prints all three under the word `Error`. The report's `rms_deviation` is the one measure comparable across runs (`comparison_error`, 5.6).
 3. **Levenberg-Marquardt status 3** covers both a step below the tolerance and a damping value above `1e20`, and both count as success with the message that the `xtol` condition is satisfied (8.5). [Rust: resolved in part (8.5 step 4.3): a damping value above `1e20` reached with no step solved for since the last accepted one is the status `Unsolved`, no success. One reached through steps that were solved but did not lower the cost is still status 3 and a success.]
-4. **Three ways to state continuity**: `continuity` (an enum named `G0..G3` that is also used for parametric continuity), `geometric_continuity`, and `junction_continuity`, which overrides both. Direct LSQ silently ignores the last two (section 10).
+4. **Three ways to state continuity**: `continuity` (an enum named `G0..G3` that is also used for parametric continuity), `geometric_continuity`, and `junction_continuity`, which overrides both. Direct LSQ silently ignores the last two (section 10). [Rust: two, `continuity` with its kind and `junction_continuity`, both of `Junction` (5.1).]
 5. **`optimize_le_position`** frees every junction, not the leading edge; the name survives in the model and the project format.
 6. **Two airfoil readers** that accept different files (section 3 and 3.9), two `FitResult` classes, two `split_at_leading_edge` and two `default_tolerance` functions remain between the application and the library.
 7. **Outlier removal was silent (resolved).** Points were dropped on loading and the status line reported only the count that remained. [Rust: no point is dropped unseen: a point far off the outline is one of the file's mistakes, which the load window lists (3.7 step 1, 19.11.1).]

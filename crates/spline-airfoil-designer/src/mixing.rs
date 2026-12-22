@@ -19,7 +19,7 @@
 
 use crate::analysis::fit_report;
 use crate::geometry::{Cut, Outline, Seam};
-use crate::models::{ContinuityMode, FitResult, OptimizationConfig, SplineConfig};
+use crate::models::{FitResult, Junction, OptimizationConfig, SplineConfig};
 use crate::project::{date_instant, now_iso, AirfoilKey, MixSource, ProjectFile, Run};
 use crate::{BSpline, Error, Result};
 use bspline_varpro::KnotPlacement;
@@ -217,9 +217,9 @@ pub fn mixed_outline(curves: &[BSpline], per_side: usize, name: &str) -> Result<
 /// as the derivatives agree
 /// ([`bspline_varpro::diagnostics::parametric_order`]), else `G0`, the
 /// shared junction point.
-pub fn continuity_of(curves: &[BSpline]) -> Vec<String> {
+pub fn continuity_of(curves: &[BSpline]) -> Vec<Junction> {
     let order = |w: &[BSpline]| bspline_varpro::diagnostics::parametric_order(&w[0], &w[1]);
-    curves.windows(2).map(|w| match order(w) { 0 => "G0".to_string(), k => format!("C{k}") }).collect()
+    curves.windows(2).map(|w| match order(w) { 0 => Junction::G0, order => Junction { order, geometric: false } }).collect()
 }
 
 /// Whether a mix keeps how smoothly `run`'s curve runs through its
@@ -245,14 +245,12 @@ pub fn best_order(degree: usize) -> usize {
 /// corners looked for and no Bezier search.
 pub fn mix_config(fit: &FitResult) -> SplineConfig {
     let junctions = continuity_of(&fit.curves());
-    let one = junctions.first().filter(|first| junctions.iter().all(|j| j == *first)).cloned();
-    let order = |label: &str| label[1..].parse().unwrap_or(0);
+    let one = junctions.first().filter(|first| junctions.iter().all(|j| j == *first)).copied();
     SplineConfig {
         degree: fit.degree,
         num_control_points: fit.control_points_per_section(),
         num_sections: fit.section_control_points.len(),
-        continuity: one.as_deref().map_or(ContinuityMode::G0, |j| ContinuityMode::from_order(order(j))),
-        geometric_continuity: one.as_deref().is_none_or(|j| j.starts_with('G')),
+        continuity: one.unwrap_or(Junction::G0),
         junction_continuity: if one.is_some() { vec![] } else { junctions },
         bezier: false,
         split_at_corners: false,
@@ -408,7 +406,7 @@ mod tests {
         let naca = bspline_varpro::airfoil::Naca4::new(code, true).unwrap();
         let points: Vec<Vec2> = naca.points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
         let data = AirfoilData::new(points, 2, "", code, 6).unwrap();
-        let config = SplineConfig { degree: 5, num_control_points: count, geometric_continuity: true, ..SplineConfig::default() };
+        let config = SplineConfig { degree: 5, num_control_points: count, continuity: Junction::G3, ..SplineConfig::default() };
         let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
         run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
     }
@@ -510,7 +508,7 @@ mod tests {
     fn a_mix_of_c3_fits_is_c3() {
         let fitted = |code: &str, sections: usize, geometric: bool, knots| {
             let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(81);
-            let config = SplineConfig { num_sections: sections, geometric_continuity: geometric, ..SplineConfig::default() };
+            let config = SplineConfig { num_sections: sections, continuity: Junction { geometric, ..Junction::C3 }, ..SplineConfig::default() };
             let data = AirfoilData::new(points, config.split(), "", code, 16).unwrap();
             let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
             run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
@@ -520,16 +518,16 @@ mod tests {
             let (sin, cos) = 0.2f64.sin_cos();
             b.place(|p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * 1.3 + Vec2::new(0.4, -0.1));
             let mixed = mix(&[(&a, 0.35), (&b, 0.65)]).unwrap();
-            assert_eq!(continuity_of(&mixed.curves()), vec!["C3"; sections - 1]);
+            assert_eq!(continuity_of(&mixed.curves()), vec![Junction::C3; sections - 1]);
             for j in bspline_varpro::diagnostics::junctions(&mixed.curves()) {
                 assert!(j.tangent_angle < 1e-12 && j.curvature_jump < 1e-8 && j.curvature_slope_jump < 1e-5, "{j:?}");
             }
             let (_, run) = stored_mix(&mixed, sources(&[0.35, 0.65]), "M", 61).unwrap();
-            assert_eq!(run.fitted_continuity(), vec!["C3"; sections - 1]);
+            assert_eq!(run.fitted_continuity(), vec![Junction::C3; sections - 1]);
             assert!(run.spline_config.junction_continuity.is_empty() && run.spline_config.clone().validated().is_ok());
         }
         let g = mix(&[(&fitted("2412", 2, true, KnotPlacement::Uniform), 0.5), (&fitted("6418", 2, true, KnotPlacement::Uniform), 0.5)]).unwrap();
-        assert_eq!(continuity_of(&g.curves()), ["G0"]);
+        assert_eq!(continuity_of(&g.curves()), [Junction::G0]);
         // Which runs a mix keeps the continuity of: a C3 run, and one whose
         // only junction without it is on a corner.
         let run = |fit: FitResult, corner: bool| {
@@ -579,8 +577,8 @@ mod tests {
         let report = run.result.report.as_ref().unwrap();
         assert!(report.max_deviation < 1e-12, "{:e}", report.max_deviation);
         assert_eq!(run.result.rms_error, report.rms_deviation);
-        assert_eq!(run.fitted_continuity(), ["G0"]);
-        assert_eq!(run.curve_continuity(), Some(vec!["G0".to_string()]));
+        assert_eq!(run.fitted_continuity(), [Junction::G0]);
+        assert_eq!(run.curve_continuity(), Some(vec![Junction::G0]));
         assert_eq!(run.method_name(), "Mix");
         assert_eq!(fit.section_knots, run.result.section_knots);
         // Free knots of one fit: the mix's are not uniform.

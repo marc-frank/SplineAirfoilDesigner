@@ -103,9 +103,9 @@ mod tests {
     /// The Direct LSQ control points of `points` moved by `shift`, moved back.
     fn fitted(points: &[Vec2], degree: usize, count: usize, order: usize, free: bool, shift: Vec2) -> Vec<Vec<Vec2>> {
         use crate::geometry::AirfoilData;
-        use crate::models::{ContinuityMode, OptimizerType};
-        let continuity = [ContinuityMode::G0, ContinuityMode::G1, ContinuityMode::G2, ContinuityMode::G3][order];
-        let config = SplineConfig { degree, num_control_points: count, continuity, geometric_continuity: false, ..SplineConfig::default() };
+        use crate::models::{Junction, OptimizerType};
+        let continuity = Junction { order, geometric: false };
+        let config = SplineConfig { degree, num_control_points: count, continuity, ..SplineConfig::default() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, optimize_le_position: free, ..OptimizationConfig::default() };
         let moved: Vec<Vec2> = points.iter().map(|p| p + shift).collect();
         let airfoil = AirfoilData::new(moved, config.split(), "", "", 6).unwrap();

@@ -225,7 +225,7 @@ fn junction_caution(r: &Run, _of: Of) -> Cell {
     let Some(fitted) = r.curve_continuity() else { return Cell::Empty };
     let jumps = |f: &FairnessReport| {
         let sized = f.junctions.iter().all(|j| j.size.is_some());
-        sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, label)| j.contradicts(crate::analysis::order_of(label)).is_some()))
+        sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, fitted)| j.contradicts(fitted.order).is_some()))
     };
     fairness(r, jumps, Cell::Bool)
 }
@@ -364,7 +364,7 @@ pub const COLUMNS: [Column; 37] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(crate::i18n::t(if r.spline_config.geometric_continuity { "core-cell-geometric" } else { "core-cell-parametric" })),
+        value: |r, _| Cell::Text(crate::i18n::t(if r.spline_config.continuity.geometric { "core-cell-geometric" } else { "core-cell-parametric" })),
         applies: |r| varpro(r) && junctions(r),
     },
     Column {
@@ -373,7 +373,7 @@ pub const COLUMNS: [Column; 37] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| r.curve_continuity().filter(|labels| !labels.is_empty()).map_or(Cell::Empty, |labels| Cell::Text(labels.join(", "))),
+        value: |r, _| r.curve_continuity().filter(|junctions| !junctions.is_empty()).map_or(Cell::Empty, |junctions| Cell::Text(crate::models::junctions_text(&junctions, ", "))),
         applies: always,
     },
     Column {
@@ -781,21 +781,21 @@ mod tests {
         let run = project.runs.iter().find(|r| r.spline_config.num_sections > 1).expect("a run of two sections");
         let column = COLUMNS.iter().find(|c| c.name == "Continuity").unwrap();
         use OptimizerType::{DirectLsq, VarPro};
-        let cases: [(_, _, &[&str], _); 7] = [
+        use crate::models::Junction;
+        let cases: [(_, _, &[Junction], _); 7] = [
             (VarPro, false, &[], "C3"),
             (VarPro, true, &[], "G3"),
             (DirectLsq, false, &[], "C3"),
             (DirectLsq, true, &[], "C3"),
-            (VarPro, true, &["C2", "C2"], "C2"),
-            (VarPro, true, &["C3", "C0"], "C3, C0"),
-            (DirectLsq, true, &["G2", "G2"], "C3"),
+            (VarPro, true, &[Junction::C2, Junction::C2], "C2"),
+            (VarPro, true, &[Junction::C3, Junction::C0], "C3, C0"),
+            (DirectLsq, true, &[Junction::G2, Junction::G2], "C3"),
         ];
         for (optimizer, geometric, listed, label) in cases {
             let mut run = (**run).clone();
             run.optimization_config.optimizer = optimizer;
-            run.spline_config.continuity = crate::models::ContinuityMode::G3;
-            run.spline_config.geometric_continuity = geometric;
-            run.spline_config.junction_continuity = listed.iter().map(|s| s.to_string()).collect();
+            run.spline_config.continuity = Junction { order: 3, geometric };
+            run.spline_config.junction_continuity = listed.to_vec();
             assert_eq!(column.cell(&run, Of::airfoil(None)), Cell::Text(label.into()), "{optimizer:?} {geometric} {listed:?}");
         }
     }

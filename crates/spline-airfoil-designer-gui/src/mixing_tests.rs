@@ -12,6 +12,7 @@ use egui_kittest::Harness;
 use eframe::egui;
 
 use crate::app::App;
+use spline_airfoil_designer::models::Junction;
 use spline_airfoil_designer::project::AirfoilKey;
 use crate::explorer::Row;
 use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
@@ -3494,7 +3495,7 @@ fn the_mix_takes_the_fits_as_they_lie() {
 fn the_column_says_the_mix_s_continuity() {
     let mut h = three_mixed();
     let continuity = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().facts.continuity.clone();
-    assert_eq!(continuity(&mut h), ["C3"]);
+    assert_eq!(continuity(&mut h), [Junction::C3]);
     assert!(says(&h, "Continuity") && says(&h, "C3"));
     assert!(h.query_by_label_contains("not joined with C3").is_none());
     let jumps = |h: &mut Harness<'static, App>| {
@@ -3508,7 +3509,7 @@ fn the_column_says_the_mix_s_continuity() {
     assert!(says(&h, "Largest tangent angle") && says(&h, "0°") && says(&h, "Largest Δκ") && says(&h, "0"));
     shot(&mut h, "mixing_c3");
     h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().settings.geometric = true;
+    h.state_mut().settings.continuity.geometric = true;
     h.run_steps(2);
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     let (number, _) = stored(&mut h);
@@ -3519,12 +3520,12 @@ fn the_column_says_the_mix_s_continuity() {
     }
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    assert_eq!(continuity(&mut h), ["C3"], "the mix as it was");
+    assert_eq!(continuity(&mut h), [Junction::C3], "the mix as it was");
     assert_eq!(stored(&mut h).0, number);
     let newest: Vec<(usize, u32)> = (0..3).map(|i| (i, h.state().fit_items(i)[0].0)).collect();
     h.state_mut().set_mix_runs(&newest);
     h.run_steps(3);
-    assert_eq!(continuity(&mut h), ["G0"]);
+    assert_eq!(continuity(&mut h), [Junction::G0]);
     assert!(says(&h, "G0"));
     let (raw, shown) = jumps(&mut h);
     assert!(shown.0 == raw.0 && shown.0 > 0.0 && shown.1 > 0.0, "{raw:?} {shown:?}");
@@ -3534,7 +3535,7 @@ fn the_column_says_the_mix_s_continuity() {
     shot(&mut h, "mixing_rough");
     h.get_by_role_and_label(Role::Button, "Mix their smooth fits").click();
     h.run_steps(3);
-    assert_eq!(continuity(&mut h), ["C3"]);
+    assert_eq!(continuity(&mut h), [Junction::C3]);
     assert!(h.query_by_label_contains("not joined with C3").is_none());
     assert_eq!(stored(&mut h).0, number);
 }
@@ -4955,7 +4956,7 @@ fn a_line_cut_short_is_whole_on_hover_once() {
     // Each of 36 junctions named: more than the line's rows hold.
     h.state_mut().settings.sections.value.set(37);
     h.run_steps(2);
-    h.state_mut().settings.per_junction = ["G2", "G1"].repeat(18).into_iter().map(|spec| Some(spec.to_string())).collect();
+    h.state_mut().settings.per_junction = [Some(Junction::G2), Some(Junction::G1)].repeat(18);
     h.run_steps(2);
     let long = h.state().plan_line();
     assert!(long.contains("G2, G1, G2"), "{long}");

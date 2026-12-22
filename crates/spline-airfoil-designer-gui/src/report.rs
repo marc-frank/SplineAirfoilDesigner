@@ -8,7 +8,7 @@ use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chord
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
-use spline_airfoil_designer::models::ToleranceMetric;
+use spline_airfoil_designer::models::{junctions_text, Junction, ToleranceMetric};
 use spline_airfoil_designer::optimize::SearchEnd;
 use spline_airfoil_designer::project::{AlignTo, Run};
 
@@ -346,9 +346,9 @@ pub(crate) struct JunctionFact {
     /// Where it is ("at the nose", "at x 0.300, upper side"), or its
     /// number where the airfoil on screen is cut otherwise.
     pub at: String,
-    /// The continuity it was fitted with, or a mix has ("G3", "C2"), where
-    /// the run says.
-    pub fitted: Option<String>,
+    /// The continuity it was fitted with, or a mix has, where the run
+    /// says.
+    pub fitted: Option<Junction>,
     /// Corners joined it with G0.
     pub corner: bool,
     /// What the report measured there: its row of the junction table.
@@ -357,8 +357,6 @@ pub(crate) struct JunctionFact {
     /// "Fitted G2, but the curvature jumps by 0.42 here."
     pub caution: Option<String>,
 }
-
-pub(crate) use spline_airfoil_designer::analysis::order_of;
 
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
     Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false, caution: None }
@@ -776,19 +774,19 @@ impl App {
         let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), chord) } else { Vec::new() };
         (0..sections.saturating_sub(1))
             .map(|k| {
-                let label = fitted.get(k).cloned();
-                let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
+                let fitted = fitted.get(k).copied();
+                let caution = fitted.zip(measures.get(k)).and_then(|(fitted, m)| {
                     let m = spline_airfoil_designer::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m };
                     // In the readout's own form, as the measures under it.
-                    let (id, by) = match m.contradicts(order_of(label))? {
+                    let (id, by) = match m.contradicts(fitted.order)? {
                         Jump::Curvature(v) => ("plots-caution-curvature", v),
                         Jump::CurvatureSlope(v) => ("plots-caution-curvature-slope", v),
                     };
-                    Some(tf(id, &[("continuity", label.as_str().into()), ("jump", number(by, ".2e").into()), mix_arg(run)]))
+                    Some(tf(id, &[("continuity", fitted.to_string().into()), ("jump", number(by, ".2e").into()), mix_arg(run)]))
                 });
                 JunctionFact {
                     at: airfoil.and_then(|a| junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string()),
-                    fitted: label,
+                    fitted,
                     corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
                     measured: rows.get(k).cloned(),
                     caution,
@@ -1278,7 +1276,7 @@ impl App {
                     // (of a mix "Junction at the nose, C3"), with the lamp
                     // where a jump contradicts it.
                     let head = match &j.fitted {
-                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.as_str().into()), mix_arg(run)]),
+                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.to_string().into()), mix_arg(run)]),
                         None => tf("plots-junction-head", &[("place", j.at.as_str().into())]),
                     };
                     facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(head, "") });
@@ -1306,7 +1304,7 @@ impl App {
                 let args = [
                     ("count", n.into()),
                     ("fitted", how.into()),
-                    ("continuity", fitted.join(", ").into()),
+                    ("continuity", junctions_text(&fitted, ", ").into()),
                     ("jumped", cautioned.len().into()),
                 ];
                 let summary = tf(id, &args);
@@ -1339,7 +1337,7 @@ impl App {
         }
         if let Some(r) = run {
             if let Some(junctions) = r.curve_continuity().filter(|j| !j.is_empty()) {
-                curve.push(fact(t("plots-fact-continuity"), junctions.join(", ")));
+                curve.push(fact(t("plots-fact-continuity"), junctions_text(&junctions, ", ")));
             }
             if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
                 curve.extend(chord_facts(&chord));
@@ -1762,17 +1760,6 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
 mod tests {
     use super::*;
     use spline_airfoil_designer::geometry::{cut_into_sections_by, Cut, Split, Ties};
-
-    /// A continuity label links the order of its digit: C2 and C3, which
-    /// hold for a regular curve all that G2 and G3 do (equal derivatives
-    /// give equal κ and dκ/ds), are cautioned as G2 and G3 are; what
-    /// cannot be read links nothing.
-    #[test]
-    fn a_continuity_links_the_order_of_its_digit() {
-        assert_eq!([order_of("G0"), order_of("G1"), order_of("G2"), order_of("G3")], [0, 1, 2, 3]);
-        assert_eq!([order_of("C2"), order_of("C3")], [2, 3]);
-        assert_eq!([order_of(""), order_of("G"), order_of("corner")], [0, 0, 0]);
-    }
 
     /// A place is described beside the nose of the cut its run was fitted
     /// on: a run imported from formats 1 and 2 on an outline whose nose

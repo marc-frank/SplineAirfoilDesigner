@@ -312,12 +312,6 @@ pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<
     })
 }
 
-/// The derivative order a fitted continuity label links: 3 of "G3" or
-/// "C3", 0 of what it cannot read ([`JunctionReport::contradicts`]).
-pub fn order_of(label: &str) -> usize {
-    label.get(1..2).and_then(|d| d.parse().ok()).unwrap_or(0)
-}
-
 /// The largest of `values` that is a number, `None` without one: the
 /// largest measure of the junctions of a report, as the log gives it.
 pub fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {
@@ -835,7 +829,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::models::{ContinuityMode, OptimizationConfig, SplineConfig};
+    use crate::models::{Junction, OptimizationConfig, SplineConfig};
     use crate::optimize::{run_optimization, RawResult, Unmonitored};
 
     fn to_fit(raw: RawResult, degree: usize) -> FitResult {
@@ -915,7 +909,7 @@ mod tests {
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
 
-        let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..crate::optimize::tests::reference_config() };
+        let config = SplineConfig { continuity: Junction::C2, ..crate::optimize::tests::reference_config() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
@@ -1209,7 +1203,7 @@ mod tests {
             .iter()
             .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
             .collect();
-        let config = SplineConfig { continuity: ContinuityMode::G0, ..Default::default() };
+        let config = SplineConfig { continuity: Junction::C0, ..Default::default() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..Default::default() };
         let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
         let shapes: Vec<_> = [points, reversed]

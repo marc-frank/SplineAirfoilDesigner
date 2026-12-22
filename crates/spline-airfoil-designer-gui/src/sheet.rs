@@ -1011,7 +1011,7 @@ impl App {
             let cut = self.stored_outline().and_then(|outline| running.cut(outline));
             for (k, (label, corner)) in running.junctions().iter().enumerate() {
                 let at = cut.as_ref().and_then(|a| crate::report::junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string());
-                facts.junctions.push(crate::plots::JunctionChip::new(&at, label, *corner, None, false, None));
+                facts.junctions.push(crate::plots::JunctionChip::new(&at, &label.to_string(), *corner, None, false, None));
             }
             return facts;
         }
@@ -1027,7 +1027,7 @@ impl App {
             let Some(label) = &j.fitted else { break };
             let measured = j.measured.as_ref().map(|[_, texts @ ..]| texts);
             let mix = run.as_ref().is_some_and(spline_airfoil_designer::project::Run::is_mix);
-            facts.junctions.push(crate::plots::JunctionChip::new(&j.at, label, j.corner, measured, mix, j.caution.as_deref()));
+            facts.junctions.push(crate::plots::JunctionChip::new(&j.at, &label.to_string(), j.corner, measured, mix, j.caution.as_deref()));
         }
         // The worst point: always on a miss, else with the deviation; none
         // of a mix.

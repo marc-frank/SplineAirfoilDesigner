@@ -3,7 +3,7 @@
 
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::AirfoilData;
-use spline_airfoil_designer::models::{ContinuityMode, OptimizationConfig, SplineConfig};
+use spline_airfoil_designer::models::{Junction, OptimizationConfig, SplineConfig};
 use spline_airfoil_designer::optimize::{run_optimization, Monitor, Update};
 use spline_airfoil_designer::Vec2;
 
@@ -18,7 +18,7 @@ impl Monitor for Trace {
 
 fn main() {
     for code in ["0012", "2412", "4415", "6409", "2421"] {
-        for (cp, continuity) in [(25, ContinuityMode::G3), (20, ContinuityMode::G2), (30, ContinuityMode::G3)] {
+        for (cp, continuity) in [(25, Junction::C3), (20, Junction::C2), (30, Junction::C3)] {
             let points: Vec<Vec2> =
                 Naca4::new(code, true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
             let data = AirfoilData::new(points, 2, "x", "x", 6).unwrap();
@@ -36,7 +36,7 @@ fn main() {
                     out
                 })
                 .collect();
-            println!("NACA{code} {cp} {continuity:?} evals {} final {:.4e} worse {}", trace.0.len(), best, worse.join(" "));
+            println!("NACA{code} {cp} {continuity} evals {} final {:.4e} worse {}", trace.0.len(), best, worse.join(" "));
         }
     }
 }

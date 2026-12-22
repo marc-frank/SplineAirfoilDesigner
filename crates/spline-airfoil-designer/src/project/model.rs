@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use super::{now_iso, platform};
 use crate::geometry::{AirfoilData, Chord, Cut, Outline};
-use crate::models::{same_fit_settings, FitResult, IterationRecord, OptimizationConfig, SplineConfig};
+use crate::models::{same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig};
 use crate::optimize::fitted_junctions;
 use crate::{Error, Result};
 
@@ -615,7 +615,7 @@ impl Run {
     /// outline on: what the fit gave it on its cut
     /// ([`fitted_junctions`]), G0 (C0) at a corner. Of a run whose cut is
     /// not known, what its settings give the junctions they place.
-    pub fn fitted_continuity(&self) -> Vec<String> {
+    pub fn fitted_continuity(&self) -> Vec<Junction> {
         match &self.cut {
             Some(cut) => fitted_junctions(&self.spline_config, &self.optimization_config, &cut.seams),
             None => self.spline_config.junction_specs(),
@@ -628,7 +628,7 @@ impl Run {
     /// None for a run whose cut is not known and whose settings
     /// place another number of junctions than its curve has, which says
     /// nothing rather than something wrong.
-    pub fn curve_continuity(&self) -> Option<Vec<String>> {
+    pub fn curve_continuity(&self) -> Option<Vec<Junction>> {
         let labels = self.fitted_continuity();
         (labels.len() + 1 == self.result.section_control_points.len()).then_some(labels)
     }
@@ -743,7 +743,7 @@ pub(crate) mod tests {
     use super::*;
     use bspline_varpro::KnotPlacement;
     use crate::geometry::{Place, Seam};
-    use crate::models::{ContinuityMode, OptimizerType, Parameterization, ToleranceMetric};
+    use crate::models::{OptimizerType, Parameterization, ToleranceMetric};
     use crate::Vec2;
 
     /// A NACA 0012 of 21 points, 11 a side.
@@ -782,7 +782,7 @@ pub(crate) mod tests {
             airfoil,
             search: None,
             timestamp: "2026-12-07T10:13:02.114502+01:00".into(),
-            spline_config: SplineConfig { degree: 3, num_control_points: 4, geometric_continuity: true, ..SplineConfig::default() },
+            spline_config: SplineConfig { degree: 3, num_control_points: 4, continuity: Junction::G3, ..SplineConfig::default() },
             optimization_config: OptimizationConfig::default(),
             cut: Some(Cut::on_points(vec![5], vec![Seam { corner: false, layout: Some(0) }])),
             result: curve(),
@@ -929,20 +929,20 @@ pub(crate) mod tests {
     #[test]
     fn a_run_has_the_continuity_it_was_fitted_with() {
         let mut r = run(1, AirfoilKey(1));
-        assert_eq!(r.fitted_continuity(), ["G3"]);
+        assert_eq!(r.fitted_continuity(), [Junction::G3]);
         r.cut.as_mut().unwrap().seams[0].corner = true;
-        assert_eq!(r.fitted_continuity(), ["G0"]);
+        assert_eq!(r.fitted_continuity(), [Junction::G0]);
         r.optimization_config.optimizer = OptimizerType::DirectLsq;
-        assert_eq!(r.fitted_continuity(), ["C0"]);
+        assert_eq!(r.fitted_continuity(), [Junction::C0]);
         r.cut.as_mut().unwrap().seams[0].corner = false;
-        r.spline_config.continuity = ContinuityMode::G2;
-        assert_eq!(r.fitted_continuity(), ["C2"]);
+        r.spline_config.continuity = Junction::G2;
+        assert_eq!(r.fitted_continuity(), [Junction::C2]);
         r.cut = None;
-        assert_eq!(r.fitted_continuity(), ["G2"]);
+        assert_eq!(r.fitted_continuity(), [Junction::G2]);
         // What is shown of the curve: a label a junction of it. Settings of
         // three sections, of a run whose cut is not known, do not count the
         // one junction of its curve of two.
-        assert_eq!(r.curve_continuity(), Some(vec!["G2".to_string()]));
+        assert_eq!(r.curve_continuity(), Some(vec![Junction::G2]));
         r.spline_config.num_sections = 3;
         assert_eq!((r.fitted_continuity().len(), r.curve_continuity()), (2, None));
     }
@@ -991,15 +991,15 @@ pub(crate) mod tests {
         let mut corner = a.clone();
         corner.cut.as_mut().unwrap().seams[0].corner = true;
         let mut g2 = corner.clone();
-        g2.spline_config.continuity = ContinuityMode::G2;
+        g2.spline_config.continuity = Junction::G2;
         assert!(corner.same_fit(&g2));
-        assert!(!same(&|b| b.spline_config.continuity = ContinuityMode::G2));
+        assert!(!same(&|b| b.spline_config.continuity = Junction::G2));
         // One section has no junction: its continuity changes nothing.
         let mut one = a.clone();
         one.spline_config.num_sections = 1;
         one.cut = Some(Cut::on_points(vec![], vec![]));
         let mut c1 = one.clone();
-        (c1.spline_config.continuity, c1.spline_config.geometric_continuity) = (ContinuityMode::G1, false);
+        c1.spline_config.continuity = Junction::C1;
         assert!(one.same_fit(&c1));
         // Nor whether the junction positions were to be fitted, which
         // count where the cut has a junction.
@@ -1022,9 +1022,9 @@ pub(crate) mod tests {
         };
         assert!(same_lsq(&|b| b.optimization_config.smoothing_weight = 0.0));
         assert!(same_lsq(&|b| (b.optimization_config.knot_placement, b.optimization_config.min_knot_gap) = (KnotPlacement::Free, 0.3)));
-        assert!(same_lsq(&|b| b.spline_config.geometric_continuity = false));
+        assert!(same_lsq(&|b| b.spline_config.continuity = Junction::C3));
         assert!(!same_lsq(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
-        assert!(!same_lsq(&|b| b.spline_config.continuity = ContinuityMode::G2));
+        assert!(!same_lsq(&|b| b.spline_config.continuity = Junction::G2));
         // With a tolerance: the metric counts, and so do the counts found.
         let mut t = a.clone();
         t.optimization_config.tolerance = Some(1e-4);

@@ -5,7 +5,7 @@
 use super::{Json, OptimizationRun, ProjectAirfoil, ProjectFile, ToleranceSearch};
 use crate::analysis::Report;
 use crate::geometry::{AirfoilData, Place};
-use crate::models::{placement_value, FitResult, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
+use crate::models::{placement_value, FitResult, Junction, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::Vec2;
 
 /// The version this writes.
@@ -84,9 +84,9 @@ fn encode_spline_config(c: &SplineConfig) -> Json {
         ("degree", int(c.degree)),
         ("num_control_points", int(c.num_control_points)),
         ("num_sections", int(c.num_sections)),
-        ("continuity", string(c.continuity.name())),
-        ("geometric_continuity", Json::Bool(c.geometric_continuity)),
-        ("junction_continuity", Json::Array(c.junction_continuity.iter().map(|s| string(s)).collect())),
+        ("continuity", string(&Junction { geometric: true, ..c.continuity }.to_string())),
+        ("geometric_continuity", Json::Bool(c.continuity.geometric)),
+        ("junction_continuity", Json::Array(c.junction_continuity.iter().map(|j| string(&j.to_string())).collect())),
     ]);
     // Written only when set: settings without it keep the layout of format
     // 1.0, and are read as they were made, without it.

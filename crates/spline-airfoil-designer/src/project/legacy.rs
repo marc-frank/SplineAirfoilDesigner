@@ -28,7 +28,7 @@ use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
 use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Place, Seam, Split, Ties};
 use crate::models::{
-    placement_from_value, ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
+    placement_from_value, FitResult, IterationRecord, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
     ToleranceMetric,
 };
 use crate::{bail, Error, Result, Vec2};
@@ -208,7 +208,7 @@ impl ProjectFile {
     /// its settings give that junction. Nothing for a curve of one section.
     /// Where the project does not tell how the run's airfoil was cut, the
     /// junctions are those of the settings alone.
-    pub fn junction_continuity(&self, run: &OptimizationRun) -> Vec<String> {
+    pub fn junction_continuity(&self, run: &OptimizationRun) -> Vec<Junction> {
         let config = &run.spline_config;
         let junctions = run.result.section_control_points.len().saturating_sub(1);
         let specs = match self.seams_of(&run.airfoil, config, junctions) {
@@ -623,8 +623,9 @@ pub(super) fn decode_spline_config(json: &Json, place: &str) -> Result<SplineCon
 fn decode_spline_config_said(json: &Json, place: &str) -> Result<(SplineConfig, Option<String>)> {
     let part = Part { json, place };
     let named = part.text("continuity")?;
-    let continuity = ContinuityMode::parse_or_default(named);
-    let unknown = (!ContinuityMode::ALL.iter().any(|m| m.name().eq_ignore_ascii_case(named))).then(|| named.to_string());
+    // The order, under the name G0 to G3 whichever kind it is.
+    let read = named.parse::<Junction>().ok().filter(|j| j.geometric);
+    let unknown = read.is_none().then(|| named.to_string());
     let geometric = match part.optional("geometric_continuity") {
         Some(Json::Bool(b)) => *b,
         Some(_) => return Err(part.error(crate::i18n::tf("core-json-not-bool", &[("key", "geometric_continuity".into())]))),
@@ -636,15 +637,18 @@ fn decode_spline_config_said(json: &Json, place: &str) -> Result<(SplineConfig, 
         Some(v) => part
             .list_of("junction_continuity", v)?
             .iter()
-            .map(|s| part.text_of("junction_continuity", s).map(String::from))
+            .map(|s| {
+                let text = part.text_of("junction_continuity", s)?.trim().to_uppercase();
+                let invalid = |_| part.error(crate::i18n::tf("core-settings-invalid-continuity", &[("spec", bspline_varpro::numfmt::quoted(&text).into())]));
+                text.parse::<Junction>().map_err(invalid)
+            })
             .collect::<Result<_>>()?,
     };
     let config = SplineConfig {
         degree: part.count("degree")?,
         num_control_points: part.count("num_control_points")?,
         num_sections: part.count_or("num_sections", 2)?,
-        continuity,
-        geometric_continuity: geometric,
+        continuity: Junction { geometric, ..read.unwrap_or(Junction::G1) },
         junction_continuity: junctions,
         bezier: part.bool_or("bezier", false)?,
         split_at_corners: part.bool_or("split_at_corners", false)?,
@@ -1460,7 +1464,7 @@ mod tests {
         let (mut p, id) = ProjectFile::new(airfoil);
         p.runs.push(OptimizationRun::new(
             &id,
-            SplineConfig { geometric_continuity: true, ..SplineConfig::default() },
+            SplineConfig { continuity: Junction::G3, ..SplineConfig::default() },
             OptimizationConfig::default(),
             result,
             vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.0 }],
@@ -1522,11 +1526,11 @@ mod tests {
         let mut p = project();
         let run = p.runs[0].clone();
         assert!(run.spline_config.split_at_corners);
-        assert_eq!(p.junction_continuity(&run), ["G3"]);
+        assert_eq!(p.junction_continuity(&run), [Junction::G3]);
         // Per junction, and parametric.
         let mut listed = run.clone();
-        listed.spline_config.junction_continuity = vec!["C1".into()];
-        assert_eq!(p.junction_continuity(&listed), ["C1"]);
+        listed.spline_config.junction_continuity = vec![Junction::C1];
+        assert_eq!(p.junction_continuity(&listed), [Junction::C1]);
         // One section: no junction, whatever the settings say.
         let mut one = run.clone();
         one.result.section_control_points.truncate(1);
@@ -1538,7 +1542,21 @@ mod tests {
         assert!(p.junction_continuity(&three).is_empty());
         // Without its airfoil: what the settings give.
         p.airfoils.clear();
-        assert_eq!(p.junction_continuity(&run), ["G3"]);
+        assert_eq!(p.junction_continuity(&run), [Junction::G3]);
+    }
+
+    /// The junctions a file lists are read in either case and with spaces
+    /// around them; a text that is no continuity is an error that names it.
+    #[test]
+    fn listed_junctions_are_read_or_refused() {
+        let read = |listed: &str| {
+            let text = format!(r#"{{"degree": 5, "num_control_points": 10, "num_sections": 3, "continuity": "g2", "junction_continuity": [{listed}]}}"#);
+            decode_spline_config(&Json::parse(&text).unwrap(), "run 1")
+        };
+        let config = read(r#"" g3", "c1""#).unwrap();
+        assert_eq!((config.continuity, config.junction_continuity), (Junction::C2, vec![Junction::G3, Junction::C1]));
+        let refused = read(r#""G2", "x9""#).unwrap_err().0;
+        assert!(refused.contains("Invalid junction continuity 'X9'; use e.g. G2 or C1"), "{refused}");
     }
 
     #[test]
@@ -1788,7 +1806,7 @@ mod tests {
         let (_, between, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::Between, None).unwrap();
         assert_eq!((between, seams[0].corner), (vec![Place::Point(201)], false));
         let (p, id) = ProjectFile::new(AirfoilData::new(points, 1, "flat", "Flat", 6).unwrap());
-        assert_eq!(p.config_as_fitted(&id, &config, 1).continuity, ContinuityMode::G0);
+        assert_eq!(p.config_as_fitted(&id, &config, 1).continuity, Junction::C0);
     }
 
     #[test]
