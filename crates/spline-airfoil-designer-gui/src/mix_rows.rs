@@ -121,7 +121,7 @@ impl App {
             }
             let lit = pointer || self.mix.hovered == Some(i);
             if lit {
-                ui.painter().rect_filled(row, 0.0, p.hover);
+                ui.painter().rect_filled(row, 0.0, p.raised);
             }
             if let Some(a) = self.airfoil_row(ui, Parts::of(row, left, right, chevrons), i, lit, of_row, many) {
                 action = Some((i, a));
@@ -379,10 +379,13 @@ impl App {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("mixing-off-chord-row")));
             response.on_hover_text(i18n::s("mixing-off-chord-tip"));
         }
+        // The icon buttons on a lit row, which is raised: under the pointer
+        // or on, a step further, as a legend toggle that is on.
+        let on_row = if lit { Palette { raised: p.selected, ..p.clone() } } else { p.clone() };
         // The fit, where there is one to choose.
         if items.len() > 1 {
             let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
-            let button = place(ui, at.fit, ("mix_fit", key), |ui| widgets::named_icon_button(ui, &p, Glyph::ChevronDown, true, &fit_name, i18n::s("mixing-fit-tip")));
+            let button = place(ui, at.fit, ("mix_fit", key), |ui| widgets::named_icon_button(ui, &on_row, Glyph::ChevronDown, true, &fit_name, i18n::s("mixing-fit-tip")));
             let mut picked = None;
             egui::Popup::menu(&button).style(crate::app::menu_items_style(&p)).show(|ui| {
                 let entries: Vec<(&str, &str)> = items.iter().map(|(_, t)| (t.as_str(), "")).collect();
@@ -428,14 +431,14 @@ impl App {
             None => (!facts.may_lock).then(|| i18n::t("mixing-lock-refused")),
         };
         let clicked = place(ui, at.lock, ("mix_lock", key), |ui| match &refused {
-            Some(why) => widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, why),
+            Some(why) => widgets::named_icon_button(ui, &on_row, Glyph::Lock, false, &lock_name, why),
             None => {
                 let tip = if locked { i18n::s("mixing-unlock-tip") } else { i18n::s("mixing-lock-tip") };
-                widgets::named_icon_toggle(ui, &p, Glyph::Lock, locked, &lock_name, tip)
+                widgets::named_icon_toggle(ui, &on_row, Glyph::Lock, locked, &lock_name, tip)
             }
         })
         .clicked();
-        if Self::remove_button(ui, &p, at.remove, &c.name, ("mix_remove", key)) {
+        if Self::remove_button(ui, &on_row, at.remove, &c.name, ("mix_remove", key)) {
             Some(RowAction::Remove)
         } else {
             (clicked && refused.is_none()).then_some(RowAction::Lock(!locked))

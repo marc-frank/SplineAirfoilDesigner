@@ -4701,3 +4701,28 @@ fn a_menu_opened_by_its_key_gives_the_keys_up_to_the_list_of_the_mixes() {
     assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");
     assert!(h.ctx.memory(|m| m.has_focus(MIXES.focus())), "the list of the mixes has the keys again");
 }
+
+/// An airfoil's row lit from the chart stands out from the frame it is on:
+/// it is raised, and its icon buttons, under the pointer or on, a step
+/// further (review finding 328).
+#[test]
+fn a_lit_row_is_raised_on_the_frame() {
+    let mut h = three_mixed();
+    h.state_mut().set_mix_locked(1, true);
+    h.run_steps(3);
+    let p = h.state().palette.clone();
+    let filled = |h: &Harness<'static, App>, at: egui::Rect, color: egui::Color32| {
+        crate::ui_tests::fills(h).iter().any(|(r, c)| *c == color && r.contains_rect(at.shrink(1.0)))
+    };
+    let name = crate::i18n::tf("mixing-lock", &[("name", "naca0012".into())]);
+    let lock = rect_of(&h, &name);
+    assert!(filled(&h, lock, p.raised) && !filled(&h, lock, p.selected), "on, on a row that is not lit");
+    let named = rect_of(&h, "naca0012").center();
+    h.input_mut().events.push(egui::Event::PointerMoved(named));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.hovered, Some(1));
+    let weight = rect_of(&h, "Weight of naca0012");
+    let row = egui::Rect::from_min_max(egui::pos2(h.state().mix.column_rect.unwrap().left() + 4.0, weight.top()), lock.right_bottom());
+    assert!(filled(&h, row, p.raised), "the row is raised");
+    assert!(filled(&h, lock, p.selected), "its lock, on, a step further");
+}

@@ -85,7 +85,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `hover` | `#EEEEEE` | `#2A2A2A` | A row or item under the pointer, on the sheet |
 | `frame` | `#ECECEC` | `#272727` | Chrome |
 | `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid: one level, at the major ticks |
-| `raised` | `#E1E1E1` | `#313131` | A control under the pointer on the frame; a toggle that is on |
+| `raised` | `#E1E1E1` | `#313131` | A control or row under the pointer on the frame; a toggle that is on |
 | `selected` | `#D7D7D7` | `#3C3C3C` | Selected rows and items; the pressed state |
 | `rule` | `#D1D1D1` | `#464646` | 1-point separators, axes, field side borders |
 | `disabled` | `#9E9E9E` | `#636363` | Labels and glyphs of disabled controls: dim but visible |
@@ -682,8 +682,8 @@ In the body:
   whose menu holds the three exports; the profile; the legend strip (30,
   frame): the toggles are the legend. Each is its 16 x 12 swatch and its
   name; on, raised with an ink label and the swatch in colour (under the
-  pointer, `selected`, a step further); off, no fill, a pencil label and
-  the swatch in the edge grey; disabled while no curve is shown or fitting
+  pointer, `selected`, a step further); off, no fill (raised under the
+  pointer), a pencil label and the swatch in the edge grey; disabled while no curve is shown or fitting
   (nothing to draw on), the label and the swatch's outline in `disabled`,
   the arrows still live. Hollow marks of a swatch are filled with the
   toggle's own fill. Curve, Curvature
@@ -1440,8 +1440,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   times a second.
 - **The airfoils mixed**, a group of the column between Weights and Mix:
   its head in Base Bold with Add airfoil (`Plus`) in the slot, then rows
-  of 30 in the order of the spokes, the row lit from the profile or the
-  chart filled as under the pointer. A row: the thumbnail (pencil, ink
+  of 30 in the order of the spokes, the row under the pointer or lit from
+  the profile or the chart `raised` (its icon buttons under the pointer, and
+  a lock that is on, then `selected`). A row: the thumbnail (pencil, ink
   when lit), the name (its fit and measures on hover), a `ChevronDown`
   with the fits to choose from only where there are several, the weight
   field (70, named "Weight of {name}"), the lock toggle and remove

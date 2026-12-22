@@ -356,9 +356,9 @@ pub fn legend_toggle_width(ui: &Ui, name: &str, show_name: bool) -> f32 {
 /// A toggle of the legend strip: its swatch, then its name unless the strip
 /// has room for swatches only. On, it is raised with an ink label and the
 /// swatch in colour (under the pointer, raised a step further); off, it has
-/// no fill, a pencil label and the swatch as a grey outline; disabled (a
-/// disabled Ui), no fill, and the label and the swatch's outline in the
-/// disabled grey. `corners` round its ends (a split arrow takes the right
+/// no fill (raised under the pointer), a pencil label and the swatch as a
+/// grey outline; disabled (a disabled Ui), no fill, and the label and the
+/// swatch's outline in the disabled grey. `corners` round its ends (a split arrow takes the right
 /// ones). Named by `name` for a screen reader, and its tooltip names it
 /// where the name is not shown. `swatch` paints the swatch at a centre, as
 /// it looks.
@@ -381,10 +381,8 @@ pub fn legend_toggle(
     } else if response.is_pointer_button_down_on() || (on && response.hovered()) {
         // Raised a step further: the next grey of the scale.
         Some(p.selected)
-    } else if on {
+    } else if on || response.hovered() {
         Some(p.raised)
-    } else if response.hovered() {
-        Some(p.hover)
     } else {
         None
     };
@@ -427,10 +425,8 @@ pub fn legend_arrow(
     let (rect, response) = ui.allocate_exact_size(Vec2::new(size::SPLIT_ARROW, size::CONTROL_HEIGHT), Sense::click());
     let fill = if response.is_pointer_button_down_on() || ((on || open) && response.hovered()) {
         Some(p.selected)
-    } else if on || open {
+    } else if on || open || response.hovered() {
         Some(p.raised)
-    } else if response.hovered() {
-        Some(p.hover)
     } else {
         None
     };
