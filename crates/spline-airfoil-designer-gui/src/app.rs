@@ -863,11 +863,12 @@ impl App {
     /// (Delete, undo and redo, paste, the Points table's Ctrl+A and Ctrl+C,
     /// the recent files' 1 to 5) leave them to it. The profile is not
     /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
-    /// click that picks a point leaves the window's keys working.
+    /// click that picks a point leaves the window's keys working. Nor is a
+    /// handle of the mix's chart, which a press or a drag gives the keys.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
         let own = |id: egui::Id| {
             let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id, self.mix.trace.drawn.id];
-            plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus()
+            plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus() || self.is_chart_handle(id)
         };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }

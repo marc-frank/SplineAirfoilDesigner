@@ -60,6 +60,11 @@ pub(crate) fn add_list_id() -> egui::Id {
     egui::Id::unique("mix_add_list")
 }
 
+/// The id of the chart of the weights.
+fn chart_id() -> egui::Id {
+    egui::Id::unique("mix_radar")
+}
+
 impl App {
     /// Starts a frame of the Mixing view: the mix brought up to date with
     /// the project, and this frame's changes and pointer not yet seen.
@@ -236,7 +241,7 @@ impl App {
         self.mix.lit_spoke = None;
         self.mix.chart_rects = None;
         self.mix.dragging = false;
-        let id = egui::Id::unique("mix_radar");
+        let id = chart_id();
         if std::mem::take(&mut self.mix.let_go) {
             RadarChart::let_go(ui.ctx(), id);
         }
@@ -289,6 +294,11 @@ impl App {
             self.mix.hover_now = Some(active[k].0);
         }
         self.mix.lit_spoke = r.hovered.or(highlight);
+    }
+
+    /// Whether `id` is a handle of the chart of the weights.
+    pub(crate) fn is_chart_handle(&self, id: egui::Id) -> bool {
+        RadarChart::is_handle(chart_id(), self.mix.chosen.len(), id)
     }
 
     /// Why Add airfoil is not available: no project, or no fits.

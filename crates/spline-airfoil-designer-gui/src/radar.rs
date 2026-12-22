@@ -533,6 +533,14 @@ enum Target {
     Centre,
 }
 
+/// The id of a handle of the chart `chart`.
+fn handle_id(chart: egui::Id, target: Target) -> egui::Id {
+    match target {
+        Target::Vertex(i) => chart.with(("handle", i)),
+        Target::Centre => chart.with("centre"),
+    }
+}
+
 /// What the pointer holds, kept from frame to frame.
 #[derive(Debug, Clone, PartialEq)]
 enum Grab {
@@ -750,6 +758,11 @@ impl RadarChart<'_> {
         height_at(n, LEAST_RADIUS).ceil()
     }
 
+    /// Whether `id` is a handle of the chart `chart` of `n` spokes.
+    pub fn is_handle(chart: egui::Id, n: usize, id: egui::Id) -> bool {
+        id == handle_id(chart, Target::Centre) || (0..n).any(|i| id == handle_id(chart, Target::Vertex(i)))
+    }
+
     /// Lets go of what the chart `id` holds: the rest of the press moves no
     /// weight (a step of the mix taken while a handle was held).
     pub fn let_go(ctx: &egui::Context, id: egui::Id) {
@@ -797,10 +810,7 @@ impl RadarChart<'_> {
         // pointer first moves) is held.
         let chart = ui.interact(rect, self.id, egui::Sense::DRAG);
         let grab_id = self.id.with("grab");
-        let handle_id = |target: Target| match target {
-            Target::Vertex(i) => self.id.with(("handle", i)),
-            Target::Centre => self.id.with("centre"),
-        };
+        let handle_id = |target| handle_id(self.id, target);
         // The weights the centre handle leads back to (`move_centre`).
         let rest_id = self.id.with("rest");
         let mut rest: Vec<f64> = ui.data(|d| d.get_temp(rest_id)).unwrap_or_default();
@@ -868,8 +878,7 @@ impl RadarChart<'_> {
             // the next pass. So the drag goes on from the number typed, and
             // the field has nothing left to write over it.
             if out.drag_started {
-                let own = |id: egui::Id| id == handle_id(Target::Centre) || (0..n).any(|i| id == handle_id(Target::Vertex(i)));
-                took = ui.memory_mut(|m| match m.focused().filter(|&id| !own(id)) {
+                took = ui.memory_mut(|m| match m.focused().filter(|&id| !Self::is_handle(self.id, n, id)) {
                     Some(id) => {
                         m.surrender_focus(id);
                         true

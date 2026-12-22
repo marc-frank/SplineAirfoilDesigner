@@ -5306,3 +5306,38 @@ fn a_handle_taken_with_the_pointer_has_the_arrow_keys() {
     h.run_steps(2);
     assert!((0..3).all(|k| (weight(&h, k) - 1.0 / 3.0).abs() < 1e-12), "{:?}", weights(h.state()));
 }
+
+/// A handle of the chart with the keys keeps only its own: after a drag the
+/// window's keys work as from the profile. P pivots the list of the mixes,
+/// Ctrl+Z takes the drag back, F1 opens Keyboard shortcuts, Ctrl+1 goes to
+/// Fitting, where the handle has the keys no more.
+#[test]
+fn a_handle_with_the_keys_leaves_the_window_its_own() {
+    let mut h = three_mixed();
+    let before = chosen_weights(&h);
+    let handle = rect_of(&h, "Weight of naca2412 on the chart").center();
+    drag(&mut h, handle, handle - egui::vec2(0.0, 40.0));
+    h.run_steps(3);
+    assert_ne!(chosen_weights(&h), before);
+    let focused = |h: &Harness<'static, App>| h.ctx.memory(|m| m.focused()).is_some_and(|id| h.state().is_chart_handle(id));
+    assert!(focused(&h));
+    assert!(!h.state().mix.grid.columns_view);
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().mix.grid.columns_view, "P");
+    undo_key(&mut h, true);
+    assert_eq!(chosen_weights(&h), before, "Ctrl+Z");
+    assert!(focused(&h), "none of them took the keys from the handle");
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().shortcuts.is_some(), "F1");
+    h.state_mut().shortcuts = None;
+    h.run_steps(2);
+    let handle = rect_of(&h, "Weight of naca2412 on the chart").center();
+    click_at(&mut h, handle.x, handle.y);
+    assert!(focused(&h));
+    key(&mut h, egui::Key::Num1, egui::Modifiers::COMMAND);
+    h.run_steps(3);
+    assert_eq!(h.state().mode, Mode::Fitting);
+    assert!(!focused(&h));
+}
