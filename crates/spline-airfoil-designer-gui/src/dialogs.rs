@@ -70,37 +70,67 @@ pub struct CadChoice {
     pub close_te: bool,
 }
 
-/// A question before an action: the accept button does it (after saving
-/// the project, for `save_first`), `other` does it without saving (or does
-/// `otherwise`), Cancel or closing leaves things as they are with the
-/// status `cancelled`. Buttons that delete or overwrite what cannot be had
-/// back otherwise are destructive, and name their object ("Delete 3
-/// runs", "Convert python.asfproj"; a long name by its noun: "Replace
-/// file").
+/// A question before an action: the accept button, mostly an `other` one,
+/// and Cancel. Which of the two was pressed goes to `answer`; Cancel or
+/// closing leaves things as they are with the status `cancelled`.
+/// [`Self::new`] fills in what most questions have.
 pub struct Confirm {
     pub title: String,
     pub message: String,
-    pub accept: String,
-    /// The accept button is destructive.
-    pub destructive: bool,
-    pub other: Option<String>,
-    /// The other button is destructive (Don't save).
-    pub other_destructive: bool,
-    /// What the other button does where that is not the action without
-    /// saving: Save as..., before a file of an older format is converted.
-    pub otherwise: Option<Box<dyn FnOnce(&mut App)>>,
-    pub save_first: bool,
+    pub accept: Reply,
+    pub other: Option<Reply>,
     /// The button Enter answers with: mostly the accept button; Cancel
     /// before replacing a file (as Qt's question defaulted to No); Skip
     /// existing (the other) before saving splines where files are already.
     pub default: Choice,
     pub cancelled: String,
-    pub then: Box<dyn FnOnce(&mut App)>,
-    /// The name a button carries ([`button_object`]) and its noun, which
-    /// stands in for it where the buttons would not fit the question's
-    /// width (the sentence names it in full): "Remove airfoil" beside
-    /// "Delete 12 runs" for a long name.
-    pub named: Option<(String, &'static str)>,
+    /// What the button pressed does: never asked with [`Choice::Cancel`].
+    pub answer: Box<dyn FnOnce(&mut App, Choice)>,
+}
+
+impl Confirm {
+    /// A question with one button beside Cancel, its default, which says
+    /// nothing when it is cancelled.
+    pub fn new(title: String, message: String, accept: Reply, answer: impl FnOnce(&mut App, Choice) + 'static) -> Self {
+        Confirm { title, message, accept, other: None, default: Choice::Accept, cancelled: String::new(), answer: Box::new(answer) }
+    }
+}
+
+/// A button of a [`Confirm`] question that does something. One that
+/// deletes or overwrites what cannot be had back otherwise is destructive,
+/// and names its object ("Delete 3 runs", "Convert python.asfproj").
+pub struct Reply {
+    pub label: String,
+    /// The label with the object's noun in the place of its name, which the
+    /// button takes where the buttons would not fit the question's width
+    /// (the sentence names the object in full): "Remove airfoil" beside
+    /// "Delete 12 runs".
+    pub noun: Option<String>,
+    pub destructive: bool,
+}
+
+impl Reply {
+    pub fn new(label: String) -> Self {
+        Reply { label, noun: None, destructive: false }
+    }
+
+    /// A button that names `name` while it is short, else by its noun
+    /// ("Save project" for "Save airfoil_library_2026.splineairfoil";
+    /// Logbook section 7.7, the detail of 1.3), each a whole message:
+    /// `with_name` takes `$name`, `with_noun` has the noun.
+    pub fn naming(name: &str, with_name: &str, with_noun: &str) -> Self {
+        const LONGEST: usize = 16;
+        let noun = i18n::t(with_noun);
+        if name.chars().count() <= LONGEST {
+            Reply { noun: Some(noun), ..Reply::new(i18n::tf(with_name, &[("name", name.into())])) }
+        } else {
+            Reply::new(noun)
+        }
+    }
+
+    pub fn destructive(self) -> Self {
+        Reply { destructive: true, ..self }
+    }
 }
 
 /// A button of a [`Confirm`] question.
@@ -111,20 +141,6 @@ pub enum Choice {
     /// Asked before a file is replaced on the desktop only.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Cancel,
-}
-
-/// A name for a button: the name itself while it is short, else its noun
-/// ("Save project" for "Save airfoil_library_2026.splineairfoil"), which the
-/// sentence above names in full (Logbook section 7.7, the detail of 1.3).
-/// A shorter name gives way to its noun too where the buttons would not
-/// fit the question's width ([`Confirm::named`]).
-pub fn button_object<'a>(name: &'a str, noun: &'a str) -> &'a str {
-    const LONGEST: usize = 16;
-    if name.chars().count() <= LONGEST {
-        name
-    } else {
-        noun
-    }
 }
 
 /// The load window: an airfoil that was read, before it loads (every
@@ -576,9 +592,15 @@ impl Preferences {
 }
 
 /// What a dialog's buttons asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
+    /// None was pressed.
     Open,
+    /// The first: what the dialog is for.
     Accept,
+    /// One between: another way.
+    Other,
+    /// The last: Cancel or Close.
     Reject,
 }
 
@@ -1137,9 +1159,10 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
 /// asked for, the alternatives, Cancel or Close), 8 apart; `default` is
 /// the one Enter presses. `focus`: the dialog's title, when the default
 /// button takes the focus as the dialog opens (a dialog without a form).
-/// The index of the button pressed.
-fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, focus: Option<&str>) -> Option<usize> {
-    let mut pressed = None;
+/// The last button closes the dialog, also where it is the only one; the
+/// first of several accepts.
+fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, focus: Option<&str>) -> Answer {
+    let mut answer = Answer::Open;
     let size = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
     ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = size::DIALOG_BUTTON_GAP;
@@ -1150,11 +1173,15 @@ fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, foc
                 focus_here(ui, title);
             }
             if dialog_button(ui, p, button, Some(k) == default) {
-                pressed = Some(k);
+                answer = match k {
+                    _ if k + 1 == row.len() => Answer::Reject,
+                    0 => Answer::Accept,
+                    _ => Answer::Other,
+                };
             }
         }
     });
-    pressed
+    answer
 }
 
 /// The sentence that says what is happening or being asked: Reading, ink,
@@ -1278,10 +1305,7 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, 
         let line = cut_name(ui, leaves.0, leaves.1, leaves.2, &base, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
         group_gap(ui);
-        match buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), Some(title)) {
-            Some(_) => Answer::Reject,
-            None => Answer::Open,
-        }
+        buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), Some(title))
     })
 }
 
@@ -1493,52 +1517,28 @@ impl App {
             Dialog::Cad(choice) => self.cad_dialog(ctx, &p, choice),
             Dialog::LoadMany(many) => self.load_many_dialog(ctx, &p, many),
             Dialog::Confirm(c) => {
-                let mut other = false;
                 let answer = open_dialog(ctx, &p, Spec::modal(&c.title, size::DIALOG_CONFIRM).focus_later(), |ui| {
                     sentence(ui, &p, &c.message);
                     group_gap(ui);
-                    let mut labels = vec![c.accept.clone()];
-                    labels.extend(c.other.clone());
-                    labels.push(i18n::t("dialogs-cancel"));
-                    if let Some((name, noun)) = &c.named {
-                        let wide = labels.iter().map(|l| button_width(ui, l)).sum::<f32>() + size::DIALOG_BUTTON_GAP * (labels.len() - 1) as f32;
-                        if wide > ui.available_width() {
-                            labels.iter_mut().for_each(|l| *l = l.replace(name.as_str(), noun));
-                        }
-                    }
-                    let mut row = vec![Button::new(&labels[0]).destructive(c.destructive)];
-                    if c.other.is_some() {
-                        row.push(Button::new(&labels[1]).destructive(c.other_destructive));
-                    }
-                    row.push(Button::new(i18n::s("dialogs-cancel")));
+                    let replies: Vec<&Reply> = std::iter::once(&c.accept).chain(&c.other).collect();
+                    let cancel = i18n::s("dialogs-cancel");
+                    let labels = replies.iter().map(|r| r.label.as_str()).chain([cancel]);
+                    let wide = labels.map(|l| button_width(ui, l)).sum::<f32>() + size::DIALOG_BUTTON_GAP * replies.len() as f32 > ui.available_width();
+                    let mut row: Vec<Button> =
+                        replies.iter().map(|&r| Button::new(r.noun.as_deref().filter(|_| wide).unwrap_or(&r.label)).destructive(r.destructive)).collect();
+                    row.push(Button::new(cancel));
                     let default = match c.default {
                         Choice::Accept => 0,
                         Choice::Other if c.other.is_some() => 1,
                         Choice::Other | Choice::Cancel => row.len() - 1,
                     };
-                    match buttons(ui, &p, &row, Some(default), Some(&c.title)) {
-                        Some(0) => Answer::Accept,
-                        Some(k) if k + 1 == row.len() => Answer::Reject,
-                        Some(_) => {
-                            other = true;
-                            Answer::Accept
-                        }
-                        None => Answer::Open,
-                    }
+                    buttons(ui, &p, &row, Some(default), Some(&c.title))
                 });
                 match answer {
                     Answer::Open => true,
-                    Answer::Accept => {
+                    Answer::Accept | Answer::Other => {
                         let Dialog::Confirm(c) = dialog else { unreachable!() };
-                        match c.otherwise {
-                            Some(otherwise) if other => otherwise(self),
-                            // It goes on once the file is written, which may
-                            // be behind the saving's bar, after the question
-                            // before converting an older file, or when the
-                            // browser has written it; not saved, it does not.
-                            _ if c.save_first && !other => self.save_project_then(Some(c.then)),
-                            _ => (c.then)(self),
-                        }
+                        (c.answer)(self, if answer == Answer::Accept { Choice::Accept } else { Choice::Other });
                         return;
                     }
                     Answer::Reject => {
@@ -1557,14 +1557,10 @@ impl App {
                     group_gap(ui);
                     // Keep fitting is the default, and Esc's: a second Esc
                     // does not end the job.
-                    match buttons(ui, &p, &[Button::new(title), Button::new(i18n::s("dialogs-keep-fitting"))], Some(1), Some(title)) {
-                        Some(0) => Answer::Accept,
-                        Some(_) => Answer::Reject,
-                        None => Answer::Open,
-                    }
+                    buttons(ui, &p, &[Button::new(title), Button::new(i18n::s("dialogs-keep-fitting"))], Some(1), Some(title))
                 });
                 match answer {
-                    Answer::Open => true,
+                    Answer::Open | Answer::Other => true,
                     Answer::Accept => {
                         self.cancel_now();
                         false
@@ -1574,7 +1570,6 @@ impl App {
             }
             Dialog::ReadReport(report) => {
                 let zoom_ms = self.zoom_ms;
-                let mut as_read = false;
                 // The first control takes the focus: the table's head, else
                 // Align to data (after the preview, which is no control).
                 let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
@@ -1588,15 +1583,7 @@ impl App {
                     } else {
                         &[Button::new(i18n::s("dialogs-load")), cancel]
                     };
-                    match buttons(ui, &p, row, Some(0), None) {
-                        Some(0) => Answer::Accept,
-                        Some(k) if k + 1 == row.len() => Answer::Reject,
-                        Some(_) => {
-                            as_read = true;
-                            Answer::Accept
-                        }
-                        None => Answer::Open,
-                    }
+                    buttons(ui, &p, row, Some(0), None)
                 });
                 match answer {
                     Answer::Open => true,
@@ -1604,9 +1591,10 @@ impl App {
                         self.set_status(i18n::s("dialogs-airfoil-not-loaded"));
                         false
                     }
-                    Answer::Accept => {
+                    Answer::Accept | Answer::Other => {
                         let Dialog::ReadReport(mut r) = dialog else { unreachable!() };
-                        if as_read {
+                        // Load as read makes no correction.
+                        if answer == Answer::Other {
                             r.accept.iter_mut().for_each(|a| *a = false);
                         }
                         // The box keeps its last choice for the next load.
@@ -1623,10 +1611,7 @@ impl App {
                 let answer = open_dialog(ctx, &p, Spec::modal(&title, size::DIALOG_WIDE).focus_later(), |ui| {
                     about_content(ui, &p, licence);
                     group_gap(ui);
-                    match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), Some(&title)) {
-                        Some(_) => Answer::Reject,
-                        None => Answer::Open,
-                    }
+                    buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), Some(&title))
                 });
                 !matches!(answer, Answer::Reject)
             }
@@ -1641,11 +1626,7 @@ impl App {
                     });
                     note(ui, &p, &points_note(*value), false);
                     group_gap(ui);
-                    match buttons(ui, &p, &[Button::new(i18n::s("dialogs-choose-file")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
-                        Some(0) => Answer::Accept,
-                        Some(_) => Answer::Reject,
-                        None => Answer::Open,
-                    }
+                    buttons(ui, &p, &[Button::new(i18n::s("dialogs-choose-file")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
                 });
                 match answer {
                     Answer::Accept => {
@@ -1657,7 +1638,7 @@ impl App {
                         self.set_status(i18n::s("dialogs-save-cancelled"));
                         false
                     }
-                    Answer::Open => true,
+                    Answer::Open | Answer::Other => true,
                 }
             }
             Dialog::Opening(opening) => {
@@ -1780,14 +1761,10 @@ impl App {
                 reason(ui, p, Some(none_read));
             }
             let row = [Button::new(&load).enabled(readable > 0, none_read), Button::new(i18n::s("dialogs-cancel"))];
-            match buttons(ui, p, &row, Some(0), None) {
-                Some(0) => Answer::Accept,
-                Some(_) => Answer::Reject,
-                None => Answer::Open,
-            }
+            buttons(ui, p, &row, Some(0), None)
         });
         match answer {
-            Answer::Open => true,
+            Answer::Open | Answer::Other => true,
             Answer::Reject => {
                 self.set_status(i18n::s("dialogs-airfoils-not-loaded"));
                 false
@@ -1837,11 +1814,7 @@ impl App {
             let why = i18n::s("dialogs-naca-why");
             reason(ui, p, (!valid).then_some(why));
             let widest = button_width(ui, &create_code("0000")).max(button_width(ui, i18n::s("dialogs-naca-create-airfoil")));
-            match buttons(ui, p, &[Button::new(&create).enabled(valid, why).at_least(widest), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
-                Some(0) => Answer::Accept,
-                Some(_) => Answer::Reject,
-                None => Answer::Open,
-            }
+            buttons(ui, p, &[Button::new(&create).enabled(valid, why).at_least(widest), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
         });
         match answer {
             Answer::Accept if valid => {
@@ -1852,7 +1825,7 @@ impl App {
                 self.new_naca_airfoil(&code, n, c);
                 false
             }
-            Answer::Open | Answer::Accept => true,
+            Answer::Open | Answer::Accept | Answer::Other => true,
             Answer::Reject => false,
         }
     }
@@ -1910,11 +1883,7 @@ impl App {
                 widgets::checkbox(ui, p, &mut choice.close_te, i18n::s("dialogs-cad-close-te"));
             });
             group_gap(ui);
-            match buttons(ui, p, &[Button::new(i18n::s("dialogs-cad-export")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
-                Some(0) => Answer::Accept,
-                Some(_) => Answer::Reject,
-                None => Answer::Open,
-            }
+            buttons(ui, p, &[Button::new(i18n::s("dialogs-cad-export")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
         });
         match answer {
             Answer::Accept => {
@@ -1926,7 +1895,7 @@ impl App {
                 self.set_status(i18n::s("dialogs-export-cancelled"));
                 false
             }
-            Answer::Open => true,
+            Answer::Open | Answer::Other => true,
         }
     }
 
@@ -1938,7 +1907,7 @@ impl App {
         // A download that runs: whether it ended, then how far it is.
         let ended = update.download.as_mut().and_then(|d| d.poll());
         let downloading = update.download.is_some() && ended.is_none();
-        let (mut stop, mut page) = (false, false);
+        let mut stop = false;
         let title = i18n::s("dialogs-update-title");
         let answer = open_dialog(ctx, p, Spec::modal(title, size::DIALOG_DOCUMENT).focus_later(), |ui| {
             let line = i18n::tf(
@@ -1983,7 +1952,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(line).color(p.ink)).truncate());
                     progress_row(ui, p, download.progress());
                     group_gap(ui);
-                    stop = buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), None).is_some();
+                    stop = buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), None) == Answer::Reject;
                     Answer::Open
                 }
                 _ => {
@@ -1995,16 +1964,7 @@ impl App {
                         Some(Failure::Page(_)) => vec![Button::new(again), Button::new(later)],
                         None => vec![Button::new(label), Button::new(later)],
                     };
-                    let last = row.len() - 1;
-                    match buttons(ui, p, &row, Some(0), Some(title)) {
-                        Some(0) => Answer::Accept,
-                        Some(k) if k == last => Answer::Reject,
-                        Some(_) => {
-                            page = true;
-                            Answer::Open
-                        }
-                        None => Answer::Open,
-                    }
+                    buttons(ui, p, &row, Some(0), Some(title))
                 }
             }
         });
@@ -2025,8 +1985,8 @@ impl App {
                 Some(Failure::Page(_)) => self.open_release_page(update),
                 _ => self.start_update(update),
             },
-            _ if page => self.open_release_page(update),
-            _ => {
+            (Answer::Other, _) => self.open_release_page(update),
+            (Answer::Open, _) => {
                 if stop {
                     // Cancel stops the download; the window stays.
                     update.download = None;
@@ -2120,10 +2080,7 @@ impl App {
                 widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("dialogs-prefs-profiles-tip"));
             });
             group_gap(ui);
-            match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None) {
-                Some(_) => Answer::Reject,
-                None => Answer::Open,
-            }
+            buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)
         });
         if mode != self.theme_mode {
             self.set_theme(Some(mode), None);
@@ -2203,10 +2160,7 @@ impl App {
                 }
             });
             group_gap(ui);
-            match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None) {
-                Some(_) => Answer::Reject,
-                None => Answer::Open,
-            }
+            buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)
         });
         if !(toggled || matches!(answer, Answer::Reject)) && self.shortcuts.is_none() {
             self.shortcuts = Some(window);

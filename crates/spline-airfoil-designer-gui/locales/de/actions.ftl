@@ -159,10 +159,6 @@ actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
 
 # Der Satz nach jeder Frage zum Löschen oder Entfernen.
 actions-restore-hint = Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-# Das Nomen, das eine Schaltfläche statt eines langen Namens zeigt.
-actions-noun-airfoil = Profil
-actions-noun-file = Datei
-actions-noun-project = Projekt
 actions-remove-airfoil-title = Profil entfernen
 actions-remove-airfoil-question =
     { $count ->
@@ -278,8 +274,6 @@ actions-save-changes-unnamed = Änderungen am Projekt speichern? Nicht gespeiche
 actions-save-named = { $name } speichern
 actions-save-project = Projekt speichern
 actions-save-the-project = Projekt speichern
-# Die Wörter aus actions-save-the-project, die dem Nomen weichen.
-actions-the-project = das Projekt
 actions-dont-save = Nicht speichern
 actions-close-cancelled = Schließen abgebrochen.
 actions-save-project-title = Projekt speichern

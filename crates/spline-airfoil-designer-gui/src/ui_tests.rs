@@ -4763,19 +4763,12 @@ fn questions_are_dialogs_of_the_app() {
     h.run_steps(3);
     assert!(h.state().projects.runs().is_empty());
     // Replacing a file: Enter answers Cancel, as Qt's question defaulted to No.
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::Confirm(crate::dialogs::Confirm {
-        title: "Save project as".into(),
-        message: "x.asfproj already exists. Replace it?".into(),
-        accept: "Replace x.asfproj".into(),
-        destructive: true,
-        other: None,
-        other_destructive: false,
-        otherwise: None,
-        named: None,
-        save_first: false,
-        default: crate::dialogs::Choice::Cancel,
+    use crate::dialogs::{Choice, Confirm, Dialog, Reply};
+    let replace = Reply::new("Replace x.asfproj".into()).destructive();
+    h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
+        default: Choice::Cancel,
         cancelled: "Save cancelled".into(),
-        then: Box::new(|app: &mut App| app.set_status("Replaced")),
+        ..Confirm::new("Save project as".into(), "x.asfproj already exists. Replace it?".into(), replace, |app, _| app.set_status("Replaced"))
     }));
     h.run_steps(6);
     shot(&mut h, "q_replace");
@@ -4783,22 +4776,15 @@ fn questions_are_dialogs_of_the_app() {
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Save cancelled");
-    // A question whose other button does something of its own (Save as...,
-    // before a file of an older format is converted) does that, not the
-    // action.
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::Confirm(crate::dialogs::Confirm {
-        title: "Save project".into(),
-        message: "x.asfproj was saved by an older version.".into(),
-        accept: "Convert x.asfproj".into(),
-        destructive: true,
-        other: Some("Elsewhere".into()),
-        other_destructive: false,
-        otherwise: Some(Box::new(|app: &mut App| app.set_status("Saved elsewhere"))),
-        named: None,
-        save_first: false,
-        default: crate::dialogs::Choice::Accept,
+    // The action hears which button was pressed (Convert, or Save as...,
+    // before a file of an older format is converted).
+    let convert = Reply::new("Convert x.asfproj".into()).destructive();
+    h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
+        other: Some(Reply::new("Elsewhere".into())),
         cancelled: "Save cancelled".into(),
-        then: Box::new(|app: &mut App| app.set_status("Converted")),
+        ..Confirm::new("Save project".into(), "x.asfproj was saved by an older version.".into(), convert, |app, choice| {
+            app.set_status(if choice == Choice::Other { "Saved elsewhere" } else { "Converted" });
+        })
     }));
     h.run_steps(3);
     h.get_by_label("Elsewhere").click();
@@ -6749,7 +6735,7 @@ fn removing_airfoils_says_what_else_goes() {
         c.message,
         "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore deleted runs brings them back."
     );
-    assert_eq!((c.accept.as_str(), c.other.as_deref()), ("Delete 2 runs", Some("Remove naca0012")));
+    assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete 2 runs", Some("Remove naca0012")));
     h.get_by_label("Remove naca0012").click();
     h.run_steps(3);
     assert_eq!(h.state().status, "Removed naca0012 and its run, and 1 other run, from the project. Edit > Restore deleted runs brings them back.");
@@ -6761,7 +6747,7 @@ fn removing_airfoils_says_what_else_goes() {
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-    assert_eq!((c.title.as_str(), c.accept.as_str(), c.other.as_deref()), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 2 airfoils")));
+    assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 2 airfoils")));
     assert_eq!(
         c.message,
         "Delete the 3 runs of the 2 airfoils and keep the airfoils, or remove the 2 airfoils from the project with their runs? Edit > Restore deleted runs brings them back."
@@ -6774,7 +6760,9 @@ fn removing_airfoils_says_what_else_goes() {
     // The words for the rest, and a long name on the button gives way.
     let removal = crate::explorer::Removal { airfoils: vec![ids[0]], own_runs: 2, other_runs: 3, other_searches: 1 };
     assert_eq!(removal.words("e387"), "e387 and its 2 runs, and 3 other runs and 1 tolerance search,");
-    assert_eq!(crate::dialogs::button_object("2032c-il-aft-long-name", "airfoil"), "airfoil");
+    let button = |name| crate::dialogs::Reply::naming(name, "actions-remove-named", "actions-remove-airfoil");
+    assert_eq!(button("2032c-il-aft-long-name").label, "Remove airfoil");
+    assert_eq!((button("e387").label.as_str(), button("e387").noun.as_deref()), ("Remove e387", Some("Remove airfoil")));
 }
 
 /// Deletes what is selected as the keys do: Delete, then Enter on the
@@ -6958,8 +6946,8 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
             c.message,
             "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? Edit > Restore deleted runs brings them back."
         );
-        assert_eq!((c.accept.as_str(), c.other.as_deref(), c.default), ("Delete 1 run", Some("Remove naca0012"), Choice::Accept));
-        assert!(c.destructive && c.other_destructive);
+        assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str()), c.default), ("Delete 1 run", Some("Remove naca0012"), Choice::Accept));
+        assert!(c.accept.destructive && c.other.as_ref().is_some_and(|r| r.destructive));
     }
     shot(&mut h, "delete_runs_or_airfoil");
     // Esc: nothing goes.
@@ -6984,7 +6972,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     ask(&mut h);
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!((c.title.as_str(), c.accept.as_str(), c.other.as_deref()), ("Remove airfoil", "Remove naca0012", None));
+        assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Remove airfoil", "Remove naca0012", None));
         assert_eq!(c.message, "Remove naca0012 from the project? Edit > Restore deleted runs brings them back.");
         assert_eq!(c.default, Choice::Cancel, "Delete and Enter never remove an airfoil");
     }
@@ -7013,7 +7001,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     ask(&mut h);
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!((c.title.as_str(), c.accept.as_str(), c.other.as_deref()), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
+        assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
     }
     h.get_by_label("Delete 3 runs").click();
     h.run_steps(3);
@@ -7044,7 +7032,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
             c.message,
             "Remove naca2412 and its 2 runs from the project, or delete its 2 runs and keep the airfoil? Edit > Restore deleted runs brings them back."
         );
-        assert_eq!((c.accept.as_str(), c.other.as_deref(), c.default), ("Remove naca2412", Some("Delete 2 runs"), Choice::Accept));
+        assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str()), c.default), ("Remove naca2412", Some("Delete 2 runs"), Choice::Accept));
     }
     shot(&mut h, "remove_airfoil_or_runs");
     // Its buttons fit the width of a question, the buttons of Delete's
@@ -7074,7 +7062,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
     }
     h.state_mut().confirm_remove_airfoil();
     h.run_steps(2);
-    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.accept == "Remove e387_smoothed_v2"));
+    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.accept.label == "Remove e387_smoothed_v2"));
     assert!(h.query_by_label("Remove e387_smoothed_v2").is_none());
     let row = h.get_by_role_and_label(Role::Button, "Remove airfoil").rect().union(h.get_by_label("Cancel").rect());
     assert!(row.width() <= room + 0.5, "the buttons take {} of {room}", row.width());
@@ -8188,15 +8176,15 @@ fn opening_the_open_project_again_keeps_the_work() {
     assert_eq!(h.state().status, "Opened a.splineairfoil with 4 airfoils and 1 run");
     // A project without a file, saved over the file being opened: Save
     // goes on once Save as has written it, here as the browser answers a
-    // save (the desktop's file picker cannot be driven in a test).
+    // save (the desktop's file picker cannot be driven in a test). What
+    // waits for that save is what Don't save does at once.
     let mut unnamed = harness();
     added(&mut unnamed, "4412");
     unnamed.state_mut().open_path(&path);
     unnamed.run_steps(3);
     let Some(Dialog::Confirm(question)) = unnamed.state_mut().dialog.take() else { panic!("asked first") };
-    assert!(question.save_first);
     save_project(unnamed.state().projects.file.as_ref().unwrap(), &path);
-    browser_save(&mut unnamed, 1, Some(question.then));
+    browser_save(&mut unnamed, 1, Some(Box::new(move |app| (question.answer)(app, crate::dialogs::Choice::Other))));
     unnamed.state_mut().save_answered(1, crate::actions::SaveAnswer::Written(path.clone()));
     unnamed.run_steps(3);
     assert_eq!(in_file(), (vec!["NACA 4412".to_string()], 0));
@@ -8329,7 +8317,7 @@ fn saving_over_an_older_file_asks_first() {
     h.run_steps(3);
     let question = "three.splineairfoil was saved by an older version. Saving converts it to format 4, which versions before 0.4 cannot open.";
     assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == question));
-    h.get_by_label(&format!("Convert {}", crate::dialogs::button_object("three.splineairfoil", "project"))).click();
+    h.get_by_label("Convert project").click();
     h.run_steps(3);
     assert!(std::fs::read_to_string(&three).unwrap().starts_with("{\"format_version\":4,"));
     let mut h = harness();
@@ -8392,7 +8380,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     h.state_mut().file_slice = std::time::Duration::from_millis(5);
     let started = Instant::now();
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    h.get_by_label(&format!("Convert {}", crate::dialogs::button_object(&name, "project"))).click();
+    h.get_by_label(&crate::dialogs::Reply::naming(&name, "actions-convert-named", "actions-convert-project").label).click();
     let (mut frames, mut shown) = (0, false);
     loop {
         h.step();
@@ -8991,7 +8979,7 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
         let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
         assert_eq!(c.title, "Delete runs");
         assert_eq!(c.message, format!("Delete {k} runs and 1 tolerance search from the project? Edit > Restore deleted runs brings them back."));
-        assert_eq!(c.accept, format!("Delete {k} runs"));
+        assert_eq!(c.accept.label, format!("Delete {k} runs"));
     }
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -14976,7 +14964,7 @@ fn the_temperature_slider_takes_its_keys() {
 /// Every dialog in its states (Logbook section 7.7), as screenshots into
 /// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
-    use crate::dialogs::{Confirm, Dialog};
+    use crate::dialogs::{Confirm, Dialog, Reply};
     use crate::update::{Failure, Kind, Release, ReleaseFile, UpdateDialog};
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness_of(width, height);
@@ -15039,20 +15027,12 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         (
             "replace_file",
             Box::new(|h| {
+                let replace = Reply::new("Replace library.asfproj".into()).destructive();
                 h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
-                    title: "Save project as".into(),
-                    message: "library.asfproj already exists. Replace it?".into(),
-                    accept: "Replace library.asfproj".into(),
-                    destructive: true,
-                    other: None,
-                    other_destructive: false,
-                    otherwise: None,
-                    named: None,
-                    save_first: false,
                     default: crate::dialogs::Choice::Cancel,
                     cancelled: "Save cancelled".into(),
-                    then: Box::new(|_| {}),
-                }))
+                    ..Confirm::new("Save project as".into(), "library.asfproj already exists. Replace it?".into(), replace, |_, _| {})
+                }));
             }),
         ),
         (

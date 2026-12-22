@@ -3607,7 +3607,7 @@ fn three_mixed_saved(dir: &std::path::Path) -> (Harness<'static, App>, std::path
 /// What the open question asks, and its accept button.
 fn question(h: &Harness<'static, App>) -> Option<(String, String)> {
     match &h.state().dialog {
-        Some(crate::dialogs::Dialog::Confirm(c)) => Some((c.message.clone(), c.accept.clone())),
+        Some(crate::dialogs::Dialog::Confirm(c)) => Some((c.message.clone(), c.accept.label.clone())),
         None => None,
         _ => panic!("another dialog"),
     }
