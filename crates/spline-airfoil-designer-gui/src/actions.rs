@@ -172,7 +172,7 @@ impl SplinePlan {
 /// A spline file to write: its name and the run it is of.
 pub(crate) struct PlannedSpline {
     pub name: String,
-    run: Arc<Run>,
+    pub run: Arc<Run>,
     airfoil: Arc<ProjectAirfoil>,
 }
 
@@ -1486,7 +1486,7 @@ impl App {
         let mut seen = std::collections::HashSet::new();
         let (mut names, mut files) = (Vec::new(), Vec::new());
         for row in rows {
-            let Some(run) = self.projects.run_of_row(row) else { continue };
+            let Some(run) = self.run_of_row(row) else { continue };
             let (Some(run), Some(airfoil)) = (self.projects.run_arc(run.number), self.projects.airfoil_arc(run.airfoil)) else { continue };
             if !seen.insert(run.number) {
                 continue;

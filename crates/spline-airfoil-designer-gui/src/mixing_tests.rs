@@ -4574,14 +4574,14 @@ fn a_stored_mix_is_not_ranked_by_its_deviation() {
         table.rows[table.places[&row]].1[column].clone()
     };
     let none = (Cell::Empty, String::new());
-    assert_eq!(h.state().projects.best_run_of(key_of).unwrap().number, number);
+    assert_eq!(h.state().best_run_of(key_of).unwrap().number, number);
     assert_eq!(cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN), none);
     h.state_mut().on_fit();
     finish(&mut h);
     let fitted = h.state().shown().unwrap().number;
     let stored_at = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().result.report.as_ref().unwrap().max_deviation;
     assert!(stored_at(&h, number) < 1e-12 && stored_at(&h, number) < stored_at(&h, fitted), "its stored value stays as it was");
-    assert_eq!(h.state().projects.best_run_of(key_of).unwrap().number, fitted);
+    assert_eq!(h.state().best_run_of(key_of).unwrap().number, fitted);
     let best = cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN);
     assert_eq!(best, cell(&mut h, Row::Run(fitted), MAX_DEVIATION_COLUMN));
     assert!(matches!(best.0, Cell::Float(_)));

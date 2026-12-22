@@ -235,20 +235,27 @@ pub(crate) struct Built {
 /// A row of the log as it is built: its row, cells, airfoil and lamp.
 type Entry = (Row, Cells, AirfoilKey, Option<Attention>);
 
-/// The Run cell of an airfoil's row: how many runs it has ("4 runs", "1
-/// run"), sorted by that count, or "not fitted", as 0.
-fn airfoil_run_cell(runs: usize) -> (Cell, String) {
-    let text = if runs == 0 { i18n::t("runlog-not-fitted") } else { i18n::tf("runlog-rows-runs", &[("count", i18n::count(runs))]) };
-    (Cell::Keyed(runs as f64, text.clone()), text)
+/// The Run cell of an airfoil's row: how many runs it sums up ("4 runs",
+/// "1 run", where the filters hide some of its `runs` "2 of 6 runs"),
+/// sorted by that count, or "not fitted", as 0.
+fn airfoil_run_cell(summed_up: usize, runs: usize) -> (Cell, String) {
+    let text = if runs == 0 {
+        i18n::t("runlog-not-fitted")
+    } else if summed_up < runs {
+        i18n::tf("runlog-count-shown-runs", &[("shown", i18n::count(summed_up)), ("runs", i18n::count(runs))])
+    } else {
+        i18n::tf("runlog-rows-runs", &[("count", i18n::count(runs))])
+    };
+    (Cell::Keyed(summed_up as f64, text.clone()), text)
 }
 
-/// The cells of an airfoil's row: its run count, its
-/// name, what it is aligned to, and its best run's Max deviation and
-/// Control points (`best`, that run's cells); every other cell blank, as it
-/// sums its runs up.
-fn airfoil_cells(runs: usize, name: &str, align: Option<AlignTo>, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
+/// The cells of an airfoil's row: how many runs it sums up of how many, its
+/// name, what it is aligned to, and the Max deviation and Control points of
+/// the best of those it sums up (`best`, that run's cells); every other
+/// cell blank.
+fn airfoil_cells([summed_up, runs]: [usize; 2], name: &str, align: Option<AlignTo>, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
     let mut cells = vec![(Cell::Blank, String::new()); COLUMNS.len()];
-    cells[RUN_COLUMN] = airfoil_run_cell(runs);
+    cells[RUN_COLUMN] = airfoil_run_cell(summed_up, runs);
     cells[AIRFOIL_COLUMN] = (Cell::Text(name.to_string()), name.to_string());
     cells[ALIGNMENT_COLUMN] = (alignment(align), AlignTo::label(align).to_string());
     if let Some(best) = best {
@@ -272,8 +279,9 @@ pub(crate) enum Source {
     Run(std::sync::Weak<Run>, Option<std::sync::Weak<ProjectAirfoil>>),
     /// A search, the fit it shows and its airfoil.
     Search(std::sync::Weak<Search>, Option<std::sync::Weak<Run>>, Option<std::sync::Weak<ProjectAirfoil>>),
-    /// An airfoil, how many runs it has and its best.
-    Airfoil(std::sync::Weak<ProjectAirfoil>, usize, Option<std::sync::Weak<Run>>),
+    /// An airfoil, how many runs its row sums up of how many it has, and
+    /// the best of them.
+    Airfoil(std::sync::Weak<ProjectAirfoil>, [usize; 2], Option<std::sync::Weak<Run>>),
 }
 
 /// A weak reference to `arc`.
@@ -300,7 +308,7 @@ fn same<T>(held: &Option<std::sync::Weak<T>>, arc: Option<&std::sync::Arc<T>>) -
 pub(crate) enum Made<'a> {
     Run(&'a std::sync::Arc<Run>, Option<&'a std::sync::Arc<ProjectAirfoil>>),
     Search(&'a std::sync::Arc<Search>, Option<&'a std::sync::Arc<Run>>, Option<&'a std::sync::Arc<ProjectAirfoil>>),
-    Airfoil(&'a std::sync::Arc<ProjectAirfoil>, usize, Option<&'a std::sync::Arc<Run>>),
+    Airfoil(&'a std::sync::Arc<ProjectAirfoil>, [usize; 2], Option<&'a std::sync::Arc<Run>>),
 }
 
 impl grid::MadeOf<Source> for Made<'_> {
@@ -677,6 +685,7 @@ impl App {
     /// it or one of its runs passes the filters. Grouped by airfoil (the
     /// Rows and the Columns views,
     /// [`crate::explorer::ExplorerState::grouped`]), a row an airfoil,
+    /// which sums up those of its runs that pass ([`Self::summed_up`]),
     /// sorted by its own cells, and below an open one those rows of its
     /// airfoil; an airfoil shows when one of its rows does, or, without
     /// runs, when its name passes the filters.
@@ -686,6 +695,8 @@ impl App {
         let mut own: Vec<Entry> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
+        // The runs their airfoils' rows sum up (`App::summed_up`).
+        let mut summed_up: HashSet<u32> = HashSet::new();
         // Every text of each filtered column, for its token.
         let mut values: BTreeMap<usize, BTreeSet<String>> = filters.excluded.keys().map(|c| (*c, BTreeSet::new())).collect();
         let mut note = |cells: &[(Cell, String)]| {
@@ -703,6 +714,9 @@ impl App {
             note(&cells);
             let shows = matcher.shows(&made.filtered(Row::Run(r.number), &cells));
             passed += usize::from(shows);
+            if shows {
+                summed_up.insert(r.number);
+            }
             let entry = (Row::Run(r.number), cells, r.airfoil, run_attention(r));
             match r.search {
                 None if shows => own.push(entry),
@@ -714,7 +728,11 @@ impl App {
             let Some(cells) = self.search_row_cells(&mut made, s) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
-            if any || matcher.shows(&made.filtered(Row::Search(s.number), &cells)) {
+            let shows = matcher.shows(&made.filtered(Row::Search(s.number), &cells));
+            if shows {
+                summed_up.extend(self.projects.search_result(s).map(|r| r.number));
+            }
+            if any || shows {
                 own.push((Row::Search(s.number), cells, s.airfoil, search_attention(s)));
             }
         }
@@ -786,10 +804,12 @@ impl App {
                 let inside = by_airfoil.remove(&a.key).unwrap_or_default();
                 let facts = crate::runs::Of::airfoil(Some(a));
                 let name = facts.name;
-                let best = crate::explorer::best_run(of.iter().map(|r| &***r));
+                let passing: Vec<&Run> = of.iter().map(|r| &***r).filter(|r| summed_up.contains(&r.number)).collect();
+                let counts = [passing.len(), runs];
+                let best = crate::explorer::best_run(passing.into_iter());
                 let best_arc = best.and_then(|b| of.iter().copied().find(|r| std::ptr::eq(&***r, b)));
-                let cells = made.of(Row::Airfoil(a.key), Made::Airfoil(a, runs, best_arc), || {
-                    airfoil_cells(runs, name, a.align, best.map(|r| crate::runs::row(r, facts)).as_deref())
+                let cells = made.of(Row::Airfoil(a.key), Made::Airfoil(a, counts, best_arc), || {
+                    airfoil_cells(counts, name, a.align, best.map(|r| crate::runs::row(r, facts)).as_deref())
                 });
                 // With runs, it shows for its rows that show; without, for
                 // its name and alignment: the words of the text and those
@@ -859,7 +879,7 @@ impl App {
             Some(&row) if self.projects.selected.len() == 1 => row,
             _ => return Err(i18n::t("runlog-select-run-to-load")),
         };
-        if self.projects.run_of_row(row).is_none() {
+        if self.run_of_row(row).is_none() {
             return Err(i18n::t("runlog-menu-unfitted"));
         }
         if let Some(why) = self.mix_without_settings(row) {
@@ -885,7 +905,7 @@ impl App {
     fn words_of(&self, row: Row, of_run: &'static str, of_search: &'static str) -> String {
         match row {
             Row::Search(n) => i18n::tf(of_search, &[("search", n.to_string().into())]),
-            _ => i18n::tf(of_run, &[("run", self.projects.run_of_row(row).map_or(0, |r| r.number).to_string().into())]),
+            _ => i18n::tf(of_run, &[("run", self.run_of_row(row).map_or(0, |r| r.number).to_string().into())]),
         }
     }
 
@@ -1384,7 +1404,7 @@ impl App {
             if table.grouped {
                 return Some(row);
             }
-            let best = self.projects.best_run_of(key)?;
+            let best = self.best_run_of(key)?;
             let run = Row::Run(best.number);
             let search = best.search.map(Row::Search).filter(|s| !listed(&run) && listed(s));
             Some(search.unwrap_or(run))
@@ -1698,7 +1718,7 @@ impl App {
         // Compared: a run (or a search, through its fit) of the shown run's
         // airfoil, not shown and not yet selected.
         let shown = self.shown_run().and_then(|n| self.projects.run(n)).map(|r| (r.number, r.airfoil));
-        let compare = match (row, shown, self.projects.run_of_row(row)) {
+        let compare = match (row, shown, self.run_of_row(row)) {
             (_, _, _) if in_selection => None,
             (Row::Run(n) | Row::Search(n), Some((number, airfoil)), Some(run)) if run.airfoil == airfoil && run.number != number => {
                 Some(if matches!(row, Row::Search(_)) {
@@ -1711,10 +1731,10 @@ impl App {
         };
         // The bridges to Mixing: a mix run's row adjusts it; a row of the
         // selection mixes the selected airfoils.
-        let mix = self.projects.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
+        let mix = self.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
         // An airfoil not fitted has no run to load the settings of, and a
         // mix no settings.
-        let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::t("runlog-menu-unfitted"));
+        let unfitted = self.run_of_row(row).is_none().then(|| i18n::t("runlog-menu-unfitted"));
         let load = busy.map(str::to_string).or(unfitted).or(self.mix_without_settings(row));
         let mut menu = Menu::new().act(i18n::s("runlog-menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
         if let Some(text) = compare {
@@ -2116,7 +2136,7 @@ impl App {
         if NOT_FITTED_COLUMNS.contains(&column) && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let make = || airfoil_cells(0, a.outline.display_name(), a.align, None);
+                let make = || airfoil_cells([0, 0], a.outline.display_name(), a.align, None);
                 let cells = Rc::new(make());
                 let filtered = english_cells(&cells, || Some(make())).unwrap_or_else(|| cells.clone());
                 values.offer(&cells, a.key, others.matches_not_fitted(&filtered));

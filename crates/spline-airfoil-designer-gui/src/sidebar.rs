@@ -681,7 +681,7 @@ impl App {
             Row::Run(n) => self.projects.run(n).map(|r| (&r.spline_config, &r.optimization_config)),
             Row::Search(n) => self.projects.search(n).map(|s| (&s.spline_config, &s.optimization_config)),
             // An airfoil's row: its best run's, which a click on it shows.
-            Row::Airfoil(key) => self.projects.best_run_of(key).map(|r| (&r.spline_config, &r.optimization_config)),
+            Row::Airfoil(key) => self.best_run_of(key).map(|r| (&r.spline_config, &r.optimization_config)),
         }
     }
 
