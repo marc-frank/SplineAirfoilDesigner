@@ -1878,6 +1878,11 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
     response
 }
 
+/// What takes the keys of the continuity matrix `id`.
+pub fn matrix_focus(id: egui::Id) -> egui::Id {
+    id.with("group")
+}
+
 /// The continuity matrix: two rows of four cells across `width`, G0 to
 /// G3 above and C0 to C3 below, in one edge outline. A cell sets the
 /// order and the kind together; `chosen` is the cell shown chosen. A row
@@ -1903,7 +1908,7 @@ pub fn continuity_matrix(
     // onto a row that is available.
     let (order, geometric) = chosen;
     let row_of = |geometric: bool| usize::from(!geometric);
-    let (focused, key) = choice_focus(ui, id.with("group"), whole);
+    let (focused, key) = choice_focus(ui, matrix_focus(id), whole);
     let moved = match key {
         Some(egui::Key::ArrowLeft) if order > 0 => Some((order - 1, geometric)),
         Some(egui::Key::ArrowRight) if order < 3 => Some((order + 1, geometric)),

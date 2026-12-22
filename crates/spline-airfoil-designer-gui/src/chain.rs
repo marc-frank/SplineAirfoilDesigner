@@ -204,16 +204,17 @@ pub fn chain_height() -> f32 {
 /// Between a chip and the place under it.
 const PLACE_GAP: f32 = 2.0;
 
-/// The popover a chip opens below itself, level 1; a click outside or
-/// Esc closes it. Not `live` (a fit runs), it closes: nothing in the
-/// settings column is edited while a fit runs.
+/// The popover a chip opens below itself, level 1; it stays open while a
+/// continuity is chosen in it, and a click outside or Esc closes it. Not
+/// `live` (a fit runs), it closes: nothing in the settings column is
+/// edited while a fit runs.
 fn popover(ui: &mut Ui, live: bool, chip: &egui::Response, content: impl FnOnce(&mut Ui)) {
     if !live {
         egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(chip));
         return;
     }
     let frame = widgets::popover_frame(ui.style(), size::INSET);
-    egui::Popup::from_toggle_button_response(chip).frame(frame).show(|ui| {
+    egui::Popup::from_toggle_button_response(chip).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         content(ui);
     });
@@ -228,20 +229,23 @@ fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) ->
     let chosen = parse(&j.spec);
     let tip = |order: usize, geometric: bool| crate::sidebar::continuity_tip(order, geometric);
     let width = 4.0 * (size::CONTROL_HEIGHT + 2.0 * size::LABEL_GAP);
-    if let Some((order, geometric)) = widgets::continuity_matrix(ui, p, ui.make_persistent_id(("junction_matrix", k)), chosen, [true, true], width, &tip) {
+    let matrix = ui.make_persistent_id(("junction_matrix", k));
+    if let Some((order, geometric)) = widgets::continuity_matrix(ui, p, matrix, chosen, [true, true], width, &tip) {
         edit = Some((k, Some(format!("{}{order}", if geometric { 'G' } else { 'C' }))));
     }
     let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.into())]);
-    if widgets::push_button(ui, p, j.overridden, &same).tip(crate::i18n::s("chain-same-as-continuity-tip")).clicked() {
+    let same = widgets::push_button(ui, p, j.overridden, &same).tip(crate::i18n::s("chain-same-as-continuity-tip"));
+    if same.clicked() {
         edit = Some((k, None));
+        // Pressed, it is no longer available and could not keep the keys.
+        if same.has_focus() {
+            ui.memory_mut(|m| m.request_focus(widgets::matrix_focus(matrix)));
+        }
     }
     if let Some(corner) = &j.corner {
         let note = crate::i18n::tf("chain-corner-override-tip", &[("corner", corner.as_str().into())]);
         let galley = ui.painter().layout(note, FontId::proportional(typeface::MICRO), p.pencil, width);
         ui.add(egui::Label::new(galley).selectable(false));
-    }
-    if edit.is_some() {
-        egui::Popup::close_all(ui.ctx());
     }
     edit
 }

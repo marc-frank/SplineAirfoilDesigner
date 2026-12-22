@@ -678,8 +678,9 @@ the window, at 342 and at 420 with every kind of row showing, and
   each side, its place under it in Micro ("nose", "x 0.400"); a chip
   shows the keys by its border in the edge grey (one set apart keeps its
   ink border and is raised instead). A chip opens a popover, "Junction at the nose",
-  with the matrix and "Same as Continuity (G3)"; a fit starting closes
-  it. Past the width, a last chip "+4 more" lists the rest (only the
+  with the matrix and "Same as Continuity (G3)"; it stays open, and keeps
+  the keys, while a continuity is chosen, and a click outside, Esc or a fit
+  starting closes it. Past the width, a last chip "+4 more" lists the rest (only the
   chips that fit are laid out, so thousands of junctions cost no more).
   The Per junction setting holds for each junction a continuity of its
   own or none: one with none follows Continuity, and one set apart stays
