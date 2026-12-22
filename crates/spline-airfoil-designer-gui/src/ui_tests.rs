@@ -21691,3 +21691,31 @@ fn the_probes_readout_covers_no_stem() {
     shot(&mut h, "trace_readout_narrow");
     assert!(below > 0 && below < beside, "{below} of {beside} below");
 }
+
+/// The junction's line and the leader of the worst point's tag are in the
+/// edge grey: with no pointer on the trace the only upright pencil lines in
+/// the deviation channel are the data points' stems (review finding 320).
+#[test]
+fn the_junctions_line_and_the_worst_points_leader_look_like_no_stem() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().new_naca_airfoil("4415", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    shot(&mut h, "trace_leader_and_junction");
+    let p = h.state().palette.clone();
+    let d = h.state().trace.drawn.clone();
+    let area = d.channels[0].2;
+    let upright: Vec<_> = lines_in(&h, d.rect.unwrap()).into_iter().filter(|(q, _)| q[0].x == q[1].x && area.expand(1.0).contains(q[0])).collect();
+    let pencil = upright.iter().filter(|l| l.1.color == p.pencil).count();
+    assert_eq!(pencil, d.stems, "{upright:?}");
+    assert!(upright.iter().any(|(q, s)| s.color == p.edge && q[1].y - q[0].y > area.height() - 1.0), "the junction's line: {upright:?}");
+    // The leader: from the tag to the worst stem's tip.
+    let (tag, stem) = (d.worst_tag.unwrap(), d.worst_stem.unwrap());
+    let leader = h.output().shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::LineSegment { points, stroke } if (points[0].y - tag.bottom()).abs() < 0.01 && points[1].x == stem => Some(stroke.color),
+        _ => None,
+    });
+    assert_eq!(leader, Some(p.edge));
+}
