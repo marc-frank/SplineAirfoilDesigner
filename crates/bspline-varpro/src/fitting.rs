@@ -4,7 +4,7 @@ use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{open_uniform_knots, CENTRIPETAL};
 use crate::chain::{initial_chain_parameters, validate_chain_parameters, Parameters};
-use crate::constraints::{End, Junction};
+use crate::constraints::Junction;
 use crate::lm::{levenberg_marquardt, Model, Status};
 use crate::problem::VarProProblem;
 use crate::reparam::KnotGaps;
@@ -64,7 +64,7 @@ pub struct ChainOptions {
 impl Default for ChainOptions {
     fn default() -> Self {
         ChainOptions {
-            continuity: Continuity::All(Junction { order: 1, geometric: true, fixed: true }),
+            continuity: Continuity::All(Junction { order: 1, geometric: true }),
             fix_junctions: true,
             fix_ends: true,
             smoothing: 5e-12,
@@ -77,7 +77,7 @@ impl ChainOptions {
     /// One junction per junction of a chain of `num_sections` sections.
     pub fn junctions(&self, num_sections: usize) -> Result<Vec<Junction>> {
         let count = num_sections - 1;
-        let junctions = match &self.continuity {
+        Ok(match &self.continuity {
             Continuity::All(j) => vec![*j; count],
             Continuity::Each(list) => {
                 if list.len() != count {
@@ -85,8 +85,7 @@ impl ChainOptions {
                 }
                 list.clone()
             }
-        };
-        Ok(junctions.into_iter().map(|j| Junction { fixed: self.fix_junctions, ..j }).collect())
+        })
     }
 
     /// Junction orders of the chain.
@@ -103,9 +102,8 @@ impl ChainOptions {
     /// The problem of points parameterized with exponent `parameterization`,
     /// the smoothing the weight of the energy of the derivative of `order`.
     fn problem_of(&self, sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>, degree: usize, parameterization: f64, order: usize) -> Result<VarProProblem> {
-        let end = End { fixed: self.fix_ends };
         let (junctions, fairing) = (self.junctions(sections.len())?, (order, self.smoothing));
-        VarProProblem::new(sections, knots, degree, junctions, (end, end), parameterization, fairing, self.regularization)
+        VarProProblem::new(sections, knots, degree, junctions, self.fix_junctions, self.fix_ends, parameterization, fairing, self.regularization)
     }
 }
 
@@ -473,7 +471,7 @@ mod tests {
         let points = Naca4::new("2412", true).unwrap().points(130);
         let sections = vec![points[..130].to_vec(), points[129..].to_vec()];
         let options =
-            ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() };
+            ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true }), ..Default::default() };
         let problem = options.problem(&sections, vec![open_uniform_knots(5, 25).unwrap(); 2], 5).unwrap();
         let u = problem.initial_parameters();
         let eta = problem.blocks.eta(&u);
@@ -522,7 +520,7 @@ mod tests {
     #[test]
     fn a_fit_goes_on_where_the_structured_normal_equations_fail() {
         let chain = ChainOptions {
-            continuity: Continuity::All(Junction { order: 3, geometric: false, fixed: true }),
+            continuity: Continuity::All(Junction { order: 3, geometric: false }),
             smoothing: 0.0,
             ..Default::default()
         };
@@ -537,7 +535,7 @@ mod tests {
     /// Jacobian's it ends after 21, at the same RMS to three digits.
     #[test]
     fn a_bezier_fit_of_degree_20_ends_as_with_the_dense_jacobian() {
-        let chain = ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: false, fixed: true }), ..Default::default() };
+        let chain = ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: false }), ..Default::default() };
         let options = FitOptions { chain, ..Default::default() };
         let r = fit(&naca2412_rounded(), &[21, 21], 20, &options, &mut crate::Silent).unwrap();
         assert!(r.success && r.nfev < 40, "{} {:e} {}", r.nfev, r.rms_error, r.message);
@@ -545,7 +543,7 @@ mod tests {
     }
 
     fn g3() -> ChainOptions {
-        ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() }
+        ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true }), ..Default::default() }
     }
 
     /// NACA 2412, 21 points a side in two sections.
@@ -639,7 +637,7 @@ mod tests {
     fn a_fit_at_the_spacing_is_the_first_evaluation_of_a_fit() {
         let sections = naca2412_in_two();
         for (order, geometric, fixed) in [(0, false, true), (2, false, true), (3, false, false), (3, true, true)] {
-            let continuity = Continuity::All(Junction { order, geometric, fixed });
+            let continuity = Continuity::All(Junction { order, geometric });
             let chain = ChainOptions { continuity, fix_junctions: fixed, ..Default::default() };
             let one = fit_at_spacing(&sections, &[9, 10], 5, CENTRIPETAL, &chain).unwrap();
             assert_eq!((one.nfev, one.success, one.stopped, one.message.as_str(), one.num_control_points()), (1, true, false, "", vec![9, 10]));

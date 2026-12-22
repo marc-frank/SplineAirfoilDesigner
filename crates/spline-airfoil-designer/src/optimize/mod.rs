@@ -792,7 +792,7 @@ pub(crate) mod tests {
                 let before: Vec<Junction> = match options.optimizer {
                     OptimizerType::VarPro => config.seam_specs(&airfoil.seams).iter().map(|s| s.parse().unwrap()).collect(),
                     OptimizerType::DirectLsq => {
-                        airfoil.seams.iter().map(|s| Junction::new(if s.corner { 0 } else { config.continuity.order() }, false, true).unwrap()).collect()
+                        airfoil.seams.iter().map(|s| Junction::new(if s.corner { 0 } else { config.continuity.order() }, false).unwrap()).collect()
                     }
                 };
                 assert_eq!(chain.junctions, before, "{} {config:?}", options.optimizer);

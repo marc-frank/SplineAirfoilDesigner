@@ -23,7 +23,7 @@ fn main() {
     // Upper and lower surface, sharing the leading edge.
     let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81);
     let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
-    let options = ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() };
+    let options = ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true }), ..Default::default() };
     let knots = vec![open_uniform_knots(5, 25).unwrap(); 2];
     let problem = options.problem(&sections, knots, 5).unwrap();
     let u0 = problem.initial_parameters();
