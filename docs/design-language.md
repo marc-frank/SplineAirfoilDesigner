@@ -1808,10 +1808,11 @@ The design's section 7.7. Every dialog is built from one kit:
   level-2 shadow, its title as the first line (Title Bold, left), 8 above
   the body. A click on the scrim does nothing.
 - **Placed once.** A dialog is centred as it opens; from then on its top
-  stays where it is and it grows or shrinks downward as its content
-  changes (moving up only as far as it must to stay over the window), so
-  nothing moves under the caret or the pointer. What changes above a
-  field keeps its room: New NACA airfoil's sentence keeps two lines, and
+  stays where it is, or where the user dragged it, and it grows or shrinks
+  downward as its content changes, so nothing moves under the caret or the
+  pointer. One that grows past the main window's lower end moves up by what
+  is past it, by no more than it grew and not above the main window's
+  top. What changes above a field keeps its room: New NACA airfoil's sentence keeps two lines, and
   the line of a disabled default's reason is kept while the default is
   available.
 - **Body.** A sentence that says what happens or is asked (Reading, ink,

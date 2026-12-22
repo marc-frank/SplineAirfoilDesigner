@@ -4630,6 +4630,41 @@ struct OwnWindow {
     events: Vec<egui::Event>,
     close: bool,
     drawn: Option<egui::accesskit::TreeUpdate>,
+    place: Option<OwnPlace>,
+}
+
+/// Where a dialog's own window is on the screen, as a desktop keeps it: as
+/// large as the app asks, a border of 8 and a title bar of 30 round it,
+/// and moved where the app asks for another place than it did before.
+struct OwnPlace {
+    outer: egui::Rect,
+    asked: Option<egui::Pos2>,
+    /// The places the app asked for.
+    moves: Vec<egui::Pos2>,
+}
+
+impl OwnPlace {
+    const BORDER: egui::Margin = egui::Margin { left: 8, right: 8, top: 30, bottom: 8 };
+
+    fn inner(&self) -> egui::Rect {
+        self.outer - Self::BORDER
+    }
+
+    fn move_to(&mut self, at: egui::Pos2) {
+        self.moves.push(at);
+        self.outer = egui::Rect::from_min_size(at, self.outer.size());
+    }
+
+    /// The window as its builder asks for it this frame.
+    fn build(&mut self, builder: &egui::ViewportBuilder) {
+        if let Some(inner) = builder.inner_size {
+            self.outer = egui::Rect::from_min_size(self.outer.min, inner + Self::BORDER.sum());
+        }
+        if let Some(at) = builder.position.filter(|at| self.asked != Some(*at)) {
+            self.asked = Some(at);
+            self.move_to(at);
+        }
+    }
 }
 
 thread_local! {
@@ -4648,13 +4683,20 @@ pub(crate) fn dialogs_in_own_windows(h: &mut Harness<'static, App>) {
             (std::mem::take(&mut w.events), std::mem::take(&mut w.close))
         });
         let id = viewport.ids.this;
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0));
+        let anywhere = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0));
+        let (inner, outer) = OWN_WINDOW.with(|w| {
+            let mut w = w.borrow_mut();
+            let Some(place) = &mut w.place else { return (anywhere, anywhere) };
+            place.build(&viewport.builder);
+            (place.inner(), place.outer)
+        });
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, inner.size());
         let info = egui::ViewportInfo {
             parent: Some(viewport.ids.parent),
             events: if close { vec![egui::ViewportEvent::Close] } else { Vec::new() },
             native_pixels_per_point: Some(1.0),
-            inner_rect: Some(rect),
-            outer_rect: Some(rect),
+            inner_rect: Some(inner),
+            outer_rect: Some(outer),
             focused: Some(true),
             ..Default::default()
         };
@@ -4694,6 +4736,81 @@ fn own_window_field_text() -> Option<String> {
 /// drawn.
 fn own_window_field_has_keys() -> bool {
     OWN_WINDOW.with(|w| w.borrow().drawn.as_ref().is_some_and(|t| t.nodes.iter().any(|(id, n)| *id == t.focus && n.role() == egui::accesskit::Role::TextInput)))
+}
+
+/// A dialog in a window of its own opens centred on the main window and
+/// then stays where the user puts it: a move of the main window does not
+/// move it, and one that grows moves up, and only up, by as much of its
+/// growth as reaches past the main window's lower end. Review finding 78.
+#[test]
+fn a_dialog_s_window_stays_where_it_was_dragged() {
+    let mut h = harness();
+    dialogs_in_own_windows(&mut h);
+    OWN_WINDOW.with(|w| w.borrow_mut().place = Some(OwnPlace { outer: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0)), asked: None, moves: Vec::new() }));
+    let main_at = |h: &mut Harness<'static, App>, at: egui::Pos2| {
+        let outer = egui::Rect::from_min_size(at, egui::vec2(1516.0, 988.0));
+        let main = h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();
+        (main.outer_rect, main.inner_rect) = (Some(outer), Some(outer - OwnPlace::BORDER));
+        outer
+    };
+    // Dragged to `at`, or where it is; what it was asked since is dropped.
+    let window = |at: Option<egui::Pos2>| {
+        OWN_WINDOW.with(|w| {
+            let mut w = w.borrow_mut();
+            let place = w.place.as_mut().unwrap();
+            if let Some(at) = at {
+                place.move_to(at);
+                place.moves.clear();
+            }
+            (place.outer, place.moves.clone())
+        })
+    };
+    let main = main_at(&mut h, egui::pos2(100.0, 100.0));
+    // Frames, the window moved where a frame's commands (which egui hands
+    // the main window's output) ask.
+    let steps = |h: &mut Harness<'static, App>| {
+        for _ in 0..5 {
+            h.run_steps(1);
+            for command in h.output().viewport_output.values().flat_map(|v| &v.commands) {
+                if let egui::ViewportCommand::OuterPosition(at) = command {
+                    OWN_WINDOW.with(|w| w.borrow_mut().place.as_mut().unwrap().move_to(*at));
+                }
+            }
+        }
+    };
+    let licence = |h: &mut Harness<'static, App>, licence: bool| {
+        h.state_mut().dialog = Some(crate::dialogs::Dialog::About { licence });
+        steps(h);
+    };
+    licence(&mut h, false);
+    let (opened, _) = window(None);
+    assert!((opened.center() - main.center()).length() < 12.0, "centred: {opened:?} on {main:?}");
+
+    // Dragged beside the main window, which then moves down past it.
+    let beside = egui::pos2(1700.0, 150.0);
+    window(Some(beside));
+    steps(&mut h);
+    let main = main_at(&mut h, egui::pos2(100.0, 800.0));
+    steps(&mut h);
+    assert_eq!(window(None), (egui::Rect::from_min_size(beside, opened.size()), vec![]), "it stays above the main window's top");
+    // Growing there moves it nowhere: it ends over the main window's end.
+    licence(&mut h, true);
+    let (grown, moves) = window(None);
+    let growth = grown.height() - opened.height();
+    assert!(growth > 100.0 && moves.is_empty() && grown.min == beside, "{grown:?} {moves:?}");
+
+    // Grown past the main window's lower end, it moves up to it.
+    licence(&mut h, false);
+    window(Some(egui::pos2(1700.0, main.bottom() - opened.height() - 20.0)));
+    licence(&mut h, true);
+    let (up, moves) = window(None);
+    assert_eq!((up.left(), up.bottom(), moves.len()), (1700.0, main.bottom(), 1), "{moves:?}");
+    // Dragged past that end, it ends no lower than it was put.
+    licence(&mut h, false);
+    window(Some(egui::pos2(1700.0, main.bottom() - 50.0)));
+    licence(&mut h, true);
+    assert_eq!(window(None).0.bottom(), main.bottom() - 50.0 + opened.height());
+    OWN_WINDOW.with(|w| w.borrow_mut().place = None);
 }
 
 /// Closed by its window's X, a dialog shown in a window of its own (the
