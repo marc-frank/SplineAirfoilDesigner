@@ -491,11 +491,11 @@ impl App {
 
     /// One continuity label per junction of a curve fitted with `config`
     /// and `options`, as the fit joins them ([`fitted_junctions`]: Direct
-    /// LSQ with C continuity): at the open airfoil's junctions (a corner of
-    /// the data is G0, C0) when it is cut as `config` cuts it, else at the
-    /// junctions of the layout.
+    /// LSQ with C continuity): at the junctions the next fit has (a corner
+    /// of the data is G0, C0) when it is cut as `config` cuts it, else at
+    /// the junctions of the layout.
     pub fn junction_labels(&self, config: &SplineConfig, options: &OptimizationConfig) -> Vec<String> {
-        match &self.airfoil {
+        match self.next_cut().as_ref().and_then(|c| c.airfoil.as_ref()) {
             Some(a) if a.split == config.split() => fitted_junctions(config, options, &a.seams),
             _ => {
                 let layout: Vec<Seam> = (0..config.num_sections.saturating_sub(1)).map(|k| Seam { corner: false, layout: Some(k) }).collect();

@@ -238,7 +238,6 @@ window-plan-fit-joined = Fit { $count } control points, degree { $degree }, { $c
 window-sweep-from-count = from { $count } control points
 window-sweep-count-range = control points { $range }
 window-sweep-count-per-section = { $count } control points a section
-window-sweep-count-sections = { $sections } × { $count } control points
 window-sweep-degree = degree { $degree }
 window-sweep-sections-range = sections { $range }
 window-sweep-smoothing = smoothing { $range }

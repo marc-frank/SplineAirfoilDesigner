@@ -229,7 +229,6 @@ window-plan-fit-joined = Anpassung mit { $count } Kontrollpunkten, Grad { $degre
 window-sweep-from-count = ab { $count } Kontrollpunkten
 window-sweep-count-range = Kontrollpunkte { $range }
 window-sweep-count-per-section = { $count } Kontrollpunkte je Abschnitt
-window-sweep-count-sections = { $sections } × { $count } Kontrollpunkte
 window-sweep-degree = Grad { $degree }
 window-sweep-sections-range = Abschnitte { $range }
 window-sweep-smoothing = Glättung { $range }

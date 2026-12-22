@@ -8,6 +8,7 @@
 //! column, so all of them start and end on the same two edges, and only
 //! sweep icons stand in the slot.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
@@ -17,6 +18,7 @@ use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::geometry::{corners, leading_edge, side_of_place, AirfoilData, ChordFrame, Corner, Outline, Place, Side, Split};
 use spline_airfoil_designer::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
+use spline_airfoil_designer::optimize::fitted_counts;
 use spline_airfoil_designer::project::ProjectAirfoil;
 use spline_airfoil_designer::Vec2 as Point;
 
@@ -258,6 +260,9 @@ pub(crate) struct NextCut {
     places: Vec<chain::Place>,
     /// The note under the Corners checkbox, and what it says on hover.
     corners: (String, String),
+    /// The control points each section gets of a fixed count, with the
+    /// settings they were counted for last ([`App::next_counts`]).
+    counts: RefCell<Option<(SplineConfig, OptimizationConfig, Vec<usize>)>>,
 }
 
 /// Where the `junctions` of `outline` sit on a corner of it, as the points
@@ -499,19 +504,14 @@ fn range_of(w: &IntSweep) -> String {
     }
 }
 
-/// What a fit of `c` and `o` fits: "2 × 25 control points, degree 5, G3";
-/// with the `counts` each section gets where they are known, as the
-/// readout writes them ("25, 12" where a section at a corner takes fewer).
-pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig, counts: Option<&[usize]>) -> String {
-    let sections = c.num_sections.max(1);
-    let count = count_text(counts.unwrap_or(&vec![c.num_control_points; sections]));
-    let degree = c.degree.to_string();
-    if sections > 1 {
-        let continuity = spline_airfoil_designer::optimize::continuity_set(c, o);
-        i18n::tf("window-fit-words-joined", &[("count", count.into()), ("degree", degree.into()), ("continuity", continuity.into())])
-    } else {
-        i18n::tf("window-fit-words", &[("count", count.into()), ("degree", degree.into())])
-    }
+/// What a fit of `c` fits: "2 × 25 control points, degree 5, G3"; with the
+/// `counts` each section gets where they are known, as the readout writes
+/// them ("25, 12" where a section at a corner takes fewer), and the label
+/// each junction is joined with.
+fn fit_words(c: &SplineConfig, counts: Option<&[usize]>, junctions: &[String]) -> String {
+    let count = count_text(counts.unwrap_or(&vec![c.num_control_points; c.num_sections.max(1)]));
+    let args = [("count", count.into()), ("degree", c.degree.to_string().into()), ("continuity", continuity_words(junctions).into())];
+    i18n::tf(if junctions.is_empty() { "window-fit-words" } else { "window-fit-words-joined" }, &args)
 }
 
 /// What a closed section's head says: its values in full, and in short
@@ -539,8 +539,9 @@ fn goal_values(s: &Settings) -> HeadValues {
 }
 
 /// What Curve's closed head says: in short the count as "2 × 25", as the
-/// plan line and the log write it.
-fn curve_values(s: &Settings) -> HeadValues {
+/// plan line and the log write it. The sections are joined with
+/// `continuity`.
+fn curve_values(s: &Settings, continuity: String) -> HeadValues {
     let from = s.tolerance_mode();
     let count = range_of(&s.control_points);
     let several = s.sections.active || s.sections.value.value != 1;
@@ -552,8 +553,8 @@ fn curve_values(s: &Settings) -> HeadValues {
     let mut full = vec![degree.clone(), counted, sections];
     let mut short = vec![degree, together];
     if s.has_junctions() || s.sections.active {
-        full.push(s.continuity_spec());
-        short.push(s.continuity_spec());
+        full.push(continuity.clone());
+        short.push(continuity);
     }
     if s.bezier {
         full.push("Bézier".into());
@@ -639,7 +640,7 @@ impl App {
                 widgets::rule(ui, &p);
                 self.settings_section(ui, &mut form, "Goal", goal_values(&self.settings), Self::goal_rows);
                 widgets::rule(ui, &p);
-                self.settings_section(ui, &mut form, "Curve", curve_values(&self.settings), Self::curve_rows);
+                self.settings_section(ui, &mut form, "Curve", curve_values(&self.settings, self.next_continuity()), Self::curve_rows);
                 widgets::rule(ui, &p);
                 self.settings_section(ui, &mut form, "Solver", solver_values(&self.settings), Self::solver_rows);
                 rows.extend(form.rows);
@@ -992,8 +993,35 @@ impl App {
         let cut = outline.cut(split).ok();
         let junctions = cut.as_ref().map_or(&[][..], |a| &a.junctions);
         let (places, corners) = (junction_places(&outline.coordinates, junctions), corners_found(outline, junctions));
-        *kept = Some(Rc::new(NextCut { of: Arc::downgrade(airfoil), split, written, airfoil: cut, places, corners }));
+        *kept = Some(Rc::new(NextCut { of: Arc::downgrade(airfoil), split, written, airfoil: cut, places, corners, counts: RefCell::default() }));
         kept.clone()
+    }
+
+    /// The control points each section gets of the count set, in a fit with
+    /// a fixed count: a section at a corner takes of it what its points
+    /// determine.
+    fn next_counts(&self) -> Vec<usize> {
+        let s = &self.settings;
+        let set = || vec![s.control_points.value.value; s.sections.value.value.max(1)];
+        let (Ok(config), Ok(options), Some(cut)) = (s.spline_config(), s.optimization_config(), self.next_cut()) else { return set() };
+        let mut kept = cut.counts.borrow_mut();
+        if let Some((_, _, counts)) = kept.as_ref().filter(|(c, o, _)| *c == config && *o == options) {
+            return counts.clone();
+        }
+        let counts = cut.airfoil.as_ref().and_then(|a| fitted_counts(&config, &options, a).ok()).unwrap_or_else(set);
+        *kept = Some((config, options, counts.clone()));
+        counts
+    }
+
+    /// How the next fit joins its sections, as the plan line and Curve's
+    /// closed head say it: every junction as it will be joined, or with the
+    /// sections swept, whose steps have each their own, Continuity's.
+    fn next_continuity(&self) -> String {
+        let s = &self.settings;
+        match (s.spline_config(), s.optimization_config()) {
+            (Ok(config), Ok(options)) if !s.sections.active => continuity_words(&self.junction_labels(&config, &options)),
+            _ => s.continuity_spec(),
+        }
     }
 
     /// Curve: degree, control points, Bézier, sections, how they join and
@@ -1297,8 +1325,6 @@ impl App {
             return i18n::t("window-open-airfoil-to-fit");
         }
         let s = &self.settings;
-        let sections = s.sections.value.value.max(1);
-        let degree = s.degree.value.value;
         if s.sweeping() {
             let axes = crate::settings::sweep_axes(s);
             // The sweep's own count and rule of what it leaves out.
@@ -1309,7 +1335,7 @@ impl App {
                 }
                 _ => (crate::settings::combinations(&axes).len(), 0),
             };
-            return sweep_plan(s, fits, left_out);
+            return sweep_plan(s, fits, left_out, &self.next_counts(), self.next_continuity());
         }
         if s.tolerance_mode() {
             let id = match s.tolerance_metric {
@@ -1319,15 +1345,9 @@ impl App {
             let start = s.control_points.value.value;
             return i18n::tf(id, &[("start", start.to_string().into()), ("tolerance", number(s.tolerance, ".3g").into())]);
         }
-        let count = s.control_points.value.value;
-        let count = if sections > 1 { format!("{sections} × {count}") } else { count.to_string() };
-        let count: (&str, i18n::FluentValue) = ("count", count.into());
-        let degree: (&str, i18n::FluentValue) = ("degree", degree.to_string().into());
-        if sections > 1 {
-            i18n::tf("window-plan-fit-joined", &[count, degree, ("continuity", s.continuity_spec().into())])
-        } else {
-            i18n::tf("window-plan-fit", &[count, degree])
-        }
+        let (counts, degree) = (self.next_counts(), s.degree.value.value);
+        let args = [("count", count_text(&counts).into()), ("degree", degree.to_string().into()), ("continuity", self.next_continuity().into())];
+        i18n::tf(if counts.len() > 1 { "window-plan-fit-joined" } else { "window-plan-fit" }, &args)
     }
 }
 
@@ -1336,6 +1356,10 @@ impl crate::fitting::Running {
     pub fn doing(&self) -> String {
         use crate::fitting::Running;
         let (config, options) = self.configs();
+        let fitting = |counts| {
+            let junctions: Vec<String> = self.junctions().into_iter().map(|j| j.0).collect();
+            i18n::tf("window-doing-fit", &[("what", fit_words(config, counts, &junctions).into())])
+        };
         match (self, self.progress()) {
             (Running::Fit(_), Progress::Search { fit }) => {
                 let refits = self.live().refits();
@@ -1354,7 +1378,7 @@ impl crate::fitting::Running {
                     None => i18n::tf("window-doing-search", &[fit, ("counts", count_text(&vec![config.num_control_points; sections]).into())]),
                 }
             }
-            (Running::Fit(job), _) => i18n::tf("window-doing-fit", &[("what", fit_words(config, options, job.counts.as_deref()).into())]),
+            (Running::Fit(job), _) => fitting(job.counts.as_deref()),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
                 let mut args = ordinal_args(done + 1).to_vec();
                 args.push(("of", of.to_string().into()));
@@ -1390,7 +1414,7 @@ impl crate::fitting::Running {
                 }
                 i18n::tf(id, &args)
             }
-            _ => i18n::tf("window-doing-fit", &[("what", fit_words(config, options, None).into())]),
+            _ => fitting(None),
         }
     }
 }
@@ -1416,9 +1440,11 @@ fn fit_more() -> &'static str {
 
 /// What a sweep of `s` will do: `fits` steps, each a fit or a tolerance
 /// search, and every setting they use, the swept ones as ranges and the
-/// others as their values; then how many combinations it leaves out.
-/// "23 fits: control points 8 to 30, degree 5, G3."
-fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
+/// others as their values (`counts`, the control points each section gets of
+/// the count set, and `continuity`, how they are joined); then how many
+/// combinations it leaves out.
+/// "23 fits: control points 8 to 30, degree 5, 2 sections, G3."
+fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], continuity: String) -> String {
     let ends = |values: Vec<usize>| range_words(values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
     let searching = s.tolerance_mode();
     let sections = s.sections.value.value.max(1);
@@ -1433,10 +1459,8 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
         i18n::tf("window-sweep-count-range", &[("range", ends(s.control_points.values()).into())])
     } else if s.sections.active {
         i18n::tf("window-sweep-count-per-section", &[counted.clone()])
-    } else if sections > 1 {
-        i18n::tf("window-sweep-count-sections", &[sections_arg.clone(), counted.clone()])
     } else {
-        i18n::tf("window-head-count", &[counted.clone()])
+        i18n::tf("window-head-count", &[("count", count_text(counts).into())])
     });
     let degree = if s.degree.active { ends(s.degree.values()) } else { s.degree.value.value.to_string() };
     parts.push(i18n::tf("window-sweep-degree", &[("degree", degree.into())]));
@@ -1448,7 +1472,7 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
     // How they join, wherever a step has junctions.
     let most_sections = if s.sections.active { s.sections.values().into_iter().max().unwrap_or(1) } else { sections };
     if most_sections > 1 {
-        parts.push(s.continuity_spec());
+        parts.push(continuity);
     }
     if s.smoothing.active {
         let values = s.smoothing.values();
@@ -1498,6 +1522,15 @@ pub(crate) fn count_text(counts: &[usize]) -> String {
     match counts {
         [_, _, ..] if counts.iter().all(|c| *c == counts[0]) => format!("{} × {}", counts.len(), counts[0]),
         _ => spline_airfoil_designer::formatting::section_counts(counts),
+    }
+}
+
+/// The labels of a curve's junctions as one readout: "G3" where all have
+/// it, else each junction's from the start of the outline on, "G2, G0, G2".
+fn continuity_words(junctions: &[String]) -> String {
+    match junctions {
+        [one, rest @ ..] if rest.iter().all(|j| j == one) => one.clone(),
+        _ => junctions.join(", "),
     }
 }
 
@@ -1613,36 +1646,37 @@ mod tests {
     /// step is a tolerance search.
     #[test]
     fn the_sweep_plan_names_every_setting() {
+        let plan_of = |s: &Settings, fits, left_out| sweep_plan(s, fits, left_out, &[10, 10], "G3".into());
         let mut s = Settings { geometric: true, ..Settings::default() };
         s.degree.toggle(true);
         s.degree.end.set(9);
-        assert_eq!(sweep_plan(&s, 5, 0), "5 fits: 2 × 10 control points, degree 5 to 9, G3.");
+        assert_eq!(plan_of(&s, 5, 0), "5 fits: 2 × 10 control points, degree 5 to 9, G3.");
         let mut count = Settings { geometric: true, ..Settings::default() };
         count.control_points.toggle(true);
         count.control_points.value.set(8);
         count.control_points.end.set(30);
-        assert_eq!(sweep_plan(&count, 23, 0), "23 fits: control points 8 to 30, degree 5, 2 sections, G3.");
+        assert_eq!(plan_of(&count, 23, 0), "23 fits: control points 8 to 30, degree 5, 2 sections, G3.");
         // Each step a tolerance search.
         let mut search = s.clone();
         search.tolerance_goal = true;
         search.tolerance = 1e-6;
-        assert_eq!(sweep_plan(&search, 5, 0), "5 tolerance searches: from 10 control points, degree 5 to 9, 2 sections, G3, every point within 1e-06.");
+        assert_eq!(plan_of(&search, 5, 0), "5 tolerance searches: from 10 control points, degree 5 to 9, 2 sections, G3, every point within 1e-06.");
         search.tolerance_metric = ToleranceMetric::RmsDeviation;
-        assert!(sweep_plan(&search, 1, 0).starts_with("1 tolerance search: "), "{}", sweep_plan(&search, 1, 0));
-        assert!(sweep_plan(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
+        assert!(plan_of(&search, 1, 0).starts_with("1 tolerance search: "), "{}", plan_of(&search, 1, 0));
+        assert!(plan_of(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
         // Sections swept from 1: the continuity of the steps with junctions.
         let mut sections = Settings { geometric: true, ..Settings::default() };
         sections.sections.value.set(1);
         sections.sections.toggle(true);
         sections.sections.end.set(3);
         assert_eq!(
-            sweep_plan(&sections, 3, 1),
+            plan_of(&sections, 3, 1),
             "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions or too low a degree for its continuity."
         );
         // Smoothing alone: the count and the sections as they are.
         let mut smoothing = Settings { geometric: true, ..Settings::default() };
         smoothing.smoothing.toggle(true);
-        let plan = sweep_plan(&smoothing, 10, 0);
+        let plan = plan_of(&smoothing, 10, 0);
         assert!(plan.starts_with("10 fits: 2 × 10 control points, degree 5, G3, smoothing 5e-12 to 5e-11"), "{plan}");
     }
 
@@ -1651,13 +1685,13 @@ mod tests {
     #[test]
     fn closed_heads_say_every_value_in_short() {
         let s = Settings { geometric: true, ..Settings::default() };
-        assert_eq!(curve_values(&s), HeadValues { full: "Degree 5, 10 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 10, G3".into() });
+        assert_eq!(curve_values(&s, "G3".into()), HeadValues { full: "Degree 5, 10 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 10, G3".into() });
         assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 5e-12");
         let mut t = s.clone();
         t.tolerance_goal = true;
         t.tolerance = 2e-6;
         assert_eq!(goal_values(&t), HeadValues { full: "Tolerance 2e-06, max deviation".into(), short: "Tolerance 2e-06".into() });
-        assert_eq!(curve_values(&t).short, "Degree 5, from 2 × 10, G3");
+        assert_eq!(curve_values(&t, "G3".into()).short, "Degree 5, from 2 × 10, G3");
     }
 
     #[test]
