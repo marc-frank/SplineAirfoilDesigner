@@ -54,8 +54,6 @@ window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen un
 window-adjusted = { $field }: { $note }
 window-cancel-to-restore-defaults = Die Anpassung abbrechen (Esc), um die Standardeinstellungen wiederherzustellen
 window-restored-defaults = Standardeinstellungen wiederhergestellt.
-window-saved = { $name } gespeichert
-window-save-cancelled = Speichern abgebrochen
 window-drop-busy-open-file = Zuerst die Anpassung abbrechen (Esc), um eine Datei zu öffnen
 
 ## Ablegen über dem Fenster (app.rs)

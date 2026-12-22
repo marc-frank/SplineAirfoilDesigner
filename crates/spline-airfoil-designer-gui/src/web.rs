@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use wasm_bindgen::{JsCast, JsValue};
 
-use crate::actions::{ReadFile, SaveAnswer};
+use crate::actions::{ReadFile, SaveAnswer, Words, Written};
 
 /// What arrived for the window.
 pub enum Incoming {
@@ -22,11 +22,10 @@ pub enum Incoming {
     Files { files: Vec<ReadFile>, folders: Vec<String> },
     /// The clipboard's text.
     Text(String),
-    /// A save of an exported file finished, to `path`.
-    Saved { path: String },
-    /// The picker that asked where to save an exported file, or what
-    /// folder to save into, was cancelled.
-    Cancelled,
+    /// How the writing of a file went that the browser asked the place of
+    /// ([`save_as`]), in the words of the action that wrote it; also that
+    /// the picker of the folder for the splines was cancelled.
+    FileWritten { words: Words, written: Written },
     /// How the save `save` of the project went ([`SaveSink::number`]),
     /// whether it ended or was given up.
     ProjectSave { save: u64, answer: SaveAnswer },
@@ -289,7 +288,8 @@ pub fn pick_airfoil_folder() {
 }
 
 /// Asks for a folder to save the splines of the selected runs into
-/// (Chrome, Edge); it arrives as `SaveFolder`, or `Cancelled`.
+/// (Chrome, Edge); it arrives as `SaveFolder`, or as
+/// `FileWritten`, cancelled.
 pub fn pick_save_folder() {
     wasm_bindgen_futures::spawn_local(async move {
         deliver(match call("pickSaveFolder", vec![]).await {
@@ -297,7 +297,7 @@ pub fn pick_save_folder() {
                 let names = js_sys::Array::from(&field(&v, "names")).iter().filter_map(|n| n.as_string()).collect();
                 Incoming::SaveFolder { id: text_field(&v, "id"), name: text_field(&v, "name"), names }
             }
-            Ok(_) => Incoming::Cancelled,
+            Ok(_) => Incoming::FileWritten { words: Words::Save, written: Written::Cancelled },
             Err(e) => Incoming::Failed(tf("actions-web-choose-folder-failed", &[("reason", e.into())])),
         });
     });
@@ -358,20 +358,25 @@ pub enum Saving {
     Downloaded,
 }
 
-/// Saves `text` (an exported file): asks for the place where the browser
-/// can (the answer arrives as `Saved`, `Cancelled` or `Failed`), else
-/// downloads `name`.
-pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Saving, String> {
+/// Saves `text` (a file other than a project): asks for the place where
+/// the browser can (the answer arrives as `FileWritten`, with `words`),
+/// else downloads `name`.
+pub fn save_as(words: Words, name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Saving, String> {
     if !files_supported() {
         return download(name, text).map(|()| Saving::Downloaded);
     }
     let args = vec![JsValue::from_str(name), JsValue::from_str(filter), extensions(exts), JsValue::from_str(text)];
+    let name = name.to_string();
     wasm_bindgen_futures::spawn_local(async move {
-        deliver(match call("saveAs", args).await {
-            Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")) },
-            Ok(_) => Incoming::Cancelled,
-            Err(e) => Incoming::Failed(tf("actions-web-save-failed", &[("reason", e.into())])),
-        });
+        let written = match call("saveAs", args).await {
+            Ok(v) if v.is_object() => match (text_field(&v, "name"), text_field(&v, "why")) {
+                (name, why) if why.is_empty() => Written::To(name),
+                (name, why) => Written::Failed { name, why },
+            },
+            Ok(_) => Written::Cancelled,
+            Err(why) => Written::Failed { name, why },
+        };
+        deliver(Incoming::FileWritten { words, written });
     });
     Ok(Saving::Asked)
 }

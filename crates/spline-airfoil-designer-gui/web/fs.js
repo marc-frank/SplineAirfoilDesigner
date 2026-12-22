@@ -429,13 +429,18 @@
       return failed;
     },
 
-    // Asks for a place and writes there: { id, name } or null.
+    // Asks for a place and writes there: { name } of the file chosen, with
+    // `why` where it could not be written, or null.
     saveAs: (suggestedName, description, extensions, text) =>
       window
         .showSaveFilePicker({ id: "airfoils", suggestedName, types: types(description, extensions) })
         .then(async (h) => {
-          await write(h, text);
-          return { id: await keep(h), name: h.name };
+          try {
+            await write(h, text);
+          } catch (e) {
+            return { name: h.name, why: String((e && e.message) || e) };
+          }
+          return { name: h.name };
         })
         .catch(quiet),
   };

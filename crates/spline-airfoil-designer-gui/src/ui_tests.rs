@@ -19464,6 +19464,40 @@ pub(crate) fn fills(h: &Harness<'static, App>) -> Vec<(egui::Rect, egui::Color32
     h.output().shapes.iter().filter_map(fill).collect()
 }
 
+/// The end of a file written is said in the words of the action that wrote
+/// it, whenever the answer comes: the browser's, once its picker is
+/// answered, and the desktop's at once. A failure names the file.
+#[test]
+fn a_file_written_is_said_in_the_words_of_its_action() {
+    use crate::actions::{Words, Written, SAVE_INTO};
+    let mut h = harness();
+    let mut say = |words, written| {
+        h.state_mut().file_written(words, written);
+        h.state().status.clone()
+    };
+    let failed = || Written::Failed { name: "wing.step".into(), why: "The disk is full.".into() };
+    assert_eq!(say(Words::Export, Written::To("wing.step".into())), "Exported wing.step");
+    assert_eq!(say(Words::Export, Written::Downloaded("wing.step".into())), "Exported wing.step");
+    assert_eq!(say(Words::Export, Written::Cancelled), "Export cancelled");
+    assert_eq!(say(Words::Export, failed()), "Could not export wing.step: the disk is full.");
+    assert_eq!(say(Words::Save, Written::To("wing.dat".into())), "Saved wing.dat");
+    assert_eq!(say(Words::Save, Written::Downloaded("wing.dat".into())), "Downloaded wing.dat");
+    assert_eq!(say(Words::Save, Written::Cancelled), "Save cancelled");
+    assert_eq!(say(Words::Save, failed()), "Could not save wing.step: the disk is full.");
+    // A folder that is not there takes no file.
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = small_project(1500.0, 950.0);
+    h.run_steps(2);
+    SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().join("gone")));
+    h.state_mut().save_airfoil(41);
+    let save = h.state().status.clone();
+    h.state_mut().export_cad(crate::dialogs::CadChoice { format: 0, units: "mm", scale: 1.0, merge: false, close_te: true });
+    let export = h.state().status.clone();
+    SAVE_INTO.with(|f| *f.borrow_mut() = None);
+    assert!(save.starts_with("Could not save ") && save.contains("_fitted.dat: "), "{save}");
+    assert!(export.starts_with("Could not export ") && export.contains(".step: "), "{export}");
+}
+
 /// Every icon button shows the pointer alike: no fill until it is under
 /// it, raised under it, `selected` pressed (the copy button too).
 #[test]
