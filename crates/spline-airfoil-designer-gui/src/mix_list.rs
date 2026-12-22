@@ -609,8 +609,10 @@ impl App {
         if let Some(number) = row.number() {
             menu = menu
                 .item(i18n::s("mixing-menu-adjust-row"), "", Asked::Open(row))
+                .why_not((row == self.mix_row_shown()).then(|| i18n::s("mixing-adjust-why-open")))
                 .item(i18n::s("mixing-menu-duplicate"), "", Asked::Duplicate(number))
-                .item(i18n::s("mixing-show-in-project"), "", Asked::Show(number));
+                .item(i18n::s("mixing-show-in-project"), "", Asked::Show(number))
+                .why_not(self.show_in_project_why_not());
         }
         let why_not = self.delete_mixes_why_not(&rows);
         menu.item(i18n::s("runlog-menu-copy"), "Ctrl+C", Asked::Copy(rows.iter().copied().collect()))

@@ -305,6 +305,7 @@ mixing-menu-adjust-row = Adjust mix
 mixing-menu-mix-selected-row = Mix selected airfoils
 mixing-adjust-why = Show or select a mix run first: Adjust mix opens a stored mix
 mixing-adjust-why-list = Select one mix in the list first: Adjust mix opens a stored mix
+mixing-adjust-why-open = This mix is on the sheet
 mixing-select-first = Select airfoils or runs in the log first
 mixing-selected-no-fits = The selected airfoils have no fits to mix yet: fit them first
 mixing-status-mixing =

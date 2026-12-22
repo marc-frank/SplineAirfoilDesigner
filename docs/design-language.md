@@ -1621,8 +1621,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   last what it is mixed of (in the Columns view a line an airfoil, the
   weights under each other). Blank for the few frames until it is measured;
   an en dash where a measure does not apply, "sharp" for no radius. A click,
-  or a move with the keys, opens the mix; a right-click has Adjust mix,
-  Duplicate mix, Show in project, Copy and Delete mix. A new mix is a row at
+  or a move with the keys, opens the mix; a right-click has Adjust mix (of
+  the mix open already not available: "This mix is on the sheet"),
+  Duplicate mix, Show in project (not while a fit runs), Copy and Delete mix. A new mix is a row at
   once, over the others: Draft for its run, its name, what it is made of so
   far. Hidden, its keys act as the log's do: R, P, Ctrl+F and / show it,
   Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
