@@ -23054,6 +23054,95 @@ fn the_solver_group_closes_at_once_while_a_fit_runs() {
     assert!(h.state().group_open("Solver"), "and after the fit");
 }
 
+/// What goes to a place on the sheet brings it into view: the tabs of the
+/// title row, Ctrl+R and Z show the sheet again where it was folded to its
+/// title row, kept so for the next session, and Z leaves the Report and
+/// the Points tab for the profile. With no worst point Z says why and
+/// folds nothing out. Review finding 121.
+#[test]
+fn the_tabs_ctrl_r_and_z_bring_the_sheet_into_view() {
+    use crate::sheet::{TAB_POINTS, TAB_PROFILE, TAB_REPORT, TAB_TRACE};
+    use egui_kittest::kittest::Queryable;
+    let fold = |h: &mut Harness<'static, App>| {
+        h.state_mut().sheet_folded = true;
+        h.state_mut().store.set_bool("panels/sheet_folded", true);
+        h.run_steps(3);
+        assert_eq!(h.state().regions.sheet.height(), crate::theme::size::BAR_HEIGHT);
+    };
+    let unfolded = |h: &Harness<'static, App>, what: &str| {
+        assert!(h.state().regions.sheet.height() > crate::theme::size::SHEET_MIN_HEIGHT, "{what}: the sheet is in view");
+        assert!(!h.state().store.bool("panels/sheet_folded", true), "{what}: kept");
+    };
+    let mut h = traced(1500.0, 950.0, false, 61);
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(2);
+    // Ctrl+R, the report column beside the profile.
+    fold(&mut h);
+    key(&mut h, egui::Key::R, egui::Modifiers::COMMAND);
+    h.run_steps(3);
+    unfolded(&h, "Ctrl+R");
+    assert_eq!(h.state().sheet_tab, TAB_PROFILE);
+    // Z, which with the sheet folded zooms the profile it brings back.
+    fold(&mut h);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    unfolded(&h, "Z");
+    assert!(h.state().main_plot.drawn.worst.is_some() && h.state().trace.zoomed(), "zoomed to the worst point");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    // The tabs: the sheet's, also the one that is on, and the column's.
+    let tab = |h: &mut Harness<'static, App>, name: &str, sheet: bool| {
+        let column = h.state().regions.report;
+        let at = h.query_all_by_role_and_label(egui::accesskit::Role::Tab, name).map(|n| n.rect()).find(|r| column.is_some_and(|c| c.contains_rect(*r)) != sheet).unwrap_or_else(|| panic!("no tab {name}"));
+        click_at(h, at.center().x, at.center().y);
+        h.run_steps(3);
+    };
+    for (name, sheet) in [("Profile", true), ("Report", false), ("Points", false)] {
+        fold(&mut h);
+        tab(&mut h, name, sheet);
+        unfolded(&h, name);
+    }
+    // While the log is hidden the sheet has the whole body: the fold hides
+    // nothing, and stays for when the log is back.
+    fold(&mut h);
+    h.state_mut().set_explorer_visible(false);
+    h.run_steps(3);
+    key(&mut h, egui::Key::R, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(h.state().sheet_folded);
+    h.state_mut().set_explorer_visible(true);
+    // In a narrow window the Report and Points tabs take the profile's
+    // place; Z turns to the profile, and stays on the Trace tab.
+    h.state_mut().sheet_folded = false;
+    h.set_size(egui::vec2(1100.0, 950.0));
+    h.run_steps(4);
+    assert!(h.state().regions.report.is_none());
+    for from in [TAB_REPORT, TAB_POINTS] {
+        for zoomed in [true, false] {
+            h.state_mut().set_sheet_tab(from);
+            h.run_steps(3);
+            key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+            h.run_steps(3);
+            assert_eq!((h.state().sheet_tab, h.state().trace.zoomed()), (TAB_PROFILE, zoomed), "from {from}");
+        }
+    }
+    h.set_size(egui::vec2(911.0, 512.0));
+    h.run_steps(4);
+    h.state_mut().set_sheet_tab(TAB_TRACE);
+    h.run_steps(3);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!((h.state().sheet_tab, h.state().trace.zoomed()), (TAB_TRACE, true));
+    // No worst point: the status line says so, the sheet stays folded.
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(3);
+    fold(&mut h);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().sheet_folded, "{}", h.state().status);
+}
+
 /// + and - on the profile add to the zoom that still glides, as the wheel
 /// does: two presses in a row zoom as far as two apart, + followed at once
 /// by - comes back, and the repeats of a held key add a small step each.

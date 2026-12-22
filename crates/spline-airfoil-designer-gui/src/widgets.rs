@@ -50,7 +50,8 @@ pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
 
 /// Tabs that choose a block's view: Base labels in pencil, the current one
 /// in ink over a 2-point ink underline (never bold, so the tabs never
-/// shift), ink under the pointer; true when the choice changed.
+/// shift), ink under the pointer; true when one was clicked, also the
+/// current one (what it shows may be out of view).
 pub fn caption_tabs(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
     // The tabs' wider spacing stays with them, not the rest of the row.
     ui.scope(|ui| caption_tab_row(ui, p, current, names)).inner
@@ -64,7 +65,7 @@ pub fn caption_tabs_width(ui: &Ui, names: &[&str]) -> f32 {
 }
 
 fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
-    let mut changed = false;
+    let mut clicked = false;
     ui.spacing_mut().item_spacing.x = size::WIDE_GAP;
     // A tab is a control's height and its word with room on either side,
     // the room laid in the gap the tabs keep, so the words stand where they
@@ -90,12 +91,12 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
         }
         // Painted, not a widget of egui's: a tab, named for a screen reader here.
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, *name));
-        if response.clicked() && !chosen {
+        if response.clicked() {
             *current = i;
-            changed = true;
+            clicked = true;
         }
     }
-    changed
+    clicked
 }
 
 /// A determinate progress bar as wide as the room: a raised track filled

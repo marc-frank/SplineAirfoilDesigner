@@ -534,6 +534,7 @@ impl App {
         );
         let mut tab = self.report_tab;
         if widgets::caption_tabs(&mut row, &p, &mut tab, &report_tabs()) {
+            self.unfold_sheet();
             self.set_report_tab(tab);
         }
         row.with_layout(Layout::right_to_left(Align::Center), |ui| {

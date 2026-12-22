@@ -1878,11 +1878,13 @@ impl App {
             return;
         }
         self.set_report_column(true);
-        self.set_report_tab(0);
-        // Where the column stands beside the profile the folded sheet keeps
-        // its tab, so narrowing the window later shows the profile.
-        if !self.regions.column_fits {
-            self.sheet_tab = 1;
+        // Where the column stands beside the profile the sheet keeps its
+        // tab, so narrowing the window later shows the profile.
+        if self.regions.column_fits {
+            self.unfold_sheet();
+            self.set_report_tab(0);
+        } else {
+            self.set_sheet_tab(crate::sheet::TAB_REPORT);
         }
     }
 

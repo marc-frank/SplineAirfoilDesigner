@@ -826,10 +826,23 @@ impl App {
 
     /// Chooses the sheet's tab: the profile, the report's Report or Points
     /// tab (`TAB_REPORT`, `TAB_POINTS`) or the trace (`TAB_TRACE`).
+    /// The sheet comes into view for it ([`Self::unfold_sheet`]).
     pub fn set_sheet_tab(&mut self, tab: usize) {
+        self.unfold_sheet();
         self.sheet_tab = tab.min(TAB_TRACE);
         if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.set_report_tab(self.sheet_tab - 1);
+        }
+    }
+
+    /// Brings the sheet back from the title row it is folded to, for a
+    /// place on it that was asked for. While the log is hidden the sheet
+    /// has the whole body, so nothing is hidden: the fold is kept for the
+    /// log's return.
+    pub(crate) fn unfold_sheet(&mut self) {
+        if self.sheet_folded && self.explorer_visible {
+            self.sheet_folded = false;
+            self.store.set_bool("panels/sheet_folded", false);
         }
     }
 
@@ -1061,15 +1074,23 @@ impl App {
     /// Z: the profile zooms to the shown run's worst point (its width a
     /// twentieth of the autoscaled one) and the trace to the stretch of the
     /// outline round it inside the profile's new view; a second Z on that
-    /// run puts both back.
+    /// run puts both back. Either way they come into view.
     pub(crate) fn zoom_to_worst(&mut self) {
         if let Some(zoom) = self.zoomed_to_worst().filter(|z| z.run == self.shown_run()) {
+            self.show_plots();
             self.worst_zoom = None;
             self.main_plot.put_back(zoom.profile);
             self.trace.put_back(zoom.trace, self.zoom_ms);
             return;
         }
         self.go_to_worst();
+    }
+
+    /// Brings the profile, or the trace where the sheet is on its tab, into
+    /// view: from the Report and the Points tab the sheet turns to the
+    /// profile.
+    fn show_plots(&mut self) {
+        self.set_sheet_tab(if self.sheet_tab == TAB_TRACE { TAB_TRACE } else { TAB_PROFILE });
     }
 
     /// The profile zoomed to the worst point, and the trace to the stretch
@@ -1091,6 +1112,7 @@ impl App {
             self.set_status(i18n::t(why));
             return;
         };
+        self.show_plots();
         // Zoomed already, on this run or another: the views to go back to stay.
         let (profile, trace) = match self.zoomed_to_worst() {
             Some(zoom) => (zoom.profile, zoom.trace),

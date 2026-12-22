@@ -182,7 +182,9 @@ Points tab) still work, so picking a point leaves them in reach.
 Z (from the log, the profile or the trace) zooms the profile to the
 shown run's worst point, a twentieth of the autoscaled width wide, and
 the trace to the stretch of the outline round it inside that view
-(near a thin trailing edge the other side, in view too, is left out); the worst point stands in the
+(near a thin trailing edge the other side, in view too, is left out). It
+turns the sheet from the Report or the Points tab to the profile and
+brings a folded sheet back; the worst point stands in the
 middle of the plot, or of the part a floating notice leaves free, and its
 target shows while so zoomed. A second Z on that run puts both views back
 as they were; on another run Z goes to that run's worst point, and the
@@ -798,8 +800,9 @@ In the body:
   and the icons keep their room; where the row is still too narrow the
   run drops first, then the verdict keeps its lamp and first word, and
   only then is the name cut short. View > Fit report (Ctrl+R) shows the
-  column, or picks the Report tab where it is folded; without a fit the
-  report says how to make one.
+  column, or picks the Report tab where it is folded, and brings a sheet
+  folded to its title row back, as a click on a tab does, also on the one
+  that is on; without a fit the report says how to make one.
 - **The Report tab** heads with the run, what it is and its verdict
   (with several rows selected, under the line that names them; see
   comparing runs above). The
