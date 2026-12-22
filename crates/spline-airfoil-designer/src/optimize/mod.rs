@@ -690,7 +690,7 @@ pub(crate) mod tests {
         assert_eq!(airfoil.section_sizes(), "[15, 9, 7]");
         let options = OptimizationConfig::default();
         let chain = Chain::new(&config, &options, &airfoil).unwrap();
-        assert_eq!(chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>(), ["G3", "G0"]);
+        assert_eq!(chain.junctions.iter().map(|j| j.to_string()).collect::<Vec<_>>(), ["G3", "G0"]);
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
         assert!(r.success, "{}", r.message);
         assert_eq!(counts(&r), [8, 8, 6]);
@@ -708,7 +708,7 @@ pub(crate) mod tests {
         // so few points) and is nearer the points for it.
         let lsq = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..options.clone() };
         let chain = Chain::new(&config, &lsq, &airfoil).unwrap();
-        assert_eq!(chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>(), ["C3", "C0"]);
+        assert_eq!(chain.junctions.iter().map(|j| j.to_string()).collect::<Vec<_>>(), ["C3", "C0"]);
         let d = run_optimization(&config, &lsq, &airfoil, &mut Unmonitored).unwrap();
         let breaks = tangent_breaks(&d.section_control_points);
         assert_eq!(counts(&d), [8, 8, 6]);
@@ -719,7 +719,7 @@ pub(crate) mod tests {
         // four sections the third junction is the ridge.
         let four = SplineConfig { num_sections: 4, junction_continuity: vec!["G2".into(), "G3".into(), "G1".into()], ..config.clone() };
         let chain = Chain::new(&four, &options, &cut(saratov(), &four)).unwrap();
-        assert_eq!(chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>(), ["G2", "G3", "G0"]);
+        assert_eq!(chain.junctions.iter().map(|j| j.to_string()).collect::<Vec<_>>(), ["G2", "G3", "G0"]);
         // An airfoil cut for other settings is not fitted as if it were.
         let three = SplineConfig { num_sections: 3, ..config.clone() };
         assert_eq!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).unwrap_err().0, "Expected 1 continuity entries, got 2.");
@@ -757,7 +757,7 @@ pub(crate) mod tests {
     fn fitted_junctions_match_the_chain() {
         use crate::geometry::tests::{diamond, saratov, wedge};
         use crate::geometry::Split;
-        let labels = |chain: &Chain| chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>();
+        let labels = |chain: &Chain| chain.junctions.iter().map(|j| j.to_string()).collect::<Vec<_>>();
         let list = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let g3 = SplineConfig { geometric_continuity: true, ..SplineConfig::default() };
         let c2 = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..g3.clone() };
