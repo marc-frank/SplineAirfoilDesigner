@@ -100,12 +100,6 @@ actions-saved-open = { $name } gespeichert; es ist das geöffnete Projekt
 ## Profile des Projekts
 
 actions-fit-runs-switch = Zuerst die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
-# $run: die Nummer des Laufs, oder none.
-actions-showing-airfoil =
-    Angezeigt: { $name } ({ $points } Punkte), { $run ->
-        [none] noch nicht angepasst
-       *[other] Lauf { $run }
-    }
 actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet.
 actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
 

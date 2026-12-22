@@ -1176,17 +1176,9 @@ impl App {
         if !self.show_airfoil(key) {
             return;
         }
-        let last = self.projects.last_run_of(key).cloned();
-        if let Some(run) = &last {
-            self.show_run(run);
+        if let Some(run) = self.projects.last_run_of(key).cloned() {
+            self.show_run(&run);
         }
-        let Some(a) = self.airfoil() else { return };
-        let run = last.map_or_else(|| "none".to_string(), |r| r.number.to_string());
-        let status = tf(
-            "actions-showing-airfoil",
-            &[("name", a.display_name().to_string().into()), ("points", a.coordinates.len().to_string().into()), ("run", run.into())],
-        );
-        self.set_status(status);
     }
 
     /// The file the airfoil the window is about was read from, else the
@@ -2868,9 +2860,6 @@ mod i18n_tests {
             let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", plain(changes))]);
             assert_eq!(opened, format!("Opened a.splineairfoil with 1 airfoil and 1,200 runs{tail}"));
         }
-        let showing = |run: &str| tf("actions-showing-airfoil", &[("name", "e387".into()), ("points", "1600".into()), ("run", run.into())]);
-        assert_eq!(showing("none"), "Showing e387 (1600 points), not fitted yet");
-        assert_eq!(showing("12"), "Showing e387 (1600 points), run 12");
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files.");

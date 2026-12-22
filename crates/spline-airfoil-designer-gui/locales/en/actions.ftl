@@ -101,12 +101,6 @@ actions-saved-open = Saved { $name }; it is the project that is open
 ## Airfoils of the project
 
 actions-fit-runs-switch = Cancel the fit first (Esc) to show another airfoil
-# $run: the run's number, or none.
-actions-showing-airfoil =
-    Showing { $name } ({ $points } points), { $run ->
-        [none] not fitted yet
-       *[other] run { $run }
-    }
 actions-run-aligned = Run { $run } aligned to its fitted curve.
 actions-run-reverted = Run { $run } reverted to the airfoil's points as they are.
 
