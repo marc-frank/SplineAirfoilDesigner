@@ -854,7 +854,8 @@ impl App {
     /// project among them opens alone; else every airfoil file, and those
     /// of each folder (sorted by name, not its subfolders), waits in the
     /// load window, as one file does alone. A file of another type is
-    /// listed as one that could not be read.
+    /// listed as one that could not be read; files of other types alone
+    /// open nothing.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
         if self.refused_while_fitting(fit_runs_open()) {
@@ -862,6 +863,9 @@ impl App {
         }
         if let Some(project) = paths.iter().find(|p| !p.is_dir() && is_project(p)) {
             return self.open_path(project);
+        }
+        if let Some(first) = paths.first().filter(|_| paths.iter().all(|p| p.is_file() && !openable(p))) {
+            return self.fail(cannot_open_type(&extension(first)));
         }
         // The files chosen by name, then each folder's.
         let (folders, mut files): (Vec<&PathBuf>, Vec<&PathBuf>) = paths.iter().partition(|p| p.is_dir());
@@ -1034,7 +1038,10 @@ impl App {
         }
     }
 
-    /// Opens an airfoil or project file (recent files, drag and drop).
+    /// Opens an airfoil or project file: a recent file, the path in a text
+    /// pasted, or what [`Self::open_airfoil_paths`] opens alone. A file that
+    /// is no airfoil by its name is opened as a project, by its content, as
+    /// Open project opened it: a recent project may have any name.
     pub fn open_path(&mut self, path: &Path) {
         if self.refused_while_fitting(fit_runs_open()) {
             return;
@@ -1049,21 +1056,16 @@ impl App {
                 self.fail(tf("actions-not-found", &[("path", path.display().to_string().into())]));
                 return;
             }
-            if is_project(path) {
-                self.open_project(path);
-            } else {
+            if extension(path) == ".dat" {
                 self.load_airfoil(path);
+            } else {
+                self.open_project(path);
             }
         }
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn load_airfoil(&mut self, path: &Path) {
-        let ext = extension(path);
-        if ext != ".dat" {
-            self.fail(cannot_open_type(&ext));
-            return;
-        }
         let filename = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let parsed = spline_airfoil_designer::io::read_text(path).and_then(|text| read_airfoil_text(&text, Some(&filename)));
         self.set_parsed_airfoil(parsed, &filename, &path.to_string_lossy());
