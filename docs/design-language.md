@@ -1724,7 +1724,7 @@ The design's section 7.7. Every dialog is built from one kit:
   NACA 2412"), its noun where the name is longer than 16 characters
   ("Save project" for library.splineairfoil, "Replace file"), or where
   the buttons with the name would not fit the question's width
-  (`Confirm::named`: "Remove airfoil" beside "Delete 12 runs"). One exception, as the design's section 7.7 names it:
+  (`Reply::noun`: "Remove airfoil" beside "Delete 12 runs"). One exception, as the design's section 7.7 names it:
   "Don't save" stands beside "Save wing.asfproj" (or "Save project"),
   which names the project for both. A label that
   changes keeps the width of its longest form. Not available, a button

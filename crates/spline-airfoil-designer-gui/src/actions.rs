@@ -22,7 +22,7 @@ use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectA
 use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
-use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
+use crate::dialogs::{CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread};
 use crate::explorer::Row;
 use crate::i18n::{self, clause, count, FluentValue};
 
@@ -35,18 +35,6 @@ fn tf(id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
 /// a plural as a number: what `format!("{n}")` gave.
 fn plain(n: usize) -> FluentValue<'static> {
     FluentValue::from(n)
-}
-
-/// A button that names `name` while it is short, else its noun
-/// ([`crate::dialogs::button_object`]), each a whole message: `with_name`
-/// takes `$name`, `with_noun` is the button with the noun.
-fn named_button(name: &str, with_name: &str, with_noun: &str) -> String {
-    let short = name.is_empty() || !crate::dialogs::button_object(name, "").is_empty();
-    if short {
-        tf(with_name, &[("name", name.into())])
-    } else {
-        i18n::t(with_noun)
-    }
 }
 
 /// The sentence after a question of removing or deleting rows.
@@ -1217,11 +1205,13 @@ impl App {
         self.ask_to_delete(
             i18n::t("actions-remove-airfoil-title"),
             format!("{question} {}", restore_hint()),
-            named_button(&name, "actions-remove-named", "actions-remove-airfoil"),
-            Box::new(|app: &mut App| app.remove_current_airfoil()),
-            Some((tf("actions-delete-runs-button", &[("count", plain(k))]), Box::new(|app: &mut App| app.delete_runs_of_current_airfoil()))),
+            Reply::naming(&name, "actions-remove-named", "actions-remove-airfoil"),
+            Some(Reply::new(tf("actions-delete-runs-button", &[("count", plain(k))]))),
             Choice::Accept,
-            Some((name.clone(), i18n::s("actions-noun-airfoil"))),
+            |app, choice| match choice {
+                Choice::Other => app.delete_runs_of_current_airfoil(),
+                _ => app.remove_current_airfoil(),
+            },
         );
     }
 
@@ -1539,32 +1529,16 @@ impl App {
             _ => tf("actions-splines-some-there", &[("count", count(k)), ("total", count(n)), ("folder", shown.into())]),
         };
         let accept = match k {
-            1 => named_button(&first, "actions-replace-named", "actions-replace-file"),
-            _ => tf("actions-replace-files", &[("count", count(k))]),
+            1 => Reply::naming(&first, "actions-replace-named", "actions-replace-file"),
+            _ => Reply::new(tf("actions-replace-files", &[("count", count(k))])),
         };
-        let skip = Rc::new(RefCell::new(Some((plan, folder, there))));
-        let replace = skip.clone();
-        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: i18n::t("actions-save-splines-title"),
-            message,
-            accept,
-            destructive: true,
-            other: Some(i18n::t("actions-skip-existing")),
-            other_destructive: false,
-            otherwise: Some(Box::new(move |app: &mut App| {
-                if let Some((plan, folder, there)) = skip.borrow_mut().take() {
-                    app.write_splines(plan, folder, &there, false);
-                }
-            })),
-            save_first: false,
-            named: (k == 1).then(|| (first.clone(), i18n::s("actions-noun-file"))),
-            default: crate::dialogs::Choice::Other,
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            other: Some(Reply::new(i18n::t("actions-skip-existing"))),
+            default: Choice::Other,
             cancelled: i18n::t("actions-save-cancelled"),
-            then: Box::new(move |app: &mut App| {
-                if let Some((plan, folder, there)) = replace.borrow_mut().take() {
-                    app.write_splines(plan, folder, &there, true);
-                }
-            }),
+            ..Confirm::new(i18n::t("actions-save-splines-title"), message, accept.destructive(), move |app, choice| {
+                app.write_splines(plan, folder, &there, choice == Choice::Accept);
+            })
         }));
     }
 
@@ -1838,32 +1812,30 @@ impl App {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty());
-        let (message, accept, name) = match name {
-            Some(name) => (
-                tf("actions-save-changes-to", &[("name", name.as_str().into())]),
-                named_button(&name, "actions-save-named", "actions-save-project"),
-                name,
-            ),
+        let (message, accept) = match name {
+            Some(name) => (tf("actions-save-changes-to", &[("name", name.as_str().into())]), Reply::naming(&name, "actions-save-named", "actions-save-project")),
             // A project without a file: the button says "Save the project".
-            None => (i18n::t("actions-save-changes-unnamed"), i18n::t("actions-save-the-project"), i18n::t("actions-the-project")),
+            None => (
+                i18n::t("actions-save-changes-unnamed"),
+                Reply { noun: Some(i18n::t("actions-save-project")), ..Reply::new(i18n::t("actions-save-the-project")) },
+            ),
         };
-        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: i18n::t("actions-unsaved-changes"),
-            message,
-            accept,
-            named: Some((name, i18n::s("actions-noun-project"))),
-            destructive: false,
-            other: Some(i18n::t("actions-dont-save")),
-            other_destructive: true,
-            otherwise: None,
-            save_first: true,
-            default: crate::dialogs::Choice::Accept,
+        let go_on = move |app: &mut App| {
+            app.discard_confirmed = true;
+            retry(app);
+            app.discard_confirmed = false;
+        };
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            other: Some(Reply::new(i18n::t("actions-dont-save")).destructive()),
             cancelled: cancelled.into(),
-            then: Box::new(move |app: &mut App| {
-                app.discard_confirmed = true;
-                retry(app);
-                app.discard_confirmed = false;
-            }),
+            ..Confirm::new(i18n::t("actions-unsaved-changes"), message, accept, move |app, choice| match choice {
+                Choice::Other => go_on(app),
+                // It goes on once the file is written, which may be behind
+                // the saving's bar, after the question before converting an
+                // older file, or when the browser has written it; not
+                // saved, it does not.
+                _ => app.save_project_then(Some(Box::new(go_on))),
+            })
         }));
         false
     }
@@ -2204,21 +2176,19 @@ impl App {
     /// goes on with `then`.
     pub(crate) fn ask_to_replace_changed(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let name = file_name(&path);
-        let then = Rc::new(RefCell::new(then));
-        let elsewhere = then.clone();
-        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: i18n::t("actions-save-project-title"),
-            message: tf("actions-changed-question", &[("name", name.as_str().into())]),
-            accept: named_button(&name, "actions-replace-named", "actions-replace-file"),
-            named: Some((name.clone(), i18n::s("actions-noun-file"))),
-            destructive: true,
-            other: Some(i18n::t("actions-save-as")),
-            other_destructive: false,
-            otherwise: Some(Box::new(move |app: &mut App| app.save_project_as_then(elsewhere.borrow_mut().take()))),
-            save_first: false,
-            default: crate::dialogs::Choice::Cancel,
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            other: Some(Reply::new(i18n::t("actions-save-as"))),
+            default: Choice::Cancel,
             cancelled: i18n::t("actions-save-cancelled"),
-            then: Box::new(move |app: &mut App| app.save_over(path, then.borrow_mut().take(), true)),
+            ..Confirm::new(
+                i18n::t("actions-save-project-title"),
+                tf("actions-changed-question", &[("name", name.as_str().into())]),
+                Reply::naming(&name, "actions-replace-named", "actions-replace-file").destructive(),
+                move |app, choice| match choice {
+                    Choice::Other => app.save_project_as_then(then),
+                    _ => app.save_over(path, then, true),
+                },
+            )
         }));
     }
 
@@ -2226,22 +2196,19 @@ impl App {
     /// project to it, Save as... asks for another file (the old one stays
     /// as it is), Cancel saves nothing. Either save goes on with `then`.
     fn ask_to_convert(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let then = Rc::new(RefCell::new(then));
-        let elsewhere = then.clone();
-        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: i18n::t("actions-save-project-title"),
-            message: tf("actions-convert-question", &[("name", name.as_str().into())]),
-            accept: named_button(&name, "actions-convert-named", "actions-convert-project"),
-            named: Some((name.clone(), i18n::s("actions-noun-project"))),
-            destructive: true,
-            other: Some(i18n::t("actions-save-as")),
-            other_destructive: false,
-            otherwise: Some(Box::new(move |app: &mut App| app.save_project_as_then(elsewhere.borrow_mut().take()))),
-            save_first: false,
-            default: crate::dialogs::Choice::Accept,
+        let name = file_name(&path);
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            other: Some(Reply::new(i18n::t("actions-save-as"))),
             cancelled: i18n::t("actions-save-cancelled"),
-            then: Box::new(move |app: &mut App| app.begin_saving(path, false, false, then.borrow_mut().take())),
+            ..Confirm::new(
+                i18n::t("actions-save-project-title"),
+                tf("actions-convert-question", &[("name", name.as_str().into())]),
+                Reply::naming(&name, "actions-convert-named", "actions-convert-project").destructive(),
+                move |app, choice| match choice {
+                    Choice::Other => app.save_project_as_then(then),
+                    _ => app.begin_saving(path, false, false, then),
+                },
+            )
         }));
     }
 
@@ -2311,20 +2278,16 @@ impl App {
         let path = with_project_extension(&chosen);
         if path != chosen {
             if path.exists() {
-                let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-                    title: i18n::t("actions-dialog-save-project-as"),
-                    message: tf("actions-file-exists", &[("name", base.as_str().into())]),
-                    accept: named_button(&base, "actions-replace-named", "actions-replace-file"),
-                    named: Some((base.clone(), i18n::s("actions-noun-file"))),
-                    destructive: true,
-                    other: None,
-                    other_destructive: false,
-                    otherwise: None,
-                    save_first: false,
-                    default: crate::dialogs::Choice::Cancel,
+                let base = file_name(&path);
+                self.dialog = Some(Dialog::Confirm(Confirm {
+                    default: Choice::Cancel,
                     cancelled: i18n::t("actions-save-cancelled"),
-                    then: Box::new(move |app: &mut App| app.save_project_to(path, then)),
+                    ..Confirm::new(
+                        i18n::t("actions-dialog-save-project-as"),
+                        tf("actions-file-exists", &[("name", base.as_str().into())]),
+                        Reply::naming(&base, "actions-replace-named", "actions-replace-file").destructive(),
+                        move |app, _| app.save_project_to(path, then),
+                    )
                 }));
                 return;
             }
@@ -2511,7 +2474,7 @@ impl App {
             return self.set_status(why);
         }
         let removal = self.removal();
-        let delete = |app: &mut App| app.delete_selected_runs();
+        let delete = |app: &mut App, _| app.delete_selected_runs();
         let Some(&first) = removal.airfoils.first() else {
             // What goes, counted as the status counts it after: a search's
             // row stands for its fits, and the search goes with them.
@@ -2545,17 +2508,14 @@ impl App {
                 ),
             };
             // Singular for one, as "Remove airfoil" is.
-            return self.ask_to_delete(title, format!("{message} {}", restore_hint()), button, Box::new(delete), None, Choice::Accept, None);
+            return self.ask_to_delete(title, format!("{message} {}", restore_hint()), Reply::new(button), None, Choice::Accept, delete);
         };
-        // A long name gives way to its noun on the button.
         let name = self.projects.airfoil_name(first).to_string();
         let a = removal.airfoils.len();
         let remove = match a {
-            1 => named_button(&name, "actions-remove-named", "actions-remove-airfoil"),
-            a => tf("actions-remove-airfoils", &[("count", plain(a))]),
+            1 => Reply::naming(&name, "actions-remove-named", "actions-remove-airfoil"),
+            a => Reply::new(tf("actions-remove-airfoils", &[("count", plain(a))])),
         };
-        let named = (a == 1).then(|| (name.clone(), i18n::s("actions-noun-airfoil")));
-        let remove_them = Box::new(|app: &mut App| app.remove_selected_airfoils());
         let r = removal.runs();
         if r == 0 {
             // Airfoils without runs, and nothing else: no run to delete,
@@ -2565,13 +2525,16 @@ impl App {
             // else goes: the searches of other airfoils left without fits.
             let title = tf("actions-remove-airfoils-title", &[("count", plain(a))]);
             let message = removal.remove_prompt(&name);
-            return self.ask_to_delete(title, message, remove, remove_them, None, Choice::Cancel, named);
+            return self.ask_to_delete(title, message, remove, None, Choice::Cancel, |app, _| app.remove_selected_airfoils());
         }
         // What else is selected is said apart (Logbook detail 14.3).
         let title = tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]);
         let message = removal.delete_prompt(&name);
-        let delete_runs = tf("actions-delete-runs-button", &[("count", plain(r))]);
-        self.ask_to_delete(title, message, delete_runs, Box::new(delete), Some((remove, remove_them)), Choice::Accept, named);
+        let delete_runs = Reply::new(tf("actions-delete-runs-button", &[("count", plain(r))]));
+        self.ask_to_delete(title, message, delete_runs, Some(remove), Choice::Accept, |app, choice| match choice {
+            Choice::Other => app.remove_selected_airfoils(),
+            _ => app.delete_selected_runs(),
+        });
     }
 
     /// Why the selected runs cannot be deleted now (Edit > Delete selected
@@ -2586,35 +2549,12 @@ impl App {
         }
     }
 
-    /// The question before rows are deleted: `accept` does `then`; the
-    /// `other` button, destructive too, does its own action; `default` is
-    /// what Enter presses; `named`, the airfoil's name on a button and the
-    /// noun for it ([`crate::dialogs::Confirm::named`]).
-    fn ask_to_delete(
-        &mut self,
-        title: String,
-        message: String,
-        accept: String,
-        then: Box<dyn FnOnce(&mut App)>,
-        other: Option<(String, Box<dyn FnOnce(&mut App)>)>,
-        default: Choice,
-        named: Option<(String, &'static str)>,
-    ) {
-        let (other, otherwise) = other.map_or((None, None), |(label, action)| (Some(label), Some(action)));
-        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title,
-            message,
-            accept,
-            destructive: true,
-            other_destructive: other.is_some(),
-            other,
-            otherwise,
-            save_first: false,
-            default,
-            cancelled: String::new(),
-            then,
-            named,
-        }));
+    /// The question before rows are deleted: both its buttons are
+    /// destructive; `default` is what Enter presses. Cancelled, it says
+    /// nothing.
+    fn ask_to_delete(&mut self, title: String, message: String, accept: Reply, other: Option<Reply>, default: Choice, answer: impl FnOnce(&mut App, Choice) + 'static) {
+        let other = other.map(Reply::destructive);
+        self.dialog = Some(Dialog::Confirm(Confirm { other, default, ..Confirm::new(title, message, accept.destructive(), answer) }));
     }
 }
 
@@ -2899,8 +2839,8 @@ mod i18n_tests {
             );
         }
         assert_eq!(restore_hint(), "Edit > Restore deleted runs brings them back.");
-        assert_eq!(named_button("e387", "actions-remove-named", "actions-remove-airfoil"), "Remove e387");
-        assert_eq!(named_button("2032c-il-aft-long-name", "actions-remove-named", "actions-remove-airfoil"), "Remove airfoil");
+        assert_eq!(Reply::naming("e387", "actions-remove-named", "actions-remove-airfoil").label, "Remove e387");
+        assert_eq!(Reply::naming("2032c-il-aft-long-name", "actions-remove-named", "actions-remove-airfoil").label, "Remove airfoil");
     }
 
     /// Counts, lists and the export's constants say what they said.
@@ -2944,7 +2884,7 @@ mod i18n_tests {
             no_airfoils_in("uiuc"),
             folder_unread("uiuc", "Access is denied"),
             could_not_save(Path::new("b.splineairfoil"), "Disk full"),
-            named_button("e387", "actions-save-named", "actions-save-project"),
+            Reply::naming("e387", "actions-save-named", "actions-save-project").label,
             restore_hint(),
         ];
         for text in texts {

@@ -162,10 +162,6 @@ actions-cannot-create-naca = Cannot create the airfoil: { $reason }
 
 # The sentence after each question of deleting or removing.
 actions-restore-hint = Edit > Restore deleted runs brings them back.
-# The noun a button shows in place of a long name.
-actions-noun-airfoil = airfoil
-actions-noun-file = file
-actions-noun-project = project
 actions-remove-airfoil-title = Remove airfoil
 actions-remove-airfoil-question =
     { $count ->
@@ -281,8 +277,6 @@ actions-save-changes-unnamed = Save the changes to the project? Changes that are
 actions-save-named = Save { $name }
 actions-save-project = Save project
 actions-save-the-project = Save the project
-# The words of actions-save-the-project that give way to the noun.
-actions-the-project = the project
 actions-dont-save = Don't save
 actions-close-cancelled = Close cancelled.
 actions-save-project-title = Save project
