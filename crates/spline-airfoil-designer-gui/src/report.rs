@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::Report;
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number};
-use spline_airfoil_designer::geometry::{AirfoilData, Chord, Place, Side};
+use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::optimize::SearchEnd;
 use spline_airfoil_designer::project::{AlignTo, Run};
@@ -31,7 +31,7 @@ pub struct ReportPanel {
     pub shape: Option<Option<Shape>>,
     pub view: View,
     /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
-    /// with the panel: what its Align to curve notice says.
+    /// with the panel: what the offer to align the run to it says.
     pub chord: Option<Chord>,
 }
 
@@ -137,12 +137,12 @@ impl NoticeAction {
     }
 }
 
-// The words of the Align to curve notice and of an aligned run's report,
+// The words of the offer to align a run and of an aligned run's report,
 // in English as the tests name them; the window shows them in the active
 // language (`plots-align-to-curve`, `-tip`, `plots-shown-aligned`,
 // `plots-revert`, `report-revert-tip`).
 
-/// The button of the Align to curve notice.
+/// The button of the offer ([`App::align_offer`]).
 #[cfg(test)]
 pub const ALIGN_TO_CURVE: &str = "Align to curve";
 
@@ -151,7 +151,7 @@ pub const ALIGN_TO_CURVE: &str = "Align to curve";
 pub const ALIGN_TO_CURVE_TIP: &str = "Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.";
 
 /// What the report of a run aligned to its curve says of it, where the
-/// notice was.
+/// offer was.
 #[cfg(test)]
 pub const SHOWN_ON_CURVE: &str = "Aligned to its curve. The airfoil's points are unchanged; this run shows them moved with it.";
 
@@ -204,18 +204,22 @@ fn measured_curves(fit: &spline_airfoil_designer::models::FitResult, run: Option
     run.filter(|r| r.transform.is_some()).map_or(fit, |r| &r.result).curves()
 }
 
-/// What the Align to curve notice says of a curve whose chord is off
-/// (0, 0) to (1, 0) by more than `rounding`, in the units of its points:
+/// What the offer to align a run says of its curve, whose chord is off
+/// (0, 0) to (1, 0) by more than `within`, in the units of its points:
 /// where its nose lies, how far its chord is off level (its trailing edge
-/// above or below its nose by more than that) and how long it is, each
-/// where it is off by more than that, as one sentence naming the fitted
-/// curve first, then the scope; `None` where none is, as the data cannot
-/// tell.
-pub fn chord_off(chord: &Chord, rounding: f64) -> Option<String> {
+/// above or below its nose by more than that) and by how much it is too
+/// long or too short, each where it is off by more than that, as one
+/// sentence naming the fitted curve first, then the scope; `None` where
+/// none is.
+pub fn chord_off(chord: &Chord, within: f64) -> Option<String> {
     let (le, te) = (chord.leading, chord.trailing);
-    let angle = ((te.y - le.y).abs() > rounding).then(|| number(chord_angle(chord), ".3g"));
-    let length = ((chord.length() - 1.0).abs() > rounding).then(|| number(chord.length(), ".6g"));
-    let nose = (le.norm() > rounding).then(|| number(le.norm(), ".3g"));
+    let long = chord.length() - 1.0;
+    let angle = ((te.y - le.y).abs() > within).then(|| number(chord_angle(chord), ".3g"));
+    let length = (long.abs() > within).then(|| {
+        let way = if long > 0.0 { "long" } else { "short" };
+        tf("plots-chord-length-off", &[("way", way.into()), ("length", number(long.abs(), ".3g").into())])
+    });
+    let nose = (le.norm() > within).then(|| number(le.norm(), ".3g"));
     // One whole sentence for each set of what is off (in English the
     // clauses joined with commas and a final "and", the chord's two parts
     // sharing theirs).
@@ -270,16 +274,6 @@ pub fn aligned_words(run: u32, chord: &Chord) -> String {
         ("length", number(chord.length(), ".6g").into()),
     ];
     tf("plots-run-aligned", &args)
-}
-
-/// Whether `points` lie at unit chord: their chord (the farthest point
-/// from the trailing-edge midpoint to that midpoint) within the load
-/// window's tolerance, 5e-3, of (0, 0) to (1, 0), as a file is written
-/// so. Only then does the fitted curve's
-/// chord tell something the data do not: of points in their own units,
-/// the numbers would only say that the outline is not aligned.
-fn data_at_unit_chord(points: &[spline_airfoil_designer::Vec2]) -> bool {
-    Chord::of(points).is_some_and(|c| c.leading.norm() <= 5e-3 && (c.trailing - spline_airfoil_designer::Vec2::new(1.0, 0.0)).norm() <= 5e-3)
 }
 
 /// A search's message in plain words, as a sentence: what stopped it.
@@ -457,10 +451,11 @@ struct Content {
     /// under what it says of it.
     mix: Option<u32>,
     verdict: Option<Verdict>,
-    /// What the run is aligned to, if anything: the report says so, with
-    /// Revert under it.
-    aligned: Option<AlignTo>,
     notices: Vec<Notice>,
+    /// How the run lies to its curve's chord, where the report says it,
+    /// and what the button under it does: a run that is aligned (Revert),
+    /// or one offered to be (Align to curve). No problem, so no notice.
+    alignment: Option<(String, NoticeAction)>,
     groups: Vec<Group>,
 }
 
@@ -808,9 +803,7 @@ impl App {
     /// fixes known to work: a tolerance below the data's rounding (Use
     /// Auto tolerance), a tolerance missed (Show the point, Use the next
     /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
-    /// again), the curve of a run whose chord does not run from (0, 0) to
-    /// (1, 0) (Align to curve, that run alone; never of a mix, which has no
-    /// data of its own).
+    /// again).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -877,25 +870,35 @@ impl App {
             }
             notices.push(Notice { text, actions });
         }
-        // The shown run's curve's chord off (0, 0) to (1, 0) by more than
-        // the data's rounding (half a unit of their last decimal; the data
-        // cannot tell less, and 1e-12 is the map's own rounding), where the
-        // data lie at unit chord. A run that is aligned says to what in the
-        // report instead. A mix has no data its curve could lie off (its
-        // outline is points of that curve): where it lies is a fact of the
-        // report ([`chord_facts`]).
-        if self.shown().is_some_and(|r| r.transform.is_none() && !r.is_mix()) && data_at_unit_chord(&airfoil.coordinates) {
-            let key = fit_key(fit);
-            let chord = match self.report_panel.as_ref().filter(|p| p.key == key) {
-                Some(panel) => panel.chord,
-                None => Chord::of_curves(&fit.curves()),
-            };
-            let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
-            if let Some(text) = chord.as_ref().and_then(|c| chord_off(c, rounding)) {
-                notices.push(Notice { text, actions: vec![(t("plots-align-to-curve"), NoticeAction::AlignToCurve)] });
-            }
-        }
         notices
+    }
+
+    /// What the report says of the shown run's curve where it offers to
+    /// align the run to it (Align to curve): its chord is off (0, 0) to
+    /// (1, 0) by more than the run's largest deviation, as the fit knows
+    /// its curve no better, and more than the data's rounding (half a unit
+    /// of their last decimal; 1e-12 is the map's own rounding). Only where
+    /// the data lie at unit chord ([`ChordFrame::at_unit_chord`]): of
+    /// points in their own units, the numbers would only say that the
+    /// outline is not aligned. Never of a mix, which has no data its curve
+    /// could lie off (its outline is points of that curve): where it lies
+    /// is a fact of the report ([`chord_facts`]).
+    pub fn align_offer(&self) -> Option<String> {
+        if self.fitting() || self.fit_failed().is_some() || self.shown().is_none_or(|r| r.transform.is_some() || r.is_mix()) {
+            return None;
+        }
+        let (fit, airfoil) = (self.fit().filter(|f| !f.cancelled)?, self.airfoil.as_ref()?);
+        let report = fit.report.as_ref()?;
+        if !ChordFrame::at_unit_chord(&airfoil.coordinates) {
+            return None;
+        }
+        let key = fit_key(fit);
+        let chord = match self.report_panel.as_ref().filter(|p| p.key == key) {
+            Some(panel) => panel.chord,
+            None => Chord::of_curves(&fit.curves()),
+        };
+        let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
+        chord_off(chord.as_ref()?, rounding.max(airfoil.chord_frame().in_units(report.max_deviation)))
     }
 
     /// The settings of the run the notices are of, as Load settings loads
@@ -1147,8 +1150,14 @@ impl App {
             c.mix = Some(run.number);
         }
         c.verdict = self.verdict();
-        c.aligned = self.shown().and_then(|r| r.aligned_to());
         c.notices = self.notices();
+        c.alignment = match self.shown().and_then(|r| r.aligned_to()) {
+            Some(to) => {
+                let to = if to == AlignTo::Data { "data" } else { "curve" };
+                Some((tf("plots-shown-aligned", &[("to", to.into())]), NoticeAction::Revert))
+            }
+            None => self.align_offer().map(|text| (text, NoticeAction::AlignToCurve)),
+        };
         // A search's own facts.
         if let Some(search) = search_row.and_then(|s| self.projects.search(s)) {
             let facts = self.search_facts(search).into_iter().map(|(l, v)| fact(l, v)).collect();
@@ -1510,18 +1519,19 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
             ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
         });
     }
-    if let Some(to) = c.aligned {
-        let to = if to == AlignTo::Data { "data" } else { "curve" };
-        ui.add_space(size::LABEL_GAP);
-        ui.add(egui::Label::new(reading(&tf("plots-shown-aligned", &[("to", to.into())]), p.ink)).wrap());
-        ui.add_space(size::CONTROL_GAP);
-        if widgets::push_button(ui, p, true, s("plots-revert")).on_hover_text(s("report-revert-tip")).clicked() {
-            chosen = Some(NoticeAction::Revert);
-        }
-    }
     for notice in &c.notices {
         ui.add_space(size::LABEL_GAP);
         chosen = chosen.or(notice_block(ui, p, notice, None));
+    }
+    // After the notices: a fix of the fit comes first.
+    if let Some((text, action)) = &c.alignment {
+        ui.add_space(size::LABEL_GAP);
+        ui.add(egui::Label::new(reading(text, p.ink)).wrap());
+        ui.add_space(size::CONTROL_GAP);
+        let label = if *action == NoticeAction::Revert { s("plots-revert") } else { s("plots-align-to-curve") };
+        if widgets::push_button(ui, p, true, label).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
+            chosen = Some(*action);
+        }
     }
     chosen
 }
@@ -1743,13 +1753,13 @@ mod tests {
         assert_eq!(place_of(&today, &today.junctions[0]), "at the nose");
     }
 
-    /// The Align to curve notice says what of the fitted curve's
-    /// chord is off (0, 0) to (1, 0) by more than the data's rounding, in
-    /// the words given it (the clauses joined with commas and a final
-    /// "and"), and nothing within it: the data cannot tell. The message log
-    /// says all three values before.
+    /// The offer to align a run says what of the fitted curve's chord is
+    /// off (0, 0) to (1, 0) by more than what it is compared with (the
+    /// clauses joined with commas and a final "and"), of the length by how
+    /// much, never "1 long", and nothing within it. The message log says
+    /// all three values before.
     #[test]
-    fn a_chord_is_off_only_above_the_rounding() {
+    fn a_chord_is_off_only_above_what_it_is_compared_with() {
         use spline_airfoil_designer::Vec2;
         let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
         let rounding = 5e-7;
@@ -1760,25 +1770,33 @@ mod tests {
         assert_eq!(chord_off(&chord((0.0, 0.0), (1.0 + 4e-7, 4e-7)), rounding), None);
         assert_eq!(
             chord_off(&chord((0.0, 6e-7), (1.0, 6e-7)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 6e-07 from (0, 0). This moves this run only.")
+            Some("On the fitted curve, the nose is 6e-07 from (0, 0). Align to curve moves this run only.")
         );
         assert_eq!(
             chord_off(&chord((-4.6e-4, 0.0043), (1.0, 0.0)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 0.00432 from (0, 0), the chord is 0.246 degrees off level and 1.00047 long. This moves this run only.")
+            Some("On the fitted curve, the nose is 0.00432 from (0, 0), the chord is 0.246 degrees off level and 0.000469 too long. Align to curve moves this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.001), (1.5, 0.001)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 0.001 from (0, 0) and the chord is 1.5 long. This moves this run only.")
+            Some("On the fitted curve, the nose is 0.001 from (0, 0) and the chord is 0.5 too long. Align to curve moves this run only.")
         );
-        assert_eq!(chord_off(&chord((0.0, 0.0), (250.0, 0.0)), 5e-4).as_deref(), Some("On the fitted curve, the chord is 250 long. This moves this run only."));
+        assert_eq!(
+            chord_off(&chord((0.0, 0.0), (1.000002, 0.0)), rounding).as_deref(),
+            Some("On the fitted curve, the chord is 2e-06 too long. Align to curve moves this run only.")
+        );
+        assert_eq!(
+            chord_off(&chord((0.0, 0.0), (0.996, 0.0)), rounding).as_deref(),
+            Some("On the fitted curve, the chord is 0.004 too short. Align to curve moves this run only.")
+        );
+        assert_eq!(chord_off(&chord((0.0, 0.0), (0.996, 0.0)), 0.005), None);
         let (sin, cos) = 2f64.to_radians().sin_cos();
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (cos, sin)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 2 degrees off level. This moves this run only.")
+            Some("On the fitted curve, the chord is 2 degrees off level. Align to curve moves this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (2.0 * cos, 2.0 * sin)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 2 degrees off level and 2 long. This moves this run only.")
+            Some("On the fitted curve, the chord is 2 degrees off level and 1 too long. Align to curve moves this run only.")
         );
         assert_eq!(
             aligned_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
@@ -1802,23 +1820,6 @@ mod tests {
         assert_eq!(said((-4.6e-4, 0.0043), (1.0, 0.0)), named("x -0.00046, y 0.0043", "1.00047", "-0.246°"));
         assert_eq!(said((30.0, 8.0), (30.0, 258.0)), named("x 30, y 8", "250", "90°"));
         assert_eq!(said((3e-17, -2e-17), (1.0 - 1e-16, 1e-17)), named("x 0, y 0", "1", "0°"));
-    }
-
-    /// The notice is for data at unit chord, within 5e-3 of (0, 0) to
-    /// (1, 0) by their farthest point: not for points in their own units.
-    #[test]
-    fn only_data_at_unit_chord_are_offered_the_curves_chord() {
-        use spline_airfoil_designer::Vec2;
-        let unit = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
-        let chord = Chord::of(&unit).unwrap();
-        let placed: Vec<Vec2> = unit.iter().map(|&p| chord.place(p)).collect();
-        assert!(data_at_unit_chord(&placed));
-        assert!(data_at_unit_chord(&placed.iter().map(|&p| p + Vec2::new(0.004, 0.0)).collect::<Vec<_>>()));
-        assert!(!data_at_unit_chord(&placed.iter().map(|&p| p + Vec2::new(0.006, 0.0)).collect::<Vec<_>>()));
-        assert!(!data_at_unit_chord(&placed.iter().map(|&p| p * 250.0).collect::<Vec<_>>()), "millimetres");
-        assert!(!data_at_unit_chord(&placed.iter().map(|&p| p * 100.0).collect::<Vec<_>>()), "percent");
-        let (sin, cos) = 3f64.to_radians().sin_cos();
-        assert!(!data_at_unit_chord(&placed.iter().map(|&p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y)).collect::<Vec<_>>()), "tilted");
     }
 
     /// The words the tests name in English are the catalog's English.
@@ -1858,7 +1859,7 @@ mod tests {
         assert_eq!(search_reason(other).as_deref(), Some("Something new."));
     }
 
-    /// In German the places, the chord's notice and the log's sentence
+    /// In German the places, the offer to align and the log's sentence
     /// are whole German sentences.
     #[test]
     fn the_report_speaks_german() {
@@ -1870,7 +1871,7 @@ mod tests {
         let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
         assert_eq!(
             chord_off(&chord((0.0, 0.001), (1.5, 0.001)), 5e-7).as_deref(),
-            Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt und die Sehne ist 1.5 lang. Das verschiebt nur diesen Lauf.")
+            Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt und die Sehne ist 0.5 zu lang. An Kurve ausrichten verschiebt nur diesen Lauf.")
         );
         assert_eq!(
             aligned_words(7, &chord((0.0, 0.0), (250.0, 0.0))),

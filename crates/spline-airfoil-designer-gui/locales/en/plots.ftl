@@ -147,7 +147,7 @@ plots-caution-curvature-slope =
        *[no] Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
     }
 
-# The Align to curve notice; $case says what of the chord is off.
+# The offer to align a run to its curve; $case says what of the chord is off.
 plots-align-to-curve = Align to curve
 plots-align-to-curve-tip = Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.
 # $to: data or curve.
@@ -156,15 +156,20 @@ plots-shown-aligned = { $to ->
        *[curve] Aligned to its curve. The airfoil's points are unchanged; this run shows them moved with it.
     }
 plots-revert = Revert
+# $length in plots-chord-off: by how much the chord is off 1.
+plots-chord-length-off = { $way ->
+        [short] { $length } too short
+       *[long] { $length } too long
+    }
 plots-chord-off =
     { $case ->
-        [nose] On the fitted curve, the nose is { $nose } from (0, 0). This moves this run only.
-        [angle] On the fitted curve, the chord is { $angle } degrees off level. This moves this run only.
-        [length] On the fitted curve, the chord is { $length } long. This moves this run only.
-        [angle-length] On the fitted curve, the chord is { $angle } degrees off level and { $length } long. This moves this run only.
-        [nose-angle] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $angle } degrees off level. This moves this run only.
-        [nose-length] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $length } long. This moves this run only.
-       *[all] On the fitted curve, the nose is { $nose } from (0, 0), the chord is { $angle } degrees off level and { $length } long. This moves this run only.
+        [nose] On the fitted curve, the nose is { $nose } from (0, 0). Align to curve moves this run only.
+        [angle] On the fitted curve, the chord is { $angle } degrees off level. Align to curve moves this run only.
+        [length] On the fitted curve, the chord is { $length }. Align to curve moves this run only.
+        [angle-length] On the fitted curve, the chord is { $angle } degrees off level and { $length }. Align to curve moves this run only.
+        [nose-angle] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $angle } degrees off level. Align to curve moves this run only.
+        [nose-length] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $length }. Align to curve moves this run only.
+       *[all] On the fitted curve, the nose is { $nose } from (0, 0), the chord is { $angle } degrees off level and { $length }. Align to curve moves this run only.
     }
 # The message log, after Align to curve.
 plots-run-aligned = Run { $run } aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
