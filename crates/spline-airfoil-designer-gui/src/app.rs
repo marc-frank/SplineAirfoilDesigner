@@ -91,6 +91,18 @@ impl PasteKeys {
     }
 }
 
+/// Z's zoom to a worst point (`App::zoom_to_worst`).
+#[derive(Clone, Copy)]
+pub struct WorstZoom {
+    /// The run whose worst point it is of; none for a fit the project did
+    /// not keep.
+    pub run: Option<u32>,
+    /// The views of the profile and the trace before the first Z, which the
+    /// next Z on that run puts back.
+    pub profile: Option<egui_plot::PlotBounds>,
+    pub trace: (f64, f64),
+}
+
 /// The application window.
 pub struct App {
     pub palette: Palette,
@@ -141,9 +153,9 @@ pub struct App {
     pub main_plot: MainPlot,
     /// The trace under the profile (section 6).
     pub trace: crate::trace::Trace,
-    /// Z zoomed the profile and the trace to the worst point: their views
-    /// before, which a second Z puts back.
-    pub worst_zoom: Option<(Option<egui_plot::PlotBounds>, (f64, f64))>,
+    /// Z zoomed the profile and the trace to a worst point (`App::zoomed_to_worst`
+    /// reads it).
+    pub worst_zoom: Option<WorstZoom>,
     /// The runs compared with the shown one (crate::compare).
     pub comparing: crate::compare::Comparing,
     /// What the runs chart's sweep was drawn from ([`App::sweep_chart_key`]).
