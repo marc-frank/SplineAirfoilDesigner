@@ -68,9 +68,9 @@ pub struct ChordFrame {
     chord: Option<Chord>,
 }
 
-/// How near a unit chord, in its units, an outline lies whose axes say x/c
-/// and y/c ([`ChordFrame::at_unit_chord`]). A matter of the titles only:
-/// every measure is in the true chord ([`ChordFrame::of`]).
+/// How near a unit chord, in its units, an outline lies that is taken to be
+/// at unit chord ([`ChordFrame::at_unit_chord`]). No measure depends on it:
+/// every one is in the true chord ([`ChordFrame::of`]).
 const UNIT_CHORD_TOLERANCE: f64 = 5e-3;
 
 impl ChordFrame {
@@ -88,12 +88,13 @@ impl ChordFrame {
     }
 
     /// Whether `points` lie at unit chord and level, so that their axes
-    /// may say x/c and y/c: they have a chord, their trailing-edge midpoint
+    /// may say x/c and y/c and the place of a curve fitted to them says
+    /// something: they have a chord, their trailing-edge midpoint
     /// is within 5e-3 of (1, 0), and either their leading edge (the point
     /// farthest from it) is within 5e-3 of (0, 0) or their foremost x is
     /// within 5e-3 of 0 (the frame their designer gave them: a cambered
-    /// NACA 4424's farthest point lies 0.014 above its nose). A display
-    /// matter only: the measures are in the true chord whatever this says.
+    /// NACA 4424's farthest point lies 0.014 above its nose). A
+    /// matter of what is shown and offered: the measures are in the true chord whatever this says.
     pub fn at_unit_chord(points: &[Vec2]) -> bool {
         let Some(chord) = Chord::of(points) else { return false };
         let near = |v: f64| v.abs() <= UNIT_CHORD_TOLERANCE;

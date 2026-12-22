@@ -13802,15 +13802,15 @@ fn outline(points: Vec<spline_airfoil_designer::Vec2>, filename: &str, name: &st
 /// After a fit of an airfoil at unit chord whose curve's chord does not
 /// run from (0, 0) to (1, 0) (a cambered section, 6 decimals), the report
 /// offers Align to curve for that run alone, saying what is
-/// off in the owner's words; points in their own units (millimetres,
+/// off, and no notice, as it is no problem; points in their own units (millimetres,
 /// turned) are offered nothing. The button aligns the shown run to
 /// its own curve's chord: its curve's nose is shown at (0, 0) and its
 /// trailing edge at (1, 0) to 1e-12, its data with it, so its deviations
 /// in chords hold to 1e-12; the airfoil's stored points and the other run
 /// stay as they were, the transform saves and reads back, the status line
-/// and the message log say what was done, the notice is gone and the
+/// and the message log say what was done, the offer is gone and the
 /// report says the run is shown aligned. Revert shows the run exactly
-/// as fitted again, and the notice is back.
+/// as fitted again, and the offer is back.
 #[test]
 fn align_to_curve_aligns_the_shown_run_alone() {
     use crate::report::{NoticeAction, ALIGN_TO_CURVE, ALIGN_TO_CURVE_TIP, REVERT, SHOWN_ON_CURVE};
@@ -13818,7 +13818,6 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     use spline_airfoil_designer::geometry::Chord;
     use spline_airfoil_designer::project::{AlignTo, Transform};
     use spline_airfoil_designer::Vec2;
-    let offered = |app: &App| app.notices().into_iter().find(|n| n.actions.iter().any(|(_, a)| *a == NoticeAction::AlignToCurve));
     let fit = |h: &mut Harness<'static, App>, count: usize| {
         h.state_mut().settings.control_points.value.set(count);
         h.run_steps(2);
@@ -13837,7 +13836,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
         .collect();
     assert!(h.state_mut().set_airfoil(outline(mm, "naca4415_mm", "NACA 4415", 3), "", "Created", false));
     fit(&mut h, 12);
-    assert!(offered(h.state()).is_none(), "{:?}", h.state().notices());
+    assert_eq!(h.state().align_offer(), None);
     // At unit chord by its farthest point, 6 decimals.
     let placed = Chord::of(&unit).unwrap();
     let data: Vec<Vec2> = unit.iter().map(|&q| placed.place(q).map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
@@ -13851,13 +13850,14 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let fitted = h.state().fit().cloned().unwrap();
     assert_eq!(fitted, stored.result);
     let chord = Chord::of_curves(&fitted.curves()).unwrap();
-    let notice = offered(h.state()).unwrap_or_else(|| panic!("{:?}", h.state().notices()));
-    assert_eq!(Some(notice.text.clone()), crate::report::chord_off(&chord, 5e-7));
-    assert!(notice.text.starts_with("On the fitted curve, the nose is ") && notice.text.ends_with(". This moves this run only."), "{}", notice.text);
-    assert_eq!(notice.actions, [(ALIGN_TO_CURVE.to_string(), NoticeAction::AlignToCurve)]);
+    let offer = h.state().align_offer().expect("the offer");
+    assert_eq!(Some(offer.clone()), crate::report::chord_off(&chord, fitted.report.as_ref().unwrap().max_deviation));
+    assert!(offer.starts_with("On the fitted curve, the nose is ") && offer.ends_with(". Align to curve moves this run only."), "{offer}");
+    assert!(h.query_by_label(&offer).is_some());
+    assert_eq!(h.state().notices(), []);
     assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
     assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
-    shot(&mut h, "align_to_curve_notice");
+    shot(&mut h, "align_to_curve_offer");
     h.get_by_label(ALIGN_TO_CURVE).click();
     h.run_steps(3);
     let app = h.state();
@@ -13886,8 +13886,8 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let read = reader.finish().unwrap().project;
     assert_eq!(read.run(3).unwrap().transform, Some(Transform { to: AlignTo::Curve, chord }));
     assert_eq!(read.run(2).unwrap().transform, None);
-    // Said, and the notice gone; the report says how the run is shown.
-    assert!(offered(app).is_none(), "{:?}", app.notices());
+    // Said, and the offer gone; the report says how the run is shown.
+    assert_eq!(app.align_offer(), None);
     assert_eq!(app.status.as_str(), "Run 3 aligned to its fitted curve.");
     let said = crate::report::aligned_words(3, &chord);
     assert!(said.starts_with("Run 3 aligned to its fitted curve (nose "), "{said}");
@@ -13925,8 +13925,51 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!(app.fit(), Some(&stored.result));
     assert_eq!(app.airfoil.as_ref().unwrap().coordinates, data);
     assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are.");
-    assert!(offered(app).is_some());
+    assert_eq!(app.align_offer(), Some(offer));
     assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
+}
+
+/// Align to curve is offered of a curve whose chord is off by more than the
+/// fit's own largest deviation, whatever the number of points the airfoil is
+/// written with, and not of one off by less: the fit knows its curve no
+/// better. With the report column folded the offer does not float over the
+/// profile, as a notice does.
+#[test]
+fn align_to_curve_is_offered_beyond_the_fit_s_own_deviation() {
+    use spline_airfoil_designer::geometry::Chord;
+    let mut h = harness();
+    let mut fit = |code: &str, points: usize, count: usize| {
+        h.state_mut().new_naca_airfoil(code, points, true);
+        {
+            let s = &mut h.state_mut().settings;
+            s.tolerance_goal = false;
+            s.control_points.value.set(count);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.state_mut().set_report_column(false);
+        h.run_steps(3);
+        assert_eq!((h.state().notices(), h.state().regions.notice), (vec![], None), "{code}, {points} points");
+        h.state_mut().set_report_column(true);
+        h.run_steps(2);
+        let app = h.state();
+        let fit = app.fit().unwrap();
+        let chord = Chord::of_curves(&fit.curves()).unwrap();
+        (app.align_offer(), chord, fit.report.as_ref().unwrap().max_deviation)
+    };
+    for points in [41, 81] {
+        let (offer, chord, deviation) = fit("4415", points, 12);
+        assert!(chord.leading.norm() > deviation && offer.is_some(), "{points} points: {chord:?}, {deviation:e}");
+    }
+    // A coarse fit whose nose is off by less than its largest deviation, and
+    // a closer one of the same points.
+    for (count, offered) in [(5, false), (8, true)] {
+        let (offer, chord, deviation) = fit("1208", 81, count);
+        let off = chord.leading.norm();
+        assert!(off > 5e-7 && (off > deviation) == offered, "{chord:?}, {deviation:e}");
+        assert_eq!(offer.is_some(), offered, "{offer:?}");
+    }
 }
 
 /// Three airfoils as drawings have them (millimetres, turned, moved off
@@ -18054,7 +18097,7 @@ fn readme_media() {
         h.run_steps(3);
     };
     // Align to curve, which the report offers for these
-    // cambered sections: the notice is gone. The view, held where it was,
+    // cambered sections: the offer is gone. The view, held where it was,
     // follows the moved data again (autoscale, a double-click).
     let align = |h: &mut Harness<'static, App>| {
         h.state_mut().align_shown_to_curve();
@@ -18062,8 +18105,7 @@ fn readme_media() {
         h.state_mut().main_plot.view.autoscale();
         h.run_steps(4);
         assert!(h.state().status.contains("aligned to its fitted curve"), "{}", h.state().status);
-        let offered = h.state().notices().into_iter().any(|n| n.actions.iter().any(|(_, a)| *a == crate::report::NoticeAction::AlignToCurve));
-        assert!(!offered, "no notice left");
+        assert_eq!(h.state().align_offer(), None);
     };
 
     // The fit and its nose, light and dark.

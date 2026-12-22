@@ -157,15 +157,20 @@ plots-shown-aligned = { $to ->
        *[curve] An seiner Kurve ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
     }
 plots-revert = Zurücksetzen
+# $length in plots-chord-off: um wie viel die Sehne von 1 abweicht.
+plots-chord-length-off = { $way ->
+        [short] { $length } zu kurz
+       *[long] { $length } zu lang
+    }
 plots-chord-off =
     { $case ->
-        [nose] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt. Das verschiebt nur diesen Lauf.
-        [angle] Bei der angepassten Kurve ist die Sehne um { $angle } Grad gegen die Waagerechte geneigt. Das verschiebt nur diesen Lauf.
-        [length] Bei der angepassten Kurve ist die Sehne { $length } lang. Das verschiebt nur diesen Lauf.
-        [angle-length] Bei der angepassten Kurve ist die Sehne um { $angle } Grad geneigt und { $length } lang. Das verschiebt nur diesen Lauf.
-        [nose-angle] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist um { $angle } Grad geneigt. Das verschiebt nur diesen Lauf.
-        [nose-length] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist { $length } lang. Das verschiebt nur diesen Lauf.
-       *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length } lang. Das verschiebt nur diesen Lauf.
+        [nose] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt. An Kurve ausrichten verschiebt nur diesen Lauf.
+        [angle] Bei der angepassten Kurve ist die Sehne um { $angle } Grad gegen die Waagerechte geneigt. An Kurve ausrichten verschiebt nur diesen Lauf.
+        [length] Bei der angepassten Kurve ist die Sehne { $length }. An Kurve ausrichten verschiebt nur diesen Lauf.
+        [angle-length] Bei der angepassten Kurve ist die Sehne um { $angle } Grad geneigt und { $length }. An Kurve ausrichten verschiebt nur diesen Lauf.
+        [nose-angle] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist um { $angle } Grad geneigt. An Kurve ausrichten verschiebt nur diesen Lauf.
+        [nose-length] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist { $length }. An Kurve ausrichten verschiebt nur diesen Lauf.
+       *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length }. An Kurve ausrichten verschiebt nur diesen Lauf.
     }
 # Das Meldungsprotokoll nach „An Kurve ausrichten“.
 plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt, Profiltiefe { $length }).

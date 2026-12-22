@@ -833,29 +833,32 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
     below the data's rounding);
   - a tolerance below the data's rounding: [Use Auto tolerance];
   - a cancelled fit: [Fit again], which loads its settings (the
-    search's, for a fit of a search) and fits them;
-  - the fitted curve of the shown run, its points at unit chord (within
-    5e-3, as a file is written so), whose chord
-    does not run from (0, 0) to (1, 0) by more than the data's rounding:
-    one sentence naming the fitted curve first, only the clauses that
-    are off, then the scope, "On the fitted curve, the nose is 4.6e-04
-    from (0, 0), the chord is 0.246 degrees off level and 1.00047 long.
-    This moves this run only."; [Align to curve], whose
-    tooltip says what it does ("Move this run, its curve and its
-    data together, so the fitted curve's nose lies at (0, 0) and its
-    trailing edge at (1, 0). Other runs and the airfoil's points stay as
-    they are."), shows that run alone on its curve's chord (its nose,
-    the curve's point farthest from the midpoint of its ends, on (0, 0),
-    that midpoint on (1, 0)), and the status line says what was done
-    ("Run 3 aligned to its fitted curve."). Points in
-    their own units get none: the numbers would only say the outline is
-    not aligned. Nor does a stored mix, whose points are its own curve's:
-    its Curve group says its Nose, Chord length and Chord angle as facts.
-    It comes last: a fix of the fit comes first.
+    search's, for a fit of a search) and fits them.
 
-  An aligned run is no problem, so it has no notice: its report says,
-  where the notice was, after the verdict, in Reading ink without the
-  alert bar, "Aligned to its curve. The airfoil's
+  How the shown run lies is no problem, so it is no notice, and it never
+  floats over the profile: a line after the notices (a fix of the fit
+  comes first), in Reading ink without the alert bar, with one secondary
+  button under it. It is there where the fitted curve's chord does not run
+  from (0, 0) to (1, 0) by more than the run's largest deviation and the
+  data's rounding, whichever is larger, of points at unit chord
+  (`ChordFrame::at_unit_chord`, as the axes say x/c): one sentence naming
+  the fitted curve first, only the clauses that are off, then the scope,
+  "On the fitted curve, the nose is 0.00432 from (0, 0), the chord is
+  0.246 degrees off level and 0.000469 too long. Align to curve moves this
+  run only."; [Align to curve], whose
+  tooltip says what it does ("Move this run, its curve and its
+  data together, so the fitted curve's nose lies at (0, 0) and its
+  trailing edge at (1, 0). Other runs and the airfoil's points stay as
+  they are."), shows that run alone on its curve's chord (its nose,
+  the curve's point farthest from the midpoint of its ends, on (0, 0),
+  that midpoint on (1, 0)), and the status line says what was done
+  ("Run 3 aligned to its fitted curve."). Points in
+  their own units get none: the numbers would only say the outline is
+  not aligned. Nor does a stored mix, whose points are its own curve's:
+  its Curve group says its Nose, Chord length and Chord angle as facts.
+
+  The report of an aligned run says in the same place "Aligned to its
+  curve. The airfoil's
   points are unchanged; this run shows them moved with it." (or "Aligned
   to its data: ..."), with
   [Revert] (secondary, its tooltip "Revert this run to its original

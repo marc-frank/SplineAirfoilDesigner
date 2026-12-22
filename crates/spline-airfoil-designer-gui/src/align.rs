@@ -190,7 +190,7 @@ impl App {
         }
     }
 
-    /// Align to curve (the report's notice) of the shown run alone. The
+    /// Align to curve (the report's offer) of the shown run alone. The
     /// message log also says where its curve was.
     pub fn align_shown_to_curve(&mut self) {
         self.align_shown(Some(AlignTo::Curve));
