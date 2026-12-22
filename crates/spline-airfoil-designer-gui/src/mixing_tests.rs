@@ -4334,6 +4334,10 @@ fn mixing_s_menu_items_act_on_what_mixing_shows() {
     // With no mix selected in the list, Adjust mix says what it takes there.
     h.state_mut().mix.selected.clear();
     assert_eq!(h.state().adjust_why_not().as_deref(), Some("Select one mix in the list first: Adjust mix opens a stored mix"));
+    // Save splines, too, whatever runs the log has selected.
+    assert_eq!(h.state().projects.selected.len(), fits.len(), "the log's selection stays");
+    let save = crate::app::Command::SaveSplines.why_not(h.state_mut());
+    assert_eq!(save.as_deref(), Some("Select mixes in the list first"));
 }
 
 /// In Mixing a menu opened by its key holds the arrows as in Fitting: Down
