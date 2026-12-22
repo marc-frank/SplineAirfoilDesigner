@@ -607,7 +607,7 @@ pub fn show_plot(
                     plot_ui.set_plot_bounds(b);
                 }
                 let response = plot_ui.response().clone();
-                if response.dragged() && !boxing {
+                if response.dragged_by(egui::PointerButton::Primary) && !boxing {
                     *glide = None;
                     user_moved = true;
                 }
@@ -3093,7 +3093,7 @@ impl ComparisonPlot {
         self.drawn_points = screen.iter().copied().filter(|(i, _)| *i < self.labels.len()).collect();
         // Shift-drag: a box, pencil dashed with a faint ink fill; on release
         // the runs inside it.
-        if self.view.box_select && response.drag_started() && ui.input(|i| i.modifiers.shift) {
+        if self.view.box_select && response.drag_started_by(egui::PointerButton::Primary) && ui.input(|i| i.modifiers.shift) {
             self.box_from = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());
         }
         self.drawn_box = None;

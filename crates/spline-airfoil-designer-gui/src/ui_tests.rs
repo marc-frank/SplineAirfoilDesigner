@@ -12712,7 +12712,7 @@ fn the_trace_at_the_design_sizes() {
 /// A small project for the log: two airfoils, fits of a few control-point
 /// counts, a tolerance search, and runs that need the user (a tolerance
 /// missed, a fit cancelled, one that did not converge).
-fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
+pub(crate) fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
     let mut h = harness_of(w, ht);
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
     for code in ["0012", "2412"] {
@@ -15301,7 +15301,7 @@ fn f8_with_no_run_that_needs_attention_says_so() {
 }
 
 /// Moves the pointer to `at` and lets a frame see it.
-fn hover_at(h: &mut Harness<'static, App>, at: egui::Pos2) {
+pub(crate) fn hover_at(h: &mut Harness<'static, App>, at: egui::Pos2) {
     h.input_mut().events.push(egui::Event::PointerMoved(at));
     h.run_steps(2);
 }

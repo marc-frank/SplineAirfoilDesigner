@@ -1208,7 +1208,7 @@ impl Trace {
             let at = station_at(pos.x);
             self.go((at - (at - lo) / f64::from(factor), at + (hi - at) / f64::from(factor)), 0);
         }
-        if response.dragged() && touch.is_none() {
+        if response.dragged_by(egui::PointerButton::Primary) && touch.is_none() {
             let dx = f64::from(response.drag_delta().x);
             let span = hi - lo;
             self.glide = None;
