@@ -10,6 +10,7 @@ use std::ffi::CString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use app::models::ToleranceMetric;
 use pyo3::exceptions::{PyUserWarning, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -114,6 +115,15 @@ fn placement(knots: &str) -> PyResult<KnotPlacement> {
         "uniform" => Ok(KnotPlacement::Uniform),
         "free" => Ok(KnotPlacement::Free),
         _ => Err(value_error(format!("knots must be 'uniform' or 'free', got {knots:?}."))),
+    }
+}
+
+/// What the tolerance of `fit_airfoil` limits.
+fn tolerance_metric(metric: &str) -> PyResult<ToleranceMetric> {
+    match metric {
+        "max" => Ok(ToleranceMetric::MaxDeviation),
+        "rms" => Ok(ToleranceMetric::RmsDeviation),
+        _ => Err(value_error(format!("metric must be 'max' or 'rms', got {metric:?}."))),
     }
 }
 
@@ -546,7 +556,10 @@ fn chain_options(
 /// one count for every section or one per section. `continuity` is one
 /// spec for all junctions (`"G2"`, `"C1"`) or one per junction (a list or
 /// `"G2, C1"`). `knots` is `"uniform"` or `"free"` (knot positions become
-/// unknowns). `fix_junctions` pins each junction to the point its two
+/// unknowns). `min_knot_gap` is the smallest spacing of free knots, as a
+/// fraction of a section (0 to 0.5); a section with so many knots that this
+/// would take more than half of it gets that half shared evenly instead.
+/// `fix_junctions` pins each junction to the point its two
 /// sections share; sections that share no point have none to pin it to,
 /// and their junction is fitted either way. A section whose points all
 /// coincide is an error. `smoothing` weighs the
@@ -559,7 +572,7 @@ fn chain_options(
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),
     smoothing = 5e-12, knots = "uniform", fix_junctions = true, fix_ends = true,
-    max_nfev = None,
+    max_nfev = None, min_knot_gap = 0.05,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fit(
@@ -573,6 +586,7 @@ fn fit(
     fix_junctions: bool,
     fix_ends: bool,
     max_nfev: Option<usize>,
+    min_knot_gap: f64,
 ) -> PyResult<Fit> {
     let sections = to_sections(sections);
     let counts = match control_points {
@@ -583,6 +597,7 @@ fn fit(
         chain: chain_options(continuity, smoothing, fix_junctions, fix_ends, ChainOptions::default())?,
         knot_placement: placement(knots)?,
         max_nfev,
+        min_knot_gap,
         ..FitOptions::default()
     };
     let inner = Signals::watch(py, |signals| varpro::fit(&sections, &counts, degree, &options, signals))?;
@@ -605,7 +620,7 @@ fn fit(
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),
     smoothing = 5e-16, knots = "free", initial_control_points = None, max_control_points = None,
-    fix_junctions = true, fix_ends = true,
+    fix_junctions = true, fix_ends = true, min_knot_gap = 0.05,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fit_to_tolerance(
@@ -620,6 +635,7 @@ fn fit_to_tolerance(
     max_control_points: Option<usize>,
     fix_junctions: bool,
     fix_ends: bool,
+    min_knot_gap: f64,
 ) -> PyResult<Fit> {
     let sections = to_sections(sections);
     let defaults = ToleranceOptions::default();
@@ -628,6 +644,7 @@ fn fit_to_tolerance(
         knot_placement: placement(knots)?,
         initial_control_points,
         max_control_points,
+        min_knot_gap,
         ..defaults
     };
     let inner = Signals::watch(py, |signals| varpro::fit_to_tolerance(&sections, tolerance, degree, &options, signals))?;
@@ -666,6 +683,11 @@ impl ContinuityArg {
 /// are measured by that chord too: on a cambered section whose farthest
 /// point lies off (0, 0), x is along the chord from that point.
 ///
+/// `metric` says what the tolerance limits: `"max"`, the largest orthogonal
+/// deviation of a point, or `"rms"`, their RMS. `fix_junctions=False` fits
+/// the junction positions, as the application's Optimize positions does.
+/// `min_knot_gap` is the smallest spacing of free knots, as in `fit`.
+///
 /// With `corners` (the default) a junction that sits on a point that is
 /// a clear corner of the data is joined with G0, whatever `continuity`
 /// says of it (one entry per junction of `sections`): with two sections,
@@ -683,7 +705,7 @@ impl ContinuityArg {
 #[pyo3(signature = (
     points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("C3".into()),
     smoothing = 5e-12, knots = "uniform", start_control_points = 10, decimals = None, corners = true,
-    bezier = false,
+    bezier = false, metric = "max", fix_junctions = true, min_knot_gap = 0.05,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fit_airfoil(
@@ -699,6 +721,9 @@ fn fit_airfoil(
     decimals: Option<i32>,
     corners: bool,
     bezier: bool,
+    metric: &str,
+    fix_junctions: bool,
+    min_knot_gap: f64,
 ) -> PyResult<Fit> {
     let points = to_points(points);
     // Lengths in chords of the airfoil.
@@ -732,8 +757,11 @@ fn fit_airfoil(
     };
     let options = app::models::OptimizationConfig {
         tolerance: Some(tolerance),
+        tolerance_metric: tolerance_metric(metric)?,
+        optimize_le_position: !fix_junctions,
         smoothing_weight: smoothing,
         knot_placement: placement(knots)?,
+        min_knot_gap,
         ..app::models::OptimizationConfig::default()
     };
     let raw = Signals::watch(py, |signals| app::optimize::run_optimization(&config, &options, &data, signals))?;

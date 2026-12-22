@@ -383,6 +383,44 @@ def test_few_points_get_company_on_their_smoothest_curve():
     assert len(bv.smoothest_through([(0, 0), (1, 0), (2, 0)], 6)) == 7
 
 
+def knot_spacing(fit):
+    return min(b - a for k in fit.knots for a, b in zip(k, k[1:]) if b > a)
+
+
+@pytest.mark.parametrize("fitted", [
+    lambda points, **kw: bv.fit(bv.split_sections(points, 2), 12, **kw),
+    lambda points, **kw: bv.fit_to_tolerance(bv.split_sections(points, 2), 3e-5, **kw),
+    lambda points, **kw: bv.fit_airfoil(points, 3e-5, decimals=6, **kw),
+], ids=["fit", "fit_to_tolerance", "fit_airfoil"])
+def test_free_knots_keep_the_spacing_asked_for(naca2412, fitted):
+    default = fitted(naca2412, knots="free")
+    assert 0.0499 < knot_spacing(default) < 0.06
+    wide = fitted(naca2412, knots="free", min_knot_gap=0.065)
+    assert knot_spacing(wide) > 0.0649
+    with pytest.raises(ValueError, match="0.5"):
+        fitted(naca2412, knots="free", min_knot_gap=0.6)
+
+
+def test_fit_airfoil_takes_the_apps_tolerance_metric(naca2412):
+    # The RMS deviation within the tolerance, not the largest.
+    largest = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
+    rms = bv.fit_airfoil(naca2412, 1e-5, decimals=6, metric="rms")
+    m = rms.measure(naca2412)
+    assert rms.success and m["rms_deviation"] <= 1e-5 < m["max_deviation"]
+    assert rms.num_control_points[0] < largest.num_control_points[0]
+    with pytest.raises(ValueError, match="'max' or 'rms'"):
+        bv.fit_airfoil(naca2412, 1e-5, metric="mean")
+
+
+def test_fit_airfoil_fits_the_junctions_when_asked(naca2412):
+    pinned = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
+    assert tuple(pinned.control_points[0][-1]) == pytest.approx(naca2412[80], abs=1e-12)
+    fitted = bv.fit_airfoil(naca2412, 1e-5, decimals=6, fix_junctions=False)
+    assert fitted.success
+    assert math.dist(fitted.control_points[0][-1], naca2412[80]) > 1e-9
+    assert tuple(fitted.control_points[0][-1]) == tuple(fitted.control_points[1][0])
+
+
 def test_fit_to_tolerance_keeps_its_limits(naca2412):
     sections = bv.split_sections(naca2412, 2)
     fit = bv.fit_to_tolerance(sections, 1e-4, knots="uniform")
