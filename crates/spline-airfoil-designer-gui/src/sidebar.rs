@@ -789,7 +789,7 @@ impl App {
         ui.add_space(size::CONTROL_GAP);
         let reach = row.control.right() - row.label.left();
         let galley = wrapped(ui, &state.line, reach, size::STATE_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&state.line);
+        ui.add(egui::Label::new(galley).selectable(false));
         asked
     }
 
@@ -1244,7 +1244,7 @@ impl App {
         let reach = ui.available_width() - SLOT;
         let plan = self.plan_line();
         let galley = wrapped(ui, &plan, reach, size::PLAN_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&plan);
+        ui.add(egui::Label::new(galley).selectable(false));
         ui.add_space(size::CELL_PADDING);
         // About the fit in progress: live while it runs.
         let row = form.row(ui, "Live preview", "live_preview", true, "", size::CONTROL_HEIGHT);
@@ -1500,7 +1500,8 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], cont
 }
 
 /// `text` in Micro, wrapped at `width`, at most `lines` lines (the last
-/// cut short with an ellipsis).
+/// cut short with an ellipsis; a label of it says the whole text on hover
+/// where it is cut, by itself).
 pub(crate) fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(typeface::MICRO), color, width);
     job.wrap.max_rows = lines;

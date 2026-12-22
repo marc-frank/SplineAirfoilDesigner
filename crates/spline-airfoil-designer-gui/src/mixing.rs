@@ -2307,7 +2307,7 @@ impl App {
         let line = self.mix_state_line();
         let reach = row.control.right() - row.label.left();
         let galley = crate::sidebar::wrapped(ui, &line, reach, size::STATE_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&line);
+        ui.add(egui::Label::new(galley).selectable(false));
     }
 
     /// A group's head in the mix column: its name in Base Bold.
@@ -2487,7 +2487,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 let (mark, _) = ui.allocate_exact_size(Vec2::new(size::CHECK_BOX, line), Sense::hover());
                 Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
-                ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
+                ui.add(egui::Label::new(galley).selectable(false));
             });
         } else {
             let words = match (entry, &why) {
@@ -2497,7 +2497,7 @@ impl App {
                 (None, None) => i18n::t("mixing-plan"),
             };
             let galley = crate::sidebar::wrapped(ui, &words, reach, size::PLAN_LINES, p.pencil);
-            ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
+            ui.add(egui::Label::new(galley).selectable(false));
         }
         ui.add_space(size::CELL_PADDING);
         let mut asked = None;
