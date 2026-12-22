@@ -682,7 +682,7 @@ impl ExplorerState {
 /// side).
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 
-/// Tables of points in their box: a band of column heads that stays in
+/// Tables of points in their box: the plain tables' head, which stays in
 /// view, and under it a row a point, its numbers in tabular digits and
 /// right-aligned in columns as wide as their widest text; where there are
 /// several tables, each under its title, a caption. Only the rows in view
@@ -706,7 +706,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .iter()
         .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().enumerate().map(|(k, row)| Line::Point(k, row))))
         .collect();
-    let text = egui::FontId::proportional(crate::theme::typeface::BASE);
+    let bold = crate::fonts::bold_id(crate::theme::typeface::BASE);
     let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
     // A column: its head, or its longest cell (digits are all as wide).
     let digit = crate::fonts::layout_width(ui, "0", &mono);
@@ -716,7 +716,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .enumerate()
         .map(|(c, head)| {
             let longest = table.tables.iter().flat_map(|(_, rows)| rows).map(|row| row[c].chars().count()).max().unwrap_or(0);
-            (crate::fonts::layout_width(ui, head, &text).max(longest as f32 * digit) + CELL_EXTRA).ceil()
+            (crate::fonts::layout_width(ui, head, &bold).max(longest as f32 * digit) + CELL_EXTRA).ceil()
         })
         .collect();
     let rights: Vec<f32> = widths.iter().scan(0.0, |at, w| {
@@ -726,12 +726,10 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     let full = ui.available_rect_before_wrap();
     let background = ui.interact(full, ui.scope_id().with(("points_background", table.noun)), Sense::CLICK);
     ui.spacing_mut().item_spacing.y = 0.0;
-    let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), size::ROW_HEIGHT), Sense::hover());
+    let band = crate::plain_table::head_band(ui, p);
     for (head, right) in table.heads.iter().zip(&rights) {
-        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.pencil);
+        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, bold.clone(), p.ink);
     }
-    ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-    let caption_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
     let mut area = egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]);
     if let Some(line) = scroll_to {
         // The line in the middle of the view.
@@ -746,7 +744,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
                     // A caption in sentence case, at the foot of its line:
                     // it belongs to the rows under it.
                     let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.bottom() - size::CONTROL_GAP);
-                    let galley = ui.painter().layout_no_wrap(title.to_string(), caption_font.clone(), p.ink);
+                    let galley = ui.painter().layout_no_wrap(title.to_string(), bold.clone(), p.ink);
                     ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.ink);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, *title));
                     continue;
