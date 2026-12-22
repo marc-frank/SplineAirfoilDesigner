@@ -1995,19 +1995,13 @@ impl App {
     /// Makes the project read the open one, after asking about unsaved runs
     /// (the project read waits for the answer). Where the answer saved the
     /// project over the file being opened, that file holds the project as
-    /// it is, which stays open ([`Self::saved_over_opened`]). In the
-    /// browser, where it saved the project to a file that may be the one
-    /// being opened, that file is read again (`read_again`).
+    /// it is, which stays open ([`Self::saved_over_opened`]).
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
         let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));
         let again = held.clone();
         if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
             if let Some((loaded, path, recent, seen)) = again.borrow_mut().take() {
                 if app.saved_over_opened(&path, recent) {
-                    return;
-                }
-                #[cfg(target_arch = "wasm32")]
-                if app.read_again(&path) {
                     return;
                 }
                 app.open_loaded(loaded, path, recent, seen);
@@ -2030,6 +2024,9 @@ impl App {
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.seen = seen;
+        // The browser keeps its own marks.
+        #[cfg(target_arch = "wasm32")]
+        crate::web::opened(&path.to_string_lossy());
         self.projects.touch();
         // What its runs lack is measured in the background.
         self.start_measuring();
@@ -2092,28 +2089,6 @@ impl App {
             self.store.add_recent(&own);
         }
         self.set_status(tf("actions-saved-open", &[("name", file_name(&own).into())]));
-        true
-    }
-
-    /// Whether the browser reads the file being opened, `path`, again: the
-    /// answer to the question about unsaved changes saved the project
-    /// (nothing is left unsaved) to a file the page keeps
-    /// (`fsa/<id>/<name>`), and `path` is another path of a file it keeps.
-    /// The page gives a file a path of its own each time it is picked
-    /// (File > Open, the picker of Save project as), so the two may be one
-    /// file, which then holds the project as it was saved, not what was
-    /// read before the question. The file is read again through its handle
-    /// and opened as an entry of the recent files is (crate::web::reopen),
-    /// with what it holds now. A file the page has no handle for (one
-    /// dropped on it) cannot be read again: the project read opens.
-    #[cfg(target_arch = "wasm32")]
-    fn read_again(&mut self, path: &Path) -> bool {
-        let kept = |p: &Path| crate::web::fsa_id(&p.to_string_lossy()).is_some();
-        let saved_to_another = self.projects.path.as_deref().is_some_and(|own| kept(own) && own != path);
-        if self.has_unsaved() || !saved_to_another || !kept(path) {
-            return false;
-        }
-        crate::web::reopen(&path.to_string_lossy());
         true
     }
 
@@ -2601,7 +2576,7 @@ fn end_saving(sink: ProjectSink) -> Result<Option<u64>> {
     #[cfg(target_arch = "wasm32")]
     {
         let number = sink.number();
-        let done = sink.end();
+        let done = sink.end().map_err(spline_airfoil_designer::Error::new)?;
         Ok(number.filter(|_| !done))
     }
 }

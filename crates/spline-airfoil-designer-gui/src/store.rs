@@ -157,6 +157,8 @@ impl Store {
     }
 
     pub fn set_recent_files(&mut self, files: &[String]) {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::forget_others(files);
         self.set("recent_files", json!(files));
     }
 
@@ -189,7 +191,6 @@ impl Store {
         self.set_recent_files(&files);
     }
 
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn remove_recent(&mut self, path: &str) {
         let key = path.to_lowercase();
         let files: Vec<String> = self.recent_files().into_iter().filter(|f| f.to_lowercase() != key).collect();

@@ -51,6 +51,10 @@ ignored test `readme_media` makes the README's pictures and video frames
 ([media/README.md](media/README.md)). The Python module's tests are run
 with pytest ([its README](../crates/bspline-varpro-py/README.md)).
 
+What the page's scripts do (`web/fs.js`, `web/sw.js`) is tested by
+`cargo test -p spline-airfoil-designer-gui --test page`, which runs them
+with [Node](https://nodejs.org) and nothing where there is none.
+
 The browser build is checked with
 
 ```bash

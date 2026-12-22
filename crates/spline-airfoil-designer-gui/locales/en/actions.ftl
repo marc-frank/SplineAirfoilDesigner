@@ -384,4 +384,5 @@ actions-web-no-window = no browser window
 actions-web-no-document = no document
 actions-web-no-write-folder = the browser did not allow writing to the folder
 actions-web-no-write-file = the browser did not allow writing { $name }
+actions-web-no-read-file = the browser did not allow reading { $name }
 actions-web-left-empty = { $name } is left empty: the browser empties a file as soon as it is chosen to save to.

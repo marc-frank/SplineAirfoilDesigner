@@ -1165,6 +1165,10 @@ impl App {
             // Booked to the save it answers, and so to the project that
             // save was of.
             Incoming::ProjectSave { save, answer } => self.save_answered(save, answer),
+            Incoming::Gone { path } => {
+                self.store.remove_recent(&path);
+                self.fail(crate::i18n::tf("actions-web-file-not-found", &[("name", crate::web::name_of(&path).into())]));
+            }
             Incoming::Failed(text) => self.fail(text),
             Incoming::SaveFolder { id, name, names } => {
                 let Some(plan) = self.splines_waiting.take() else { return };

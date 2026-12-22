@@ -50,26 +50,54 @@
     });
   }
 
-  async function keep(handle) {
-    const id = Math.random().toString(36).slice(2, 10);
+  // Runs `use` on the stored handles and answers what its request found.
+  async function stored(mode, use) {
     const d = await db();
-    await new Promise((resolve, reject) => {
-      const tx = d.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(handle, id);
-      tx.oncomplete = resolve;
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(STORE, mode);
+      const request = use(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(request && request.result);
       tx.onerror = () => reject(tx.error);
     });
+  }
+
+  // The handles whose ids this page gave the app, by id: they work as long
+  // as the page is open, whatever becomes of the stored ones.
+  const kept = new Map();
+
+  // The id of a file: the one it has already, however often it is picked,
+  // else a new one. Where the browser stores nothing, the file has its id
+  // for this page alone. The stored handles are read in one go, and the
+  // browser compares only those of the file's name: several hundred files
+  // may be picked together.
+  async function keep(handle) {
+    const same = async (h) => h.name === handle.name && h.isSameEntry(handle).catch(() => false);
+    for (const [id, h] of kept) if (await same(h)) return id;
+    let id = null;
+    try {
+      const known = {};
+      await stored("readonly", (s) => {
+        known.ids = s.getAllKeys();
+        known.handles = s.getAll();
+      });
+      for (const [i, h] of known.handles.result.entries()) {
+        if (await same(h)) {
+          id = known.ids.result[i];
+          break;
+        }
+      }
+      if (!id) {
+        id = Math.random().toString(36).slice(2, 10);
+        await stored("readwrite", (s) => s.put(handle, id));
+      }
+    } catch (e) {
+      id = id || Math.random().toString(36).slice(2, 10);
+    }
+    kept.set(id, handle);
     return id;
   }
 
-  async function handle(id) {
-    const d = await db();
-    return new Promise((resolve, reject) => {
-      const get = d.transaction(STORE).objectStore(STORE).get(id);
-      get.onsuccess = () => resolve(get.result || null);
-      get.onerror = () => reject(get.error);
-    });
-  }
+  const handle = async (id) => kept.get(id) || (await stored("readonly", (s) => s.get(id))) || null;
 
   async function permitted(h, mode) {
     const options = { mode };
@@ -81,15 +109,18 @@
     return [{ description, accept: { "application/octet-stream": extensions.map((e) => "." + e) } }];
   }
 
-  // Each file the page read or wrote, by id, as it was then: its handle,
-  // the time it last changed and its size. A save over a file that something
-  // else wrote since (another tab, another program) leaves it as it is
-  // unless it replaces it (beginSave, endSave).
+  // Each project's file the page opened or wrote, by id, as it was then: its
+  // handle, the time it last changed and its size. A save over a file that
+  // something else wrote since (another tab, another program) leaves it as it
+  // is unless it replaces it (beginSave, endSave). `found`: each file as it
+  // was last read. It counts once the app opened what was read (opened): the
+  // file of the open project may be picked again and then not be opened.
   const seen = new Map();
+  const found = new Map();
 
-  async function note(id, h) {
+  async function note(id, h, marks = seen) {
     const file = await h.getFile();
-    seen.set(id, { handle: h, modified: file.lastModified, size: file.size });
+    marks.set(id, { handle: h, modified: file.lastModified, size: file.size });
     return file;
   }
 
@@ -110,7 +141,7 @@
   }
 
   async function read(id, h) {
-    const file = await note(id, h);
+    const file = await note(id, h, found);
     return { id, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
   }
 
@@ -120,11 +151,20 @@
     await w.close();
   }
 
+  const why = (e) => String((e && e.message) || e);
+
   // An aborted picker answers null; other failures reject with their message.
   const quiet = (e) => {
     if (e && e.name === "AbortError") return null;
-    throw String((e && e.message) || e);
+    throw why(e);
   };
+
+  // The bytes of one file of several (`get` gives the file), or why it
+  // could not be read: the others are read all the same.
+  const bytesOf = (get) =>
+    get()
+      .then((file) => file.arrayBuffer())
+      .then((buffer) => new Uint8Array(buffer), why);
 
   const supported = () => typeof window.showOpenFilePicker === "function";
 
@@ -135,11 +175,12 @@
     return lower.endsWith(".dat") && !lower.includes(".spline.");
   };
 
-  // The airfoil files of a picked folder (not its subfolders): [[name, bytes], ...].
+  // The airfoil files of a picked folder (not its subfolders):
+  // [[name, bytes or why not], ...].
   async function airfoilsIn(folder) {
     const files = [];
     for await (const [name, h] of folder.entries()) {
-      if (h.kind === "file" && isAirfoil(name)) files.push([name, new Uint8Array(await (await h.getFile()).arrayBuffer())]);
+      if (h.kind === "file" && isAirfoil(name)) files.push([name, await bytesOf(() => h.getFile())]);
     }
     return files;
   }
@@ -149,7 +190,7 @@
   // folder can be reached only during the drop event, so each folder of a
   // drop is read here as it is dropped (before egui's own listener, on the
   // canvas), and the app takes them with the files (takeDroppedFolders):
-  // [[name, promise of [[name, bytes], ...]], ...].
+  // [[name, promise of [[name, bytes or why not], ...]], ...].
   let droppedFolders = [];
 
   async function airfoilsOfEntry(folder) {
@@ -162,8 +203,7 @@
     }
     const files = [];
     for (const e of entries) {
-      const file = await new Promise((resolve, reject) => e.file(resolve, reject));
-      files.push([e.name, new Uint8Array(await file.arrayBuffer())]);
+      files.push([e.name, await bytesOf(() => new Promise((resolve, reject) => e.file(resolve, reject)))]);
     }
     return files;
   }
@@ -179,7 +219,7 @@
         const entry = item.kind === "file" && typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null;
         if (entry && entry.isDirectory) {
           const read = airfoilsOfEntry(entry).catch((e) => {
-            throw String((e && e.message) || e);
+            throw why(e);
           });
           // A drop the app does not take (a fit runs) leaves no unhandled failure.
           read.catch(() => {});
@@ -210,7 +250,7 @@
   let lastFolder = 0;
 
   function stop(save, e) {
-    if (!save.state) save.state = e && e.name === "AbortError" ? "cancelled" : String((e && e.message) || e);
+    if (!save.state) save.state = e && e.name === "AbortError" ? "cancelled" : why(e);
     return null;
   }
 
@@ -319,9 +359,9 @@
       }
       // Why it failed, and the name of a file the picker chose, which is
       // left empty: { why, emptied } (crate::web says both).
-      const failed = (why) => {
+      const failed = (reason) => {
         const emptied = leftEmpty(save);
-        return emptied ? { why, emptied } : why;
+        return emptied ? { why: reason, emptied } : reason;
       };
       return save.chain.then(async (w) => {
         if (!w) {
@@ -337,7 +377,7 @@
         try {
           await w.close();
         } catch (e) {
-          throw failed(String((e && e.message) || e));
+          throw failed(why(e));
         }
         await note(save.id, save.handle).catch(() => seen.delete(save.id));
         return { id: save.id, name: save.name };
@@ -366,19 +406,22 @@
         .then(async ([h]) => read(await keep(h), h))
         .catch(quiet),
 
-    // Several files: [{ id, name, bytes }, ...] or null.
+    // Several files: [{ id, name, bytes or why not }, ...] or null.
     openMany: (description, extensions) =>
       window
         .showOpenFilePicker({ id: "airfoils", multiple: true, types: types(description, extensions) })
         .then(async (handles) => {
           const files = [];
-          for (const h of handles) files.push(await read(await keep(h), h));
+          for (const h of handles) {
+            const id = await keep(h);
+            files.push({ id, name: h.name, bytes: await bytesOf(() => note(id, h, found)) });
+          }
           return files;
         })
         .catch(quiet),
 
-    // A folder of airfoils: { name, files: [[name, bytes], ...] } (its
-    // airfoil files, not its subfolders') or null.
+    // A folder of airfoils: { name, files: [[name, bytes or why not], ...] }
+    // (its airfoil files, not its subfolders') or null.
     openFolder: () =>
       window
         .showDirectoryPicker({ id: "airfoils", mode: "read" })
@@ -392,12 +435,32 @@
       return folders;
     },
 
-    // The file of a recent-files entry: { id, name, bytes } or null.
+    // The file of a recent-files entry: { id, name, bytes }, or null where
+    // it is gone; not allowed or not readable, it rejects with why.
     reopen: async (id) => {
-      const h = await handle(id);
-      if (!h || !(await permitted(h, "read"))) return null;
-      return read(id, h).catch(() => null);
+      try {
+        const h = await handle(id);
+        if (!h) return null;
+        if (!(await permitted(h, "read"))) throw "the browser did not allow reading " + h.name;
+        return await read(await keep(h), h);
+      } catch (e) {
+        if (e && e.name === "NotFoundError") return null;
+        throw why(e);
+      }
     },
+
+    // The app opened the project of the file `id` as it was last read.
+    opened: (id) => {
+      if (found.has(id)) seen.set(id, found.get(id));
+    },
+
+    // Forgets the stored handles of the files not among `ids`, the recent
+    // files; those this page gave the app keep working in it.
+    forgetOthers: (ids) =>
+      stored("readwrite", (s) => {
+        const keys = s.getAllKeys();
+        keys.onsuccess = () => keys.result.filter((id) => !ids.includes(id) && !kept.has(id)).forEach((id) => s.delete(id));
+      }).catch(() => {}),
 
     // A folder to save files into: { id, name, names: [name, ...] } (what
     // is in it already) or null. Its handle is kept for this page alone,
@@ -423,7 +486,7 @@
         try {
           await write(await folder.getFileHandle(name, { create: true }), text);
         } catch (e) {
-          failed.push([name, String((e && e.message) || e)]);
+          failed.push([name, why(e)]);
         }
       }
       return failed;
