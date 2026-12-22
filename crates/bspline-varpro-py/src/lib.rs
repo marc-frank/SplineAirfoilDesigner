@@ -15,7 +15,7 @@ use pyo3::exceptions::{PyUserWarning, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use varpro::{
-    airfoil, chain, diagnostics, export, mixing, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Observer,
+    airfoil, chain, diagnostics, export, mixing, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Observer, Parameters,
     ToleranceOptions, Vec2,
 };
 
@@ -108,6 +108,23 @@ impl ContinuityArg {
 enum CountsArg {
     All(usize),
     Each(Vec<usize>),
+}
+
+/// Where every point starts on the chain: one value per point, or one list
+/// per section.
+#[derive(FromPyObject)]
+enum ParametersArg {
+    Chain(Vec<f64>),
+    Sections(Vec<Vec<f64>>),
+}
+
+impl From<ParametersArg> for Parameters {
+    fn from(given: ParametersArg) -> Self {
+        match given {
+            ParametersArg::Chain(u) => Parameters::Chain(u),
+            ParametersArg::Sections(local) => Parameters::Sections(local),
+        }
+    }
 }
 
 fn placement(knots: &str) -> PyResult<KnotPlacement> {
@@ -568,11 +585,15 @@ fn chain_options(
 /// unit and means the same at any scale, knots, control-point count and
 /// number of points. It measures how the curve is run as well as its
 /// shape, so it is not the geometric bending of the curve.
+/// `initial_parameters` is where the points start on the curve (by default
+/// their centripetal parameters): one list per section, each from 0 to 1,
+/// or one list for the chain, from 0 to the number of sections, in which a
+/// point two sections share has one value.
 #[pyfunction]
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),
     smoothing = 5e-12, knots = "uniform", fix_junctions = true, fix_ends = true,
-    max_nfev = None, min_knot_gap = 0.05,
+    max_nfev = None, min_knot_gap = 0.05, initial_parameters = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fit(
@@ -587,6 +608,7 @@ fn fit(
     fix_ends: bool,
     max_nfev: Option<usize>,
     min_knot_gap: f64,
+    initial_parameters: Option<ParametersArg>,
 ) -> PyResult<Fit> {
     let sections = to_sections(sections);
     let counts = match control_points {
@@ -598,6 +620,7 @@ fn fit(
         knot_placement: placement(knots)?,
         max_nfev,
         min_knot_gap,
+        initial_parameters: initial_parameters.map(Parameters::from),
         ..FitOptions::default()
     };
     let inner = Signals::watch(py, |signals| varpro::fit(&sections, &counts, degree, &options, signals))?;
@@ -620,7 +643,7 @@ fn fit(
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),
     smoothing = 5e-16, knots = "free", initial_control_points = None, max_control_points = None,
-    fix_junctions = true, fix_ends = true, min_knot_gap = 0.05,
+    fix_junctions = true, fix_ends = true, min_knot_gap = 0.05, initial_parameters = None,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn fit_to_tolerance(
@@ -636,6 +659,7 @@ fn fit_to_tolerance(
     fix_junctions: bool,
     fix_ends: bool,
     min_knot_gap: f64,
+    initial_parameters: Option<ParametersArg>,
 ) -> PyResult<Fit> {
     let sections = to_sections(sections);
     let defaults = ToleranceOptions::default();
@@ -645,6 +669,7 @@ fn fit_to_tolerance(
         initial_control_points,
         max_control_points,
         min_knot_gap,
+        initial_parameters: initial_parameters.map(Parameters::from),
         ..defaults
     };
     let inner = Signals::watch(py, |signals| varpro::fit_to_tolerance(&sections, tolerance, degree, &options, signals))?;
