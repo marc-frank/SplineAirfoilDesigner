@@ -12457,14 +12457,16 @@ fn the_log_has_its_keys_tokens_and_columns() {
     assert_eq!(h.state().settings.control_points.value.value, 10, "run 2's settings");
     // Columns: hidden (and kept), the Run column never; the first order.
     let tolerance = crate::runs::column_named("Tolerance").unwrap();
-    h.state_mut().set_column_hidden(tolerance, true);
-    h.state_mut().set_column_hidden(crate::runs::RUN_COLUMN, true);
+    let app = h.state_mut();
+    app.explorer.grid.set_hidden(&mut app.store, tolerance, true);
+    app.explorer.grid.set_hidden(&mut app.store, crate::runs::RUN_COLUMN, true);
     h.run_steps(2);
     let shown: Vec<usize> = h.state().explorer.grid.sections.iter().map(|(c, _)| *c).collect();
     assert!(!shown.contains(&tolerance) && shown.first() == Some(&crate::runs::RUN_COLUMN), "{shown:?}");
     assert_eq!(h.state().store.string("explorer/hidden", ""), "Tolerance");
-    h.state_mut().explorer.grid.order.reverse();
-    h.state_mut().reset_column_order();
+    let app = h.state_mut();
+    app.explorer.grid.order.reverse();
+    app.explorer.grid.reset_order(&mut app.store);
     assert_eq!(h.state().explorer.grid.order, crate::runs::default_order());
     // The Columns view's Only differences hides the rows that agree (Degree).
     h.state_mut().set_log_view(1);
@@ -18813,4 +18815,67 @@ fn whether_one_sections_junctions_are_fitted_makes_no_second_run() {
     let mut points: Vec<[f64; 2]> = h.state().projects.runs().iter().map(|r| [r.spline_config.num_sections as f64, r.result.rms_deviation()]).collect();
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     assert_eq!(h.state().comparison.points, points);
+}
+
+/// The menu Shown columns ends inside the window, however low that is, both
+/// from the Runs menu and from a column head's: its list scrolls, and Reset
+/// column order under it is always in view and can be clicked (review
+/// finding 326).
+#[test]
+fn shown_columns_ends_inside_a_low_window() {
+    let mut h = small_project(1366.0, 768.0);
+    let date = crate::runs::column_named("Date").unwrap();
+    for size in [egui::vec2(1366.0, 768.0), egui::vec2(911.0, 512.0), egui::Vec2::from(crate::theme::size::MIN_WINDOW)] {
+        h.set_size(size);
+        h.run_steps(4);
+        for from_head in [false, true] {
+            let open = |h: &mut Harness<'static, App>| {
+                if from_head {
+                    let head = h.state().explorer.grid.sections[1].1;
+                    right_click_at(h, head.left_center() + egui::vec2(12.0, 0.0));
+                } else {
+                    key(h, egui::Key::R, egui::Modifiers::ALT);
+                }
+                h.run_steps(3);
+                let entry = rects_of(h, "Shown columns")[0].center();
+                click_at(h, entry.x, entry.y);
+                h.run_steps(8);
+            };
+            let said = format!("{size:?}, from a head: {from_head}");
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            // The last of the columns, scrolled to, hides.
+            open(&mut h);
+            let last = |h: &Harness<'static, App>| rects_of(h, "Reset column order").into_iter().max_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+            let over = last(&h).center() - egui::vec2(0.0, 3.0 * crate::theme::size::CONTROL_HEIGHT);
+            hover_at(&mut h, over);
+            for _ in 0..30 {
+                h.input_mut().events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, -3.0),
+                    modifiers: Default::default(),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                });
+                h.run_steps(2);
+            }
+            h.run_steps(30);
+            shot(&mut h, &format!("shown_columns_{}_{from_head}", size.y));
+            // (The log's own head of the column has the name too.)
+            let item = rects_of(&h, "Date").into_iter().find(|r| (r.height() - crate::theme::size::CONTROL_HEIGHT).abs() < 0.5).expect("the item");
+            assert!(window.contains_rect(item), "{said}: Date at {item:?}");
+            click_at(&mut h, item.center().x, item.center().y);
+            h.run_steps(3);
+            assert!(h.state().explorer.grid.hidden.contains(&date), "{said}");
+            let app = h.state_mut();
+            app.explorer.grid.set_hidden(&mut app.store, date, false);
+            app.explorer.grid.order.reverse();
+            // Reset column order.
+            open(&mut h);
+            let reset = last(&h);
+            assert!(window.contains_rect(reset), "{said}: Reset column order at {reset:?}");
+            click_at(&mut h, reset.center().x, reset.center().y);
+            h.run_steps(3);
+            assert_eq!(h.state().explorer.grid.order, crate::runs::default_order(), "{said}");
+        }
+    }
 }

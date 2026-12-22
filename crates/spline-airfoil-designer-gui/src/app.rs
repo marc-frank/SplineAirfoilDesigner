@@ -1585,35 +1585,12 @@ impl App {
         self.submenu(ui, p, &m, entries[13].0, None, Self::shown_columns_menu);
     }
 
-    /// Runs > Shown columns: each column shown or hidden, and their first order.
+    /// Runs > Shown columns, of the log or in Mixing of the list of the mixes.
     fn shown_columns_menu(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let mixing = self.mode == crate::mixing::Mode::Mixing;
-        let (spec, hidden) = if mixing { (self.mix.grid.spec, self.mix.grid.hidden.clone()) } else { (self.explorer.grid.spec, self.explorer.grid.hidden.clone()) };
-        let order = (spec.order)();
-        let names: Vec<String> = order.iter().map(|&c| (spec.label)(c).replace('&', "&&")).collect();
-        let reset = crate::i18n::s("menu-reset-column-order");
-        let mut entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
-        entries.push((reset, ""));
-        let m = MenuLayout::of(ui, &entries);
-        for (k, &c) in order.iter().enumerate() {
-            let shows = !hidden.contains(&c);
-            let always = (c == crate::runs::RUN_COLUMN).then_some(crate::i18n::s("window-run-column-always"));
-            if m.item_check(ui, &p, entries[k], always, Some(shows)) {
-                if mixing {
-                    self.mix.grid.set_hidden(&mut self.store, c, shows);
-                } else {
-                    self.set_column_hidden(c, shows);
-                }
-            }
-        }
-        menu_separator(ui);
-        if m.item(ui, &p, (reset, ""), true, None) {
-            if mixing {
-                self.mix.grid.reset_order(&mut self.store);
-            } else {
-                self.reset_column_order();
-            }
+        if self.mode == crate::mixing::Mode::Mixing {
+            self.mix.grid.shown_columns_menu(ui, &self.palette, &mut self.store);
+        } else {
+            self.explorer.grid.shown_columns_menu(ui, &self.palette, &mut self.store);
         }
     }
 
