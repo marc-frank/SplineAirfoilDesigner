@@ -78,8 +78,6 @@ actions-airfoil-status =
         [aligned] , ausgerichtet: { $points }
        *[none] : { $points }
     }
-# Dasselbe für ein Statusverb anderer Form, wie es ist.
-actions-airfoil-status-other = { $action } { $name }{ $how }: { $points }
 actions-opened-project =
     { $name } mit { $airfoils ->
         [one] { $airfoils } Profil

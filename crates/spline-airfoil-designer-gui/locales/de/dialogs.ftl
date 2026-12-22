@@ -20,34 +20,6 @@ dialogs-load = Laden
 dialogs-airfoil-not-loaded = Abgebrochen: Das Profil wurde nicht geladen
 dialogs-airfoils-not-loaded = Abgebrochen: Die Profile wurden nicht geladen
 
-# Was die Statuszeile nach dem Verb sagt, wenn ein Profil geladen wird.
-# $corrections: none, as-read, its, all, some ($made von $all);
-# $placed: none, aligned. Nie beide none.
-dialogs-load-how =
-    { $corrections ->
-        [as-read]
-            { $placed ->
-                [aligned] ohne Korrekturen, ausgerichtet
-               *[none] ohne Korrekturen
-            }
-        [its]
-            { $placed ->
-                [aligned] mit der Korrektur, ausgerichtet
-               *[none] mit der Korrektur
-            }
-        [all]
-            { $placed ->
-                [aligned] mit allen { $all } Korrekturen, ausgerichtet
-               *[none] mit allen { $all } Korrekturen
-            }
-        [some]
-            { $placed ->
-                [aligned] mit { $made } von { $all } Korrekturen, ausgerichtet
-               *[none] mit { $made } von { $all } Korrekturen
-            }
-       *[none] ausgerichtet
-    }
-
 dialogs-align = Normieren und an Daten ausrichten
 dialogs-align-tip =
     Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
