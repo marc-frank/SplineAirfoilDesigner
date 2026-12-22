@@ -33,7 +33,8 @@ pub struct View {
     glide: Option<Glide>,
     /// Data bounds to show on the next frame, padded for the plot's size.
     pending: Option<PlotBounds>,
-    /// Bounds to show on the next frame as they are (a view put back).
+    /// Bounds to show on the next frame as they are (a view put back, or
+    /// zoomed to a place).
     exact: Option<PlotBounds>,
     /// Fit the range to the data when it changes, until the user zooms or pans.
     pub follow: bool,
@@ -66,7 +67,9 @@ pub struct View {
     pub box_select: bool,
     /// A box is being drawn (it goes on if Shift is let go): no pan.
     pub boxing: bool,
-    /// The span the view showed when last autoscaled: how far it is zoomed.
+    /// The width of the autoscaled view: as last drawn, and for other data
+    /// since as much wider or narrower as they are. How far the view is
+    /// zoomed is told against it.
     auto_span: Option<f64>,
     /// The zoom readout beside the autoscale icon, as last drawn.
     #[cfg(test)]
@@ -138,7 +141,6 @@ impl View {
             clear_below: self.clear_below,
             box_select: self.box_select,
             clear_bottom: self.clear_bottom,
-            auto_span: self.auto_span,
             ..View::default()
         };
     }
@@ -147,10 +149,18 @@ impl View {
     pub fn fit(&mut self, bounds: Option<PlotBounds>) {
         if let Some(b) = bounds {
             self.pending = Some(b);
-            self.home = Some(b);
+            self.set_home(b);
         }
         self.glide = None;
         self.moved = false;
+    }
+
+    /// The data's bounds are `home`: autoscale shows them, in a view wider
+    /// or narrower as they are.
+    fn set_home(&mut self, home: PlotBounds) {
+        let grown = self.home.map(|b| home.width() / b.width());
+        self.auto_span = self.auto_span.zip(grown).map(|(span, grown)| span * grown).filter(|w| w.is_finite() && *w > 0.0);
+        self.home = Some(home);
     }
 
     /// Whether the view is fitted to its data on the next frame.
@@ -161,8 +171,8 @@ impl View {
 
     /// Other data, with the view held where it is: autoscale shows `bounds`.
     pub fn hold(&mut self, bounds: Option<PlotBounds>) {
-        if bounds.is_some() {
-            self.home = bounds;
+        if let Some(b) = bounds {
+            self.set_home(b);
         }
         self.follow = false;
         self.glide = None;
@@ -1791,35 +1801,35 @@ impl MainPlot {
     }
 
     /// Zooms the profile to a window `share` of the chord wide round data
-    /// point `i`'s place on the curve (as tall as the plot's shape makes
-    /// it).
+    /// point `i`'s place on the curve.
     pub fn show_place(&mut self, i: usize, share: f64) {
         let chord = self.chord.map_or(1.0, |(a, b)| (a - b).norm());
         let at = self.point_of(i);
-        let half = share * chord / 2.0;
-        let frame = self.drawn.transform.map(|t| *t.frame()).filter(|f| f.width() > 0.0);
-        let tall = half * frame.map_or(0.3, |f| f64::from(f.height() / f.width()));
-        self.view.pending = Some(PlotBounds::from_min_max([at.x - half, at.y - tall], [at.x + half, at.y + tall]));
-        self.view.follow = false;
-        // A view asked for: kept as the user's.
-        self.view.moved = true;
-        self.view.glide = None;
+        self.zoom_to(at, share * chord);
     }
 
     /// Z: the view `share` of the autoscaled width, centred on data point
-    /// `i` (as tall as the plot's shape makes it); the bounds it shows.
+    /// `i`; the bounds it shows.
     pub fn zoom_on(&mut self, i: usize, share: f64) -> Option<PlotBounds> {
         let at = *self.data.get(i)?;
-        let home = self.view.home.map(|b| b.width().abs()).filter(|w| *w > 0.0).unwrap_or(1.0);
-        let half = home * share / 2.0;
+        // Never drawn, the data's own width.
+        let home = self.view.home.map(|b| b.width()).filter(|w| *w > 0.0);
+        let whole = self.view.auto_span.or(home).unwrap_or(1.0);
+        Some(self.zoom_to(at, share * whole))
+    }
+
+    /// Shows a window `width` wide, as tall as the plot's shape makes it,
+    /// with `at` in its middle, or under a floating notice in the middle of
+    /// the part the notice leaves free; its bounds. A view asked for: kept
+    /// as the user's.
+    fn zoom_to(&mut self, at: Vec2, width: f64) -> PlotBounds {
         let frame = self.drawn.transform.map(|t| *t.frame()).filter(|f| f.width() > 0.0);
-        let tall = half * frame.map_or(0.3, |f| f64::from(f.height() / f.width()));
-        let bounds = PlotBounds::from_min_max([at.x - half, at.y - tall], [at.x + half, at.y + tall]);
-        self.view.pending = Some(bounds);
-        self.view.follow = false;
-        self.view.moved = true;
-        self.view.glide = None;
-        Some(bounds)
+        let per_width = |points: f32| frame.map(|f| f64::from(points / f.width()));
+        let height = width * frame.and_then(|f| per_width(f.height())).unwrap_or(0.3);
+        let middle = at.y + width * per_width(self.view.clear_top).unwrap_or(0.0) / 2.0;
+        let bounds = PlotBounds::from_min_max([at.x - width / 2.0, middle - height / 2.0], [at.x + width / 2.0, middle + height / 2.0]);
+        self.put_back(Some(bounds));
+        bounds
     }
 
     /// The view as it is, to put back: none while it follows the data.
@@ -1830,7 +1840,8 @@ impl MainPlot {
         self.drawn.transform.map(|t| *t.bounds())
     }
 
-    /// Puts back a view [`Self::view_back`] took.
+    /// Shows the view `back` ([`Self::view_back`] took it) as it is; none,
+    /// the autoscaled one.
     pub fn put_back(&mut self, back: Option<PlotBounds>) {
         match back {
             None => self.view.autoscale(),

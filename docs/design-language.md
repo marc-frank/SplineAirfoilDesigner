@@ -171,8 +171,9 @@ window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the
 Points tab) still work, so picking a point leaves them in reach.
 Z (from the log, the profile or the trace) zooms the profile to the
 shown run's worst point, a twentieth of the autoscaled width wide, and
-the trace to the stations inside that view; the worst point's target
-shows while so zoomed. A second Z puts both views back as they were.
+the trace to the stations inside that view; the worst point stands in the
+middle of the plot, or of the part a floating notice leaves free, and its
+target shows while so zoomed. A second Z puts both views back as they were.
 The mouse has the same way: on the worst point's target the pointer is a
 hand ("Click, or press Z, to zoom to the worst point; Z again goes back")
 and a click zooms there. Zoomed with the worst point out of view, a
@@ -900,8 +901,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   half). It never pushes the plot: the
   frame and axes stay, and the profile's automatic range keeps the
   notice's band clear above the airfoil (`View::clear_below`), so it
-  covers none of the curve. A view the user zoomed or panned (or Show the
-  point) is theirs; its autoscale keeps the band clear. The plot's key
+  covers none of the curve. A view the user zoomed or panned (or Z or Show
+  the point) is theirs; its autoscale keeps the band clear. The plot's key
   and the worst point's callout keep off the notice.
 - **An adjustment note**: where the rules that keep the curve fittable
   change a field beyond the user's edit, a Micro pencil note under that
