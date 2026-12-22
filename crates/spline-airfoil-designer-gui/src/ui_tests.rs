@@ -10591,6 +10591,41 @@ fn a_sections_sweep_from_one_keeps_the_junction_controls() {
     assert!(two.optimization_config.optimize_le_position);
 }
 
+/// Up, Down and the wheel step from the number just typed, as a click on
+/// a chevron does, within the field's range; a text that is no number
+/// goes, and the value is stepped (review finding 68).
+#[test]
+fn keys_and_wheel_step_from_the_number_typed() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    #[cfg(windows)]
+    crate::windows_wheel::set_scroll_lines(&h.ctx, 1);
+    let count = |h: &Harness<'static, App>| h.state().settings.control_points.value.value;
+    for (text, key_pressed, want) in [("20", egui::Key::ArrowUp, 21), ("30", egui::Key::ArrowDown, 29), ("abc", egui::Key::ArrowUp, 30)] {
+        type_over(&mut h, "Control points", text);
+        key(&mut h, key_pressed, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(count(&h), want, "{text}");
+        let field = settings_control(&h, "Control points");
+        assert_eq!(field_text(&h, field.left_center() + egui::vec2(30.0, 0.0)), (want.to_string(), true));
+    }
+    type_over(&mut h, "Control points", "40");
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 1.0),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(2);
+    assert_eq!(count(&h), 41, "the wheel");
+    // The number typed is one step with the key's.
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(count(&h), 10);
+}
+
 /// Saves the settings column's head row and state line when
 /// `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
 fn head_shot(h: &mut Harness<'static, App>, name: &str) {
