@@ -121,14 +121,6 @@ impl PlainTable<'_> {
 
         let scope = ui.scope_id();
         let row_id = move |i: usize| scope.with((id, "row", i));
-        // The row with the keys keeps the arrows from moving the focus.
-        let take_keys = |ui: &Ui, i: usize| {
-            let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
-            ui.memory_mut(|m| {
-                m.request_focus(row_id(i));
-                m.set_focus_lock_filter(row_id(i), filter);
-            });
-        };
         let mut moved = None;
         if rows > 0 && ui.memory(|m| m.has_focus(row_id(current))) {
             let (last, page) = (rows - 1, ((view / ROW).floor() as usize).max(1));
@@ -156,7 +148,13 @@ impl PlainTable<'_> {
             if let (true, Some(checks)) = (space, &mut checks) {
                 checks.checked[current] = !checks.checked[current];
             }
-            take_keys(ui, moved.unwrap_or(current));
+            if let Some(to) = moved {
+                ui.memory_mut(|m| {
+                    m.request_focus(row_id(to));
+                    // An arrow moves egui's focus too: not from here.
+                    m.move_focus(egui::FocusDirection::None);
+                });
+            }
         }
         let (current, selected) = (moved.unwrap_or(current), selected || moved.is_some());
 
@@ -197,7 +195,7 @@ impl PlainTable<'_> {
             }
         });
         if let Some(i) = clicked {
-            take_keys(ui, i);
+            ui.memory_mut(|m| m.request_focus(row_id(i)));
         }
         ui.painter().rect_stroke(outline, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         // With the keys, the row's outline in the edge grey, as a field's,
