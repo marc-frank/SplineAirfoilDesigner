@@ -359,7 +359,7 @@ impl ReadReport {
     }
 
     /// How it loads with the corrections chosen and the alignment.
-    fn loading(&self) -> Loading {
+    pub(crate) fn loading(&self) -> Loading {
         Loading { origin: self.origin, made: self.accept.iter().filter(|a| **a).count(), all: self.accept.len(), aligned: self.align }
     }
 }
@@ -403,6 +403,8 @@ pub struct LoadMany {
     /// The list's rows and the widths of its columns, made once: the
     /// files do not change while the window is open.
     list: Option<FileList>,
+    /// The line under the list ([`Self::told`]), made once too.
+    told: Option<String>,
 }
 
 /// The rows of the load window's list, and the widths of its points and
@@ -428,7 +430,9 @@ impl LoadMany {
     /// The window for `files`, every one aligned to its data or none.
     pub fn new(files: Vec<Result<ReadReport, Unread>>, align: bool) -> Self {
         let files = files.into_iter().map(|f| f.map(|r| r.aligned(align))).collect();
-        LoadMany { files, selected: 0, align, column: 0.0, list: None }
+        let mut many = LoadMany { files, selected: 0, align, column: 0.0, list: None, told: None };
+        many.told = many.told();
+        many
     }
 
     /// How many of the files were read: the airfoils Load loads.
@@ -457,6 +461,21 @@ impl LoadMany {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn report_mut(&mut self) -> Option<&mut ReadReport> {
         self.files.get_mut(self.selected).and_then(|f| f.as_mut().ok())
+    }
+
+    /// How many of the files have mistakes and how many were not read, of
+    /// the whole list, which may be longer than what shows of it: "3 files
+    /// have mistakes, 1 was not read"; nothing where neither.
+    fn told(&self) -> Option<String> {
+        let mistakes = self.files.iter().filter(|f| f.as_ref().is_ok_and(|r| !r.findings().is_empty())).count();
+        let unread = self.files.len() - self.readable();
+        let id = match (mistakes, unread) {
+            (0, 0) => return None,
+            (_, 0) => "dialogs-files-with-mistakes",
+            (0, _) => "dialogs-files-not-read",
+            _ => "dialogs-files-with-mistakes-and-not-read",
+        };
+        Some(i18n::tf(id, &[("mistakes", i18n::count(mistakes)), ("unread", i18n::count(unread))]))
     }
 
     /// The window's Load button: "Load 3 airfoils".
@@ -2222,10 +2241,10 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     const PREVIEW_MAX: f32 = 280.0;
     report.place();
     // The note under the preview (two lines), the box and the note on the
-    // chord (with several files the box last, a gap before it), then the
-    // buttons.
+    // chord (with several files the box last, before it the line on all the
+    // files and a gap), then the buttons.
     let note_height = 2.0 * typeface::MICRO_LINE;
-    let apart = if alone { 0.0 } else { size::INSET };
+    let apart = if alone { 0.0 } else { ui.spacing().item_spacing.y + typeface::MICRO_LINE + size::INSET };
     let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE + apart;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
     if report.has_mistakes() {
@@ -2337,8 +2356,8 @@ fn chord_words(points: &[Vec2]) -> String {
 /// The body of the load window for several files: the list at the left, as
 /// tall as the column beside it; in that column the file selected as the
 /// load window shows one file (what was read, its mistakes, its preview,
-/// its chord), or why it could not be read. Under both, the box that aligns
-/// every file.
+/// its chord), or why it could not be read. Under both, how many files have
+/// mistakes and how many were not read, and the box that aligns every file.
 fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u64) {
     // The list keeps 6 rows under its head at least.
     let least = size::CONTROL_HEIGHT + 6.0 * size::ROW_HEIGHT;
@@ -2379,6 +2398,9 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
     if column > many.column + 0.5 {
         many.column = column;
         ui.ctx().request_repaint();
+    }
+    if let Some(told) = &many.told {
+        muted(ui, p, told);
     }
     group_gap(ui);
     align_row(ui, p, &mut many.align, i18n::s("dialogs-align-all"), i18n::s("dialogs-align-all-tip"));

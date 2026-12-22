@@ -54,7 +54,14 @@ actions-loaded-airfoils =
         [aligned] geladen, ausgerichtet
        *[none] geladen
     }
-# $status: actions-loaded-airfoils.
+# $status: actions-loaded-airfoils; $corrected der $count geladenen
+# Profile mit Korrekturen.
+actions-loaded-corrected =
+    { $status }, { $count ->
+        [one] korrigiert
+       *[other] davon { $corrected } korrigiert
+    }
+# $status: actions-loaded-airfoils oder actions-loaded-corrected.
 actions-loaded-some-unread = { $status } | { $count ->
         [one] { $count } konnte nicht gelesen werden
        *[other] { $count } konnten nicht gelesen werden

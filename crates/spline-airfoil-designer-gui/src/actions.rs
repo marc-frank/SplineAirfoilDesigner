@@ -968,31 +968,41 @@ impl App {
     /// read, with its own corrections checked, joins the project (one it
     /// holds already is not added twice), aligned to its data with `align`,
     /// and the first is shown with its latest fit. "Loaded 3 airfoils,
-    /// aligned | 1 could not be read"; the message log says why of each.
+    /// aligned, 2 of them corrected | 1 could not be read"; the message log
+    /// names each one corrected, and says why of each not read.
     pub fn load_many(&mut self, files: Vec<std::result::Result<ReadReport, Unread>>, align: bool) {
-        let mut failed = 0;
+        // The log keeps the latest messages: the errors after the rest.
+        let (mut corrected, mut failed) = (Vec::new(), Vec::new());
         let (mut outlines, mut paths) = (Vec::new(), Vec::new());
         for file in files {
             let mut r = match file {
                 Ok(r) => r,
                 Err(unread) => {
-                    failed += 1;
-                    self.log_error(unread.reason);
+                    failed.push(unread.reason);
                     continue;
                 }
             };
+            r.align = align;
             let (coords, precision) = r.take_loads();
             let outline = Outline { coordinates: coords, filename: std::mem::take(&mut r.filename), name: std::mem::take(&mut r.name), precision };
             match outline.cut(1) {
                 Ok(_) => {
+                    if r.accept.contains(&true) {
+                        let points = tf("actions-points", &[("points", count(outline.coordinates.len()))]);
+                        corrected.push(airfoil_status(r.loading(), outline.display_name(), &points));
+                    }
                     outlines.push(outline);
                     paths.push(std::mem::take(&mut r.path));
                 }
-                Err(e) => {
-                    failed += 1;
-                    self.log_error(cannot_cut(&outline, &e.0));
-                }
+                Err(e) => failed.push(cannot_cut(&outline, &e.0)),
             }
+        }
+        for text in &corrected {
+            self.messages.add(text, crate::messages::Kind::Ordinary);
+        }
+        let unread = failed.len();
+        for reason in failed {
+            self.log_error(reason);
         }
         let keys = self.add_outlines(outlines, &paths);
         if align {
@@ -1011,9 +1021,12 @@ impl App {
                 self.show_run(&run);
             }
         }
-        let status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", if align { "aligned" } else { "none" }.into())]);
-        if failed > 0 {
-            let status = tf("actions-loaded-some-unread", &[("status", status.into()), ("count", count(failed))]);
+        let mut status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", if align { "aligned" } else { "none" }.into())]);
+        if !corrected.is_empty() {
+            status = tf("actions-loaded-corrected", &[("status", status.into()), ("count", count(loaded)), ("corrected", count(corrected.len()))]);
+        }
+        if unread > 0 {
+            let status = tf("actions-loaded-some-unread", &[("status", status.into()), ("count", count(unread))]);
             self.fail_after_logged(status);
         } else {
             self.set_status(status);
@@ -2895,6 +2908,8 @@ mod i18n_tests {
         );
         assert_eq!(tf("actions-loaded-airfoils", &[("count", count(3)), ("placed", "aligned".into())]), "Loaded 3 airfoils, aligned");
         assert_eq!(tf("actions-loaded-airfoils", &[("count", count(1)), ("placed", "none".into())]), "Loaded 1 airfoil");
+        let corrected = |loaded, corrected| tf("actions-loaded-corrected", &[("status", "Loaded".into()), ("count", count(loaded)), ("corrected", count(corrected))]);
+        assert_eq!((corrected(24, 3), corrected(1, 1)), ("Loaded, 3 of them corrected".to_string(), "Loaded, corrected".to_string()));
         for (changes, tail) in [(0, ""), (1, ". The message log lists the change its import made."), (2, ". The message log lists the changes its import made.")] {
             let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", plain(changes))]);
             assert_eq!(opened, format!("Opened a.splineairfoil with 1 airfoil and 1,200 runs{tail}"));

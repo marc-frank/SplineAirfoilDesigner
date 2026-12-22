@@ -85,6 +85,22 @@ dialogs-none-read = Keine der Dateien konnte gelesen werden
 dialogs-file = Datei
 dialogs-mistakes = Fehler
 dialogs-not-read = Nicht gelesen
+# Unter der Liste: wie viele ihrer Dateien Fehler enthalten und wie viele nicht gelesen wurden.
+dialogs-files-with-mistakes =
+    { $mistakes ->
+        [one] { $mistakes } Datei enthält Fehler
+       *[other] { $mistakes } Dateien enthalten Fehler
+    }
+dialogs-files-not-read =
+    { $unread ->
+        [one] { $unread } Datei wurde nicht gelesen
+       *[other] { $unread } Dateien wurden nicht gelesen
+    }
+dialogs-files-with-mistakes-and-not-read =
+    { dialogs-files-with-mistakes }, { $unread ->
+        [one] { $unread } wurde nicht gelesen
+       *[other] { $unread } wurden nicht gelesen
+    }
 dialogs-file-tip =
     { $source } enthält { $count ->
         [one] { $count } Punkt
