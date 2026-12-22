@@ -178,8 +178,8 @@ pub(crate) struct Grid<R> {
     /// (under the pointer, or its drop-down open), and the box.
     pub shaded: Option<(usize, Rect)>,
     /// The column whose drop-down the press of the mouse button that is
-    /// still down closed: its release on that column's glyph is the end
-    /// of that click, not a click that opens the drop-down again.
+    /// still down closed: its release on that column's glyph or token is
+    /// the end of that click, not a click that opens the drop-down again.
     pub closed_by_press: Option<usize>,
     /// Offsets a scroll bar of the table asked for: sideways, down.
     pub scroll_to: [Option<f32>; 2],
@@ -384,7 +384,13 @@ impl<R: RowKey> Grid<R> {
     /// `rect` (`Rect::NOTHING`): every click on the window is elsewhere.
     /// Whether the click was in the table, where there was one on the window.
     pub fn take_keys(&mut self, ctx: &egui::Context, rect: Rect, esc: bool) -> Option<bool> {
-        let pressed = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()));
+        let (pressed, held) = ctx.input(|i| {
+            let p = &i.pointer;
+            (p.any_pressed().then(|| p.interact_pos()), p.any_down() || p.any_released())
+        });
+        if pressed.is_some() || !held {
+            self.closed_by_press = None;
+        }
         let over = |q: egui::Pos2| ctx.layer_id_at(q).is_some_and(|layer| layer.order == egui::Order::Foreground);
         let inside = pressed.filter(|at| !at.is_some_and(over)).map(|at| at.is_some_and(|q| rect.contains(q)));
         if let Some(inside) = inside {
@@ -647,7 +653,7 @@ impl<R: RowKey> Grid<R> {
     /// heads, the overview ruler at the right. Paints their grounds.
     pub fn lay(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, inset: RunInset, profiles: bool) -> Laid {
         let (pinned, rest) = self.shown_columns();
-        self.begin_heads(ui);
+        self.begin_heads();
         // The heads on one line each where all the columns have the room so.
         let all = |w: &Widths| size::GUTTER + pinned.iter().chain(&rest).map(|&c| w.width[c]).sum::<f32>() + size::SCROLL_BAR;
         let widths = Some(self.widths(ui, list, inset, profiles, true)).filter(|w| all(w) <= area.width());
@@ -677,12 +683,9 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// Before a frame's heads are drawn: where they were is forgotten.
-    pub fn begin_heads(&mut self, ui: &Ui) {
+    pub fn begin_heads(&mut self) {
         self.sections.clear();
         self.shaded = None;
-        if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
-            self.closed_by_press = None;
-        }
     }
 
     /// After a frame's heads are drawn: a head dropped on another takes its
@@ -971,6 +974,9 @@ impl<R: RowKey> Grid<R> {
         let response = ui.interact(rect, self.spec.head_id(column), Sense::click_and_drag());
         self.sections.push((column, rect));
         let pinned = [RUN_COLUMN, AIRFOIL_COLUMN].contains(&column);
+        // Where its drop-down opens: under it, in the Columns view right of
+        // the row's name.
+        let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
         if response.dragged_by(egui::PointerButton::Primary) && !pinned {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
@@ -1025,7 +1031,6 @@ impl<R: RowKey> Grid<R> {
         if response.has_focus() {
             ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
-                let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
                 self.open_popup(column, anchor);
             }
         }
@@ -1034,27 +1039,21 @@ impl<R: RowKey> Grid<R> {
         if response.clicked() {
             let x = response.interact_pointer_pos().map_or(0.0, |q| q.x);
             if x >= button.left() {
-                // A click on the funnel of the open popup closed it with its
-                // press; any other opens this column's.
-                if self.closed_by_press.take() != Some(column) {
-                    // In the Columns view the popup opens right of the row's name.
-                    let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
-                    self.open_popup(column, anchor);
-                }
+                self.toggle_popup(column, anchor);
             } else {
                 let (c, asc) = self.sort;
                 self.sort = (column, if c == column { !asc } else { true });
                 asked = Some(HeadAsked::Changed);
             }
         }
-        match menu::popup(egui::Popup::context_menu(&response), p, || self.head_menu(column, rect)) {
+        match menu::popup(egui::Popup::context_menu(&response), p, || self.head_menu(column, anchor)) {
             Some(does) => does(self, store).or(asked),
             None => asked,
         }
     }
 
-    /// The menu of `column`'s head, which stands in `rect`.
-    fn head_menu(&self, column: usize, rect: Rect) -> Menu<GridAct<R>> {
+    /// The menu of `column`'s head, whose drop-down opens at `anchor`.
+    fn head_menu(&self, column: usize, anchor: Rect) -> Menu<GridAct<R>> {
         let mut menu: Menu<GridAct<R>> = Menu::new();
         if self.spec.plotted {
             menu = menu
@@ -1063,7 +1062,7 @@ impl<R: RowKey> Grid<R> {
                 .rule();
         }
         let menu = menu.item(i18n::s("runlog-filter-column"), "", Box::new(move |grid, _| {
-            grid.open_popup(column, rect);
+            grid.open_popup(column, anchor);
             None
         }))
         .item(i18n::s("menu-clear-filters"), "", Box::new(|grid, _| {
@@ -1133,7 +1132,7 @@ impl<R: RowKey> Grid<R> {
                 }
                 Token::Column(c, _) if chip.clicked() => {
                     let anchor = Rect::from_min_size(chip.rect.left_bottom(), egui::Vec2::ZERO);
-                    self.open_popup(*c, anchor);
+                    self.toggle_popup(*c, anchor);
                 }
                 Token::Comparison(i, _) if removed || chip.clicked() => {
                     let term = self.filters.comparisons.remove(*i);
@@ -1235,7 +1234,19 @@ impl<R: RowKey> Grid<R> {
     /// Opens the drop-down of column `column`'s filter under `anchor`.
     pub fn open_popup(&mut self, column: usize, anchor: Rect) {
         let excluded = self.filters.excluded.get(&column).cloned().unwrap_or_default();
-        self.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, focused: false, values: None });
+        self.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, drawn: false, focused: false, values: None });
+    }
+
+    /// A click on the funnel or the token of `column`: opens its drop-down,
+    /// or closes it where it is open. The click's press, being outside the
+    /// drop-down, has closed it already, unless the release is of the same
+    /// frame.
+    fn toggle_popup(&mut self, column: usize, anchor: Rect) {
+        if self.popup.as_ref().is_some_and(|popup| popup.column == column) {
+            self.close_popup();
+        } else if self.closed_by_press.take() != Some(column) {
+            self.open_popup(column, anchor);
+        }
     }
 
     /// The column whose drop-down is open and whose values are to be
@@ -1471,7 +1482,10 @@ impl<R: RowKey> Grid<R> {
         }
         let mut changed = self.apply_popup() || sort.is_some() || said_changed;
         let rect = area.response.rect;
-        let clicked_outside = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q)));
+        // A press before the drop-down was first drawn, as that of a click
+        // in one frame that opened it, is not one outside it.
+        let drawn = self.popup.as_mut().is_some_and(|popup| std::mem::replace(&mut popup.drawn, true));
+        let clicked_outside = drawn && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !rect.contains(q)));
         let escape = ctx.input(|i| i.key_pressed(Key::Escape));
         if close || escape || clicked_outside {
             if let Some(popup) = self.popup.as_mut() {
@@ -1956,6 +1970,8 @@ pub(crate) struct ColumnPopup {
     condition: String,
     /// The head it drops down from (a point: right of a row name in the Columns view).
     anchor: Rect,
+    /// It has been drawn once.
+    drawn: bool,
     /// The condition field has had the focus it gets on opening.
     focused: bool,
     /// The column's values with their counts, for the filters they were

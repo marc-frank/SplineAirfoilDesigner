@@ -61,7 +61,7 @@ impl<R: RowKey> Grid<R> {
     #[allow(clippy::too_many_arguments)]
     pub fn lay_columns(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, look: &impl Look<R>, inset: RunInset, profiles: bool, corner: f32) -> LaidColumns {
         let (pinned, rest) = self.shown_columns();
-        self.begin_heads(ui);
+        self.begin_heads();
         let mut settings: Vec<usize> = pinned.into_iter().chain(rest).filter(|&c| c != RUN_COLUMN).collect();
         if self.only_differences {
             settings.retain(|&c| list.differs[c]);
