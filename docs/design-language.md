@@ -338,7 +338,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   curvature, the one quantity there is, and says "Curvature (κ)" whatever
   the comb's choice. The scale is `asinh(v / r)` with the comb's
   reference r on a unit chord (the comb's own where the comb is on); ticks at 0, ±1, ±10, ±100 and
-  ±1000 kept 14 apart; the range fits the stretch in view. A 1.5 line in
+  ±1000 kept 14 apart, and where the range holds fewer than three of these
+  (a flat stretch, a weakly curved outline) at its round values too (1, 2
+  or 5 times a power of ten apart); the range fits the stretch in view. A 1.5 line in
   the section's colour, long-dashed while a fit runs or for a cancelled
   run; the curvature points as on the profile (dots, rings on zero) with
   that layer on, for κ. The data's own curvature (the circle through each
@@ -360,8 +362,11 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   0.002, so the stretched nose keeps labels when it is zoomed to) (labelled 0, the side name "Nose" under it; with a fit too the
   data's leading edge, where a cut puts its junction, not the fitted
   curve's own farthest point), labels in Micro
-  pencil kept 14 apart, the nose, 1 and 0.4 kept longest and the finest
-  dropped first; the end labels stand inside the axis. Under them "Upper
+  pencil, placed by rank, the nose, 1 and 0.4 first and the finest last,
+  each where it stands 14 clear of those placed; the end labels stand
+  inside the axis. Where a zoom leaves fewer than three of these ticks in
+  view, the round x/c in view (1, 2 or 5 times a power of ten apart) have
+  ticks too, and their labels take the room left. Under them "Upper
   side", "Nose" (where x/c is below 0.05) and "Lower side", Base pencil,
   each centred on a fixed place of the outline, so they keep still as the
   view zooms and as a running fit's curve changes: a side's name where

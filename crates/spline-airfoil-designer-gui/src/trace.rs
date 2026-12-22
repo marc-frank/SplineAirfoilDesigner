@@ -13,7 +13,7 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as 
 use web_time::Instant;
 
 use spline_airfoil_designer::formatting::number;
-use spline_airfoil_designer::bspline_varpro::airfoil::leading_edge;
+use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
 use spline_airfoil_designer::geometry::{ChordFrame, Place};
 use spline_airfoil_designer::{BSpline, Vec2};
 
@@ -96,16 +96,22 @@ const SYMBOLS: [&str; 4] = ["κ", "dκ/ds", "d²κ/ds²", "d³κ/ds³"];
 const NOSE_XC: f64 = 0.05;
 /// Where on its side "Upper side" and "Lower side" stand: mid-chord.
 const SIDE_NAME_XC: f64 = 0.5;
-/// The x/c of the station axis's ticks on each side, with the rank its
-/// label keeps under the 14-point rule (lower stays longer): the nose, 1
-/// and 0.4 last, the finest first. The design's list (to 0.02) with the
-/// mockup's 0.01 and 0.002, so the stretched nose keeps labels too.
+/// The x/c of the station axis's ticks on each side, with the rank their
+/// labels are placed by under the 14-point rule: the nose, 1 and 0.4 first,
+/// the finest last. The design's list (to 0.02) with the mockup's 0.01 and
+/// 0.002, so the stretched nose keeps labels too.
 const TICKS: [(f64, usize); 9] = [(0.4, 2), (0.2, 3), (0.6, 4), (0.8, 5), (0.1, 6), (0.05, 7), (0.02, 8), (0.01, 9), (0.002, 10)];
 /// The least stretch of the outline the trace zooms to.
 const LEAST_SPAN: f64 = 1e-4;
 /// The outline's shape, and with it the curvature line, is measured anew
 /// at most this often while a fit runs (ten times a second).
 const LIVE_SHAPE_MS: u128 = 100;
+/// An axis with fewer of its listed ticks in view than this has round
+/// values of what is in view as well ([`round_values`]).
+const LEAST_TICKS: usize = 3;
+/// Where the outline is read for the round x/c in view: at so many
+/// stations of the stretch.
+const ROUND_SAMPLES: usize = 201;
 /// The scale of the curvature channel: ticks at these values of the
 /// quantity, and their negatives.
 const CURVATURE_TICKS: [f64; 4] = [1.0, 10.0, 100.0, 1000.0];
@@ -264,9 +270,13 @@ pub struct Drawn {
     pub extrema: usize,
     pub inflections: usize,
     pub junctions: Vec<(Rect, String, bool)>,
-    /// The station axis's labels (x, text) and the side names (where, text,
-    /// drawn in ink).
+    /// The curvature scale's labels (y, text).
+    pub scale: Vec<(f32, String)>,
+    /// The station axis's labels (x, text), from the left, where each it
+    /// had no room for would have stood (left, right), and the side names
+    /// (where, text, drawn in ink).
     pub labels: Vec<(f32, String)>,
+    pub labels_dropped: Vec<(f32, f32)>,
     pub names: Vec<(Rect, String, bool)>,
     /// Each side name's anchor (x), in the order of `names`: where its
     /// side passes x/c 0.5, the nose's at the leading edge.
@@ -297,7 +307,7 @@ pub struct Drawn {
 /// two-sided airfoil).
 #[derive(Debug, Clone, Default)]
 struct Axis {
-    /// Station, label and rank (the lower, the longer its label stays).
+    /// Station, label and rank (the lower, the sooner its label is placed).
     ticks: Vec<(f64, String, usize)>,
     leading: Option<f64>,
     /// The upper side's, the nose's and the lower side's ([`SIDE_NAMES`]).
@@ -337,6 +347,19 @@ impl Axis {
             std::cmp::Ordering::Equal => "nose",
         }
     }
+}
+
+/// The round values between `min` and `max`: 1, 2 or 5 times a power of ten
+/// apart, two or more, as an axis `size` long would tick them.
+fn round_values(min: f64, max: f64, size: f32) -> Vec<f64> {
+    crate::axes::tick_values(min, max, f64::from(size), false).into_iter().next().map_or(vec![], |major| major.values)
+}
+
+/// The station between two samples (station, x/c) where the outline passes
+/// x/c `v` (one that starts there passed it before).
+fn crossing(a: (f64, f64), b: (f64, f64), v: f64) -> Option<f64> {
+    let (from, to) = (a.1 - v, b.1 - v);
+    (from != 0.0 && from * to <= 0.0).then(|| a.0 + from / (from - to) * (b.0 - a.0))
 }
 
 /// The station axis of an outline sampled in order: (station, point),
@@ -379,10 +402,7 @@ fn axis_on(samples: &[(f64, Vec2)], le: f64, leading: Vec2, trailing: Vec2) -> A
     }
     // Wherever the outline passes each value, and x/c 0.5 (the sides'
     // names stand there; no tick).
-    let crossing = |j: usize, v: f64| {
-        let (a, b) = (x[j] - v, x[j + 1] - v);
-        (a != 0.0 && a * b <= 0.0).then(|| samples[j].0 + a / (a - b) * (samples[j + 1].0 - samples[j].0))
-    };
+    let crossing = |j: usize, v: f64| crossing((samples[j].0, x[j]), (samples[j + 1].0, x[j + 1]), v);
     let mut crossings: Vec<Vec<f64>> = vec![vec![]; TICKS.len()];
     let mut halves: Vec<f64> = vec![];
     for j in 0..n - 1 {
@@ -420,13 +440,13 @@ fn axis_on(samples: &[(f64, Vec2)], le: f64, leading: Vec2, trailing: Vec2) -> A
 }
 
 /// Points of `curves` on the stations' grid (station, point), every
-/// fourth: what the station axis is read from.
+/// fourth and each curve's last: what the station axis is read from.
 fn curve_samples(stations: &Stations, curves: &[BSpline]) -> Vec<(f64, Vec2)> {
     stations
         .sections
         .iter()
         .zip(curves)
-        .flat_map(|((t, s), c)| t.iter().zip(s).step_by(4).map(|(u, s)| (*s, c.point(*u))).collect::<Vec<_>>())
+        .flat_map(|((t, s), c)| t.iter().zip(s).step_by(4).chain(t.last().zip(s.last())).map(|(u, s)| (*s, c.point(*u))).collect::<Vec<_>>())
         .collect()
 }
 
@@ -646,6 +666,35 @@ impl Measured {
     fn value_at(&self, station: f64, quantity: usize) -> Option<f64> {
         let (k, u) = self.stations.as_ref()?.parameter(station)?;
         comb_values(&self.curves[k], &[u], quantity).first().map(|v| v * self.unit)
+    }
+
+    /// The outline's x/c at `station`: the curve's, or the data's own
+    /// before a fit.
+    fn place_at(&self, station: f64) -> Option<f64> {
+        match &self.stations {
+            Some(stations) => stations.parameter(station).map(|(k, u)| self.frame.along(self.curves[k].point(u))),
+            None => Some(interp(station, &self.station, &self.x)),
+        }
+    }
+
+    /// Ticks as [`Axis::ticks`], at the listed x/c and the round ones of the
+    /// stretch `lo..hi` drawn `width` wide, all found on the outline itself:
+    /// between the axis's samples a zoom would show the two apart. The round
+    /// ones' labels rank last. None at 0 on a two-sided outline: the leading
+    /// edge has its own.
+    fn ticks_near(&self, (lo, hi): (f64, f64), width: f32) -> Vec<(f64, String, usize)> {
+        let at = (0..ROUND_SAMPLES).map(|i| lo + (hi - lo) * i as f64 / (ROUND_SAMPLES - 1) as f64);
+        let places: Vec<(f64, f64)> = at.filter_map(|s| Some((s, self.place_at(s)?))).filter(|p| p.1.is_finite()).collect();
+        let (min, max) = places.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p.1), h.max(p.1)));
+        let mut values: Vec<(f64, String, usize)> = TICKS.iter().map(|(v, rank)| (*v, number(*v, "g"), *rank)).collect();
+        for v in round_values(min, max, width) {
+            let label = number(v, "g");
+            if (v != 0.0 || self.axis.leading.is_none()) && values.iter().all(|t| t.1 != label) {
+                values.push((v, label, usize::MAX));
+            }
+        }
+        let on = |v: f64| places.windows(2).filter_map(move |w| crossing(w[0], w[1], v));
+        values.iter().flat_map(|(v, label, rank)| on(*v).map(move |s| (s, label.clone(), *rank))).collect()
     }
 
     /// The curvature line over the stretch `lo..hi` drawn `width` wide: per
@@ -1742,37 +1791,32 @@ impl Trace {
         let x_title = if m.axis.leading.is_some() { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") };
         painter.text(Pos2::new(x0 - size::CONTROL_GAP - 2.0, label_y), Align2::RIGHT_TOP, x_title, font.clone(), p.pencil);
         // The ticks in view.
-        let ticks: Vec<(f32, &String, usize)> =
-            m.axis.ticks.iter().map(|(s, l, r)| (to_x(*s), l, *r)).filter(|(x, _, _)| (x0 - 0.5..=x1 + 0.5).contains(x)).collect();
+        let mut ticks: Vec<(f32, String, usize)> =
+            m.axis.ticks.iter().map(|(s, l, r)| (to_x(*s), l.clone(), *r)).filter(|(x, _, _)| (x0 - 0.5..=x1 + 0.5).contains(x)).collect();
+        if ticks.len() < LEAST_TICKS && !m.axis.ticks.is_empty() {
+            // The ends and the leading edge stay.
+            ticks.retain(|t| t.2 <= 1);
+            ticks.extend(m.ticks_near(self.view, x1 - x0).into_iter().map(|(s, l, r)| (to_x(s), l, r)));
+        }
         for (x, _, _) in &ticks {
             painter.vline(x.round() + 0.5, axis.top()..=axis.top() + size::AXIS_TICK, thin);
         }
-        // Each label's extent (the ends' stand inside the axis); while two
-        // are closer than the gap, the finest of those that crowd goes.
-        let mut labels: Vec<(f32, f32, &String, usize)> = ticks
-            .iter()
-            .map(|(x, label, rank)| {
-                let w = painter.layout_no_wrap((*label).clone(), font.clone(), p.pencil).size().x;
-                let left = (x - w / 2.0).clamp(x0, (x1 - w).max(x0));
-                (*x, left, *label, *rank)
-            })
-            .collect();
-        labels.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let width = |l: &(f32, f32, &String, usize)| painter.layout_no_wrap(l.2.clone(), font.clone(), p.pencil).size().x;
-        loop {
-            let crowded: Vec<usize> = (0..labels.len())
-                .filter(|&k| {
-                    let close = |j: usize| labels[j].1 + width(&labels[j]) + size::TRACE_LABEL_GAP > labels[j + 1].1;
-                    (k > 0 && close(k - 1)) || (k + 1 < labels.len() && close(k))
-                })
-                .collect();
-            let Some(&worst) = crowded.iter().max_by_key(|&&k| (labels[k].3, k)) else { break };
-            labels.remove(worst);
+        // Their labels by rank, each kept clear of those placed (the ends'
+        // stand inside the axis).
+        ticks.sort_by(|a, b| (a.2, a.0).partial_cmp(&(b.2, b.0)).unwrap());
+        let mut taken = crate::axes::Taken::new(size::TRACE_LABEL_GAP);
+        for (x, label, _) in ticks {
+            let galley = painter.layout_no_wrap(label.clone(), font.clone(), p.pencil);
+            let w = galley.size().x;
+            let left = (x - w / 2.0).clamp(x0, (x1 - w).max(x0));
+            if taken.place(left, left + w) {
+                painter.galley(Pos2::new(left, label_y), galley, p.pencil);
+                drawn.labels.push((x, label));
+            } else {
+                drawn.labels_dropped.push((left, left + w));
+            }
         }
-        for (x, left, label, _) in labels {
-            painter.text(Pos2::new(left, label_y), Align2::LEFT_TOP, label, font.clone(), p.pencil);
-            drawn.labels.push((x, label.clone()));
-        }
+        drawn.labels.sort_by(|a, b| a.0.total_cmp(&b.0));
         // The axis's tooltip, over its label line.
         let tip = ui.interact(Rect::from_min_max(Pos2::new(x0, axis.top()), Pos2::new(x1, axis.top() + size::TRACE_AXIS / 2.0)), egui::Id::unique("trace_axis"), Sense::hover());
         tip.on_hover_text(crate::i18n::s("trace-axis-tip"));
@@ -1983,8 +2027,10 @@ fn paint_curvature(
     let to_y = |v: f64| area.bottom() - 1.0 - ((v - low) / (high - low)) as f32 * (area.height() - 2.0);
     let thin = Line::Thin.width();
     let font = FontId::proportional(typeface::MICRO);
-    // The zero line and the scale: ticks at 0, ±1, ±10, ±100 of the
-    // quantity, each label kept clear of those placed.
+    // The zero line and the scale: ticks at 0, ±1, ±10, ±100 and ±1000 of
+    // the quantity, and where the range holds fewer than three of them at
+    // its round values too, the largest first; each label kept clear of
+    // those placed.
     let zero = to_y(0.0).round() + 0.5;
     // (Not on the row beside the axis's rule under the channel, where the
     // two would read as one thick line.)
@@ -1993,15 +2039,23 @@ fn paint_curvature(
     }
     painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
     let mut taken = crate::axes::Taken::new(size::TRACE_LABEL_GAP);
-    let candidates = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));
-    for v in candidates {
+    let listed = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));
+    let mut ticks: Vec<f64> = listed.filter(|v| (low..=high).contains(&law(*v))).collect();
+    if ticks.len() < LEAST_TICKS {
+        let mut round = round_values(m.reference * low.sinh(), m.reference * high.sinh(), area.height());
+        round.sort_by(|a, b| b.abs().total_cmp(&a.abs()));
+        ticks.extend(round);
+    }
+    for v in ticks {
         let y = to_y(law(v));
-        if y < area.top() - 0.5 || y > area.bottom() + 0.5 || !taken.place(y, y) {
+        if !taken.place(y, y) {
             continue;
         }
         let y = y.round() + 0.5;
         painter.hline(area.left() - size::AXIS_TICK..=area.left(), y, Stroke::new(thin, p.rule));
-        painter.text(Pos2::new(area.left() - size::CONTROL_GAP - 2.0, y), Align2::RIGHT_CENTER, number(v, "g"), font.clone(), p.pencil);
+        let text = number(v, "g");
+        painter.text(Pos2::new(area.left() - size::CONTROL_GAP - 2.0, y), Align2::RIGHT_CENTER, &text, font.clone(), p.pencil);
+        drawn.scale.push((y, text));
     }
     // The compared runs' lines under the shown one.
     let lines: Vec<(&str, Vec<Pos2>, bool)> =
