@@ -15224,7 +15224,7 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     h.run_steps(6);
     let after = h.state().main_plot.view.shown.unwrap();
     let ratio = before.width() / after.width();
-    assert!((15.0..=25.0).contains(&ratio), "about 20 times: {ratio}");
+    assert!((ratio - 20.0).abs() < 1e-3, "20 times: {ratio}");
     let worst = h.state_mut().worst_point().unwrap();
     let q = h.state().main_plot.data()[worst];
     let centre = [(after.min()[0] + after.max()[0]) / 2.0, (after.min()[1] + after.max()[1]) / 2.0];
@@ -15234,7 +15234,7 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     assert!(hi - lo < 0.1, "the stations in the profile's view: {lo}..{hi}");
     assert!(h.state().main_plot.drawn.worst.is_some(), "the worst point is marked while zoomed to it");
     let readout = h.state().main_plot.view.zoom_readout.clone().expect("the zoom readout beside the autoscale icon");
-    assert!(readout.starts_with("Zoomed ") && readout.ends_with(" times") && !readout.contains("out"), "{readout}");
+    assert_eq!(readout, "Zoomed 20 times");
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -16186,8 +16186,8 @@ fn a_click_on_the_worst_point_zooms_to_it() {
     h.run_steps(4);
     let after = h.state().main_plot.view.shown.unwrap();
     let ratio = before.width() / after.width();
-    assert!((15.0..=25.0).contains(&ratio), "zoomed about 20 times: {ratio}");
-    assert!(h.state().main_plot.view.zoom_readout.as_deref().is_some_and(|r| r.starts_with("Zoomed ")), "{:?}", h.state().main_plot.view.zoom_readout);
+    assert!((ratio - 20.0).abs() < 1e-3, "zoomed 20 times: {ratio}");
+    assert_eq!(h.state().main_plot.view.zoom_readout.as_deref(), Some("Zoomed 20 times"));
     shot(&mut h, "p9_worst_click_1500");
     // Deviation off, the target stays while zoomed to it; autoscaled, the
     // view is the user's again and the target goes.
@@ -20362,4 +20362,54 @@ fn a_search_missed_by_its_run_back_names_it() {
     let search = h.state().projects.searches().last().cloned().unwrap();
     assert!(search.outcome.met && search.tolerance() == next, "{}", search.outcome.message);
     assert!(h.state().notices().iter().all(|n| !n.text.contains("did not reach")));
+}
+
+/// Under a floating notice Z and Show the point zoom as far as without
+/// one, 20 times and to a tenth of the chord, with the point in the middle
+/// of the part of the plot the notice leaves free (review finding 504).
+#[test]
+fn a_zoom_under_a_notice_is_as_wide_as_without_it() {
+    let mut h = harness();
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-9;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_report_column(false);
+    h.run_steps(4);
+    let free = |h: &Harness<'static, App>| {
+        let notice = h.state().regions.notice.expect("a floating notice");
+        let plot = &h.state().main_plot;
+        let frame = crate::plots::profile_frame(h.state().regions.profile, plot.left_gutter());
+        frame.with_min_y(notice.bottom() + crate::theme::size::CONTROL_GAP)
+    };
+    let before = h.state().main_plot.view.shown.unwrap();
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(4);
+    let after = h.state().main_plot.view.shown.unwrap();
+    let ratio = before.width() / after.width();
+    assert!((ratio - 20.0).abs() < 1e-3, "20 times: {ratio}");
+    assert_eq!(h.state().main_plot.view.zoom_readout.as_deref(), Some("Zoomed 20 times"));
+    let at = h.state().main_plot.drawn.worst.expect("the worst point's target");
+    assert!((at - free(&h).center()).length() < 1.5, "{at:?} in the middle of {:?}", free(&h));
+    // The trace shows the stations of the points in that view.
+    let inside = h.state().main_plot.data_in(&after);
+    let (lo, hi) = h.state().trace.drawn.view;
+    let app = h.state();
+    let stations: Vec<f64> = inside.iter().map(|&i| app.trace.station_of(i, &app.main_plot).unwrap()).collect();
+    assert!(!stations.is_empty() && stations.iter().all(|s| (lo..=hi).contains(s)), "{stations:?} in {lo}..{hi}");
+    // Show the point: a tenth of the chord, which is 1.
+    let worst = h.state_mut().worst_point().unwrap();
+    h.state_mut().notice_action(crate::report::NoticeAction::ShowPoint(worst));
+    h.run_steps(4);
+    let shown = h.state().main_plot.view.shown.unwrap();
+    assert!((shown.width() - 0.1).abs() < 1e-3, "a tenth of the chord: {}", shown.width());
+    let at = h.state().main_plot.drawn.probe.expect("the point's ring");
+    assert!((at - free(&h).center()).length() < 1.5, "{at:?} in the middle of {:?}", free(&h));
 }
