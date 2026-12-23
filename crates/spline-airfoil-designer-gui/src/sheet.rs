@@ -68,14 +68,14 @@ pub(crate) fn sheet_tabs(trace_tab: bool, folded: bool) -> Vec<usize> {
 }
 
 /// How many times the tolerance a deviation is, in the worst point's
-/// callout: two figures, more where they would read 1 and the ratio is
-/// not, and whole numbers from 10 on.
+/// callout: as [`crate::plots::times_text`] says it, with more figures
+/// where it would read 1 and the ratio is not.
 pub(crate) fn times_words(ratio: f64) -> String {
-    if ratio >= 10.0 {
-        return format!("{ratio:.0}");
+    let text = crate::plots::times_text(ratio);
+    if text != "1" || ratio == 1.0 {
+        return text;
     }
-    let mut figures = (2..=17).map(|n| number(ratio, &format!(".{n}g")));
-    figures.find(|text| text != "1" || ratio == 1.0).unwrap_or_else(|| number(ratio, ".2g"))
+    (3..=17).map(|n| number(ratio, &format!(".{n}g"))).find(|text| text != "1").unwrap_or(text)
 }
 
 fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
