@@ -601,7 +601,7 @@ impl App {
     /// profile keeps the data below it. None where the profile is too
     /// narrow or too short to hold it whole.
     fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
-        let notice = self.notices().into_iter().find(|n| !n.actions.is_empty())?;
+        let notice = self.notices().into_iter().find(|n| !n.actions.is_empty())?.alone();
         let p = self.palette.clone();
         let margin = size::INSET;
         // At most 520 wide with its frame: the frame's margins and rule

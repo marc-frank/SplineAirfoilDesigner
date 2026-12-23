@@ -14767,8 +14767,17 @@ fn a_notice_says_what_to_do_next() {
     h.state_mut().on_fit();
     finish(&mut h);
     let notices = h.state().notices();
-    let texts: Vec<&str> = notices.iter().map(|n| n.text.as_str()).collect();
-    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 1e-09. The closest of its fits, ")).unwrap_or_else(|| panic!("{texts:?}"));
+    let missed = notices.iter().find(|n| n.known.starts_with("Search 1 did not reach 1e-09. The closest of its fits, ")).unwrap_or_else(|| panic!("{notices:?}"));
+    // The column says once that the tolerance was missed, and by how much:
+    // over the notice, which adds why the search stopped (review finding
+    // 621).
+    assert!(!missed.text.is_empty() && !missed.text.contains("1e-09") && !missed.text.contains(" off"), "{:?}", missed.text);
+    let shown = crate::mixing_tests::texts_in(&h, h.ctx.content_rect());
+    assert!(shown.iter().any(|(t, _)| *t == missed.text), "the notice's own words: {:?}", missed.text);
+    assert!(!shown.iter().any(|(t, _)| t.contains("The closest of its fits")), "{shown:?}");
+    let alone = missed.clone().alone();
+    assert_eq!(alone.text, format!("{} {}", missed.known, missed.text), "alone it says all of it");
+    assert_eq!(alone.actions, missed.actions);
     assert_eq!(h.state_mut().report_what().as_deref(), Some("The closest fit of tolerance search 1, which did not reach 1e-09."));
     let labels: Vec<&str> = missed.actions.iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(labels[0], "Show the point", "{labels:?}");
@@ -14820,7 +14829,7 @@ fn a_notice_says_what_to_do_next() {
     clear_of_the_notice(&h, "1500 x 950");
     // The first notice that offers something floats: here the miss, as the
     // fit would miss Auto's tolerance too and the rounding's offers none.
-    assert!(texts[0].starts_with("The tolerance 1e-09 is below the rounding of the file's 6 decimals"), "{texts:?}");
+    assert!(notices[0].text.starts_with("The tolerance 1e-09 is below the rounding of the file's 6 decimals"), "{notices:?}");
     assert!(h.state().auto_tolerance().unwrap().0 < reached && notices[0].actions.is_empty(), "{:?}", notices[0]);
     shot(&mut h, "n_notice_floating");
     // With a fit that meets Auto's tolerance the rounding's floats, its
@@ -20296,7 +20305,7 @@ fn assert_reported_as_itself(h: &mut Harness<'static, App>, search: u32, own: u3
     assert_eq!((&reported.search, reported.tolerance), (&None, None), "no search's facts, no tolerance line");
     let verdict = reported.verdict.as_ref().map(|v| v.short.as_str()).unwrap_or_default();
     assert!(!verdict.starts_with("Missed") && !verdict.starts_with("Within"), "judged by no tolerance: {verdict:?}");
-    assert!(reported.notices.iter().all(|n| !n.text.contains("did not reach")), "{:?}", reported.notices);
+    assert!(reported.notices.iter().all(|n| !n.known.contains("did not reach")), "{:?}", reported.notices);
     h.state_mut().select_run(Row::Run(own));
     assert_eq!(judged(h), reported, "reported as with its own row selected");
 }
@@ -21869,8 +21878,8 @@ fn a_search_missed_by_its_run_back_names_it() {
     let verdict = h.state().verdict().unwrap();
     assert_eq!((verdict.lamp, verdict.short.as_str()), (Some(crate::theme::Glyph::LampMissed), format!("Missed 8e-06: {distance}").as_str()));
     assert!(verdict.full.contains(&format!("the curve runs back on itself by {distance} near ")), "{}", verdict.full);
-    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 8e-06. ")).expect("the notice");
-    assert!(missed.text.contains(&format!("control points, runs back on itself by {distance} near ")), "{}", missed.text);
+    let missed = notices.iter().find(|n| n.known.starts_with("Search 1 did not reach 8e-06. ")).expect("the notice");
+    assert!(missed.known.contains(&format!("control points, runs back on itself by {distance} near ")), "{}", missed.known);
     let Some((_, crate::report::NoticeAction::ShowPoint(i))) = missed.actions.first() else { panic!("{:?}", missed.actions) };
     assert_eq!(*i, point);
     let Some((_, crate::report::NoticeAction::UseTolerance(next))) = missed.actions.get(1).cloned() else { panic!("{:?}", missed.actions) };
@@ -21882,7 +21891,7 @@ fn a_search_missed_by_its_run_back_names_it() {
     finish(&mut h);
     let search = h.state().projects.searches().last().cloned().unwrap();
     assert!(search.outcome.met && search.tolerance() == next, "{}", search.outcome.message);
-    assert!(h.state().notices().iter().all(|n| !n.text.contains("did not reach")));
+    assert!(h.state().notices().iter().all(|n| !n.known.contains("did not reach")));
 }
 
 /// Under a floating notice Z and Show the point zoom as far as without
@@ -23621,7 +23630,7 @@ fn only_the_fit_a_search_ended_on_is_said_to_be_it() {
     h.run_steps(4);
     let what = h.state_mut().report_what().unwrap();
     assert!(what.starts_with(&format!("One of the fits of tolerance search {search}:")), "{what}");
-    assert!(h.state().notices().iter().all(|n| !n.text.contains("ended on")), "{:?}", h.state().notices());
+    assert!(h.state().notices().iter().all(|n| !n.known.contains("ended on")), "{:?}", h.state().notices());
 }
 
 /// The report's verdict has the lamp the log gives the row it is of: none

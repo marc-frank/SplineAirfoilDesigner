@@ -964,11 +964,14 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   - a missed tolerance, where the verdict's lamp is for it; the
     search's sentence is of the fit it ended on alone (`ended_on`, the
     closest of them all where none reached the tolerance), and
-    its other fits have no notice of a tolerance: "Search 3 did not reach 2e-06. The closest
+    its other fits have no notice of a tolerance. The lines over it in
+    the column say already what was missed and by how much, so there it
+    says what they do not, what stopped the search, or has its buttons
+    alone. Floating over the profile it says both (`Notice::known`,
+    `Notice::alone`): "Search 3 did not reach 2e-06. The closest
     of its fits, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
     side.", or, where that is why the search did not reach it, "runs
-    back on itself by 1.13e-05 near the nose.", and what stopped the
-    search; [Show the point] picks the worst point (the first of the two
+    back on itself by 1.13e-05 near the nose."; [Show the point] picks the worst point (the first of the two
     the curve runs back between) and shows it on the profile, [Use 1e-05
     as the tolerance] sets the next 1-2-5 step the fit already meets
     (never below the data's rounding);

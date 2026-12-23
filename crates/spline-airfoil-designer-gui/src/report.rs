@@ -168,8 +168,25 @@ pub const REVERT_TIP: &str = "Revert this run to its original coordinates";
 /// belongs to the run and cannot be closed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
+    /// What the lines over the notices in the Report tab say as well: said
+    /// only where the notice stands without them ([`Self::alone`]).
+    pub known: String,
     pub text: String,
     pub actions: Vec<(String, NoticeAction)>,
+}
+
+impl Notice {
+    /// A notice that says nothing the report's lines over it do.
+    pub fn new(text: String, actions: Vec<(String, NoticeAction)>) -> Self {
+        Notice { known: String::new(), text, actions }
+    }
+
+    /// The notice as it stands without the report, floating over the
+    /// profile: with all it has to say.
+    pub fn alone(self) -> Self {
+        let text = [self.known, self.text].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        Notice::new(text, self.actions)
+    }
 }
 
 /// The next value of the 1-2-5 series at or above `v`: 8.24e-06 gives
@@ -844,7 +861,7 @@ impl App {
         if fit.cancelled || attention == Some(Attention::Cancelled) || search.is_some_and(|s| s.outcome.cancelled) {
             let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
             let actions = run.map(|r| vec![(t("plots-fit-again"), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
-            notices.push(Notice { text: t("plots-notice-cancelled"), actions });
+            notices.push(Notice::new(t("plots-notice-cancelled"), actions));
             return notices;
         }
         // Another fit of a search was not made to keep its tolerance.
@@ -861,10 +878,10 @@ impl App {
                 let auto = self.auto_tolerance().map(|(auto, _)| auto);
                 let auto = auto.filter(|&auto| report.meets(auto, metric) && run_back <= auto);
                 let args = [("tolerance", short(t).into()), ("decimals", self.file_decimals().into()), ("rounding", number(floor, ".2e").into())];
-                notices.push(Notice {
-                    text: tf("plots-notice-below-rounding", &args),
-                    actions: auto.map(|auto| (tf("plots-use-auto-tolerance", &[("tolerance", short(auto).into())]), NoticeAction::UseAutoTolerance)).into_iter().collect(),
-                });
+                notices.push(Notice::new(
+                    tf("plots-notice-below-rounding", &args),
+                    auto.map(|auto| (tf("plots-use-auto-tolerance", &[("tolerance", short(auto).into())]), NoticeAction::UseAutoTolerance)).into_iter().collect(),
+                ));
             }
         }
         // The search's sentence is of the fit it ended on alone.
@@ -893,16 +910,15 @@ impl App {
                 ("deviation", deviation_text(reached, Some(t)).into()),
                 ("place", place.unwrap_or_default().into()),
             ];
-            let mut text = match search {
+            let known = match search {
                 Some(s) => {
                     args.push(("search", s.number.to_string().into()));
                     tf("plots-notice-search-missed", &args)
                 }
                 None => tf("plots-notice-fit-missed", &args),
             };
-            if let Some(reason) = search.and_then(|s| search_reason(&s.outcome.message)) {
-                text = format!("{text} {reason}");
-            }
+            // Why the search stopped, which the verdict does not say.
+            let text = search.and_then(|s| search_reason(&s.outcome.message)).map(String::from).unwrap_or_default();
             let mut actions = Vec::new();
             if let Some(i) = point {
                 actions.push((crate::i18n::t("plots-show-point"), NoticeAction::ShowPoint(i)));
@@ -912,7 +928,7 @@ impl App {
             if next.is_finite() {
                 actions.push((tf("plots-use-tolerance", &[("tolerance", short(next).into())]), NoticeAction::UseTolerance(next)));
             }
-            notices.push(Notice { text, actions });
+            notices.push(Notice { known, text, actions });
         }
         notices
     }
@@ -1660,9 +1676,6 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
     chosen
 }
 
-/// A notice: a 3-point alert bar at its left, its text in Reading ink
-/// (at most `rows` lines, whole on hover), then its actions as secondary
-/// buttons; the action chosen.
 /// How tall [`notice_block`] draws `notice` at most `width` wide (its
 /// text cut at `rows` lines), measured as it lays it out: what a floating
 /// notice needs to stand whole inside the profile.
@@ -1685,6 +1698,9 @@ pub fn notice_height(ui: &Ui, notice: &Notice, width: f32, rows: Option<usize>) 
     text + button_rows as f32 * (size::CONTROL_GAP + size::CONTROL_HEIGHT)
 }
 
+/// A notice: a 3-point alert bar at its left, its text in Reading ink
+/// (at most `rows` lines, whole on hover), then its actions as secondary
+/// buttons; the action chosen.
 pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usize>) -> Option<NoticeAction> {
     let mut chosen = None;
     let bar = size::NOTICE_BAR;
@@ -1701,7 +1717,9 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
             job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
             let galley = ui.painter().layout_job(job);
             // (Cut short, the label says the whole text on hover.)
-            ui.add(egui::Label::new(galley).selectable(rows.is_none()));
+            if !notice.text.is_empty() {
+                ui.add(egui::Label::new(galley).selectable(rows.is_none()));
+            }
             if !notice.actions.is_empty() {
                 // Rows of whole buttons, as many to a row as fit: laid out
                 // here, so a measuring pass gets the same rows.
@@ -1717,8 +1735,10 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
                     }
                     rows.last_mut().unwrap().push(item);
                 }
-                for row in rows {
-                    ui.add_space(size::CONTROL_GAP);
+                for (k, row) in rows.into_iter().enumerate() {
+                    if k > 0 || !notice.text.is_empty() {
+                        ui.add_space(size::CONTROL_GAP);
+                    }
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
