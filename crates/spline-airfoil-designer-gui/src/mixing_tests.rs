@@ -4531,7 +4531,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap\u{a0}")), "{}", h.state().main_plot.drawn.chips[0].2);
         let name = h.state().airfoil().unwrap().display_name().to_string();
         let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
-        dialogs(&mut h, &format!("Save {of} as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
+        dialogs(&mut h, &format!("Save {of}, run {run}, as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
         {
             let _german = ThreadLocale::new(Locale::De);
             let block = h.state_mut().report_facts("Junctions").unwrap()[0].0.clone();

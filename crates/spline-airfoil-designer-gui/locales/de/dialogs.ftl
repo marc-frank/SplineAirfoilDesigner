@@ -153,6 +153,11 @@ dialogs-save-airfoil =
         [yes] Die Kurve der Mischung { $name } als Koordinaten in einer .dat-Datei speichern.
        *[no] Die angepasste Kurve von { $name } als Koordinaten in einer .dat-Datei speichern.
     }
+dialogs-save-airfoil-run =
+    { $mix ->
+        [yes] Die Kurve der Mischung { $name }, Lauf { $run }, als Koordinaten in einer .dat-Datei speichern.
+       *[no] Die angepasste Kurve von { $name }, Lauf { $run }, als Koordinaten in einer .dat-Datei speichern.
+    }
 dialogs-points-per-side = Punkte je Seite
 dialogs-points-per-side-tip = Zur Vorder- und Hinterkante hin dichter verteilt
 dialogs-points-note =

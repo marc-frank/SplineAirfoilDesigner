@@ -161,6 +161,11 @@ dialogs-save-airfoil =
         [yes] Save the curve of the mix { $name } as coordinates in a .dat file.
        *[no] Save the fitted curve of { $name } as coordinates in a .dat file.
     }
+dialogs-save-airfoil-run =
+    { $mix ->
+        [yes] Save the curve of the mix { $name }, run { $run }, as coordinates in a .dat file.
+       *[no] Save the fitted curve of { $name }, run { $run }, as coordinates in a .dat file.
+    }
 dialogs-points-per-side = Points per side
 dialogs-points-per-side-tip = Spaced closer toward the leading and trailing edge
 dialogs-points-note =
