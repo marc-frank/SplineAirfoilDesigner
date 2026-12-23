@@ -17,7 +17,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_airfoil_designer::formatting::{grouped, number, one_line, tab_row};
+use spline_airfoil_designer::formatting::{fixed, grouped, number, one_line, tab_row};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -2624,11 +2624,10 @@ fn mistakes_table(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut ReadRepo
     let rows_shown = mistakes.min(rows_fit.clamp(FEWEST_ROWS, MAX_ROWS));
 
     let decimals = report.table_decimals();
-    let coordinate = |v: f64| number(v, &format!(".{decimals}f"));
     let rows: Vec<[String; 4]> = report
         .findings()
         .iter()
-        .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), coordinate(f.point.x), coordinate(f.point.y), f.description()])
+        .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), fixed(f.point.x, decimals), fixed(f.point.y, decimals), f.description()])
         .collect();
     let column = |c: usize, head: &'static str| Column { head, width: Some(plain_table::numbers_width(ui, head, rows.iter().map(|r| r[c].as_str()))) };
     let columns = [column(0, i18n::s("dialogs-line")), column(1, "x"), column(2, "y"), Column { head: i18n::s("dialogs-mistake"), width: None }];

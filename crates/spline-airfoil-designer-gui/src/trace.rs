@@ -14,7 +14,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as EVec2};
 
 use spline_airfoil_designer::analysis::{jump_text, resolved_deviation};
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::{fixed, number};
 use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
 use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
 use spline_airfoil_designer::geometry::{ChordFrame, Place};
@@ -1517,7 +1517,7 @@ impl Trace {
             if let Some(v) = value {
                 parts.push(format!("{} {}", quantity.symbol(), number(v, ".2g")));
             }
-            let place = crate::i18n::tf("plots-trace-place", &[("x", number(measured.x[i], ".3f").into()), ("side", side.into())]);
+            let place = crate::i18n::tf("plots-trace-place", &[("x", fixed(measured.x[i], 3).into()), ("side", side.into())]);
             let text = if parts.is_empty() { place } else { format!("{place}: {}", parts.join("; ")) };
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
             let box_size = crate::widgets::halo_size(&galley);
@@ -1752,7 +1752,7 @@ impl Trace {
         if let Some((w, x)) = worst {
             let d = m.deviation[w];
             let color = if beyond(d) { p.alert } else { p.ink };
-            let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(d.abs(), ".2e").into()), ("x", number(m.x[w], ".3f").into())]);
+            let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(d.abs(), ".2e").into()), ("x", fixed(m.x[w], 3).into())]);
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
             let box_size = EVec2::new(crate::widgets::plot_chip_width(&galley), size::TRACE_CHIP_HEIGHT);
             let in_line = line.place(x - box_size.x / 2.0, box_size.x);

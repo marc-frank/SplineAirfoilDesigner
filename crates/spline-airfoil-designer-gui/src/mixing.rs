@@ -16,7 +16,7 @@ use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 use spline_airfoil_designer::analysis::{jump_text, junction_texts};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
 use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
-use spline_airfoil_designer::formatting::{number, one_line};
+use spline_airfoil_designer::formatting::{fixed, number, one_line};
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::mixing::MixGroup;
 use spline_airfoil_designer::models::{junctions_text, Junction};
@@ -191,14 +191,14 @@ pub(crate) fn radius_text(radius: f64, format: &str) -> String {
 }
 
 /// A largest thickness or camber `value` at `x`, both in chords, in percent:
-/// "12.0% at 30.0% chord", the value in `format`. A camber of 0, a symmetric
+/// "12.0% at 30.0% chord", the value with `decimals` decimals. A camber of 0, a symmetric
 /// airfoil's, is nowhere on the chord: "0.0%".
-pub(crate) fn share_at_chord(value: f64, x: f64, format: &str) -> String {
-    let share = number(100.0 * value, format).into();
+pub(crate) fn share_at_chord(value: f64, x: f64, decimals: usize) -> String {
+    let share = fixed(100.0 * value, decimals).into();
     if value == 0.0 {
         return i18n::tf("dialogs-percent", &[("percent", share)]);
     }
-    i18n::tf("plots-at-chord", &[("value", share), ("x", number(100.0 * x, ".1f").into())])
+    i18n::tf("plots-at-chord", &[("value", share), ("x", fixed(100.0 * x, 1).into())])
 }
 
 /// What a mix is made of, each airfoil with its weight as it is typed, to
@@ -836,8 +836,8 @@ impl App {
         };
         let mut rows: Vec<(String, String)> = Vec::new();
         if let Some(m) = facts.shape.maxima {
-            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(m.max_thickness, m.max_thickness_x, ".1f")));
-            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(m.max_camber, m.max_camber_x, ".1f")));
+            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(m.max_thickness, m.max_thickness_x, 1)));
+            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(m.max_camber, m.max_camber_x, 1)));
         }
         if let Some(r) = facts.shape.radius {
             rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));

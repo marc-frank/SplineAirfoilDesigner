@@ -58,6 +58,16 @@ pub fn format_spec(v: f64, spec: &str) -> String {
     }
 }
 
+/// A number with `decimals` decimals and the display decimal point; one that
+/// is nothing at those decimals is written without the sign its rounding
+/// left it ("0.0", never "-0.0"). For what may lie on either side of zero:
+/// a coordinate, a camber, a place on the chord.
+pub fn fixed(v: f64, decimals: usize) -> String {
+    let text = number(v, &format!(".{decimals}f"));
+    let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
+    if nothing && v.is_finite() { text[1..].to_string() } else { text }
+}
+
 /// An error value: exponent notation when small or large, else six decimals.
 pub fn format_error(v: f64) -> String {
     if !v.is_finite() {
@@ -177,6 +187,16 @@ mod tests {
         assert_eq!(file_stem("NACA 2412 t/c 12%", "airfoil"), "NACA 2412 t_c 12%");
         assert_eq!(file_stem("", "airfoil"), "airfoil");
         assert_eq!([0, 999, 1000, 12345, 1234567].map(grouped), ["0", "999", "1,000", "12,345", "1,234,567"]);
+    }
+
+    /// A number that is nothing at its decimals has no sign, whichever side
+    /// of zero it was; any other keeps its sign (review finding 625).
+    #[test]
+    fn a_rounded_zero_has_no_sign() {
+        for v in [0.0, -0.0, 4e-7, -4e-7] {
+            assert_eq!([fixed(v, 1), fixed(v, 3), fixed(v, 0)], ["0.0", "0.000", "0"], "{v}");
+        }
+        assert_eq!([fixed(-0.06, 1), fixed(-4e-7, 7), fixed(2.04, 1), fixed(f64::NEG_INFINITY, 1)], ["-0.1".to_string(), "-0.0000004".into(), "2.0".into(), number(f64::NEG_INFINITY, ".1f")]);
     }
 
     /// Sections alike give their count once; sections that differ, each
