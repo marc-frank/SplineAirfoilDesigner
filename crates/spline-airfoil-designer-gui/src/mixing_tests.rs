@@ -5937,6 +5937,33 @@ fn a_change_of_the_project_elsewhere_makes_no_mix_again() {
     assert!(refitted.0 != weighed.0 && refitted.1 != weighed.1, "{weighed:?} to {refitted:?}");
 }
 
+/// A corner that every airfoil mixed has is one of the mix: its chip says so
+/// on the sheet, and the mix stored marks it (review finding 169).
+#[test]
+fn a_corner_of_every_airfoil_is_one_of_the_mix() {
+    let mut h = three_mixed();
+    let entry = h.state().mix.entry.unwrap().run;
+    let mark = |h: &mut Harness<'static, App>, corners: usize| {
+        let numbers: Vec<u32> = h.state().mix_active().iter().map(|m| m.1).collect();
+        let app = h.state_mut();
+        for (k, number) in numbers.into_iter().enumerate() {
+            let run = app.projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+            std::sync::Arc::make_mut(run).cut.as_mut().unwrap().seams[0].corner = k < corners;
+        }
+        app.projects.changed();
+        h.run_steps(2);
+    };
+    for (corners, chip, weight) in [(2, "C3", 0.5), (3, "C3, corner", 0.4)] {
+        mark(&mut h, corners);
+        assert_eq!(h.state().mix_junctions().iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), [chip]);
+        assert!(h.state_mut().set_mix_weight(0, weight));
+        h.state_mut().store_changed(crate::mixing::Changed::Mix);
+        let run = h.state().projects.run(entry).unwrap();
+        assert_eq!(run.mix.as_ref().unwrap()[0].weight, weight, "stored");
+        assert_eq!((run.cut.as_ref().unwrap().seams[0].corner, run.spline_config.split_at_corners), (corners == 3, corners == 3));
+    }
+}
+
 /// Undo of the deletion of several mixes, and Redo, bring the log and the
 /// runs chart up to date once, not once for each mix (review finding 435).
 #[test]

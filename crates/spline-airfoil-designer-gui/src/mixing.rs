@@ -478,6 +478,9 @@ pub struct Mix {
     /// Whether each fit mixed is joined so that the mix keeps it
     /// ([`core::keeps_continuity`]).
     pub keeps: Vec<bool>,
+    /// Whether each junction is a corner of the airfoils mixed
+    /// ([`core::mixed_corners`]).
+    pub corners: Vec<bool>,
     /// A number no other mix had: the plot shows it anew only when it
     /// changes.
     pub key: u64,
@@ -919,6 +922,7 @@ impl App {
                 None => vec![],
             };
             let keeps = runs.iter().map(|r| core::keeps_continuity(r)).collect();
+            let corners = core::mixed_corners(&runs.iter().map(|r| &**r).zip(mixed.iter().map(|m| m.2)).collect::<Vec<_>>());
             // The mix as last computed, while the same curves are mixed in
             // the same places: a run fitted again under its number, or
             // aligned, is another.
@@ -926,7 +930,7 @@ impl App {
             let kept = self.mix.live.take().and_then(|l| Some((l.from, l.mix.ok().filter(same)?)));
             let mix = match kept {
                 _ if runs.len() != mixed.len() => Err(String::new()),
-                Some((was, m)) if was.iter().map(|f| f.1).eq(from.iter().map(|f| f.1)) => Ok(Mix { runs, off_chord, keeps, ..m }),
+                Some((was, m)) if was.iter().map(|f| f.1).eq(from.iter().map(|f| f.1)) => Ok(Mix { runs, off_chord, keeps, corners, ..m }),
                 kept => {
                     let _s = crate::perf::span("mix");
                     // With other weights its sources stay.
@@ -938,7 +942,7 @@ impl App {
                     core::mix_chains(&sources, &weights).map(|fit| {
                         let curves = fit.curves();
                         let facts = Facts::of(&curves);
-                        Mix { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, key: next_sources_key() }
+                        Mix { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, corners, key: next_sources_key() }
                     })
                     .map_err(|e| e.to_string())
                 }
@@ -1028,7 +1032,7 @@ impl App {
         let chip = |(k, (label, j)): (usize, &(Junction, JunctionMeasure))| {
             let at = crate::report::place_of_junction(self.mix.plot.data(), joints.len() + 1, k, (k + 1) * (OUTLINE_SAMPLES - 1));
             let measured = junction_texts(j.gap, j.tangent_angle.to_degrees(), j.curvature_jump, j.curvature_slope_jump);
-            crate::plots::JunctionChip::new(&at, &label.to_string(), false, Some(&measured), true, None)
+            crate::plots::JunctionChip::new(&at, &label.to_string(), m.corners.get(k) == Some(&true), Some(&measured), true, None)
         };
         joints.iter().enumerate().map(chip).collect()
     }
@@ -1261,10 +1265,7 @@ impl App {
     fn stored_mix(&mut self, name: &str) -> Result<(Outline, Run), String> {
         let sources = self.mix_sources();
         match self.current_mix() {
-            Some(Ok(mix)) => {
-                let fit = mix.fit.clone();
-                core::stored_mix(&fit, sources, name, core::OUTLINE_POINTS_PER_SIDE).map_err(|e| e.to_string())
-            }
+            Some(Ok(mix)) => core::stored_mix(&mix.fit, sources, name, core::OUTLINE_POINTS_PER_SIDE, &mix.corners).map_err(|e| e.to_string()),
             Some(Err(e)) => Err(e.to_string()),
             None => Err(self.needs_two().to_string()),
         }
