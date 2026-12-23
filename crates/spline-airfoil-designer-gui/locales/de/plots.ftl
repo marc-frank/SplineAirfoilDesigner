@@ -309,6 +309,7 @@ plots-what-mix = Eine Mischung von { $airfoils ->
        *[other] { $airfoils } Profilen
     }, { $counts } Kontrollpunkte: { $more ->
         [0] { $parts }.
+        [one] { $parts } und { $more } weiteres.
        *[other] { $parts } und { $more } weitere.
     }
 plots-adjust-mix-tip = Diese Mischung mit ihren Profilen, Gewichten und Sperren in der Ansicht „Mischung“ öffnen, um sie zu ändern

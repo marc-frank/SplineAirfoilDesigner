@@ -410,7 +410,8 @@ mod tests {
     /// 596.
     #[test]
     fn english_words_a_count_of_one_where_german_does() {
-        const ONE_FORM: [&str; 4] = ["actions-loaded-some-unread", "fitting-sweep-failed", "runlog-count-kind-not-converged", "runlog-count-kind-failed"];
+        const ONE_FORM: [&str; 6] =
+            ["actions-loaded-some-unread", "fitting-sweep-failed", "runlog-count-kind-not-converged", "runlog-count-kind-failed", "runlog-token-more", "window-chain-more"];
         // The ids of the messages with a variant for one.
         let with_one = |source: &'static str| {
             let (mut id, mut ids) = ("", BTreeSet::new());

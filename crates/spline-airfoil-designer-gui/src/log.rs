@@ -2272,7 +2272,7 @@ mod i18n_tests {
         // The key's German name is the catalog's (`i18n-key-left`).
         assert_eq!(chevron_tip(true, false, "Left"), format!("Läufe dieses Profils ausblenden ({}), mit Strg die aller Profile", i18n::shortcut("Left")));
         assert_ne!(i18n::shortcut("Left"), "Left");
-        assert_eq!(more_text(3), "3 weitere");
+        assert_eq!([more_text(1), more_text(3)], ["1 weiterer", "3 weitere"]);
     }
 
     #[test]

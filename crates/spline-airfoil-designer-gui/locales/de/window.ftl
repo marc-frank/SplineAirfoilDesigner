@@ -268,7 +268,10 @@ window-junction-tip = { $title }: { $set }
 window-junction-tip-corner =
     { $title }: { $corner }, auf einer Ecke der Daten („Ecken“).
     Ohne „Ecken“: { $set }
-window-chain-more = +{ $count } weitere
+window-chain-more = +{ $count ->
+        [one] { $count } weiterer
+       *[other] { $count } weitere
+    }
 window-chain-more-name = Weitere Übergänge
 window-chain-more-tip = Die übrigen Übergänge
 window-same-as-continuity = Wie „Stetigkeit“ ({ $continuity })

@@ -2035,5 +2035,7 @@ mod tests {
             "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0,\u{a0}0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt und 250 lang)."
         );
         assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
+        let mix_of = |n: usize| mix_words("9", &vec![spline_airfoil_designer::project::MixSource { run: None, name: "a".into(), weight: 0.1, locked: false }; n]);
+        assert!(mix_of(6).ends_with(" und 1 weiteres.") && mix_of(7).ends_with(" und 2 weitere."), "{} {}", mix_of(6), mix_of(7));
     }
 }
