@@ -224,7 +224,10 @@ actions-saved = { $path } gespeichert
 actions-downloaded = { $path } heruntergeladen
 actions-save-cancelled = Speichern abgebrochen
 actions-could-not-save = { $name } konnte nicht gespeichert werden: { $reason }
+# Die Datei gab es schon.
 actions-could-not-save-unchanged = { $name } konnte nicht gespeichert werden: { $reason }. Die Datei auf dem Datenträger ist unverändert.
+# Dort ist keine Datei.
+actions-could-not-save-elsewhere = { $name } konnte nicht gespeichert werden: { $reason }. Das Projekt ist dort nicht gespeichert. Mit „Projekt speichern unter“ (Strg+Umschalt+S) einen anderen Ort wählen.
 actions-settings-not-read = Die Einstellungen konnten nicht gelesen werden: { $reason }
 actions-settings-not-written = Die Einstellungen konnten nicht gespeichert werden: { $reason }
 actions-settings-put-aside = Die Einstellungen waren beschädigt und sind als { $name } beiseitegelegt

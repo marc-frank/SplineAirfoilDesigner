@@ -742,10 +742,17 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
 
 /// A save that failed: "Could not save library.asfproj: the disk is
 /// full. The file on disk is unchanged." (a project is written beside its
-/// file and put in its place only when whole).
+/// file and put in its place only when whole), or where no file is there,
+/// that the project is not saved there and to choose another place.
 pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
     let why = error.trim_end_matches('.');
-    tf("actions-could-not-save-unchanged", &[("name", file_name(path).into()), ("reason", clause(why).into())])
+    // In the browser every picked file is there: its picker makes it.
+    #[cfg(target_arch = "wasm32")]
+    let there = path.to_str().and_then(crate::web::fsa_id).is_some();
+    #[cfg(not(target_arch = "wasm32"))]
+    let there = path.is_file();
+    let id = if there { "actions-could-not-save-unchanged" } else { "actions-could-not-save-elsewhere" };
+    tf(id, &[("name", file_name(path).into()), ("reason", clause(why).into())])
 }
 
 /// What a finished save says: "Saved C:\a.dat" (the browser downloads the
@@ -2872,7 +2879,7 @@ mod i18n_tests {
         let _de = ThreadLocale::new(Locale::De);
         assert_eq!(
             could_not_save(Path::new("b.splineairfoil"), "Die Festplatte ist voll."),
-            "b.splineairfoil konnte nicht gespeichert werden: Die Festplatte ist voll. Die Datei auf dem Datenträger ist unverändert."
+            "b.splineairfoil konnte nicht gespeichert werden: Die Festplatte ist voll. Das Projekt ist dort nicht gespeichert. Mit „Projekt speichern unter“ (Strg+Umschalt+S) einen anderen Ort wählen."
         );
     }
 
@@ -2943,7 +2950,10 @@ mod i18n_tests {
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files.");
-        assert_eq!(could_not_save(Path::new("a/b.splineairfoil"), "The disk is full."), "Could not save b.splineairfoil: the disk is full. The file on disk is unchanged.");
+        assert_eq!(
+            could_not_save(Path::new("a/b.splineairfoil"), "The disk is full."),
+            "Could not save b.splineairfoil: the disk is full. The project is not saved there. Choose another place with Save project as (Ctrl+Shift+S)."
+        );
         #[cfg(not(target_arch = "wasm32"))]
         {
             assert_eq!(exporting(), EXPORTING);
