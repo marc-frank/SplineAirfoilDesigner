@@ -26,10 +26,10 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 
 - **Messy airfoil files handled cleanly** — reads Selig and Lednicer files, previews corrections (duplicate points, repeated outlines, stray or mistyped points) before loading, and preserves original units, position and tilt.
 - **Minimal control points for your tolerance** — fits by variable projection with Levenberg-Marquardt (`VarPro LM`) or direct least squares, either to a target tolerance or a fixed control-point count, with uniform or free knots.
-- **Controlled junction continuity** — joins sections with G0–G3 or C0–C3 continuity, and with G0 where a junction sits on a sharp corner of the data, such as a sharp nose.
+- **Controlled junction continuity** — joins sections with G0–G3 or C0–C3 continuity (C3 by default), and with G0 where a junction sits on a sharp corner of the data, such as a sharp nose.
 - **Fairness and deviation inspection** — curvature comb, curvature extrema and inflections, and an unrolled deviation and curvature trace linked to the profile and Points table.
-- **Multi-airfoil projects and sweeps** — keeps every fit as a run in a `.splineairfoil` project, runs parameter sweeps and batch fits across airfoils, and compares runs in a filterable table or chart.
-- **Exact mixing of airfoils** — blends the fits of several airfoils by weights on a radar chart into one spline whose control points are their weighted sum; fits joined with C1 to C3 stay so in the mix.
+- **Multi-airfoil projects, alignment and sweeps** — keeps every fit as a run in a `.splineairfoil` project, aligns all or selected airfoils and runs at any time (original file coordinates, data chord or fitted curve) without altering stored points, runs parameter sweeps and batch fits across airfoils, and compares runs in a filterable table or chart.
+- **Exact mixing of airfoils** — combines any number of fitted airfoils sharing a degree and section count by weight on a radar chart into one spline on the union of their knots, stores the mix as an airfoil in the project, and keeps C1–C3 continuity at the junctions (G1–G3 fits in general keep only the junction point).
 - **Exact CAD export** — writes B-spline curves (not polylines) to STEP AP214, IGES 5.3 and DXF R2000, per section or merged into one curve.
 - **Desktop, browser and Python** — native app for Windows, macOS and Linux, a zero-install WebAssembly browser version, and the `bspline_varpro` Python module.
 
@@ -55,11 +55,11 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/mixing-dark.png">
-  <img alt="Mixing: the weights of three airfoils on a radar chart, and the mix's profile over those of its airfoils with its curvature trace" src="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/mixing-light.png">
+  <img alt="Mixing view: NACA 0012, 4415 and 2412 weighted on a radar chart, the resulting mix over its source outlines with its curvature comb and curvature trace, and the Mixes table below" src="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/mixing-light.png">
 </picture>
 
 <p align="center">
-  <em>Mixing three airfoils by weight: the mix over its sources, and its curvature trace.</em>
+  <em>Mixing NACA 0012, 4415 and 2412 (weights 0.2, 0.3 and 0.5): the resulting spline over its sources, its curvature trace and the project's Mixes table.</em>
 </p>
 
 ## Get it
@@ -75,7 +75,7 @@ The desktop binaries are unsigned. On Windows, choose **More info → Run anyway
 
 *Upgrading from Airfoil Spline Fitter (≤ 0.2.1):* existing settings carry over automatically, `.msi` and `.deb` packages replace the old installation, and older `.asfproj` files still open directly (new projects save as `.splineairfoil`).
 
-*Upgrading from 0.3:* 0.4 opens the projects of earlier versions and saves them in a new format, which 0.3 cannot open. Keep a copy of a project you still need in 0.3.
+*Upgrading from 0.3:* 0.4 opens projects from all earlier versions (including `.asfproj`) and saves them in format 4, which 0.3 and older cannot open. Keep a copy of any project you still need in 0.3. The default continuity for new settings changed from G3 to C3 so mixes keep junction continuity (existing saved settings keep G3).
 
 ## Python
 
@@ -113,7 +113,7 @@ Toolchain setup, ignored tests, packaging and the browser build are covered in [
 - [Browser](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/docs/browser.md) — browser version capabilities and limits
 - [File formats](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/docs/file-formats.md) — `.spline.dat` and `.splineairfoil` (`.asfproj`)
 - [Python API](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/crates/bspline-varpro-py/README.md) — the `bspline_varpro` module
-- [Specification](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/docs/spec.md) — numerical rules, constants and behaviour
+- [Specification](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/docs/spec.md) — numerical rules, constants and behavior
 - [Design language](https://github.com/marc-frank/SplineAirfoilDesigner/blob/main/docs/design-language.md) — the Logbook interface design
 
 ## License
