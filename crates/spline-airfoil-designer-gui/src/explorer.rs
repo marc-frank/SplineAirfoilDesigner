@@ -291,7 +291,6 @@ impl Projects {
         run.search = None;
         run.cut = search.cut.clone();
         let r = &mut run.result;
-        r.num_iterations = outcome.fits;
         r.num_evaluations = outcome.evaluations;
         r.elapsed_seconds = outcome.seconds;
         r.cancelled = outcome.cancelled;

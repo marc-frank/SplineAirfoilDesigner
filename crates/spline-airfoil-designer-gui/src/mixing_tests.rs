@@ -4406,7 +4406,7 @@ fn a_stored_mix_says_where_it_lies_without_an_offer() {
 fn a_stored_mix_says_nothing_of_a_solver() {
     use crate::runs::{column_named, run_attention, Attention};
     use spline_airfoil_designer::runs_table::Cell;
-    const SOLVER: [&str; 4] = ["Iterations", "Evaluations", "Time", "Converged"];
+    const SOLVER: [&str; 3] = ["Evaluations", "Time", "Converged"];
     let mut h = three_mixed();
     let (number, key) = stored(&mut h);
     let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;

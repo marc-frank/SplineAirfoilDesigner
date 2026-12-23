@@ -189,7 +189,6 @@ core-column-smoothing = Glättung
 core-column-optimize-junctions = Übergänge optimieren
 core-column-max-deviation = Maximale Abweichung
 core-column-rms-deviation = RMS-Abweichung
-core-column-iterations = Iterationen
 core-column-evaluations = Auswertungen
 core-column-time = Zeit
 core-column-converged = Konvergiert

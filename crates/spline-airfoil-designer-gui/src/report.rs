@@ -55,7 +55,7 @@ pub fn point_kinds() -> [&'static str; 2] {
 
 /// What the convergence chart's choices offer, in the active language.
 fn loss_x() -> [&'static str; 2] {
-    [s("plots-loss-x-iterations"), s("plots-loss-x-time")]
+    [s("plots-loss-x-evaluations"), s("plots-loss-x-time")]
 }
 
 fn loss_log() -> [&'static str; 4] {
@@ -1463,13 +1463,13 @@ impl App {
         // The solver: the convergence chart first, which with a search's row
         // selected is of the search's fits ([`App::history_of`]): so are
         // their number, their evaluations and their time.
-        let (label, count, evaluations, seconds) = match search_row {
+        let (fits, evaluations, seconds) = match search_row {
             Some(s) => {
                 let results = || self.fits_of_search(s).map(|r| &r.result);
                 let (evaluations, seconds) = (results().map(|r| r.num_evaluations).sum(), results().map(|r| r.elapsed_seconds).sum());
-                (t("plots-fact-fits"), results().count(), evaluations, seconds)
+                (Some(results().count()), evaluations, seconds)
             }
-            None => (t("plots-fact-iterations"), fit.num_iterations, fit.num_evaluations, fit.elapsed_seconds),
+            None => (None, fit.num_evaluations, fit.elapsed_seconds),
         };
         let args = [
             ("optimizer", optimizer.into()),
@@ -1477,12 +1477,12 @@ impl App {
             ("converged", if fit.converged { "yes" } else { "no" }.into()),
         ];
         let lead = tf(if optimizer.is_empty() { "plots-solver-lead" } else { "plots-solver-lead-optimizer" }, &args);
-        let facts = vec![
-            fact(label, count.to_string()),
+        let mut facts: Vec<Fact> = fits.map(|n| fact(t("plots-fact-fits"), n.to_string())).into_iter().collect();
+        facts.extend([
             fact(t("plots-fact-evaluations"), evaluations.to_string()),
             fact(t("plots-fact-time"), format_duration(seconds)),
             fact(t("plots-fact-converged"), yes_no(fit.converged)),
-        ];
+        ]);
         c.groups.push(Group { name: "Solver", summary: lead.clone(), facts, chart: Chart::Convergence, lead: Some(lead), caution: None });
         c
     }
@@ -1567,7 +1567,7 @@ impl App {
         let mut changed = false;
         let loss_x = loss_x();
         row(ui, labels[0], &mut |ui| {
-            let items = [(0, loss_x[0], s("report-loss-x-iter-tip")), (1, loss_x[1], s("report-loss-x-time-tip"))];
+            let items = [(0, loss_x[0], s("report-loss-x-evaluations-tip")), (1, loss_x[1], s("report-loss-x-time-tip"))];
             changed |= widgets::segmented(ui, &p, &mut x, &items, control);
         });
         if changed {

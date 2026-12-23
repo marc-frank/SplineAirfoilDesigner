@@ -24,7 +24,7 @@ pub const NOT_FITTED_COLUMNS: [usize; 2] = [AIRFOIL_COLUMN, ALIGNMENT_COLUMN];
 /// The groups of the runs chart's axis lists, each column in one: their
 /// captions are keys, shown as [`caption`] says them.
 pub const GROUPS: [(&str, &[&str]); 6] = [
-    ("Results", &["Max deviation", "RMS deviation", "Worst point", "Runs back", "Converged", "Iterations", "Evaluations", "Time"]),
+    ("Results", &["Max deviation", "RMS deviation", "Worst point", "Runs back", "Converged", "Evaluations", "Time"]),
     ("Fairness", &["Curvature extrema", "Inflections", "Max curvature", "Roughness"]),
     ("Junctions", &["Junction gap", "Junction angle", "Junction Δκ", "Junction Δ dκ/ds", "Junction caution"]),
     ("Curve", &["Degree", "Control points", "Sections", "Continuity", "Type", "Per junction", "G0 at corners"]),
@@ -584,7 +584,6 @@ mod tests {
             section_control_points: vec![],
             degree: 3,
             final_error: 0.0,
-            num_iterations: 0,
             num_evaluations: 0,
             elapsed_seconds: 0.0,
             converged: true,
@@ -746,7 +745,6 @@ mod tests {
                 section_control_points: counts.iter().map(|&n| vec![spline_airfoil_designer::Vec2::zeros(); n]).collect(),
                 degree: 3,
                 final_error: 0.0,
-                num_iterations: 0,
                 num_evaluations: 0,
                 elapsed_seconds: 0.0,
                 converged: true,

@@ -230,7 +230,7 @@ fn junction_caution(r: &Run, _of: Of) -> Cell {
     fairness(r, jumps, Cell::Bool)
 }
 
-pub const COLUMNS: [Column; 37] = [
+pub const COLUMNS: [Column; 36] = [
     Column {
         name: "Run",
         tooltip: "Order in which the runs were done; a number stays when other runs are deleted",
@@ -423,15 +423,6 @@ Per junction of a run that had one says so",
         applies: deviates,
     },
     Column {
-        name: "Iterations",
-        tooltip: "",
-        log: false,
-        format: Format::Plain,
-        kind: Kind::Integer,
-        value: |r, _| Cell::Int(r.result.num_iterations as i64),
-        applies: solved,
-    },
-    Column {
         name: "Evaluations",
         tooltip: "",
         log: false,
@@ -598,12 +589,12 @@ pub const RMS_DEVIATION_COLUMN: usize = 19;
 const _: () = assert!(matches!(COLUMNS[RMS_DEVIATION_COLUMN].name.as_bytes(), b"RMS deviation"));
 const _: () = assert!(matches!(COLUMNS[CONTROL_POINTS_COLUMN].name.as_bytes(), b"Control points"));
 pub const CONTROL_POINTS_COLUMN: usize = 10;
-pub const ALIGNMENT_COLUMN: usize = 35;
+pub const ALIGNMENT_COLUMN: usize = 34;
 const _: () = assert!(matches!(COLUMNS[ALIGNMENT_COLUMN].name.as_bytes(), b"Alignment"));
 
 /// The order of the columns of a log with no order of its own saved:
 /// results first (Logbook section 7.4), then how the run was made.
-pub const DEFAULT_ORDER: [&str; 37] = [
+pub const DEFAULT_ORDER: [&str; 36] = [
     "Run",
     "Airfoil",
     "Max deviation",
@@ -638,7 +629,6 @@ pub const DEFAULT_ORDER: [&str; 37] = [
     "G0 at corners",
     "Smoothing",
     "Optimize junctions",
-    "Iterations",
     "Evaluations",
     "Date",
 ];
@@ -684,7 +674,6 @@ fn shown(name: &str) -> (&'static str, &'static str) {
         "Optimize junctions" => ("core-column-optimize-junctions", ""),
         "Max deviation" => ("core-column-max-deviation", ""),
         "RMS deviation" => ("core-column-rms-deviation", ""),
-        "Iterations" => ("core-column-iterations", ""),
         "Evaluations" => ("core-column-evaluations", ""),
         "Time" => ("core-column-time", ""),
         "Converged" => ("core-column-converged", ""),
@@ -810,7 +799,7 @@ mod tests {
         let mix = project.runs.iter().find(|r| r.is_mix()).expect("a stored mix");
         let fit = Run { mix: None, ..(**mix).clone() };
         let of = Of::airfoil(project.airfoil(mix.airfoil));
-        let solver = ["Iterations", "Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
+        let solver = ["Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
         let measured = ["Max deviation", "RMS deviation", "Worst point", "Runs back"];
         for column in &COLUMNS {
             let (of_mix, of_fit) = (column.cell(mix, of), column.cell(&fit, of));

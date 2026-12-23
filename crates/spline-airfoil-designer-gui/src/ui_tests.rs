@@ -608,7 +608,7 @@ fn the_comb_settings_choose_the_quantity() {
 
 /// The runs chart (the log's Chart view) reads "Y axis, X axis" left to
 /// right, the x axis at the right; the convergence chart's choices are
-/// under it in the report's Solver group: X axis [Iterations | Time], then
+/// under it in the report's Solver group: X axis [Evaluations | Time], then
 /// Log scale.
 #[test]
 fn the_x_axis_choice_is_at_the_right() {
@@ -626,8 +626,8 @@ fn the_x_axis_choice_is_at_the_right() {
     // The convergence chart's choices, in the report column.
     let column = h.state().regions.report.unwrap();
     let log_scale = wheel_into_view(&mut h, column, "Both");
-    let iterations = rects_of(&h, "Iterations").into_iter().find(|r| column.contains_rect(*r)).expect("Iterations over the Log scale choice");
-    assert!(column.contains_rect(log_scale) && iterations.bottom() <= log_scale.top(), "{iterations:?} {log_scale:?}");
+    let evaluations = rects_of(&h, "Evaluations").into_iter().find(|r| column.contains_rect(*r)).expect("Evaluations over the Log scale choice");
+    assert!(column.contains_rect(log_scale) && evaluations.bottom() <= log_scale.top(), "{evaluations:?} {log_scale:?}");
 }
 
 #[test]
@@ -2895,8 +2895,9 @@ fn the_column_order_is_kept_by_name() {
     // Results first (Logbook section 7.4).
     assert!(default.starts_with("Run,Airfoil,Max deviation,RMS deviation,Tolerance,Control points,"), "{default}");
     assert_eq!(Grid::<Row>::new(&crate::log::LOG, "").column_names(), default);
-    // Named columns in their order, unknown and repeated names skipped.
-    let state = Grid::<Row>::new(&crate::log::LOG, "Max deviation,Control points,Gone,Max deviation,Run");
+    // Named columns in their order, unknown and repeated names skipped, as
+    // "Iterations", a column of earlier builds.
+    let state = Grid::<Row>::new(&crate::log::LOG, "Max deviation,Iterations,Control points,Gone,Max deviation,Run");
     let names = state.column_names();
     let at = |name: &str| names.split(',').position(|n| n == name).unwrap();
     assert!(at("Max deviation") < at("Control points") && at("Control points") < at("Run"), "{names}");

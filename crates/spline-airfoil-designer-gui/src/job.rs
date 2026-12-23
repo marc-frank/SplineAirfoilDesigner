@@ -42,7 +42,7 @@ pub enum LiveMode {
     /// Once a second.
     #[default]
     Moderate,
-    /// Every iteration (slower).
+    /// Every evaluation (slower).
     Detailed,
 }
 
@@ -142,7 +142,7 @@ impl Live {
         self.evaluations.load(Ordering::Relaxed)
     }
 
-    /// The error history: `(iteration, seconds, error)`.
+    /// The error history: `(evaluation, seconds, error)`.
     pub fn history(&self) -> Vec<(usize, f64, f64)> {
         self.log.lock().unwrap().history().collect()
     }
@@ -180,7 +180,6 @@ impl Live {
 struct Progress {
     live: Arc<Live>,
     start: Instant,
-    iteration: usize,
 }
 
 impl Monitor for Progress {
@@ -194,10 +193,9 @@ impl Monitor for Progress {
         if self.live.cancelled() {
             return true;
         }
-        self.iteration += 1;
         self.live.evaluations.store(u.evaluations, Ordering::Relaxed);
         let elapsed = self.start.elapsed().as_secs_f64();
-        self.live.log.lock().unwrap().log(self.iteration, u.evaluations, u.error, elapsed);
+        self.live.log.lock().unwrap().log(u.evaluations, u.error, elapsed);
         let preview = Preview { control_points: u.control_points.to_vec(), knots: u.knots.to_vec(), degree: u.degree };
         let mut p = self.live.published.lock().unwrap();
         *p = Published { preview: Some(preview), fresh: true, drawn: false };
@@ -271,7 +269,7 @@ impl FitJob {
     /// Starts fitting `airfoil`. How far it is shows in the Fit area
     /// (`Running::progress`), not on the status line.
     pub fn start(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, live: Arc<Live>) -> Self {
-        let monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let monitor = Progress { live: live.clone(), start: Instant::now() };
         let cut = airfoil.cut();
         let name = airfoil.display_name().to_string();
         let counts = options.tolerance.is_none().then(|| spline_airfoil_designer::optimize::fitted_counts(&config, &options, &airfoil).ok()).flatten();
@@ -307,7 +305,7 @@ impl FitJob {
     /// browser's window takes it, then what Cancel keeps ([`cut_short`]).
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn cancelled_in_browser(config: SplineConfig, options: OptimizationConfig, airfoil: &AirfoilData, live: Arc<Live>, sent: &[String]) -> Self {
-        let mut monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let mut monitor = Progress { live: live.clone(), start: Instant::now() };
         let mut arrived = wire::Arrived::default();
         for text in sent {
             if let Ok(wire::Message::Update(u)) = wire::parse(text) {
@@ -316,7 +314,7 @@ impl FitJob {
             }
         }
         live.cancel.store(true, Ordering::Relaxed);
-        let outcome = cut_short(&options, airfoil, &arrived, monitor.iteration, monitor.start.elapsed().as_secs_f64());
+        let outcome = cut_short(&options, airfoil, &arrived, monitor.start.elapsed().as_secs_f64());
         Self::ended(config, options, airfoil, live, outcome)
     }
 
@@ -407,11 +405,11 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
 /// meet the tolerance, else the closest, as its result, the others as its
 /// earlier fits); where it finished none, the fit it was in, as the search's
 /// only fit. That fit, and a fit of a fixed count, is the best step that
-/// came whole ([`wire::Arrived::best_step`]), after `iterations` iterations; as a search's fit, its count
+/// came whole ([`wire::Arrived::best_step`]); as a search's fit, its count
 /// is the most control points of a section and its deviations and run-back
 /// are those its report measures. An error before the first step.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arrived: &wire::Arrived, iterations: usize, elapsed: f64) -> Result<Outcome> {
+pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arrived: &wire::Arrived, elapsed: f64) -> Result<Outcome> {
     let before_first_step = || spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"));
     // The best step that came whole: its curves with their own numbers.
     let step = arrived.best_step().map(|u| RawResult {
@@ -420,7 +418,6 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         section_knots: Some(u.knots.clone()),
         error: u.error,
         rms_error: u.error,
-        iterations,
         evaluations: arrived.evaluations(),
         success: false,
         stopped: true,
@@ -670,7 +667,7 @@ mod browser {
                 // fit stopped on the desktop keeps it.
                 self.end();
                 let elapsed = s.monitor.start.elapsed().as_secs_f64();
-                s.done = Some(cut_short(&s.options, &s.airfoil, &s.arrived, s.monitor.iteration, elapsed));
+                s.done = Some(cut_short(&s.options, &s.airfoil, &s.arrived, elapsed));
             }
             s.done.is_some()
         }
@@ -735,7 +732,7 @@ mod tests {
     #[test]
     fn a_tolerance_search_publishes_its_control_points() {
         let live = Live::new("test", LiveMode::Moderate);
-        let mut progress = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let mut progress = Progress { live: live.clone(), start: Instant::now() };
         let points = |n| vec![Vec2::new(0.0, 0.0); n];
         let mut update = |sections: Vec<Vec<Vec2>>, kind| {
             let u = Update { kind, control_points: &sections, knots: &[], degree: 5, error: 1e-4, evaluations: 3, fit: None };
@@ -759,7 +756,7 @@ mod tests {
     #[test]
     fn a_fit_reported_after_cancel_is_counted() {
         let live = Live::new("naca2412", LiveMode::Moderate);
-        let mut monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
+        let mut monitor = Progress { live: live.clone(), start: Instant::now() };
         let points = vec![vec![Vec2::zeros(); 5]];
         let mut report = || monitor.update(&Update { kind: UpdateKind::Refit, control_points: &points, knots: &[], degree: 3, error: 1e-3, evaluations: 7, fit: None });
         assert!(!report());

@@ -748,7 +748,6 @@ pub(crate) mod tests {
             section_control_points: points,
             degree: 3,
             final_error: 1.5e-7,
-            num_iterations: 3,
             num_evaluations: 4,
             elapsed_seconds: 0.25,
             converged: true,

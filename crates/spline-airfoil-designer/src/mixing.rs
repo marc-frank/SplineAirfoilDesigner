@@ -160,7 +160,7 @@ pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
 /// weighted sum of the sections `k` at every parameter, exactly
 /// ([`bspline_varpro::mixing::mix`]); a chain of weight 0 adds nothing,
 /// not even knots. As a fit: the mixed control points and knots, its
-/// degree, converged in no iterations and no time, with no report and no
+/// degree, converged in no evaluations and no time, with no report and no
 /// error (it has no data), and a message that says it is a mix (stored in
 /// English).
 pub fn mix_chains(chains: &[Vec<BSpline>], weights: &[f64]) -> Result<FitResult> {
@@ -174,7 +174,6 @@ fn fit_of(curves: Vec<BSpline>, count: usize) -> FitResult {
         section_control_points: curves.iter().map(|c| c.control_points.clone()).collect(),
         section_knots: curves.into_iter().map(|c| c.knots).collect(),
         final_error: 0.0,
-        num_iterations: 0,
         num_evaluations: 0,
         elapsed_seconds: 0.0,
         converged: true,
@@ -440,7 +439,7 @@ mod tests {
         // Of their curves, the same fit.
         let placed = mix_chains(&[pa.clone(), pb.clone()], &[0.3, 0.7]).unwrap();
         assert_eq!((placed.curves(), &placed.message), (mixed.curves(), &mixed.message));
-        assert!(mixed.converged && !mixed.cancelled && mixed.num_iterations == 0);
+        assert!(mixed.converged && !mixed.cancelled && mixed.num_evaluations == 0);
         assert_eq!(mixed.message, "Mixed from 2 fits by weight.");
         assert_eq!(MixGroup::of(&mixed), MixGroup { degree: 5, sections: 2 });
         assert!(mixed.section_counts().iter().all(|&n| n >= 10));

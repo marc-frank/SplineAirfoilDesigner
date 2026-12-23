@@ -320,7 +320,7 @@ fn another_runs_convergence_chart_is_fitted() {
     assert!((shown.min()[1]..=shown.max()[1]).contains(&error.log10()), "its last step {error} is in {shown:?}");
 }
 
-/// The convergence chart of a fit of one step counts whole iterations and
+/// The convergence chart of a fit of one step counts whole evaluations and
 /// has a number up its y axis (review finding 307).
 #[test]
 fn a_short_fits_convergence_chart_has_whole_steps_and_a_number() {

@@ -272,7 +272,7 @@ mod tests {
         // Python window's grid).
         let s = tick_spacing(-0.565, 0.565, 430.0);
         assert!((s[0] - 0.2).abs() < 1e-12 && (s[1] - 0.1).abs() < 1e-12 && (s[2] - 0.02).abs() < 1e-12, "{s:?}");
-        // Iterations 0..33: 10, 5 and 1.
+        // Evaluations 0..33: 10, 5 and 1.
         let s = tick_spacing(-1.6, 34.6, 420.0);
         assert_eq!(s, vec![10.0, 5.0, 1.0]);
     }
