@@ -365,3 +365,40 @@ fn the_keys_walk_the_whole_list_of_stored_mixes() {
     assert!(down.ends_with(&stored.iter().map(of).collect::<Vec<_>>()), "{down:?}");
     through(&mut h, SHIFT, |name| *name == first);
 }
+
+/// In the message log a message's text is selected with the pointer and
+/// copied, and the keys scroll the list. Review finding 404.
+#[test]
+fn a_message_is_selected_and_the_message_log_scrolls_by_the_keys() {
+    use crate::messages::Kind;
+    let mut h = small_project(1500.0, 950.0);
+    for k in 0..60 {
+        h.state_mut().messages.add(&format!("Message number {k}."), Kind::Error);
+    }
+    h.get_by_role_and_label(Role::Button, "Messages").click();
+    h.run_steps(3);
+    let current = h.state().explorer.grid.current;
+    let of = |h: &Harness<'static, App>, k: usize| h.get_by_label_contains(&format!("Message number {k}.")).rect();
+    let row = of(&h, 58);
+    drag(&mut h, row.left_center() + egui::vec2(1.0, 0.0), row.right_center() - egui::vec2(1.0, 0.0));
+    assert_eq!(copied(&mut h), ["Message number 58."]);
+    let top = of(&h, 59).top();
+    let mut place = |k| {
+        key(&mut h, k, NONE);
+        h.run_steps(3);
+        top - of(&h, 59).top()
+    };
+    let next = of(&h, 57).top() - row.top();
+    assert_eq!(next, crate::theme::size::ROW_HEIGHT, "a message of one line is a row tall");
+    let row = crate::theme::size::ROW_HEIGHT;
+    let line = place(egui::Key::ArrowDown);
+    assert_eq!(line, row);
+    let page = place(egui::Key::PageDown);
+    assert!(page > 5.0 * row, "{page}");
+    let end = place(egui::Key::End);
+    assert!(end > 40.0 * row, "{end}");
+    assert!((place(egui::Key::ArrowUp) - (end - row)).abs() < 0.5);
+    assert!(place(egui::Key::PageUp) < end - 5.0 * row);
+    assert_eq!(place(egui::Key::Home), 0.0);
+    assert_eq!(h.state().explorer.grid.current, current, "the log behind it keeps its row");
+}

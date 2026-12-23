@@ -252,8 +252,9 @@ impl App {
     /// The message log, a level-1 popover over the status line's right
     /// end, 520 x 320, smaller where the window leaves less above the
     /// status line: "Errors only" and the copy icon, then the messages,
-    /// newest first, each with its time and glyph. Esc or a click outside
-    /// closes it.
+    /// newest first, each with its time and glyph, its text to be selected.
+    /// Up and Down, Page Up and Page Down, Home and End scroll them, unless
+    /// a text field has the keys. Esc or a click outside closes it.
     fn message_log(&mut self, ctx: &egui::Context, p: &Palette, icon: &egui::Response) {
         if !self.messages.open {
             return;
@@ -303,6 +304,11 @@ impl App {
                     for m in self.messages.shown(errors_only) {
                         message_row(ui, p, m, width, time_width);
                     }
+                    if !ui.ctx().text_edit_focused() {
+                        use egui::Key;
+                        let (line, page, all) = (size::ROW_HEIGHT, ui.clip_rect().height() - size::ROW_HEIGHT, ui.min_rect().height());
+                        widgets::scroll_by_keys(ui, [(Key::ArrowUp, line), (Key::ArrowDown, -line), (Key::PageUp, page), (Key::PageDown, -page), (Key::Home, all), (Key::End, -all)]);
+                    }
                 });
             });
         });
@@ -324,7 +330,8 @@ impl App {
 }
 
 /// A message of the log: its time in pencil, its glyph, its text (ink for
-/// a problem or an error, pencil otherwise), wrapped under itself.
+/// a problem or an error, pencil otherwise), wrapped under itself, which is
+/// selected and copied as the status line's is.
 fn message_row(ui: &mut Ui, p: &Palette, m: &Message, width: f32, time_width: f32) {
     let font = egui::FontId::proportional(typeface::BASE);
     let text_left = time_width + size::LABEL_GAP + size::GLYPH + size::CONTROL_GAP;
@@ -332,12 +339,14 @@ fn message_row(ui: &mut Ui, p: &Palette, m: &Message, width: f32, time_width: f3
     let galley = ui.painter().layout(m.text.clone(), font.clone(), color, (width - text_left).max(40.0));
     let pad = (size::ROW_HEIGHT - typeface::BASE_LINE) / 2.0;
     let height = (galley.size().y + 2.0 * pad).max(size::ROW_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
     let first = rect.top() + size::ROW_HEIGHT / 2.0;
     ui.painter().text(egui::pos2(rect.left(), first), egui::Align2::LEFT_CENTER, &m.time, font, p.pencil);
     paint_glyph(ui, p, m.kind, egui::pos2(rect.left() + time_width + size::LABEL_GAP + size::GLYPH / 2.0, first));
-    ui.painter().galley(egui::pos2(rect.left() + text_left, rect.top() + pad), galley, color);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} {}", m.time, m.text)));
+    let text = egui::Rect::from_min_size(egui::pos2(rect.left() + text_left, rect.top() + pad), galley.size());
+    // In a Ui of its own, so the next row stands under this one's `rect`.
+    let label = ui.new_child(egui::UiBuilder::new().max_rect(text)).add(egui::Label::new(galley).selectable(true));
+    label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} {}", m.time, m.text)));
 }
 
 /// A part of a message that follows a name: its first letter lower case
