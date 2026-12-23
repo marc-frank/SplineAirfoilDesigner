@@ -307,6 +307,29 @@ fn a_pasted_airfoil_with_mistakes_is_no_file() {
     }
 }
 
+/// The Update window says where the release has no file for this computer.
+/// Review finding 660.
+#[test]
+fn the_update_window_says_where_no_file_is_for_this_computer() {
+    use crate::update::{Kind, Release, ReleaseFile, UpdateDialog};
+    let mut h = harness();
+    h.run_steps(2);
+    let file = ReleaseFile { name: "9.9.9.msi".into(), url: "https://example.invalid/9.9.9.msi".into(), size: 4_700_000, kind: Kind::Msi };
+    for (language, said) in [(Language::English, "This release has no file for this computer."), (Language::German, "Diese Version enthält keine Datei für diesen Computer.")] {
+        h.state_mut().set_language(language);
+        for file in [None, Some(file.clone())] {
+            let none = file.is_none();
+            let release = Release { version: "9.9.9".into(), notes: "- A line of the notes\n".repeat(80), file };
+            h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release, download: None, failed: None }));
+            h.run_steps(4);
+            assert_eq!(h.query_by_label(said).is_some(), none, "{said}");
+            shot(&mut h, &format!("update_file_{}_{none}", language.value()));
+            let window = dialog_rect(&h);
+            assert!(h.ctx.content_rect().shrink(crate::theme::size::DIALOG_CLEARANCE / 2.0 - 1.0).contains_rect(window), "{window:?}");
+        }
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

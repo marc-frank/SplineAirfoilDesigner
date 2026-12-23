@@ -239,6 +239,7 @@ dialogs-hide-licence = Lizenz ausblenden
 dialogs-update-title = Update
 dialogs-update-available = { $app } { $version } ist verfügbar. Installiert ist { $current }.
 dialogs-update-no-notes = Zu dieser Version gibt es keine Versionshinweise.
+dialogs-update-no-file = Diese Version enthält keine Datei für diesen Computer.
 dialogs-downloading = { $name } wird heruntergeladen
 dialogs-try-again = Erneut versuchen
 dialogs-open-release-page = Release-Seite öffnen
