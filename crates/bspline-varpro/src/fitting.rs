@@ -477,7 +477,7 @@ mod tests {
         let jt = problem.parameter_jacobian(&problem.blocks.parameters(&eta), &theta);
         let knots = DMatrix::from_fn(r.len(), 40, |i, j| ((i * 7 + j * 3) % 11) as f64 * 1e-3);
         for (name, jt) in [("without knot columns", &jt), ("with 40 knot columns", &beside(&jt, &knots))] {
-            let start = web_time::Instant::now();
+            let start = std::time::Instant::now();
             for _ in 0..100 {
                 std::hint::black_box(reduced_normal_equations(&problem, &eta, &theta, &r, jt));
             }
@@ -486,7 +486,7 @@ mod tests {
         let u = problem.blocks.parameters(&eta);
         let x = DMatrix::from_column_slice(r.len(), 1, r.as_slice());
         let time = |name: &str, f: &dyn Fn()| {
-            let start = web_time::Instant::now();
+            let start = std::time::Instant::now();
             for _ in 0..100 {
                 f();
             }
