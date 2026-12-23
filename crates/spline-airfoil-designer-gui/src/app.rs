@@ -677,11 +677,17 @@ impl App {
         crate::i18n::set_language(language);
     }
 
+    /// Sets how long scrolling and zooming glide. Only a time that changes
+    /// is stored: with reduced motion both are 0 while the user's own stay
+    /// stored.
     pub fn set_motion(&mut self, scroll_ms: u64, zoom_ms: u64) {
-        self.scroll_ms = scroll_ms.min(MAX_MOTION_MS);
-        self.zoom_ms = zoom_ms.min(MAX_MOTION_MS);
-        self.store.set_int("motion/scroll_ms", self.scroll_ms as i64);
-        self.store.set_int("motion/zoom_ms", self.zoom_ms as i64);
+        for (key, now, set) in [("motion/scroll_ms", &mut self.scroll_ms, scroll_ms), ("motion/zoom_ms", &mut self.zoom_ms, zoom_ms)] {
+            let set = set.min(MAX_MOTION_MS);
+            if *now != set {
+                *now = set;
+                self.store.set_int(key, set as i64);
+            }
+        }
     }
 
     /// Settles the settings after this frame's edits: the rules and the undo
