@@ -3637,14 +3637,9 @@ fn the_column_says_the_mix_s_continuity() {
     assert_eq!(stored(&mut h).0, number);
 }
 
-/// An airfoil whose points lie off unit chord, not aligned either, has an
-/// alert mark after its name, and the table's bar counts it: the mix takes
-/// it as it lies.
-#[test]
-fn an_airfoil_off_unit_chord_is_marked() {
-    let mut h = three_mixed();
-    assert!(h.query_by_label("Not normalized and aligned").is_none());
-    assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
+/// Puts the points of the second airfoil mixed, naca0012, off unit chord:
+/// its key.
+fn off_unit_chord(h: &mut Harness<'static, App>) -> AirfoilKey {
     let key = h.state().mix.chosen[1].airfoil;
     let app = h.state_mut();
     let file = app.projects.file.as_mut().unwrap();
@@ -3654,9 +3649,21 @@ fn an_airfoil_off_unit_chord_is_marked() {
     }
     app.projects.stamp += 1;
     h.run_steps(3);
+    key
+}
+
+/// An airfoil whose points lie off unit chord, not aligned either, has an
+/// alert mark after its name, and the table's bar counts it: the mix takes
+/// it as it lies.
+#[test]
+fn an_airfoil_off_unit_chord_is_marked() {
+    let mut h = three_mixed();
+    assert!(h.query_by_label("Align naca0012").is_none());
+    assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
+    off_unit_chord(&mut h);
     assert_eq!(h.state_mut().current_mix().unwrap().unwrap().off_chord, [false, true, false]);
     shot(&mut h, "mixing_off_chord");
-    let marks = rects_of(&h, "Not normalized and aligned");
+    let marks = rects_of(&h, "Align naca0012");
     assert_eq!(marks.len(), 1, "one row marked");
     let name = rects_of(&h, "naca0012").into_iter().find(|r| (r.center().y - marks[0].center().y).abs() < 2.0).expect("on 0012's row");
     assert!(marks[0].left() >= name.right(), "{:?} after {name:?}", marks[0]);
@@ -5887,4 +5894,27 @@ fn weights_are_written_as_typed() {
     h.state_mut().show_in_project(third);
     h.run_steps(3);
     assert!(h.query_by_label_contains(&format!(": {}.", made.join(", "))).is_some(), "the report");
+}
+
+/// The mark of an airfoil off unit chord is a button with the three choices
+/// of Edit > Align for that airfoil alone, whatever is selected in the log
+/// (review finding 154).
+#[test]
+fn an_airfoil_off_unit_chord_is_aligned_from_its_row() {
+    let mut h = three_mixed();
+    let key = off_unit_chord(&mut h);
+    let others: Vec<_> = h.state().projects.airfoils().iter().filter(|a| a.key != key).map(|a| (a.key, a.align)).collect();
+    h.state_mut().projects.selected = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Align naca0012").click();
+    h.run_steps(3);
+    shot(&mut h, "mixing_off_chord_menu");
+    let item = crate::i18n::s("actions-align-menu-data").replace('&', "");
+    h.query_all_by_role_and_label(Role::Button, &item).last().expect("the choice").click();
+    h.run_steps(4);
+    let align = |h: &Harness<'static, App>, key| h.state().projects.airfoil_arc(key).unwrap().align;
+    assert_eq!(align(&h, key), Some(spline_airfoil_designer::project::AlignTo::Data));
+    assert!(others.iter().all(|&(k, was)| align(&h, k) == was), "the others stay");
+    assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
+    assert!(h.query_by_role_and_label(Role::Button, "Align naca0012").is_none(), "no mark any more");
 }

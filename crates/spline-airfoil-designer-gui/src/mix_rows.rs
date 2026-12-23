@@ -9,7 +9,8 @@ use std::time::Duration;
 use eframe::egui::{self, Rect, RichText, Sense, Ui, Vec2};
 use spline_airfoil_designer::mixing::is_cancelled;
 
-use crate::app::App;
+use crate::align::Scope;
+use crate::app::{Act, App};
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::mixing::Smooth;
@@ -38,12 +39,12 @@ struct RowFacts {
     off_chord: bool,
 }
 
-/// What a row's lock or remove asks for: the weight locked (true) or
-/// unlocked, the airfoil out of the mix.
-#[derive(Debug, Clone, Copy)]
+/// What a row's buttons ask for: the weight locked (true) or unlocked, the
+/// airfoil out of the mix, aligned as an item of its mark's menu says.
 enum RowAction {
     Lock(bool),
     Remove,
+    Align(Act),
 }
 
 /// Where a row's parts stand, from its right edge: remove, the lock, the
@@ -102,8 +103,8 @@ impl App {
         let facts = self.row_facts();
         let many = facts.iter().filter(|f| f.fit.is_some()).count() >= 2;
         let chevrons = (0..self.mix.chosen.len()).any(|i| self.mix_fits_of(self.mix.chosen[i].airfoil).len() > 1);
-        // A lock or remove clicked acts after the rows: a weight typed into
-        // a row below is taken first.
+        // What was clicked acts after the rows: a weight typed into a row
+        // below is taken first.
         let mut action = None;
         // The rows in view, and one past either end for Tab to reach.
         let in_view = ui.clip_rect().expand(size::BAR_HEIGHT);
@@ -124,15 +125,16 @@ impl App {
                 action = Some((i, a));
             }
         }
+        if action.is_some() {
+            ui.ctx().request_repaint();
+        }
         match action {
             Some((i, RowAction::Lock(locked))) => {
                 self.set_mix_locked(i, locked);
             }
             Some((i, RowAction::Remove)) => self.remove_chosen(i),
+            Some((_, RowAction::Align(act))) => act(self, ui.ctx()),
             None => {}
-        }
-        if action.is_some() {
-            ui.ctx().request_repaint();
         }
         let mut remove = None;
         for k in 0..self.mix.missing.len() {
@@ -371,7 +373,7 @@ impl App {
             room.max.x = at.weight.left() - size::CONTROL_GAP;
         }
         if marked {
-            room.max.x -= size::CONTROL_GAP + size::OFF_CHORD_MARK;
+            room.max.x -= size::CONTROL_HEIGHT;
         }
         let name = Self::row_name(ui, &p, room, &c.name, active, ui.make_persistent_id(("mix_name", key)));
         let name_rect = name.rect;
@@ -379,16 +381,19 @@ impl App {
             let tip = why_out.clone().unwrap_or_else(|| self.row_tip(i, facts));
             name.on_hover_text(tip);
         }
-        if marked {
-            let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_GAP + size::OFF_CHORD_MARK / 2.0, name_rect.center().y), Vec2::splat(size::OFF_CHORD_MARK));
-            Glyph::Align.paint(ui.painter(), mark.center(), size::OFF_CHORD_MARK, p.alert);
-            let response = ui.interact(mark, ui.make_persistent_id(("mix_off_chord", key)), Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("mixing-off-chord-row")));
-            response.on_hover_text(i18n::s("mixing-off-chord-tip"));
-        }
         // The icon buttons on a lit row, which is raised: under the pointer
         // or on, a step further, as a legend toggle that is on.
         let on_row = if lit { Palette { raised: p.selected, ..p.clone() } } else { p.clone() };
+        // The mark of an airfoil off unit chord, in alert, opens the choices
+        // that align it.
+        let mut aligned = None;
+        if marked {
+            let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_HEIGHT / 2.0, name_rect.center().y), Vec2::splat(size::CONTROL_HEIGHT));
+            let align_name = i18n::tf("mixing-off-chord-row", &[("name", c.name.as_str().into())]);
+            let alert = Palette { ink: p.alert, ..on_row.clone() };
+            let button = place(ui, mark, ("mix_off_chord", key), |ui| widgets::named_icon_button(ui, &alert, Glyph::Align, true, &align_name, i18n::s("mixing-off-chord-row-tip")));
+            aligned = menu::popup(egui::Popup::menu(&button), &p, || self.align_menu(Scope::Airfoil(c.airfoil)));
+        }
         // The fit, where there is one to choose.
         if fits.len() > 1 {
             let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
@@ -428,8 +433,10 @@ impl App {
         let clicked = place(ui, at.lock, ("mix_lock", key), |ui| widgets::named_icon_toggle(ui, &on_row, Glyph::Lock, refused.is_none(), locked, &lock_name, lock_tip)).clicked();
         if Self::remove_button(ui, &on_row, at.remove, &c.name, ("mix_remove", key)) {
             Some(RowAction::Remove)
+        } else if clicked {
+            Some(RowAction::Lock(!locked))
         } else {
-            clicked.then_some(RowAction::Lock(!locked))
+            aligned.map(RowAction::Align)
         }
     }
 
