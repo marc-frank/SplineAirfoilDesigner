@@ -743,6 +743,11 @@ impl ExplorerState {
 /// side).
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 
+/// What holds the keys of the Points tab's table: its current row.
+pub(crate) fn points_focus() -> egui::Id {
+    egui::Id::unique("points_focus")
+}
+
 /// Tables of points in their box: the plain tables' head, which stays in
 /// view, and under it a row a point, its numbers in tabular digits and
 /// right-aligned in columns as wide as their widest text; where there are
@@ -751,9 +756,14 @@ const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// under the pointer in the hover grey, as in the run table. A click
 /// selects a cell and a Shift-click all the cells from the selection's
 /// first to that one (in the selection grey); a click beside the columns
-/// takes the whole row. Returns whether the selection was edited
-/// (including clearing it) and the row under the pointer.
-fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>, probe: Option<usize>) -> (bool, Option<usize>) {
+/// takes the whole row, and so do Enter and Space with the keys. The table
+/// is one Tab stop, the row the selection ends in ([`points_focus`]), and a
+/// click in a row gives it the keys: Up, Down, Page Up, Page Down, Home and
+/// End move the selection by rows, Left and Right by cells, with Shift they
+/// extend it. Returns whether the selection was edited (including clearing
+/// it), the row under the pointer, and whether the keys came to the table
+/// by Tab.
+fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>, probe: Option<usize>) -> (bool, Option<usize>, bool) {
     let mut clicked = false;
     let mut hovered = None;
     // The lines under the heads: a title, or a point.
@@ -791,23 +801,69 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     for (head, right) in table.heads.iter().zip(&rights) {
         ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, bold.clone(), p.ink);
     }
+    // A row was clicked; the keys came to the table by Tab.
+    let (mut picked, mut reached) = (false, false);
+    let view = ui.available_height();
     let mut area = egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]);
     if let Some(line) = scroll_to {
         // The line in the middle of the view.
-        area = area.vertical_scroll_offset((line as f32 * size::ROW_HEIGHT - (ui.available_height() - size::ROW_HEIGHT) / 2.0).max(0.0));
+        area = area.vertical_scroll_offset((line as f32 * size::ROW_HEIGHT - (view - size::ROW_HEIGHT) / 2.0).max(0.0));
     }
+    // The lines that are points, which the keys move among.
+    let points: Vec<usize> = (0..lines.len()).filter(|&i| matches!(lines[i], Line::Point(..))).collect();
+    let last_column = table.heads.len() - 1;
+    let focus = points_focus();
+    let scope = ui.scope_id().with(("points_row", table.noun));
     area.show_rows(ui, size::ROW_HEIGHT, lines.len(), |ui, range| {
-        for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
-            let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::ROW_HEIGHT), Sense::click());
-            let (place, row) = match line {
-                Line::Point(place, row) => (*place, row),
+        let (_, drawn) = ui.allocate_space(egui::vec2(ui.available_width(), range.len() as f32 * size::ROW_HEIGHT));
+        let top = drawn.top() - range.start as f32 * size::ROW_HEIGHT;
+        // The current row: where the selection ends, else the first in view.
+        let in_view = points.partition_point(|&i| i < range.start).min(points.len().saturating_sub(1));
+        let mut at = selection.map_or(in_view, |(_, (end, _))| points.partition_point(|&i| i < end));
+        let mut moved = false;
+        if ui.memory(|m| m.has_focus(focus)) {
+            // Up and Down, a page, Home and End keep the columns selected
+            // (the whole row where nothing is); Left and Right go to the
+            // cell beside the last. Shift selects from where the selection
+            // began.
+            let extend = ui.input(|i| i.modifiers.shift);
+            let mut to = crate::plain_table::row_keys(ui, at, selection.is_some(), points.len(), view).map(|k| {
+                let (from, to) = selection.map_or((0, last_column), |((_, from), (_, to))| (from, to));
+                (k, from, to)
+            });
+            let (left, right) = ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft), i.consume_key(egui::Modifiers::NONE, Key::ArrowRight)));
+            if left || right {
+                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                let column = match *selection {
+                    Some((_, (_, c))) if left => c.saturating_sub(1),
+                    Some((_, (_, c))) => (c + 1).min(last_column),
+                    None => 0,
+                };
+                to = Some((at, column, column));
+            }
+            if let Some((k, from, column)) = to {
+                (at, moved, clicked) = (k, true, true);
+                let began = selection.filter(|_| extend).map_or((points[k], from), |(began, _)| began);
+                *selection = Some((began, (points[k], column)));
+            }
+        }
+        let current = points.get(at).copied();
+        // Out of view, the current row is there for the keys alone.
+        let hidden = current.filter(|i| !range.contains(i));
+        for index in range.chain(hidden) {
+            let rect = egui::Rect::from_min_size(egui::pos2(drawn.left(), top + index as f32 * size::ROW_HEIGHT), egui::vec2(drawn.width(), size::ROW_HEIGHT));
+            // The current row holds the table's keys: its one Tab stop.
+            let (id, sense) = if current == Some(index) { (focus, Sense::click()) } else { (scope.with(index), Sense::CLICK) };
+            let response = ui.interact(rect, id, sense);
+            let (place, row) = match lines[index] {
+                Line::Point(place, row) => (place, row),
                 Line::Title(title) => {
                     // A caption in sentence case, at the foot of its line:
                     // it belongs to the rows under it.
                     let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.bottom() - size::CONTROL_GAP);
                     let galley = ui.painter().layout_no_wrap(title.to_string(), bold.clone(), p.ink);
                     ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.ink);
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, *title));
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title));
                     continue;
                 }
             };
@@ -817,21 +873,20 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if let Some(fill) = crate::grid::row_fill(p, place, false, response.hovered() || probe == Some(index)) {
                 ui.painter().rect_filled(rect, 0.0, fill);
             }
-            // With the keys, the row's outline in the edge grey, as a field's.
-            if response.has_focus() {
-                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
-            }
             // The column under the pointer; beside them all, the whole row.
             let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::CELL_PADDING);
             if response.clicked() {
                 clicked = true;
-                let at = response.interact_pointer_pos().and_then(|q| cell_at(q.x));
+                // Enter and Space take the whole row.
+                let by_pointer = response.clicked_by(egui::PointerButton::Primary);
+                let at = response.interact_pointer_pos().filter(|_| by_pointer).and_then(|q| cell_at(q.x));
                 let (from, to) = at.map_or((0, row.len() - 1), |k| (k, k));
                 let extend = ui.input(|i| i.modifiers.shift);
                 *selection = match (*selection, extend) {
                     (Some((began, _)), true) => Some((began, (index, to))),
                     _ => Some(((index, from), (index, to))),
                 };
+                picked = true;
             }
             if let Some(((a, b), (c, d))) = *selection {
                 if (a.min(c)..=a.max(c)).contains(&index) {
@@ -845,15 +900,29 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             for (cell, right) in row.iter().zip(&rights) {
                 ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.ink);
             }
+            // With the keys, the row's outline in the edge grey, as a
+            // field's, over the fill of its selected cells.
+            if response.has_focus() {
+                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+            }
+            reached |= response.gained_focus();
+            if response.has_focus() && (moved || response.gained_focus()) {
+                ui.scroll_to_rect_animation(rect, None, egui::style::ScrollAnimation::none());
+            }
             // Painted: the row's text for a screen reader.
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
         }
     });
+    // Once every row is drawn: the row that had the keys lets go of them
+    // for a click on another.
+    if picked {
+        ui.memory_mut(|m| m.request_focus(focus));
+    }
     if background.clicked() {
         *selection = None;
         clicked = true;
     }
-    (clicked, hovered)
+    (clicked, hovered, reached)
 }
 
 impl App {
@@ -1764,7 +1833,7 @@ impl App {
             let data = self.point_kind == 0;
             let probe = self.probe.shown().filter(|_| data);
             self.explorer.points_probe = probe;
-            let (clicked, hovered) = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to, probe);
+            let (clicked, hovered, reached) = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to, probe);
             if let Some(i) = hovered.filter(|_| data) {
                 self.probe.hovered(i);
             }
@@ -1775,6 +1844,10 @@ impl App {
                     .map(|(_, (i, _))| (i, self.trace.station_of(i, &self.main_plot)));
                 self.explorer.points_have_keys = self.explorer.point_selection.is_some();
                 ui.ctx().request_repaint();
+            }
+            // Reached by Tab, it has Ctrl+A and Ctrl+C too.
+            if reached {
+                self.explorer.points_have_keys = true;
             }
         }
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);

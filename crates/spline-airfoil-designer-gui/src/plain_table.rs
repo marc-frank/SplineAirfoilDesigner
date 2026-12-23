@@ -4,7 +4,7 @@
 //! all. A click or the keys select a row; it neither sorts nor filters nor
 //! moves columns, as [`crate::grid`] does. The Points tab, where cells are
 //! selected and not rows, draws its own rows under this table's head
-//! ([`head_band`]).
+//! ([`head_band`]) and moves among them with its keys ([`row_keys`]).
 
 use eframe::egui::{self, Key, Rect, Ui};
 
@@ -35,6 +35,33 @@ pub fn head_band(ui: &mut Ui, p: &Palette) -> Rect {
     let (band, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEAD), egui::Sense::hover());
     ui.painter().rect_filled(band, 0.0, p.frame);
     band
+}
+
+/// The row of `rows` that Up, Down, Page Up, Page Down, Home and End move to
+/// from `current`, where one was pressed; the press is used up. A page is
+/// what a `view` this tall holds. Where the current row is not `selected`,
+/// an arrow or a page goes to it first.
+pub fn row_keys(ui: &Ui, current: usize, selected: bool, rows: usize, view: f32) -> Option<usize> {
+    let (last, page) = (rows.checked_sub(1)?, ((view / ROW).floor() as usize).max(1));
+    let to = |step: usize, down: bool| match (selected, down) {
+        (false, _) => current,
+        (true, true) => (current + step).min(last),
+        (true, false) => current.saturating_sub(step),
+    };
+    let targets = [
+        (Key::ArrowDown, to(1, true)),
+        (Key::ArrowUp, to(1, false)),
+        (Key::PageDown, to(page, true)),
+        (Key::PageUp, to(page, false)),
+        (Key::Home, 0),
+        (Key::End, last),
+    ];
+    let pressed = ui.input_mut(|i| targets.into_iter().filter(|(key, _)| i.consume_key(egui::Modifiers::NONE, *key)).last());
+    if pressed.is_some() {
+        // An arrow moves egui's focus too: not from here.
+        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
+    pressed.map(|(_, to)| to)
 }
 
 /// What a row shows: a text and its colour per column, what a screen reader
@@ -123,37 +150,13 @@ impl PlainTable<'_> {
         let row_id = move |i: usize| scope.with((id, "row", i));
         let mut moved = None;
         if rows > 0 && ui.memory(|m| m.has_focus(row_id(current))) {
-            let (last, page) = (rows - 1, ((view / ROW).floor() as usize).max(1));
-            let to = |step: usize, down: bool| match (selected, down) {
-                (false, _) => current,
-                (true, true) => (current + step).min(last),
-                (true, false) => current.saturating_sub(step),
-            };
-            let targets = [
-                (Key::ArrowDown, to(1, true)),
-                (Key::ArrowUp, to(1, false)),
-                (Key::PageDown, to(page, true)),
-                (Key::PageUp, to(page, false)),
-                (Key::Home, 0),
-                (Key::End, last),
-            ];
-            let space = ui.input_mut(|i| {
-                for (key, target) in targets {
-                    if i.consume_key(egui::Modifiers::NONE, key) {
-                        moved = Some(target);
-                    }
-                }
-                checks.is_some() && i.consume_key(egui::Modifiers::NONE, Key::Space)
-            });
+            moved = row_keys(ui, current, selected, rows, view);
+            let space = checks.is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space));
             if let (true, Some(checks)) = (space, &mut checks) {
                 checks.checked[current] = !checks.checked[current];
             }
             if let Some(to) = moved {
-                ui.memory_mut(|m| {
-                    m.request_focus(row_id(to));
-                    // An arrow moves egui's focus too: not from here.
-                    m.move_focus(egui::FocusDirection::None);
-                });
+                ui.memory_mut(|m| m.request_focus(row_id(to)));
             }
         }
         let (current, selected) = (moved.unwrap_or(current), selected || moved.is_some());

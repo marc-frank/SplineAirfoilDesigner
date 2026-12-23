@@ -368,6 +368,11 @@ keys-col-keep = Zur Bedingung passende Werte behalten
 keys-col-add = Zur Bedingung passende Werte hinzufügen
 
 keys-group-points = Punktetabelle
+keys-points-move = Nächste oder vorherige Zeile
+keys-points-cell = Nächste oder vorherige Zelle
+keys-points-page = Seitenweise durch die Punkte blättern
+keys-points-ends = Erster oder letzter Punkt
+keys-points-range = Auswahl bis zur angesteuerten Zelle erweitern
 keys-points-all = Alle Zellen auswählen
 keys-points-copy = Ausgewählte Zellen kopieren
 

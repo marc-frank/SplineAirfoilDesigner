@@ -367,6 +367,11 @@ keys-col-keep = Keep matching values in condition
 keys-col-add = Add matching values in condition
 
 keys-group-points = Points table
+keys-points-move = Next or previous row
+keys-points-cell = Next or previous cell
+keys-points-page = Scroll one page of points
+keys-points-ends = First or last point
+keys-points-range = Extend selection to the cell moved to
 keys-points-all = Select all cells
 keys-points-copy = Copy selected cells
 
