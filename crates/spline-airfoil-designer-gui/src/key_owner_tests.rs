@@ -628,6 +628,29 @@ fn undo_in_preferences_over_the_settings_column_is_not_the_settings() {
     assert_ne!(h.state().settings.control_points.value.value, 17);
 }
 
+/// A modal dialog inside the window (the browser) has the keys though the
+/// message log was open as it opened: Down moves the row of the load
+/// window's files and Esc closes the window. Review finding 892.
+#[test]
+fn the_message_log_closes_as_a_dialog_opens() {
+    let (_dir, files) = crate::ui_tests::airfoil_folder();
+    let mut h = harness();
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Messages").click();
+    h.run_steps(3);
+    assert!(h.state().messages.open);
+    h.state_mut().open_airfoil_paths(&files);
+    h.run_steps(4);
+    assert_eq!(crate::ui_tests::load_many_window(&h).selected, 0);
+    assert!(!h.state().messages.open, "nothing stays open behind it");
+    key(&mut h, egui::Key::ArrowDown, NONE);
+    h.run_steps(2);
+    assert_eq!(crate::ui_tests::load_many_window(&h).selected, 1, "Down is the list's");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "the first Esc closes the dialog");
+}
+
 /// The notice that floats over the profile comes up under Preferences and
 /// Keyboard shortcuts, which are inside the window in the browser.
 #[test]

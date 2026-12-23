@@ -944,7 +944,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   same error said again is one line and counts once. Opening it marks the
   errors seen. A message's text is selected and copied as the status
   line's is; Up, Down, Page Up, Page Down, Home and End scroll the list
-  while it is open, unless a text field has the keys. Esc or a click
+  while it is open, unless a text field has the keys. Esc, a modal
+  dialog that opens or a click
   elsewhere closes it, and while a job runs
   Esc is first a text field's that has the keys (it drops what was
   typed), then an open menu's or popover's (the legend strip's settings
