@@ -25,7 +25,7 @@ plots-zoomed-out = Zoomed out { $times } times
 
 # The profile's key: a line for each scale in use.
 plots-key-deviation-times = Deviation { $times } times its size
-plots-key-deviation-tolerance = Deviation against the tolerance: the phantom line is { $tolerance }
+plots-key-deviation-tolerance = Deviation against the tolerance: the tolerance line is at { $tolerance }
 plots-key-deviation-largest = Deviation against the largest, { $deviation }
 # $law is compressed or linear; $scale is automatic or fixed.
 plots-key-comb =

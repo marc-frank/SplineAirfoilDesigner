@@ -223,7 +223,7 @@ plot-worst-tip = Auf den ungünstigsten Punkt zoomen (Z); erneut Z drücken, um 
 ## Verlauf
 
 trace-axis-tip = Stationsachse entlang der Kontur, nahe der Nase gestreckt (je zur Hälfte Bogenlänge und Drehwinkel der Tangente), damit die Krümmung an der Vorderkante lesbar bleibt
-trace-quantity-tip = Die im Verlauf und im Krümmungskamm angezeigte Ableitung wählen
+trace-quantity-tip = Die im Verlauf und im Krümmungskamm angezeigte Messgröße wählen
 
 ## Bericht & Punkte
 
