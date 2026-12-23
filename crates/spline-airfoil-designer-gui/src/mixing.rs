@@ -202,18 +202,6 @@ impl Default for MixHistory {
     }
 }
 
-/// A change of the weights by the pointer or the keys this frame: a drag
-/// of the chart is one change from its start to its end (for undo).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Gesture {
-    /// A handle of the chart was taken this frame.
-    pub started: bool,
-    /// A handle is held.
-    pub ongoing: bool,
-    /// The handle was let go this frame.
-    pub ended: bool,
-}
-
 /// The mix of the session.
 pub struct MixState {
     pub chosen: Vec<Chosen>,
@@ -282,12 +270,6 @@ pub struct MixState {
     /// Where the button that showed the Add airfoil list last was: the
     /// list stays there while open when neither button is on screen.
     pub(crate) add_anchor: Option<Rect>,
-    /// This frame's drag of the chart ([`Gesture`]).
-    pub gesture: Gesture,
-    /// The mix changed this frame by a step of its own: an airfoil added
-    /// or removed, a lock, equal weights, a fit or the group chosen, a
-    /// weight typed. A drag of the chart is [`Self::gesture`].
-    pub changed: bool,
     /// The profile of the mix: the Fitting view's profile, its own view,
     /// the mix as its curve and the fits mixed as its compared lines.
     pub plot: crate::plots::MainPlot,
@@ -358,8 +340,6 @@ impl MixState {
             add_button: None,
             add_from_invitation: false,
             add_anchor: None,
-            gesture: Gesture::default(),
-            changed: false,
             plot: crate::plots::MainPlot::of_sources("mix_plot"),
             plotted: (0, 0, 0),
             trace: Default::default(),
@@ -2175,7 +2155,6 @@ impl App {
                 1.0 / (active.len() + 1) as f64
             };
             app.mix.chosen.push(Chosen { airfoil, name, run: None, weight, locked: false, source: None });
-            app.mix.changed = true;
             app.refresh_mix();
         });
         true
@@ -2197,7 +2176,6 @@ impl App {
             }
             app.mix.chosen.remove(i);
             app.mix.hovered = None;
-            app.mix.changed = true;
             app.end_emptied_mix();
             app.refresh_mix();
         });
@@ -2209,7 +2187,6 @@ impl App {
         if k < self.mix.missing.len() {
             self.mix_change(Changed::Mix, |app| {
                 app.mix.missing.remove(k);
-                app.mix.changed = true;
                 app.end_emptied_mix();
             });
         }
@@ -2230,7 +2207,6 @@ impl App {
             });
             app.mix.missing.clear();
             app.mix.hovered = None;
-            app.mix.changed = true;
             app.end_emptied_mix();
             app.refresh_mix();
         });
@@ -2253,7 +2229,6 @@ impl App {
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::equalize(&mut w, &l);
             write_back(&mut app.mix.chosen, &active, &w, &l);
-            app.mix.changed |= changed;
             changed
         })
     }
@@ -2277,7 +2252,6 @@ impl App {
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_weight(&mut w, &l, k, value);
             write_back(&mut app.mix.chosen, &active, &w, &l);
-            app.mix.changed |= changed;
             changed
         })
     }
@@ -2319,7 +2293,6 @@ impl App {
             let (weights, _) = weights_of(chosen, &own);
             own.into_iter().zip(weights).for_each(|(k, w)| chosen[k].weight = w);
             active.into_iter().zip(locks).for_each(|(k, l)| chosen[k].locked = l);
-            app.mix.changed = true;
         });
         true
     }
@@ -2332,7 +2305,6 @@ impl App {
             for &(i, run) in fits {
                 if let Some(c) = app.mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
                     c.run = Some(run);
-                    app.mix.changed = true;
                 }
             }
         });
@@ -2344,9 +2316,6 @@ impl App {
     /// from it, and the fits picked stay picked for when its group is back.
     pub fn set_mix_group(&mut self, group: MixGroup) {
         self.mix_change(Changed::Group, |app| {
-            if app.mix_group() != Some(group) {
-                app.mix.changed = true;
-            }
             app.mix.group = Some(group);
             app.refresh_mix();
         });
