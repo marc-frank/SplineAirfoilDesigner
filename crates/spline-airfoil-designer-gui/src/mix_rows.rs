@@ -176,7 +176,7 @@ impl App {
         let gone: Vec<String> = self.mix_active().iter().map(|&(i, _)| &self.mix.chosen[i]).filter(|c| c.fit_gone()).map(|c| c.name.clone()).collect();
         if let (false, Some(a)) = (gone.is_empty(), self.mix.entry) {
             let text = i18n::tf("mixing-gone", &[("n", i18n::count(gone.len())), ("names", gone.join(", ").into()), ("run", a.run.into())]);
-            notices.push(Notice { text, actions: vec![] });
+            notices.push(Notice::new(text, vec![]));
         }
         let unfitted = self.mix_unfitted();
         let missing = self.mix.missing.len();
@@ -195,7 +195,7 @@ impl App {
                 (Some(a), Some(b)) => i18n::tf("mixing-notice-both", &[("unfitted", a.into()), ("missing", b.into())]),
                 (a, b) => a.or(b).unwrap_or_default(),
             };
-            notices.push(Notice { text, actions: vec![(i18n::t("mixing-remove-them"), NoticeAction::RemoveUnfitted)] });
+            notices.push(Notice::new(text, vec![(i18n::t("mixing-remove-them"), NoticeAction::RemoveUnfitted)]));
         }
         let (rough, best) = self.rough_fits();
         if !rough.is_empty() {
@@ -203,7 +203,7 @@ impl App {
             let text = i18n::tf("mixing-rough", &[("n", i18n::count(rough.len())), ("best", format!("C{best}").into()), ("names", names.into())]);
             // Fitted again already: the fits that are joined so.
             let actions = if self.smooth_fits().is_empty() { vec![] } else { vec![(i18n::t("mixing-newer-fits"), NoticeAction::MixSmoothFits)] };
-            notices.push(Notice { text, actions });
+            notices.push(Notice::new(text, actions));
         }
         for notice in notices {
             ui.add_space(size::LABEL_GAP);
