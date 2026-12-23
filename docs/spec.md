@@ -356,7 +356,7 @@ Tooltips (shown on the optimizer segments, lines separated by `\n`):
 | `geometric_continuity` | `True` `[D7]` [Rust: `False`, so C3: a mix keeps it (19.25), and not G3; `continuity` is a `Junction`, `C3`, and holds the kind too: this field is gone] |
 | `junction_continuity` | `()` |
 
-The model defaults, the window's start values (19.4) and the batch reference settings (16) are one set of values `[D7]`, and the models are where it is written down: the window reads its start values from a default-constructed `SplineConfig()` and `OptimizationConfig()` (19.4) and the batch module uses the same two objects (16). Neither repeats a value, so changing a model default changes all three.
+The model defaults and the window's start values (19.4) are one set of values `[D7]`, and the models are where it is written down: the window reads its start values from a default-constructed `SplineConfig()` and `OptimizationConfig()` (19.4). It repeats no value, so changing a model default changes both.
 
 Construction (in this order):
 
@@ -1164,27 +1164,32 @@ The user's files take the rules above without a warning: the 96 MB airfoil libra
 
 ---
 
-## 16. Batch output naming (`gui/batch.py`)
+## 16. Spline file names (`naming`)
 
-[Rust: `spline_airfoil_designer::naming`. Both File > `Save spline (.spline.dat)...` (19.15.2) and File > `Save splines of the selected runs...` (19.15.6) name files with `output_name(stem, run's spline settings, run's optimization settings, false, frame)`, `stem` = `file_stem(the airfoil's file name or name, "airfoil")`, the tolerance written as its number, and `frame` Normalize and Align both for an aligned run, to its data or its curve (its file is written on its unit chord), else neither. Every setting the fit read is written uniformly regardless of whether it equals a default, as the fit read it (`OptimizationConfig::as_used`, 19.16.4) (`deg`, `n`, `s`, junction continuity when `s > 1`, `bezier` for tolerance Bezier searches, `corners`/`no-corners`, `varpro` or `lsq` with parameterization, `tol` + `max`/`rms` when in tolerance mode, `knots-uniform` or `knots-free` + `gap`, `smooth` for VarPro, `free-le` when junctions are free, and `normalized`/`aligned`). Direct LSQ fits on uniform knots and fairs with a weight of its own, so its names say `knots-uniform`, with no `gap` and no `smooth`, whatever Knots, Knot spacing and Smoothing held for VarPro LM (`naca0012.deg5.n10.s2.C3.corners.lsq.centripetal.knots-uniform.spline.dat`). A stored mix has no such settings (19.10): `run_output_name` names its file by what its curve is and `mix` (`naca4012.deg5.n12.s2.C3.mix.spline.dat`, then `normalized.aligned` where it is aligned). The proposed names of a mix's `.dat` and CAD files say `mix` too (`{stem}_mix.dat`, `{stem}_mix.step`), and the title line of its `.dat` and `.spline.dat` names its sources and their weights (`naming::title_line`, 19.25). Names taken twice among files saved together are numbered (`naming::numbered`): the second `{stem} (2).spline.dat`, the third ` (3)`, skipping any name already taken, case-insensitively.]
+File > `Save spline (.spline.dat)...` (19.15.2) and File > `Save splines of the selected runs...` (19.15.6) name a file after its airfoil and the settings its fit read (`OptimizationConfig::as_used`, 19.16.4). Each of those settings is in the name, whether it equals its default or not, so a name does not depend on the defaults `[D7]`.
 
-Reference settings `[D7]`: the model defaults, `SplineConfig()` (degree 5, 25 control points [Rust: 10], 2 sections, G3 geometric [Rust: C3 parametric]) and `OptimizationConfig()` (VarPro, uniform knots, no growth, centripetal, smoothing 1e-3 [Rust: 5e-12], no tolerance, junctions pinned). A setting appears in a name exactly when it differs from its default; the rules below spell that out.
+`output_name(stem, config, opt, auto_tolerance, frame)`: the parts below in this order, joined by `.`, then `.spline.dat`. `stem` = `file_stem(the airfoil's file name or name, "airfoil")`.
+
+| Part | When |
+|---|---|
+| `{stem}`, `deg{p}`, `n{n}`, `s{S}` | always; `n` the control points of a section as set |
+| the continuity set, `C3`, or of junctions that differ one each, `G2-C1` | more than one section |
+| `bezier` | Bézier sections with a tolerance; a fixed-count Bézier fit is the fit its `deg` and `n` name |
+| `corners` or `no-corners` | always (`split_at_corners`) |
+| `varpro` or `lsq` | always |
+| `centripetal` or `arc-length` | Direct LSQ |
+| `tol{num(tolerance)}`, or `tol-auto` with `auto_tolerance`, then `max` or `rms` | with a tolerance, in chords (12.3 [Rust]); the application always writes its number |
+| `knots-uniform` or `knots-free` | always |
+| `gap{num(min_knot_gap)}` | free knots `[D22]` |
+| `smooth{num(weight)}` | VarPro |
+| `free-le` | junctions free |
+| `normalized`, `aligned` | as `frame` says: both for a run aligned to its data or its curve, whose file is on its unit chord, else neither |
+
+Direct LSQ fits on uniform knots and fairs with a weight of its own, so its names say `knots-uniform`, with no `gap` and no `smooth`, whatever Knots, Knot spacing and Smoothing held for VarPro LM.
 
 `num(v)`: if `v != 0` and `|v| < 1e-2`: `mantissa, exponent = f"{v:.2e}".split("e")`; result `mantissa.rstrip("0").rstrip(".") + "e" + str(int(exponent))`; else `f"{v:.3g}"`. Examples: `1e-4`, `2.5e-5`, `1e-3`, `3.33e-7`, `0.0123`, `0.5`.
 
-`output_name(stem, config, opt, auto_tolerance=False)`: parts, joined by `.`, then `.spline.dat`:
-
-1. `stem`, `deg{p}`.
-2. `n{n}` when (`opt.tolerance is None` or not `opt.grow_control_points`) and `n != 25`. [Rust: when `n != 10`, the default count (5.4).]
-3. `s{S}` when `S != 2`.
-4. `specs = junction_specs()`; when non-empty and not all equal to `"G3"`: `"-".join(specs)` if they are not all equal, else the single spec. [Rust: then `bezier` when `bezier` is set and `opt.tolerance` is not `None` (a fixed-count Bezier fit is the fit its `deg` and `n` name), then `no-corners` when `split_at_corners` is false (`corners` if it were true against a false default).]
-5. When the optimizer differs from VarPro: `lsq` for Direct LSQ (else the value); then, still only in that case, the parameterization with `_` -> `-` when it is not `centripetal`.
-6. When `tolerance` is not `None`: `tol-auto` if `auto_tolerance` else `tol{num(tolerance)}`. [Rust: the tolerance in chords of the airfoil (12.3 [Rust]).]
-7. `knots-{placement}` when not `uniform`; then `gap{num(min_knot_gap)}` when the placement is `free` and `min_knot_gap != 0.05` `[D22]`.
-8. `grow` when `grow_control_points` is true. [Rust: no such part.]
-9. `smooth{num(w)}` when `w != 1e-3`.
-10. `free-le` when junctions are free. (No parts for the retired fields `[D6]`, and no `sub{m}` part `[D21]`.)
-11. [Rust: `normalized`, then `aligned`, where the run is aligned, to its data or its curve (19.16; `output_name`'s `frame`), so the name of a run shown as read, the default, is as it was, and an aligned one's is another (`naca0012.deg5.normalized.aligned.spline.dat`).]
+[Rust: a stored mix has no such settings (19.10): `run_output_name` names its file by what its curve is and `mix` (`naca4012.deg5.n12.s2.C3.mix.spline.dat`, then `normalized.aligned` where it is aligned). The proposed names of a mix's `.dat` and CAD files say `mix` too (`{stem}_mix.dat`, `{stem}_mix.step`), and the title line of its `.dat` and `.spline.dat` names its sources and their weights (`naming::title_line`, 19.25). Names taken twice among files saved together are numbered (`naming::numbered`): the second `{stem} (2).spline.dat`, the third ` (3)`, skipping any name already taken, case-insensitively.]
 
 Examples: section 21 item 8.
 
@@ -1609,7 +1614,7 @@ Available with a fit and no fit running. A dialog asks for the points per side, 
 
 #### 19.15.2 Save spline
 
-The file (14.2) holds the shown curve with 12 decimals, its knots and the continuity of its junctions, and is named `{file_stem(filename or name or "airfoil")}.deg{p}.spline.dat` at first `[D16]`.
+The file (14.2) holds the shown curve with 12 decimals, its knots and the continuity of its junctions, and is named as 16 says at first `[D16]`.
 
 #### 19.15.3 Export CAD
 
@@ -2025,12 +2030,12 @@ Each item must hold exactly unless a tolerance is stated; for the items that run
    - escaped name: a comment line `#c`, then the line `\#name`, then the five points -> content name `"#name"`;
    - `"x\n2 0.2\n1 0.1\n0 0\n1 -0.1\n2 -0.2\n"` -> `[(1,0.1), (0.5,0.05), (0,0), (0.5,-0.05), (1,-0.1)]` (divided by chord 2), precision 1 (`1 - log10(0.5) = 1.30` floored) [Rust: as written, precision 1; with Normalize as given here, the leading edge (0, 0) being the point farthest from the trailing-edge midpoint (2, 0)].
 7. `scaled_precision(4, 0.01) = 6`, `scaled_precision(5, 0.5) = 5`, `scaled_precision(6, 1/0.98) = 6` (run).
-8. `output_name` (run):
-   - `("naca0012", SplineConfig(degree=5, num_control_points=30, num_sections=3, junction_continuity=("G2","C1")), OptimizationConfig(tolerance=1e-4, knot_placement="uniform", grow_control_points=False))` -> `naca0012.deg5.n30.s3.G2-C1.tol1e-4.spline.dat`;
-   - the reference settings -> `naca0012.deg5.spline.dat`;
-   - reference spline, `OptimizationConfig(tolerance=1e-5, knot_placement="free", grow_control_points=True)`, auto -> `naca0012.deg5.tol-auto.knots-free.grow.spline.dat`;
-   - `("x", SplineConfig(degree=3, continuity=G2, geometric_continuity=False), OptimizationConfig(optimizer=DIRECT_LSQ, parameterization="arc_length", knot_placement="uniform", grow_control_points=False, smoothing_weight=0.01, optimize_le_position=True))` -> `x.deg3.C2.lsq.arc-length.smooth0.01.free-le.spline.dat`;
-   - one section, otherwise reference -> `x.deg5.s1.spline.dat`.
+8. `output_name`, of files read in place:
+   - the defaults (5.4, 5.5) -> `naca0012.deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12.spline.dat`;
+   - 30 control points, 3 sections, junctions `G2` and `C1`, tolerance 1e-4 -> `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`;
+   - G3, an automatic tolerance for the RMS deviation, free knots -> `naca0012.deg5.n10.s2.G3.corners.varpro.tol-auto.rms.knots-free.gap0.05.smooth5e-12.spline.dat`;
+   - Direct LSQ, degree 3, C2, arc length, junctions free -> `x.deg3.n10.s2.C2.corners.lsq.arc-length.knots-uniform.free-le.spline.dat`;
+   - one section -> `x.deg5.n10.s1.corners.varpro.knots-uniform.smooth5e-12.spline.dat`.
 9. `num`: `1e-4 -> "1e-4"`, `2.5e-5 -> "2.5e-5"`, `0.001 -> "1e-3"`, `0.0123 -> "0.0123"`, `0.5 -> "0.5"`, `1e-6 -> "1e-6"`, `3.33333e-7 -> "3.33e-7"`.
 10. `sanitize_filename("a b/c") = "a_b_c"`; `file_stem("NACA 2412 t/c 12%") = "NACA 2412 t_c 12%"`; `file_stem("") = "airfoil"`.
 11. Reference fits on `NACA4("2412", closed_te=True).points(81)` rounded to 6 decimals (161 points), two sections (81 + 81), degree 5, 25 control points (run; relative tolerance 1e-3 on errors, exact on counts):
@@ -2044,7 +2049,7 @@ Each item must hold exactly unless a tolerance is stated; for the items that run
 15. Project round trip: `save_project` then `load_project` keeps run numbers, settings, control points (exactly), result fields and loss history; a run with optimizer `"bfgs"` loads as VarPro LM. [Rust: saved as format 4 and opened again, a project is the same, every float bit for bit (15.6); the Python application's `python.asfproj` imports with its runs 1 and 2, the cut at point 40 and its curves bit for bit (15.9); and the user's library and AG 25 import, save and reopen equal (`a_real_project_is_imported_whole`, `the_ag_25_project_is_imported_whole`, `a_real_project_opens_and_is_saved_in_the_window`, ignored tests named by `SPLINE_AIRFOIL_DESIGNER_LIBRARY` and `SPLINE_AIRFOIL_DESIGNER_AG25`).]
 16. The window's palette: `theme.rs`'s own tests and `tests/design_language.rs`.
 17. Window (run, offscreen Qt, decimal point `.`): at start status `Ready`, title `Airfoil Spline Fitter` [Rust: `SplineAirfoilDesigner`]; defaults VarPro LM, Fixed count, degree 5, 25 control points [Rust: 10, which the session sets to 25 before it fits], 2 sections, G3, Geometric [Rust: C3, Parametric; the session sets G3 before it fits], Uniform, Auto on, Live preview Moderate. New NACA 2412 (81 per side): status `Created: NACA 2412 (161 points, 2 sections: [81, 81])`, automatic tolerance `1e-06`. Fit: status `Completed (VarPro LM): 33 evaluations [Rust: 32] in {duration} | Error 8.978e-07 | max deviation 4.59e-06, RMS 8.98e-07, 49 control points` [Rust: `RMS error 8.889e-07 | max deviation 4.51e-06, RMS 8.89e-07`, 8.4]; project label `Unsaved project*` / `1 optimization run`; title `Unsaved project[*] - Airfoil Spline Fitter`; no log file `[D11]` (with `SPLINE_FITTER_LOG_DIR` set to a folder: one log `{YYYYmmdd_HHMMSS}_NACA_2412_gn-varpro.csv` in it). Then Direct LSQ with C2: `Completed (Direct LSQ): 1 evaluation in {duration} | Error 1.897e-05 | max deviation 4.72e-05, RMS 8.81e-06, 49 control points` `[D10]` [Rust: `RMS error 1.897e-05 | max deviation 4.72e-05, RMS 8.81e-06`, 7.4], two runs. Undo returns the optimizer and continuity to VarPro LM and G3 in one step. A control-point sweep 25..26 (VarPro, G3): `Sweep complete: 2 fits in {duration} | Best: Control points 25, error 8.978e-07` [Rust: `RMS deviation 8.889e-07`], after which the sweep is off and the count is 25. Changing Sections from 2 to 3 and back leaves the shown fit and the status text unchanged `[D13]`.
-18. Batch: two `.dat` files converted into a target folder produce two `.spline.dat` files named by item 8; running again skips both (`Skipped 2 already in the target folder with these settings`). [Rust: no batch conversion; Fit all over three NACA airfoils adds a run to each (`Fitted 3 airfoils in {duration}`), and with a sweep of 12 control point counts on, 36 runs (19.18).]
+18. Fit all over three NACA airfoils adds a run to each, and with a sweep of 12 control point counts on, 36 runs (19.18).
 19. Line ends `[D1]`: a `.dat`, a `.spline.dat`, a project and a log written on any platform contain no `\r` byte.
 20. Non-finite numbers `[D2]`: a project with a run whose `final_error` is NaN and whose report holds `leading_edge_radius = inf` is written with the strings `"NaN"` and `"Infinity"`, is accepted by a JSON parser that rejects non-standard tokens, and loads back with NaN and `inf`. A file of an earlier version with the bare tokens loads to the same values.
 21. Global filter `[D15]`: with runs whose `Knots` cells are `Uniform`, `Free` and blank, the text `=free` shows exactly the `Free` runs and `!=free` exactly the others.
