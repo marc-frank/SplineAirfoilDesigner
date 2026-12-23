@@ -7,7 +7,6 @@
 use std::time::Duration;
 
 use eframe::egui::{self, Rect, RichText, Sense, Ui, Vec2};
-use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::mixing::is_cancelled;
 
 use crate::app::App;
@@ -16,7 +15,7 @@ use crate::menu::{self, Menu};
 use crate::report::{Notice, NoticeAction};
 use crate::sidebar::{place, wrapped};
 use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, Field, NumberFormat};
+use crate::widgets::{self, Field};
 
 /// The weight field's width.
 const WEIGHT_WIDTH: f32 = size::FIELD_MIN_WIDTH;
@@ -392,10 +391,6 @@ impl App {
             }
         }
         // The weight.
-        let format = |v: f64| number(v, ".3f");
-        let parse = |t: &str| widgets::parse_scientific(t).map(|v| (v * 1000.0).round() / 1000.0);
-        let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
-        let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
         let editable = active && !locked && many;
         let weight_tip = if !active {
             why_out.clone().unwrap_or_default()
@@ -410,7 +405,7 @@ impl App {
         let weight_name = i18n::tf("mixing-weight-name", &[("name", c.name.as_str().into())]);
         let field = Field::new(WEIGHT_WIDTH, &weight_tip).with_name(&weight_name);
         let typed = place(ui, at.weight, ("mix_weight", key), |ui| {
-            ui.add_enabled_ui(editable, |ui| widgets::number_field(ui, &p, ("mix_weight", key), &mut value, (0.0, 1.0), field, &fmt)).inner
+            ui.add_enabled_ui(editable, |ui| widgets::decimal_field(ui, &p, ("mix_weight", key), &mut value, (0.0, 1.0), field)).inner
         });
         if typed && editable {
             self.set_mix_weight(i, value);

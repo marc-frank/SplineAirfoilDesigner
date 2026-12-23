@@ -1138,6 +1138,36 @@ fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect, cells: &[&str], ch
     (true, key)
 }
 
+/// A cell of a group that holds one choice ([`choice_focus`]) in `rect`:
+/// the chosen one ink with its label in the sheet colour, the others
+/// without a fill; not available, its label dims, the chosen one readable
+/// in the edge grey. `divided`: a rule at its left, from the cell before.
+/// It takes clicks only, not the focus: the group is one Tab stop.
+#[allow(clippy::too_many_arguments)]
+fn choice_cell(ui: &Ui, p: &Palette, rect: egui::Rect, id: egui::Id, radius: CornerRadius, text: &str, enabled: bool, checked: bool, divided: bool) -> Response {
+    let response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let (fill, label) = match (enabled, checked) {
+        (false, true) => (Some(p.edge), p.sheet),
+        (false, false) => (None, p.disabled),
+        (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
+        (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
+        (true, true) => (Some(p.ink), p.sheet),
+        (true, false) if pressed => (Some(p.selected), p.ink),
+        (true, false) if response.hovered() => (Some(p.raised), p.ink),
+        (true, false) => (None, p.ink),
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, radius, fill);
+    }
+    if divided {
+        ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
+    }
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), label);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, text));
+    response
+}
+
 /// A segmented choice of cells from `cells[i]` to `cells[i + 1]`.
 fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], cells: &[f32], why_not: &str) -> bool {
     let mut changed = false;
@@ -1160,7 +1190,6 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         changed = true;
     }
     let r = size::CONTROL_RADIUS;
-    let font = FontId::proportional(typeface::BASE);
     for (i, (item, text, tooltip)) in items.iter().enumerate() {
         let radius = CornerRadius {
             nw: if i == 0 { r } else { 0 },
@@ -1171,27 +1200,7 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         let rect = egui::Rect::from_x_y_ranges(whole.left() + cells[i]..=whole.left() + cells[i + 1], whole.y_range());
         let checked = *value == *item;
         let id = ui.make_persistent_id(("segment", text, i));
-        // The group, not the cell, takes the focus: one Tab stop.
-        let response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
-        let pressed = enabled && response.is_pointer_button_down_on();
-        let (fill, label) = match (enabled, checked) {
-            (false, true) => (Some(p.edge), p.sheet),
-            (false, false) => (None, p.disabled),
-            (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
-            (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
-            (true, true) => (Some(p.ink), p.sheet),
-            (true, false) if pressed => (Some(p.selected), p.ink),
-            (true, false) if response.hovered() => (Some(p.raised), p.ink),
-            (true, false) => (None, p.ink),
-        };
-        if let Some(fill) = fill {
-            ui.painter().rect_filled(rect, radius, fill);
-        }
-        if i > 0 {
-            ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
-        }
-        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), label);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, *text));
+        let response = choice_cell(ui, p, rect, id, radius, text, enabled, checked, i > 0);
         // Not available: the reason where the pointer is, on the control.
         let response = response.tip(why_or(why_not, tooltip));
         if response.clicked() && *value != *item {
@@ -1814,23 +1823,30 @@ pub fn parse_scientific(text: &str) -> Option<f64> {
     t.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-/// One ladder step (1, 2, 5 per decade) up or down from `v`.
-pub fn ladder_step(v: f64, up: bool, single_step: f64, minimum: f64) -> f64 {
-    if v <= 0.0 {
-        return if up { single_step } else { 0.0 };
+/// `k` steps along 1, 2, 5, 10, 20, ... from `v`; from between two of them
+/// the first step goes to the nearer one on that side. Up from 0 it starts
+/// at `first`, and down from 0 it stays.
+pub fn ladder_step(v: f64, k: i32, first: f64) -> f64 {
+    if v == 0.0 && k > 0 {
+        return ladder_step(first, k - 1, first);
     }
-    let e = v.log10().floor() as i32;
-    let mut ladder: Vec<f64> = (e - 1..=e + 1).flat_map(|k| [1.0, 2.0, 5.0].map(|m| m * 10f64.powf(k as f64))).collect();
-    ladder.sort_by(f64::total_cmp);
-    if up {
-        ladder.into_iter().find(|&x| x > v * (1.0 + 1e-9)).unwrap_or(v)
-    } else {
-        ladder.into_iter().rev().find(|&x| x < v * (1.0 - 1e-9)).filter(|&x| x >= minimum).unwrap_or(minimum)
+    if !(v.is_finite() && v > 0.0) || k == 0 {
+        return v;
     }
+    // Index on the 1-2-5 ladder: 3 per decade.
+    let ladder = |i: i32| [1.0, 2.0, 5.0][i.rem_euclid(3) as usize] * 10f64.powi(i.div_euclid(3));
+    let mut i = 3 * v.log10().floor() as i32;
+    // (Past the largest number the ladder is infinite, which is no rung.)
+    while ladder(i + 1) * (1.0 - 1e-9) <= v {
+        i += 1;
+    }
+    // `i` is the rung at or below `v`.
+    let on_rung = (ladder(i) - v).abs() <= 1e-9 * v;
+    ladder(if k < 0 && !on_rung { i + k + 1 } else { i + k })
 }
 
 /// A field for values spanning decades: six significant digits, stepping
-/// along 1-2-5 ladders.
+/// along 1, 2, 5, 10, ... ([`ladder_step`]), up from 0 to `single_step`.
 pub fn scientific_field(
     ui: &mut Ui,
     p: &Palette,
@@ -1840,16 +1856,18 @@ pub fn scientific_field(
     single_step: f64,
     field: Field,
 ) -> bool {
-    let min = range.0;
     let format = |v: f64| number(v, ".6g");
-    let parse = |t: &str| parse_scientific(t);
-    let step = |v: f64, k: i32| {
-        let mut x = v;
-        for _ in 0..k.unsigned_abs() {
-            x = ladder_step(x, k > 0, single_step, min);
-        }
-        x
-    };
+    let step = |v: f64, k: i32| ladder_step(v, k, single_step);
+    let fmt = NumberFormat { format: &format, parse: &parse_scientific, step: &step };
+    number_field(ui, p, id_salt, value, range, field, &fmt)
+}
+
+/// A field for shares: three decimals, stepping by 0.01.
+pub fn decimal_field(ui: &mut Ui, p: &Palette, id_salt: impl std::hash::Hash + std::fmt::Debug, value: &mut f64, range: (f64, f64), field: Field) -> bool {
+    let rounded = |v: f64| (v * 1000.0).round() / 1000.0;
+    let format = |v: f64| number(v, ".3f");
+    let parse = |t: &str| parse_scientific(t).map(rounded);
+    let step = |v: f64, k: i32| rounded(v + 0.01 * k as f64);
     let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
     number_field(ui, p, id_salt, value, range, field, &fmt)
 }
@@ -1934,7 +1952,6 @@ pub fn continuity_matrix(
     let width = width.round();
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, 2.0 * size::CONTROL_HEIGHT), Sense::hover());
     let r = size::CONTROL_RADIUS;
-    let font = FontId::proportional(typeface::BASE);
     // The arrows move the choice in two dimensions while the matrix
     // has the focus: Left and Right the order, Up and Down the kind,
     // onto a row that is available.
@@ -1965,28 +1982,7 @@ pub fn continuity_matrix(
             let rect = egui::Rect::from_x_y_ranges(x, top..=top + size::CONTROL_HEIGHT);
             let text = format!("{}{order}", if geometric { 'G' } else { 'C' });
             let checked = chosen == (order, geometric);
-            // The matrix, not the cell, takes the focus: one Tab stop.
-            let response = ui.interact(rect, id.with((row, order)), if enabled { Sense::CLICK } else { Sense::hover() });
-            let pressed = enabled && response.is_pointer_button_down_on();
-            let (fill, label) = match (enabled, checked) {
-                (false, true) => (Some(p.edge), p.sheet),
-                (false, false) => (None, p.disabled),
-                (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
-                (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
-                (true, true) => (Some(p.ink), p.sheet),
-                (true, false) if pressed => (Some(p.selected), p.ink),
-                (true, false) if response.hovered() => (Some(p.raised), p.ink),
-                (true, false) => (None, p.ink),
-            };
-            if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, radius, fill);
-            }
-            if order > 0 {
-                ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
-            }
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, &text, font.clone(), label);
-            let name = text.clone();
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, &name));
+            let response = choice_cell(ui, p, rect, id.with((row, order)), radius, &text, enabled, checked, order > 0);
             let tip = tip(order, geometric);
             let response = response.tip(&tip);
             if response.clicked() && !checked {
@@ -2967,14 +2963,34 @@ mod tests {
         }
     }
 
+    /// The arrows and the wheel walk a value along 1, 2, 5, 10, ...; from
+    /// between two rungs the first step goes to the nearer one on that
+    /// side, and from 0 up it goes to the field's first step.
     #[test]
-    fn ladder() {
-        assert_eq!(ladder_step(1e-5, true, 1e-6, 1e-9), 2e-5);
-        assert_eq!(ladder_step(2e-5, true, 1e-6, 1e-9), 5e-5);
-        assert!((ladder_step(5e-5, true, 1e-6, 1e-9) - 1e-4).abs() < 1e-18);
-        assert_eq!(ladder_step(1e-5, false, 1e-6, 1e-9), 5.0 * 10f64.powf(-6.0));
-        assert_eq!(ladder_step(0.0, true, 0.001, 0.0), 0.001);
-        assert_eq!(ladder_step(0.0, false, 0.001, 0.0), 0.0);
+    fn a_scale_steps_along_1_2_5() {
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b;
+        for (v, k, want) in [
+            (1.0, 1, 2.0),
+            (2.0, 1, 5.0),
+            (5.0, 1, 10.0),
+            (10.0, -1, 5.0),
+            (1.0, -1, 0.5),
+            (1.0, 3, 10.0),
+            (3.0, 1, 5.0),
+            (3.0, -1, 2.0),
+            (3.0, -2, 1.0),
+            (1000.0, 2, 5000.0),
+            (0.002, -1, 0.001),
+            (5e-12, 1, 1e-11),
+            (1e-5, -1, 5e-6),
+            (0.0, 1, 0.01),
+            (0.0, 3, 0.05),
+            (0.0, -1, 0.0),
+            (f64::MAX, -1, 1e308),
+        ] {
+            let got = ladder_step(v, k, 0.01);
+            assert!(close(got, want), "{v} {k}: {got}");
+        }
     }
 
     /// A notch of a browser's wheel is a notch: one line, as on the desktop.

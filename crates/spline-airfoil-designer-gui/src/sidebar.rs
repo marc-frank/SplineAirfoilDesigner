@@ -1443,14 +1443,10 @@ pub(crate) fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui
     ui.painter().layout_job(job)
 }
 
-/// The Knot spacing field: three decimals, 0 to 0.5 in steps of 0.01.
+/// The Knot spacing field, 0 to 0.5.
 fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32, why_not: &str) {
-    let format = |v: f64| spline_airfoil_designer::formatting::number(v, ".3f");
-    let parse = |t: &str| widgets::parse_scientific(t).map(|v| (v * 1000.0).round() / 1000.0);
-    let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
-    let fmt = widgets::NumberFormat { format: &format, parse: &parse, step: &step };
     let tooltip = widgets::why_or(why_not, i18n::s("window-knot-gap-tip"));
-    widgets::number_field(ui, p, "knot_gap", value, (0.0, 0.5), Field::new(width, tooltip), &fmt);
+    widgets::decimal_field(ui, p, "knot_gap", value, (0.0, 0.5), Field::new(width, tooltip));
 }
 
 /// Control points per section as one readout: "25", "2 × 10" for equal
