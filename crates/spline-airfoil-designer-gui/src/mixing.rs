@@ -1048,9 +1048,22 @@ impl App {
         }
         match self.current_mix() {
             Some(Ok(_)) => None,
-            Some(Err(e)) => Some(i18n::tf("mixing-why-failed", &[("error", i18n::clause(e).into())])),
+            Some(Err(_)) => self.mix_failed(),
             None => Some(self.group_words("mixing-why-fewer", group, &[])),
         }
+    }
+
+    /// Why the fits chosen do not mix, where they do not.
+    fn mix_failed(&mut self) -> Option<String> {
+        match self.current_mix() {
+            Some(Err(e)) => Some(i18n::tf("mixing-why-failed", &[("error", i18n::clause(e).into())])),
+            _ => None,
+        }
+    }
+
+    /// That a mix needs two airfoils, and with one mixed to add another.
+    pub(crate) fn needs_two(&self) -> &'static str {
+        i18n::s(if self.mix_active().len() == 1 { "mixing-needs-another" } else { "mixing-needs-two" })
     }
 
     /// The message `id` of a group, with its degree and sections and
@@ -1196,7 +1209,7 @@ impl App {
                 core::stored_mix(&fit, sources, name, core::OUTLINE_POINTS_PER_SIDE).map_err(|e| e.to_string())
             }
             Some(Err(e)) => Err(e.to_string()),
-            None => Err(i18n::t("mixing-needs-two")),
+            None => Err(self.needs_two().to_string()),
         }
     }
 
@@ -1724,7 +1737,7 @@ impl App {
         }
         let name = self.mix_name();
         let (outline, run) = self.stored_mix(&name)?;
-        let cut = run.cut.as_ref().ok_or_else(|| i18n::t("mixing-needs-two"))?;
+        let cut = run.cut.as_ref().ok_or_else(|| self.needs_two().to_string())?;
         let airfoil = outline.with_cut(cut, run.spline_config.split()).map_err(|e| e.to_string())?;
         Ok((run, airfoil))
     }
@@ -2178,7 +2191,7 @@ impl App {
     pub fn equal_why_not(&self) -> Option<String> {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(i, _)| i).collect();
         if active.len() < 2 {
-            return Some(i18n::t("mixing-needs-two"));
+            return Some(self.needs_two().to_string());
         }
         let (mut w, l) = weights_of(&self.mix.chosen, &active);
         (!radar::equalize(&mut w, &l)).then(|| i18n::t("mixing-equal-done"))
@@ -2441,8 +2454,9 @@ impl App {
         (height, equal)
     }
 
-    /// The Mix group: what is measured of the mix, which one airfoil alone
-    /// is not.
+    /// The Mix group: what is measured of the mix; else why the fits do not
+    /// mix, or that two airfoils are needed. Of an empty mix nothing: the
+    /// sheet's invitation asks for airfoils.
     fn mix_facts_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-mix"));
@@ -2451,7 +2465,11 @@ impl App {
             _ => None,
         };
         let Some(facts) = facts else {
-            let galley = crate::sidebar::wrapped(ui, i18n::s("mixing-facts-none"), head.control.right() - head.label.left(), 2, p.pencil);
+            if self.mix_is_empty() {
+                return;
+            }
+            let note = self.mix_failed().unwrap_or_else(|| i18n::t("mixing-facts-none"));
+            let galley = crate::sidebar::wrapped(ui, &note, head.control.right() - head.label.left(), size::PLAN_LINES, p.pencil);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
             ui.painter().galley(egui::pos2(head.label.left(), rect.top()), galley, p.pencil);
             ui.add_space(size::INSET);
@@ -2497,7 +2515,8 @@ impl App {
     }
 
     /// The column's bottom area: where the project holds the mix, after a
-    /// check, and Show in project; of a draft, what it lacks to be a mix.
+    /// check, and Show in project; of a draft with an airfoil, what it lacks
+    /// to be a mix; of an entry whose fits do not mix, why.
     /// Where the mix is another than its entry by what changed in the
     /// project (a source fitted again, or gone) or by another group looked
     /// at, or has none, a button stores it as it is now. What a button
@@ -2520,9 +2539,9 @@ impl App {
                 Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
                 ui.add(egui::Label::new(galley).selectable(false));
             });
-        } else {
+        } else if !self.mix_is_empty() {
             let words = match (entry, &why) {
-                (Some(e), Some(_)) => i18n::tf("mixing-plan-kept", &[("run", e.run.into())]),
+                (Some(e), Some(_)) => self.mix_failed().unwrap_or_else(|| i18n::tf("mixing-plan-kept", &[("run", e.run.into())])),
                 (Some(e), None) => i18n::tf("mixing-plan-update", &[("run", e.run.into())]),
                 (None, Some(why)) => why.clone(),
                 (None, None) => i18n::t("mixing-plan"),

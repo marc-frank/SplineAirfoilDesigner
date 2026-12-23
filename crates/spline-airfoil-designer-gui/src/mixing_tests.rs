@@ -6302,6 +6302,62 @@ fn a_deleted_fit_without_another_is_not_said_to_be_replaced() {
     assert_eq!((h.state().mix_fit(0), h.state().mix_fit(2)), (Some(first), Some(only)));
 }
 
+/// With nothing chosen the invitation on the sheet is the one request: the
+/// column says once that no airfoil is chosen, and nothing in the place of
+/// the chart, the rows and the facts, nor at its foot. "Add another" is said
+/// with one airfoil (review finding 616).
+#[test]
+fn an_empty_mix_is_invited_once() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    shot(&mut h, "mixing_nothing_chosen");
+    assert!(h.query_by_label("Add airfoils to mix").is_some());
+    let said = |h: &Harness<'static, App>| -> String { texts_in(h, h.state().sidebar_rect).into_iter().map(|t| t.0.split_whitespace().collect::<Vec<_>>().join(" ") + "\n").collect() };
+    let column = said(&h);
+    assert_eq!(column.matches("No airfoils chosen").count(), 1, "{column}");
+    for request in ["needs two airfoils", "Add two airfoils", "Choose two airfoils"] {
+        assert!(!column.contains(request), "{column}");
+    }
+    let equal = rect_of(&h, "Equal weights").center();
+    assert_eq!(tooltips_at(&mut h, equal), ["A mix needs two airfoils"]);
+    // One: another is asked for.
+    h.state_mut().choose_airfoil(keys[0]);
+    h.run_steps(3);
+    assert!(painted(&h, "A mix needs two airfoils: add another"), "{}", said(&h));
+    assert_eq!(tooltips_at(&mut h, equal), ["A mix needs two airfoils: add another"]);
+    // One without a fit of the group: none is mixed, and its notice says why.
+    h.state_mut().remove_chosen(0);
+    h.state_mut().choose_airfoil(keys[2]);
+    h.run_steps(3);
+    assert!(!said(&h).contains("add another"), "{}", said(&h));
+}
+
+/// Two fits that do not mix (their parameters run over other lengths): the
+/// Mix group and the foot give the reason, and do not ask for two airfoils
+/// (review finding 616).
+#[test]
+fn a_mix_that_fails_gives_its_reason() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let source = h.state().mix_fit(1).unwrap();
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let run = file.runs.iter_mut().find(|r| r.number == source).unwrap();
+        std::sync::Arc::make_mut(run).result.section_knots.iter_mut().flatten().for_each(|k| *k *= 2.0);
+        app.projects.touch();
+    }
+    h.run_steps(3);
+    let why = h.state_mut().mix_why_not().expect("no mix");
+    assert!(why.starts_with("These fits do not mix: "), "{why}");
+    let column = h.state().sidebar_rect;
+    let texts: Vec<String> = texts_in(&h, column).into_iter().map(|t| t.0.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(texts.iter().filter(|t| **t == why).count(), 2, "the Mix group and the foot: {texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("two airfoils")), "{texts:?}");
+    assert!(h.state().projects.run(number).is_some());
+}
+
 /// The foot of a mix that differs from its run says that and no cause: so it
 /// is true of another group looked at too. A name typed that another airfoil
 /// has got since is no difference (review finding 562).
