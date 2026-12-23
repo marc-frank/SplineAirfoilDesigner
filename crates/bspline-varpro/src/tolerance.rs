@@ -979,8 +979,10 @@ mod tests {
             assert!(counts.0[..=top].windows(2).all(|w| w[1] == w[0] + 1), "{tolerance}: {:?}", counts.0);
             ends.push((counts.0[..=top].to_vec(), result.num_control_points()[0]));
         }
-        // The fits do not depend on the tolerance, only where they stop: a
-        // tighter one goes on from where a looser one stopped.
+        // With one section the fits on the way up do not depend on the
+        // tolerance, only where they stop: a tighter one goes on from where
+        // a looser one stopped. (With several it also decides which of them
+        // are refined.)
         for pair in ends.windows(2) {
             let ((loose, loose_end), (tight, tight_end)) = (&pair[0], &pair[1]);
             assert_eq!(loose[..], tight[..loose.len()]);
