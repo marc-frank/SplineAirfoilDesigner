@@ -223,8 +223,9 @@ impl App {
         }
     }
 
-    /// The fits of search `n` the project holds, in the order they ran
-    /// (their numbers).
+    /// The fits of search `n` the project holds, by number: the order they
+    /// ran in, but that a fit of the search run again has the number of the
+    /// fit it took the place of.
     pub(crate) fn fits_of_search(&self, n: u32) -> impl Iterator<Item = &Run> {
         self.projects.file.iter().flat_map(move |file| file.fits_of(n))
     }

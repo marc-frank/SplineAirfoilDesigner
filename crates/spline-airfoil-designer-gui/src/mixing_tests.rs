@@ -5745,3 +5745,55 @@ fn a_restored_mix_takes_a_free_name() {
     assert_eq!(name_of(&h, first), new);
     assert_eq!(h.state().status, format!("Restored {new} and its 1 run"));
 }
+
+/// A tolerance search run again keeps the numbers of its fits, so that a mix
+/// of one still names it (review finding 141).
+#[test]
+fn a_search_run_again_keeps_the_mixes_of_its_fits() {
+    let (mut h, keys) = naca_airfoils(&["2412", "4415"]);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-5;
+        s.control_points.value.set(8);
+    }
+    h.run_steps(2);
+    for &key in &keys {
+        h.state_mut().switch_airfoil(key);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let fits = |h: &Harness<'static, App>| -> Vec<(u32, AirfoilKey, Vec<usize>)> {
+        h.state().projects.runs().iter().filter(|r| r.search.is_some()).map(|r| (r.number, r.airfoil, r.result.section_counts())).collect()
+    };
+    let before = fits(&h);
+    assert!(before.len() >= 4, "searches of several fits: {before:?}");
+    h.state_mut().set_mode(Mode::Mixing);
+    for &key in &keys {
+        assert!(h.state_mut().choose_airfoil(key));
+    }
+    let (number, _) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    h.state_mut().set_mode(Mode::Fitting);
+    // One fit of the search gone: it comes back under a new number.
+    let ended_on = h.state().projects.searches()[0].ended_on;
+    let gone = before.iter().find(|f| f.1 == keys[0] && Some(f.0) != ended_on).unwrap().clone();
+    h.state_mut().delete_rows(&[Row::Run(gone.0)].into(), false);
+    h.state_mut().switch_airfoil(keys[0]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let after = fits(&h);
+    assert!(after.windows(2).all(|w| w[0].0 < w[1].0), "by number: {after:?}");
+    assert_eq!(after.len(), before.len());
+    for fit in &before {
+        assert_eq!(after.contains(fit), *fit != gone, "{fit:?} in {after:?}");
+    }
+    assert!(after.iter().any(|f| f.2 == gone.2 && f.1 == keys[0] && f.0 > number));
+    assert_eq!(h.state().projects.searches()[0].ended_on, ended_on);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert!(h.state().mix.chosen.iter().all(|c| c.gone.is_none()));
+    assert_eq!(h.state_mut().mix_in_project(), Some(number));
+    assert_eq!(h.state().projects.run(number), Some(&run));
+}

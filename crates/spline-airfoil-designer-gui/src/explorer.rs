@@ -459,7 +459,7 @@ impl Removal {
 }
 
 /// Inserts an item into a list ordered by `key`, at its place.
-fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
+pub(crate) fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
     let at = list.partition_point(|x| key(x) < key(&item));
     list.insert(at, item);
 }
