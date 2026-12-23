@@ -287,13 +287,7 @@ impl App {
 
     /// Why Add airfoil is not available: no project, or no fits.
     pub fn add_airfoil_why_not(&self) -> Option<String> {
-        if self.projects.file.is_none() {
-            return Some(i18n::t("mixing-why-no-project"));
-        }
-        if self.mix_group().is_none() {
-            return Some(i18n::t("mixing-why-no-fits"));
-        }
-        None
+        self.mix.group_or_why(&self.projects).err()
     }
 
     /// The places in the project of the airfoils whose names hold every
