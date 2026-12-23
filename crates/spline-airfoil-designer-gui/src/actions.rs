@@ -1873,9 +1873,14 @@ impl App {
     /// on calls `retry`, which repeats the action that asked, and so asks
     /// again about a change made while the project was saved. The changes
     /// are runs, or airfoils added or removed: the question names neither.
+    /// Without changes it asks while the browser has yet to answer a save of
+    /// the project ([`Self::ask_to_wait_for_save`]).
     pub fn confirm_discard(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
-        if std::mem::take(&mut self.discard_confirmed) || !self.has_unsaved() {
+        if std::mem::take(&mut self.discard_confirmed) {
             return true;
+        }
+        if !self.has_unsaved() {
+            return self.saving_later().is_none() || self.ask_to_wait_for_save(cancelled, retry);
         }
         let (message, accept) = match self.projects.path.as_deref().map(file_name) {
             Some(name) => (tf("actions-save-changes-to", &[("name", name.as_str().into())]), Reply::naming(&name, "actions-save-named", "actions-save-project")),
@@ -1899,6 +1904,37 @@ impl App {
                 // older file, or when the browser has written it; not
                 // saved, it does not.
                 _ => app.save_project_then(Some(Box::new(retry))),
+            })
+        }));
+        false
+    }
+
+    /// The last save of the open project that the browser has yet to answer.
+    fn saving_later(&mut self) -> Option<&mut SavedLater> {
+        let project = self.projects.id;
+        self.saved_later.iter_mut().rev().find(|l| l.project == project)
+    }
+
+    /// Asks whether an action that closes the project waits for the save the
+    /// browser has yet to answer: a file the save picker chose is empty until
+    /// then, and it may be the project's own. Wait goes on by `retry` once
+    /// the project is saved (at once where the browser answered while the
+    /// question stood), Don't wait at once. Always false: it has asked.
+    fn ask_to_wait_for_save(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
+        self.dialog = Some(Dialog::Confirm(Confirm {
+            other: Some(Reply::new(i18n::t("actions-dont-wait")).destructive()),
+            cancelled: cancelled.into(),
+            ..Confirm::new(i18n::t("actions-save-unfinished"), i18n::t("actions-wait-question"), Reply::new(i18n::t("actions-wait")), move |app, choice| {
+                if choice == Choice::Other {
+                    app.discard_confirmed = true;
+                    retry(app);
+                    app.discard_confirmed = false;
+                } else if let Some(later) = app.saving_later() {
+                    later.then = Some(Box::new(retry));
+                    app.set_status(i18n::s("actions-waiting-for-save"));
+                } else {
+                    retry(app);
+                }
             })
         }));
         false
