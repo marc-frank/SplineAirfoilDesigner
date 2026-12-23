@@ -2,9 +2,8 @@
 
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::{largest_extent, one_point, shared_junctions};
-use bspline_varpro::curve::cross;
 use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
-pub use bspline_varpro::airfoil::Chord;
+pub use bspline_varpro::airfoil::{orientation, Chord};
 pub use bspline_varpro::corners::{corners, split_at, Corner, Place};
 
 use crate::models::SplineConfig;
@@ -170,31 +169,6 @@ pub enum Side {
     /// The leading-edge point, which both sides share.
     Nose,
     Lower,
-}
-
-/// +1 when the points run counterclockwise (the right-hand normal points
-/// out of the shape they enclose; an airfoil listed in Selig order, from
-/// the trailing edge over the upper side), else -1.
-///
-/// Points that enclose no area to within rounding (1e-12 of the square of
-/// their size), as a straight line or a point-symmetric S, have no turning
-/// sense: rounding gave the sum one sign or the other, often the same both
-/// ways round. They count as counterclockwise when they run from left to
-/// right (from bottom to top when they run straight up or down), so listed
-/// the other way they turn round, as the right-hand normal does.
-pub fn orientation(points: &[Vec2]) -> f64 {
-    let n = points.len();
-    if n == 0 {
-        return 1.0;
-    }
-    let area: f64 = (0..n).map(|i| cross(points[i], points[(i + 1) % n])).sum();
-    let size = points.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
-    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
-    if area.abs() > 1e-12 * size * size {
-        return sign(area);
-    }
-    let run = points[n - 1] - points[0];
-    sign(if run.x.abs() > 1e-12 * size { run.x } else { run.y })
 }
 
 /// The side point `index` of `points` is on, by the rule that cuts an
@@ -1454,6 +1428,17 @@ pub(crate) mod tests {
         assert_eq!(split_into_sections(&back, 2).unwrap().1, [Place::Point(2)]);
         assert_eq!((side_of(&back, 1), side_of(&back, 2), side_of(&back, 3)), (Side::Upper, Side::Nose, Side::Lower));
         assert_eq!(super::nose(&d, Ties::First).unwrap(), Place::Point(1));
+    }
+
+    /// An outline far from the origin keeps its sense: the area is that of
+    /// the outline, whatever its place (review finding 149).
+    #[test]
+    fn an_outline_far_from_the_origin_keeps_its_sense() {
+        for at in [0.0, 1e5, 1e6, 1e7] {
+            let pts: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p + Vec2::new(at, -at)).collect();
+            let back: Vec<Vec2> = pts.iter().rev().copied().collect();
+            assert_eq!((orientation(&pts), orientation(&back)), (1.0, -1.0), "{at}");
+        }
     }
 
     /// A point is on the same side whichever end the points are listed
