@@ -20,12 +20,12 @@ dialogs-load = Laden
 dialogs-airfoil-not-loaded = Abgebrochen: Das Profil wurde nicht geladen
 dialogs-airfoils-not-loaded = Abgebrochen: Die Profile wurden nicht geladen
 
-dialogs-align = Normieren und an Daten ausrichten
+dialogs-align = An Daten ausrichten
 dialogs-align-tip =
     Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
     Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.
 # Das Kästchen des Fensters für mehrere Dateien, für alle zusammen.
-dialogs-align-all = Alle Profile normieren und an Daten ausrichten
+dialogs-align-all = Alle Profile an Daten ausrichten
 dialogs-align-all-tip =
     Jedes Profil der Liste mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
     Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.

@@ -179,7 +179,7 @@ mixing-head-radius = Nasenradius
 # Eine Nase ohne Radius, eine Ecke.
 mixing-radius-sharp = spitz
 # Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Leiste der Tabelle), die Markierung einer solchen Zeile und was sie bedeutet, beim Überfahren.
-mixing-off-chord = { $count } nicht normiert und ausgerichtet
+mixing-off-chord = { $count } nicht ausgerichtet
 mixing-off-chord-row = { $name } ausrichten
 mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Wählen Sie hier, woran dieses ausgerichtet wird.
 mixing-off-chord-tip = Ihre Punkte verlaufen nicht von (0, 0) bis (1, 0), und sie sind nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Richten Sie die Profile mit diesem Zeichen zuerst aus, mit dem Zeichen in ihrer Zeile.

@@ -62,7 +62,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   with Fitting's legend strip, where Mixed airfoils hides the sources, and
   its curvature trace, the sources' curvature beside the mix's; under it the
   list of all mixes of the project, where a click opens one again. Each airfoil is mixed as it
-  lies, so one that is neither normalized nor
+  lies, so one that is neither at unit chord nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. As soon as two airfoils mix, the mix
@@ -92,7 +92,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   trailing edge, and a single mistyped point sticking out of the outline to
   either side.
   Every airfoil opened, dropped or pasted waits in a load window with a
-  preview of its points, and a check box, Normalize and align to data, that shows it
+  preview of its points, and a check box, Align to data, that shows it
   with its leading edge at (0, 0) and its trailing edge at (1, 0). A file with
   mistakes lists each with its line and a check box (all checked), crosses out
   the points the checked corrections remove, and loads corrected or as

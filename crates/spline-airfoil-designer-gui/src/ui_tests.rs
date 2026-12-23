@@ -5410,7 +5410,7 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     assert!(h.query_by_label_contains(&format!("mm.dat holds {} points, written with 3 decimals.", file.len())).is_some());
     assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
     assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load as read").is_none() && h.query_by_label("Load").is_some());
-    assert!(h.query_by_label("Normalize and align to data").is_some() && h.query_by_label("Normalize to unit chord").is_none(), "one box");
+    assert!(h.query_by_label("Align to data").is_some() && h.query_by_label("Normalize to unit chord").is_none(), "one box");
     shot(&mut h, "r_load_window");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -5597,7 +5597,7 @@ fn align_to_data_shows_what_the_preview_showed_and_keeps_the_points() {
     assert!(shown(&h).width() > 250.0, "{:?}", shown(&h));
     assert_eq!(load_window(&h).title(), "Paste airfoil");
     assert!(h.query_by_label_contains("The chord is 250 long and turned 12.0 degrees.").is_some());
-    h.get_by_label("Normalize and align to data").click();
+    h.get_by_label("Align to data").click();
     h.run_steps(3);
     let c = chord(&h);
     assert!(c.leading.norm() < 1e-12, "{c:?}");
@@ -5638,7 +5638,7 @@ fn the_load_windows_box_is_remembered() {
     h.state_mut().paste_text(&text);
     h.run_steps(3);
     assert!(!load_window(&h).align, "off at first");
-    h.get_by_label("Normalize and align to data").click();
+    h.get_by_label("Align to data").click();
     h.run_steps(2);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -5652,9 +5652,9 @@ fn the_load_windows_box_is_remembered() {
     h.state_mut().paste_text(&text);
     h.run_steps(3);
     assert!(load_window(&h).align, "the last choice");
-    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Normalize and align to data")).toggled();
+    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Align to data")).toggled();
     assert_eq!(checked, Some(egui::accesskit::Toggled::True), "drawn checked");
-    h.get_by_label("Normalize and align to data").click();
+    h.get_by_label("Align to data").click();
     h.run_steps(2);
     load_offered(&mut h);
     assert_eq!(stored(&h), (false, false), "cleared again");
@@ -5685,7 +5685,7 @@ fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5 * 250.0, "{b:?}");
-    h.get_by_label("Normalize and align to data").click();
+    h.get_by_label("Align to data").click();
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5, "zoomed to the mistake where it lies now: {b:?} {:?}", mistake(&h));
@@ -5788,12 +5788,12 @@ fn several_files_wait_in_one_load_window() {
     // The box that places every file is worded for all of them and stands
     // under the list and the file shown beside it, whose chord is noted
     // there (review finding 28).
-    assert!(h.query_by_label("Normalize and align to data").is_none(), "no box of one file");
-    let all = rects_of(&h, "Normalize and align all airfoils to data")[0];
+    assert!(h.query_by_label("Align to data").is_none(), "no box of one file");
+    let all = rects_of(&h, "Align all airfoils to data")[0];
     let last_row = h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").rect();
     let chord = h.get_by_label_contains("The chord is ").rect();
     assert!(all.top() > last_row.bottom() && all.top() > chord.bottom() && all.left() < chord.left(), "{all:?} {last_row:?} {chord:?}");
-    h.get_by_label("Normalize and align all airfoils to data").click();
+    h.get_by_label("Align all airfoils to data").click();
     h.run_steps(3);
     assert!(load_many_window(&h).align);
     let b_loads = load_many_window(&h).report().unwrap().loads().to_vec();
@@ -5947,10 +5947,10 @@ fn a_low_page_scrolls_a_dialog_s_body_over_its_buttons() {
         h.input_mut().events.push(crate::test_support::wheel_event(egui::vec2(0.0, 3.0)));
         h.run_steps(20);
     }
-    let align = |h: &Harness<'static, App>| h.get_by_label("Normalize and align to data").rect();
+    let align = |h: &Harness<'static, App>| h.get_by_label("Align to data").rect();
     assert!(align(&h).bottom() > shown[0].top(), "out of view: {:?}", align(&h));
     let mut tabs = 0;
-    while !h.get_by_label("Normalize and align to data").is_focused() {
+    while !h.get_by_label("Align to data").is_focused() {
         key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
         tabs += 1;
         assert!(tabs < 12, "Tab goes to the box");

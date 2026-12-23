@@ -175,7 +175,7 @@ mixing-head-radius = Leading-edge radius
 # A leading edge without a radius, a corner.
 mixing-radius-sharp = sharp
 # How many of the airfoils mixed lie off unit chord and are not aligned (the table's bar), the button that marks such a row, what it means and what to do, on hover.
-mixing-off-chord = { $count } not normalized and aligned
+mixing-off-chord = { $count } not aligned
 mixing-off-chord-row = Align { $name }
 mixing-off-chord-row-tip = The points do not run from (0, 0) to (1, 0), and the airfoil is not aligned. The mix takes every airfoil as it lies: choose here what to align this one to.
 mixing-off-chord-tip = Their points do not run from (0, 0) to (1, 0), and they are not aligned. The mix takes every airfoil as it lies: align the airfoils that have this mark first, with the mark in their rows.
