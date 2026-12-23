@@ -2,6 +2,7 @@
 //! junction continuity.
 
 use crate::basis::{basis_derivatives, distinct, find_span, linspace, runs};
+use crate::critical::{extrema, Measure};
 use crate::curve::{cross, curvature, curvature_and_slope};
 use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
@@ -32,7 +33,7 @@ fn grid_between(breaks: &[f64], per_span: usize) -> Vec<f64> {
 
 /// A curvature sample: the parameter, and whether the curve is taken from
 /// the left there.
-type Sample = (f64, bool);
+pub(crate) type Sample = (f64, bool);
 
 /// The grid the curvature and its slope are sampled on: [`span_grid`], with
 /// every interior breakpoint where one of them may jump sampled twice, its
@@ -86,22 +87,7 @@ fn derivative_bounds(curve: &BSpline, order: usize) -> Vec<f64> {
     if order > p {
         return vec![0.0; spans.len()];
     }
-    // The control points of the r-th derivative, from those of the one
-    // before: (p - r + 1) (Q_{i+1} - Q_i) / (t_{i+p+1} - t_{i+r}), 0 where
-    // the basis function they weigh has no span.
-    let mut q = curve.control_points.clone();
-    for r in 1..=order {
-        q = (0..q.len() - 1)
-            .map(|i| {
-                let width = t[i + p + 1] - t[i + r];
-                if width > 0.0 {
-                    (q[i + 1] - q[i]) * ((p - r + 1) as f64 / width)
-                } else {
-                    Vec2::zeros()
-                }
-            })
-            .collect();
-    }
+    let q = curve.derivative_points(order);
     // On span k the points k - p to k - order act.
     spans.iter().map(|&k| q[k - p..=k - order].iter().map(|v| v.norm()).fold(0.0, f64::max)).collect()
 }
@@ -595,28 +581,86 @@ pub struct Fairness {
 /// Fairness of a chain. Curvature reversals smaller than 1e-5 of the
 /// largest curvature, or than what rounding can make of the curvature of
 /// one of the samples ([`rounding_at`]), are not counted.
-/// The largest curvature and the largest slope of the curvature are
-/// refined between the samples: every peak of `|dκ/ds|` the samples show
-/// ([`largest_between`]), and every peak of `|κ|` they show where it rises
-/// beside the sample before and falls beside the one after
-/// ([`with_peaks`]). A peak no sample shows, or one with another turn
-/// within a step of it, can still be missed. Of a curve that is no number
-/// (a diverged fit) they are no numbers either.
+/// The largest curvature and the largest slope of the curvature are those
+/// of the whole curve, not of samples: [`extrema`] finds every place
+/// between the ends of the knot spans where they can be. Where a curve
+/// stops ([`Stop`]) the values are the limits there: infinite at a cusp.
+/// Of a curve that is no number (a diverged fit) they are no numbers either.
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
     let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let roughness = curves.iter().map(roughness).sum();
     let mut max_curvature_slope = f64::NAN;
     for (curve, grid) in curves.iter().zip(&grids) {
-        let slope = |d: &[Vec2]| curvature_and_slope(d[1], d[2], d[3]).1.abs();
-        let slopes: Vec<f64> = grid.iter().map(|&sample| slope(&derivatives_at(curve, sample, 3))).collect();
-        max_curvature_slope = slopes.iter().copied().fold(max_curvature_slope, f64::max);
-        for j in peaks(grid, &slopes) {
-            let (lo, hi) = bracket(grid, j);
-            max_curvature_slope = max_curvature_slope.max(largest_between(|u| slope(&curve.derivatives(u, 3)), lo, hi).1);
-        }
+        let unit = control_point_rounding(std::slice::from_ref(curve), curves);
+        let largest = grid.iter().copied().chain(extrema(curve, Measure::Slope)).map(|x| slope_size(curve, x, unit));
+        max_curvature_slope = largest.fold(max_curvature_slope, f64::max);
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
+}
+
+/// `|dκ/ds|` at a sample of a curve whose control points are known to
+/// `unit`, from its side: 0 where it is within its rounding
+/// ([`rounding_at`]), and where the curve stops infinite or, bounded there,
+/// left to the places beside it (0).
+fn slope_size(curve: &BSpline, sample: Sample, unit: f64) -> f64 {
+    if let Some(stop) = Stop::at(curve, sample, unit) {
+        return if stop.unbounded_slope() { f64::INFINITY } else { 0.0 };
+    }
+    let d = derivatives_at(curve, sample, 3);
+    let slope = curvature_and_slope(d[1], d[2], d[3]).1.abs();
+    if slope <= rounding_at(curve, sample, unit)[2] { 0.0 } else { slope }
+}
+
+/// A place where a curve stops: its speed `|C'|` is within its rounding, so
+/// it has no direction there. The curvature has a limit there all the same,
+/// from the first derivative that is not zero, `C⁽ᵐ⁾`, and the first after
+/// it in another direction, `C⁽ⁿ⁾`: `h` beside the stop the arc from it is
+/// as `hᵐ`, `κ` as `hⁿ⁻²ᵐ` and `dκ/ds` as `hⁿ⁻³ᵐ`.
+struct Stop {
+    m: usize,
+    /// `None` where the curve is straight there.
+    n: Option<usize>,
+    /// The limit of `κ` from the sample's side (from the right inside a
+    /// span): infinite at a cusp (`m` = 2, `n` = 3).
+    curvature: f64,
+}
+
+impl Stop {
+    /// The stop of a curve whose control points are known to `unit` at a
+    /// sample, from its side; `None` where it moves on, or is no number.
+    fn at(curve: &BSpline, sample: Sample, unit: f64) -> Option<Stop> {
+        let (d, e) = known_derivatives(curve, sample, 1, unit);
+        if !(d[1].norm() <= e[1]) {
+            return None;
+        }
+        let (d, e) = known_derivatives(curve, sample, curve.degree, unit);
+        let size: Vec<f64> = d.iter().map(|v| v.norm()).collect();
+        let m = (2..d.len()).find(|&k| size[k] > e[k]).unwrap_or(d.len());
+        let n = (m + 1..d.len()).find(|&k| cross(d[m], d[k]).abs() > size[m] * e[k] + size[k] * e[m]);
+        // Before the stop h is negative, and κ has the sign of hᵐ⁺ⁿ⁻³ there.
+        let before = sample.1 || sample.0 == curve.domain().1;
+        let limit = match n {
+            Some(n) if n < 2 * m => f64::INFINITY.copysign(cross(d[m], d[n])),
+            Some(n) if n == 2 * m => {
+                let factorial = |k: usize| (1..=k).map(|i| i as f64).product::<f64>();
+                (n - m) as f64 * factorial(m - 1).powi(2) / factorial(n - 1) * cross(d[m], d[n]) / size[m].powi(3)
+            }
+            _ => 0.0,
+        };
+        let flips = before && n.is_some_and(|n| (m + n) % 2 == 0);
+        Some(Stop { m, n, curvature: if flips { -limit } else { limit } })
+    }
+
+    /// Whether `dκ/ds` grows without bound towards the stop.
+    fn unbounded_slope(&self) -> bool {
+        self.n.is_some_and(|n| n < 3 * self.m && n != 2 * self.m)
+    }
+
+    /// Whether `∫(dκ/ds)² ds`, there the integral of `h²ⁿ⁻⁵ᵐ⁻¹`, does.
+    fn unbounded_roughness(&self) -> bool {
+        self.n.is_some_and(|n| 2 * n <= 5 * self.m && n != 2 * self.m)
+    }
 }
 
 /// How closely [`roughness`] takes its integral: the sum of the error
@@ -626,20 +670,19 @@ const ROUGHNESS_ACCURACY: f64 = 1e-10;
 
 /// `∫(dκ/ds)² ds` over a curve, `(dκ/ds)² |C'|` integrated over its
 /// parameter, to about [`ROUGHNESS_ACCURACY`] of itself, or to the rounding
-/// of the integrand where that is more.
+/// of the integrand where that is more. Infinite for a curve with a cusp
+/// ([`Stop`]), as the integral is.
 ///
 /// Where the curve slows down, as at a nose its fit pulls tight, `κ` and
 /// `dκ/ds` rise in a peak far narrower than a knot span, which a fixed
 /// rule per span does not resolve: it can miss most of the integral, by
 /// orders of magnitude. So every knot span is first cut where the speed
-/// `|C'|` has a minimum (a local minimum of 64 samples of `|C'|²` a span,
-/// placed by golden section between its neighbours), which puts each such
-/// peak on the end of a piece. Then the 8-point Gauss rule of each piece
+/// `|C'|` has an extremum ([`extrema`]), which puts each such peak on the
+/// end of a piece. Then the 8-point Gauss rule of each piece
 /// is compared with the rule on its two halves, and the piece whose two
 /// differ most is halved, until all the differences together are within
 /// the accuracy of the whole or within the rounding of the three rules of
-/// every piece (or 10,000 halvings, as a curve with a cusp, where the speed
-/// is 0, has no finite integral). On a straight stretch `dκ/ds` is rounding
+/// every piece (or 10,000 halvings). On a straight stretch `dκ/ds` is rounding
 /// alone, which no halving takes more closely: there it ends at once. A
 /// curve that is no number gives no number.
 pub fn roughness(curve: &BSpline) -> f64 {
@@ -662,15 +705,15 @@ fn roughness_and_halvings(curve: &BSpline) -> (f64, usize) {
         let (left, right) = (rule(a, m), rule(m, b));
         RoughnessPiece { a, b, left: left.0, right: right.0, error: (left.0 + right.0 - whole.0).abs(), rounding: whole.1 + left.1 + right.1 }
     };
-    let mut pieces = BinaryHeap::new();
-    for w in breakpoints(curve).windows(2) {
-        let mut cuts = vec![w[0]];
-        cuts.extend(speed_minima(curve, w[0], w[1]));
-        cuts.push(w[1]);
-        for c in cuts.windows(2).filter(|c| c[1] > c[0]) {
-            pieces.push(piece(c[0], c[1], rule(c[0], c[1])));
-        }
+    let turns = extrema(curve, Measure::Speed);
+    let unit = control_point_rounding(std::slice::from_ref(curve), std::slice::from_ref(curve));
+    if turns.iter().any(|&x| Stop::at(curve, x, unit).is_some_and(|stop| stop.unbounded_roughness())) {
+        return (f64::INFINITY, 0);
     }
+    let mut cuts = breakpoints(curve);
+    cuts.extend(turns.iter().map(|&(u, _)| u));
+    cuts.sort_by(f64::total_cmp);
+    let mut pieces: BinaryHeap<RoughnessPiece> = cuts.windows(2).filter(|c| c[1] > c[0]).map(|c| piece(c[0], c[1], rule(c[0], c[1]))).collect();
     // The sums of the pieces, kept as they change and taken again from the
     // pieces before the end, so that no rounding of the keeping decides it.
     let sums = |pieces: &BinaryHeap<RoughnessPiece>| {
@@ -767,34 +810,16 @@ fn roughness_integrand(curve: &BSpline, u: f64) -> (f64, f64) {
     (slope * slope * m1, (2.0 * slope.abs() + noise) * noise * m1)
 }
 
-/// The parameters in `(a, b)`, a knot span, where the speed `|C'|` of the
-/// curve has a local minimum: each local minimum of 64 samples of `|C'|²`
-/// inside the span, placed by golden section between its two neighbours.
-fn speed_minima(curve: &BSpline, a: f64, b: f64) -> Vec<f64> {
-    const SAMPLES: usize = 64;
-    let speed = |u: f64| curve.derivative(u, 1).norm_squared();
-    let u = linspace(a, b, SAMPLES + 1);
-    // Inside the span, from its left (the derivatives at its ends are
-    // those of the next span or the domain's end).
-    let s: Vec<f64> = u.iter().enumerate().map(|(i, &t)| if i == SAMPLES { curve.left_derivatives(t, 1)[1].norm_squared() } else { speed(t) }).collect();
-    let mut found = Vec::new();
-    for j in 1..SAMPLES {
-        if !(s[j] < s[j - 1] && s[j] <= s[j + 1]) {
-            continue;
-        }
-        found.push(largest_between(|u| -speed(u), u[j - 1], u[j + 1]).0);
-    }
-    found
-}
-
 /// The curvature of every curve on a grid of 64 steps per knot span (with
 /// both limits at a knot where it or its slope may jump,
-/// [`curvature_grid`]) and at
-/// the peaks of `|κ|` refined between those samples ([`with_peaks`]), the
-/// smallest reversal that counts as an extremum and that largest
-/// curvature. The smallest reversal is a 1e-5 part of the largest
-/// curvature, or the largest rounding of the curvature at a sample
-/// ([`rounding_at`]) where that is more, as on a straight chain.
+/// [`curvature_grid`]) and wherever between those samples it has a local
+/// extremum or the curve stops ([`extrema`]), the smallest reversal that
+/// counts as an extremum and the largest curvature. An extremum within the
+/// rounding of the curvature there ([`rounding_at`]) is left out. Where the
+/// curve stops the curvature is its limit there ([`Stop`]). The smallest
+/// reversal is a 1e-5 part of the largest curvature (of the largest number
+/// where that is infinite), or the largest rounding of the curvature at a
+/// sample of the grid where that is more, as on a straight chain.
 #[allow(clippy::type_complexity)]
 fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
     const MIN_AMPLITUDE: f64 = 1e-5;
@@ -803,130 +828,22 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f6
     let (grids, kappas): (Vec<Vec<Sample>>, Vec<Vec<f64>>) = curves
         .iter()
         .map(|c| {
-            let grid = curvature_grid(c, 64);
-            let kappa = grid.iter().map(|&x| curvature_at(c, x)).collect();
+            let mut grid = curvature_grid(c, 64);
             noise = grid.iter().map(|&x| rounding_at(c, x, unit)[1]).filter(|r| r.is_finite()).fold(noise, f64::max);
-            with_peaks(c, grid, kappa)
+            let own = control_point_rounding(std::slice::from_ref(c), curves);
+            let stops = extrema(c, Measure::Speed).into_iter().filter(|&x| Stop::at(c, x, own).is_some());
+            let turns = extrema(c, Measure::Curvature).into_iter().filter(|&x| curvature_at(c, x).abs() > rounding_at(c, x, own)[1]);
+            let between: Vec<Sample> = stops.chain(turns).filter(|x| grid.binary_search_by(|g| g.0.total_cmp(&x.0)).is_err()).collect();
+            grid.extend(between);
+            grid.sort_by(|a, b| a.0.total_cmp(&b.0));
+            grid.dedup();
+            let kappa = grid.iter().map(|&x| Stop::at(c, x, own).map_or_else(|| curvature_at(c, x), |stop| stop.curvature)).collect();
+            (grid, kappa)
         })
         .unzip();
     let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NAN, f64::max);
-    let threshold = (MIN_AMPLITUDE * max_curvature).max(noise);
+    let threshold = (MIN_AMPLITUDE * max_curvature.min(f64::MAX)).max(noise);
     (grids, kappas, threshold, max_curvature)
-}
-
-/// The samples of a curve whose value, a size, peaks: above 0, larger than
-/// the one before it and at least the one after it, so that two equal
-/// samples are one peak. The other side's sample at a knot sampled from
-/// both sides is none of the two: it is no step away, and a peak may lie on
-/// either side of the knot.
-fn peaks(grid: &[Sample], values: &[f64]) -> Vec<usize> {
-    let apart = |i: usize, j: usize| grid[i].0 != grid[j].0;
-    (0..values.len())
-        .filter(|&j| {
-            let above_before = j == 0 || !apart(j - 1, j) || values[j] > values[j - 1];
-            let above_after = j + 1 == values.len() || !apart(j, j + 1) || values[j] >= values[j + 1];
-            values[j] > 0.0 && above_before && above_after
-        })
-        .collect()
-}
-
-/// The parameters beside sample `j` of a curve's grid: of the sample
-/// before it and of the one after it, each where it is at another
-/// parameter; at a knot sampled from both sides, the limit's own side
-/// only, as the curvature or its slope may jump there.
-fn bracket(grid: &[Sample], j: usize) -> (f64, f64) {
-    let u = grid[j].0;
-    let lo = if j > 0 && grid[j - 1].0 < u { grid[j - 1].0 } else { u };
-    let hi = if j + 1 < grid.len() && grid[j + 1].0 > u { grid[j + 1].0 } else { u };
-    (lo, hi)
-}
-
-/// The samples of a curve with every peak of `|κ|` refined
-/// between the samples beside it ([`bracket`]) and added in its place
-/// where it is larger than its sample: a peak narrower than a step of the
-/// grid is otherwise cut off. The peak is where `|κ|` turns from rising to
-/// falling, found by bisection on the sign of its slope where it rises
-/// beside the sample before and falls beside the one after (seen from
-/// between them); else the sample stays the peak.
-fn with_peaks(curve: &BSpline, grid: Vec<Sample>, kappa: Vec<f64>) -> (Vec<Sample>, Vec<f64>) {
-    let size: Vec<f64> = kappa.iter().map(|k| k.abs()).collect();
-    let rising = |d: &[Vec2]| {
-        let (k, slope) = curvature_and_slope(d[1], d[2], d[3]);
-        (k * slope, k)
-    };
-    let mut added: Vec<(usize, Sample, f64)> = Vec::new();
-    for j in peaks(&grid, &size) {
-        let (lo, hi) = bracket(&grid, j);
-        if !(rising(&curve.derivatives(lo, 3)).0 > 0.0 && rising(&curve.left_derivatives(hi, 3)).0 < 0.0) {
-            continue;
-        }
-        let (mut a, mut b) = (lo, hi);
-        loop {
-            let m = 0.5 * (a + b);
-            if !(a < m && m < b) {
-                break;
-            }
-            match rising(&curve.derivatives(m, 3)).0 > 0.0 {
-                true => a = m,
-                false => b = m,
-            }
-        }
-        let u = 0.5 * (a + b);
-        let k = rising(&curve.derivatives(u, 3)).1;
-        if lo < u && u < hi && u != grid[j].0 && k.abs() > size[j] {
-            added.push((if u < grid[j].0 { j } else { j + 1 }, (u, false), k));
-        }
-    }
-    if added.is_empty() {
-        return (grid, kappa);
-    }
-    let (mut samples, mut values) = (Vec::with_capacity(grid.len() + added.len()), Vec::with_capacity(grid.len() + added.len()));
-    let mut next = added.into_iter().peekable();
-    for (j, (sample, value)) in grid.into_iter().zip(kappa).enumerate() {
-        while let Some((_, peak, k)) = next.next_if(|(at, _, _)| *at == j) {
-            samples.push(peak);
-            values.push(k);
-        }
-        samples.push(sample);
-        values.push(value);
-    }
-    for (_, peak, k) in next {
-        samples.push(peak);
-        values.push(k);
-    }
-    (samples, values)
-}
-
-/// Where `f` is largest in `(lo, hi)`, by golden section, and its value
-/// there: of a peak of `f` there, the top. It narrows the bracket to a 1e-10 part, or as
-/// far as the parameters between its ends allow (a short knot span's
-/// steps are a few roundings of the parameter wide).
-fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> (f64, f64) {
-    const SHARE: f64 = 0.618_033_988_749_894_9;
-    if !(lo < hi) {
-        return (lo, f64::NEG_INFINITY);
-    }
-    let (mut a, mut b) = (lo, hi);
-    let (mut c, mut d) = (b - SHARE * (b - a), a + SHARE * (b - a));
-    let (mut fc, mut fd) = (f(c), f(d));
-    let mut largest = (c, fc);
-    while b - a > 1e-10 * (hi - lo) && a < c && c < d && d < b {
-        if fc >= fd {
-            (b, d, fd) = (d, c, fc);
-            c = b - SHARE * (b - a);
-            fc = f(c);
-        } else {
-            (a, c, fc) = (c, d, fd);
-            d = a + SHARE * (b - a);
-            fd = f(d);
-        }
-        for (u, value) in [(c, fc), (d, fd)] {
-            if value > largest.1 {
-                largest = (u, value);
-            }
-        }
-    }
-    largest
 }
 
 /// Where the curvature has the extrema [`fairness`] counts: `(curve,
@@ -1315,10 +1232,20 @@ pub fn resolved_junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
 /// the backward error of a linear solve in as many unknowns (the `N ε` by
 /// which a matrix's rank is judged), which also covers a mix's knot
 /// insertions, fewer than `N`.
-fn control_point_rounding(some: &[BSpline], curves: &[BSpline]) -> f64 {
+pub(crate) fn control_point_rounding(some: &[BSpline], curves: &[BSpline]) -> f64 {
     let count: usize = some.iter().map(|c| c.control_points.len()).sum();
     let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
     count as f64 * f64::EPSILON * size
+}
+
+/// The derivatives of a curve up to `order` at a sample, from its side, and
+/// what each is known to where the control points are known to `unit`: the
+/// `r`-th is `Σ c_j P_j`, known to `unit Σ|c_j|`.
+fn known_derivatives(curve: &BSpline, (u, left): Sample, order: usize, unit: f64) -> (Vec<Vec2>, Vec<f64>) {
+    let span = if left { curve.left_span(u) } else { find_span(&curve.knots, curve.degree, u) };
+    let basis = basis_derivatives(&curve.knots, curve.degree, span, u, order);
+    let points = &curve.control_points[span - curve.degree..=span];
+    (0..=order).map(|r| (points.iter().zip(&basis[r]).map(|(p, &c)| p * c).sum::<Vec2>(), unit * basis[r].iter().map(|c| c.abs()).sum::<f64>())).unzip()
 }
 
 /// How large rounding alone can make the change of the tangent's angle, of
@@ -1334,12 +1261,9 @@ fn control_point_rounding(some: &[BSpline], curves: &[BSpline]) -> f64 {
 ///
 /// Where the speed `|C'|` itself is within its rounding the curve has no
 /// direction, and the bounds are no numbers.
-fn rounding_at(curve: &BSpline, (u, left): Sample, unit: f64) -> [f64; 3] {
-    let span = if left { curve.left_span(u) } else { find_span(&curve.knots, curve.degree, u) };
-    let basis = basis_derivatives(&curve.knots, curve.degree, span, u, 3);
-    let points = &curve.control_points[span - curve.degree..=span];
-    let d: [Vec2; 4] = std::array::from_fn(|r| points.iter().zip(&basis[r]).map(|(p, &c)| p * c).sum());
-    let [_, e1, e2, e3] = std::array::from_fn(|r| unit * basis[r].iter().map(|c| c.abs()).sum::<f64>());
+fn rounding_at(curve: &BSpline, sample: Sample, unit: f64) -> [f64; 3] {
+    let (d, e) = known_derivatives(curve, sample, 3, unit);
+    let (e1, e2, e3) = (e[1], e[2], e[3]);
     let v = d[1].norm();
     if v <= e1 {
         return [f64::NAN; 3];
@@ -2085,5 +2009,128 @@ mod tests {
         let line = BSpline::uniform(2, vec![Vec2::zeros(), Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]).unwrap();
         let f = fairness(&[line]);
         assert_eq!((f.max_curvature, f.max_curvature_slope), (0.0, 0.0));
+    }
+
+    /// The curve of degree `p` with the power series `a` (of `p + 1` terms)
+    /// around `at` in `[0, 1]`, on one knot span; `after` another with
+    /// degree `p` knots at 0.5 between the two, the series then in the
+    /// second span's share.
+    fn from_series(a: &[Vec2], at: f64, after: bool) -> BSpline {
+        let p = a.len() - 1;
+        let choose = |n: usize, k: usize| (0..k).fold(1.0, |b, i| b * (n - i) as f64 / (i + 1) as f64);
+        let power = |k: usize| -> Vec2 { (k..=p).map(|n| a[n] * (choose(n, k) * (-at).powi((n - k) as i32))).sum() };
+        let points: Vec<Vec2> = (0..=p).map(|i| (0..=i).map(|k| power(k) * (choose(i, k) / choose(p, k))).sum()).collect();
+        if !after {
+            return BSpline::uniform(p, points).unwrap();
+        }
+        let first = (1..=p).rev().map(|i| i as f64).map(|i| points[0] - (points[1] - points[0]) * i + Vec2::new(0.0, 0.05 * i * i));
+        BSpline::new(p, crate::clamped_knots(p, &vec![0.5; p]), first.chain(points.iter().copied()).collect()).unwrap()
+    }
+
+    /// The largest curvature and the largest slope of it are the curve's,
+    /// and its extrema are all counted, wherever the curve almost stops:
+    /// beside a knot of multiplicity `p`, inside a span or beside the end,
+    /// also where the samples beside the spike show no peak of their own.
+    /// Of these 60 curves of degree 3 to 7, eight had a largest curvature
+    /// measured too small while only the samples' peaks were refined, one
+    /// of them by a factor of 2.9e9.
+    #[test]
+    fn the_largest_curvature_is_the_curve_s_and_not_the_samples() {
+        let mut seed = 12345u64;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+        };
+        for case in 0..60 {
+            let p = 3 + case % 5;
+            let slow = 10f64.powf(-1.0 - 2.5 * random().abs());
+            let at = [0.004 * random().abs(), 0.5 + 0.4 * random(), 1.0 - 0.01 * random().abs()][case % 3];
+            let mut series = vec![Vec2::new(random(), random()), Vec2::new(random(), random()) * slow];
+            series.extend((2..=p).map(|_| Vec2::new(random(), random())));
+            let curve = from_series(&series, at, true);
+            // Densely: evenly, and ever closer to where it almost stops.
+            let mut dense: Vec<f64> = (0..=20_000).map(|i| i as f64 / 20_000.0).collect();
+            let centre = 0.5 + at / 2.0;
+            for i in 0..=20_000 {
+                let near = 1e-9 * 10f64.powf(9.0 * i as f64 / 20_000.0);
+                dense.extend([centre - near, centre + near, centre + slow * (i as f64 / 5_000.0 - 2.0)]);
+            }
+            dense.retain(|u| (0.0..=1.0).contains(u));
+            dense.sort_by(f64::total_cmp);
+            let (kappa, slope): (Vec<f64>, Vec<f64>) = dense.iter().map(|&u| curve.curvature_and_slope(u)).unzip();
+            let largest = |v: &[f64]| v.iter().map(|x| x.abs()).fold(0.0, f64::max);
+            for c in [curve.clone(), curve.reversed()] {
+                let f = fairness(std::slice::from_ref(&c));
+                for (found, seen) in [(f.max_curvature, largest(&kappa)), (f.max_curvature_slope, largest(&slope))] {
+                    assert!(found >= seen * (1.0 - 1e-7) && found <= seen * 1.05, "{case}: {found:e}, densely {seen:e}");
+                }
+                assert_eq!(f.curvature_extrema, count_turns(&kappa, 1e-5 * f.max_curvature), "{case}");
+            }
+        }
+    }
+
+    /// Where a curve stops its measures are their limits there. At a cusp,
+    /// `(d², d³)`, they are infinite, and it is the one extremum of the
+    /// curvature; `(d², d⁴)`, which turns back along a parabola, keeps the
+    /// parabola's curvature of 2, with the other sign on the way back, so
+    /// inside the curve it turns twice around one inflection and at an end
+    /// not at all; a straight line that slows to a stop has none. On the
+    /// samples a cusp gave whatever number was found beside it.
+    #[test]
+    fn a_curve_that_stops_has_its_limits_there() {
+        let series = |last: usize, y: f64| -> Vec<Vec2> {
+            let mut a = vec![Vec2::zeros(); last + 1];
+            a[2].x = 1.0;
+            a[last].y = y;
+            a
+        };
+        for at in [0.0, 0.3, 0.5, 0.7731, 1.0] {
+            let cusp = from_series(&series(3, 1.0), at, false);
+            for c in [cusp.clone(), cusp.reversed()] {
+                let f = fairness(std::slice::from_ref(&c));
+                assert_eq!((f.max_curvature, f.max_curvature_slope, f.roughness), (f64::INFINITY, f64::INFINITY, f64::INFINITY), "{at}");
+                // At an end of the chain it is no extremum.
+                assert_eq!((f.curvature_extrema, curvature_inflections(&[c]).len()), (usize::from(at > 0.0 && at < 1.0), 0), "{at}");
+            }
+            // Near a stop the curvature's slope is lost in its rounding, and
+            // the many pieces there are one place to look.
+            let turning = from_series(&series(4, 1.0), at, false);
+            for measure in [Measure::Speed, Measure::Curvature, Measure::Slope] {
+                assert!(extrema(&turning, measure).len() < 20, "{at}");
+            }
+            let inside = usize::from(at > 0.0 && at < 1.0);
+            for c in [turning.clone(), turning.reversed()] {
+                let back = fairness(std::slice::from_ref(&c));
+                assert!((back.max_curvature - 2.0).abs() < 1e-5 && back.max_curvature_slope < 4.0 && back.roughness < 5.0, "{at}: {back:?}");
+                assert_eq!((back.curvature_extrema, curvature_inflections(&[c]).len()), (2 * inside, inside), "{at}");
+            }
+            let line = fairness(&[from_series(&series(3, 0.0), at, false)]);
+            assert_eq!((line.max_curvature, line.max_curvature_slope, line.curvature_extrema), (0.0, 0.0, 0), "{at}");
+        }
+    }
+
+    /// A curve far slower at one place than elsewhere on its knot span is
+    /// known far better there than the largest numbers of the span say:
+    /// neither a nearly straight curve, whose curvature elsewhere is about
+    /// its rounding, nor one far from the origin that is slow beside a knot
+    /// has its peaks taken for rounding. With one bound for all the
+    /// coefficients of a piece they were: a largest curvature of 6.6 where
+    /// 200 is reached, and a largest slope of 4.9e11 where 5.7e11 is.
+    #[test]
+    fn a_curve_far_slower_at_one_place_is_known_there() {
+        let v = Vec2::new;
+        let straight = from_series(&[v(0.3, 0.1), v(1e-6, 0.0), v(0.0, 1e-10), v(1.0, 3e-11), v(0.2, 7e-11)], 0.4131, false);
+        let far = from_series(&[v(1e4, 0.0), v(0.0, 1.6e-3), v(1.1, 0.0)], -2e-4, true);
+        for (curve, slow) in [(straight, 0.4131), (far, 0.5)] {
+            // Ever closer to the slow place, from both sides.
+            let near = (0..=40_000).map(|i| 0.4 * 10f64.powf(-9.0 * i as f64 / 40_000.0)).flat_map(|h| [slow - h, slow + h]);
+            let (kappa, slope) = near.map(|u| curve.curvature_and_slope(u)).fold((0.0f64, 0.0f64), |(k, s), (a, b)| (k.max(a.abs()), s.max(b.abs())));
+            for c in [curve.clone(), curve.reversed()] {
+                let f = fairness(&[c]);
+                assert!((f.max_curvature / kappa - 1.0).abs() < 1e-2 && (f.max_curvature_slope / slope - 1.0).abs() < 1e-2, "{f:?} {kappa:e} {slope:e}");
+            }
+        }
     }
 }

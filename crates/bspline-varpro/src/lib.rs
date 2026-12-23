@@ -15,6 +15,7 @@ pub mod basis;
 pub mod chain;
 pub mod constraints;
 pub mod corners;
+mod critical;
 pub mod curve;
 pub mod diagnostics;
 mod dual;
