@@ -705,7 +705,7 @@ pub mod size {
     /// The Add airfoil list: this wide, this many rows in view.
     pub const ADD_LIST_WIDTH: f32 = 380.0;
     pub const ADD_LIST_ROWS: usize = 12;
-    /// The mark after the name of an airfoil that lies off unit chord.
+    /// The mark before the count of the airfoils mixed off unit chord.
     pub const OFF_CHORD_MARK: f32 = 14.0;
     /// The radar chart of a mix's weights: a weight's handle (an ink dot),
     /// a locked weight's dot, the centre handle (a ring), the square either

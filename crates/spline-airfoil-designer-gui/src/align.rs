@@ -6,7 +6,8 @@
 //! any of the three can be chosen again at any time.
 //!
 //! The log's Align icon opens a popover with the three-way choice for all
-//! airfoils and for the selection; Edit and the row menu have the same.
+//! airfoils and for the selection; Edit and the row menu have the same, and
+//! in Mixing the mark of an airfoil off unit chord, for that airfoil.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -36,6 +37,9 @@ pub enum Scope {
     Selected,
     /// A row alone, or the selection where the row is in it (the row menu).
     Row(Row),
+    /// An airfoil with all its runs, whatever is selected (the mark of an
+    /// airfoil mixed off unit chord).
+    Airfoil(AirfoilKey),
 }
 
 /// A choice's tooltip.
@@ -106,6 +110,7 @@ impl App {
         let selected = &self.projects.selected;
         let rows = match scope {
             Scope::All => return (self.projects.airfoils().iter().map(|a| a.key).collect(), BTreeSet::new()),
+            Scope::Airfoil(key) => return (BTreeSet::from([key]), BTreeSet::new()),
             Scope::Row(row) if !selected.contains(&row) => {
                 alone = BTreeSet::from([row]);
                 &alone
@@ -313,7 +318,12 @@ impl App {
 
     /// Align in the menu of the log's row `row`.
     pub(crate) fn align_row_menu(&self, row: Row) -> Menu<Act> {
-        self.align_items(Menu::new(), Scope::Row(row), ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"])
+        self.align_menu(Scope::Row(row))
+    }
+
+    /// The three choices for `scope`, as a menu.
+    pub(crate) fn align_menu(&self, scope: Scope) -> Menu<Act> {
+        self.align_items(Menu::new(), scope, ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"])
     }
 
     /// `menu` with the three choices for `scope`, the one all of it has

@@ -1654,8 +1654,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   with the fits to choose from only where there are several, the weight
   field (70, named "Weight of {name}"), the lock toggle and remove
   (`Delete`, the bin a run is deleted with) at the slot's right edge. An
-  airfoil neither on unit chord nor aligned has `Align` (14, alert) after
-  its name, and a line under the rows counts them after the same glyph:
+  airfoil neither on unit chord nor aligned has `Align` in alert
+  after its name, an icon button that opens the three choices for that
+  airfoil, and a line under the rows counts them after the same glyph (14):
   the mix takes every fit as it lies, so it is the user's to align. An
   airfoil without a fit of the group keeps its row, its lamp before the
   name in alert, all but remove disabled; the notice under the rows says
