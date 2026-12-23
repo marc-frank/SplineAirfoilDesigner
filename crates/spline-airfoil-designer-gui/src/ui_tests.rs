@@ -15369,6 +15369,41 @@ fn align_is_in_the_edit_and_row_menus() {
     assert_eq!(aligned(&h)[0], Some(AlignTo::Curve));
 }
 
+/// Align, chosen in the log's popover or in Edit, shows the busy pointer on
+/// the frame of the choice and aligns on the next: however long that holds
+/// the window, the pointer says that it works. Review finding 427.
+#[test]
+fn align_shows_the_busy_pointer_before_it_works() {
+    use egui_kittest::kittest::Queryable;
+    use spline_airfoil_designer::project::AlignTo;
+    let (mut h, _) = turned_airfoils();
+    let busy = |h: &Harness<'static, App>| h.output().platform_output.cursor_icon == egui::CursorIcon::Wait;
+    let all = |h: &Harness<'static, App>, to: Option<AlignTo>| h.state().projects.airfoils().iter().all(|a| a.align == to);
+    let choose = |h: &mut Harness<'static, App>, choice: &str, before: Option<AlignTo>, after: AlignTo| {
+        let title = rects_of(h, "All 3 airfoils")[0];
+        let at = rects_of(h, choice).into_iter().filter(|r| r.top() > title.top()).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap().center();
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        h.input_mut().events.extend([egui::Event::PointerMoved(at), button(true)]);
+        h.step();
+        assert!(all(h, before) && !busy(h), "{choice}: only pressed");
+        h.input_mut().events.push(button(false));
+        h.step();
+        assert!(all(h, before) && busy(h), "{choice}: the busy pointer first");
+        h.step();
+        assert!(all(h, Some(after)) && !busy(h), "{choice}: aligned on the next frame");
+    };
+    h.get_by_label("Align airfoils").click();
+    h.run_steps(4);
+    choose(&mut h, "Data", None, AlignTo::Data);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    h.get_by_label("Align").click();
+    h.run_steps(4);
+    choose(&mut h, "Align to curve", Some(AlignTo::Data), AlignTo::Curve);
+}
+
 /// An airfoil loaded with the box checked that the project already has is
 /// aligned where it was not, its runs with it, and left as it is where it
 /// was aligned to its curve; with the box cleared nothing it has changes.
