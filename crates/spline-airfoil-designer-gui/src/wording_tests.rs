@@ -330,6 +330,27 @@ fn the_update_window_says_where_no_file_is_for_this_computer() {
     }
 }
 
+/// The reset icons of Preferences say why they are not available. Review
+/// finding 661.
+#[test]
+fn the_reset_icons_of_preferences_say_why_they_are_dimmed() {
+    let mut h = harness();
+    h.state_mut().set_theme(None, Some(0));
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    let icon = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| r.width() == r.height()).unwrap().center();
+    let (neutral, default) = (icon(&h, "Neutral"), icon(&h, "Default"));
+    assert_eq!(tooltips_at(&mut h, neutral), ["The grays are neutral"]);
+    assert_eq!(tooltips_at(&mut h, default), ["These are the default times"]);
+    h.state_mut().preferences = None;
+    h.state_mut().set_theme(None, Some(25));
+    h.state_mut().set_motion(100, 100);
+    h.state_mut().open_preferences();
+    h.run_steps(3);
+    assert_eq!(tooltips_at(&mut h, neutral), ["Reset to neutral grays"]);
+    assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming"]);
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]
