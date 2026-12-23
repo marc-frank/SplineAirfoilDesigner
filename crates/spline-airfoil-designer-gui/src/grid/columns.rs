@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
-use super::{name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
+use super::{linked_border, name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
 use crate::menu;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
@@ -186,7 +186,7 @@ impl<R: RowKey> Grid<R> {
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let run_at = |x: f32, offset: f32| column_at(lefts, x - viewport.left() + offset);
-        let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0) && linked != Some(i), menu.or(hovered) == Some(i) || linked == Some(i));
+        let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
             scroll_pinned(ui, area, viewport, strip.right());
             drawn = visible.min.to_vec2();
@@ -321,10 +321,14 @@ impl<R: RowKey> Grid<R> {
             }
             name_cell(ui, spec, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }
-        // The focus column: the same outline inside it.
+        // The focus column and the linked one: the rows' outlines.
+        let column = |i: usize| Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
+        let over = ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect()));
         if let Some(i) = current.filter(|_| focused && content.x > 0.0) {
-            let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
-            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, if fill_of(i, hovered).0 { p.selected } else { p.sheet }));
+            over.add(widgets::focus_border(p, column(i), egui::CornerRadius::ZERO, if fill_of(i, hovered).0 { p.selected } else { p.sheet }));
+        }
+        if let Some(i) = linked {
+            over.add(linked_border(p, column(i)));
         }
         // The corner: Only differences, and on a right-click, over the box
         // too, the menu of the run numbers, whose row has no name to click.

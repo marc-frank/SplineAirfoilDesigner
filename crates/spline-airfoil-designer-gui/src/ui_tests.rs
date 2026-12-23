@@ -16456,7 +16456,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(h.state().main_plot.compared_ink, Some(2), "run 24's lines in ink");
     shot(&mut h, "p9_compare_log_hover_1500");
     // A compared run under the pointer on the profile: its tooltip, its
-    // row's hover fill; a click shows it, the selection unchanged. Here
+    // row's outline; a click shows it, the selection unchanged. Here
     // the compared lines run within a point of the shown curve, which has
     // the pointer there; a label is its run's.
     let spot = h.state().main_plot.drawn.compared_labels[1].0.center();
