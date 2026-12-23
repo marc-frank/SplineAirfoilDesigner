@@ -612,11 +612,10 @@ fn blocks(notes: &str) -> Vec<Block> {
 enum Run {
     Plain,
     Strong,
-    Code,
 }
 
-/// A line of the notes as runs: `**strong**`, `` `code` `` and the text of
-/// a `[link](address)`.
+/// A line of the notes as runs: `**strong**`, the text of `` `code` `` and
+/// of a `[link](address)`.
 fn runs(line: &str) -> Vec<(String, Run)> {
     let mut runs: Vec<(String, Run)> = Vec::new();
     let mut push = |text: &str, run: Run| {
@@ -629,7 +628,7 @@ fn runs(line: &str) -> Vec<(String, Run)> {
     };
     let mut rest = line;
     while !rest.is_empty() {
-        let marks = [("**", "**", Run::Strong), ("`", "`", Run::Code), ("[", "](", Run::Plain)];
+        let marks = [("**", "**", Run::Strong), ("`", "`", Run::Plain), ("[", "](", Run::Plain)];
         let next = marks.iter().filter_map(|m| rest.find(m.0).map(|at| (at, m))).min_by_key(|(at, _)| *at);
         let Some((at, &(opening, closing, run))) = next else {
             push(rest, Run::Plain);
@@ -664,14 +663,13 @@ fn runs(line: &str) -> Vec<(String, Run)> {
     runs
 }
 
-/// A line of the notes laid out: strong runs bold, code in the body face.
+/// A line of the notes laid out: strong runs bold.
 fn laid_out(line: &str, color: egui::Color32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     for (text, run) in runs(line) {
         let font = match run {
             Run::Plain => egui::FontId::proportional(typeface::BASE),
             Run::Strong => crate::fonts::bold_id(typeface::BASE),
-            Run::Code => egui::FontId::proportional(typeface::BASE),
         };
         job.append(&text, 0.0, egui::TextFormat { font_id: font, color, ..Default::default() });
     }
@@ -869,7 +867,7 @@ mod tests {
         let plain = |t: &str| (t.to_string(), Run::Plain);
         assert_eq!(
             runs("**Corners** are `G0`, see [the README](https://example.com/readme) now."),
-            vec![("Corners".to_string(), Run::Strong), plain(" are "), ("G0".to_string(), Run::Code), plain(", see the README now.")]
+            vec![("Corners".to_string(), Run::Strong), plain(" are G0, see the README now.")]
         );
         assert_eq!(runs("A * b ** c ` d [e"), vec![plain("A * b ** c ` d [e")]);
         assert_eq!(runs(""), vec![]);
