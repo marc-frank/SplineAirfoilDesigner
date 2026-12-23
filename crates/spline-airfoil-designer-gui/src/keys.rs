@@ -285,12 +285,7 @@ mod tests {
         };
         let mut texts: Vec<(String, String)> = vec![("locales/en/main.ftl".into(), include_str!("../locales/en/main.ftl").to_string())];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "rs") {
-                texts.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
-            }
-        }
+        texts.extend(spline_airfoil_designer::i18n::rust_sources(&dir));
         let mut seen = 0;
         for (where_from, text) in texts {
             for (k, _) in text.match_indices('(') {

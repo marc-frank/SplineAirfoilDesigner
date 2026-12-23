@@ -639,7 +639,9 @@ mod tests {
         let catalog = Catalog::new(&[CORE_FILES]);
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut missing = Vec::new();
-        for (name, text) in rust_sources(&src) {
+        let sources = rust_sources(&src);
+        assert!(sources.iter().any(|(name, _)| name.ends_with("wire.rs")), "the folders in src are read");
+        for (name, text) in sources {
             for id in quoted_ids(&text, &["core"]) {
                 if !catalog.has_message(Locale::En, &id) || !catalog.has_message(Locale::De, &id) {
                     missing.push(format!("{name}: {id}"));

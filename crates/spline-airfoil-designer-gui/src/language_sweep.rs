@@ -501,7 +501,7 @@ fn targets_in(h: &Harness<'static, App>, keep: impl Fn(egui::LayerId) -> bool) -
 /// What of `text` is left outside the markers and is not data, or none.
 fn leak(text: &str, names: &BTreeSet<String>) -> Option<String> {
     // The font's licence is a legal text, shown as it is.
-    if crate::dialogs::font_licence().contains(text.trim()) || EGUI_OWN.contains(&text.trim()) {
+    if text.trim() == crate::dialogs::font_licence().trim() || EGUI_OWN.contains(&text.trim()) {
         return None;
     }
     let mut rest = i18n::outside_markers(text);
@@ -1338,23 +1338,18 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
 
 /// The calls that put their text on screen (or on the status line, the
 /// message log, the clipboard): a string literal among their arguments,
-/// not a message of the catalog, is a text the catalog lacks.
+/// not a message of the catalog, is a text the catalog lacks. The settings
+/// column's `row`, `choice` and `settings_section` are not here: they take
+/// canonical labels, which they say in the language shown.
 const UI_CALLS: &[&str] = &[
     "label",
     "button",
-    "small_button",
     "heading",
     "on_hover_text",
     "on_hover_text_at_pointer",
     "on_disabled_hover_text",
-    "hover_text",
-    "selectable_label",
-    "selectable_value",
     "checkbox",
     "tristate_checkbox",
-    "radio",
-    "radio_value",
-    "menu_button",
     "labeled",
     "set_status",
     "show_progress",
@@ -1366,6 +1361,7 @@ const UI_CALLS: &[&str] = &[
     "muted",
     "form_row",
     "labelled_row",
+    "settings_row",
     "push_button",
     "push_button_sized",
     "key_button",
@@ -1398,9 +1394,61 @@ const UI_CALLS: &[&str] = &[
     "copy_text",
     "set_title",
     "add_filter",
-    // Menu items and why they are not available (menu.rs, app.rs).
+    "sentence",
+    "sentence_in",
+    "group_head",
+    "mix_group_head",
+    "mix_row",
+    "disclosure",
+    "link",
+    "align_row",
+    "fact",
+    "reason",
+    "progress_dialog",
+    "modal",
+    "picker",
+    "ask_to_delete",
+    "confirm_discard",
+    "copied",
+    "say",
+    "add_seen",
+    "callout",
+    "centred_hint",
+    "message",
+    "empty_state",
+    "invitation_block",
+    "title_name",
+    "export_menu",
+    "caption_tabs",
+    "progress_bar",
+    "row_chevron",
+    "row_name",
+    "remove_button",
+    "int_sweep",
+    "float_sweep",
+    "knot_gap_field",
+    "wrapped",
+    "cut_checkbox",
+    "cut_label",
+    "cut_line",
+    "line_in",
+    "elided",
+    "cut_path",
+    "cut_name",
+    "icon_button",
+    "list_item",
+    "list_search",
+    "list_none",
+    "hint_text",
+    "layout",
+    "layout_no_wrap",
+    "refused_while_fitting",
+    // Menus, their items and why they are not available (menu.rs, app.rs).
+    "bar_menu",
+    "tip_beside",
     "item",
     "act",
+    "on_table",
     "submenu",
     "why_not",
     "tip",
@@ -1408,7 +1456,7 @@ const UI_CALLS: &[&str] = &[
 ];
 
 /// Types whose `new` takes a text that is shown.
-const UI_TYPES: &[&str] = &["RichText", "Label", "Button", "Checkbox", "RadioButton", "SelectableLabel", "Hyperlink", "Error", "WidgetText"];
+const UI_TYPES: &[&str] = &["RichText", "Label", "Button", "Error", "Notice", "Confirm"];
 
 /// Struct literals whose fields are shown texts.
 const UI_STRUCTS: &[&str] = &["Notice", "Confirm", "SplitToggle", "Verdict", "RadarTexts"];
@@ -1634,8 +1682,9 @@ fn is_no_text(literal: &str) -> bool {
     let chord = |w: &str| {
         w.split(", ").all(|chord| chord.split('+').all(|k| KEY_NAMES.contains(&k) || k.chars().count() == 1 || (k.starts_with('F') && k[1..].parse::<u8>().is_ok())))
     };
+    let address = literal.starts_with("https://") && !literal.contains(' ');
     let two_letters = words.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2 && !PROPER_NAMES.contains(&w));
-    id(literal) || key(literal) || key(&words) || chord(literal) || !two_letters || STATIC_ALLOW.contains(&literal)
+    id(literal) || key(literal) || key(&words) || chord(literal) || address || !two_letters || STATIC_ALLOW.contains(&literal)
 }
 
 /// The constants of `src` (tests left out) that hold words: each name
@@ -1673,8 +1722,9 @@ fn literal_leaks(src: &str) -> Vec<(String, usize, String)> {
     ui_arguments(src).0
 }
 
-/// [`literal_leaks`], and the names of constants the calls take.
-fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
+/// [`literal_leaks`], the names of constants the calls take, and the names
+/// of the three lists that `src` uses, not only declares.
+fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>, BTreeSet<String>) {
     let toks = without_tests(tokens(src));
     let punct = |k: usize, p: char| toks.get(k).is_some_and(|(t, _)| *t == Tok::Punct(p));
     let ident = |k: usize| match toks.get(k) {
@@ -1682,7 +1732,7 @@ fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
         _ => None,
     };
     let mut out = Vec::new();
-    let mut used = BTreeSet::new();
+    let (mut used, mut met) = (BTreeSet::new(), BTreeSet::new());
     for i in 0..toks.len() {
         let Some(name) = ident(i) else { continue };
         let call = if UI_CALLS.contains(&name) && punct(i + 1, '(') {
@@ -1698,6 +1748,9 @@ fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
             None
         };
         let Some(call) = call else { continue };
+        if !matches!(ident(i.wrapping_sub(1)), Some("fn" | "struct" | "impl")) {
+            met.insert(if name == "new" { ident(i - 3).unwrap() } else { name }.to_string());
+        }
         // The arguments: to the matching close. Inside a call of the
         // catalog's (`i18n::label(if a { "Tolerance" } else { .. })`) all
         // is taken as said; of `tf`, its id and its variables' names.
@@ -1741,7 +1794,7 @@ fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
     }
     out.sort();
     out.dedup();
-    (out, used)
+    (out, used, met)
 }
 
 /// The window's source read for literals handed to the calls that show
@@ -1750,22 +1803,22 @@ fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
 fn ui_calls_take_no_english_literals() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut leaks = BTreeSet::new();
-    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
-    files.sort();
     let (mut constants, mut used) = (Vec::new(), BTreeSet::new());
-    for path in files {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".rs") || ["ui_tests.rs", "perf_tests.rs", "language_sweep.rs"].contains(&name.as_str()) {
+    let mut unmet: BTreeSet<&str> = [UI_CALLS, UI_TYPES, UI_STRUCTS].concat().into_iter().collect();
+    for (path, src) in spline_airfoil_designer::i18n::rust_sources(&dir) {
+        let name = std::path::Path::new(&path).strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
+        if name.ends_with("_tests.rs") || name == "language_sweep.rs" {
             continue;
         }
-        let src = std::fs::read_to_string(&path).unwrap();
-        let (literals, names) = ui_arguments(&src);
+        let (literals, names, met) = ui_arguments(&src);
+        unmet.retain(|name| !met.contains(*name));
         for (literal, line, call) in literals {
             leaks.insert(format!("{} | src/{name}:{line} in {call}", short(&literal)));
         }
         used.extend(names);
         constants.extend(text_constants(&src).into_iter().map(|(constant, literal, line)| (constant, literal, format!("src/{name}:{line}"))));
     }
+    assert!(unmet.is_empty(), "names the window's source no longer uses, so what took their place may go unchecked: {unmet:?}");
     // A constant of words that a call shows by its name.
     for (constant, literal, place) in constants {
         if used.contains(&constant) {
@@ -1794,6 +1847,7 @@ fn the_source_reader_finds_literals_in_calls() {
             ui.button(i18n::tf("window-version-tip", &[("name", "Glued words".into())]));
             ui.label(i18n::label(if a { "Tolerance" } else { "Fixed count" }));
             key_button(ui, "Ctrl+Shift+O");
+            sentence(ui, p, "A sentence of a dialog");
         }
         #[cfg(test)]
         mod tests {
@@ -1801,8 +1855,12 @@ fn the_source_reader_finds_literals_in_calls() {
         }
     "##;
     let found: Vec<String> = literal_leaks(src).into_iter().map(|(l, _, _)| l).collect();
-    assert_eq!(found, ["Glued words", "Painted words", "Plain English", "Raw \"words\"", "Saved {} files"]);
+    assert_eq!(found, ["A sentence of a dialog", "Glued words", "Painted words", "Plain English", "Raw \"words\"", "Saved {} files"]);
     assert_eq!(leak("⟪Fit spline⟫ 2 × 25, 4.51e-06, 1.2e+05 s", &BTreeSet::new()), None);
     assert_eq!(leak("⟪Opened⟫ C:\\a\\b.dat ⟪and⟫ naca2412", &["naca2412".to_string()].into()), None);
     assert_eq!(leak("Fitted ⟪naca2412⟫", &BTreeSet::new()).as_deref(), Some("Fitted"));
+    // The licence is let through whole, not each word that stands in it.
+    let licence = crate::dialogs::font_licence();
+    assert!(licence.contains("Copy"));
+    assert_eq!((leak(licence, &BTreeSet::new()), leak("Copy", &BTreeSet::new()).as_deref()), (None, Some("Copy")));
 }

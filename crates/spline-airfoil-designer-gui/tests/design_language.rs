@@ -39,15 +39,11 @@ fn code_of(name: &str, text: &str) -> String {
 /// tests left out.
 fn sources() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let listed = |d: &Path| fs::read_dir(d).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>();
-    let (folders, mut paths): (Vec<PathBuf>, Vec<PathBuf>) = listed(&dir).into_iter().partition(|p| p.is_dir());
-    paths.extend(folders.iter().flat_map(|d| listed(d)));
-    let mut files: Vec<(String, String)> = paths
+    let mut files: Vec<(String, String)> = spline_airfoil_designer::i18n::rust_sources(&dir)
         .into_iter()
-        .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-        .map(|p| {
-            let name = p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
-            let code = code_of(&name, &fs::read_to_string(&p).unwrap().replace("\r\n", "\n"));
+        .map(|(path, text)| {
+            let name = Path::new(&path).strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
+            let code = code_of(&name, &text.replace("\r\n", "\n"));
             (name, code)
         })
         .filter(|(name, _)| name != "ui_tests.rs")
