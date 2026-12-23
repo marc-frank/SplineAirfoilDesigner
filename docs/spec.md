@@ -77,7 +77,7 @@ An implementation conforms when:
 
 1. every rule of the normative sections (0 to 20) holds;
 2. the acceptance examples of section 21 give the stated outputs: exactly for the items without a fit (1 to 10, 13 to 15, 18), and for the items that run a fit (11, 12, 17) as the next paragraph says;
-3. files it writes can be read by this application and vice versa, and every writer of sections 14 to 17 produces the same bytes as the reference writer when given the same values. The values that differ from run to run or from machine to machine are excluded: timestamps, elapsed times, `run_id` and the `platform` field [Rust: project files are of format 3 (15), which the Python application does not read; the Rust application reads the Python application's files (15.9)];
+3. files it writes can be read by this application and vice versa, and every writer of sections 14 to 17 produces the same bytes as the reference writer when given the same values. The values that differ from run to run or from machine to machine are excluded: timestamps, elapsed times, `run_id` and the `platform` field [Rust: project files are of format 4 (15), which the Python application does not read; the Rust application reads the Python application's files (15.9)];
 4. the GUI exposes every control, label, default, message and interaction listed in section 19.
 
 A reimplementation in another language must reproduce the numerics of the named SciPy/NumPy routines (B-spline evaluation by de Boor, LU with partial pivoting, Cholesky, SVD, pseudo-inverse, Gauss-Legendre nodes, bounded Brent minimization). Bitwise identity of iterates is not required, so two levels apply to anything computed by an iterative fit:
@@ -342,7 +342,7 @@ The library counts per section: section `s` needs `max(p + 1, ends[s] + ends[s+1
 
 Tooltips (shown on the optimizer segments, lines separated by `\n`):
 
-- Direct LSQ `[D10]`: `Direct LSQ: a single solve, no iteration.` / `One constrained least-squares solve on uniform knots, with the data parameters taken from the point spacing (Parameterization).` / `Parametric continuity; junctions fixed or free (Advanced).` / `Fastest, but less accurate than VarPro LM.`
+- Direct LSQ `[D10]`: `Direct LSQ: a single solve, no iteration.` / `One constrained least-squares solve on uniform knots, with the data parameters taken from the point spacing (Parameterization).` / `Parametric continuity; junctions fixed or free (Junctions).` / `Fastest, but less accurate than VarPro LM.`
 - VarPro LM: `Levenberg-Marquardt Variable Projection (bspline-varpro).` / `Tolerance mode: fewest control points within a tolerance, with the knots as set.` [Rust: `Tolerance search: a number of control points that keeps a tolerance, where one fewer misses it, with the knots as set.`: the search tries one count after another (11.3) and does not show that no smaller one keeps it] / `Geometric (G) or parametric (C) continuity per junction.` / `Recommended for CAD-quality results.`
 
 ### 5.4 `SplineConfig` (immutable)
