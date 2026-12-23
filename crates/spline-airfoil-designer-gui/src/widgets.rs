@@ -79,15 +79,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
         ui.add_space(-room);
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let chosen = i == *current;
-        let color = if chosen || response.hovered() { p.ink } else { p.pencil };
-        // The word on the line of the row's other texts, its underline
-        // hanging below it.
-        let word = egui::Rect::from_center_size(rect.center(), Vec2::new(galley.size().x, typeface::BASE_LINE));
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
-        if chosen {
-            let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom()), egui::pos2(word.right() + 4.0, word.bottom() + 2.0));
-            ui.painter().rect_filled(under, 0.0, p.ink);
-        }
+        tab_word(ui, p, rect.center(), galley, chosen, response.hovered());
         if response.has_focus() {
             ui.painter().add(focus_border(p, rect, control_radius(), p.sheet));
         }
@@ -99,6 +91,18 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
         }
     }
     clicked
+}
+
+/// The word of a tab about `centre`, on the line of the row's other texts:
+/// in pencil, in ink under the pointer and where the tab is the one
+/// `chosen`, whose underline hangs below it.
+pub(crate) fn tab_word(ui: &Ui, p: &Palette, centre: egui::Pos2, galley: std::sync::Arc<egui::Galley>, chosen: bool, hovered: bool) {
+    let word = egui::Rect::from_center_size(centre, Vec2::new(galley.size().x, typeface::BASE_LINE));
+    ui.painter().galley(centre - galley.size() / 2.0, galley, if chosen || hovered { p.ink } else { p.pencil });
+    if chosen {
+        let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom()), egui::pos2(word.right() + 4.0, word.bottom() + 2.0));
+        ui.painter().rect_filled(under, 0.0, p.ink);
+    }
 }
 
 /// A determinate progress bar as wide as the room: a raised track filled

@@ -1,8 +1,6 @@
 //! Opening, creating, saving and exporting airfoils, fits and projects.
 
-use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +20,7 @@ use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectA
 use spline_airfoil_designer::said::io_error;
 use spline_airfoil_designer::Result;
 
-use crate::app::{App, Command};
+use crate::app::{App, Command, Left};
 use crate::dialogs::{around_name, cut_folder, cut_name, reading_airfoils_title, CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread, WorkWords, NAME_SLOT};
 use crate::i18n::{self, clause, count, followed_by, tf};
 
@@ -117,7 +115,7 @@ fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<Junction>>)
 thread_local! {
     /// What a test's save pickers answer with, as they are not shown: a
     /// folder, for the name proposed in it, or a file named as typed.
-    pub(crate) static SAVE_INTO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    pub(crate) static SAVE_INTO: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
     /// While set, the airfoil reader panics on this thread: a test's
     /// program error of the reader.
     pub(crate) static READER_TRIPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -483,7 +481,7 @@ enum ProjectSource {
 /// link, on Windows a letter's case); in the browser the same path of a
 /// file it keeps (`fsa/<id>/<name>`, crate::web), never a bare name,
 /// which is all a download or a file read without a handle has.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     return a == b || std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b));
     #[cfg(target_arch = "wasm32")]
@@ -1255,16 +1253,20 @@ impl App {
         read.or_else(|| self.projects.path.as_ref().map(|p| p.to_string_lossy().into_owned())).unwrap_or_default()
     }
 
-    /// File > New project: an empty project.
+    /// File > New project: an empty project, in a tab of its own.
     pub fn on_new_project(&mut self) {
         if self.refused(Command::NewProject) {
             return;
         }
-        if !self.confirm_discard(i18n::s("actions-new-project-cancelled"), |app| app.on_new_project()) {
-            return;
-        }
-        self.reset_project();
+        self.begin_project();
         self.set_status(i18n::s("actions-new-project"));
+    }
+
+    /// File > Close project: the one shown.
+    pub fn on_close_project(&mut self) {
+        if !self.refused(Command::CloseProject) {
+            self.close_project(self.projects.id);
+        }
     }
 
     /// Edit > Remove airfoil from project: asks when it has runs, whether
@@ -1952,7 +1954,7 @@ impl App {
         if self.exporting.is_some() {
             return true;
         }
-        self.fitting() || self.has_unsaved() || !self.saved_later.is_empty()
+        self.fitting() || self.has_unsaved() || self.unsaved_aside() || !self.saved_later.is_empty()
     }
 
     /// True when nothing unsaved is lost (or the user already said so).
@@ -2028,14 +2030,6 @@ impl App {
         false
     }
 
-    /// What a close leaves behind: the project's changes not saved (its
-    /// mark [`crate::explorer::Projects::change`], set anew with each of
-    /// them and not by the measures the background measuring hands it) and
-    /// the name typed for the mix.
-    pub(crate) fn left_behind(&self) -> (u64, String) {
-        (self.projects.change, self.mix.name.clone())
-    }
-
     /// The window may close: unsaved runs confirmed, a running fit
     /// cancelled. A close accepted on what is left behind as it still is
     /// ([`Self::close_window`]) asks nothing again; after a change since,
@@ -2051,7 +2045,7 @@ impl App {
             return false;
         }
         let accepted = self.close_accepted.take().is_some_and(|left| left == self.left_behind());
-        if !accepted && !self.confirm_discard(i18n::s("actions-close-cancelled"), Self::close_if_confirmed) {
+        if !accepted && !self.confirm_leaving(i18n::s("actions-close-cancelled"), vec![], Self::close_if_confirmed) {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -2067,8 +2061,8 @@ impl App {
 
     /// The question of a close answered: the window closes once nothing is
     /// left to ask about.
-    fn close_if_confirmed(&mut self) {
-        if self.confirm_discard(i18n::s("actions-close-cancelled"), Self::close_if_confirmed) {
+    fn close_if_confirmed(&mut self, given_up: Vec<Left>) {
+        if self.confirm_leaving(i18n::s("actions-close-cancelled"), given_up, Self::close_if_confirmed) {
             self.close_now = true;
         }
     }
@@ -2076,7 +2070,7 @@ impl App {
     /// Lets go of the running fit, or of the one about to start, as the
     /// window closes: it stops, and its end adds nothing to the project
     /// that is being left.
-    fn leave_fit(&mut self) {
+    pub(crate) fn leave_fit(&mut self) {
         if let Some(r) = self.running.take() {
             r.cancel();
         }
@@ -2140,12 +2134,26 @@ impl App {
 
     /// Reads the project and opens it: at once when it is read within a
     /// second, else in a dialog that shows how far the reading is and can
-    /// cancel it. False where it did not open: a fit runs, it cannot be
-    /// read, or the user is asked about unsaved changes, after which it can
-    /// still open.
+    /// cancel it. False where it did not open: a fit runs or it cannot be
+    /// read.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
         if self.refused_while_fitting("open") {
             return false;
+        }
+        // A file that is open already is shown, not read a second time; read
+        // anew where something else wrote it since and nothing is lost.
+        let file = match &source {
+            ProjectSource::Path(path) => Some(path.clone()),
+            ProjectSource::Bytes { path, .. } => path.clone().map(PathBuf::from),
+        };
+        if let Some(id) = file.as_ref().and_then(|path| self.project_of_file(path)) {
+            self.show_project(id);
+            let path = self.projects.path.clone().unwrap_or_default();
+            if self.has_unsaved() || !self.changed_elsewhere(&path) {
+                self.store.add_recent(&path);
+                self.set_status(tf("actions-already-open", &[("name", file_name(&path).into())]));
+                return true;
+            }
         }
         let (bytes, path, recent, seen) = match source {
             // Its mark before its bytes: a file written between the two
@@ -2188,33 +2196,18 @@ impl App {
         }
     }
 
-    /// Makes the project read the open one, after asking about unsaved runs
-    /// (the project read waits for the answer). Where the answer saved the
-    /// project over the file being opened, that file holds the project as
-    /// it is, which stays open ([`Self::saved_over_opened`]); where the
-    /// project changed since that save, the file holds neither it nor what
-    /// was read before the question, and is read again. Not while a fit
-    /// runs: its run belongs to the project that is open, which stays.
+    /// Opens the project read in a tab of its own, in the one shown where
+    /// that is empty; a project whose file it is, read anew as something
+    /// else wrote it, in that one's place. Not while a fit runs: its run
+    /// belongs to the project that is shown.
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
         if self.refused_while_fitting("open") {
             return false;
         }
-        let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));
-        let again = held.clone();
-        if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
-            if let Some((loaded, path, recent, seen)) = again.borrow_mut().take() {
-                if app.saved_over_opened(&path, recent) {
-                    return;
-                }
-                if !app.discard_confirmed && app.projects.path.as_deref().is_some_and(|own| same_file(own, &path)) {
-                    return app.open_path(&path);
-                }
-                app.open_loaded(loaded, path, recent, seen);
-            }
-        }) {
-            return false;
+        match self.project_of_file(&path) {
+            Some(id) if self.show_project(id) && !self.has_unsaved() => self.reset_project(),
+            _ => self.begin_project(),
         }
-        let Some((loaded, path, recent, seen)) = held.take() else { return false };
         let path = path.as_path();
         let LoadedProject { project, warnings } = loaded;
         let (airfoil_count, run_count) = (project.airfoils.len(), project.runs.len());
@@ -2222,7 +2215,6 @@ impl App {
         // mix has no settings to go on with.
         let last = project.runs.iter().rfind(|r| !r.is_mix()).map(|r| (**r).clone());
         let first_airfoil = project.airfoils.first().map(|a| a.key);
-        self.reset_project();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.seen = seen;
@@ -2279,25 +2271,6 @@ impl App {
         if recent {
             self.store.add_recent(path);
         }
-        true
-    }
-
-    /// Whether the answer to the question about unsaved changes, asked
-    /// before `path` opens, saved the project there: its file is `path`
-    /// (its own, or the one Save as chose) and nothing is left unsaved.
-    /// That file then holds the project as it is, not what was read before
-    /// the question, so the project stays open as it is: the file tops the
-    /// recent files where opening it would put it there, and the status
-    /// says so. Where changes are left unsaved (Don't save), the project
-    /// read opens, as the file has it.
-    fn saved_over_opened(&mut self, path: &Path, recent: bool) -> bool {
-        let Some(own) = self.projects.path.clone().filter(|own| !self.has_unsaved() && same_file(own, path)) else {
-            return false;
-        };
-        if recent {
-            self.store.add_recent(&own);
-        }
-        self.set_status(tf("actions-saved-open", &[("name", file_name(&own).into())]));
         true
     }
 
@@ -2510,6 +2483,7 @@ impl App {
             Ok(None) => {
                 if becomes {
                     self.projects.path = Some(path.clone());
+                    self.take_file(self.projects.id, &path);
                     self.store.add_recent(&path);
                 }
                 // The file as this window wrote it: the next save over it
@@ -2518,7 +2492,7 @@ impl App {
                 {
                     self.projects.seen = project::FileMark::of(&path);
                 }
-                self.saved_in_current_format();
+                self.projects.in_current_format();
                 // A project that changed while it was written (a fit
                 // ended) holds what the file does not.
                 if self.projects.change == change {
@@ -2535,68 +2509,61 @@ impl App {
 
     /// The browser's answer to its save `number` of a project. The answer
     /// is of the project the save was of, as it was when the saving began
-    /// ([`SavedLater`]): a project opened or made since is not saved by
-    /// it, a change made since is not in the file, and what waited for
-    /// the save goes on only where the project it was of is open, and asks
-    /// again where that holds what the file does not. Written, the file is
-    /// the project's file from now on, unless a later save of it was
-    /// written first. A save that left a file empty leaves the project
-    /// unsaved: that file may be the one that held it.
+    /// ([`SavedLater`]), shown or not: another is not saved by it, a change
+    /// made since is not in the file. What waited for the save goes on with
+    /// that project shown, and asks again where it holds what the file does
+    /// not; where it cannot be shown (closed since, or a fit runs), nothing
+    /// goes on. Written, the file is the project's file from now on, unless
+    /// a later save of it was written first. A save that left a file empty
+    /// leaves the project unsaved: that file may be the one that held it.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn save_answered(&mut self, number: u64, answer: SaveAnswer) {
         let later = self.saved_later.iter().position(|l| l.number == number).map(|i| self.saved_later.remove(i));
-        // Of the open project: how it was when the saving began, and what
-        // waits for the save. A save of another project leaves this one
-        // as it is.
-        let ours = later.filter(|l| l.project == self.projects.id).map(|l| (l.change, l.then));
+        let (id, change, then) = later.map_or((0, 0, None), |l| (l.project, l.change, l.then));
+        let goes_on = then.is_some() || matches!(answer, SaveAnswer::Changed(_));
+        let shown = goes_on && self.show_project(id);
         match answer {
             SaveAnswer::Written(path) => {
                 self.store.add_recent(&path);
                 self.set_status(tf("actions-saved", &[("path", file_name(&path).into())]));
-                let Some((change, then)) = ours else { return };
-                if number > self.projects.written {
-                    self.projects.written = number;
-                    self.projects.path = Some(path);
+                let Some(project) = self.project_mut(id) else { return };
+                let latest = number > project.written;
+                if latest {
+                    project.written = number;
+                    project.path = Some(path.clone());
                 }
-                self.saved_in_current_format();
-                if self.projects.change == change {
-                    self.projects.modified = false;
+                project.in_current_format();
+                if project.change == change {
+                    project.modified = false;
                 }
-                if let Some(then) = then {
+                if latest {
+                    self.take_file(id, &path);
+                }
+                if let Some(then) = then.filter(|_| shown) {
                     then(self);
                 }
             }
-            // Not saved over a file something else wrote since: the open
+            // Not saved over a file something else wrote since: the
             // project's save asks what to do, and what waited for it waits
             // for that answer.
-            SaveAnswer::Changed(path) => match ours {
-                Some((_, then)) => self.ask_to_replace_changed(path, then),
-                None => self.fail(tf("actions-not-saved-changed", &[("name", file_name(&path).into())])),
-            },
+            SaveAnswer::Changed(path) if shown => self.ask_to_replace_changed(path, then),
+            SaveAnswer::Changed(path) => self.fail(tf("actions-not-saved-changed", &[("name", file_name(&path).into())])),
             SaveAnswer::Cancelled => self.set_status(i18n::s("actions-save-cancelled")),
             SaveAnswer::Failed { why, emptied } => {
-                if emptied && ours.is_some() {
-                    self.projects.modified = true;
+                if let Some(project) = self.project_mut(id).filter(|_| emptied) {
+                    project.modified = true;
                 }
                 self.fail(why);
             }
             SaveAnswer::GivenUp { emptied: None } => {}
             SaveAnswer::GivenUp { emptied: Some(note) } => {
-                if ours.is_some() {
-                    self.projects.modified = true;
+                if let Some(project) = self.project_mut(id) {
+                    project.modified = true;
                 }
                 // Said after what the status line says of the save (it
                 // was cancelled, or why it failed), which stays.
                 self.fail(i18n::followed_by(&self.status, &note));
             }
-        }
-    }
-
-    /// The project's file is of the format written now, whatever it was
-    /// read from: a later Save does not ask before converting it.
-    fn saved_in_current_format(&mut self) {
-        if let Some(file) = self.projects.file.as_mut() {
-            file.read_version = Some(v3::FORMAT_VERSION.to_string());
         }
     }
 

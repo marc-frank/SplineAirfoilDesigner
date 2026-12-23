@@ -330,9 +330,18 @@ impl Projects {
         Some(run)
     }
 
-    /// The file name, or `Unsaved project`.
+    /// The file name, or `Unsaved project`; an empty one's `New project`.
     pub fn name(&self) -> String {
-        self.path.as_deref().map_or_else(|| i18n::t("runlog-unsaved-project"), crate::actions::file_name)
+        let unnamed = if self.file.is_some() { "runlog-unsaved-project" } else { "actions-new-project" };
+        self.path.as_deref().map_or_else(|| i18n::t(unnamed), crate::actions::file_name)
+    }
+
+    /// The project's file is of the format written now, whatever it was
+    /// read from: a later Save does not ask before converting it.
+    pub(crate) fn in_current_format(&mut self) {
+        if let Some(file) = self.file.as_mut() {
+            file.read_version = Some(spline_airfoil_designer::project::v3::FORMAT_VERSION.to_string());
+        }
     }
 
     /// Its name, with "*" while it is unsaved.

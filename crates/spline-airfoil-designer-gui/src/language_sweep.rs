@@ -1262,7 +1262,7 @@ fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: 
     menus(h, s, "after deleting a run");
     act(h, s, "Restore deleted runs", App::restore_deleted_runs);
     h.state_mut().forget_mix();
-    act(h, s, "New project with unsaved runs", App::on_new_project);
+    act(h, s, "Close project with unsaved runs", App::on_close_project);
     s.screen(h, "the question before losing unsaved changes", true);
     escape(h, s);
 
@@ -1388,7 +1388,6 @@ fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: 
     // A project of an older version, with several airfoils.
     let project = dir.join("older.asfproj");
     std::fs::write(&project, include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj")).unwrap();
-    h.state_mut().discard_confirmed = true;
     h.state_mut().file_slice = Duration::ZERO;
     act(h, s, "opening an older project", |app| {
         app.open_project(&project);

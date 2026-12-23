@@ -30,9 +30,11 @@ use crate::widgets;
 mod commands;
 mod display;
 mod shown;
+mod tabs;
 mod title_bar;
 pub(crate) use commands::Command;
 pub(crate) use shown::Show;
+pub(crate) use tabs::Left;
 
 /// The browser version (packaging/web), where Exit is not available.
 const WEB: bool = cfg!(target_arch = "wasm32");
@@ -181,7 +183,12 @@ pub struct App {
     /// the job that runs ([`App::loss`], written with it in [`shown`]).
     loss: LossPlot,
     pub comparison: ComparisonPlot,
+    /// The project shown, and the other open ones.
     pub projects: Projects,
+    tabs: tabs::Tabs,
+    /// A tab was clicked: it shows or closes once a field being typed in
+    /// has taken its text.
+    tab_requested: Option<tabs::TabAct>,
     pub explorer: ExplorerState,
     pub explorer_visible: bool,
     pub sidebar_visible: bool,
@@ -285,7 +292,7 @@ pub struct App {
     /// to ask, or the unsaved-runs question answered), as
     /// [`App::left_behind`] gives it: the close that follows asks nothing
     /// again while it is the same ([`App::confirm_close`]).
-    pub close_accepted: Option<(u64, String)>,
+    pub(crate) close_accepted: Option<Vec<Left>>,
     /// What a dialog's answer does once its window is gone: a native file
     /// picker opened while the dialog's window still stood would leave it
     /// on screen, frozen, beside the picker. The passes left to wait.
@@ -420,6 +427,8 @@ impl App {
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
             projects: Projects::new(),
+            tabs: Default::default(),
+            tab_requested: None,
             explorer,
             explorer_visible,
             sidebar_visible,
@@ -960,6 +969,15 @@ impl App {
         if pressed(ctrl_shift(Key::N)) {
             self.key_command(ctx, Command::NewProject);
         }
+        if pressed(ctrl(Key::W)) {
+            self.key_command(ctx, Command::CloseProject);
+        }
+        // (Ctrl on a Mac too, where Cmd+Tab is the system's.)
+        for (modifiers, command) in [(Modifiers::CTRL | Modifiers::SHIFT, Command::PreviousProject), (Modifiers::CTRL, Command::NextProject)] {
+            if pressed(KeyboardShortcut::new(modifiers, Key::Tab)) {
+                self.key_command(ctx, command);
+            }
+        }
         if pressed(ctrl_shift(Key::E)) {
             self.set_explorer_visible(!self.explorer_visible);
         }
@@ -1311,7 +1329,7 @@ impl App {
             .submenu(s("menu-open-recent"), self.recent_menu())
             .why_not(recent)
             .rule()
-            .commands(self, &[Command::NewNaca, Command::NewProject])
+            .commands(self, &[Command::NewNaca, Command::NewProject, Command::CloseProject])
             .rule()
             .commands(self, &[Command::SaveProject, Command::SaveProjectAs])
             .rule()
@@ -1828,6 +1846,10 @@ impl eframe::App for App {
         }
         if let Some(command) = self.command_requested.take() {
             command.run(self, &ctx);
+            ctx.request_repaint();
+        }
+        if let Some(act) = self.tab_requested.take() {
+            self.tab_act(act);
             ctx.request_repaint();
         }
         // The fits asked for, now that the fields have taken what was typed
