@@ -1617,7 +1617,8 @@ impl Trace {
         }
         // The zero line and the scale's side names.
         painter.hline(area.x_range(), zero.round() + 0.5, Stroke::new(thin, p.rule));
-        painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
+        // In line with the profile's axis above.
+        painter.vline(area.left() - 0.5, area.y_range(), Stroke::new(thin, p.rule));
         let gutter = area.left() - size::CONTROL_GAP - 2.0;
         painter.text(Pos2::new(gutter, area.top() + area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-outside"), font.clone(), p.pencil);
         painter.text(Pos2::new(gutter, area.bottom() - area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-inside"), font.clone(), p.pencil);
@@ -1806,9 +1807,9 @@ impl Trace {
     ) -> Option<usize> {
         let m = self.measured.as_ref()?;
         let thin = Stroke::new(Line::Thin.width(), p.rule);
-        // From the plot area on: the gutter holds the curvature scale's
+        // From the channels' axis on: the gutter holds the curvature scale's
         // lowest number, which stands across this line.
-        painter.hline(x0..=axis.right(), axis.top() + 0.5, thin);
+        painter.hline(x0 - 1.0..=axis.right(), axis.top() + 0.5, thin);
         let font = FontId::proportional(typeface::MICRO);
         let label_y = axis.top() + size::AXIS_TICK + 1.0;
         let x_title = if m.axis.leading.is_some() { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") };
@@ -2130,7 +2131,8 @@ fn paint_curvature(
     if zero < area.bottom() - 1.0 {
         painter.hline(area.x_range(), zero, Stroke::new(thin, p.rule));
     }
-    painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
+    // In line with the profile's axis above.
+    painter.vline(area.left() - 0.5, area.y_range(), Stroke::new(thin, p.rule));
     let mut taken = crate::axes::Taken::new(size::TRACE_LABEL_GAP);
     let listed = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));
     let mut ticks: Vec<f64> = listed.filter(|v| (low..=high).contains(&law(*v))).collect();

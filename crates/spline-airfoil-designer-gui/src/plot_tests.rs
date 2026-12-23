@@ -991,3 +991,29 @@ fn the_traces_side_names_answer_the_pointer() {
     hover_at(&mut h, whole.center());
     assert_eq!(colour(&h, "Whole outline"), p.ink, "under the pointer");
 }
+
+/// The left axes of the profile and of the trace's channels under it are
+/// one line down the sheet. Review finding 392.
+#[test]
+fn the_left_axes_of_the_profile_and_the_trace_are_one_line() {
+    let mut h = harness_of(1500.0, 950.0);
+    fitted(&mut h, "2412", 8);
+    h.run_steps(3);
+    let mut mixed = crate::mixing_tests::three_mixed();
+    mixed.set_size(egui::vec2(1500.0, 950.0));
+    mixed.run_steps(4);
+    for (h, channels) in [(&h, 2), (&mixed, 1)] {
+        let sheet = h.state().regions.sheet;
+        let left = {
+            let app = h.state();
+            let plot = if channels == 2 { &app.main_plot } else { &app.mix.plot };
+            crate::plots::profile_frame(app.regions.profile, plot.left_gutter()).left()
+        };
+        let axes: Vec<f32> = straight_lines(h)
+            .into_iter()
+            .filter(|[a, b]| a.x == b.x && (a.x - left).abs() < 2.0 && (b.y - a.y).abs() > 20.0 && sheet.contains(a.lerp(*b, 0.5)))
+            .map(|l| l[0].x)
+            .collect();
+        assert_eq!(axes, vec![left - 0.5; channels + 1], "the profile's and {channels} channels'");
+    }
+}
