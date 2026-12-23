@@ -22129,7 +22129,9 @@ fn a_search_keeps_the_view_zoomed_in_its_chart() {
     };
     until(&mut h, 1);
     assert!(h.state().comparison.view.follow, "the range is of the search's points");
-    h.state_mut().comparison.view.hold(None);
+    // The user's view, which a new size of the chart leaves too.
+    let part = h.state().comparison.view.shown.expect("the chart is drawn");
+    h.state_mut().comparison.view.show_part(part, None);
     h.step();
     let (shown, refits) = (h.state().comparison.view.shown, h.state().comparison.points.len());
     until(&mut h, refits + 1);
