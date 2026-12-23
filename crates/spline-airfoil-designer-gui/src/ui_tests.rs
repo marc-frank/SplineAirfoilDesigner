@@ -23746,7 +23746,7 @@ fn a_running_fit_s_report_counts_as_the_job_does() {
     h.run_steps(2);
     h.state_mut().on_fit();
     for _ in 0..20_000 {
-        if h.state().running.as_ref().is_some_and(|r| r.live().evaluations() > 3) {
+        if h.state().running.as_ref().is_some_and(|r| r.live().evaluations() >= 1000) {
             break;
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -23758,8 +23758,9 @@ fn a_running_fit_s_report_counts_as_the_job_does() {
     let before = live.evaluations();
     let facts = h.state_mut().report_facts("Solver").unwrap();
     let after = live.evaluations();
-    let said: usize = facts[0].1.parse().unwrap();
-    assert!(facts[0].0 == "Evaluations" && (before..=after).contains(&said) && said > 3, "{before} to {after}: {facts:?}");
+    // Its thousands apart, as the report of the fit that ended has them.
+    let said = (before..=after).any(|n| facts[0].1 == spline_airfoil_designer::formatting::grouped(n));
+    assert!(facts[0].0 == "Evaluations" && said && facts[0].1.contains(','), "{before} to {after}: {facts:?}");
     assert_eq!(facts.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Evaluations", "RMS error", "Time"]);
     h.step();
     assert!(h.state().loss().is_empty(), "Minimal draws no step");

@@ -1169,7 +1169,7 @@ impl App {
         if self.fitting() {
             // From the job itself: the chart follows the live preview.
             let live = self.running.as_ref().map(|r| r.live());
-            let mut facts = vec![fact(t("plots-fact-evaluations"), live.as_ref().map_or(0, |l| l.evaluations()).to_string())];
+            let mut facts = vec![fact(t("plots-fact-evaluations"), grouped(live.as_ref().map_or(0, |l| l.evaluations())))];
             if let Some(&(_, seconds, error)) = live.map(|l| l.history()).unwrap_or_default().last() {
                 facts.push(fact(t("plots-fact-rms-error"), number(error, ".3e")));
                 facts.push(fact(t("plots-fact-time"), format_duration(seconds)));
