@@ -18,6 +18,7 @@ use crate::explorer::Row;
 use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
+use crate::theme::size;
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
@@ -5478,4 +5479,61 @@ fn stacked_buttons_stand_8_apart() {
     h.state_mut().set_explorer_visible(false);
     h.run_steps(3);
     assert_eq!(gaps(&h, &["Add airfoil", "Adjust a stored mix"]), [8.0]);
+}
+
+/// The tooltip under the pointer at `at`: its text and where it is.
+fn tooltip_at(h: &mut Harness<'static, App>, at: egui::Pos2) -> (String, egui::Rect) {
+    let texts = tooltips_at(h, at);
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    let layers = h.ctx.memory(|m| m.areas().visible_layer_ids());
+    let layer = layers.into_iter().find(|l| l.order == egui::Order::Tooltip).unwrap();
+    (texts[0].clone(), h.ctx.memory(|m| m.area_rect(layer.id)).unwrap())
+}
+
+/// A locked spoke under the pointer lights its row and its line in the
+/// profile as any other, on its handle and on its track, and holds nothing
+/// when pressed (review finding 311). The tip of a handle, why a locked one
+/// does not move, opens beside it and is its description for a screen
+/// reader; a track's opens at the pointer (review finding 312).
+#[test]
+fn a_locked_spoke_is_lit_and_a_handle_s_tip_is_beside_it() {
+    let mut h = three_mixed();
+    h.get_by_label("Lock the weight of naca2412").click();
+    h.run_steps(3);
+    let active = h.state().mix_weights();
+    let row = active.iter().find(|m| h.state().mix.chosen[m.0].name == "naca2412").unwrap().0;
+    let centre = rect_of(&h, "Centre of the mix").center();
+    let (locked, moving) = (rect_of(&h, "Weight of naca2412 on the chart"), rect_of(&h, "Weight of naca0012 on the chart"));
+    let beside = |tip: egui::Rect, handle: egui::Rect| tip.distance_to_pos(handle.center()) <= 2.0 * size::RADAR_HIT;
+    let (text, tip) = tooltip_at(&mut h, locked.center());
+    assert_eq!(text, "Locked: unlock its weight to move it");
+    assert!(beside(tip, locked), "{tip:?} for {locked:?}");
+    assert_eq!(h.state().mix.hovered, Some(row), "its row is lit");
+    shot(&mut h, "mix_locked_spoke_lit");
+    let (text, tip) = tooltip_at(&mut h, moving.center());
+    assert_ne!(text, "Locked: unlock its weight to move it");
+    assert!(beside(tip, moving), "{tip:?} for {moving:?}");
+    // Off its handle, on its spoke.
+    let (rect, _) = h.state().mix.chart_rects.unwrap();
+    let middle = {
+        // The disc's middle: the spokes of three equal weights are even
+        // about it, and the locked weight has not moved.
+        let handles = ["naca2412", "naca0012", "naca4415"].map(|n| rect_of(&h, &format!("Weight of {n} on the chart")).center().to_vec2());
+        ((handles[0] + handles[1] + handles[2]) / 3.0).to_pos2()
+    };
+    assert!(rect.contains(middle) && middle.distance(centre) < 1.0);
+    let track = locked.center() + (locked.center() - middle) * 0.6;
+    let (text, tip) = tooltip_at(&mut h, track);
+    assert_eq!(text, "Locked: unlock its weight to move it");
+    assert!(tip.distance_to_pos(track) <= 2.0 * size::RADAR_HIT, "{tip:?} at {track:?}");
+    assert_eq!(h.state().mix.hovered, Some(row));
+    let before = h.state().mix_weights();
+    drag(&mut h, track, track + egui::vec2(30.0, 30.0));
+    assert_eq!(h.state().mix_weights(), before, "nothing moves");
+    // Read out, whether the pointer is there or not.
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.run_steps(3);
+    let described = |name: &str| h.get_by_label(&format!("Weight of {name} on the chart")).accesskit_node().description();
+    assert_eq!(described("naca2412").as_deref(), Some("Locked: unlock its weight to move it"));
+    assert!(described("naca0012").is_some_and(|d| !d.contains("Locked")));
 }
