@@ -715,3 +715,20 @@ fn the_empty_log_says_what_is_being_fitted() {
     h.run_steps(3);
     assert!(h.query_by_label_contains("Fit the airfoil (Ctrl+Enter) or pick a run.").is_some());
 }
+
+/// The newest runs deleted and restored are no new runs to the log's round
+/// button; a run made after is. Review finding 663.
+#[test]
+fn restored_runs_are_not_announced_as_new() {
+    let mut h = small_project(1500.0, 950.0);
+    let last = h.state().projects.runs().last().unwrap().number;
+    h.state_mut().delete_rows(&[Row::Run(last), Row::Run(last - 1)].into(), false);
+    let _ = h.state_mut().table();
+    h.state_mut().restore_deleted_runs();
+    let _ = h.state_mut().table();
+    assert!(h.state().projects.run(last).is_some());
+    assert!(h.state().explorer.unseen.is_empty(), "{:?}", h.state().explorer.unseen);
+    crate::ui_tests::append_runs(&mut h, 1);
+    let _ = h.state_mut().table();
+    assert_eq!(h.state().explorer.unseen.values().sum::<usize>(), 1);
+}
