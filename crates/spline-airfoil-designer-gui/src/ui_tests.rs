@@ -17212,6 +17212,39 @@ fn undo_from_a_settings_field_takes_back_the_number_typed() {
     assert_eq!(field_text(&h, at), ("17".to_string(), true), "the number typed stays");
 }
 
+/// Ctrl+Z with a number typed into a settings field and not entered takes
+/// back that number alone: the step of the history before it stays until
+/// Ctrl+Z is pressed again. A text the field with the keys cannot read goes
+/// the same way (review finding 842).
+#[test]
+fn undo_with_a_number_typed_leaves_the_step_before_it() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let degree = h.state().settings.degree.value.value;
+    type_over(&mut h, "Degree", "4");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.degree.value.value, 4);
+    let field = settings_control(&h, "Control points");
+    let at = egui::pos2(field.left() + 30.0, field.center().y);
+    for text in ["17", "1,000"] {
+        type_over(&mut h, "Control points", text);
+        if text == "1,000" {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            h.run_steps(2);
+        }
+        assert_eq!(field_text(&h, at), (text.to_string(), true));
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run_steps(2);
+        assert_eq!(field_text(&h, at).0, "10", "{text} was taken back");
+        assert_eq!(h.state().settings.degree.value.value, 4, "{text}: the step before it stays");
+    }
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.degree.value.value, degree, "pressed again, it takes back the step");
+}
+
 /// The log's keys work while the log is hidden, as the menu items that
 /// name them do: R, P and C and Ctrl+F show it and act, Delete asks to
 /// delete the selected runs.

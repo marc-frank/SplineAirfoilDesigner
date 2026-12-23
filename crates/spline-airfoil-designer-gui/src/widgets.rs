@@ -1390,7 +1390,7 @@ fn unreadable_id() -> egui::Id {
 }
 
 /// Drops what is being typed into numeric fields, so they show their
-/// values again (after an undo or redo changed them, or with the mix of a
+/// values again (as an undo or redo takes a step, or with the mix of a
 /// project let go).
 pub fn forget_edits(ctx: &egui::Context) {
     ctx.data_mut(|d| {
@@ -1405,6 +1405,17 @@ pub fn number_typed(ctx: &egui::Context) -> bool {
     let Some(id) = ctx.memory(|m| m.focused()) else { return false };
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<EditBuffer>(id.with("buffer"))).is_some_and(|b| b.pass + 1 >= pass)
+}
+
+/// Drops the number typed into the field that has the keys and not yet
+/// taken ([`number_typed`]), so that it shows its value again; whether
+/// there was one. What other fields hold stays.
+pub fn take_back_typed(ctx: &egui::Context) -> bool {
+    let typed = ctx.memory(|m| m.focused()).filter(|_| number_typed(ctx));
+    if let Some(id) = typed {
+        ctx.data_mut(|d| d.remove::<EditBuffer>(id.with("buffer")));
+    }
+    typed.is_some()
 }
 
 /// The control that has the keys gives them up: a field being typed in

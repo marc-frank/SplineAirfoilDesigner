@@ -5,7 +5,8 @@
 //! ([`Command::run`]), and where the item is not available it changes
 //! nothing and says the item's reason on the status line, as every other
 //! way to the command does ([`App::refused`]). Undo and Redo first settle
-//! what is pending in the mix, as reaching their item would, then decide
+//! what is pending in the mix, as reaching their item would, then decide,
+//! but for a number typed and not taken, which Undo takes back alone
 //! ([`App::undo_or_redo`]).
 
 use std::borrow::Cow;
@@ -253,26 +254,26 @@ impl App {
     }
 
     /// Undo (`undo`) or Redo, by its item or its key: the settings' history
-    /// in Fitting, the mix's in Mixing. What is pending in the mix is
+    /// in Fitting, the mix's in Mixing. A number typed into the field that
+    /// has the keys and not taken is all that Undo then takes back, the
+    /// history as it was; where Redo takes a step, the number gives way to
+    /// the values the step brings back. What is pending in the mix is
     /// settled first, as reaching the item would settle it, so that the
     /// command decides on the history as it stands: a handle of the chart
     /// held lets go and a name typed is taken, each a step where it changed
-    /// the mix ([`App::settle_mix`]). A number typed into the field that has
-    /// the keys and not taken is something Undo takes back, also where the
-    /// history holds no step; where Undo or Redo takes a step, the number
-    /// gives way to the values the step brings back. Where the command
-    /// waits for the fit, or has nothing to take back or again, it changes
-    /// nothing more and says why on the status line.
+    /// the mix ([`App::settle_mix`]). Where the command waits for the fit, or
+    /// has nothing to take back or again, it changes nothing more and says
+    /// why on the status line.
     fn undo_or_redo(&mut self, undo: bool, ctx: &egui::Context) {
+        if undo && crate::widgets::take_back_typed(ctx) {
+            return;
+        }
         let mixing = self.mode == Mode::Mixing;
         if mixing {
             self.settle_mix();
         }
-        let command = if undo { Command::Undo } else { Command::Redo };
-        let typed = undo && crate::widgets::number_typed(ctx);
-        let why = if typed { self.step_waits(undo) } else { command.why_not(self) };
-        if let Some(why) = why {
-            return self.set_status(why);
+        if self.refused(if undo { Command::Undo } else { Command::Redo }) {
+            return;
         }
         crate::widgets::forget_edits(ctx);
         match (undo, mixing) {

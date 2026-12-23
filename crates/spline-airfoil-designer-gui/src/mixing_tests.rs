@@ -1164,6 +1164,28 @@ fn the_mix_area_s_buttons_act_after_the_weight_typed() {
     assert_eq!(app.fit().map(|f| &f.section_control_points), Some(&run.result.section_control_points), "the curve drawn is the run's as stored");
 }
 
+/// Ctrl+Z with a weight typed and not entered takes back that number alone:
+/// the step of the mix before it stays until Ctrl+Z is pressed again, and a
+/// text another weight field keeps stays too (review finding 842).
+#[test]
+fn undo_with_a_weight_typed_leaves_the_step_before_it() {
+    let mut h = three_mixed();
+    let equal = chosen_weights(&h);
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    h.run_steps(2);
+    let (set, words) = (chosen_weights(&h), h.state().mix_undo_text());
+    let text = |h: &Harness<'static, App>, name: &str| h.get_by_role_and_label(Role::TextInput, &format!("Weight of {name}")).accesskit_node().value().unwrap_or_default();
+    let shown = text(&h, "naca2412");
+    type_weight(&mut h, "naca0012", "1,000");
+    type_weight(&mut h, "naca2412", "0.7");
+    undo_key(&mut h, true);
+    assert_eq!(text(&h, "naca2412"), shown, "the number typed was taken back");
+    assert_eq!((chosen_weights(&h), h.state().mix_undo_text()), (set, words), "the step before it stays");
+    assert_eq!(text(&h, "naca0012"), "1,000", "the other field's text stays");
+    undo_key(&mut h, true);
+    assert_eq!(chosen_weights(&h), equal, "pressed again, it takes back the step");
+}
+
 /// A lock taken or let go while another spline group is looked at leaves
 /// the weights as set: back in the mix's own group they are those of the
 /// run, which has the lock too, so Update mix is not offered (review
