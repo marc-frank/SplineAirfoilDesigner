@@ -4169,7 +4169,7 @@ fn a_mix_is_saved_with_the_project() {
         h.run_steps(3);
         h.get_by_label("Cancel").click();
         h.run_steps(3);
-        assert_eq!(h.state().status, "Close cancelled.");
+        assert_eq!(h.state().status, "Close cancelled");
     }
     // A name being typed is asked about, and saved as far as it is.
     h.state_mut().on_save_project();

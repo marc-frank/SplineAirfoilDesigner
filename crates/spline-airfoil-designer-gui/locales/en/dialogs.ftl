@@ -149,8 +149,6 @@ dialogs-save-leaves = Cancel leaves { $name } as it was.
 dialogs-splines-leave-none = Cancel saves none of them.
 dialogs-splines-leave-written = Cancel keeps the files written so far.
 dialogs-percent = { $percent }%
-dialogs-open-cancelled = Open cancelled
-dialogs-save-cancelled = Save cancelled
 
 ## Save fitted airfoil
 
@@ -222,7 +220,6 @@ dialogs-cad-merge = Merge sections into one curve
 dialogs-cad-merge-tip = Merge all sections into a single B-spline curve (junctions become interior knots); off exports one curve per section
 dialogs-cad-close-te = Close a blunt trailing edge with a line
 dialogs-cad-export = Export...
-dialogs-export-cancelled = Export cancelled
 
 ## Cancel a job of several fits
 

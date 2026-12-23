@@ -154,8 +154,8 @@ fitting-sweep-done-best = { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufe
     } in { $duration } angepasst{ $shortfalls }. Kleinste RMS-Abweichung { $rms } ({ $combo }), jetzt in den Anpassungseinstellungen.
-fitting-sweep-cancelled-none = Parametervariation abgebrochen, bevor eine Anpassung abgeschlossen war.
-fitting-sweep-none = Keine Anpassung der Parametervariation ist gelungen.
+fitting-sweep-cancelled-none = Parametervariation abgebrochen, bevor eine Anpassung abgeschlossen war
+fitting-sweep-none = Keine Anpassung der Parametervariation ist gelungen
 fitting-sweep-left-out = { $count ->
         [one] { $count } Kombination wurde
        *[other] { $count } Kombinationen wurden

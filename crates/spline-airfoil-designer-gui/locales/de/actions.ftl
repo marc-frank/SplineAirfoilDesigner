@@ -33,8 +33,8 @@ actions-cannot-open = { $name } kann nicht geöffnet werden: { $reason }
 actions-cannot-open-no-extension = Dateien ohne Endung können nicht geöffnet werden. Unterstützt werden Profile (.dat) und Projekte (.{ $project }).
 actions-cannot-open-type = { $ext }-Dateien können nicht geöffnet werden. Unterstützt werden Profile (.dat) und Projekte (.{ $project }).
 actions-not-an-airfoil = { $name } kann nicht geöffnet werden: Es ist keine Profildatei (.dat)
-actions-no-airfoils-in = Keine Profile in { $folder }: Der Ordner enthält keine .dat-Dateien.
-actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: Sie enthalten keine .dat-Dateien.
+actions-no-airfoils-in = Keine Profile in { $folder }: Der Ordner enthält keine .dat-Dateien
+actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: Sie enthalten keine .dat-Dateien
 actions-folder-unread = Der Ordner { $folder } kann nicht gelesen werden: { $reason }
 actions-no-coordinates = Keine Koordinaten in { $name }: Die Datei muss je Zeile einen Punkt als x-y-Paar enthalten
 actions-not-found = { $path } nicht gefunden. Verschoben oder umbenannt? Am neuen Ort öffnen (Strg+O).
@@ -43,7 +43,7 @@ actions-opening-files = { $count ->
        *[other] { $count } Dateien werden geöffnet
     }
 actions-opening = { $name } wird geöffnet
-actions-open-cancelled = Öffnen abgebrochen.
+actions-open-cancelled = Öffnen abgebrochen
 # $placed: none oder aligned.
 actions-loaded-airfoils =
     { $count ->
@@ -106,8 +106,8 @@ actions-saved-open = { $name } gespeichert; es ist das geöffnete Projekt
 
 ## Profile des Projekts
 
-actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet.
-actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
+actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet
+actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt
 
 # Ausrichten: das Symbol des Laufprotokolls, sein Fenster mit der Wahl aus
 # dreien (die Zellen sind core-cell-align-*), die Untermenüs von Bearbeiten
@@ -281,7 +281,7 @@ actions-save-named = { $name } speichern
 actions-save-project = Projekt speichern
 actions-save-the-project = Projekt speichern
 actions-dont-save = Nicht speichern
-actions-close-cancelled = Schließen abgebrochen.
+actions-close-cancelled = Schließen abgebrochen
 actions-save-project-title = Projekt speichern
 actions-convert-question = { $name } wurde mit einer älteren Version gespeichert. Beim Speichern wird es in Format 4 umgewandelt, das Versionen vor 0.4 nicht öffnen können.
 actions-convert-named = { $name } umwandeln

@@ -32,8 +32,8 @@ actions-cannot-open = Cannot open { $name }: { $reason }
 actions-cannot-open-no-extension = Cannot open files without an extension. Open an airfoil (.dat) or a project (.{ $project }).
 actions-cannot-open-type = Cannot open { $ext } files. Open an airfoil (.dat) or a project (.{ $project }).
 actions-not-an-airfoil = Cannot open { $name }: it is not an airfoil file (.dat)
-actions-no-airfoils-in = No airfoils in { $folder }: the folder holds no .dat files.
-actions-no-airfoils-in-folders = No airfoils in the { $count } folders: they hold no .dat files.
+actions-no-airfoils-in = No airfoils in { $folder }: the folder holds no .dat files
+actions-no-airfoils-in-folders = No airfoils in the { $count } folders: they hold no .dat files
 actions-folder-unread = Cannot read the folder { $folder }: { $reason }
 actions-no-coordinates = No coordinates in { $name }: the file needs x y pairs, one point per line
 actions-not-found = Not found: { $path }. It may have been moved or renamed; open it from its new place (Ctrl+O).
@@ -42,7 +42,7 @@ actions-opening-files = Opening { $count ->
        *[other] { $count } files
     }
 actions-opening = Opening { $name }
-actions-open-cancelled = Open cancelled.
+actions-open-cancelled = Open cancelled
 # $placed: none or aligned.
 actions-loaded-airfoils =
     Loaded { $count ->
@@ -107,8 +107,8 @@ actions-saved-open = Saved { $name }; it is the project that is open
 
 ## Airfoils of the project
 
-actions-run-aligned = Run { $run } aligned to its fitted curve.
-actions-run-reverted = Run { $run } reverted to the airfoil's points as they are.
+actions-run-aligned = Run { $run } aligned to its fitted curve
+actions-run-reverted = Run { $run } reverted to the airfoil's points as they are
 
 # Align: the log's icon, its popover with the three-way choice (the cells
 # are core-cell-align-*), the submenus of Edit and of the row menu.
@@ -284,7 +284,7 @@ actions-save-named = Save { $name }
 actions-save-project = Save project
 actions-save-the-project = Save the project
 actions-dont-save = Don't save
-actions-close-cancelled = Close cancelled.
+actions-close-cancelled = Close cancelled
 actions-save-project-title = Save project
 actions-convert-question = { $name } was saved by an older version. Saving converts it to format 4, which versions before 0.4 cannot open.
 actions-convert-named = Convert { $name }

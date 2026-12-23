@@ -758,3 +758,46 @@ fn a_columns_name_in_a_german_sentence_is_quoted() {
     now.tolerance_metric = ToleranceMetric::RmsDeviation;
     assert_eq!(crate::sidebar::differences(&now, &then)[0].used, "maximale Abweichung");
 }
+
+/// A status of one sentence has no full stop, in both languages, and takes
+/// one where more follows. Review finding 578.
+#[test]
+fn a_status_of_one_sentence_has_no_full_stop() {
+    use crate::i18n::{count, tf, with_locale, Locale};
+    for locale in [Locale::En, Locale::De] {
+        with_locale(locale, || {
+            let args = [("run", 3.into()), ("folder", "uiuc".into()), ("count", count(2))];
+            for id in [
+                "actions-open-cancelled",
+                "actions-save-cancelled",
+                "actions-export-cancelled",
+                "actions-close-cancelled",
+                "actions-run-aligned",
+                "actions-run-reverted",
+                "actions-no-airfoils-in",
+                "actions-no-airfoils-in-folders",
+                "window-restored-defaults",
+                "fitting-sweep-cancelled-none",
+                "fitting-sweep-none",
+            ] {
+                let said = tf(id, &args);
+                assert!(!said.ends_with('.'), "{said}");
+            }
+        });
+    }
+    // What a sweep left out follows its status.
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.state_mut().settings.sections.value.set(1);
+    h.state_mut().settings.degree.value.set(2);
+    h.run_steps(2);
+    sweep_counts(&mut h, 10, 11);
+    h.state_mut().settings.sections.toggle(true);
+    h.state_mut().settings.sections.end.set(3);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.state().running.as_ref().expect("the sweep runs").cancel();
+    finish(&mut h);
+    let status = &h.state().status;
+    assert!(status.starts_with("Cancelled the sweep before a fit finished. Left out "), "{status}");
+}

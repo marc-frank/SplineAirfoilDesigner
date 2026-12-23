@@ -1290,12 +1290,11 @@ impl App {
             }
         };
         if !sweep.left_out.is_empty() {
-            status += " ";
-            status += &i18n::tf("fitting-sweep-left-out", &[("count", count(sweep.left_out.len()))]);
+            status = i18n::followed_by(&status, &i18n::tf("fitting-sweep-left-out", &[("count", count(sweep.left_out.len()))]));
         }
         if !sweep.failed.is_empty() {
             let failed = i18n::tf("fitting-sweep-failed", &[("count", count(sweep.failed.len()))]);
-            status += &format!(" {failed} {}", self.failures_words(sweep.first_message));
+            status = i18n::followed_by(&status, &format!("{failed} {}", self.failures_words(sweep.first_message)));
             self.fail_after_logged(status);
         } else {
             self.say_kind(status, sweep.shortfalls.kind());
@@ -1667,9 +1666,8 @@ impl App {
         if all.left_out > 0 {
             said.push(i18n::tf("fitting-sweep-left-out", &[("count", count(all.left_out))]));
         }
-        // Alone, the first is no sentence: it takes a full stop before others.
         let first = said.remove(0);
-        let status = if said.is_empty() { first } else { format!("{first}. {}", said.join(" ")) };
+        let status = if said.is_empty() { first } else { i18n::followed_by(&first, &said.join(" ")) };
         if all.failed > 0 {
             self.fail_after_logged(status);
         } else {

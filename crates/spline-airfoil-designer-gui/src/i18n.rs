@@ -63,6 +63,16 @@ thread_local! {
     static CATALOG: Catalog = Catalog::new(&[&FILES, CORE_FILES]);
 }
 
+/// `status` with `more`, whole sentences, after it: a status of one
+/// sentence has no full stop alone and takes it here.
+pub fn followed_by(status: &str, more: &str) -> String {
+    match status.trim_end() {
+        "" => more.to_string(),
+        s if s.ends_with('.') => format!("{s} {more}"),
+        s => format!("{s}. {more}"),
+    }
+}
+
 /// The user's saved language preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Language {
