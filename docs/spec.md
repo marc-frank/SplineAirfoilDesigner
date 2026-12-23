@@ -2218,9 +2218,11 @@ Kept between sessions (`store.rs`), each written when it changes and restored at
 - `settings/open/{section}`, `report/open/{group}`: which sections and groups are open; `report/tab`, `report/points`: the report's tab and its Points tab's list.
 - `panels/sidebar`, `panels/explorer`, `panels/report`: whether the column, the log and the report column show; `panels/sidebar_width`, `panels/report_width`, `panels/log_height`, `panels/trace_height`: their sizes once dragged; `panels/sheet_folded`, `panels/trace_folded`; `panels/mode` (`fitting` or `mixing`, 19.25).
 - `display/*`: the legend strip's toggles and their settings (19.14.1), the trace's channels, Live preview, the convergence chart's axes, the runs chart's columns (by name) and whether a mix's sources are drawn.
-- `explorer/*`: the log's view, the order of its columns and the hidden ones, `explorer/profiles`; Mixing's list of the mixes keeps its own.
-- `theme/mode`, `theme/temperature`, `motion/scroll_ms`, `motion/zoom_ms`, `language` (19.19); `updates/on_start` (19.24).
+- `explorer/*`: the log's view (`explorer/columns_view`, `explorer/chart`), `explorer/only_differences`, the order of its columns (`explorer/columns`) and the hidden ones (`explorer/hidden`), `explorer/profiles`; Mixing's list of the mixes keeps its own under `mixes/*`, without a chart and profiles.
+- `theme/mode`, `theme/temperature`, `motion/scroll_ms`, `motion/zoom_ms`, `ui/language` (19.19); `updates/on_start` (19.24).
 - `recent_files`; `load/align`, the load window's box (19.11.1; in the browser in its local storage); `folder/{picker}`, where each file picker of the desktop was last used (19.15); `naca_code` (`2412`), `naca_points` (81), `naca_closed_te` (true); `cad_format`, `cad_units` (`mm`), `cad_scale` (1.0), `cad_merge` (false), `cad_close_te` (true).
+
+Not kept, besides the sweeps: the log's and the list's filters, sorting and selection, the open folders of the log (19.17.3) and the ranges the plots are zoomed to.
 
 The tolerance kept is in chords of the airfoil (12.3 [Rust]), and `cad_scale` is the chord of the exported airfoil (19.15.3), so both mean the same for the next airfoil whatever its units. The desktop keeps them in `settings.json` in the configuration folder's `SplineAirfoilDesigner` (the app id), and eframe keeps egui's memory in `app.ron` in its own folder for that id. Versions up to 0.2.1 used the id `AirfoilSplineFitter`: at start, before either is read, each of the two files that the app does not have yet is copied from the earlier id's folder, and the earlier file is left in place (`migrate.rs`).
 
