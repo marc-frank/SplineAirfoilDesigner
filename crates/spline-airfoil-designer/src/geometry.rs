@@ -516,8 +516,10 @@ pub struct Seam {
     pub layout: Option<usize>,
 }
 
-/// Cuts Selig-ordered coordinates into sections sharing their end points;
-/// returns the sections, the junction indices and what each junction is.
+/// Cuts Selig-ordered coordinates into sections, as [`split_at`] cuts them:
+/// two sections share a junction that is a point, and neither holds one
+/// inserted between two points. Returns the sections, where each junction is
+/// and what it is.
 ///
 /// The junctions are those of the layout ([`split_into_sections`]): the
 /// section count alone places them. With `split.corners`, a junction that
@@ -1350,7 +1352,7 @@ pub(crate) mod tests {
         for _ in 0..20000 {
             let (b, c, d) = (step(), step(), step());
             let points = line(&[0.0, c + d, c + d + b, c + d + b + c, c + d + b + c + d]);
-            for count in 2..=4 {
+            for count in 2..=5 {
                 inserted += both_ways(&points, count).iter().filter(|p| matches!(p, Place::Inserted { .. })).count();
             }
         }
