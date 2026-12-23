@@ -23670,3 +23670,58 @@ fn a_sweep_of_too_many_fits_is_refused_and_one_within_the_limit_counted_once() {
     h.run_steps(3);
     assert_eq!(h.state().settings.sweep_too_many(), Some(too_many));
 }
+
+/// The settings column's state line says the shown run is the same where a
+/// change of the settings leaves a fit again to take its place, and names
+/// the field where it adds a run: the continuity counts as the junctions
+/// are fitted (G0 at a sharp nose, whatever is set), Bézier only with a
+/// tolerance. Load settings still loads what was set. Review finding 856.
+#[test]
+fn the_state_line_and_a_fit_again_agree_on_the_same_run() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().settings.continuity = Junction::G2;
+    // A wedge: straight sides meeting at a point.
+    let xs: Vec<f64> = (0..=100).map(|i| 1.0 - i as f64 * 0.01).collect();
+    let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
+    let upper = xs.iter().map(|&x| format!("{x} {}\n", half(x)));
+    let lower = xs.iter().rev().skip(1).map(|&x| format!("{x} {}\n", -half(x)));
+    h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
+    load_offered(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(2);
+        s.degree.value.set(5);
+        s.control_points.value.set(6);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 1);
+    // (a change of the settings, the fields the state line then names)
+    type Change = fn(&mut crate::settings::Settings);
+    let changes: [(Change, &[&str]); 5] = [
+        (|s| s.continuity.order = 3, &[]),
+        (|s| s.bezier = !s.bezier, &[]),
+        (|s| s.set_junction(0, Some(Junction::C1)), &[]),
+        (|s| s.smoothing.value = 1e-10, &["smoothing"]),
+        // With the corners left alone the nose is joined as set.
+        (|s| s.corners = false, &["corners"]),
+    ];
+    let mut runs = 1;
+    for (k, (change, ticked)) in changes.into_iter().enumerate() {
+        let shown = h.state().shown_run().expect("a run");
+        let before = h.state().settings.clone();
+        change(&mut h.state_mut().settings);
+        h.state_mut().settings.settle(&before);
+        h.run_steps(3);
+        assert_eq!(h.state().ticked(), ticked, "change {k}");
+        assert_eq!(h.query_by_label(&format!("Same as run {shown}")).is_some(), ticked.is_empty(), "change {k}");
+        // What was set is another setting still, which Load settings loads.
+        assert!(!h.state().fields_hold(Row::Run(shown)), "change {k}");
+        h.state_mut().on_fit();
+        finish(&mut h);
+        runs += usize::from(!ticked.is_empty());
+        assert_eq!(h.state().projects.runs().len(), runs, "change {k}: {}", h.state().status);
+    }
+}

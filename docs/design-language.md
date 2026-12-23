@@ -654,7 +654,10 @@ the window, at 342 and at 420 with every kind of row showing, and
   compared is the shown run, or where the shown run is a fit of a
   tolerance search, that search ("Same as search 4": the fields hold a
   search's settings), whichever row is selected. Only fields the
-  settings show as used count, and a field that sweeps always differs
+  settings show as used count, and of those only what makes the next fit
+  another by the rule of a fit again (spec 19.16.4): Bézier only with a
+  tolerance, the continuity as the junctions are fitted (G2 and G3 are
+  the same at a sharp nose). A field that sweeps always differs
   (the next fit is a sweep). A stored mix was not fitted, so nothing is
   compared with it: "Run 5 is a mix and has no fit settings", no ticks,
   and the same words say why Load settings is not available for it.

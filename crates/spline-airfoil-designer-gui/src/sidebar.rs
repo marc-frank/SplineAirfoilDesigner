@@ -18,7 +18,7 @@ use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::geometry::{corners, leading_edge, side_of_place, AirfoilData, ChordFrame, Corner, Outline, Place, Side, Split};
 use spline_airfoil_designer::models::{junctions_text, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
-use spline_airfoil_designer::optimize::fitted_counts;
+use spline_airfoil_designer::optimize::{fitted_counts, fitted_junctions};
 use spline_airfoil_designer::project::ProjectAirfoil;
 use spline_airfoil_designer::Vec2 as Point;
 
@@ -655,6 +655,31 @@ impl App {
         self.differences_from(row).is_some_and(|d| d.is_empty())
     }
 
+    /// Takes from `found`, the fields that differ from the settings of
+    /// `row`, those that do not make the next fit another than the row's, by
+    /// the rule by which a fit takes an earlier one's place
+    /// ([`same_fit_settings`](spline_airfoil_designer::models::same_fit_settings)):
+    /// Bézier without a tolerance, and the continuity where the row's cut is
+    /// the next fit's and its junctions are fitted the same (G3 and G2 at a
+    /// sharp nose, both G0). With the sections swept the continuity stays,
+    /// as each step has a cut of its own.
+    fn drop_what_fits_alike(&self, found: &mut Vec<Difference>, row: Row) {
+        let s = &self.settings;
+        if !s.tolerance_mode() {
+            found.retain(|d| d.key != "bezier");
+        }
+        let cut = match row {
+            Row::Search(n) => self.projects.search(n).and_then(|search| search.cut.as_ref()),
+            row => self.run_of_row(row).and_then(|run| run.cut.as_ref()),
+        };
+        let next = self.next_cut().and_then(|next| Some(next.airfoil.as_ref()?.cut()));
+        let (Some(cut), Some((c, o))) = (cut.filter(|cut| next.as_ref() == Some(cut) && !s.sections.active), self.row_settings(row)) else { return };
+        let (Ok(config), Ok(options)) = (s.spline_config(), s.optimization_config()) else { return };
+        if fitted_junctions(&config, &options, &cut.seams) == fitted_junctions(c, o, &cut.seams) {
+            found.retain(|d| !matches!(d.key, "continuity" | "per_junction"));
+        }
+    }
+
     /// The state line and the ticks: how these settings stand to the row
     /// compared. A mix was not fitted, so nothing is compared with it: the
     /// line says so, without ticks.
@@ -665,9 +690,10 @@ impl App {
         if let Some(line) = self.compared_row().and_then(|(_, row)| self.mix_without_settings(row)) {
             return State { line, ticks: vec![] };
         }
-        let Some((found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
+        let Some((mut found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
             return State { line: i18n::t("window-state-no-run"), ..State::default() };
         };
+        self.drop_what_fits_alike(&mut found, row);
         // The tick's tooltip: "Run 9 used 5".
         let used = |value: &str| match row {
             Row::Search(n) => i18n::tf("window-tick-search", &[("search", n.to_string().into()), ("value", value.into())]),
