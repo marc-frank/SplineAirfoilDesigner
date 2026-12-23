@@ -18394,9 +18394,9 @@ fn a_sweep_of_searches_on_screen() {
 /// 1-point border (or line) of its own in the edge grey or ink on it or
 /// round its word, where it is in view: a head of the report Tab reaches
 /// below the fold is scrolled into view. Only what the design language
-/// leaves out shows none: the plots (the profile, the trace, the
-/// convergence chart; their keys are their own) and the menu bar (raised,
-/// as under the pointer).
+/// leaves out shows none: the profile and the trace (their keys are their
+/// own) and the menu bar (raised, as under the pointer). The framed
+/// charts, which no key works, are no stops.
 #[test]
 fn every_tab_stop_of_the_window_shows_the_keys() {
     fn marks(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
@@ -18434,8 +18434,7 @@ fn every_tab_stop_of_the_window_shows_the_keys() {
         seen.push(id);
         let now = marks(&h);
         let plot = plots.iter().any(|r| r.expand(1.0).contains_rect(at)) && at.height() > crate::theme::size::BAR_HEIGHT;
-        let chart = report.contains_rect(at) && at.height() > 60.0;
-        if plot || chart || at.top() < crate::theme::size::BAR_HEIGHT - 2.0 {
+        if plot || at.top() < crate::theme::size::BAR_HEIGHT - 2.0 {
             before = now;
             last = Some(at);
             continue;
