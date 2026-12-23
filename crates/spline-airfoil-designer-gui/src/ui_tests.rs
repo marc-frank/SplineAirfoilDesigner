@@ -19330,7 +19330,7 @@ fn spline_points(path: &std::path::Path) -> Vec<Vec<spline_airfoil_designer::Vec
 
 /// Whether two curves' control points agree to the twelve decimals a
 /// spline file is written with.
-fn same_points(a: &[Vec<spline_airfoil_designer::Vec2>], b: &[Vec<spline_airfoil_designer::Vec2>]) -> bool {
+pub(crate) fn same_points(a: &[Vec<spline_airfoil_designer::Vec2>], b: &[Vec<spline_airfoil_designer::Vec2>]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(p, q)| (p - q).norm() < 1e-10))
 }
 
