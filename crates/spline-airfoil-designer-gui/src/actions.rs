@@ -19,7 +19,7 @@ use spline_airfoil_designer::models::{FitResult, Junction};
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
 use spline_airfoil_designer::naming::{numbered, output_name, run_output_name, title_line};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
-use spline_airfoil_designer::said::{io_error, library_error};
+use spline_airfoil_designer::said::io_error;
 use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
@@ -1308,7 +1308,7 @@ impl App {
         }
         let mut points: Vec<_> = match Naca4::new(code, closed) {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
-            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", i18n::clause(&spline_airfoil_designer::said::library(&e.to_string())).into())])),
+            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", i18n::clause(&spline_airfoil_designer::said::library(&e)).into())])),
         };
         points.dedup();
         let outline = Outline { coordinates: points, filename: format!("naca{code}"), name: format!("NACA {code}"), precision: 6 };
@@ -1384,11 +1384,9 @@ impl App {
 
     /// Asks where to save (a browser that cannot ask downloads the file
     /// under its proposed name), writes the text `make` returns for that
-    /// file and says how it went ([`Self::file_written`]), an error of the
-    /// library in the window's language.
+    /// file and says how it went ([`Self::file_written`]).
     fn save_text_as(&mut self, ask: SaveAs<'_>, make: impl FnOnce(&Path) -> Result<String> + 'static) {
         let words = ask.words;
-        let make = |path: &Path| make(path).map_err(library_error);
         #[cfg(not(target_arch = "wasm32"))]
         self.ask_where(ask, move |app, path| {
             let written = match make(&path).and_then(|text| project::write_whole(&path, text.as_bytes(), true)) {

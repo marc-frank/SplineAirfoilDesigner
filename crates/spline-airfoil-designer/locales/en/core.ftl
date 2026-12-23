@@ -493,8 +493,8 @@ core-wire-unknown-type = unknown type '{ $kind }'
 core-wire-inserted-junction = an inserted junction is not [after, x, y]
 core-wire-junction = a junction is not [gap, angle, jump, jump] with its size or without
 
-## What the fitting library says (said.rs): its errors, said from their
-## English. The English is the library's, byte for byte.
+## What the fitting library says (said.rs): its errors, a message for each
+## variant. The English is the library's, byte for byte.
 
 core-lib-degree-at-least-one = Degree must be at least 1, got { $degree }.
 core-lib-count-above-degree = Number of control points ({ $count }) must be greater than degree ({ $degree }).

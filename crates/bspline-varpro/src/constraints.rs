@@ -57,7 +57,7 @@ use nalgebra::DMatrix;
 use crate::basis::{derivatives_of, find_span, num_control_points, parameter_measure};
 use crate::chain::shared_junctions;
 use crate::dual::{seeded, Real};
-use crate::{bail, Error, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// Factor by which a geometric junction's speed ratio may leave `[1, ratio]`.
 pub const ALPHA_RANGE: f64 = 10.0;
@@ -90,7 +90,7 @@ impl Junction {
 
     pub fn new(order: usize, geometric: bool) -> Result<Self> {
         if order > 3 {
-            bail!("Continuity order must be between 0 and 3.");
+            return Err(Error::ContinuityOrder);
         }
         Ok(Junction { order, geometric })
     }
@@ -112,7 +112,7 @@ impl FromStr for Junction {
             (Some(kind @ ('C' | 'G')), Some(digit), None) if digit.is_ascii_digit() => {
                 Junction::new(digit.to_digit(10).unwrap() as usize, kind == 'G')
             }
-            _ => bail!("Invalid continuity {spec:?}; use e.g. 'G2' or 'C1'."),
+            _ => Err(Error::InvalidContinuity { spec: spec.to_string() }),
         }
     }
 }
@@ -133,7 +133,7 @@ pub fn end_derivative_coefficients(knots: &[f64], degree: usize, order: usize) -
         return Ok((vec![1.0], vec![1.0]));
     }
     if order > degree {
-        bail!("Derivative order {order} exceeds the spline degree {degree}.");
+        return Err(Error::DerivativeOrder { order, degree });
     }
     Ok(end_coefficients_of(knots, knots, degree, order))
 }
@@ -259,18 +259,18 @@ impl ChainConstraints {
         parameterization: f64,
     ) -> Result<Self> {
         if junctions.len() + 1 != sections.len() {
-            bail!("Need one junction per pair of consecutive sections.");
+            return Err(Error::JunctionPerPair);
         }
         for (j, junction) in junctions.iter().enumerate() {
             if junction.order > degree {
-                bail!("Junction {j}: continuity order exceeds the degree.");
+                return Err(Error::JunctionOrder { junction: j });
             }
         }
         let counts: Vec<usize> = knots.iter().map(|k| num_control_points(k, degree)).collect();
         let orders: Vec<usize> = junctions.iter().map(|j| j.order).collect();
         for (s, (&n, need)) in counts.iter().zip(minimum_control_points(&orders, degree)).enumerate() {
             if n < need {
-                bail!("Section {s} needs at least {need} control points for its end conditions.");
+                return Err(Error::SectionEndConditions { section: s, count: need });
             }
         }
         let mut offsets = vec![0];
@@ -287,7 +287,7 @@ impl ChainConstraints {
         // by zero. There is nothing of it to fit.
         let measures: Vec<f64> = sections.iter().map(|s| parameter_measure(s, parameterization)).collect();
         if let Some(s) = measures.iter().position(|&m| m == 0.0) {
-            bail!("Section {s} has no length: its points all coincide.");
+            return Err(Error::SectionNoLength { section: s });
         }
         let slots = junctions
             .iter()

@@ -9,7 +9,7 @@
 use crate::basis::{centripetal_parameters, CENTRIPETAL};
 use crate::curve::BSpline;
 use crate::reparam::Blocks;
-use crate::{bail, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// Whether each section after the first starts at the last point of the one
 /// before ([`one_point`]).
@@ -128,9 +128,7 @@ pub fn validate_chain_parameters(parameters: &Parameters, sections: &[Vec<Vec2>]
             // A point's parameter stays in its section, and a junction
             // point's is its integer: the fit's unknowns hold no other.
             if u.len() != num_points || !increasing_from_to(u, 0.0, count) || !blocks.holds(u, isclose) {
-                bail!(
-                    "Chain parameters need one value per point, increasing from 0 to the section count, the points of the k-th section from k - 1 to k."
-                );
+                return Err(Error::ChainParameters);
             }
             u.clone()
         }
@@ -138,7 +136,7 @@ pub fn validate_chain_parameters(parameters: &Parameters, sections: &[Vec<Vec2>]
             let valid = local.len() == sections.len()
                 && local.iter().zip(sections).all(|(t, s)| t.len() == s.len() && increasing_from_to(t, 0.0, 1.0));
             if !valid {
-                bail!("Parameters must match each section and increase from 0 to 1.");
+                return Err(Error::SectionParameters);
             }
             chain_parameters(local, sections)
         }

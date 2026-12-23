@@ -8,7 +8,7 @@ use crate::constraints::Junction;
 use crate::lm::{levenberg_marquardt, Model, Status};
 use crate::problem::VarProProblem;
 use crate::reparam::KnotGaps;
-use crate::{bail, BSpline, Observer, Progress, Result, Vec2};
+use crate::{BSpline, Error, Observer, Progress, Result, Vec2};
 
 /// Convergence tolerance (ftol, xtol and gtol) of every fit, for the work
 /// of the free-knot tolerance search: a tighter one changes neither its
@@ -81,7 +81,7 @@ impl ChainOptions {
             Continuity::All(j) => vec![*j; count],
             Continuity::Each(list) => {
                 if list.len() != count {
-                    bail!("Expected {count} continuity entries, got {}.", list.len());
+                    return Err(Error::ContinuityEntries { expected: count, got: list.len() });
                 }
                 list.clone()
             }
@@ -182,7 +182,7 @@ impl Default for FitOptions {
 /// Every section has at least two finite points.
 pub(crate) fn validate_sections(sections: &[Vec<Vec2>]) -> Result<()> {
     if sections.is_empty() || sections.iter().any(|s| s.len() < 2 || s.iter().any(|p| !p.iter().all(|v| v.is_finite()))) {
-        bail!("Each section needs at least two finite points shaped (n, dim).");
+        return Err(Error::SectionPoints);
     }
     Ok(())
 }
@@ -190,10 +190,10 @@ pub(crate) fn validate_sections(sections: &[Vec<Vec2>]) -> Result<()> {
 /// Checks the weights of a chain's smoothing and regularization.
 fn validate_weights(options: &ChainOptions) -> Result<()> {
     if !options.smoothing.is_finite() || options.smoothing < 0.0 {
-        bail!("Smoothing weight must be finite and nonnegative.");
+        return Err(Error::Smoothing);
     }
     if !options.regularization.is_finite() || options.regularization < 0.0 {
-        bail!("Regularization must be finite and nonnegative.");
+        return Err(Error::Regularization);
     }
     Ok(())
 }
@@ -202,10 +202,10 @@ fn validate_weights(options: &ChainOptions) -> Result<()> {
 pub(crate) fn validate_settings(chain: &ChainOptions, max_nfev: Option<usize>, min_knot_gap: f64) -> Result<()> {
     validate_weights(chain)?;
     if max_nfev == Some(0) {
-        bail!("max_nfev must be at least 1 or None.");
+        return Err(Error::MaxNfev);
     }
     if !(0.0..=0.5).contains(&min_knot_gap) {
-        bail!("min_knot_gap must be between 0 and 0.5.");
+        return Err(Error::MinKnotGap);
     }
     Ok(())
 }
@@ -265,7 +265,7 @@ pub fn fit_at_spacing(
     let knots = uniform_knots(sections, counts, degree)?;
     validate_weights(options)?;
     if !parameterization.is_finite() || parameterization < 0.0 {
-        bail!("Parameterization exponent must be finite and nonnegative.");
+        return Err(Error::ParameterizationExponent);
     }
     let problem = options.problem_of(sections, knots, degree, parameterization, if degree == 1 { 1 } else { 2 })?;
     Ok(evaluated(&problem, problem.initial_parameters(), &problem.theta))
@@ -276,10 +276,10 @@ pub fn fit_at_spacing(
 fn uniform_knots(sections: &[Vec<Vec2>], counts: &[usize], degree: usize) -> Result<Vec<Vec<f64>>> {
     validate_sections(sections)?;
     if counts.len() != sections.len() {
-        bail!("Need one control-point count per section.");
+        return Err(Error::CountPerSection);
     }
     if counts.iter().any(|&n| n < degree + 1) {
-        bail!("Control-point count must be at least degree + 1.");
+        return Err(Error::CountTooLow);
     }
     open_uniform_sections(degree, counts.iter().copied())
 }
@@ -624,7 +624,7 @@ mod tests {
         for knot_placement in [KnotPlacement::Uniform, KnotPlacement::Free] {
             let options = FitOptions { knot_placement, ..Default::default() };
             let error = fit(&sections, &[9, 9], 5, &options, &mut crate::Silent).unwrap_err();
-            assert_eq!(error.0, "Section 1 has no length: its points all coincide.");
+            assert_eq!(error.to_string(), "Section 1 has no length: its points all coincide.");
         }
     }
 
@@ -659,7 +659,7 @@ mod tests {
             (Parameters::Chain(vec![0.0, 2.0]), "Chain parameters need one value per point"),
             (Parameters::Sections(vec![vec![0.0, 1.0]; 2]), "Parameters must match each section"),
         ] {
-            assert!(run(Some(wrong), None).unwrap_err().0.starts_with(message));
+            assert!(run(Some(wrong), None).unwrap_err().to_string().starts_with(message));
         }
     }
 
@@ -691,7 +691,7 @@ mod tests {
             assert!((u - 1.0 - t).abs() < 1e-12);
         }
         for exponent in [f64::NAN, f64::INFINITY, -0.5] {
-            assert_eq!(at(exponent).unwrap_err().0, "Parameterization exponent must be finite and nonnegative.");
+            assert_eq!(at(exponent).unwrap_err().to_string(), "Parameterization exponent must be finite and nonnegative.");
         }
     }
 }

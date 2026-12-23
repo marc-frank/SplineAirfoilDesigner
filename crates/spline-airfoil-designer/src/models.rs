@@ -517,7 +517,7 @@ impl FitResult {
                     &[
                         ("section", crate::formatting::whole((i + 1) as u64)),
                         ("degree", crate::formatting::whole(self.degree as u64)),
-                        ("reason", crate::said::library(&e.0).into()),
+                        ("reason", crate::said::library(&e).into()),
                     ],
                 ))
             })?;

@@ -13,7 +13,7 @@ use crate::basis::runs;
 use crate::curve::BSpline;
 use crate::numfmt::{exponent_upper, shortest};
 use crate::quadrature::{gauss_legendre, on_interval};
-use crate::{bail, Error, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// Length unit of an exported file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,7 +31,7 @@ impl std::str::FromStr for Units {
             "mm" => Ok(Units::Millimetre),
             "m" => Ok(Units::Metre),
             "inch" => Ok(Units::Inch),
-            _ => bail!("units must be 'mm', 'm', or 'inch'."),
+            _ => Err(Error::Units),
         }
     }
 }
@@ -52,10 +52,7 @@ impl Format {
             "step" | "stp" => Ok(Format::Step),
             "iges" | "igs" => Ok(Format::Iges),
             "dxf" => Ok(Format::Dxf),
-            _ => {
-                let shown = if suffix.is_empty() { String::new() } else { format!(".{suffix}") };
-                bail!("Unsupported export format '{shown}'; use .step, .iges, or .dxf.")
-            }
+            _ => Err(Error::ExportFormat { format: if suffix.is_empty() { suffix } else { format!(".{suffix}") } }),
         }
     }
 }
@@ -63,7 +60,7 @@ impl Format {
 /// Writes curves in the format of the path's suffix; STEP and IGES name the
 /// product after the file stem.
 pub fn write(path: &Path, curves: &[BSpline], scale: f64, units: Units) -> Result<PathBuf> {
-    std::fs::write(path, text(path, curves, scale, units)?).map_err(|e| Error::new(e.to_string()))?;
+    std::fs::write(path, text(path, curves, scale, units)?).map_err(|e| Error::NotWritten(e.to_string()))?;
     Ok(path.to_path_buf())
 }
 
@@ -81,7 +78,7 @@ pub fn text(path: &Path, curves: &[BSpline], scale: f64, units: Units) -> Result
 fn curve_data(curve: &BSpline, scale: f64) -> Result<(Vec<f64>, Vec<[f64; 3]>)> {
     let control: Vec<[f64; 3]> = curve.control_points.iter().map(|p| [p.x * scale, p.y * scale, 0.0]).collect();
     if curve.knots.iter().chain(control.iter().flatten()).any(|v| !v.is_finite()) {
-        bail!("Cannot export non-finite coordinates or knots.");
+        return Err(Error::ExportNotFinite);
     }
     Ok((curve.knots.clone(), control))
 }
@@ -355,10 +352,7 @@ const DXF_FORBIDDEN: &str = "<>/\\\":;?*|=`";
 /// Symbol-table name for an ASCII DXF: non-ASCII characters as `\U+XXXX`.
 fn dxf_name(text: &str) -> Result<String> {
     if text.is_empty() || text.chars().any(|c| DXF_FORBIDDEN.contains(c) || (c as u32) < 32) {
-        bail!(
-            "Invalid DXF layer name {}: it must not be empty or contain control characters or any of < > / \\ \" : ; ? * | = `.",
-            crate::numfmt::quoted(text)
-        );
+        return Err(Error::DxfLayer { name: text.to_string() });
     }
     Ok(text
         .chars()
@@ -580,11 +574,11 @@ pub fn arc_length(curve: &BSpline) -> f64 {
 /// continuity needs, so CAD readers do not split the curve.
 pub fn merge_curves(curves: &[BSpline]) -> Result<BSpline> {
     let Some(first) = curves.first() else {
-        bail!("There are no sections to merge.");
+        return Err(Error::NoSectionsToMerge);
     };
     let p = first.degree;
     if curves.iter().any(|c| c.degree != p) {
-        bail!("All sections must have the same degree to be merged.");
+        return Err(Error::MergeDegrees);
     }
     let mut lengths = vec![arc_length(&curves[0])];
     for w in curves.windows(2) {

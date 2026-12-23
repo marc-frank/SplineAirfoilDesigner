@@ -21,7 +21,7 @@
 //! [`crate::diagnostics::parametric_order`] says what it has.
 
 use crate::curve::BSpline;
-use crate::{bail, Result};
+use crate::{Error, Result};
 
 /// Knot values of one section closer than this, as a share of the length
 /// of its parameter domain, are one value ([`knot_union`]): the rounding of
@@ -37,7 +37,7 @@ pub const WEIGHT_SUM_TOLERANCE: f64 = 1e-9;
 pub fn mix_weights(weights: &[f64]) -> Result<Vec<f64>> {
     let sum: f64 = weights.iter().sum();
     if weights.is_empty() || weights.iter().any(|w| !(w.is_finite() && *w >= 0.0)) || (sum - 1.0).abs() > WEIGHT_SUM_TOLERANCE {
-        bail!("Weights must be finite and nonnegative, and add up to 1.");
+        return Err(Error::MixWeights);
     }
     Ok(weights.iter().map(|w| w / sum).collect())
 }
@@ -106,19 +106,19 @@ fn groups(vectors: &[&[f64]], tolerance: f64) -> Vec<(f64, Vec<f64>)> {
 /// domain (within [`KNOT_SNAP`]).
 pub fn mix<C: AsRef<[BSpline]>>(chains: &[C], weights: &[f64]) -> Result<Vec<BSpline>> {
     if chains.is_empty() {
-        bail!("Need at least one chain to mix.");
+        return Err(Error::NoChains);
     }
     if weights.len() != chains.len() {
-        bail!("Need one weight per chain.");
+        return Err(Error::WeightPerChain);
     }
     let weights = mix_weights(weights)?;
     let sections = chains[0].as_ref().len();
     if sections == 0 || chains.iter().any(|c| c.as_ref().len() != sections) {
-        bail!("Every chain needs the same number of sections, at least one.");
+        return Err(Error::MixSections);
     }
     let degree = chains[0].as_ref()[0].degree;
     if chains.iter().flat_map(|c| c.as_ref()).any(|s| s.degree != degree) {
-        bail!("Every section needs the same degree.");
+        return Err(Error::MixDegrees);
     }
     // Only chains of positive weight: the mix is theirs.
     let mixed: Vec<(&[BSpline], f64)> = chains.iter().map(|c| c.as_ref()).zip(weights).filter(|(_, w)| *w > 0.0).collect();
@@ -134,7 +134,7 @@ pub fn mix<C: AsRef<[BSpline]>>(chains: &[C], weights: &[f64]) -> Result<Vec<BSp
                 .map(|c| {
                     let snapped = BSpline::new(degree, snapped(&c.knots, &groups), c.control_points.clone())?;
                     if snapped.domain() != curves_domain(&union, degree) {
-                        bail!("Section {} does not have the same parameter domain in every chain.", k + 1);
+                        return Err(Error::MixDomain { section: k + 1 });
                     }
                     snapped.refine(&union)
                 })
@@ -250,7 +250,7 @@ mod tests {
     fn what_cannot_be_mixed_is_refused() {
         let weights = "Weights must be finite and nonnegative, and add up to 1.";
         for w in [vec![0.5, 0.6], vec![1.5, -0.5], vec![f64::NAN, 1.0], vec![f64::INFINITY, 0.0], vec![]] {
-            assert_eq!(mix_weights(&w).unwrap_err().0, weights, "{w:?}");
+            assert_eq!(mix_weights(&w).unwrap_err().to_string(), weights, "{w:?}");
         }
         let scaled = mix_weights(&[0.25, 0.75 + 5e-10]).unwrap();
         assert!((scaled.iter().sum::<f64>() - 1.0).abs() < 1e-15 && scaled[0] < 0.25);
@@ -258,13 +258,13 @@ mod tests {
         let two = vec![curve(3, &[0.5], 0.5), curve(3, &[], 0.5)];
         let quartic = vec![curve(4, &[0.5], 0.5)];
         let none: [Vec<BSpline>; 0] = [];
-        assert_eq!(mix(&none, &[]).unwrap_err().0, "Need at least one chain to mix.");
-        assert_eq!(mix(&[a.clone(), a.clone()], &[1.0]).unwrap_err().0, "Need one weight per chain.");
-        assert_eq!(mix(&[a.clone(), a.clone()], &[0.7, 0.7]).unwrap_err().0, weights);
-        assert_eq!(mix(&[a.clone(), two], &[0.5, 0.5]).unwrap_err().0, "Every chain needs the same number of sections, at least one.");
-        assert_eq!(mix(&[a.clone(), quartic], &[0.5, 0.5]).unwrap_err().0, "Every section needs the same degree.");
+        assert_eq!(mix(&none, &[]).unwrap_err().to_string(), "Need at least one chain to mix.");
+        assert_eq!(mix(&[a.clone(), a.clone()], &[1.0]).unwrap_err().to_string(), "Need one weight per chain.");
+        assert_eq!(mix(&[a.clone(), a.clone()], &[0.7, 0.7]).unwrap_err().to_string(), weights);
+        assert_eq!(mix(&[a.clone(), two], &[0.5, 0.5]).unwrap_err().to_string(), "Every chain needs the same number of sections, at least one.");
+        assert_eq!(mix(&[a.clone(), quartic], &[0.5, 0.5]).unwrap_err().to_string(), "Every section needs the same degree.");
         let mut longer = a.clone();
         longer[0].knots.iter_mut().for_each(|t| *t *= 2.0);
-        assert_eq!(mix(&[a, longer], &[0.5, 0.5]).unwrap_err().0, "Section 1 does not have the same parameter domain in every chain.");
+        assert_eq!(mix(&[a, longer], &[0.5, 0.5]).unwrap_err().to_string(), "Section 1 does not have the same parameter domain in every chain.");
     }
 }

@@ -563,21 +563,20 @@ pub fn run_optimization(
     options.clone().validated()?;
     // A tolerance search for Bezier sections has a chain for every degree.
     if config.bezier && options.optimizer == OptimizerType::VarPro && options.tolerance.is_some() {
-        return varpro::bezier_search(config, options, airfoil, monitor).map_err(crate::said::library_error);
+        return varpro::bezier_search(config, options, airfoil, monitor);
     }
-    let chain = Chain::new(config, options, airfoil).map_err(crate::said::library_error)?;
+    let chain = Chain::new(config, options, airfoil)?;
     match options.optimizer {
         OptimizerType::VarPro => varpro::fit(config, options, &chain, monitor),
         OptimizerType::DirectLsq => direct_lsq::fit(config, options, &chain, monitor),
     }
-    .map_err(crate::said::library_error)
 }
 
 /// The control points every section of `airfoil` gets in a fixed-count fit
 /// of `config`, before it runs: the configured count, a section at a corner
 /// what its points determine of it ([`Chain`]).
 pub fn fitted_counts(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<usize>> {
-    Ok(Chain::new(config, options, airfoil).map_err(crate::said::library_error)?.counts(config.num_control_points))
+    Ok(Chain::new(config, options, airfoil)?.counts(config.num_control_points))
 }
 
 #[cfg(test)]
