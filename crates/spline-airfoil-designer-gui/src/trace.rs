@@ -2383,15 +2383,7 @@ mod tests {
             curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
             curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
         ];
-        let back: Vec<BSpline> = chain
-            .iter()
-            .rev()
-            .map(|c| BSpline {
-                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
-                control_points: c.control_points.iter().rev().copied().collect(),
-                ..c.clone()
-            })
-            .collect();
+        let back: Vec<BSpline> = chain.iter().rev().map(BSpline::reversed).collect();
         for curves in [chain, back] {
             for quantity in Quantity::ALL {
                 let teeth = comb_teeth(&curves, quantity, 40);
@@ -2433,15 +2425,7 @@ mod tests {
             curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
             curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
         ];
-        let back: Vec<BSpline> = chain
-            .iter()
-            .rev()
-            .map(|c| BSpline {
-                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
-                control_points: c.control_points.iter().rev().copied().collect(),
-                ..c.clone()
-            })
-            .collect();
+        let back: Vec<BSpline> = chain.iter().rev().map(BSpline::reversed).collect();
         // Data on the curves, the junction once.
         let data: Vec<Vec2> =
             chain.iter().enumerate().flat_map(|(k, c)| linspace(0.0, 1.0, 30).into_iter().skip(usize::from(k > 0)).map(|u| c.point(u))).collect();
