@@ -24,10 +24,9 @@ mixing-state =
     }
 mixing-state-empty = Keine Profile gewählt
 mixing-state-no-fits = Noch keine Anpassungen zum Mischen
-mixing-label-spline = Spline
 mixing-label-mix = Gemischtes Profil
 mixing-label-weights = Gewichte
-# Eine Gruppe mischbarer Anpassungen in der Auswahl „Spline“.
+# Eine Gruppe mischbarer Anpassungen in der Auswahl „Splinegruppe“.
 mixing-group =
     Grad { $degree }, { $sections ->
         [one] { $sections } Abschnitt
