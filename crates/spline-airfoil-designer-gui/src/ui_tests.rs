@@ -17446,7 +17446,7 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
     assert_eq!(said(&mut h, Key::N, shift), "Project is already empty");
     assert_eq!(said(&mut h, Key::Z, ctrl), "Nothing to undo");
     assert_eq!(said(&mut h, Key::Y, ctrl), "Nothing to redo");
-    assert_eq!(said(&mut h, Key::Delete, none), "No runs yet: fit an airfoil first");
+    assert_eq!(said(&mut h, Key::Delete, none), crate::app::NO_PROJECT);
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
     assert_eq!(said(&mut h, Key::E, ctrl), "Fit a spline first (Ctrl+Enter)");
