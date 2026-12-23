@@ -65,6 +65,8 @@ In the browser:
   listed as not read, with why; the others open.
 - Edit > Paste airfoil reads the clipboard where the browser allows it;
   Ctrl+V pastes also where it does not.
+- Where the app cannot be loaded (the connection was lost, say), the page
+  says so in place of "Loading".
 - Hosted somewhere else, the site must be served over https (or from the
   computer itself): over plain http a browser gives a page neither the
   clipboard nor offline use, and Chrome and Edge no files in place.
