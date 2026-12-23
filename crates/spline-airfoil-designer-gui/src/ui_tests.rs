@@ -24387,6 +24387,59 @@ fn the_plan_line_says_why_the_settings_are_refused() {
     assert!(!h.state().fitting() && h.state().projects.runs().is_empty());
 }
 
+/// A filter typed character by character keeps the selected rows that the
+/// text typed so far lists, whatever the text before it hid: "<", "<0" and
+/// ">1" list no run, the filters they begin list some. Each time the
+/// selection holds only rows the log lists. Esc, which empties the field,
+/// brings the rows back; once the field is left, what its filter hid is out
+/// of the selection for good. Review finding 896.
+#[test]
+fn a_filter_typed_half_way_costs_no_selection() {
+    for (view, text) in [(0, "<1"), (0, "<0.5"), (1, ">1e-9"), (2, "<1e-1"), (0, "=varpro lm"), (0, "!=direct")] {
+        let mut h = small_project(1500.0, 950.0);
+        h.state_mut().set_log_view(view);
+        let picked = std::collections::BTreeSet::from([Row::Run(1), Row::Run(5)]);
+        h.state_mut().projects.selected = picked.clone();
+        h.run_steps(2);
+        key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+        h.run_steps(2);
+        let mut fewer = false;
+        for c in text.chars() {
+            h.input_mut().events.push(egui::Event::Text(c.into()));
+            h.run_steps(2);
+            let table = h.state_mut().table();
+            let listed: std::collections::BTreeSet<Row> = picked.iter().copied().filter(|r| table.places.contains_key(r)).collect();
+            assert_eq!(h.state().projects.selected, listed, "{text:?} at {:?}", h.state().explorer.grid.filters.text);
+            fewer |= listed.is_empty();
+        }
+        assert!(fewer || text.starts_with('!'), "{text:?} hid both on the way");
+        if text.starts_with(['<', '>']) {
+            assert_eq!(h.state().projects.selected, picked, "{text:?}");
+        }
+    }
+    // Run 1 hidden by the filter: Esc brings it back, a filter kept with
+    // Enter does not, also where its text goes later.
+    let mut h = small_project(1500.0, 950.0);
+    let picked = std::collections::BTreeSet::from([Row::Run(1), Row::Run(5)]);
+    h.state_mut().projects.selected = picked.clone();
+    for (end, left) in [(egui::Key::Escape, picked.clone()), (egui::Key::Enter, std::collections::BTreeSet::from([Row::Run(5)]))] {
+        key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::Text("2412".into()));
+        h.run_steps(2);
+        assert_eq!(h.state().projects.selected, std::collections::BTreeSet::from([Row::Run(5)]));
+        key(&mut h, end, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!(h.state().projects.selected, left, "{end:?}");
+    }
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(!h.state().explorer.grid.filters.is_set());
+    assert_eq!(h.state().projects.selected, std::collections::BTreeSet::from([Row::Run(5)]), "left before");
+}
+
 /// Files of other types chosen, dropped or named together with a folder that
 /// holds no airfoils say which files the app opens, as without the folder,
 /// and are not read as a project. With an airfoil in the folder they are

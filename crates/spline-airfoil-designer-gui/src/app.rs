@@ -776,6 +776,8 @@ impl App {
     /// Shows or hides the run log, or the mixes in Mixing; kept between sessions.
     pub fn set_explorer_visible(&mut self, visible: bool) {
         self.explorer_visible = visible;
+        // The filter field goes with the log: its typing is over.
+        self.explorer.typed_over = None;
         self.store.set_bool("panels/explorer", visible);
     }
 
