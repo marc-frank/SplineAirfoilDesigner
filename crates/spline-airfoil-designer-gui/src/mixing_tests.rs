@@ -3131,6 +3131,9 @@ fn adjusting_notes_what_is_gone() {
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), None);
     h.run_steps(4);
     shot(&mut h, "mixing_adjusted_gone_light");
+    // True of an airfoil gone as of one without a fit. Review finding 665.
+    let remove = rect_of(&h, "Remove them").center();
+    assert_eq!(tooltips_at(&mut h, remove), ["Take the airfoils left out off the list"]);
     h.get_by_role_and_label(Role::Button, "Remove them").click();
     h.run_steps(3);
     assert!(h.state().mix.missing.is_empty() && h.query_by_label_contains(missing).is_none());
@@ -6272,4 +6275,29 @@ fn a_drag_held_as_the_column_is_hidden_is_stored() {
         assert_eq!(h.state().projects.run(number), Some(&start), "{way}: only the drag is taken back");
         assert_eq!(h.state().mix.chosen.len(), 3);
     }
+}
+
+/// The only fit of a mixed airfoil deleted, nothing is mixed in its place:
+/// the notices say that the airfoil has no fit, and nothing else; restored,
+/// the fit is mixed again (review finding 615).
+#[test]
+fn a_deleted_fit_without_another_is_not_said_to_be_replaced() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let only = h.state().mix_fit(2).unwrap();
+    h.state_mut().delete_rows(&[Row::Run(only)].into(), false);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen[2].gone, Some(only));
+    assert!(h.query_by_label_contains("1 of 3 airfoils has no fit with degree ").is_some());
+    assert!(h.query_by_label_contains("mixed in its place").is_none(), "nothing is");
+    // The airfoil with another fit is.
+    let first = h.state().mix_fit(0).unwrap();
+    h.state_mut().delete_rows(&[Row::Run(first)].into(), false);
+    h.run_steps(3);
+    let gone = format!("The fit of naca2412 that run {number} mixed is no longer in the project: its newest fit of the group is mixed in its place");
+    assert!(h.query_by_label_contains(&gone).is_some());
+    h.state_mut().restore_deleted_runs();
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!((h.state().mix_fit(0), h.state().mix_fit(2)), (Some(first), Some(only)));
 }

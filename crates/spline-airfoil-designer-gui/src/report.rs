@@ -113,7 +113,8 @@ pub enum NoticeAction {
     AlignToCurve,
     /// Shows the shown run as fitted again ([`App::revert_shown`]).
     Revert,
-    /// Takes the airfoils without a fit of the group out of the mix
+    /// Takes the airfoils left out of the mix off its list: those without a
+    /// fit of the group and those gone from the project
     /// ([`App::remove_unfitted`]).
     RemoveUnfitted,
     /// Mixes the newer fits of the airfoils whose fits are not joined as a

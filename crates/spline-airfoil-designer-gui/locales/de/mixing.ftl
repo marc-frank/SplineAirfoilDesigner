@@ -244,7 +244,7 @@ mixing-rough =
 mixing-newer-fits = Ihre glatten Anpassungen mischen
 mixing-newer-fits-tip = Statt der jetzt gemischten die neuesten Anpassungen dieser Profile mischen, die beim Mischen glatt bleiben
 mixing-remove-them = Diese entfernen
-mixing-remove-them-tip = Die Profile ohne Anpassung dieser Gruppe aus der Mischung nehmen
+mixing-remove-them-tip = Die nicht gemischten Profile aus der Liste nehmen
 mixing-unfitted-row =
     Keine Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
