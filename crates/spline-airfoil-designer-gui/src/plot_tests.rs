@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
 use crate::mixing_tests::{texts_in, tooltips_at};
-use crate::test_support::{leaves, painted_text_shapes, text_rect, wheel_event_holding};
+use crate::test_support::{judge_by, leaves, painted_text_shapes, text_rect, wheel_event_holding};
 use crate::ui_tests::{click_at, double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts, tap};
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::Outline;
@@ -741,7 +741,7 @@ fn the_profile_marks_no_miss_while_a_fit_runs() {
     crate::test_support::finish_held(&mut h);
     h.run_steps(2);
     // The run judged by a tolerance it misses.
-    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-9);
+    judge_by(&mut h, Some(1e-9));
     h.run_steps(3);
     assert!(beyond(&h).unwrap() > 0, "misses of the ended run");
 }
@@ -803,7 +803,7 @@ fn the_deviation_toggle_shows_a_miss_only_of_a_run_that_missed() {
     let look = |h: &mut Harness<'static, App>, on: bool, tolerance: Option<f64>| {
         h.state_mut().main_plot.deviation_on = on;
         h.state_mut().main_plot.refresh_deviation();
-        h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = tolerance;
+        judge_by(h, tolerance);
         hover_at(h, egui::pos2(1.0, 1.0));
         h.run_steps(3);
         shot(h, &format!("deviation_toggle_{on}_{}", tolerance.is_some_and(|t| t < 1e-5)));
@@ -942,6 +942,66 @@ fn a_cancelled_step_is_not_judged_by_the_tolerance() {
     let alert = app.palette.alert;
     let red: Vec<String> = crate::ui_tests::painted_text_colors(&h).into_iter().filter(|t| t.1 == alert).map(|t| t.0).collect();
     assert!(red.is_empty(), "{red:?}");
+}
+
+/// The plots mark a miss only where the report's lamp is for a missed
+/// tolerance: in alert is the fit a search ended on without reaching its
+/// tolerance, on the search's row and as itself; an earlier fit of the
+/// search, and one a cancelled search ended on, is drawn in pencil, its
+/// callout waiting for the pointer, against the same tolerance line and
+/// corridor. Review finding 898.
+#[test]
+fn the_plots_mark_a_miss_only_where_the_report_does() {
+    use crate::runs::Attention;
+    let mut h = harness_of(1500.0, 1500.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().new_naca_airfoil("2412", 23, true);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+        s.control_points.value.set(8);
+    }
+    h.state_mut().main_plot.deviation_on = true;
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let (search, ended_on) = h.state().projects.searches().last().map(|s| (s.number, s.ended_on.unwrap())).unwrap();
+    let earlier = h.state().projects.runs().iter().map(|r| r.number).find(|n| *n != ended_on).expect("an earlier fit");
+    let mut check = |row: Row, attention: Option<Attention>, what: &str| {
+        h.state_mut().select_run(row);
+        hover_at(&mut h, egui::pos2(1.0, 1.0));
+        h.run_steps(4);
+        shot(&mut h, &format!("judged_{}", what.replace(' ', "_")));
+        let app = h.state();
+        assert_eq!(app.attention(), attention, "{what}");
+        let missed = attention == Some(Attention::Missed);
+        let (plot, trace) = (&app.main_plot.drawn, &app.trace.drawn);
+        assert!(app.main_plot.misses() > 0 && plot.worst.is_some() && trace.worst.is_some(), "{what}: beyond the tolerance, its worst point named");
+        assert!(!app.main_plot.tolerance_line.is_empty() && trace.corridor.len() == 2, "{what}: the tolerance is drawn");
+        let whiskers = plot.deviation.as_ref().expect("whiskers").beyond.iter().map(Vec::len).sum::<usize>();
+        assert_eq!((whiskers > 0, trace.beyond > 0, plot.callout.is_some()), (missed, missed, missed), "{what}");
+        let alert = app.palette.alert;
+        let red = |rect: egui::Rect| circles(&h, rect).iter().any(|c| c.fill == alert || c.stroke.color == alert);
+        assert_eq!((red(app.regions.profile), red(app.regions.trace.unwrap()), red(deviation_toggle(&h))), (missed, missed, missed), "{what}: in alert");
+        let tag = trace.worst.clone().unwrap();
+        let color = crate::ui_tests::painted_text_colors(&h).into_iter().find(|t| t.0 == tag).expect("the tag").1;
+        assert_eq!(color == alert, missed, "{what}: the tag");
+    };
+    check(Row::Search(search), Some(Attention::Missed), "the search");
+    check(Row::Run(ended_on), Some(Attention::Missed), "the fit it ended on");
+    check(Row::Run(earlier), None, "an earlier fit");
+    let app = h.state_mut();
+    std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().searches.last_mut().unwrap()).outcome.cancelled = true;
+    app.projects.touch();
+    let mut check = |row: Row, attention: Option<Attention>, what: &str| {
+        h.state_mut().select_run(row);
+        h.run_steps(4);
+        let app = h.state();
+        assert_eq!(app.attention(), attention, "{what}");
+        assert_eq!((app.trace.drawn.beyond, app.main_plot.drawn.callout.is_some()), (0, false), "{what}");
+    };
+    check(Row::Run(ended_on), None, "the fit a cancelled search ended on");
+    check(Row::Search(search), Some(Attention::Cancelled), "a cancelled search");
 }
 
 /// The trace on its own tab has no line of its own under the title row's:

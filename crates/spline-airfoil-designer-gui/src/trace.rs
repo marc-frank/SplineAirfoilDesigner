@@ -197,6 +197,9 @@ pub struct TraceFacts {
     /// does.
     pub live: bool,
     pub corridor: Corridor,
+    /// Whether a stem beyond the corridor is a miss: the profile's
+    /// ([`crate::plots::ProfileFacts::missed`]).
+    pub missed: bool,
     /// The data's rounding (the report's "Data rounding").
     pub rounding: Option<f64>,
     /// Each junction's chip, in chain order: the profile's.
@@ -1583,12 +1586,12 @@ impl Trace {
             }
         }
         // The stems in view, in station order, with their x. Alert marks a
-        // miss of a run that has ended: a step of a running fit needs
-        // nothing of the user, nor does the one a fit was cancelled at, so
-        // its stems beyond the corridor stay pencil, clipped at the edge,
-        // with no wash.
+        // miss: a step of a running fit needs nothing of the user, nor does
+        // the one a fit was cancelled at or an earlier fit of a search, so
+        // their stems beyond the corridor stay pencil, with no wash, a
+        // step's clipped at the edge.
         let limit = if let Corridor::Max(t) = facts.corridor { Some(t) } else { None };
-        let beyond = |d: f64| !step && limit.is_some_and(|t| !keeps_within(d.abs(), t));
+        let beyond = |d: f64| facts.missed && limit.is_some_and(|t| !keeps_within(d.abs(), t));
         let (lo, hi) = (area.left() - 1.0, area.right() + 1.0);
         let measured = if m.deviation.len() == m.station.len() { m.order.as_slice() } else { &[] };
         let stems: Vec<(usize, f32, f64)> = measured

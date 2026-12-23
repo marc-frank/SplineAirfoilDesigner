@@ -13,6 +13,7 @@ use spline_airfoil_designer::models::ToleranceMetric;
 use crate::app::{App, Command, WorstZoom};
 use crate::menu::{self, Menu};
 use crate::plots::{MainPlot, ProfileFacts, Swatch, WorstPoint};
+use crate::runs::Attention;
 use crate::trace::{Channel, Corridor, Probe, State, Trace, TraceFacts};
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
@@ -685,7 +686,7 @@ impl App {
             Some(t) => Corridor::Max(t),
             None => Corridor::None,
         };
-        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
+        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), missed: profile.missed, junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
         facts.rounding = self.stored_outline().map(|o| spline_airfoil_designer::analysis::precision_floor_in_chords(o.precision, o.chord_frame().length));
         match state {
@@ -1003,8 +1004,7 @@ impl App {
     /// junctions' chips, whose chord its chord line is, the worst point and
     /// the points selected in the Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
-        let step = self.fitting() || self.fit().is_some_and(|f| f.cancelled);
-        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), step, ..Default::default() };
+        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), ..Default::default() };
         let zoomed = self.zoomed_to_worst();
         facts.on_curve_chord = !self.fitting() && self.shown().is_some_and(|run| run.aligned_to() == Some(spline_airfoil_designer::project::AlignTo::Curve));
         let points = self.main_plot.data().len();
@@ -1043,6 +1043,7 @@ impl App {
         if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return facts;
         }
+        facts.missed = self.attention() == Some(Attention::Missed);
         let run = self.reported_run().map(|(_, r)| r);
         let Some(fit) = self.fit() else { return facts };
         let Some(report) = fit.report.as_ref() else { return facts };
@@ -1057,9 +1058,9 @@ impl App {
         // The worst point: always on a miss, else with the deviation; none
         // of a mix.
         if let Some(i) = report.worst_point.filter(|&i| i < points && !self.shows_mix()) {
-            // The profile's one tolerance (see `profile_tolerance`), which
-            // judges no step a cancelled fit stopped at.
-            let beyond = !step && tolerance.is_some_and(|t| !keeps_within(report.max_deviation, t));
+            // The profile's one tolerance (see `profile_tolerance`), where
+            // the run missed it.
+            let beyond = facts.missed && tolerance.is_some_and(|t| !keeps_within(report.max_deviation, t));
             let md = deviation_text(report.max_deviation, tolerance);
             let callout = match tolerance {
                 Some(t) => {

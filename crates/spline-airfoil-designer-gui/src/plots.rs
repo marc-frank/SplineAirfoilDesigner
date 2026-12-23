@@ -1271,9 +1271,10 @@ pub struct ProfileFacts {
     /// The shown run is aligned to its curve: its chord line is the curve's,
     /// not the data's.
     pub on_curve_chord: bool,
-    /// The curve is a step, of a running fit or the one a cancelled fit
-    /// stopped at: no result, so no whisker is a miss.
-    pub step: bool,
+    /// The run needs the user for a tolerance missed, as its lamp in the
+    /// report says ([`crate::app::App::attention`]): only then is a whisker
+    /// or the worst point beyond the tolerance a miss.
+    pub missed: bool,
 }
 
 /// The data point farthest from the curve.
@@ -2114,7 +2115,7 @@ impl MainPlot {
             drawn.layers.push("comb");
         }
         // 3. Deviation: whiskers in pencil, and in alert, thicker with a
-        // larger tip, beyond the tolerance of a fit that has ended. The side
+        // larger tip, beyond a tolerance the run missed. The side
         // is the tip: a dot for a point outside the curve, a ring for one
         // inside.
         let deviation_scale = if self.deviation_auto {
@@ -2123,7 +2124,7 @@ impl MainPlot {
             Some(self.deviation_scale)
         };
         if let (true, Some(feet), Some(factor)) = (self.deviation_shown(), &self.feet, deviation_scale) {
-            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length().filter(|_| !facts.step)) {
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length().filter(|_| facts.missed)) {
                 paint_deviation(c, p, &d);
                 #[cfg(test)]
                 { drawn.deviation = Some(d); }
