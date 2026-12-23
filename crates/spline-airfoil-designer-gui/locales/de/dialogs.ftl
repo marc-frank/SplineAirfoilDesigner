@@ -138,7 +138,7 @@ dialogs-writing-splines =
 dialogs-project-leaves = „Abbrechen“ lässt das Projekt unverändert.
 dialogs-save-leaves = „Abbrechen“ lässt { $name } unverändert.
 dialogs-splines-leave-none = Bei „Abbrechen“ wird keine der Dateien gespeichert.
-dialogs-splines-leave-written = Bei „Abbrechen“ bleiben die bereits geschriebenen Dateien erhalten.
+dialogs-splines-leave-written = Bei „Abbrechen“ bleiben die geschriebenen Dateien erhalten.
 dialogs-percent = { $percent } %
 
 ## Angepasstes Profil speichern
@@ -179,8 +179,8 @@ dialogs-naca-type-digits = Die Ziffern sind die Wölbung, ihre Rücklage und die
 dialogs-naca-flat = NACA { $code }: keine Dicke und keine Wölbung, eine gerade Linie entlang der Sehne.
 dialogs-naca-camber-line = NACA { $code }: keine Dicke, nur die Skelettlinie mit { $camber } % Wölbung bei { $position } % der Profiltiefe.
 dialogs-naca-symmetric = NACA { $code }: symmetrisch, { $thickness } % Dicke.
-dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % Dicke. Ohne Wölbung hat die Ziffer der Wölbungsrücklage keine Wirkung.
-dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % Dicke. Eine Wölbung von { $camber } % erfordert als zweite Ziffer eine 1 bis 9.
+dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % Dicke. Ohne Wölbung hat die zweite Ziffer keine Wirkung.
+dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % Dicke. Für { $camber } % Wölbung muss die zweite Ziffer 1 bis 9 sein.
 dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position } % der Profiltiefe, { $thickness } % Dicke.
 
 ## CAD exportieren
