@@ -17508,14 +17508,21 @@ fn fitted(count: usize) -> Harness<'static, App> {
 fn a_narrow_trace_keeps_its_worst_point_tag() {
     let mut h = fitted(12);
     for (w, ht, zoom) in [(540.0, 1400.0, 1.0), (400.0, 2000.0, 1.0), (1100.0, 1800.0, 2.0), (1500.0, 950.0, 3.0)] {
+        // The frame that takes a new zoom sets the window's size itself.
         h.ctx.set_zoom_factor(zoom);
+        h.run_steps(1);
         h.set_size(egui::vec2(w, ht));
         h.run_steps(4);
-        assert!(h.state().fit().is_some(), "{w} x {ht} at zoom {zoom}");
+        assert_eq!(h.ctx.content_rect().size(), egui::vec2(w, ht), "at zoom {zoom}");
+        let trace = h.state().regions.trace.expect("the trace under the profile");
+        let drawn = &h.state().trace.drawn;
+        let (tag, text) = (drawn.worst_tag.expect("the tag"), drawn.worst.clone().unwrap());
+        assert!(painted_texts(&h).contains(&text), "{text:?} at {w} x {ht}, zoom {zoom}");
+        // At 400 the trace has less room than the tag is wide.
+        assert_eq!(trace.width() < tag.width(), w == 400.0, "{tag:?} {trace:?}");
+        assert!(tag.top() >= trace.top() && tag.bottom() <= trace.bottom() && tag.right() <= trace.right(), "{tag:?} in {trace:?}");
+        assert!(tag.left() >= trace.left() || w == 400.0, "{tag:?} in {trace:?}");
     }
-    h.ctx.set_zoom_factor(1.0);
-    h.set_size(egui::vec2(1500.0, 950.0));
-    h.run_steps(3);
 }
 
 /// A run whose curve has a point that is not a number (a fit that
@@ -17539,7 +17546,9 @@ fn a_run_with_a_point_that_is_not_a_number_is_shown() {
             h.state_mut().select_run(row);
         }
         h.run_steps(4);
-        assert!(h.state().fit().is_some(), "the run is shown, comb {comb}");
+        let (trace, profile) = (&h.state().trace.drawn, &h.state().main_plot.drawn);
+        assert!(trace.stems + trace.bands > 0 && trace.curvature_points > 0, "the trace draws both channels, comb {comb}");
+        assert_eq!(profile.layers.contains(&"comb"), comb, "{:?}", profile.layers);
     }
 }
 
