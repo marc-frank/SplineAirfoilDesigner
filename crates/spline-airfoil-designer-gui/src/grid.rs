@@ -1612,24 +1612,21 @@ pub(crate) struct List<R> {
 }
 
 impl<R: RowKey> List<R> {
-    /// The list of `rows`; `compared` says which of them count for whether
-    /// a column's cells differ.
-    pub fn new(spec: &Spec, rows: Vec<(R, Cells)>, tokens: BTreeMap<usize, String>, compared: impl Fn(&R) -> bool) -> Self {
+    /// The list of `rows`; `compared` says which of them (by place) count
+    /// for whether a column's cells differ: a filled one from the filled one
+    /// before it, blank ones left out.
+    pub fn new(spec: &Spec, rows: Vec<(R, Cells)>, tokens: BTreeMap<usize, String>, compared: impl Fn(usize, &R) -> bool) -> Self {
         let order: Vec<R> = rows.iter().map(|(id, _)| *id).collect();
         let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         // In one pass along the rows (each row's cells are together).
         let mut differs = vec![false; spec.columns];
-        let mut before: Option<&Cells> = None;
+        let mut before: Vec<Option<&str>> = vec![None; spec.columns];
         let mut counted = 0;
-        for (row, cells) in &rows {
-            let compared = compared(row);
-            for (c, (_, text)) in cells.iter().enumerate() {
-                differs[c] |= compared && before.is_some_and(|b| b[c].1 != *text);
+        for (_, (_, cells)) in rows.iter().enumerate().filter(|(i, (row, _))| compared(*i, row)) {
+            for (c, (_, text)) in cells.iter().enumerate().filter(|(_, cell)| cell.0 != Cell::Blank) {
+                differs[c] |= before[c].replace(text).is_some_and(|b| b != text);
             }
-            if compared {
-                before = Some(cells);
-                counted += 1;
-            }
+            counted += 1;
         }
         List {
             rows,

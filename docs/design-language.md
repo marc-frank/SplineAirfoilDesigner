@@ -1484,9 +1484,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   name is Columns as a whole; a column of the table is a column, and the
   menu that shows and hides them is Shown columns, so the Runs menu has
   no two entries of one name. Rows that agree in every run
-  shown are pencil, rows that differ ink; Only differences, in the
-  corner, hides the first (kept) where at least two runs are listed: one
-  run, or airfoils' rows alone, differ from nothing and keep every row.
+  shown are pencil, rows that differ ink. A closed airfoil is compared by
+  what its row says, an open one not, as its runs are listed; a blank
+  cell differs from nothing. Only differences, in the
+  corner, hides the first (kept) where at least two runs or closed
+  airfoils are listed: one differs from nothing and keeps every row.
   Where it hides every row, "These runs do not differ in the columns
   shown." stands in their place, in pencil.
   The run numbers stand in the head row and have no name among the heads:
