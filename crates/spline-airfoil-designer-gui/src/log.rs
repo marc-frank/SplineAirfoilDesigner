@@ -120,12 +120,10 @@ pub(crate) fn kept_columns_view(store: &crate::store::Store) -> bool {
 /// A row of the run table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowKind {
-    /// A run of its own.
+    /// A run, of its own or of an open search.
     Run,
     /// A tolerance search, its runs shown below it when open.
     Search { open: bool },
-    /// A run of an open search.
-    InSearch,
     /// An airfoil, its runs and searches shown below it (in the Columns
     /// view, after it) when open; `runs`: it has runs to open to.
     Airfoil { open: bool, runs: bool },
@@ -833,7 +831,7 @@ impl App {
                     push(built, entry, kind, depth);
                     if open {
                         for (fit, _) in inside {
-                            push(built, fit, RowKind::InSearch, depth + 1);
+                            push(built, fit, RowKind::Run, depth + 1);
                         }
                     } else if !inside.is_empty() {
                         built.closed.push((built.rows.len() - 1, inside.into_iter().map(|((id, _, _, lamp), _)| (id, lamp)).collect()));
@@ -1103,13 +1101,12 @@ impl App {
         self.explorer.grid.reveal = true;
         // What it needs, and where it stands among them.
         let what = match (row, lamp) {
-            (Row::Search(s), Attention::Missed) => i18n::tf("runlog-search-missed", &[("search", s.into())]),
-            (Row::Search(s), _) => i18n::tf("runlog-search-attention", &[("search", s.into())]),
+            (Row::Search(s), _) => i18n::tf("runlog-search-missed", &[("search", s.into())]),
             (Row::Run(n), Attention::Missed) => i18n::tf("runlog-run-missed", &[("run", n.into())]),
             (Row::Run(n), Attention::NotConverged) => i18n::tf("runlog-run-not-converged", &[("run", n.into())]),
             (Row::Run(n), Attention::Failed) => i18n::tf("runlog-run-failed", &[("run", n.into())]),
-            (Row::Run(n), _) => i18n::tf("runlog-run-attention", &[("run", n.into())]),
-            (Row::Airfoil(_), _) => i18n::t("runlog-airfoil-attention"),
+            // F8 stops at no cancelled run and at no airfoil's row.
+            _ => return,
         };
         let number = table.walk.iter().position(|w| (w.0, w.1) == (place, sub)).map_or(0, |k| k + 1);
         if !self.fitting() {

@@ -322,13 +322,11 @@ actions-crashed-unwritten = An error stopped the app, and changes that were not 
 
 actions-compared-run = run { $number }
 actions-compared-search = search { $number }
-actions-compared-airfoil = airfoil
 actions-compared-cancelled = { $name }, cancelled
-# $kind: run, search or airfoil; $deviation: the max deviation, or none.
+# $kind: run or search; $deviation: the max deviation, or none.
 actions-compared-tip =
     { $kind ->
         [search] Search { $number }
-        [airfoil] Airfoil
        *[run] Run { $number }
     }: { $counts } control points{ $deviation ->
         [none] {""}

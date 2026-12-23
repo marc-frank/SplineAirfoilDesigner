@@ -103,23 +103,16 @@ fn holds(row: Row, run: &Run) -> bool {
     }
 }
 
-/// A row's name: "run 9410", "search 3".
-fn row_name(row: Row) -> String {
-    match row {
-        Row::Run(n) => i18n::tf("actions-compared-run", &[("number", n.to_string().into())]),
-        Row::Search(s) => i18n::tf("actions-compared-search", &[("number", s.to_string().into())]),
-        Row::Airfoil(_) => i18n::t("actions-compared-airfoil"),
-    }
-}
-
-/// A row's kind and number, for a message that names it at the start of a
-/// sentence ("Run 9410: ...").
-fn row_kind(row: Row) -> (&'static str, String) {
-    match row {
-        Row::Run(n) => ("run", n.to_string()),
-        Row::Search(s) => ("search", s.to_string()),
-        Row::Airfoil(_) => ("airfoil", String::new()),
-    }
+/// A compared row as a message names it: its kind and number at the start
+/// of a sentence ("Run 9410: ..."), and its name ("run 9410", "search 3").
+/// `None` for an airfoil's row, which is not compared.
+fn said(row: Row) -> Option<(&'static str, u32, String)> {
+    let (kind, id, number) = match row {
+        Row::Run(n) => ("run", "actions-compared-run", n),
+        Row::Search(s) => ("search", "actions-compared-search", s),
+        Row::Airfoil(_) => return None,
+    };
+    Some((kind, number, i18n::tf(id, &[("number", number.to_string().into())])))
 }
 
 impl App {
@@ -187,18 +180,16 @@ impl App {
         let frame = self.chord_on_screen();
         let mut drawn = vec![];
         for &(_, row) in &candidates {
-            let Some(run) = self.run_of_row(row) else { continue };
-            let name = row_name(row);
+            let (Some(run), Some((kind, n, name))) = (self.run_of_row(row), said(row)) else { continue };
             let label = if run.result.cancelled { i18n::tf("actions-compared-cancelled", &[("name", name.as_str().into())]) } else { name.clone() };
             let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
             // A mix was fitted to no points: it has no deviation to say.
             let deviation = run.result.report.as_ref().filter(|_| !run.is_mix()).map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
-            let (kind, n) = row_kind(row);
             let tooltip = i18n::tf(
                 "actions-compared-tip",
                 &[
                     ("kind", kind.into()),
-                    ("number", n.into()),
+                    ("number", n.to_string().into()),
                     ("counts", crate::sidebar::count_text(&counts).into()),
                     ("deviation", deviation.into()),
                 ],
@@ -368,7 +359,7 @@ mod i18n_tests {
     use crate::i18n::{Locale, ThreadLocale};
 
     fn comparing(drawn: &[u32], total: usize, others: usize, near: Option<u32>) -> Comparing {
-        let rows = drawn.iter().map(|&n| (Row::Run(n), row_name(Row::Run(n)))).collect();
+        let rows = drawn.iter().map(|&n| (Row::Run(n), said(Row::Run(n)).unwrap().2)).collect();
         Comparing { rows, total, other_airfoils: others, near, ..Default::default() }
     }
 
@@ -391,7 +382,7 @@ mod i18n_tests {
             c.title_tooltip(),
             "Drawn beside it: run 2, run 3 and run 24, the first 3 in the log. 1,200 selected runs are of other airfoils and are not drawn."
         );
-        assert_eq!(row_name(Row::Search(3)), "search 3");
+        assert_eq!(said(Row::Search(3)), Some(("search", 3, "search 3".to_string())));
         let tip = |kind: &str, deviation: &str| {
             i18n::tf("actions-compared-tip", &[("kind", kind.into()), ("number", "9".into()), ("counts", "2 × 11".into()), ("deviation", deviation.into())])
         };
@@ -432,6 +423,6 @@ mod i18n_tests {
         let _de = ThreadLocale::new(Locale::De);
         let c = comparing(&[2, 3, 24], 3, 0, Some(1));
         assert_eq!(c.title_words().unwrap().0, ", verglichen mit Lauf 2, Lauf 3 und Lauf 24");
-        assert_eq!(row_name(Row::Search(3)), "Suche 3");
+        assert_eq!(said(Row::Search(3)).unwrap().2, "Suche 3");
     }
 }
