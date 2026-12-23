@@ -205,9 +205,11 @@ fn search(
 /// with it a degree, whose Bezier fit keeps every point within the
 /// tolerance. A fit of `count` control points a section has the degree
 /// `count - 1`, and its own chain: what the end conditions need and what a
-/// section's points determine are of the degree. The counts it can try are
-/// those from the fewest on for which every section takes exactly the
-/// count.
+/// section's points determine are of the degree. Every section takes the
+/// count: a section at a corner with too few points for it is fitted to
+/// points added to its own ([`Chain`]). The counts it can try are those from
+/// the fewest on that the end conditions allow and that are fewer than the
+/// points of every section without a corner, and of the longest section.
 pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData, monitor: &mut dyn Monitor) -> Result<RawResult> {
     let tolerance = options.tolerance.unwrap_or(0.0);
     if !tolerance.is_finite() || tolerance <= 0.0 {
@@ -216,12 +218,11 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
     let at = |count: usize| -> Option<Chain> {
         let bezier = SplineConfig { degree: count.checked_sub(1)?, num_control_points: count, ..config.clone() }.validated().ok()?;
         let chain = Chain::new(&bezier, options, airfoil).ok()?;
-        let fits = chain.too_short().is_none() && chain.fewest() <= count && count <= chain.most() && chain.counts(count).iter().all(|&n| n == count);
-        fits.then_some(chain)
+        (chain.too_short().is_none() && chain.fewest() <= count).then_some(chain)
     };
-    // Of the sections as the chain fits them: with an inserted junction's
-    // point, which they end on.
-    let most = airfoil.joined_sections().iter().map(Vec::len).max().unwrap_or(0);
+    // One fewer than the points of the longest section, as the chain fits
+    // it: with an inserted junction's point, which it ends on.
+    let most = airfoil.joined_sections().iter().map(Vec::len).max().unwrap_or(0).saturating_sub(1);
     let Some(low) = (2..=most).find(|&count| at(count).is_some()) else {
         bail!("{}", crate::i18n::t("core-search-bezier-too-few"));
     };
