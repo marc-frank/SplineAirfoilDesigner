@@ -16,6 +16,7 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as 
 use spline_airfoil_designer::analysis::{jump_text, resolved_deviation};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
+use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
 use spline_airfoil_designer::geometry::{ChordFrame, Place};
 use spline_airfoil_designer::{BSpline, Vec2};
 
@@ -647,9 +648,9 @@ impl Measured {
         m.axis = axis_of(&curve_samples(&stations, &curves), leading_on_curves(&curves, &stations));
         m.junctions = stations.junctions();
         if curvature && points_on && quantity == 0 {
-            use spline_airfoil_designer::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
-            m.extrema = curvature_extrema(&curves).into_iter().map(|(k, u, kappa)| (k, stations.station(k, u), kappa * m.unit)).collect();
-            m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
+            let profile = CurvatureProfile::of(&curves);
+            m.extrema = profile.extrema().into_iter().map(|(k, u, kappa)| (k, stations.station(k, u), kappa * m.unit)).collect();
+            m.inflections = profile.inflections().into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
         }
         if curvature {
             m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord.length)).collect();

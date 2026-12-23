@@ -342,10 +342,11 @@ impl Fit {
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();
         let out = PyDict::new(py);
-        let fairness = diagnostics::fairness(&curves);
+        let profile = diagnostics::CurvatureProfile::of(&curves);
+        let fairness = profile.fairness();
         out.set_item("max_curvature", fairness.max_curvature)?;
         out.set_item("curvature_extrema", fairness.curvature_extrema)?;
-        out.set_item("inflections", diagnostics::curvature_inflections(&curves).len())?;
+        out.set_item("inflections", profile.inflections().len())?;
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);

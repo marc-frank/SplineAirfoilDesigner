@@ -15,6 +15,7 @@ use spline_airfoil_designer::geometry::{Chord, ChordFrame};
 use spline_airfoil_designer::bspline_varpro::airfoil::outline_size;
 use spline_airfoil_designer::bspline_varpro::basis::{distinct, linspace};
 use spline_airfoil_designer::bspline_varpro::curve::right_normal;
+use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
 use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::axes;
@@ -1792,11 +1793,13 @@ impl MainPlot {
 
     /// The curvature points: extrema and inflections, when shown.
     pub fn refresh_extrema(&mut self) {
-        use spline_airfoil_designer::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
-        let on = self.show_extrema && !self.curves.is_empty();
-        let place = |s: usize, u: f64| (s, self.curves[s].point(u));
-        self.extrema = if on { curvature_extrema(&self.curves).into_iter().map(|(s, u, _)| place(s, u)).collect() } else { vec![] };
-        self.inflections = if on { curvature_inflections(&self.curves).into_iter().map(|(s, u)| place(s, u)).collect() } else { vec![] };
+        (self.extrema, self.inflections) = (vec![], vec![]);
+        if self.show_extrema && !self.curves.is_empty() {
+            let profile = CurvatureProfile::of(&self.curves);
+            let place = |s: usize, u: f64| (s, self.curves[s].point(u));
+            self.extrema = profile.extrema().into_iter().map(|(s, u, _)| place(s, u)).collect();
+            self.inflections = profile.inflections().into_iter().map(|(s, u)| place(s, u)).collect();
+        }
     }
 
     pub fn refresh_knots(&mut self) {
