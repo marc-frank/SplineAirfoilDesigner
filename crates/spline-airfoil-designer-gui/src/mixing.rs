@@ -363,6 +363,15 @@ impl MixState {
     }
 }
 
+/// A store taken back or again ([`App::take_stored`]): the airfoil and the
+/// run of its mix, what it was, and of one added or deleted where the mix
+/// went, in words.
+struct Taken {
+    place: (AirfoilKey, u32),
+    kind: StoreKind,
+    words: Option<String>,
+}
+
 /// What the project's runs say of the groups, as of a stamp.
 struct Index {
     stamp: u64,
@@ -1277,7 +1286,7 @@ impl App {
             // replaced: restored, it would claim the new ones.
             self.forget_deleted_of(key);
         }
-        self.mix_run_put(key, number);
+        self.mix_runs_put(&[(key, number)]);
         self.refresh_mix();
         let (name, run) = (("name", name.into()), ("run", number.into()));
         match refused {
@@ -1338,20 +1347,19 @@ impl App {
         }
     }
 
-    /// What follows a mix put in the project as run `number` of airfoil
-    /// `key`, as a fit added ([`App::add_run`]): the project modified, the
-    /// log following the run, the selection kept to what the project
-    /// holds, the run shown again where its airfoil is on screen (its
-    /// outline may be new).
-    fn mix_run_put(&mut self, key: AirfoilKey, number: u32) {
+    /// What follows mixes put in the project at `places`, each the airfoil
+    /// and the number of its run, as a fit added ([`App::add_run`]): the
+    /// project modified, the log following the last of them, the selection
+    /// kept to what the project holds, and the last of the airfoil on
+    /// screen shown again (its outline may be new).
+    fn mix_runs_put(&mut self, places: &[(AirfoilKey, u32)]) {
         self.projects.changed();
-        self.explorer.follow.added(number);
+        places.iter().for_each(|&(_, number)| self.explorer.follow.added(number));
         self.retain_selection();
+        let shown = places.iter().rev().find(|&&(key, _)| self.projects.of_current(key));
         // (A running fit keeps the screen.)
-        if self.projects.of_current(key) && !self.fitting() {
-            if let Some(run) = self.projects.run(number).cloned() {
-                self.show_run(&run);
-            }
+        if let Some(run) = shown.filter(|_| !self.fitting()).and_then(|&(_, number)| self.projects.run(number)).cloned() {
+            self.show_run(&run);
         }
         self.explorer.forget_points();
         self.refresh_comparison();
@@ -1470,7 +1478,7 @@ impl App {
                 Ok(step) => {
                     let (key, copy) = step.place();
                     app.store_taken(step);
-                    app.mix_run_put(key, copy);
+                    app.mix_runs_put(&[(key, copy)]);
                     app.load_mix(copy);
                     app.mix.duplicated = true;
                     app.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", copy.into())]));
@@ -1863,19 +1871,29 @@ impl App {
 
     /// Takes the stores at `range` back (`back`, the last first) or again;
     /// the status line says of a mix added or deleted where it went, of
-    /// several deleted how many, and why one could not be.
+    /// several deleted how many, and why one could not be. What follows a
+    /// change of the project is done after them all, not for each.
     fn take_stores(&mut self, range: Range<usize>, back: bool) {
-        let places: Vec<usize> = if back { range.rev().collect() } else { range.collect() };
+        let stores: Vec<usize> = if back { range.rev().collect() } else { range.collect() };
         let (mut said, mut deleted, mut failed) = (None, 0, None);
-        for i in places {
+        let mut places = Vec::new();
+        for i in stores {
             match self.take_stored(i, back) {
-                Ok(Some((kind, words))) => {
+                Ok(Some(Taken { place, kind, words })) => {
+                    places.push(place);
                     deleted += usize::from(kind == StoreKind::Deleted);
-                    said = Some(words);
+                    said = words.or(said);
                 }
                 Ok(None) => {}
                 Err(why) => failed = failed.or(Some(why)),
             }
+        }
+        let (put, out): (Vec<_>, Vec<_>) = places.into_iter().partition(|&(_, number)| self.projects.run(number).is_some());
+        if !out.is_empty() {
+            self.rows_taken_out();
+        }
+        if !put.is_empty() {
+            self.mix_runs_put(&put);
         }
         match (failed, said) {
             (Some(why), _) => self.fail(why),
@@ -1889,13 +1907,13 @@ impl App {
     }
 
     /// Takes what a step stored or deleted ([`MixState::stores`]) back
-    /// (`back`) or again: what it was and where the mix went, in words, of
-    /// one added or deleted. Where the project changed so that it cannot
-    /// ([`StoreStep::refusal`]), or runs deleted from the mix's airfoil
-    /// can still be restored to it and the step would put other points
-    /// under them, the project stays as it is, and why:
+    /// (`back`) or again, in the project alone: what follows is for the
+    /// caller ([`Self::take_stores`]). Where the project changed so that it
+    /// cannot ([`StoreStep::refusal`]), or runs deleted from the mix's
+    /// airfoil can still be restored to it and the step would put other
+    /// points under them, the project stays as it is, and why:
     /// the step is passed, so the steps before it stay within reach.
-    fn take_stored(&mut self, i: usize, back: bool) -> Result<Option<(StoreKind, String)>, String> {
+    fn take_stored(&mut self, i: usize, back: bool) -> Result<Option<Taken>, String> {
         let (Some(Some(step)), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return Ok(None) };
         let (key, number) = step.place();
         let deleted = || {
@@ -1917,12 +1935,7 @@ impl App {
             (StoreKind::Updated, _) => None,
         };
         let words = said.map(|id| i18n::tf(id, &[("name", step.name().into()), ("run", number.into())]));
-        if self.projects.run(number).is_some() {
-            self.mix_run_put(key, number);
-        } else {
-            self.rows_taken_out();
-        }
-        Ok(words.map(|words| (kind, words)))
+        Ok(Some(Taken { place: (key, number), kind, words }))
     }
 
     /// Puts a step of the history back, brought up to date with the
