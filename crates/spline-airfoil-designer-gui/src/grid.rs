@@ -185,6 +185,9 @@ pub(crate) struct Grid<R> {
     /// the end of that click, not a click that opens the drop-down again,
     /// and until then the table keeps its rows ([`Self::filters_listed`]).
     pub closed_by_press: Option<usize>,
+    /// Room kept free right of the cells, between them and the bar down the
+    /// right, for a control that floats beside them.
+    pub strip: f32,
     /// Offsets a scroll bar of the table asked for: sideways, down.
     pub scroll_to: [Option<f32>; 2],
     /// The row under the pointer on the last frame.
@@ -238,6 +241,7 @@ impl<R: RowKey> Grid<R> {
             sections: Vec::new(),
             shaded: None,
             closed_by_press: None,
+            strip: 0.0,
             scroll_to: [None, None],
             hovered_row: None,
             menu_row: None,
@@ -669,13 +673,14 @@ impl<R: RowKey> Grid<R> {
 
     /// Where the parts of the rows' view are in `area`: the gutter, the
     /// pinned Run and Airfoil columns and the other columns under their
-    /// heads, the overview ruler at the right. Paints their grounds.
+    /// heads, the overview ruler at the right, before it [`Self::strip`].
+    /// Paints their grounds.
     pub fn lay(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, inset: RunInset, profiles: bool) -> Laid {
         let (pinned, rest) = self.shown_columns();
         self.begin_heads();
         // The heads on one line each where all the columns have the room so.
         let all = |w: &Widths| size::GUTTER + pinned.iter().chain(&rest).map(|&c| w.width[c]).sum::<f32>() + size::SCROLL_BAR;
-        let widths = Some(self.widths(ui, list, inset, profiles, true)).filter(|w| all(w) <= area.width());
+        let widths = Some(self.widths(ui, list, inset, profiles, true)).filter(|w| all(w) <= area.width() - self.strip);
         let widths = widths.unwrap_or_else(|| self.widths(ui, list, inset, profiles, false));
         let pinned_width = size::GUTTER + pinned.iter().map(|&c| widths.width[c]).sum::<f32>();
         let mut lefts = vec![0.0];
@@ -690,15 +695,16 @@ impl<R: RowKey> Grid<R> {
         self.names = egui::vec2(0.0, HEAD);
         let mut bars = [false; 2];
         for _ in 0..2 {
-            bars[0] = content.x > body.width() - pinned_width - if bars[1] { size::SCROLL_BAR } else { 0.0 };
+            bars[0] = content.x > body.width() - pinned_width - self.strip - if bars[1] { size::SCROLL_BAR } else { 0.0 };
             bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
         }
-        let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
+        let right = (body.right() - self.strip - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
         let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
         let pinned_rect = Rect::from_min_max(body.min, egui::pos2((body.left() + pinned_width).min(right), bottom));
         let viewport = Rect::from_min_max(egui::pos2(pinned_rect.right(), body.top()), egui::pos2(right, bottom));
         let rows_rect = Rect::from_min_max(body.min, viewport.max);
-        Laid { widths, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect }
+        let strip = Rect::from_min_max(viewport.right_top(), egui::pos2(right + self.strip, body.bottom()));
+        Laid { widths, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect }
     }
 
     /// Before a frame's heads are drawn: where they were is forgotten.
@@ -729,7 +735,7 @@ impl<R: RowKey> Grid<R> {
     /// The rows under their heads, as `laid`. Only the rows in view are
     /// drawn.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &Laid, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
-        let Laid { widths, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
+        let Laid { widths, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
         let (area, head, body, content, bars, pinned_rect, viewport, rows_rect) = (*area, *head, *body, *content, *bars, *pinned_rect, *viewport, *rows_rect);
         let Draw { list, selected, shown, linked, reveal, scroll } = draw;
         let w = |c: usize| widths.width[c];
@@ -766,7 +772,7 @@ impl<R: RowKey> Grid<R> {
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let spec = self.spec;
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
-            scroll_pinned(ui, area, viewport);
+            scroll_pinned(ui, area, viewport, strip.right());
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
             let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
@@ -935,7 +941,7 @@ impl<R: RowKey> Grid<R> {
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         // The scroll bars: the ruler down the right, a bar along the bottom.
         if bars[1] {
-            let track = Rect::from_min_max(viewport.right_top(), egui::pos2(body.right(), viewport.bottom()));
+            let track = Rect::from_min_max(egui::pos2(body.right() - size::SCROLL_BAR, viewport.top()), egui::pos2(body.right(), viewport.bottom()));
             let marks = list.ruler_marks(selected, shown, widgets::thumb_track(track, false).height());
             if let Some(to) = widgets::overview_ruler(ui, p, grid.with("ruler"), track, offset.y, viewport.height(), rows, ROW, &marks) {
                 self.scroll_to[1] = Some(to);
@@ -1736,6 +1742,9 @@ pub(crate) trait Look<R> {
 /// Where a table's parts are in its box.
 pub(crate) struct Laid {
     pub widths: Rc<Widths>,
+    /// [`Grid::strip`], beside the rows and the bar under them: as tall
+    /// whether they have one or not.
+    pub strip: Rect,
     pinned: Vec<usize>,
     rest: Vec<usize>,
     /// Where each of `rest` begins, and the last ends.
@@ -2180,11 +2189,12 @@ pub(crate) fn name_cell(ui: &Ui, spec: &Spec, id: egui::Id, rect: Rect, clip: Re
     Some(if unused { response.on_hover_text(i18n::s(spec.texts.unused_tip)) } else { response })
 }
 
-/// Headers and pinned names sit outside the cells' ScrollArea. Forward
-/// both axes there, leaving input over the cells to the ScrollArea itself.
-pub(crate) fn scroll_pinned(ui: &mut Ui, area: Rect, viewport: Rect) {
+/// Headers, pinned names and the strip that ends at `right` ([`Grid::strip`])
+/// sit outside the cells' ScrollArea. Forward both axes there, leaving input
+/// over the cells to the ScrollArea itself.
+pub(crate) fn scroll_pinned(ui: &mut Ui, area: Rect, viewport: Rect, right: f32) {
     let over = |r| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
-    if over(Rect::from_min_max(area.min, viewport.max)) && !over(viewport) {
+    if over(Rect::from_min_max(area.min, egui::pos2(right, viewport.bottom()))) && !over(viewport) {
         let delta = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
         if delta != egui::Vec2::ZERO {
             ui.scroll_with_delta_animation(delta, egui::style::ScrollAnimation::none());

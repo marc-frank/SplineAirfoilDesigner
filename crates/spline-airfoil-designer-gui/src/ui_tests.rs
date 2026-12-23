@@ -13906,8 +13906,8 @@ fn the_log_takes_the_keys_back_and_gives_them_to_tokens_and_heads() {
 }
 
 /// Runs appended below the rows in view are counted by the round button at
-/// the middle of the rows' foot (the owner's request of 2026-12-10, in place
-/// of a ribbon across it), its tooltip and name saying how many, and the
+/// the right end of the rows' foot (the owner's request of 2026-12-10, in
+/// place of a ribbon across it; beside the rows since review finding 353), its tooltip and name saying how many, and the
 /// view keeps its place (as it did,
 /// the_run_table_pages_and_follows_the_runs_plot); scrolled to, they leave
 /// the count; a click on the button, or Ctrl+End, shows them.
@@ -13928,7 +13928,7 @@ fn new_runs_below_are_counted_by_the_round_button() {
     let at = button(&h).expect("the round button");
     let rows = h.state().explorer.grid.table_rect;
     assert_eq!(at.width(), crate::theme::size::CONTROL_HEIGHT);
-    assert!((at.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{at:?} at the middle of {rows:?}");
+    assert!(at.right() < rows.right() - crate::theme::size::SCROLL_BAR && at.right() > rows.right() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{at:?} at the right end of {rows:?}");
     assert!(at.bottom() < rows.bottom() && at.bottom() > rows.bottom() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{at:?} at the foot of {rows:?}");
     shot(&mut h, "log_new_runs_below");
     // Scrolled down a little: fewer below.
@@ -13999,7 +13999,7 @@ fn scroll_runs(h: &mut Harness<'static, App>, offset: f32) {
 /// While a batch adds runs the log follows them, as a chat follows its
 /// answer (Logbook section 7.4, While fitting): each new run's row comes
 /// into view as it is added; a scroll away from it stops that and the view
-/// stays where the user put it, and a round button at the middle of the
+/// stays where the user put it, and a round button at the right end of the
 /// rows' foot counts what comes below; the button, or a scroll back to the end,
 /// follows again. The batch over, new runs leave the view where it is.
 #[test]
@@ -14041,7 +14041,7 @@ fn the_log_follows_a_batchs_runs() {
     assert!(rects_of(&h, "3 new runs below. Ctrl+End shows them").len() == 1, "its tooltip and name count them");
     let button = follow_button(&h).expect("the round button");
     let rows = h.state().explorer.grid.table_rect;
-    assert!(button.bottom() < rows.bottom() && (button.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{button:?} at the middle of the foot of {rows:?}");
+    assert!(button.bottom() < rows.bottom() && button.right() > rows.right() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{button:?} at the right end of the foot of {rows:?}");
     assert_eq!(button.width(), crate::theme::size::CONTROL_HEIGHT);
     shot(&mut h, "log_scrolled_away_from_a_batch");
     // The button: the newest in view again, followed, and the keys with

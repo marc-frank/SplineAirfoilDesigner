@@ -1290,33 +1290,37 @@ impl App {
         }
     }
 
-    /// The round button of the runs `area` shows (Logbook section 7.4,
-    /// While fitting), at the middle of its foot (in the Columns view, of
-    /// its right edge): shown while new runs are past the view's end or a
-    /// batch's newest run, followed, is scrolled out of view (`away`, the
-    /// arrow pointing to it). Its arrow points the way to them, its tooltip
-    /// says how many new runs there are (`new_runs_text`), or else
+    /// The round button of the log's runs (Logbook section 7.4, While
+    /// fitting), in the strip the table keeps free beside them for it, so
+    /// that it covers no cell: at the foot (in the Columns view, in the
+    /// middle). `strip` is the room this frame was laid with; the frame
+    /// after the button is first asked for has it. Shown while new runs are
+    /// past the view's end or a batch's newest run, followed, is scrolled
+    /// out of view (`away`, the arrow pointing to it). Its arrow points the
+    /// way to them, its tooltip says how many new runs there are (`new_runs_text`), or else
     /// `FOLLOW_TIP`. A click brings them into view: following again where
     /// the newest run is away, else to the end (`end`, as Ctrl+End); the
     /// count cleared and the keys back with the log. Where the newest run
     /// is away the other way (the sort puts it above, or left), the button
     /// is for it alone: the follow tip, and the runs below stay counted,
     /// the button showing them once the newest is in view.
-    fn new_runs_button(&mut self, ui: &mut Ui, p: &Palette, id: egui::Id, area: Rect, columns: bool, away: Option<Glyph>, end: f32) {
+    fn new_runs_button(&mut self, ui: &mut Ui, p: &Palette, id: egui::Id, strip: Rect, columns: bool, away: Option<Glyph>, end: f32) {
         let ahead = if columns { Glyph::ArrowRight } else { Glyph::ArrowDown };
         let toward = away.is_none_or(|glyph| glyph == ahead);
         let unseen = toward && !self.explorer.unseen.is_empty();
-        if away.is_none() && !unseen {
-            return;
-        }
-        // In a box too short (narrow) for the inset, nearer its edge.
         let side = size::CONTROL_HEIGHT;
-        if area.width() < side || area.height() < side {
+        let shows = (away.is_some() || unseen) && strip.height() >= side;
+        let room = if shows { side + 2.0 * size::CONTROL_GAP } else { 0.0 };
+        if self.explorer.grid.strip != room {
+            self.explorer.grid.strip = room;
+            ui.ctx().request_repaint();
+        }
+        if !shows || strip.width() < side {
             return;
         }
-        let room = if columns { area.width() } else { area.height() };
-        let inset = size::INSET.min((room - side) / 2.0) + side / 2.0;
-        let centre = if columns { egui::pos2(area.right() - inset, area.center().y) } else { egui::pos2(area.center().x, area.bottom() - inset) };
+        // In a box too short for the inset, nearer its foot.
+        let inset = size::INSET.min((strip.height() - side) / 2.0) + side / 2.0;
+        let centre = egui::pos2(strip.center().x, if columns { strip.center().y } else { strip.bottom() - inset });
         let tip = if unseen { new_runs_text(&self.explorer.unseen, columns) } else { i18n::t("runlog-follow-tip") };
         if widgets::round_icon_button(ui, p, id, centre.round(), away.unwrap_or(ahead), &tip).clicked() {
             if away.is_some() {
@@ -2055,11 +2059,11 @@ impl App {
             all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table, &mut menu);
         }
         // New runs below the view, or a batch's newest run scrolled away
-        // from: the round button at the middle of the foot, its arrow
-        // pointing to them, shows them (and follows again).
+        // from: the round button beside the rows' foot, its arrow pointing
+        // to them, shows them (and follows again).
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
         let glyph = away.map(|i| if (i as f32) * ROW < at { Glyph::ArrowUp } else { Glyph::ArrowDown });
-        self.new_runs_button(ui, &p, grid.with("follow"), laid.rows_rect, false, glyph, laid.end());
+        self.new_runs_button(ui, &p, grid.with("follow"), laid.strip, false, glyph, laid.end());
         self.table_asked(ui, &p, grid, &drawn, table, menu, all);
         drawn.rest
     }
@@ -2129,11 +2133,10 @@ impl App {
             all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table, &mut menu);
         }
         // New runs to the right of the view, or a batch's newest run
-        // scrolled away from: the round button at the middle of the right
-        // edge.
+        // scrolled away from: the round button at the right of the columns.
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
         let glyph = away.map(|i| if lefts[i] < at { Glyph::ArrowLeft } else { Glyph::ArrowRight });
-        self.new_runs_button(ui, &p, grid.with("follow"), viewport, true, glyph, (content.x - viewport.width()).max(0.0));
+        self.new_runs_button(ui, &p, grid.with("follow"), laid.strip, true, glyph, (content.x - viewport.width()).max(0.0));
         self.table_asked(ui, &p, grid, &drawn, table, menu, all);
         drawn.rest
     }

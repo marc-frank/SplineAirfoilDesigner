@@ -1049,7 +1049,7 @@ pub fn popover_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool
     icon_button(ui, p, glyph, IconLook { open, beside, ..IconLook::action(enabled) }, name, tooltip)
 }
 
-/// A round icon button that floats over a list at `centre` (the log's,
+/// A round icon button that floats beside a list's cells at `centre` (the log's,
 /// that brings the newest run back into view): a 26 circle on the frame in
 /// a rule border, the glyph in ink; raised under the pointer, `selected`
 /// pressed; with the keys the colour of its border shows them
