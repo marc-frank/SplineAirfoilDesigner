@@ -51,6 +51,8 @@ In the browser:
   as... elsewhere. The browser finishes a save in its own time; when it
   does, the save counts for the project it was of, as it was when the save
   began, whatever the page shows by then.
+- The tab shows the window's title: the project's name, with an asterisk
+  while it is not saved.
 - File > Export runs as Parquet is not in the browser version's menu: the
   page leaves the Parquet writer out (it is desktop code, as is the Python
   module's `runs_table`).

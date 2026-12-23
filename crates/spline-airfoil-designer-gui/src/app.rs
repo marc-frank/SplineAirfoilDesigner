@@ -1897,6 +1897,10 @@ impl eframe::App for App {
         widgets::click_takes_keys(&ctx);
         let title = self.title();
         if self.title_set.as_ref() != Some(&title) {
+            // eframe sets no title in the browser.
+            #[cfg(target_arch = "wasm32")]
+            crate::web::set_title(&title);
+            #[cfg(not(target_arch = "wasm32"))]
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title_set = Some(title);
         }
