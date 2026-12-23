@@ -3263,9 +3263,12 @@ fn adjusting_notes_what_is_gone() {
 fn mix_selected_airfoils_from_the_log() {
     let (mut h, keys) = three_airfoils();
     h.run_steps(2);
-    let run_0012 = h.state().projects.runs().iter().find(|r| r.airfoil == keys[1]).unwrap().number;
+    let runs_of = |h: &Harness<'static, App>, key: AirfoilKey| h.state().projects.runs().iter().filter(|r| r.airfoil == key).map(|r| r.number).collect::<Vec<_>>();
+    // The older of the two fits of naca2412.
+    let older = runs_of(&h, keys[0])[0];
+    assert!(older < runs_of(&h, keys[0])[1]);
     assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("Select airfoils or runs in the log first"));
-    h.state_mut().projects.selected = [Row::Airfoil(keys[0]), Row::Run(run_0012), Row::Airfoil(keys[2])].into_iter().collect();
+    h.state_mut().projects.selected = [Row::Run(older), Row::Airfoil(keys[1]), Row::Airfoil(keys[2])].into_iter().collect();
     h.run_steps(2);
     menu_item(&mut h, "Runs", "Mix selected airfoils");
     let app = h.state();
@@ -3273,8 +3276,8 @@ fn mix_selected_airfoils_from_the_log() {
     let mut chosen: Vec<_> = app.mix.chosen.iter().map(|c| c.airfoil).collect();
     chosen.sort();
     assert_eq!(chosen, keys);
-    let i = app.mix.chosen.iter().position(|c| c.airfoil == keys[1]).unwrap();
-    assert_eq!(app.mix.chosen[i].run, Some(run_0012), "the selected run");
+    let i = app.mix.chosen.iter().position(|c| c.airfoil == keys[0]).unwrap();
+    assert_eq!((app.mix.chosen[i].run, app.mix_fit(i)), (Some(older), Some(older)), "the selected run, not the newest");
     assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
     assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
     // The two that are, not the three selected (review finding 619).
@@ -3286,8 +3289,39 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("The selected airfoils have no fits to mix yet: fit them first"));
 }
 
-/// A mix holds as many airfoils as are selected: the unfitted join it
-/// left out of the mix, in the log's order.
+/// The spline group mixed is the one most of the selected airfoils have a
+/// fit of, though the project has more airfoils with fits of another: of a
+/// selected run's airfoil only that run counts.
+#[test]
+fn mix_selected_airfoils_takes_the_group_most_of_them_have() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().on_fit();
+    finish(&mut h);
+    // Every airfoil has a fit of 2 sections; naca0012 and naca4415 get one
+    // of 3 as well.
+    h.state_mut().settings.sections.value.set(3);
+    let selected: Vec<Row> = [keys[1], keys[2]]
+        .into_iter()
+        .map(|key| {
+            h.state_mut().switch_airfoil(key);
+            h.state_mut().on_fit();
+            finish(&mut h);
+            Row::Run(h.state().projects.runs().iter().map(|r| r.number).max().unwrap())
+        })
+        .collect();
+    h.state_mut().projects.selected = selected.iter().copied().chain([Row::Airfoil(keys[0])]).collect();
+    h.state_mut().mix_selected_airfoils();
+    h.run_steps(2);
+    let app = h.state();
+    assert_eq!(app.mix_groups()[0].0.sections, 2, "the project's first group");
+    assert_eq!(app.mix_group().map(|g| g.sections), Some(3));
+    let mixed: Vec<Row> = (0..3).filter_map(|i| app.mix_fit(i)).map(Row::Run).collect();
+    assert_eq!(mixed.len(), 2, "naca2412 has no fit of it");
+    assert!(selected.iter().all(|row| mixed.contains(row)), "{mixed:?} of {selected:?}");
+}
+
+/// A mix holds as many airfoils as are selected, in the log's order as it
+/// is sorted: the unfitted join it left out of the mix.
 #[test]
 fn mixing_many_selected_airfoils() {
     let codes = ["0006", "0008", "0009", "0010", "0012", "0015", "0018", "1408", "1410", "1412", "2408", "2410", "2412", "2415", "4412"];
@@ -3298,15 +3332,19 @@ fn mixing_many_selected_airfoils() {
     let rows = keys[..3].iter().map(|&k| Row::Airfoil(k)).collect();
     h.state_mut().delete_rows(&rows, false);
     h.run_steps(2);
-    let order = h.state_mut().airfoils_in_log_order();
     let unfitted: Vec<_> = keys[..3].to_vec();
-    assert!(order.iter().take(3).all(|k| unfitted.contains(k)), "the unfitted first in the log");
+    // The log sorted by the airfoils' names, the last first.
+    let project = h.state_mut().airfoils_in_log_order();
+    h.state_mut().explorer.grid.sort = (AIRFOIL_COLUMN, false);
+    h.run_steps(2);
+    let order = h.state_mut().airfoils_in_log_order();
+    assert!(order != project && order != keys, "sorted the other way");
     h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
     h.state_mut().mix_selected_airfoils();
     h.run_steps(2);
     let app = h.state();
     let chosen: Vec<_> = app.mix.chosen.iter().map(|c| c.airfoil).collect();
-    assert_eq!(chosen.len(), codes.len());
+    assert_eq!(chosen, order);
     assert_eq!(app.mix_active().len(), codes.len() - unfitted.len());
     assert!(app.mix_active().iter().all(|(i, _)| !unfitted.contains(&chosen[*i])));
     let g = app.mix_group().unwrap();
