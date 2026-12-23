@@ -1193,7 +1193,9 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
     h.state_mut().on_cancel();
     h.run_steps(2);
     if h.state().fitting() {
-        assert!(h.query_by_label_contains("of 36 runs are fitted. Cancelling stops the others; the runs fitted so far are kept.").is_some());
+        // One run is fitted, any other number are.
+        let asked = ["is", "are"].map(|verb| format!("of 36 runs {verb} fitted. Cancelling stops the others; the runs fitted so far are kept."));
+        assert!(asked.iter().any(|text| h.query_by_label_contains(text).is_some()));
         shot(&mut h, "fit_all_sweep_asked");
     }
     h.state_mut().dialog = None;

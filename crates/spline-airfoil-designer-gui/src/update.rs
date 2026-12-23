@@ -235,7 +235,7 @@ fn said(tool: &str, status: ExitStatus, stderr: &[u8]) -> String {
         return line;
     }
     // One stopped by a signal has no code.
-    let code = status.code().map_or_else(|| "none".into(), |c| i18n::FluentValue::from(c));
+    let code = ExitStatus::code(&status).map_or_else(|| "none".into(), |c| i18n::FluentValue::from(c));
     i18n::tf("fitting-update-tool-failed", &[("tool", tool.into()), ("code", code)])
 }
 
