@@ -585,6 +585,8 @@ pub mod size {
     pub const TIP_DOT: f32 = 4.0;
     pub const TIP_RING: f32 = 5.0;
     pub const EXTREMUM_DOT: f32 = 5.0;
+    /// The maxima of the report's shape chart.
+    pub const MAXIMUM_DOT: f32 = 5.0;
     pub const INFLECTION_RING: f32 = 6.0;
     pub const RUN_DOT: f32 = 4.0;
     pub const MARKED_RING: f32 = 9.0;
