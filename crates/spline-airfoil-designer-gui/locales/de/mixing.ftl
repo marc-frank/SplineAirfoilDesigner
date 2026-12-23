@@ -54,7 +54,7 @@ mixing-plan-kept = Lauf { $run } bleibt, wie er war: Eine Mischung braucht zwei 
 # Die Mischung ist so im Projekt: die Zeile am Fuß der Spalte, nach einem Haken.
 mixing-in-project = Im Projekt als Lauf { $run }, { $name }
 mixing-show-in-project = Im Projekt zeigen
-mixing-show-in-project-tip = Lauf { $run } in der Anpassung zeigen, seine Zeile im Projekt-Explorer ausgewählt
+mixing-show-in-project-tip = Lauf { $run } in der Anpassung zeigen, seine Zeile im Laufprotokoll ausgewählt
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # Anpassen > Alle Profile anpassen geht auch in der Mischung; Strg+Eingabe (Spline anpassen) nur in der Anpassung.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Anpassen > Alle Profile anpassen)
@@ -163,6 +163,8 @@ mixing-view-columns-tip = Transponierte Tabelle mit einer Spalte je Mischung (P;
 mixing-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Mischungen gleich sind
 mixing-no-differences = Diese Mischungen unterscheiden sich in den angezeigten Spalten nicht.
 mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
+# In Ansicht, anstelle des Eintrags für das Laufprotokoll.
+mixing-menu-mixes = Mis&chungen
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
 mixing-head-mix = Mischung
@@ -313,7 +315,7 @@ mixing-adjust-why-open = Diese Mischung ist auf dem Blatt
 mixing-menu-new = Neue &Mischung
 mixing-menu-duplicate-selected = Mischung dup&lizieren
 mixing-duplicate-why = Zuerst eine Mischung in der Liste auswählen
-mixing-select-first = Zuerst Profile oder Läufe in der Liste auswählen
+mixing-select-first = Zuerst Profile oder Läufe im Laufprotokoll auswählen
 mixing-selected-no-fits = Die ausgewählten Profile haben noch keine Anpassungen zum Mischen: zuerst anpassen
 mixing-status-mixing =
     { $count ->

@@ -53,7 +53,7 @@ mixing-plan-kept = Run { $run } stays as it was: a mix needs two airfoils
 # The mix is in the project as it is: the line at the column's foot, after a check.
 mixing-in-project = In the project as run { $run }, { $name }
 mixing-show-in-project = Show in project
-mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the project explorer
+mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the run log
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
 # Fit > Fit all airfoils works in Mixing too; Ctrl+Enter (Fit spline) is a key of Fitting only.
 mixing-why-no-fits = No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)
@@ -159,6 +159,8 @@ mixing-view-columns-tip = Pivoted table with one column per mix (P; press P agai
 mixing-only-differences-tip = Hide the rows that say the same for every mix shown
 mixing-no-differences = These mixes do not differ in the columns shown.
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
+# In View, in place of the run log's item.
+mixing-menu-mixes = Mi&xes
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.
 mixing-head-mix = Mix

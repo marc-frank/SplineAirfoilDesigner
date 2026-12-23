@@ -847,7 +847,7 @@ impl App {
         self.before = self.settings.clone();
     }
 
-    /// Shows or hides the project explorer; kept between sessions.
+    /// Shows or hides the run log, or the mixes in Mixing; kept between sessions.
     pub fn set_explorer_visible(&mut self, visible: bool) {
         self.explorer_visible = visible;
         self.store.set_bool("panels/explorer", visible);
@@ -1649,7 +1649,7 @@ impl App {
             .rule()
             .act(s("menu-sidebar"), "Ctrl+B", move |app, _| app.set_sidebar_visible(!sidebar))
             .check(sidebar)
-            .act(s("menu-explorer"), "Ctrl+Shift+E", move |app, _| app.set_explorer_visible(!explorer))
+            .act(s(if mixing { "mixing-menu-mixes" } else { "menu-log" }), "Ctrl+Shift+E", move |app, _| app.set_explorer_visible(!explorer))
             .check(explorer)
             .submenu(s("menu-trace"), trace)
             // Where the window is too narrow for it, the choice is kept for a

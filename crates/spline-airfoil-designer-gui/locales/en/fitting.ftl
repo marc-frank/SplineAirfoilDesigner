@@ -8,7 +8,6 @@
 # What a copied message is, in its own cell.
 fitting-msg-problem = problem
 fitting-msg-error = error
-fitting-msg-show-explorer = Show the project explorer (Ctrl+Shift+E)
 # The message log icon, for screen readers.
 fitting-msg-messages = Messages
 fitting-msg-errors-only = Errors only

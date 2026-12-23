@@ -34,12 +34,12 @@ What SplineAirfoilDesigner does, feature by feature. The
   the project's runs along any column.
 - **Zoom and pan** the profile and trace with the mouse. Turn the main
   wheel to zoom about the pointer. Use the thumb wheel to pan sideways
-  or scroll across the Project Explorer.
+  or scroll across the run log.
 - **Inspect a point** by clicking or tapping it in the profile, the trace
   or the Points table. All three mark it. Ctrl+C copies the selected values.
   Click blank space or press Esc to clear the selection.
 - **Projects**: every fit is kept as a run in a `.splineairfoil` file
-  (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the explorer filters, sorts
+  (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the run log filters, sorts
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
   compare in one table, which File > Export runs as Parquet writes as a data

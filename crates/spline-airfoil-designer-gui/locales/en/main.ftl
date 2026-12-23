@@ -61,7 +61,7 @@ menu-reset-column-order = Reset column &order
 
 menu-fit-report = &Fit report
 menu-sidebar = &Sidebar
-menu-explorer = Project &explorer
+menu-log = Run &log
 menu-trace = Tr&ace
 menu-report-column = &Report column
 menu-trace-deviation = &Deviation
@@ -241,10 +241,11 @@ report-log-x-tip = Logarithmic horizontal axis, linear vertical axis
 report-log-y-tip = Linear horizontal axis, logarithmic vertical axis
 report-log-both-tip = Logarithmic scale on both axes
 
-## Project explorer / Run log
+## Run log
 
 log-clear-filters-tip = Clear filter text, tokens, and column filters
-log-hide = Hide the project explorer (Ctrl+Shift+E)
+log-hide = Hide the run log (Ctrl+Shift+E)
+log-show = Show the run log (Ctrl+Shift+E)
 log-copy-runs-tip = Copy selected runs with column headers as tab-separated text (Ctrl+C)
 log-delete-runs-tip = Delete selected runs (Delete). Use Edit > Restore deleted runs to undo.
 log-view-rows-tip = Table with one row per run (R; press P to pivot to Columns)
@@ -308,7 +309,7 @@ keys-undo = Undo fit settings change
 keys-redo = Redo fit settings change
 keys-fit-report = Open Fit report
 keys-toggle-sidebar = Show or hide the sidebar
-keys-toggle-explorer = Show or hide the project explorer
+keys-toggle-log = Show or hide the run log, or in Mixing the mixes
 keys-mode-fitting = Show the fitting view
 keys-mode-mixing = Show the mixing view
 keys-focus-plots = Move keyboard focus to the profile, then the trace

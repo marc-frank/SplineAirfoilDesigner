@@ -73,7 +73,7 @@ with maturin and tested with pytest. The release workflow runs it too.
 |---|---|
 | [`bspline-varpro`](../crates/bspline-varpro) | The fitting library: knots and basis, variable projection, Levenberg-Marquardt, tolerance search, free knots, diagnostics, airfoil helpers, STEP/IGES/DXF export. No GUI. |
 | [`spline-airfoil-designer`](../crates/spline-airfoil-designer) | The application core: airfoil and spline files, section splitting, fit settings, the VarPro and Direct LSQ adapters, the fit report, project files, spline file naming, optimizer logs, the runs table (the log's columns) and its Parquet export. |
-| [`spline-airfoil-designer-gui`](../crates/spline-airfoil-designer-gui) | The desktop application (egui): sidebar, plots, explorer, dialogs. |
+| [`spline-airfoil-designer-gui`](../crates/spline-airfoil-designer-gui) | The desktop application (egui): sidebar, plots, run log, dialogs. |
 | [`bspline-varpro-py`](../crates/bspline-varpro-py) | The Python module `bspline_varpro` (PyO3): reading, fitting, measuring and exporting from scripts and notebooks. |
 | [`spline-airfoil-designer-worker`](../crates/spline-airfoil-designer-worker) | The browser version's web worker, which runs its fits off the page's thread. |
 

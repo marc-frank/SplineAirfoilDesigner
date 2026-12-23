@@ -2015,13 +2015,41 @@ fn the_list_of_mixes_hides_as_the_log_does() {
     assert!(!h.state().explorer_visible && h.state().regions.log.is_none());
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some());
 
-    assert!(h.query_by_label("Show the project explorer").is_none(), "named for the mixes in Mixing");
+    assert!(h.query_by_label("Show the run log").is_none(), "named for the mixes in Mixing");
     h.get_by_label("Show the mixes").click();
     h.run_steps(3);
     assert!(h.state().explorer_visible && h.state().regions.log.is_some());
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
     h.run_steps(3);
     assert!(!h.state().explorer_visible);
+}
+
+/// The panel under the sheet has one name: the run log, and in Mixing the
+/// mixes. View's item, its access key in both languages, shows and hides
+/// it. Review finding 587.
+#[test]
+fn views_item_names_the_run_log_and_in_mixing_the_mixes() {
+    use crate::i18n::Language;
+    use egui::Key;
+    let mut h = three_mixed();
+    for (language, view, log, mixes) in [
+        (Language::English, Key::V, ("Run log", Key::L), ("Mixes", Key::X)),
+        (Language::German, Key::N, ("Laufprotokoll", Key::L), ("Mischungen", Key::C)),
+    ] {
+        crate::i18n::set_language(language);
+        for (mode, (name, letter)) in [(Mode::Fitting, log), (Mode::Mixing, mixes)] {
+            h.state_mut().set_mode(mode);
+            h.run_steps(3);
+            for shown in [false, true] {
+                key(&mut h, view, egui::Modifiers::ALT);
+                h.run_steps(2);
+                assert!(h.query_all_by_role_and_label(Role::Button, name).next().is_some(), "{language:?} {mode:?}: no {name}");
+                key(&mut h, letter, egui::Modifiers::NONE);
+                h.run_steps(3);
+                assert_eq!(h.state().explorer_visible, shown, "{language:?} {mode:?}: {letter:?}");
+            }
+        }
+    }
 }
 
 /// With the column hidden, the Add airfoil list the invitation opened

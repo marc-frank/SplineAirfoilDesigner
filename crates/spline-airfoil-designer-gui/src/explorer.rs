@@ -1,4 +1,4 @@
-//! The project explorer: the runs of the project in a filterable table,
+//! The run log: the runs of the project in a filterable table,
 //! their details, and the comparison plot of the shown runs.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -613,7 +613,7 @@ pub(crate) struct PointPlaces {
     searches: std::collections::HashMap<u32, Vec<usize>>,
 }
 
-/// View state of the explorer.
+/// View state of the run log.
 pub struct ExplorerState {
     /// The log's table: its filters, sort, columns and selection.
     pub(crate) grid: Grid<Row>,

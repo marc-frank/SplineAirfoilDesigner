@@ -1,4 +1,4 @@
-//! The run explorer's filter syntax, sort order, lamps and chart groups.
+//! The run log's filter syntax, sort order, lamps and chart groups.
 //! The columns themselves, and the cells of a run, are the application
 //! core's ([`spline_airfoil_designer::runs_table`]), which the Parquet export and the
 //! Python module share.
@@ -388,7 +388,7 @@ fn canonical(text: &str) -> Cow<'_, str> {
     english_cell(text).unwrap_or(Cow::Borrowed(text))
 }
 
-/// The explorer's filters: global terms and excluded cell texts per column.
+/// The run log's filters: global terms and excluded cell texts per column.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Filters {
     pub text: String,
