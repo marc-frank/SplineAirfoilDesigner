@@ -673,6 +673,14 @@ fn same_unnumbered(a: &str, b: &str) -> bool {
     unnumbered(a) == unnumbered(b)
 }
 
+/// The name the names of a stored mix's `sources` blend into by their
+/// weights ([`core::blend_name`]).
+fn blended(sources: &[MixSource]) -> String {
+    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+    let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
+    core::blend_name(&names, &weights)
+}
+
 /// The places of `chosen` among a stored mix's `sources`
 /// ([`Chosen::source`]): each source is one airfoil's.
 fn source_places<'a>(chosen: impl IntoIterator<Item = &'a Chosen>, sources: &[MixSource]) -> Vec<Option<usize>> {
@@ -1044,12 +1052,7 @@ impl App {
     /// as stored. Of a mix on the sheet that is its run, that is
     /// [`Self::mix_base_name`].
     fn run_base_name(&self, run: &Run) -> String {
-        let sources = run.mix.as_deref().unwrap_or_default();
-        self.base_name(|| {
-            let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-            let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
-            core::blend_name(&names, &weights)
-        })
+        self.base_name(|| blended(run.mix.as_deref().unwrap_or_default()))
     }
 
     /// The one the user typed, else `blended`; "New mix" without either.
@@ -1537,9 +1540,10 @@ impl App {
         self.mix.entry = Some(Entry { run: number, airfoil: run.airfoil });
         self.mix.index = None;
         self.refresh_mix();
-        // A blended name goes on blending; another is the user's.
+        // A name blended of the sources as stored goes on blending; another
+        // is the user's.
         let name = self.projects.airfoil_name(run.airfoil);
-        if !same_unnumbered(&self.blended_mix_name(), name) {
+        if !same_unnumbered(&blended(sources), name) {
             self.mix.name = name.to_string();
         }
     }
