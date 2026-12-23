@@ -418,6 +418,25 @@ fn restoring_names_the_searches_that_come_back() {
     assert_eq!((h.state().projects.runs().len(), h.state().projects.searches().len()), (runs, 1));
 }
 
+/// A column's name inside a sentence of the runs chart keeps its symbols:
+/// only the first letter turns lower case, and only of a plain word. Every
+/// column of the log. Review finding 607.
+#[test]
+fn a_columns_name_in_a_sentence_keeps_its_symbols() {
+    let mut h = three_fits();
+    for (k, column) in crate::runs::COLUMNS.iter().enumerate() {
+        let app = h.state_mut();
+        (app.explorer.x_axis, app.explorer.y_column) = (XAxis::Sorted, k);
+        app.explorer.forget_points();
+        app.refresh_comparison();
+        let name = crate::log::column_label(k);
+        let mut letters = name.chars();
+        let (first, second) = (letters.next().unwrap(), letters.next().unwrap());
+        let expected = if second.is_lowercase() { format!("{}{}", first.to_lowercase(), &name[first.len_utf8()..]) } else { name.to_string() };
+        assert_eq!(app.comparison.x_label, format!("Runs sorted by {expected}"), "{}", column.name);
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

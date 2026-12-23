@@ -479,17 +479,6 @@ pub(crate) fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) 
 const POINTS: &str = "points";
 const CONTROL_POINTS: &str = "control points";
 
-/// A column's name inside a sentence ("Runs sorted by max deviation"): in
-/// English lower case but for RMS ("RMS deviation"), in German as it is
-/// (its nouns keep their capitals).
-pub(crate) fn in_sentence(name: &str) -> String {
-    match i18n::active() {
-        i18n::Locale::De => name.to_string(),
-        _ if name.starts_with("RMS") => name.to_string(),
-        _ => name.to_lowercase(),
-    }
-}
-
 /// A setting as the runs chart compares it: a number by its value, else
 /// the text of its cell.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -1609,7 +1598,7 @@ impl App {
         let c = &mut self.comparison;
         c.x_label = match x_axis {
             XAxis::Column(xc) => crate::log::column_label(xc).into(),
-            XAxis::Sorted => i18n::tf("runlog-runs-sorted-by", &[("column", in_sentence(crate::log::column_label(yc)).into())]),
+            XAxis::Sorted => i18n::tf("runlog-runs-sorted-by", &[("column", i18n::clause(crate::log::column_label(yc)).into())]),
         };
         c.y_label = crate::log::column_label(yc).into();
         let x_log = matches!(x_axis, XAxis::Column(xc) if COLUMNS[xc].log);
@@ -1636,7 +1625,7 @@ impl App {
         };
         // Each point's tooltip, said when it is hovered, the y value as the
         // log's cell writes it.
-        let named = in_sentence(crate::log::column_label(yc));
+        let named = i18n::clause(crate::log::column_label(yc));
         // Each point's run as the project holds it.
         let runs: Vec<Option<&Run>> = xy.iter().map(|(number, _)| projects.run(*number)).collect();
         let cancelled: BTreeSet<usize> = runs.iter().enumerate().filter(|(_, r)| r.is_some_and(|r| r.result.cancelled)).map(|(i, _)| i).collect();
@@ -2042,16 +2031,5 @@ mod i18n_tests {
         }
         let _de = ThreadLocale::new(Locale::De);
         assert_eq!(three.restore_label(), "0 &gelöschte Läufe wiederherstellen");
-    }
-
-    #[test]
-    fn names_inside_sentences_keep_their_capitals_in_german() {
-        {
-            let _en = ThreadLocale::new(Locale::En);
-            assert_eq!(in_sentence("Max deviation"), "max deviation");
-            assert_eq!(in_sentence("RMS deviation"), "RMS deviation");
-        }
-        let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(in_sentence("Maximale Abweichung"), "Maximale Abweichung");
     }
 }

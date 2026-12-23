@@ -1163,7 +1163,7 @@ impl App {
         c.series = series;
         c.cancelled = runs.iter().enumerate().filter(|(_, r)| r.cancelled).map(|(i, _)| i).collect();
         c.airfoils = vec![profile; runs.len()];
-        let named = crate::explorer::in_sentence(&c.y_label);
+        let named = crate::i18n::clause(&c.y_label);
         let cancelled = if chart.opt.tolerance.is_some() { "runlog-chart-point-search-cancelled" } else { "runlog-chart-point-cancelled" };
         // As the log's cell writes it.
         let value = |rms: f64| crate::runs::COLUMNS[crate::runs::RMS_DEVIATION_COLUMN].text(&crate::runs::Cell::Float(rms));
