@@ -40,6 +40,12 @@ pub fn airfoil_of(file: &ProjectFile, key: AirfoilKey) -> Option<&Arc<ProjectAir
 }
 
 impl Profiles {
+    /// How many outlines are kept.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.kept.len()
+    }
+
     /// The outline of `airfoil`, drawn once and kept. An airfoil of another
     /// project, or put back by undo, is another airfoil: drawn anew.
     pub fn of(&mut self, airfoil: &Arc<ProjectAirfoil>) -> Outline {

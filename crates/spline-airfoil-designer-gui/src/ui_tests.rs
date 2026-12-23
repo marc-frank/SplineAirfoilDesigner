@@ -17392,6 +17392,33 @@ fn a_table_that_holds_copies_no_filter() {
     assert!(copied < 1000, "{copied} allocations for a list that holds");
 }
 
+/// The Airfoil column's drop-down draws the outlines of the rows in view
+/// and works out no others: a library has more airfoils than outlines are
+/// kept of, and all of them were asked for each frame.
+#[test]
+fn the_airfoil_drop_down_draws_only_what_is_in_view() {
+    let mut h = harness();
+    let airfoils = 200;
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    for k in 0..airfoils {
+        let mut outline = h.state().stored_outline().unwrap().clone();
+        (outline.name, outline.filename) = (format!("airfoil {k}"), format!("airfoil{k}"));
+        outline.coordinates[1].y += 1e-6 * f64::from(k + 1);
+        h.state_mut().projects.file.as_mut().unwrap().add_airfoil(outline);
+    }
+    h.state_mut().projects.touch();
+    h.run_steps(3);
+    let before = h.state().explorer.outlines.len();
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
+    h.state_mut().explorer.grid.open_popup(crate::runs::AIRFOIL_COLUMN, head);
+    h.run_steps(4);
+    assert!(h.state().column_popup_open());
+    let rows = crate::theme::size::POPUP_VALUES;
+    let drawn = h.state().explorer.outlines.len() - before;
+    assert!((1..=rows + 2).contains(&drawn), "{drawn} outlines for a list of {rows} rows");
+}
+
 /// A sweep goes on while the main window is minimized or covered: eframe
 /// then calls `App::logic` alone, which follows the job, so the next fit
 /// starts and each run is added without a frame being drawn.
