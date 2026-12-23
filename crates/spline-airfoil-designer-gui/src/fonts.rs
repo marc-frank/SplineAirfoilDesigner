@@ -44,8 +44,8 @@ pub fn install(ctx: &egui::Context) {
 }
 
 /// The width of `text` laid out in `font`.
-pub fn layout_width(ui: &egui::Ui, text: &str, font: &FontId) -> f32 {
-    ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x
+pub fn layout_width(ctx: &egui::Context, text: &str, font: &FontId) -> f32 {
+    ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), egui::Color32::PLACEHOLDER)).size().x
 }
 
 /// How far under the middle of a text's box in `font` the line it stands
