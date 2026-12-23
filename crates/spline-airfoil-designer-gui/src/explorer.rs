@@ -1443,14 +1443,39 @@ impl App {
         self.refresh_comparison();
     }
 
+    /// Gives the stored mixes among the airfoils `keys`, just restored, a
+    /// free name where another airfoil has theirs by now: the project names
+    /// no two mixes alike, as it names a new one. The names given. (Airfoils
+    /// read from files may share a name.)
+    fn name_restored_mixes(&mut self, keys: &[AirfoilKey]) -> Vec<String> {
+        let mut named = Vec::new();
+        for &key in keys {
+            // Its mix is restored with it, or was deleted before it.
+            let deleted = self.projects.deleted.iter().flat_map(|d| &d.runs);
+            let Some(mix) = self.projects.file.iter().flat_map(|f| &f.runs).chain(deleted).find(|r| r.airfoil == key && r.is_mix()) else { continue };
+            let name = self.projects.airfoil_name(key);
+            if !self.projects.airfoils().iter().any(|a| a.key != key && a.outline.display_name() == name) {
+                continue;
+            }
+            let free = self.free_name_of(name, mix, Some(key));
+            let Some(airfoil) = self.projects.file.as_mut().and_then(|f| f.airfoils.iter_mut().find(|a| a.key == key)) else { continue };
+            let outline = &mut Arc::make_mut(airfoil).outline;
+            (outline.name, outline.filename) = (free.clone(), String::new());
+            named.push(free);
+        }
+        named
+    }
+
     /// Brings back what the latest deletion took away, each item to its
     /// place by its number, and selects what the log lists of it, the
-    /// folders that hold it opened.
+    /// folders that hold it opened. A stored mix whose name another airfoil
+    /// has by now takes a free one.
     pub fn restore_deleted_runs(&mut self) {
         let (Some(batch), Some(file)) = (self.projects.deleted.pop(), self.projects.file.as_mut()) else { return };
         let k = batch.runs.len();
         self.projects.selected.clear();
         let airfoil = batch.airfoils.first().map(|a| (a.key, a.outline.display_name().to_string()));
+        let airfoils: Vec<AirfoilKey> = batch.airfoils.iter().map(|a| a.key).collect();
         for airfoil in batch.airfoils {
             insert_by(&mut file.airfoils, airfoil, |a| a.key);
         }
@@ -1471,6 +1496,7 @@ impl App {
                 Arc::make_mut(&mut file.searches[i]).ended_on = Some(fit);
             }
         }
+        let named = self.name_restored_mixes(&airfoils);
         self.projects.changed();
         // The folders that hold what came back open, so that the log lists
         // it; a row the filters hide leaves the selection (19.17.3).
@@ -1485,7 +1511,11 @@ impl App {
             // A removed airfoil is back on screen.
             Some((key, name)) => {
                 self.switch_airfoil(key);
-                self.set_status(i18n::tf("runlog-restored-airfoil", &[("name", name.into()), ("runs", k.into())]));
+                let mut status = i18n::tf("runlog-restored-airfoil", &[("name", name.into()), ("runs", k.into())]);
+                if !named.is_empty() {
+                    status = i18n::tf("runlog-restored-renamed", &[("status", status.into()), ("names", i18n::and_list(&named).into()), ("count", i18n::count(named.len()))]);
+                }
+                self.set_status(status);
             }
             None => {
                 self.show_restored();

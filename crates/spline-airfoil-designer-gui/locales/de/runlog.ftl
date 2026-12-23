@@ -130,6 +130,11 @@ runlog-restored-airfoil = { $runs ->
         [one] { $name } und seinen Lauf wiederhergestellt
        *[other] { $name } und seine { $runs } Läufe wiederhergestellt
     }
+# Nach der Zeile darüber ($status), wo die Namen gespeicherter Mischungen vergeben waren: die Namen, die sie jetzt haben.
+runlog-restored-renamed = { $status }. Umbenannt in { $names }, da { $count ->
+        [one] ein anderes Profil den alten Namen hat
+       *[other] andere Profile die alten Namen haben
+    }
 runlog-restored-runs = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
