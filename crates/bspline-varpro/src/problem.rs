@@ -31,7 +31,7 @@ use std::cell::RefCell;
 use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{
-    derivatives_of, energy_rows, energy_rule, find_span, nonempty_spans, num_control_points, span_energy_rows, validate_knots, SparseRows,
+    energy_rows, energy_rule, find_span, nonempty_spans, num_control_points, span_energy_rows, validate_knots, with_derivatives, SparseRows,
 };
 use crate::chain::{chain_data, chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, Junction};
@@ -684,6 +684,15 @@ impl VarProProblem {
             (span + 1).saturating_sub(p).max(p + 1)..=(span + p).min(n - 1)
         };
 
+        // The knots of each free section with one of its interior knots the
+        // variable, a copy per knot.
+        let seeds: Vec<Vec<Vec<Dual>>> = (0..sections)
+            .map(|s| match first_column[s] {
+                Some(_) => (p + 1..num_control_points(&self.knots[s], p)).map(|knot| seeded(&self.knots[s], knot)).collect(),
+                None => vec![],
+            })
+            .collect();
+
         let solution = self.solve(u, theta);
         let total = self.total_controls();
         let x = DMatrix::from_fn(total, 2, |i, k| solution.p[(i, k)] - self.center[k]);
@@ -700,8 +709,7 @@ impl VarProProblem {
             let local = local.clamp(0.0, 1.0);
             let span = find_span(&self.knots[s], p, local);
             for knot in near(s, span) {
-                let ders = derivatives_of(&seeded(&self.knots[s], knot), p, span, Dual::from(local), 0);
-                let values: Vec<f64> = ders[..width].iter().map(|v| v.d).collect();
+                let values: Vec<f64> = with_derivatives(&seeds[s][knot - p - 1], p, span, Dual::from(local), 0, |ders| ders.iter().map(|v| v.d).collect());
                 dn[column_of(s, knot).unwrap()].push((j, self.constraints.offsets()[s] + span - p, values));
             }
         }
@@ -711,7 +719,7 @@ impl VarProProblem {
             for (s, &(scale, mut row)) in self.fairing_sections.iter().enumerate().filter(|(s, _)| first_column[*s].is_some()) {
                 for span in nonempty_spans(&self.knots[s], p) {
                     for knot in near(s, span) {
-                        let rows = span_energy_rows(&seeded(&self.knots[s], knot), p, span, 2, &rule);
+                        let rows = span_energy_rows(&seeds[s][knot - p - 1], p, span, 2, &rule);
                         let column = column_of(s, knot).unwrap();
                         for (q, chunk) in rows.chunks_exact(width).enumerate() {
                             dr[column].push((row + q, self.constraints.offsets()[s] + span - p, chunk.iter().map(|v| scale * v.d).collect()));
