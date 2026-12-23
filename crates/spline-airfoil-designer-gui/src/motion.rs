@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, Event, MouseWheelSource, MouseWheelUnit, RawInput, ViewportId};
+use eframe::egui::{self, emath::TSTransform, Event, MouseWheelSource, MouseWheelUnit, RawInput, ViewportId};
 
 /// Stage time constants as fractions of the configured duration `T`:
 /// at 350 ms scrolling, `τ_rise = 35 ms` and `τ_decay = 140 ms`;
@@ -149,6 +149,7 @@ struct ScrollMotion {
 /// Register after platform wheel normalization (`windows_wheel::install`).
 pub fn install(ctx: &egui::Context, scroll_ms: u64) {
     ctx.add_plugin(ScrollMotion { scroll_ms, viewports: HashMap::new() });
+    ctx.add_plugin(Entrances);
 }
 
 pub fn set_scroll_ms(ctx: &egui::Context, scroll_ms: u64) {
@@ -260,6 +261,183 @@ impl egui::Plugin for ScrollMotion {
                 vp.axes[1].clear();
             }
             vp.emitted = egui::Vec2::ZERO;
+        }
+    }
+}
+
+/// The time of a transition in seconds, and how often they were ended all
+/// at once ([`settle`]).
+#[derive(Clone, Copy, Default)]
+struct Transitions {
+    seconds: f64,
+    settled: u32,
+}
+
+fn transitions_id() -> egui::Id {
+    egui::Id::unique("transitions")
+}
+
+fn transitions(ctx: &egui::Context) -> Transitions {
+    ctx.data(|d| d.get_temp(transitions_id())).unwrap_or_default()
+}
+
+/// How long a transition takes: what is chosen, opened or shown moves to
+/// where it goes in this time, slowing down as it arrives. 0: at once.
+pub fn set_transition_ms(ctx: &egui::Context, ms: u64) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Transitions>(transitions_id()).seconds = ms as f64 / 1000.0);
+}
+
+/// Every transition is at its end: what is drawn next is drawn as it is
+/// (the colours changed, say).
+pub fn settle(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Transitions>(transitions_id()).settled += 1);
+}
+
+fn time(ctx: &egui::Context) -> f64 {
+    ctx.input(|i| i.time)
+}
+
+/// How much of the way, 0 to 1, what began to move at `start` for `seconds`
+/// has gone when the frame drawn now shows, slowing down as it arrives.
+/// Until it is there, the next frame follows this one.
+fn way(ctx: &egui::Context, start: f64, seconds: f64) -> f32 {
+    let t = (time(ctx) + ctx.input(|i| f64::from(i.predicted_dt)) - start) / seconds.max(f64::MIN_POSITIVE);
+    if t >= 1.0 {
+        return 1.0;
+    }
+    ctx.request_repaint();
+    egui::emath::easing::cubic_out(t.max(0.0) as f32)
+}
+
+/// How much longer than a control's a movement across a plot takes, which
+/// goes farther.
+const PLOT_SHARE: f64 = 1.5;
+
+/// How far a movement on a plot has gone, 0 to 1: it begins (`start`) where
+/// this is asked first.
+pub fn on_plot(ctx: &egui::Context, start: &mut Option<f64>) -> f32 {
+    let seconds = transitions(ctx).seconds * PLOT_SHARE;
+    way(ctx, *start.get_or_insert_with(|| time(ctx)), seconds)
+}
+
+/// What `id` has shown and is on its way to.
+#[derive(Clone)]
+struct Tween<T> {
+    key: u64,
+    from: T,
+    /// As it was drawn last.
+    at: T,
+    start: f64,
+    pass: u64,
+    settled: u32,
+}
+
+/// `to`, or a value on the way there from what `id` showed before: the way
+/// begins where `key` changes, not where `to` does, so what moves for
+/// another reason (a scroll, the window's size) is not followed late. What
+/// was not drawn in the pass before is at its place at once. `share`
+/// is of a transition's whole time.
+fn tween<T: Clone + Send + Sync + 'static>(ctx: &egui::Context, id: egui::Id, key: impl std::hash::Hash, to: T, share: f64, between: impl Fn(&T, &T, f32) -> T) -> T {
+    let Transitions { seconds, settled } = transitions(ctx);
+    let seconds = seconds * share;
+    if seconds <= 0.0 {
+        return to;
+    }
+    let key = {
+        use std::hash::Hasher;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut h);
+        h.finish()
+    };
+    let (now, pass) = (time(ctx), ctx.cumulative_pass_nr());
+    let last = ctx.data(|d| d.get_temp::<Tween<T>>(id)).filter(|t| t.pass + 1 >= pass && t.settled == settled);
+    let mut tween = match last {
+        Some(t) if t.key == key => t,
+        Some(t) => Tween { key, from: t.at.clone(), start: now, ..t },
+        None => Tween { key, from: to.clone(), at: to.clone(), start: f64::NEG_INFINITY, pass, settled },
+    };
+    let t = way(ctx, tween.start, seconds);
+    tween.at = if t < 1.0 { between(&tween.from, &to, t) } else { to };
+    tween.pass = pass;
+    let at = tween.at.clone();
+    ctx.data_mut(|d| d.insert_temp(id, tween));
+    at
+}
+
+/// How far `id` is open, 0 to 1: on its way since `open` changed.
+pub fn opening(ctx: &egui::Context, id: egui::Id, open: bool) -> f32 {
+    tween(ctx, id, open, f32::from(u8::from(open)), 1.0, |a, b, t| egui::lerp(*a..=*b, t))
+}
+
+/// How far what came last to `id` has come, 0 to 1: on its way since `key`
+/// changed.
+pub fn arrival(ctx: &egui::Context, id: egui::Id, key: impl std::hash::Hash) -> f32 {
+    let come = std::cell::Cell::new(1.0);
+    tween(ctx, id, key, (), 1.0, |_, _, t| come.set(t));
+    come.get()
+}
+
+/// Where the marker `id` of what is chosen stands: at `to`, or on its way
+/// there from the choice before, `key` telling them apart. Both are places
+/// from `origin`, which may move.
+pub fn slide(ctx: &egui::Context, id: egui::Id, key: impl std::hash::Hash, origin: egui::Pos2, to: egui::Rect) -> egui::Rect {
+    let to = to.translate(-origin.to_vec2());
+    tween(ctx, id, key, to, 1.0, |a, b, t| a.lerp_towards(b, t)).translate(origin.to_vec2())
+}
+
+/// The fill of the control `id`: `to`, or on its way there from the colour
+/// before, in half a transition's time.
+pub fn fade(ctx: &egui::Context, id: egui::Id, to: egui::Color32) -> egui::Color32 {
+    tween(ctx, id, to, to, 0.5, |a, b, t| a.lerp_to_gamma(*b, t))
+}
+
+/// Menus, popovers, tooltips and dialogs inside the window come in: they
+/// fade in, and one a click opened grows out of where it was clicked. Only
+/// what is painted moves: what is under the pointer is where it stays. They
+/// close at once.
+struct Entrances;
+
+/// How long after a click what it opened is there, in seconds; the time of
+/// the click is known to a rounding error.
+const CLICKED: f64 = 0.1;
+
+impl egui::Plugin for Entrances {
+    fn debug_name(&self) -> &'static str {
+        "Entrances"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx();
+        let seconds = transitions(ctx).seconds;
+        if seconds <= 0.0 {
+            return;
+        }
+        let clicked = ctx.input(|i| i.pointer.latest_pos().map(|at| (at, i.time - f64::from(i.pointer.time_since_last_click()))));
+        for layer in ctx.memory(|m| m.areas().visible_layer_ids()) {
+            let state = egui::AreaState::load(ctx, layer.id);
+            let Some((state, since)) = state.and_then(|s| Some((s, s.last_became_visible_at?))) else { continue };
+            let shown = way(ctx, since, seconds);
+            if shown >= 1.0 {
+                continue;
+            }
+            // A click a few frames before it opened it.
+            let from = clicked.filter(|(_, at)| (since - at).abs() < CLICKED).map(|(at, _)| state.rect().clamp(at).to_vec2());
+            let grown = from.map_or(TSTransform::IDENTITY, |from| {
+                TSTransform::from_translation(from) * TSTransform::from_scaling(egui::lerp(crate::theme::size::ENTRANCE_SCALE..=1.0, shown)) * TSTransform::from_translation(-from)
+            });
+            ctx.graphics_mut(|g| {
+                let Some(list) = g.get_mut(layer) else { return };
+                for i in 0..list.next_idx().0 {
+                    list.mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                        egui::epaint::shape_transform::adjust_colors(&mut s.shape, move |c| {
+                            if *c != egui::Color32::PLACEHOLDER {
+                                *c = crate::theme::faint(*c, shown);
+                            }
+                        });
+                    });
+                }
+                list.transform_after_rounding(grown);
+            });
         }
     }
 }

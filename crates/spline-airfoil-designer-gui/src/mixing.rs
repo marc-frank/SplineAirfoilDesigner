@@ -593,13 +593,9 @@ impl App {
     pub fn mix_column(&mut self, ui: &mut Ui) {
         let line = self.mix_state_line();
         let shown = self.left_column(ui, &line, |_, _, _| None::<()>, Self::mix_area, |app, ui| {
-            let p = app.palette.clone();
             app.mix_spline_group(ui);
-            widgets::rule(ui, &p);
             let equal = app.mix_weights_group(ui);
-            widgets::rule(ui, &p);
             app.mix_airfoils_group(ui);
-            widgets::rule(ui, &p);
             app.mix_facts_group(ui);
             equal
         });

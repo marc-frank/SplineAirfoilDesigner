@@ -60,10 +60,14 @@ impl App {
         // B612 lays it out in the language shown.
         let width = self.sidebar_width.map_or(grid.sidebar_min(), |w| w.clamp(grid.sidebar_min(), grid.sidebar_max()));
         let frame = egui::Frame::new().fill(p.frame);
-        let shown = egui::Panel::left("sidebar").resizable(false).exact_size(width).frame(frame).show(ui, |ui| {
-            // The top row, the state line under it, and their rule.
+        // Opening and closing, it slides past the window's edge as it is.
+        let open = self.column_open(ui.ctx());
+        let shown = egui::Panel::left("sidebar").resizable(false).show_separator_line(false).exact_size(egui::lerp(size::RAIL..=width, open)).frame(frame).show(ui, |ui| {
+            let whole = ui.max_rect();
+            let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(whole.with_min_x(whole.right() - width)));
+            // The top row and the state line under it.
             let height = size::BAR_HEIGHT + size::CONTROL_GAP + size::STATE_LINES as f32 * typeface::MICRO_LINE + 2.0;
-            let head = egui::Panel::top("column_head").exact_size(height).frame(frame.inner_margin(egui::Margin::symmetric(size::INSET as i8, 0))).show(ui, |ui| {
+            let head = egui::Panel::top("column_head").show_separator_line(false).exact_size(height).frame(frame.inner_margin(egui::Margin::symmetric(size::INSET as i8, 0))).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
                 let row = grid.row(rect);
@@ -76,33 +80,25 @@ impl App {
                 ui.add(egui::Label::new(galley).selectable(false));
                 asked
             });
-            let r = head.response.rect;
-            ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
             let [top, bottom] = size::COLUMN_AREA_PAD.map(|v| v as i8);
             let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top, bottom };
             let area = egui::Panel::bottom("column_area").show_separator_line(false).frame(frame.inner_margin(margin)).show(ui, |ui| {
-                let from = ui.cursor().top();
                 let given = area(self, ui);
-                (ui.min_rect().height(), ui.cursor().top() > from, given)
+                (ui.min_rect().height(), given)
             });
             // The area takes the height of its content (a plan line grown
             // to two lines, a job's three, the other mode's) on the frame
             // it changes, not on the next: that frame is laid out again.
-            let (height, says, given) = area.inner;
+            let (height, given) = area.inner;
             let content = egui::Id::unique("column_area_content");
             let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
             if last.is_some_and(|h| (h - height).abs() > 0.5) {
                 ui.ctx().request_discard("the height of the left column's area changed");
             }
             ui.ctx().data_mut(|d| d.insert_temp(content, height));
-            let top = area.response.rect;
-            // (An area with nothing to say has no rule over it.)
-            if says {
-                ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
-            }
             widgets::scroll_in_the_inset(ui);
             let scrolled = egui::ScrollArea::vertical().id_salt(mode.value()).auto_shrink([false, false]).show(ui, |ui| {
-                // Blocks, sections and their rules follow without gaps.
+                // Blocks and sections follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let given = body(self, ui);
                 widgets::keys_into_view(ui);
@@ -110,7 +106,7 @@ impl App {
             });
             LeftColumn { tools: head.inner, area: given, body: scrolled.inner }
         });
-        self.sidebar_rect = shown.response.rect;
+        self.sidebar_rect = if self.sidebar_visible { shown.response.rect } else { Rect::NOTHING };
         if hide {
             self.set_sidebar_visible(false);
             ui.ctx().request_repaint();
@@ -118,9 +114,14 @@ impl App {
         shown.inner
     }
 
-    /// The right edge of the left column, one width for both modes: the
-    /// draggable rule between it and the body, called after the body, so
-    /// its grab wins over the body's first pixels.
+    /// How far the left column is open, 0 for its rail.
+    pub(crate) fn column_open(&self, ctx: &egui::Context) -> f32 {
+        crate::motion::opening(ctx, egui::Id::unique("column_open"), self.sidebar_visible)
+    }
+
+    /// The right edge of the left column, one width for both modes, dragged
+    /// to set it: called after the body, so its grab wins over the body's
+    /// first pixels.
     pub(crate) fn column_edge(&mut self, ui: &mut Ui) {
         let column = self.sidebar_rect;
         if !column.is_positive() {

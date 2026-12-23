@@ -40,6 +40,12 @@ pub(crate) fn control_radius() -> CornerRadius {
     CornerRadius::same(size::CONTROL_RADIUS)
 }
 
+/// The corners of a menu, and of a list, table or chart framed in a panel:
+/// around rows [`size::ROW_INSET`] in with a control's.
+pub(crate) fn menu_radius() -> CornerRadius {
+    CornerRadius::same(size::MENU_RADIUS)
+}
+
 /// A caption naming a region: its name in sentence case, Base Bold, ink.
 pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let galley = ui.painter().layout_no_wrap(text.to_string(), crate::fonts::bold_id(typeface::BASE), p.ink);
@@ -72,6 +78,8 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
     // would without it: with the keys the focus border on its edge stays
     // clear of the word, its underline and the next tab.
     let room = size::CELL_PADDING;
+    let id = ui.make_persistent_id(("caption_tabs", names));
+    let mut words = Vec::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
         let galley = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(typeface::BASE), egui::Color32::PLACEHOLDER);
         ui.add_space(-room);
@@ -79,7 +87,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
         ui.add_space(-room);
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let chosen = i == *current;
-        tab_word(ui, p, rect.center(), galley, chosen, response.hovered());
+        words.push(tab_word(ui, p, rect.center(), galley, chosen, response.hovered()));
         if response.has_focus() {
             ui.painter().add(focus_border(p, rect, control_radius(), p.sheet));
         }
@@ -90,19 +98,27 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
             clicked = true;
         }
     }
+    if let Some(word) = words.get(*current) {
+        tab_underline(ui, p, id, *current, words[0].min, *word);
+    }
     clicked
 }
 
 /// The word of a tab about `centre`, on the line of the row's other texts:
 /// in pencil, in ink under the pointer and where the tab is the one
-/// `chosen`, whose underline hangs below it.
-pub(crate) fn tab_word(ui: &Ui, p: &Palette, centre: egui::Pos2, galley: std::sync::Arc<egui::Galley>, chosen: bool, hovered: bool) {
+/// `chosen`. Where it is, for its underline.
+pub(crate) fn tab_word(ui: &Ui, p: &Palette, centre: egui::Pos2, galley: std::sync::Arc<egui::Galley>, chosen: bool, hovered: bool) -> egui::Rect {
     let word = egui::Rect::from_center_size(centre, Vec2::new(galley.size().x, typeface::BASE_LINE));
     ui.painter().galley(centre - galley.size() / 2.0, galley, if chosen || hovered { p.ink } else { p.pencil });
-    if chosen {
-        let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom()), egui::pos2(word.right() + 4.0, word.bottom() + 2.0));
-        ui.painter().rect_filled(under, 0.0, p.ink);
-    }
+    word
+}
+
+/// The underline of the tab chosen, `key` among the tabs `id` that begin at
+/// `start`, below its `word`: it slides there from the one chosen before.
+pub(crate) fn tab_underline(ui: &Ui, p: &Palette, id: egui::Id, key: impl std::hash::Hash, start: egui::Pos2, word: egui::Rect) {
+    let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom()), egui::pos2(word.right() + 4.0, word.bottom() + 2.0));
+    let under = crate::motion::slide(ui.ctx(), id, key, start, under);
+    ui.painter().rect_filled(under, control_radius(), p.ink);
 }
 
 /// A determinate progress bar as wide as the room: a raised track filled
@@ -110,11 +126,11 @@ pub(crate) fn tab_word(ui: &Ui, p: &Palette, centre: egui::Pos2, galley: std::sy
 /// screen reader reads the percentage beside it, `shown`.
 pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32, shown: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::PROGRESS), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, p.raised);
+    ui.painter().rect_filled(rect, control_radius(), p.raised);
     let done = rect.width() * share.clamp(0.0, 1.0);
     if done > 0.0 {
         let filled = egui::Rect::from_min_size(rect.min, Vec2::new(done, size::PROGRESS));
-        ui.painter().rect_filled(filled, 0.0, p.ink);
+        ui.painter().rect_filled(filled, control_radius(), p.ink);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, shown));
     response
@@ -181,6 +197,18 @@ pub fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: 
     let builder = egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown));
     let mut child = ui.new_child(builder);
     add(&mut child)
+}
+
+/// A sheet, what is read, on the frame: `rect` in the sheet's tone, on it
+/// what `add` draws, its corners rounded by the frame drawn over them.
+pub(crate) fn sheet<R>(ui: &mut Ui, p: &Palette, rect: egui::Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.painter().rect_filled(rect, CornerRadius::same(size::SHEET_RADIUS), p.sheet);
+    let drawn = add(ui);
+    // As wide as the corner is far from its arc, less than the gap between
+    // two sheets.
+    let reach = (f32::from(size::SHEET_RADIUS) * (std::f32::consts::SQRT_2 - 1.0)).ceil();
+    ui.painter().rect_stroke(rect, CornerRadius::same(size::SHEET_RADIUS), egui::Stroke::new(reach, p.frame), egui::StrokeKind::Outside);
+    drawn
 }
 
 /// The frame of a popover, `margin` round its content: the sheet, a rule
@@ -373,10 +401,17 @@ fn paint_button(ui: &Ui, p: &Palette, response: &Response) {
         Some(_) => p.edge,
         None => p.rule,
     };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(response.rect, control_radius(), fill);
-    }
+    paint_fill(ui, response, response.rect, control_radius(), fill);
     ui.painter().rect_stroke(response.rect, control_radius(), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+}
+
+/// The fill of a control, `response`, under the pointer, pressed, or on:
+/// one comes and goes softly ([`crate::motion::fade`]).
+pub(crate) fn paint_fill(ui: &Ui, response: &Response, rect: egui::Rect, radius: CornerRadius, fill: Option<egui::Color32>) {
+    let fill = crate::motion::fade(ui.ctx(), response.id.with("fill"), fill.unwrap_or(egui::Color32::TRANSPARENT));
+    if fill != egui::Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, radius, fill);
+    }
 }
 
 /// A button that is not available: no fill, a rule border, its text in
@@ -407,12 +442,18 @@ pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// The gap at each end of a toggle of the legend strip, narrower where its
+/// name is shown.
+fn legend_toggle_pad(show_name: bool) -> f32 {
+    if show_name { size::CELL_PADDING } else { size::LABEL_GAP }
+}
+
 /// The width of a toggle of the legend strip: its swatch with a gap each
 /// side, and its name when shown.
 pub fn legend_toggle_width(ui: &Ui, name: &str, show_name: bool) -> f32 {
-    let swatch = size::LABEL_GAP + size::SWATCH[0] + size::LABEL_GAP;
+    let swatch = size::SWATCH[0] + 2.0 * legend_toggle_pad(show_name);
     if show_name {
-        swatch + size::CELL_PADDING - size::LABEL_GAP + crate::fonts::layout_width(ui, name, &FontId::proportional(typeface::BASE)) + size::LABEL_GAP
+        swatch + size::CELL_PADDING + crate::fonts::layout_width(ui, name, &FontId::proportional(typeface::BASE))
     } else {
         swatch
     }
@@ -452,19 +493,18 @@ pub fn legend_toggle(
         None
     };
     let painter = ui.painter();
-    if let Some(fill) = fill {
-        painter.rect_filled(rect, corners, fill);
-    }
-    let centre = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] / 2.0, rect.center().y);
-    let look = crate::plots::SwatchLook { on: on && enabled, grey: if enabled { p.edge } else { p.disabled }, ground: fill.unwrap_or(p.frame) };
+    paint_fill(ui, &response, rect, corners, fill);
+    let left = rect.left() + legend_toggle_pad(show_name);
+    let centre = egui::pos2(left + size::SWATCH[0] / 2.0, rect.center().y);
+    let look = crate::plots::SwatchLook { on: on && enabled, grey: if enabled { p.edge } else { p.disabled }, ground: fill.unwrap_or(p.sheet) };
     swatch(painter, centre, look);
     if show_name {
         let color = if !enabled { p.disabled } else if on { p.ink } else { p.pencil };
-        let at = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] + size::CELL_PADDING, rect.center().y);
+        let at = egui::pos2(left + size::SWATCH[0] + size::CELL_PADDING, rect.center().y);
         painter.text(at, egui::Align2::LEFT_CENTER, name, FontId::proportional(typeface::BASE), color);
     }
     if response.has_focus() {
-        painter.add(focus_border(p, rect, corners, fill.unwrap_or(p.frame)));
+        painter.add(focus_border(p, rect, corners, fill.unwrap_or(p.sheet)));
     }
     // Painted, not a widget of egui's: named for a screen reader here.
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
@@ -495,13 +535,11 @@ pub fn legend_arrow(
     } else {
         None
     };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, corners, fill);
-    }
+    paint_fill(ui, &response, rect, corners, fill);
     if open {
         ui.painter().rect_stroke(rect, corners, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
     } else if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, corners, fill.unwrap_or(p.frame)));
+        ui.painter().add(focus_border(p, rect, corners, fill.unwrap_or(p.sheet)));
     }
     let glyph = Glyph::drop_down(opens_upward(&response), open);
     glyph.paint(ui.painter(), rect.center(), size::GLYPH, if open || on { p.ink } else { p.pencil });
@@ -606,7 +644,8 @@ fn checkbox_in(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text:
         (State::Live, false) if focused || response.hovered() => (p.field, p.ink),
         (State::Live, false) => (p.field, p.edge),
     };
-    ui.painter().rect(indicator, control_radius(), fill, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    let fill = crate::motion::fade(ui.ctx(), response.id.with("fill"), fill);
+    ui.painter().rect(indicator, CornerRadius::same(size::INNER_RADIUS), fill, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
     if partly {
         Glyph::Dash.paint(ui.painter(), indicator.center(), BOX, p.sheet);
     } else if *checked {
@@ -699,6 +738,8 @@ pub fn thumb_track(track: egui::Rect, sideways: bool) -> egui::Rect {
 pub fn scroll_in_the_inset(ui: &mut Ui) {
     let scroll = &mut ui.spacing_mut().scroll;
     *scroll = egui::style::ScrollStyle {
+        // What is scrolled past the head or the area fades out there.
+        fade: egui::style::ScrollFadeStyle { strength: 1.0, size: size::INSET },
         floating: true,
         floating_width: scroll.bar_width,
         floating_allocated_width: 0.0,
@@ -806,10 +847,23 @@ fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focus
     let border = if alert { p.alert } else if hovered || focused { p.edge } else { p.rule };
     shapes.push(egui::Shape::Rect(egui::epaint::RectShape::new(rect, radius, p.field, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside)));
     if !(hovered || focused || alert) {
-        let y = rect.bottom() - 0.5;
-        shapes.push(egui::Shape::hline(rect.left() + 1.0..=rect.right() - 1.0, y, egui::Stroke::new(1.0, p.edge)));
+        shapes.push(bottom_edge(p, rect));
     }
     egui::Shape::Vec(shapes)
+}
+
+/// The edge along the bottom of a field at rest, from the middle of its one
+/// lower corner to that of the other.
+fn bottom_edge(p: &Palette, rect: egui::Rect) -> egui::Shape {
+    const STEPS: usize = 4;
+    let half = Line::Thin.width() / 2.0;
+    let r = f32::from(size::CONTROL_RADIUS) - half;
+    let line = rect.shrink(half);
+    // Down the left corner from its middle; the right one is its mirror.
+    let corner = |k: usize| std::f32::consts::FRAC_PI_4 * (1.0 + k as f32 / STEPS as f32);
+    let left = (0..=STEPS).map(|k| line.left_bottom() + Vec2::new(r - r * corner(k).cos(), r * corner(k).sin() - r));
+    let right = (0..=STEPS).rev().map(|k| line.right_bottom() + Vec2::new(r * corner(k).cos() - r, r * corner(k).sin() - r));
+    egui::Shape::line(left.chain(right).collect(), egui::Stroke::new(Line::Thin.width(), p.edge))
 }
 
 /// A field's value: ink; locked while a fit runs, pencil, readable (it is
@@ -828,9 +882,9 @@ fn value_color(p: &Palette, state: State) -> egui::Color32 {
 /// `ground` is what it is drawn on: where the edge grey does not stand out
 /// there, as on a selected row, it takes another ([`Palette::focus`]).
 /// A control without a border of its own (a flat icon button, a toggle of
-/// the legend strip, a head, a link) takes this one in its place. A control
-/// whose border is the edge grey already (a check box, a segmented choice,
-/// the continuity matrix) draws its own in ink instead.
+/// the legend strip, a head, a link) takes this one in its place. A check
+/// box, whose border is the edge grey already, and the track of a choice
+/// (a segmented one, the continuity matrix) have it in ink instead.
 pub(crate) fn focus_border(p: &Palette, rect: egui::Rect, radius: CornerRadius, ground: egui::Color32) -> egui::Shape {
     egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(Line::Thin.width(), p.focus(ground)), egui::StrokeKind::Inside))
 }
@@ -999,9 +1053,7 @@ fn icon_button(ui: &mut Ui, p: &Palette, glyph: impl Into<Option<Glyph>>, look: 
         } else {
             None
         };
-        if let Some(fill) = fill {
-            ui.painter().rect_filled(rect, control_radius(), fill);
-        }
+        paint_fill(ui, &response, rect, control_radius(), fill);
         if response.has_focus() {
             ui.painter().add(focus_border(p, rect, control_radius(), fill.unwrap_or(p.frame)));
         }
@@ -1077,13 +1129,15 @@ pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::P
     response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(tooltip)
 }
 
-/// A draggable rule between two regions: the 1-point rule along `line`
-/// (horizontal or vertical) and a grab area of 6 centred on it, which
-/// shows the resize cursor. The caller moves the rule with the drag; a
-/// double-click puts it back.
+/// What is dragged between two regions: a grab area along `line`
+/// (horizontal or vertical), the gap between them or 1 point, at least 6
+/// across, which shows the resize cursor. Under the pointer and while it is
+/// dragged a line shows in its middle, short of the sheets' corners. The
+/// caller moves the regions with the drag; a double-click puts them back.
 pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Response {
     let across = line.width() < line.height();
-    let grab = if across { line.expand2(Vec2::new((size::GRAB - line.width()) / 2.0, 0.0)) } else { line.expand2(Vec2::new(0.0, (size::GRAB - line.height()) / 2.0)) };
+    let more = |width: f32| ((size::GRAB - width) / 2.0).max(0.0);
+    let grab = if across { line.expand2(Vec2::new(more(line.width()), 0.0)) } else { line.expand2(Vec2::new(0.0, more(line.height()))) };
     // Not a Tab stop: the keys do nothing with it.
     let response = ui.interact(grab, id, Sense::CLICK | Sense::DRAG);
     let cursor = if across { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical };
@@ -1091,8 +1145,12 @@ pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Re
     if response.dragged_by(egui::PointerButton::Primary) {
         ui.ctx().set_cursor_icon(cursor);
     }
-    let color = if response.hovered() || response.dragged() { p.edge } else { p.rule };
-    ui.painter().rect_filled(line, 0.0, color);
+    let shown = crate::motion::fade(ui.ctx(), id.with("line"), if response.hovered() || response.dragged() { p.edge } else { egui::Color32::TRANSPARENT });
+    if shown != egui::Color32::TRANSPARENT {
+        let (long, thick) = ((line.width().max(line.height()) - 2.0 * f32::from(size::SHEET_RADIUS)).max(0.0), Line::Thick.width());
+        let mark = egui::Rect::from_center_size(line.center(), if across { Vec2::new(thick, long) } else { Vec2::new(long, thick) });
+        ui.painter().rect_filled(mark, control_radius(), shown);
+    }
     response
 }
 
@@ -1135,10 +1193,7 @@ pub fn mark_copied(ctx: &egui::Context, button: &Response) {
 
 /// A segmented choice of two to four options: cells that share `width`,
 /// equal or, where a label is wider than that, each with the same room
-/// around its label, in a 1-point edge outline with rules between them. The
-/// chosen one is ink with its label in the sheet colour; the others have
-/// no fill. Not available, the outline is a rule, the labels dim and the
-/// chosen cell stays readable in the edge grey. True when the choice
+/// around its label, on one track ([`choice_cells`]). True when the choice
 /// changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
     segmented_why(ui, p, value, items, width, "")
@@ -1190,7 +1245,7 @@ pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut 
 /// choice, the continuity matrix) over `whole`: the cells take clicks, the
 /// group takes the focus. Whether it has the focus, and an arrow pressed
 /// then, for the caller to move the choice; the arrows then move nothing
-/// else. The caller then draws its outline in ink. For a screen reader the
+/// else. For a screen reader the
 /// group is named by its row, or without one by the labels of its `cells`;
 /// its value is the `chosen` one.
 fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect, cells: &[&str], chosen: &str) -> (bool, Option<egui::Key>) {
@@ -1211,34 +1266,68 @@ fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect, cells: &[&str], ch
     (true, key)
 }
 
-/// A cell of a group that holds one choice ([`choice_focus`]) in `rect`:
-/// the chosen one ink with its label in the sheet colour, the others
-/// without a fill; not available, its label dims, the chosen one readable
-/// in the edge grey. `divided`: a rule at its left, from the cell before.
-/// It takes clicks only, not the focus: the group is one Tab stop.
-#[allow(clippy::too_many_arguments)]
-fn choice_cell(ui: &Ui, p: &Palette, rect: egui::Rect, id: egui::Id, radius: CornerRadius, text: &str, enabled: bool, checked: bool, divided: bool) -> Response {
-    let response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
-    let pressed = enabled && response.is_pointer_button_down_on();
-    let (fill, label) = match (enabled, checked) {
-        (false, true) => (Some(p.edge), p.sheet),
-        (false, false) => (None, p.disabled),
-        (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
-        (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
-        (true, true) => (Some(p.ink), p.sheet),
-        (true, false) if pressed => (Some(p.selected), p.ink),
-        (true, false) if response.hovered() => (Some(p.raised), p.ink),
-        (true, false) => (None, p.ink),
-    };
-    if let Some(fill) = fill {
-        ui.painter().rect_filled(rect, radius, fill);
+/// A cell of a group that holds one choice.
+struct ChoiceCell<'a> {
+    rect: egui::Rect,
+    id: egui::Id,
+    text: &'a str,
+    enabled: bool,
+    tip: std::borrow::Cow<'a, str>,
+}
+
+/// Draws the group `id` of `cells` that holds one choice, the `chosen` one,
+/// over `whole` ([`choice_focus`]), of a segmented choice or the continuity
+/// matrix: a raised track, on it the ink marker of the cell chosen, its
+/// label in the sheet colour, which slides to the next one chosen; another
+/// cell is a step darker under the pointer. `focused`, the track has an ink
+/// outline. Not available, there is no track but a rule outline, the labels
+/// dim and the chosen cell stays readable in the edge grey. The cells take
+/// clicks only, not the focus: the group is one Tab stop. The cell clicked.
+fn choice_cells(ui: &Ui, p: &Palette, id: egui::Id, whole: egui::Rect, cells: &[ChoiceCell], chosen: Option<usize>, focused: bool) -> Option<usize> {
+    let painter = ui.painter();
+    if cells.iter().any(|cell| cell.enabled) {
+        painter.rect_filled(whole, control_radius(), p.raised);
+    } else {
+        painter.rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     }
-    if divided {
-        ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
+    let inner = CornerRadius::same(size::INNER_RADIUS);
+    let mut marker = None;
+    let mut clicked = None;
+    for (i, cell) in cells.iter().enumerate() {
+        let (enabled, checked) = (cell.enabled, chosen == Some(i));
+        let response = ui.interact(cell.rect, cell.id, if enabled { Sense::CLICK } else { Sense::hover() });
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let hovered = enabled && response.hovered();
+        let ground = cell.rect.shrink(size::TRACK_INSET);
+        if checked {
+            marker = Some((i, ground, if !enabled { p.edge } else if pressed { p.ink_pressed } else if hovered { p.ink_hover } else { p.ink }));
+        }
+        let fill = (hovered && !checked).then_some(if pressed { p.rule } else { p.selected });
+        paint_fill(ui, &response, ground, inner, fill);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, cell.text));
+        if response.tip(&cell.tip).clicked() && !checked {
+            clicked = Some(i);
+        }
     }
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), label);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, text));
-    response
+    let marker = marker.map(|(i, ground, fill)| (crate::motion::slide(ui.ctx(), id.with("marker"), i, whole.min, ground), fill));
+    if let Some((at, fill)) = marker {
+        painter.rect_filled(at, inner, fill);
+    }
+    let font = FontId::proportional(typeface::BASE);
+    for cell in cells {
+        // The label turns with the marker that slides over it.
+        let covered = marker.map_or(0.0, |(at, _)| {
+            let part = at.intersect(cell.rect).size().max(Vec2::ZERO);
+            part.x * part.y / cell.rect.shrink(size::TRACK_INSET).area()
+        });
+        let bare = if cell.enabled { p.ink } else { p.disabled };
+        let label = bare.lerp_to_gamma(p.sheet, covered.clamp(0.0, 1.0));
+        painter.text(cell.rect.center(), egui::Align2::CENTER_CENTER, cell.text, font.clone(), label);
+    }
+    if focused {
+        painter.rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
+    }
+    clicked
 }
 
 /// A segmented choice of cells from `cells[i]` to `cells[i + 1]`.
@@ -1262,28 +1351,23 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         *value = items[i].0;
         changed = true;
     }
-    let r = size::CONTROL_RADIUS;
-    for (i, (item, text, tooltip)) in items.iter().enumerate() {
-        let radius = CornerRadius {
-            nw: if i == 0 { r } else { 0 },
-            sw: if i == 0 { r } else { 0 },
-            ne: if i + 1 == items.len() { r } else { 0 },
-            se: if i + 1 == items.len() { r } else { 0 },
-        };
-        let rect = egui::Rect::from_x_y_ranges(whole.left() + cells[i]..=whole.left() + cells[i + 1], whole.y_range());
-        let checked = *value == *item;
-        let id = ui.make_persistent_id(("segment", text, i));
-        let response = choice_cell(ui, p, rect, id, radius, text, enabled, checked, i > 0);
-        // Not available: the reason where the pointer is, on the control.
-        let response = response.tip(why_or(why_not, tooltip));
-        if response.clicked() && *value != *item {
-            *value = *item;
-            changed = true;
-        }
+    let cells: Vec<ChoiceCell> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (_, text, tooltip))| ChoiceCell {
+            rect: egui::Rect::from_x_y_ranges(whole.left() + cells[i]..=whole.left() + cells[i + 1], whole.y_range()),
+            id: ui.make_persistent_id(("segment", text, i)),
+            text,
+            enabled,
+            // Not available: the reason where the pointer is, on the control.
+            tip: why_or(why_not, tooltip).into(),
+        })
+        .collect();
+    let chosen = items.iter().position(|(item, _, _)| *item == *value);
+    if let Some(i) = choice_cells(ui, p, group, whole, &cells, chosen, focused) {
+        *value = items[i].0;
+        changed = true;
     }
-    // With the keys, the outline in ink: it is the edge grey already.
-    let outline = if focused { p.ink } else if enabled { p.edge } else { p.rule };
-    ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
     changed
 }
 
@@ -1856,10 +1940,10 @@ fn number_body(
     if hovered || response.has_focus() || chevron_focused {
         for (r, glyph, pressed, focused) in steps {
             if pressed {
-                ui.painter().rect_filled(r.shrink(1.0), 0.0, p.selected);
+                ui.painter().rect_filled(r.shrink(1.0), CornerRadius::same(size::INNER_RADIUS), p.selected);
             }
             if focused {
-                ui.painter().add(focus_border(p, r, CornerRadius::ZERO, if pressed { p.selected } else { p.field }));
+                ui.painter().add(focus_border(p, r, CornerRadius::same(size::INNER_RADIUS), if pressed { p.selected } else { p.field }));
             }
             glyph.paint(ui.painter(), r.center(), size::GLYPH, p.ink);
         }
@@ -1973,6 +2057,54 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, 
     clicked
 }
 
+/// Where the fill of a row across `rect` stands: a little in from its ends,
+/// its corners a control's.
+pub(crate) fn row_ground(rect: egui::Rect) -> egui::Rect {
+    rect.shrink2(Vec2::new(size::ROW_INSET, 0.0))
+}
+
+/// Paints the fills of the rows `range` of `rows`, each on its `ground`:
+/// neighbours of one colour are one block with a control's corners.
+pub(crate) fn row_blocks(painter: &egui::Painter, range: std::ops::Range<usize>, rows: usize, ground: impl Fn(usize) -> egui::Rect, fill: impl Fn(usize) -> Option<egui::Color32>) {
+    let mut i = range.start;
+    while i < range.end {
+        let Some(color) = fill(i) else {
+            i += 1;
+            continue;
+        };
+        // A block that goes on out of view has its corners there.
+        let first = if i == range.start && i > 0 && fill(i - 1) == Some(color) { i - 1 } else { i };
+        while i < range.end && fill(i) == Some(color) {
+            i += 1;
+        }
+        let last = if i == range.end && i < rows && fill(i) == Some(color) { i } else { i - 1 };
+        painter.rect_filled(ground(first).union(ground(last)), control_radius(), color);
+    }
+}
+
+/// What stands under the head of a section while it is `open`: `add`, and
+/// `end` points under it. As it opens and closes, the part of its height
+/// that shows ([`crate::motion::opening`]); what follows moves with it.
+pub(crate) fn folded(ui: &mut Ui, id: egui::Id, open: bool, end: f32, add: impl FnOnce(&mut Ui)) {
+    let shown = crate::motion::opening(ui.ctx(), id, open);
+    if shown <= 0.0 {
+        return;
+    }
+    let width = ui.available_width();
+    let top = ui.cursor().min;
+    let room = egui::Rect::from_min_size(top, Vec2::new(width, f32::INFINITY));
+    let mut body = ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
+    let height_id = id.with("height");
+    if shown < 1.0 {
+        let height = ui.data(|d| d.get_temp::<f32>(height_id)).unwrap_or(0.0);
+        body.set_clip_rect(egui::Rect::from_min_size(top, Vec2::new(width, height * shown)).intersect(ui.clip_rect()));
+    }
+    add(&mut body);
+    let height = body.min_rect().height() + end;
+    ui.data_mut(|d| d.insert_temp(height_id, height));
+    ui.allocate_exact_size(Vec2::new(width, height * shown), Sense::hover());
+}
+
 /// What a closed section says beside its title ([`section_head`]).
 #[derive(Clone, Copy, Default)]
 pub struct ClosedHead<'a> {
@@ -1999,11 +2131,10 @@ pub struct ClosedHead<'a> {
 pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values: ClosedHead) -> Response {
     let rect = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), size::CONTROL_HEIGHT));
     let mut response = ui.interact(rect, ui.make_persistent_id(("section_head", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 0.0, p.raised);
-    }
+    let ground = row_ground(rect);
+    paint_fill(ui, &response, ground, control_radius(), response.hovered().then_some(p.raised));
     if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, CornerRadius::ZERO, if response.hovered() { p.raised } else { p.frame }));
+        ui.painter().add(focus_border(p, ground, control_radius(), if response.hovered() { p.raised } else { p.frame }));
     }
     let middle = rect.center().y;
     let left = rect.left() + size::INSET;
@@ -2039,11 +2170,11 @@ pub fn matrix_focus(id: egui::Id) -> egui::Id {
 }
 
 /// The continuity matrix: two rows of four cells across `width`, G0 to
-/// G3 above and C0 to C3 below, in one edge outline. A cell sets the
-/// order and the kind together; `chosen` is the cell shown chosen. A row
-/// that is not available (`rows[0]` the G row, `rows[1]` the C row) dims
-/// its labels, its chosen cell staying readable in the edge grey. Returns
-/// the cell clicked: (order, geometric).
+/// G3 above and C0 to C3 below, on one track ([`choice_cells`]). A cell
+/// sets the order and the kind together; `chosen` is the cell shown chosen.
+/// A row that is not available (`rows[0]` the G row, `rows[1]` the C row)
+/// dims its labels, its chosen cell staying readable in the edge grey.
+/// Returns the cell clicked: (order, geometric).
 pub fn continuity_matrix(
     ui: &mut Ui,
     p: &Palette,
@@ -2056,7 +2187,6 @@ pub fn continuity_matrix(
     let live = ui.is_enabled();
     let width = width.round();
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, 2.0 * size::CONTROL_HEIGHT), Sense::hover());
-    let r = size::CONTROL_RADIUS;
     // The arrows move the choice in two dimensions while the matrix
     // has the focus: Left and Right the order, Up and Down the kind,
     // onto a row that is available.
@@ -2071,36 +2201,25 @@ pub fn continuity_matrix(
         Some(egui::Key::ArrowDown) if geometric && rows[row_of(false)] => Some((order, false)),
         _ => None,
     };
-    let chosen = moved.unwrap_or(chosen);
-    let mut clicked = moved;
-    for (row, geometric) in [(0, true), (1, false)] {
-        let enabled = live && rows[row];
-        for order in 0..4 {
-            let radius = CornerRadius {
-                nw: if row == 0 && order == 0 { r } else { 0 },
-                ne: if row == 0 && order == 3 { r } else { 0 },
-                sw: if row == 1 && order == 0 { r } else { 0 },
-                se: if row == 1 && order == 3 { r } else { 0 },
-            };
+    let (order, geometric) = moved.unwrap_or(chosen);
+    let place = |k: usize| (k % 4, k < 4);
+    let cells: Vec<ChoiceCell> = cells
+        .into_iter()
+        .enumerate()
+        .map(|(k, text)| {
+            let ((order, geometric), row) = (place(k), k / 4);
             let top = whole.top() + row as f32 * size::CONTROL_HEIGHT;
             let x = whole.left() + cell_edge(width, order, 4)..=whole.left() + cell_edge(width, order + 1, 4);
-            let rect = egui::Rect::from_x_y_ranges(x, top..=top + size::CONTROL_HEIGHT);
-            let text = format!("{}{order}", if geometric { 'G' } else { 'C' });
-            let checked = chosen == (order, geometric);
-            let response = choice_cell(ui, p, rect, id.with((row, order)), radius, &text, enabled, checked, order > 0);
-            let tip = tip(order, geometric);
-            let response = response.tip(&tip);
-            if response.clicked() && !checked {
-                clicked = Some((order, geometric));
+            ChoiceCell {
+                rect: egui::Rect::from_x_y_ranges(x, top..=top + size::CONTROL_HEIGHT),
+                id: id.with((row, order)),
+                text,
+                enabled: live && rows[row],
+                tip: tip(order, geometric).into(),
             }
-        }
-    }
-    let middle = whole.top() + size::CONTROL_HEIGHT;
-    ui.painter().hline(whole.x_range(), middle, egui::Stroke::new(1.0, p.rule));
-    // With the keys, the outline in ink, as a segmented choice's.
-    let outline = if focused { p.ink } else if live && (rows[0] || rows[1]) { p.edge } else { p.rule };
-    ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
-    clicked
+        })
+        .collect();
+    choice_cells(ui, p, matrix_focus(id), whole, &cells, Some(4 * row_of(geometric) + order), focused).map(place).or(moved)
 }
 
 /// How a junction chip reads.
@@ -2366,12 +2485,6 @@ fn chosen_into_view(ui: &Ui, row: egui::Rect) {
     if !ui.is_sizing_pass() {
         ui.ctx().request_discard("a list opened with the item chosen out of view");
     }
-}
-
-/// A 1-point rule across the room.
-pub fn rule(ui: &mut Ui, p: &Palette) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, p.rule);
 }
 
 /// Alt+Down opens the focused dropdown's list (design language, Components:
@@ -2662,7 +2775,7 @@ impl Dropdown<'_> {
         let rect = response.rect;
         if enabled {
             if !(response.hovered() || response.has_focus()) {
-                ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
+                ui.painter().add(bottom_edge(p, rect));
             }
             glyph.paint(ui.painter(), egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y), icon, p.ink);
         } else {

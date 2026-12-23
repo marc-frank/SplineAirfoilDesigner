@@ -50,6 +50,7 @@ fn keeps_files() -> bool {
 
 pub const DEFAULT_SCROLL_MS: u64 = 350;
 pub const DEFAULT_ZOOM_MS: u64 = 650;
+pub const DEFAULT_TRANSITION_MS: u64 = 170;
 pub const MAX_MOTION_MS: u64 = 1000;
 
 /// What the drop overlay says of the files dragged over the window
@@ -122,12 +123,10 @@ pub struct App {
     pub language: crate::i18n::Language,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
+    pub transition_ms: u64,
     #[cfg(windows)]
     pub wheel: std::sync::Arc<std::sync::Mutex<crate::logitech::Wheel>>,
-    /// The browser asks for reduced motion (`prefers-reduced-motion`):
-    /// the glides and the opening of a section take no time.
-    pub reduced_motion: bool,
-    applied: Option<(ThemeMode, i32, u64)>,
+    applied: Option<(ThemeMode, i32, u64, u64)>,
     pub store: Store,
     pub settings: Settings,
     /// The settings as of the end of the previous frame.
@@ -353,14 +352,15 @@ impl App {
         let temperature = store.int("theme/temperature", 0).clamp(-100, 100) as i32;
         let language = crate::i18n::Language::from_value(&store.string("ui/language", "system"));
         crate::i18n::set_language(language);
-        let scroll_ms = (store.int("motion/scroll_ms", DEFAULT_SCROLL_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
-        let zoom_ms = (store.int("motion/zoom_ms", DEFAULT_ZOOM_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
+        // The browser asks for reduced motion (`prefers-reduced-motion`).
         #[cfg(target_arch = "wasm32")]
         let reduced_motion = crate::web::reduces_motion();
         #[cfg(not(target_arch = "wasm32"))]
         let reduced_motion = false;
-        // Reduced motion sets both glides to 0 (the user's own stay stored).
-        let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
+        // Reduced motion sets every time to 0 (the user's own stay stored).
+        let motion_ms = |key: &str, default: u64| if reduced_motion { 0 } else { store.int(key, default as i64).clamp(0, MAX_MOTION_MS as i64) as u64 };
+        let (scroll_ms, zoom_ms) = (motion_ms("motion/scroll_ms", DEFAULT_SCROLL_MS), motion_ms("motion/zoom_ms", DEFAULT_ZOOM_MS));
+        let transition_ms = motion_ms("motion/transition_ms", DEFAULT_TRANSITION_MS);
         let mut explorer = ExplorerState::new(crate::grid::Grid::kept(&crate::log::LOG, &store));
         explorer.grid.columns_view = crate::log::kept_columns_view(&store);
         explorer.chart = store.bool("explorer/chart", false);
@@ -391,9 +391,9 @@ impl App {
             language,
             scroll_ms,
             zoom_ms,
+            transition_ms,
             #[cfg(windows)]
             wheel,
-            reduced_motion,
             applied: None,
             store,
             history: History::new(settings.values()),
@@ -584,19 +584,21 @@ impl App {
     /// this pass mixes the two.
     fn apply_theme(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let key = (self.theme_mode, self.temperature, self.scroll_ms);
+        let key = (self.theme_mode, self.temperature, self.scroll_ms, self.transition_ms);
         if self.applied != Some(key) {
             self.applied = Some(key);
             theme::install(&ctx, self.temperature);
             let seconds = self.scroll_ms as f32 / 1000.0;
             ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
             crate::motion::set_scroll_ms(&ctx, self.scroll_ms);
+            crate::motion::set_transition_ms(&ctx, self.transition_ms);
             ctx.set_theme(self.theme_mode.preference());
             ui.set_style(ctx.global_style());
         }
         let dark = ctx.theme() == egui::Theme::Dark;
         if self.palette != Palette::new(dark, self.temperature) {
             self.palette = Palette::new(dark, self.temperature);
+            crate::motion::settle(&ctx);
         }
     }
 
@@ -620,11 +622,16 @@ impl App {
         self.adjusted.clear();
     }
 
-    /// Sets how long scrolling and zooming glide. Only a time that changes
-    /// is stored: with reduced motion both are 0 while the user's own stay
+    /// Sets how long scrolling and zooming glide and a transition takes. Only
+    /// a time that changes is stored: with reduced motion all are 0 while the user's own stay
     /// stored.
-    pub fn set_motion(&mut self, scroll_ms: u64, zoom_ms: u64) {
-        for (key, now, set) in [("motion/scroll_ms", &mut self.scroll_ms, scroll_ms), ("motion/zoom_ms", &mut self.zoom_ms, zoom_ms)] {
+    pub fn set_motion(&mut self, [scroll_ms, zoom_ms, transition_ms]: [u64; 3]) {
+        let times = [
+            ("motion/scroll_ms", &mut self.scroll_ms, scroll_ms),
+            ("motion/zoom_ms", &mut self.zoom_ms, zoom_ms),
+            ("motion/transition_ms", &mut self.transition_ms, transition_ms),
+        ];
+        for (key, now, set) in times {
             let set = set.min(MAX_MOTION_MS);
             if *now != set {
                 *now = set;
@@ -1288,7 +1295,7 @@ impl App {
         let (line, color) = (said.line.clone(), if said.opens { p.ink } else { p.pencil });
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay")));
         let body = self.regions.body;
-        painter.rect_stroke(body, 0.0, egui::Stroke::new(2.0, color), egui::StrokeKind::Inside);
+        painter.rect_stroke(body, egui::CornerRadius::same(size::SHEET_RADIUS), egui::Stroke::new(2.0, color), egui::StrokeKind::Inside);
         if self.regions.drop_said {
             return;
         }
@@ -1762,12 +1769,10 @@ impl eframe::App for App {
         }
 
         let p = self.palette.clone();
-        let bar = egui::Panel::top("menu").exact_size(size::BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
-            ui.spacing_mut().interact_size.y = size::BAR_HEIGHT - 1.0;
+        egui::Panel::top("menu").show_separator_line(false).exact_size(size::BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = size::BAR_HEIGHT;
             self.title_bar(ui)
         });
-        let r = bar.response.rect;
-        ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         self.status_bar(ui);
         let mixing = self.mode == crate::mixing::Mode::Mixing;
         if mixing {
@@ -1775,7 +1780,7 @@ impl eframe::App for App {
         }
         self.say_drop(&ctx);
         let sidebar = crate::perf::span("sidebar");
-        match (self.sidebar_visible, mixing) {
+        match (self.column_open(&ctx) > 0.0, mixing) {
             (true, false) => self.sidebar(ui),
             (true, true) => self.mix_column(ui),
             (false, _) => self.sidebar_rail(ui),

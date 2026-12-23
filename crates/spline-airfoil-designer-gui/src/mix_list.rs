@@ -400,7 +400,6 @@ impl App {
             self.mixes_view_keys(ui.ctx());
         }
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
-        ui.painter().rect_filled(bar, 0.0, p.frame);
         let list = self.listed_mixes();
         self.mixes_bar(ui, bar, &list);
         // As the bar's buttons left them.
@@ -425,7 +424,7 @@ impl App {
         let (reveal, mut asked) = self.mixes_keys(ui, &list, matches!(laid, LaidTable::Columns(_)), laid.page());
         let reveal = reveal.or_else(|| self.mix_view.grid.take_reveal(order));
         let shown = self.mix_place_shown(&list);
-        let draw = Draw { list: &list, selected: &self.mix_view.selected, shown, linked: None, reveal, scroll: None };
+        let draw = Draw { list: &list, selected: &self.mix_view.selected, shown, linked: None, reveal, scroll: None, arrived: None };
         let mut look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
         let drawn = match &laid {
             LaidTable::Rows(laid) => self.mix_view.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),
@@ -524,7 +523,7 @@ impl App {
     /// for the selected mixes.
     fn mixes_bar(&mut self, ui: &mut Ui, rect: Rect, list: &MixList) {
         let p = self.palette.clone();
-        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(rect.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(rect.shrink2(Vec2::new(size::LABEL_GAP, 2.0))).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(rect.intersect(ui.clip_rect()));
         let (shown, total) = (("shown", i18n::count(list.shown)), ("count", i18n::count(list.total)));
         let [text, tip] = match (list.total, self.mix_view.grid.filters.is_set()) {

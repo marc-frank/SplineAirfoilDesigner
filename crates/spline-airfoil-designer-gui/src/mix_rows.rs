@@ -113,7 +113,7 @@ impl App {
             }
             let lit = pointer || self.mix_view.hovered == Some(self.mix.chosen[i].airfoil);
             if lit {
-                ui.painter().rect_filled(row, 0.0, p.raised);
+                ui.painter().rect_filled(widgets::row_ground(row), widgets::control_radius(), p.raised);
             }
             if let Some(a) = self.airfoil_row(ui, Parts::of(row, left, right, fit_width), i, lit, of_row, many) {
                 action = Some((i, a));

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
-use super::{linked_border, name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
+use super::{band, linked_border, name_cell, row_blocks, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Mark, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
 use crate::menu;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
@@ -90,7 +90,6 @@ impl<R: RowKey> Grid<R> {
         let content = egui::vec2(*lefts.last().unwrap(), *tops.last().unwrap());
         ui.painter().rect_filled(area, 0.0, p.sheet);
         let head = Rect::from_min_size(area.min, egui::vec2(area.width(), HEAD.min(area.height())));
-        ui.painter().rect_filled(head, 0.0, p.frame);
         let body = Rect::from_min_max(egui::pos2(area.left(), head.bottom()), area.max.max(head.left_bottom()));
         self.names = egui::vec2(names, 0.0);
         let mut bars = [false; 2];
@@ -148,7 +147,7 @@ impl<R: RowKey> Grid<R> {
     pub fn show_columns(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &LaidColumns, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
         let LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport, strip } = laid;
         let (profiles, names, area, head, body, content, bars, viewport) = (*profiles, *names, *area, *head, *body, *content, *bars, *viewport);
-        let Draw { list, selected, shown, linked, reveal, scroll } = draw;
+        let Draw { list, selected, shown, linked, reveal, scroll, .. } = draw;
         let spec = self.spec;
         let runs = list.rows.len();
         let font = FontId::proportional(typeface::BASE);
@@ -186,7 +185,26 @@ impl<R: RowKey> Grid<R> {
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let run_at = |x: f32, offset: f32| column_at(lefts, x - viewport.left() + offset);
-        let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
+        let state = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
+        // A run's ground from its head to the last row in view, scrolled
+        // `along`: what shows of it in the head and under it is one shape.
+        let ground = |i: usize, along: f32| {
+            let x = viewport.left() - along;
+            Rect::from_min_max(egui::pos2(x + lefts[i], head.top() + size::ROW_INSET), egui::pos2(x + lefts[i + 1], viewport.bottom() - size::ROW_INSET))
+        };
+        let mark = Mark::of(ui, grid, list, selected, shown, |i| ground(i, 0.0));
+        let in_view = |along: f32| {
+            let first = lefts.partition_point(|&x| x <= along).saturating_sub(1).min(runs);
+            first..lefts.partition_point(|&x| x < along + viewport.width()).min(runs)
+        };
+        let grounds = |painter: &egui::Painter, along: f32, hovered: Option<usize>| {
+            mark.paint(painter, p, in_view(along), runs, egui::vec2(-along, 0.0), |i| ground(i, along), |i| state(i, hovered));
+        };
+        // The rows' bands, across their names and the runs.
+        let bands = |painter: &egui::Painter, rows: std::ops::Range<usize>, down: f32| {
+            let line = |k: usize| Rect::from_min_max(egui::pos2(body.left(), body.top() + tops[k] - down), egui::pos2(viewport.right(), body.top() + tops[k + 1] - down));
+            row_blocks(painter, rows, settings.len(), |k| widgets::row_ground(line(k)), |k| band(p, k));
+        };
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
             scroll_pinned(ui, area, viewport, strip.right());
             drawn = visible.min.to_vec2();
@@ -195,23 +213,13 @@ impl<R: RowKey> Grid<R> {
             let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
             let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
             hovered = ui.ctx().pointer_hover_pos().filter(|_| over(columns_area)).and_then(|q| run_at(q.x, drawn.x));
-            let first = lefts.partition_point(|&x| x <= visible.left()).saturating_sub(1).min(runs);
-            let end = lefts.partition_point(|&x| x < visible.right()).min(runs);
             let rows = tops.partition_point(|&y| y <= visible.top()).saturating_sub(1).min(settings.len())..tops.partition_point(|&y| y < visible.bottom()).min(settings.len());
             // The bands of the rows, then the runs' fills over them.
-            for k in rows.clone() {
-                if (k / 3) % 2 == 1 {
-                    let band = Rect::from_min_max(egui::pos2(viewport.left(), all.top() + tops[k]), egui::pos2(viewport.right(), all.top() + tops[k + 1]));
-                    ui.painter().rect_filled(band, 0.0, p.band);
-                }
-            }
-            for i in first..end {
+            bands(ui.painter(), rows.clone(), drawn.y);
+            grounds(ui.painter(), drawn.x, hovered);
+            for i in in_view(drawn.x) {
                 let (id, cells) = &list.rows[i];
                 let column = Rect::from_min_max(egui::pos2(all.left() + lefts[i], viewport.top()), egui::pos2(all.left() + lefts[i + 1], viewport.bottom()));
-                let (selected, hovered) = fill_of(i, hovered);
-                if let Some(fill) = row_fill(p, 0, selected, hovered) {
-                    ui.painter().rect_filled(column, 0.0, fill);
-                }
                 for k in rows.clone() {
                     let c = settings[k];
                     let rect = Rect::from_min_max(egui::pos2(column.left(), all.top() + tops[k]), egui::pos2(column.right(), all.top() + tops[k + 1]));
@@ -274,25 +282,15 @@ impl<R: RowKey> Grid<R> {
         // in pencil, or a search) with its chevron before its name, which
         // opens it to its runs, as columns after it.
         let painter = ui.painter().with_clip_rect(heads.intersect(ui.clip_rect()));
-        let first = lefts.partition_point(|&x| x <= drawn.x).saturating_sub(1).min(runs);
-        let end = lefts.partition_point(|&x| x < drawn.x + viewport.width()).min(runs);
+        grounds(&painter, drawn.x, hovered);
+        mark.paint_bar(&painter, p, egui::vec2(-drawn.x, 0.0), true);
         let mut toggle: Option<(R, bool)> = None;
         // The chevron the folders' menu is asked for on.
         let mut fold_menu = None;
-        for i in first..end {
+        for i in in_view(drawn.x) {
             let (id, cells) = &list.rows[i];
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, head.bottom()));
-            let fill = match fill_of(i, hovered) {
-                (true, _) => Some(p.selected),
-                (false, true) => Some(p.raised),
-                (false, false) => None,
-            };
-            if let Some(fill) = fill {
-                painter.rect_filled(rect, 0.0, fill);
-            }
-            if shown == Some(i) {
-                painter.rect_filled(Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::SHOWN_BAR)), 0.0, p.ink);
-            }
+            let fill = row_fill(p, 0, state(i, hovered));
             // The shown run's own column in bold; a folder it stands inside
             // wears the bar only.
             let sums_up = look.sums_up(i);
@@ -307,7 +305,7 @@ impl<R: RowKey> Grid<R> {
             if let Some((open, tip)) = fold {
                 let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
                 let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
-                let chevron = row_chevron(ui, &painter, p, fill.unwrap_or(p.frame), grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
+                let chevron = row_chevron(ui, &painter, p, fill.unwrap_or(p.sheet), grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
                 if chevron.secondary_clicked() {
                     fold_menu = Some(*id);
                 }
@@ -322,13 +320,12 @@ impl<R: RowKey> Grid<R> {
             name_cell(ui, spec, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }
         // The focus column and the linked one: the rows' outlines.
-        let column = |i: usize| Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
         let over = ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect()));
         if let Some(i) = current.filter(|_| focused && content.x > 0.0) {
-            over.add(widgets::focus_border(p, column(i), egui::CornerRadius::ZERO, if fill_of(i, hovered).0 { p.selected } else { p.sheet }));
+            over.add(widgets::focus_border(p, ground(i, drawn.x), widgets::control_radius(), row_fill(p, 0, state(i, hovered)).unwrap_or(p.sheet)));
         }
         if let Some(i) = linked {
-            over.add(linked_border(p, column(i)));
+            over.add(linked_border(p, ground(i, drawn.x)));
         }
         // The corner: Only differences, and on a right-click, over the box
         // too, the menu of the run numbers, whose row has no name to click.
@@ -346,14 +343,11 @@ impl<R: RowKey> Grid<R> {
         let mut asked = menu::popup(corner_menu, p, || self.corner_menu(corner)).and_then(|does| does(self, store));
         // The rows' names, as heads: a click sorts, the funnel filters.
         let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), viewport.bottom()));
+        bands(&ui.painter().with_clip_rect(names_rect.intersect(ui.clip_rect())), 0..settings.len(), drawn.y);
         for (k, &c) in settings.iter().enumerate() {
             let rect = Rect::from_min_size(egui::pos2(body.left(), body.top() + tops[k] - drawn.y), egui::vec2(names, tops[k + 1] - tops[k]));
             if !rect.intersects(names_rect) {
                 continue;
-            }
-            // The rows' band of three reaches across their names.
-            if (k / 3) % 2 == 1 {
-                ui.painter().with_clip_rect(names_rect.intersect(ui.clip_rect())).rect_filled(rect, 0.0, p.band);
             }
             let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             cell.set_clip_rect(names_rect.intersect(ui.clip_rect()));

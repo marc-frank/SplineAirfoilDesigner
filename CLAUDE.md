@@ -35,6 +35,9 @@ anything in `crates/spline-airfoil-designer-gui/src/`.
   `crates/spline-airfoil-designer-gui/src/theme.rs` (`Palette`, `size`, `typeface`,
   `Line`, `Glyph`). Other modules take colours from the `Palette` they are
   given and never write `Color32::from_rgb` or hex colours.
+- Reading surfaces are rounded sheets on the grey frame, parted by gaps, not
+  rules. What is chosen, opened or shown moves to its place through
+  `motion.rs`; numbers and what is dragged change at once.
 - Sheet for reading surfaces, frame for chrome, ink for text, the fitted
   curve and the one primary button. Sky and earth mean the two sides (plots
   and the settings column's junction chain, a diagram of the sections,

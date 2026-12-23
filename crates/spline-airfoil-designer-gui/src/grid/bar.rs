@@ -79,7 +79,10 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     let dropdown = widgets::combo_width(ui, &labels);
     let count_short = measure(ui, &text, &base);
     let count_full = count_short + [&attention, &selected].into_iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
-    let name_width = measure(ui, &bar.name, &name_font) + gap;
+    // The name stands at the sheet's inset, as every text; a field, without
+    // it, where the last icon stands from the other side.
+    let name_inset = size::INSET - size::LABEL_GAP;
+    let name_width = name_inset + measure(ui, &bar.name, &name_font) + gap;
     let row = ui.available_width();
     let field_room = |name: bool, view: f32, count: f32| {
         row - if name { name_width } else { 0.0 } - (size::CONTROL_HEIGHT + size::CONTROL_GAP) - gap - count - if count > 0.0 { gap } else { 0.0 } - view - gap - icons_width
@@ -95,6 +98,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     let mut asked = BarAsked::default();
     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
     if show_name {
+        ui.add_space(name_inset);
         widgets::cut_label(ui, RichText::new(bar.name).font(name_font).color(p.ink), &bar.name_tip.unwrap_or_default());
         ui.add_space(gap - size::CONTROL_GAP);
     }
@@ -138,7 +142,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
                         let (rect, clause) = ui.allocate_exact_size(egui::vec2(space + galley.size().x + room, size::CONTROL_HEIGHT), Sense::click());
                         ui.painter().galley(egui::pos2(rect.right() - room - galley.size().x, rect.center().y - galley.size().y / 2.0), galley, p.alert);
                         if clause.has_focus() {
-                            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.frame));
+                            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.sheet));
                         }
                         clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
                         asked.next_attention = clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip).clicked();

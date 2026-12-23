@@ -55,6 +55,8 @@ mod mix_sheet;
 mod mixing;
 #[cfg(test)]
 mod mixing_tests;
+#[cfg(test)]
+mod motion_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod migrate;
 mod motion;

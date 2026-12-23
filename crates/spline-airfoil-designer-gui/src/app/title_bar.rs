@@ -212,9 +212,13 @@ impl App {
         }
         divider(ui, p);
         let all = tabs.len() == names.len();
+        let mut words = Vec::with_capacity(tabs.len());
         for k in tabs {
             let (id, name, label) = &names[k];
-            self.project_tab(ui, p, *id, name, label, whole[k].min(width) - gap, controls);
+            words.push((*id, self.project_tab(ui, p, *id, name, label, whole[k].min(width) - gap, controls)));
+        }
+        if let Some((id, word)) = words.iter().find(|(id, _)| *id == self.projects.id) {
+            widgets::tab_underline(ui, p, egui::Id::unique("project_tabs"), id, words[0].1.min, *word);
         }
         if !all {
             let tip = s("window-open-projects");
@@ -236,9 +240,9 @@ impl App {
 
     /// A project's tab, `width` wide: its name, and a cross that closes it,
     /// there on the tab shown and under the pointer. A click shows the
-    /// project, one of the middle button closes it.
+    /// project, one of the middle button closes it. Where its name is.
     #[allow(clippy::too_many_arguments)]
-    fn project_tab(&mut self, ui: &mut Ui, p: &Palette, id: u64, name: &str, label: &str, width: f32, controls: &mut Vec<egui::Rect>) {
+    fn project_tab(&mut self, ui: &mut Ui, p: &Palette, id: u64, name: &str, label: &str, width: f32, controls: &mut Vec<egui::Rect>) -> egui::Rect {
         let font = egui::FontId::proportional(typeface::BASE);
         let chosen = id == self.projects.id;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), egui::Sense::hover());
@@ -250,7 +254,7 @@ impl App {
         let hovered = tab.hovered() || close.hovered();
         let galley = ui.painter().layout_no_wrap(widgets::elided(ui, name, &font, width - TAB_SIDES), font, egui::Color32::PLACEHOLDER);
         let centre = egui::pos2(rect.left() + size::LABEL_GAP + galley.size().x / 2.0, rect.center().y);
-        widgets::tab_word(ui, p, centre, galley, chosen, hovered);
+        let word = widgets::tab_word(ui, p, centre, galley, chosen, hovered);
         if chosen || hovered {
             Glyph::Cross.paint(ui.painter(), cross.center(), size::GLYPH * 0.75, if close.hovered() { p.ink } else { p.pencil });
         }
@@ -266,6 +270,7 @@ impl App {
             self.tab_requested = Some(TabAct::Show(id));
         }
         close.on_hover_text(closes);
+        word
     }
 }
 
@@ -327,8 +332,7 @@ impl App {
                 None
             };
             if let Some(fill) = fill {
-                // Above the rule under the bar.
-                ui.painter().rect_filled(place.1.with_max_y(place.1.bottom() - 1.0), 0.0, fill);
+                ui.painter().rect_filled(place.1, 0.0, fill);
             }
             glyph.paint(ui.painter(), place.1.center(), size::GLYPH, p.ink);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));

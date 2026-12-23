@@ -1016,6 +1016,11 @@ impl App {
         // each is brought into view as it comes (a frame later where the
         // runs grew), so the button would flash up for a frame.
         match self.explorer.table.as_ref() {
+            Some(old) if old.project == table.project && table.next_run <= old.next_run => {}
+            Some(old) if old.project == table.project => self.explorer.arrived = Some(Row::Run(table.next_run - 1)),
+            _ => self.explorer.arrived = None,
+        }
+        match self.explorer.table.as_ref() {
             Some(old) if old.project == table.project && table.next_run > old.next_run && self.explorer.follow.state == Following::On => {}
             Some(old) if old.project == table.project && table.next_run > old.next_run => {
                 for r in self.projects.fits().filter(|r| r.number >= old.next_run) {
@@ -1193,7 +1198,7 @@ impl App {
         }
         let open = table.airfoil_open;
         let tip = i18n::unmarked(if open { "menu-close-all-airfoils" } else { "menu-open-all-airfoils" });
-        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, p.frame, id, hit, centre, ROW - size::CONTROL_GAP, open, &tip);
+        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, p.sheet, id, hit, centre, ROW - size::CONTROL_GAP, open, &tip);
         if chevron.secondary_clicked() {
             *menu = Some(None);
         }
@@ -1308,8 +1313,7 @@ impl App {
         }
         let table = self.table();
         let top = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
-        ui.painter().rect_filled(top, 0.0, p.frame);
-        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(top.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(top.shrink2(egui::vec2(size::LABEL_GAP, 2.0))).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(top.intersect(ui.clip_rect()));
         self.log_top_row(&mut row, &table);
         let below = Rect::from_min_max(egui::pos2(rect.left(), top.bottom()), rect.max);
@@ -2000,7 +2004,7 @@ impl App {
         // A compared run's line under the pointer on the profile: its row
         // is outlined.
         let linked = self.explorer.hovered_on_plot.and_then(|r| table.places.get(&r).copied());
-        let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll };
+        let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll, arrived: self.explorer.arrived };
         let mut look = LogLook { table, file: self.projects.file.as_ref().filter(|_| profiles), outlines: &mut self.explorer.outlines };
         let drawn = self.explorer.grid.show(ui, &p, &mut self.store, &laid, draw, &mut look);
         self.head_asked(drawn.head);
@@ -2074,7 +2078,7 @@ impl App {
         }
         let shown = self.shown_place(table);
         let linked = self.explorer.hovered_on_plot.and_then(|r| table.places.get(&r).copied());
-        let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll };
+        let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll, arrived: self.explorer.arrived };
         let mut look = LogLook { table, file: self.projects.file.as_ref().filter(|_| profiles), outlines: &mut self.explorer.outlines };
         let drawn = self.explorer.grid.show_columns(ui, &p, &mut self.store, &laid, draw, &mut look);
         self.head_asked(drawn.head);

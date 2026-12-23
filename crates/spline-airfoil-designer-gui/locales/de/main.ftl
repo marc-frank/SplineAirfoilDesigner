@@ -155,6 +155,7 @@ prefs-language-system = System
 prefs-language-system-tip = Der Sprache des Betriebssystems folgen
 prefs-scrolling = Scrollen
 prefs-zooming = Zoomen
+prefs-transitions = Übergänge
 prefs-default = Standard
 prefs-runs = Läufe
 prefs-off = Aus
@@ -279,7 +280,7 @@ dialog-cad-scale-tip = Profiltiefe des exportierten Profils in den gewählten Ei
 prefs-temperature-tip = Grautöne der Oberfläche kühl (blau) oder warm (sandfarben) tönen; die Mitte ist neutral
 prefs-neutral-tip = Auf neutrale Grautöne zurücksetzen
 prefs-neutral-why = Die Grautöne sind neutral
-prefs-motion-default-tip = Auf 350 Millisekunden für das Scrollen und 650 Millisekunden für das Zoomen zurücksetzen
+prefs-motion-default-tip = Auf 350 Millisekunden für das Scrollen, 650 Millisekunden für das Zoomen und 170 Millisekunden für Übergänge zurücksetzen
 prefs-motion-default-why = Das sind die Standardzeiten
 
 ## Meldungsprotokoll

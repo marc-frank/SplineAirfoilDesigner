@@ -33,7 +33,7 @@ use crate::profiles::Outline;
 use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, CellRow, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, RulerMark, RulerTick, Tip};
+use crate::widgets::{self, row_blocks, RulerMark, RulerTick, Tip};
 
 /// The en dash a cell of a setting the run did not use shows.
 pub(crate) const NOT_USED: &str = "\u{2013}";
@@ -684,7 +684,6 @@ impl<R: RowKey> Grid<R> {
         let content = egui::vec2(*lefts.last().unwrap(), list.rows.len() as f32 * ROW);
         ui.painter().rect_filled(area, 0.0, p.sheet);
         let head = Rect::from_min_size(area.min, egui::vec2(area.width(), HEAD.min(area.height())));
-        ui.painter().rect_filled(head, 0.0, p.frame);
         let body = Rect::from_min_max(egui::pos2(area.left(), head.bottom()), area.max.max(head.left_bottom()));
         self.names = egui::vec2(0.0, HEAD);
         let mut bars = [false; 2];
@@ -731,7 +730,7 @@ impl<R: RowKey> Grid<R> {
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &Laid, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
         let Laid { widths, name, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
         let (area, head, body, content, bars, pinned_rect, viewport, rows_rect) = (*area, *head, *body, *content, *bars, *pinned_rect, *viewport, *rows_rect);
-        let Draw { list, selected, shown, linked, reveal, scroll } = draw;
+        let Draw { list, selected, shown, linked, reveal, scroll, arrived } = draw;
         let w = |c: usize| if c == AIRFOIL_COLUMN { *name } else { widths.width[c] };
         let rows = list.rows.len();
         let grid = ui.scope_id().with((self.spec.id, "rows"));
@@ -759,7 +758,32 @@ impl<R: RowKey> Grid<R> {
         let mut drawn = egui::Vec2::ZERO;
         let numeric = self.spec.numbers;
         let row_of = |y: f32, offset: f32| row_at(y - body.top() + offset, rows);
-        let fill_of = |i: usize, hovered: Option<usize>| row_fill(p, i, selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
+        let state = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
+        let fill_of = |i: usize, hovered: Option<usize>| row_fill(p, i, state(i, hovered));
+        // A row that arrives unfolds: more and more of it shows, and those
+        // under it make room.
+        let unfolded = crate::motion::arrival(ui.ctx(), grid.with("arrived"), arrived);
+        let arriving = arrived.filter(|_| unfolded < 1.0).and_then(|row| list.places.get(&row).copied());
+        let top_of = |i: usize| i as f32 * ROW - if arriving.is_some_and(|k| i > k) { ROW * (1.0 - unfolded) } else { 0.0 };
+        let shows = |painter: &egui::Painter, i: usize, y: f32| match arriving {
+            Some(k) if k == i => painter.with_clip_rect(painter.clip_rect().intersect(Rect::everything_above(y + ROW * unfolded))),
+            _ => painter.clone(),
+        };
+        // A row's ground across the table, scrolled `down`: what shows of it
+        // in the pinned part and beside it is one shape.
+        let ground = |i: usize, down: f32| {
+            let y = body.top() + top_of(i) - down;
+            widgets::row_ground(Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW)))
+        };
+        let mark = Mark::of(ui, grid, list, selected, shown, |i| ground(i, 0.0));
+        let in_view = |down: f32| {
+            let first = (down / ROW).floor().max(0.0) as usize;
+            first..(((down + viewport.height()) / ROW).ceil().max(0.0) as usize).min(rows)
+        };
+        let grounds = |painter: &egui::Painter, down: f32, hovered: Option<usize>| {
+            row_blocks(painter, in_view(down), rows, |i| ground(i, down), |i| band(p, i));
+            mark.paint(painter, p, in_view(down), rows, egui::vec2(0.0, -down), |i| ground(i, down), |i| state(i, hovered));
+        };
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let spec = self.spec;
@@ -770,21 +794,17 @@ impl<R: RowKey> Grid<R> {
             let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
             let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
             hovered = ui.ctx().pointer_hover_pos().filter(|_| over(rows_rect)).and_then(|q| row_of(q.y, drawn.y));
-            let first = (visible.top() / ROW).floor().max(0.0) as usize;
-            let end = ((visible.bottom() / ROW).ceil().max(0.0) as usize).min(rows);
+            grounds(ui.painter(), drawn.y, hovered);
             let columns = (lefts.partition_point(|&x| x <= visible.left()).saturating_sub(1))..lefts.partition_point(|&x| x < visible.right()).min(rest.len());
-            for i in first..end {
+            for i in in_view(drawn.y) {
                 let (id, cells) = &list.rows[i];
-                let y = all.top() + i as f32 * ROW;
-                let line = Rect::from_min_max(egui::pos2(viewport.left(), y), egui::pos2(viewport.right(), y + ROW));
-                if let Some(fill) = fill_of(i, hovered) {
-                    ui.painter().rect_filled(line, 0.0, fill);
-                }
+                let y = all.top() + top_of(i);
+                let painter = shows(ui.painter(), i, y);
                 for k in columns.clone() {
                     let c = rest[k];
                     let rect = Rect::from_min_size(egui::pos2(all.left() + lefts[k], y), egui::vec2(w(c), ROW));
                     let look = CellLook { p, numeric: numeric(c), inset: 0.0, bold: false, color: p.ink, profile: None };
-                    paint_cell(ui.painter(), rect, &cells[c], &look);
+                    paint_cell(&painter, rect, &cells[c], &look);
                     name_cell(ui, spec, grid.with((id, c)), rect, viewport, &cells[c]);
                 }
             }
@@ -824,24 +844,18 @@ impl<R: RowKey> Grid<R> {
             double = pin.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y));
         }
         let painter = ui.painter().with_clip_rect(pinned_rect.intersect(ui.clip_rect()));
-        let first = (drawn.y / ROW).floor().max(0.0) as usize;
-        let end = (((drawn.y + viewport.height()) / ROW).ceil().max(0.0) as usize).min(rows);
+        grounds(&painter, drawn.y, hovered);
+        // The gutter: the shown run's bar at its left edge, the lamp.
+        mark.paint_bar(&painter, p, egui::vec2(0.0, -drawn.y), false);
         let mut toggle: Option<(R, bool)> = None;
         // The chevron the folders' menu is asked for on.
         let mut fold_menu = None;
-        for i in first..end {
+        for i in in_view(drawn.y) {
             let (id, cells) = &list.rows[i];
-            let y = body.top() + i as f32 * ROW - drawn.y;
-            let line = Rect::from_min_max(egui::pos2(pinned_rect.left(), y), egui::pos2(pinned_rect.right(), y + ROW));
-            if let Some(fill) = fill_of(i, hovered) {
-                painter.rect_filled(line, 0.0, fill);
-            }
-            // The gutter: the shown run's bar at its left edge, the lamp.
-            if shown == Some(i) {
-                painter.rect_filled(Rect::from_min_size(line.min, egui::vec2(size::SHOWN_BAR, ROW)), 0.0, p.ink);
-            }
+            let y = body.top() + top_of(i) - drawn.y;
+            let painter = shows(&painter, i, y);
             if let Some(lamp) = look.lamp(i) {
-                lamp.glyph().paint_lamp(&painter, p, egui::pos2(line.left() + size::GUTTER - size::LAMP / 2.0, line.center().y));
+                lamp.glyph().paint_lamp(&painter, p, egui::pos2(pinned_rect.left() + size::GUTTER - size::LAMP / 2.0, y + ROW / 2.0));
             }
             // The shown run's own row in bold; a row it stands inside wears
             // the bar only (an airfoil's run count is in pencil).
@@ -894,16 +908,12 @@ impl<R: RowKey> Grid<R> {
         }
         // The focus row: its focus border, while the table has the keys. The
         // linked row: its outline over that.
-        let line = |i: usize| {
-            let y = body.top() + i as f32 * ROW - drawn.y;
-            Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW))
-        };
         let over = ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect()));
         if let Some(i) = current.filter(|_| focused) {
-            over.add(widgets::focus_border(p, line(i), egui::CornerRadius::ZERO, fill_of(i, hovered).unwrap_or(p.sheet)));
+            over.add(widgets::focus_border(p, ground(i, drawn.y), widgets::control_radius(), fill_of(i, hovered).unwrap_or(p.sheet)));
         }
         if let Some(i) = linked {
-            over.add(linked_border(p, line(i)));
+            over.add(linked_border(p, ground(i, drawn.y)));
         }
         // The heads: the gutter's and the pinned ones, then the others as
         // far as they are scrolled sideways.
@@ -973,8 +983,7 @@ impl<R: RowKey> Grid<R> {
     /// lines (Base ink; over numbers at the right, where the numbers end),
     /// the sort triangle after it (over numbers, before it), a 1-point rule
     /// at its right, and the funnel in its box at its right end, under the
-    /// pointer and always while the column is filtered. Hover fills it
-    /// raised on the frame (a row name of the Columns view on the sheet: hover). A
+    /// pointer and always while the column is filtered. Hover fills it. A
     /// click, Enter or Space sorts by the column; on the funnel, or Alt+Down,
     /// opens its filter; a drag moves the column; the context menu has the
     /// rest. With the keys, a ring inside it. Its name stands `inset` in.
@@ -992,18 +1001,21 @@ impl<R: RowKey> Grid<R> {
         if response.dragged_by(egui::PointerButton::Primary) && !pinned {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        let button = Rect::from_min_max(egui::pos2(rect.right() - size::FUNNEL_BOX, rect.top()), rect.right_bottom()).shrink2(egui::vec2(0.0, 2.0));
+        // Its fill, a little inside it; a row's name as the rows' fills.
+        let margin = if vertical { egui::vec2(size::ROW_INSET, 0.0) } else { egui::Vec2::splat(size::TRACK_INSET) };
+        let block = Rect::from_min_max(rect.min + margin, rect.max - egui::vec2(size::TRACK_INSET, margin.y));
+        let button = Rect::from_min_max(egui::pos2(block.right() - size::FUNNEL_BOX, block.top()), block.max);
         let hovered = response.hovered() && !response.dragged();
         let over = hovered && response.hover_pos().is_some_and(|q| q.x >= button.left());
         let open = self.popup.as_ref().is_some_and(|popup| popup.column == column);
-        let mut ground = p.frame;
+        let mut ground = p.sheet;
         if response.is_pointer_button_down_on() && !over {
             ground = p.selected;
-            ui.painter().rect_filled(rect, 0.0, ground);
         } else if hovered {
-            // Heads stand on the frame; the Columns view's row names on the sheet.
-            ground = if vertical { p.hover } else { p.raised };
-            ui.painter().rect_filled(rect, 0.0, ground);
+            ground = p.hover;
+        }
+        if ground != p.sheet {
+            ui.painter().rect_filled(block, widgets::control_radius(), ground);
         }
         if over || open {
             ground = p.selected;
@@ -1045,7 +1057,7 @@ impl<R: RowKey> Grid<R> {
             ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
         }
         if response.has_focus() {
-            ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
+            ui.painter().add(widgets::focus_border(p, block, widgets::control_radius(), ground));
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
                 self.open_popup(column, anchor);
             }
@@ -1463,7 +1475,7 @@ impl<R: RowKey> Grid<R> {
                     let color = if ruled_out.contains(v.key()) { p.pencil } else { p.ink };
                     let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
                     if hover.hovered() {
-                        ui.painter().rect_filled(row, 0.0, p.raised);
+                        ui.painter().rect_filled(row, egui::CornerRadius::same(size::INNER_RADIUS), p.raised);
                     }
                     let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
                     // The count at the right, before it the profile;
@@ -1790,6 +1802,8 @@ pub(crate) struct Draw<'a, R> {
     /// How far along the rows to scroll (down; in the Columns view
     /// sideways), where no scroll bar asked.
     pub scroll: Option<f32>,
+    /// The row that came last: it unfolds as it comes.
+    pub arrived: Option<R>,
 }
 
 /// What the rows drawn were asked, and where they are.
@@ -2116,15 +2130,59 @@ pub(crate) fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<Str
 
 /// The fill of a row (or a run's column in the Columns view): selected wins over hover,
 /// which wins over the band of its three (design language, The log: Rows).
-pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
-    if selected {
-        Some(p.selected)
-    } else if hovered {
-        Some(p.hover)
-    } else if (index / 3) % 2 == 1 {
-        Some(p.band)
-    } else {
-        None
+pub(crate) fn row_fill(p: &Palette, index: usize, state: (bool, bool)) -> Option<egui::Color32> {
+    state_fill(p, state).or(band(p, index))
+}
+
+/// The fill of a row over its band, by whether it is selected and whether
+/// under the pointer.
+pub(crate) fn state_fill(p: &Palette, (selected, hovered): (bool, bool)) -> Option<egui::Color32> {
+    selected.then_some(p.selected).or(hovered.then_some(p.hover))
+}
+
+/// The band of every second three rows.
+pub(crate) fn band(p: &Palette, index: usize) -> Option<egui::Color32> {
+    ((index / 3) % 2 == 1).then_some(p.band)
+}
+
+/// The shown run's ground, in the table's own coordinates: where it stands,
+/// or on its way there from the run shown before. Its bar goes with it, and
+/// its fill where it alone is selected.
+struct Mark {
+    at: Option<Rect>,
+    /// The shown run's place, where the mark is its fill.
+    alone: Option<usize>,
+}
+
+impl Mark {
+    fn of<R: RowKey>(ui: &Ui, grid: egui::Id, list: &List<R>, selected: &BTreeSet<R>, shown: Option<usize>, ground: impl Fn(usize) -> Rect) -> Mark {
+        let at = shown.map(|i| crate::motion::slide(ui.ctx(), grid.with("shown"), list.rows[i].0, egui::Pos2::ZERO, ground(i)));
+        Mark { at, alone: shown.filter(|&i| selected.len() == 1 && selected.contains(&list.rows[i].0)) }
+    }
+
+    /// The fills of the rows (or runs' columns) `range` over their bands,
+    /// the table scrolled by `by`.
+    fn paint(&self, painter: &egui::Painter, p: &Palette, range: std::ops::Range<usize>, rows: usize, by: egui::Vec2, ground: impl Fn(usize) -> Rect, state: impl Fn(usize) -> (bool, bool)) {
+        row_blocks(painter, range, rows, ground, |i| {
+            let (selected, hovered) = state(i);
+            state_fill(p, (selected && self.alone != Some(i), hovered))
+        });
+        if let Some(at) = self.at.filter(|_| self.alone.is_some()) {
+            painter.rect_filled(at.translate(by), widgets::control_radius(), p.selected);
+        }
+    }
+
+    /// The bar at its left edge, or in the Columns view (`across`) at its top,
+    /// as long as the edge between its corners.
+    fn paint_bar(&self, painter: &egui::Painter, p: &Palette, by: egui::Vec2, across: bool) {
+        let Some(at) = self.at.map(|at| at.translate(by)) else { return };
+        let corner = f32::from(size::CONTROL_RADIUS) - 1.0;
+        let bar = if across {
+            Rect::from_min_size(at.min, egui::vec2(at.width(), size::SHOWN_BAR)).shrink2(egui::vec2(corner, 0.0))
+        } else {
+            Rect::from_min_size(at.min, egui::vec2(size::SHOWN_BAR, at.height())).shrink2(egui::vec2(0.0, corner))
+        };
+        painter.rect_filled(bar, size::SHOWN_BAR / 2.0, p.ink);
     }
 }
 
@@ -2132,7 +2190,7 @@ pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool)
 /// profile is under the pointer. It is a compared run's, so selected: its
 /// fill stays.
 fn linked_border(p: &Palette, rect: Rect) -> egui::Shape {
-    egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, 0.0, egui::Stroke::new(size::LINKED_BORDER, p.ink), egui::StrokeKind::Inside))
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, widgets::control_radius(), egui::Stroke::new(size::LINKED_BORDER, p.ink), egui::StrokeKind::Inside))
 }
 
 /// Where a run's cell draws, and how.

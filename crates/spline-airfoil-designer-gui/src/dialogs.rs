@@ -23,7 +23,7 @@ use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
 
 use crate::actions::{FileWork, Loading, Origin};
-use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
+use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_TRANSITION_MS, DEFAULT_ZOOM_MS, MAX_MOTION_MS};
 use crate::i18n::{self, FluentValue};
 use crate::overlays::Quantity;
 use crate::plain_table::{self, Checks, Column, PlainTable, Row};
@@ -1219,9 +1219,7 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     };
     let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
     let painter = ui.painter();
-    if let Some(fill) = fill {
-        painter.rect_filled(rect, radius, fill);
-    }
+    widgets::paint_fill(ui, &response, rect, radius, fill);
     painter.rect_stroke(rect, radius, egui::Stroke::new(stroke, border), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, button.label, egui::FontId::proportional(typeface::BASE), label);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
@@ -1315,7 +1313,7 @@ fn reason(ui: &mut Ui, p: &Palette, text: Option<&str>) {
 /// The frame of a document scrolled in a dialog (release notes, a
 /// licence): the sheet in a rule border, 8 round the text.
 fn document_frame(p: &Palette) -> egui::Frame {
-    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(size::LABEL_GAP)
+    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).corner_radius(widgets::menu_radius()).inner_margin(size::LABEL_GAP)
 }
 
 /// A part of a dialog that scrolls, in `frame`: as tall as the window
@@ -2034,7 +2032,7 @@ impl App {
         let p = self.palette.clone();
         let mut mode = self.theme_mode;
         let mut language = self.language;
-        let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
+        let mut times = [self.scroll_ms, self.zoom_ms, self.transition_ms].map(|ms| ms as usize);
         let mut profiles = self.explorer.profiles;
         let raise = std::mem::take(&mut prefs.raise);
         let title = PREFERENCES;
@@ -2089,18 +2087,21 @@ impl App {
             group_gap(ui);
             let motion = group_head(ui, &p, i18n::s("dialogs-prefs-motion"));
             let ms = IntOptions { step: 25, suffix: crate::i18n::s("prefs-ms-suffix"), zero: Some(crate::i18n::s("prefs-off")) };
-            row(ui, &p, crate::i18n::s("prefs-scrolling"), |ui| {
-                let f = Field::new(ui.available_width(), i18n::s("dialogs-prefs-scroll-ms-tip"));
-                widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, ms);
-            });
-            row(ui, &p, crate::i18n::s("prefs-zooming"), |ui| {
-                let f = Field::new(ui.available_width(), i18n::s("dialogs-prefs-zoom-ms-tip"));
-                widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, ms);
-            });
-            let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
-            let unchanged = ((scroll, zoom) == defaults).then(|| i18n::s("prefs-motion-default-why"));
+            let names = [
+                ("prefs-scrolling", "scroll_ms", "dialogs-prefs-scroll-ms-tip"),
+                ("prefs-zooming", "zoom_ms", "dialogs-prefs-zoom-ms-tip"),
+                ("prefs-transitions", "transition_ms", "dialogs-prefs-transition-ms-tip"),
+            ];
+            for ((label, id, tip), time) in names.into_iter().zip(&mut times) {
+                row(ui, &p, i18n::s(label), |ui| {
+                    let f = Field::new(ui.available_width(), i18n::s(tip));
+                    widgets::int_field(ui, &p, id, time, (0, MAX_MOTION_MS as usize), f, ms);
+                });
+            }
+            let defaults = [DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS, DEFAULT_TRANSITION_MS].map(|ms| ms as usize);
+            let unchanged = (times == defaults).then(|| i18n::s("prefs-motion-default-why"));
             if reset(ui, motion, crate::i18n::s("prefs-default"), crate::i18n::s("prefs-motion-default-tip"), unchanged) {
-                (scroll, zoom) = defaults;
+                times = defaults;
             }
             group_gap(ui);
             group_head(ui, &p, crate::i18n::s("prefs-runs"));
@@ -2116,9 +2117,7 @@ impl App {
         if language != self.language {
             self.set_language(language);
         }
-        if (scroll as u64, zoom as u64) != (self.scroll_ms, self.zoom_ms) {
-            self.set_motion(scroll as u64, zoom as u64);
-        }
+        self.set_motion(times.map(|ms| ms as u64));
         if profiles != self.explorer.profiles {
             self.set_log_profiles(profiles);
         }
@@ -2339,7 +2338,7 @@ fn read_report_content(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut Rea
         c.markers(removed.iter().map(xy), Marker::Cross, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
         c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
     });
-    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, widgets::menu_radius(), egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     if report.has_mistakes() {
         muted(
             ui,

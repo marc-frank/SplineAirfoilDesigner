@@ -28,7 +28,7 @@ use crate::job::LiveMode;
 use crate::test_support::{library_copy, wheel_event};
 
 fn harness() -> Harness<'static, App> {
-    let mut h = crate::ui_tests::window(Harness::builder().with_size([1920.0, 1030.0]));
+    let mut h = crate::ui_tests::window(Harness::builder().with_size([1920.0, 1030.0]).allow_missing_glyphs());
     // Measured as the app works: file work a slice of time a frame.
     h.state_mut().file_slice = crate::actions::FILE_SLICE;
     spline_airfoil_designer::formatting::set_decimal_point('.');
@@ -295,6 +295,31 @@ fn perf_no_fit() {
     act(&mut h, "show the rows", &|app| app.set_log_view(0));
     println!("{text}");
     out += &text;
+    report(&out);
+}
+
+/// The profile's curve on its way from one run's to another's, with the comb
+/// as dense as it gets: every frame of thirty such ways.
+#[test]
+#[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
+fn perf_choose_other_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness();
+    let mut out = open_library(&mut h, &dir);
+    h.state_mut().transition_ms = crate::app::DEFAULT_TRANSITION_MS;
+    h.state_mut().main_plot.comb_on = true;
+    let rows: Vec<u32> = h.state().projects.runs().iter().rev().step_by(97).take(30).map(|r| r.number).collect();
+    for (name, density) in [("as at first", crate::plots::CombSettings::default().density), ("full", crate::dialogs::COMB_DENSITIES.1)] {
+        h.state_mut().main_plot.comb.density = density;
+        settle(&mut h, 30);
+        let choose = |h: &mut Harness<'static, App>, i: usize| {
+            if i % 20 == 0 {
+                h.state_mut().select_run(crate::explorer::Row::Run(rows[i / 20]));
+            }
+        };
+        out += &summary(&format!("choose other runs, the comb {name} ({density} teeth a section)"), &paced(&mut h, 20 * rows.len(), choose, |_| false));
+    }
+    println!("{out}");
     report(&out);
 }
 

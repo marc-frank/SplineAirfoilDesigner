@@ -85,7 +85,8 @@ impl App {
         // (No table of points to select a chosen one in.)
         self.view_body(ui, Self::mixes_table, |app, ui, rect, regions| {
             let column_add = app.mix_view.add_button.take();
-            let invitation_add = app.mix_sheet(ui, rect, regions);
+            let p = app.palette.clone();
+            let invitation_add = widgets::sheet(ui, &p, rect, |ui| app.mix_sheet(ui, rect, regions));
             // One Add airfoil list, under the button that opened it (the
             // invitation's, or the column's once an airfoil is chosen).
             if invitation_add.as_ref().is_some_and(|b| b.clicked()) {
@@ -116,7 +117,7 @@ impl App {
         // in either mode (View > Report column).
         regions.column_fits = self.report_column_width(rect.width(), ui.ctx().content_rect().width()).is_some();
         let empty = self.mix.chosen.is_empty() && self.mix.missing.is_empty();
-        let channels = if empty { (vec![], 0) } else { self.sheet_trace(rect.height(), regions) };
+        let channels = if empty { crate::sheet::SheetTrace::none() } else { self.sheet_trace(ui.ctx(), rect.height(), regions) };
         // Also where it is not drawn: of an empty mix the plot holds nothing.
         self.plot_mix();
         let trace_tab = regions.trace_tab;
@@ -144,7 +145,7 @@ impl App {
     /// exports in Mixing).
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect, trace_tab: bool) {
         let p = self.palette.clone();
-        let (mut left, room) = crate::sheet::title_frame(ui, &p, rect, |ui| {
+        let (mut left, room) = crate::sheet::title_frame(ui, rect, |ui| {
             self.export_menu(ui, i18n::s("mixing-export-tip"));
             self.title_tabs(ui, &crate::sheet::sheet_tabs(trace_tab, false));
         });

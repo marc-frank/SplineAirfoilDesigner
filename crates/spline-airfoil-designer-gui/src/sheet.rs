@@ -21,13 +21,18 @@ use crate::widgets;
 
 use crate::i18n;
 
-/// The title row of a sheet, of either view: the frame's fill, the icons
-/// and the tabs of the right `end` first, from the right, so that they
-/// stand where they are whatever the texts at the left say and those take
-/// what they leave. Returns where the texts go and how wide they may be.
-pub(crate) fn title_frame(ui: &mut Ui, p: &Palette, rect: Rect, end: impl FnOnce(&mut Ui)) -> (Ui, f32) {
-    ui.painter().rect_filled(rect, 0.0, p.frame);
-    let inner = rect.shrink2(egui::vec2(size::INSET, 2.0));
+/// Where the parts of a sheet's row `rect` stand: its texts begin at the
+/// inset, and its last icon ends where the legend strip's does.
+pub(crate) fn bar_row(rect: Rect) -> Rect {
+    Rect::from_min_max(rect.min + egui::vec2(size::INSET, 2.0), rect.max - egui::vec2(size::LABEL_GAP, 2.0))
+}
+
+/// The title row of a sheet, of either view: the icons and the tabs of the
+/// right `end` first, from the right, so that they stand where they are
+/// whatever the texts at the left say and those take what they leave.
+/// Returns where the texts go and how wide they may be.
+pub(crate) fn title_frame(ui: &mut Ui, rect: Rect, end: impl FnOnce(&mut Ui)) -> (Ui, f32) {
+    let inner = bar_row(rect);
     let mut row = ui.new_child(egui::UiBuilder::new().id_salt("title_row").max_rect(inner).layout(Layout::left_to_right(Align::Center)));
     row.set_clip_rect(rect.intersect(ui.clip_rect()));
     row.spacing_mut().item_spacing.x = size::LABEL_GAP;
@@ -78,15 +83,16 @@ fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
 }
 
 /// The profile, the legend strip under it and, where it has `channels`, the
-/// trace at the bottom of `below`, the sheet under its title row.
-fn profile_rects(below: Rect, channels: &[(Channel, f32)], regions: &mut Regions) -> (Rect, Rect, Option<Rect>) {
+/// trace at the bottom of `below`, the sheet under its title row; unfolding,
+/// `open` of the trace is in view, the rest of it past the bottom.
+fn profile_rects(below: Rect, channels: &[(Channel, f32)], open: f32, regions: &mut Regions) -> (Rect, Rect, Option<Rect>) {
     let strip = size::BAR_HEIGHT.min(below.height());
     let trace = crate::trace::height(channels);
-    let profile = below.with_max_y(below.bottom() - strip - trace);
+    let profile = below.with_max_y(below.bottom() - strip - trace * open);
     let legend = Rect::from_x_y_ranges(below.x_range(), profile.bottom()..=profile.bottom() + strip);
     regions.profile = profile;
     regions.legend = legend;
-    (profile, legend, (trace > 0.0).then(|| below.with_min_y(legend.bottom())))
+    (profile, legend, (trace > 0.0).then(|| Rect::from_min_size(legend.left_bottom(), egui::vec2(below.width(), trace))))
 }
 
 /// The width of an empty sheet's invitation in `rect`.
@@ -98,7 +104,6 @@ pub(crate) fn invitation_width(rect: Rect) -> f32 {
 /// centred on `rect`, which it fills, begun with its `heading`. Returns
 /// where the rest goes.
 pub(crate) fn invitation_block(ui: &mut Ui, p: &Palette, rect: Rect, heading: &str, height: f32) -> Ui {
-    ui.painter().rect_filled(rect, 0.0, p.sheet);
     let width = invitation_width(rect);
     let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
     let block = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, top), egui::vec2(width, height));
@@ -131,8 +136,8 @@ pub struct Regions {
     /// The rule above the trace, dragged to set each channel's height;
     /// none where the trace is not under the profile.
     pub trace_rule: Option<Rect>,
-    /// The report column, the 1-point rule at its left included; none
-    /// while it is folded into the title row or hidden.
+    /// The report column; none while it is folded into the title row or
+    /// hidden.
     pub report: Option<Rect>,
     /// Whether the report column has room beside the profile (shown or
     /// hidden by the user): View > Fit report picks the sheet's Report tab
@@ -140,7 +145,8 @@ pub struct Regions {
     pub column_fits: bool,
     /// The log; none while it is hidden.
     pub log: Option<Rect>,
-    /// The rule between the sheet and the log.
+    /// The gap between the sheet and the log, dragged to set the log's
+    /// height.
     pub rule: Option<Rect>,
     /// The notice floating over the profile while the report column is
     /// folded.
@@ -172,6 +178,21 @@ impl Default for Regions {
     }
 }
 
+/// The trace of a sheet: its channels as drawn, how many of them its rule
+/// sets the height of, and how much of it has unfolded.
+pub(crate) struct SheetTrace {
+    channels: Vec<(Channel, f32)>,
+    sized: usize,
+    open: f32,
+}
+
+impl SheetTrace {
+    /// Of a sheet without a trace.
+    pub(crate) fn none() -> Self {
+        SheetTrace { channels: vec![], sized: 0, open: 1.0 }
+    }
+}
+
 /// The tabs of the sheet's title row, in their order: Profile, then
 /// Trace where the trace does not fit under the profile, then Report and
 /// Points while the report column is folded; the messages that name them.
@@ -195,7 +216,7 @@ pub fn default_log_height(body: f32) -> f32 {
 /// sheet is not folded: one row, and what leaves the sheet its minimum.
 fn log_range(body: f32) -> (f32, f32) {
     let least = size::LOG_FIXED + size::ROW_HEIGHT;
-    (least, (body - size::SHEET_MIN_HEIGHT - 1.0).max(least))
+    (least, (body - size::SHEET_MIN_HEIGHT - size::SHEET_GAP).max(least))
 }
 
 /// The display toggles of the legend strip.
@@ -284,7 +305,9 @@ impl App {
     pub(crate) fn view_body(&mut self, ui: &mut Ui, table: impl FnOnce(&mut Self, &mut Ui, Rect), sheet: impl FnOnce(&mut Self, &mut Ui, Rect, &mut Regions)) -> Option<ProbeSelection> {
         let frame = egui::Frame::new().fill(self.palette.frame);
         let shown = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            let body = ui.max_rect();
+            // The sheets stand on the frame, a gap from the window's edge.
+            let whole = ui.max_rect();
+            let body = whole.with_max_x((whole.right() - size::SHEET_GAP).max(whole.left()));
             let mut regions = Regions { body, ..Default::default() };
             self.convergence_seen = None;
             // The log says again which row is under the pointer.
@@ -328,26 +351,35 @@ impl App {
 
     /// The body split as both views split it: the sheet over the table
     /// below it (the log in Fitting, the list of the mixes in Mixing), drawn by
-    /// `table`, past the draggable rule between them (dragged, its height
+    /// `table`, past the gap between them (dragged, the table's height
     /// is the user's and kept; dragged above the sheet's minimum, the sheet
     /// folds to its title row; a double-click gives the default back). The
     /// sheet's room; the body's whole while the table is hidden
-    /// (Ctrl+Shift+E).
+    /// (Ctrl+Shift+E), which slides past the body's bottom.
     fn split_body(&mut self, ui: &mut Ui, body: Rect, regions: &mut Regions, table: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Rect {
-        if !self.explorer_visible {
+        let open = crate::motion::opening(ui.ctx(), egui::Id::unique("table_open"), self.explorer_visible);
+        if open <= 0.0 {
             return body;
         }
         let p = self.palette.clone();
         let (sheet, rule, log) = self.split(body);
+        let down = egui::vec2(0.0, (1.0 - open) * (body.bottom() - rule.top()));
+        let (sheet, rule, log) = (sheet.with_max_y(sheet.bottom() + down.y), rule.translate(down), log.translate(down));
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.intersect(body));
+        widgets::sheet(ui, &p, log, |ui| table(self, ui, log));
+        ui.set_clip_rect(clip);
+        if !self.explorer_visible {
+            return sheet;
+        }
         regions.rule = Some(rule);
         regions.log = Some(log);
-        table(self, ui, log);
         // After the table, so its grab wins over the table's top pixels.
         let response = widgets::drag_rule(ui, &p, egui::Id::unique("sheet_log_rule"), rule);
         // Kept within what the log can be, so a drag past the window's edge
         // is remembered as the least.
         let (least, most) = log_range(body.height());
-        self.store.follow_rule("panels/log_height", &mut self.log_height, &response, |at| (body.bottom() - at.y).clamp(least, most));
+        self.store.follow_rule("panels/log_height", &mut self.log_height, &response, |at| (body.bottom() - at.y - size::SHEET_GAP / 2.0).clamp(least, most));
         if response.double_clicked() {
             self.sheet_folded = false;
         } else if let Some(at) = response.interact_pointer_pos().filter(|_| response.dragged_by(egui::PointerButton::Primary)) {
@@ -359,19 +391,19 @@ impl App {
         sheet
     }
 
-    /// The sheet, the rule and the log in `body`: the log by the user's
+    /// The sheet, the gap and the log in `body`: the log by the user's
     /// drag or its default, whole rows, never past the sheet's minimum
     /// (unless the sheet was folded to its title row).
     fn split(&self, body: Rect) -> (Rect, Rect, Rect) {
         let log = if self.sheet_folded {
-            body.height() - size::BAR_HEIGHT - 1.0
+            body.height() - size::BAR_HEIGHT - size::SHEET_GAP
         } else {
             let (least, most) = log_range(body.height());
             self.log_height.unwrap_or_else(|| self.default_log(body.height())).clamp(least, most)
         };
-        let log = log.min(body.height() - size::BAR_HEIGHT - 1.0).max(0.0);
-        let sheet = Rect::from_min_size(body.min, egui::vec2(body.width(), body.height() - log - 1.0));
-        let rule = Rect::from_min_size(egui::pos2(body.left(), sheet.bottom()), egui::vec2(body.width(), 1.0));
+        let log = log.min(body.height() - size::BAR_HEIGHT - size::SHEET_GAP).max(0.0);
+        let sheet = Rect::from_min_size(body.min, egui::vec2(body.width(), body.height() - log - size::SHEET_GAP));
+        let rule = Rect::from_min_size(egui::pos2(body.left(), sheet.bottom()), egui::vec2(body.width(), size::SHEET_GAP));
         let log = Rect::from_min_max(egui::pos2(body.left(), rule.bottom()), body.max);
         (sheet, rule, log)
     }
@@ -384,7 +416,7 @@ impl App {
         if !self.trace.wanted().is_empty() {
             return log;
         }
-        let sheet = body - log - 1.0;
+        let sheet = body - log - size::SHEET_GAP;
         let trace = crate::trace::height(&crate::trace::channels(sheet, &Channel::ALL, Channel::Deviation));
         log + (trace / size::ROW_HEIGHT).floor() * size::ROW_HEIGHT
     }
@@ -394,9 +426,9 @@ impl App {
     /// the title row then). Folded, it has neither: View > Trace's choice
     /// is kept, and its room is the profile's. In Mixing, whose mix has no
     /// deviation, only with the curvature on.
-    pub(crate) fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
+    fn trace_channels(&self, sheet: f32, folded: bool) -> (Vec<(Channel, f32)>, bool) {
         let mixing = self.mode == Mode::Mixing;
-        let none = self.trace_folded || (mixing && !self.trace.is_on(Channel::Curvature));
+        let none = folded || (mixing && !self.trace.is_on(Channel::Curvature));
         let wanted = if none { vec![] } else { self.trace.wanted() };
         let shown = mixing || self.airfoil().is_some() || self.main_plot.has_data();
         let channels = if shown {
@@ -420,30 +452,31 @@ impl App {
     }
 
     /// The trace of a sheet `sheet` tall, of either view: its channels as
-    /// drawn, and how many the rule above it sets the height of; whether it
-    /// is a tab, which `regions` are told. The Trace tab gone, the sheet is
-    /// back on the profile.
-    pub(crate) fn sheet_trace(&mut self, sheet: f32, regions: &mut Regions) -> (Vec<(Channel, f32)>, usize) {
-        let (channels, trace_tab) = self.trace_channels(sheet);
+    /// drawn, how many the rule above it sets the height of, and how much of
+    /// it has unfolded; whether it is a tab, which `regions` are told. The
+    /// Trace tab gone, the sheet is back on the profile.
+    pub(crate) fn sheet_trace(&mut self, ctx: &egui::Context, sheet: f32, regions: &mut Regions) -> SheetTrace {
+        let open = crate::motion::opening(ctx, egui::Id::unique("trace_open"), !self.trace_folded);
+        let (channels, trace_tab) = self.trace_channels(sheet, open <= 0.0);
         regions.trace_tab = trace_tab;
         if self.sheet_tab == TAB_TRACE && !trace_tab {
             self.sheet_tab = TAB_PROFILE;
         }
         let sized = channels.len();
-        (self.drawn_channels(channels), sized)
+        SheetTrace { channels: self.drawn_channels(channels), sized, open }
     }
 
     /// The report column's width in a sheet `sheet` wide, in a window
     /// `window` wide; none where it does not fit. Its default is 280, or
     /// 320 in windows of 1440 and more. It shows while the smaller of the
-    /// user's width and the default leaves the profile 640 (a window of 1262 at
-    /// the least settings column), and then has the user's width as far as the
-    /// profile keeps its 640: a column dragged wide narrows in a smaller window
-    /// before it folds. The 1-point rule at its left is part of it.
+    /// user's width and the default leaves the profile 640 past the gap between
+    /// them (a window of 1278 at the least settings column), and then has the
+    /// user's width as far as the profile keeps its 640: a column dragged wide
+    /// narrows in a smaller window before it folds.
     pub fn report_column_width(&self, sheet: f32, window: f32) -> Option<f32> {
         let default = if window >= size::REPORT_WIDE_WINDOW { size::REPORT_WIDE } else { size::REPORT_NARROW };
         let wanted = self.report_width.unwrap_or(default).clamp(size::REPORT_MIN, size::REPORT_MAX);
-        let room = sheet - size::PROFILE_MIN_WIDTH;
+        let room = sheet - size::PROFILE_MIN_WIDTH - size::SHEET_GAP;
         (room >= wanted.min(default)).then(|| wanted.min(room))
     }
 
@@ -463,27 +496,38 @@ impl App {
         let fits = self.report_column_width(rect.width(), ui.ctx().content_rect().width());
         regions.column_fits = fits.is_some();
         let column = fits.filter(|_| self.report_column);
-        let left = if let Some(width) = column {
-            let report = Rect::from_min_max(egui::pos2(rect.right() - width, rect.top()), rect.max);
-            let line = Rect::from_min_max(report.min, egui::pos2(report.left() + 1.0, rect.bottom()));
-            regions.report = Some(report);
+        // It slides in from past the window's edge, and out there.
+        let open = crate::motion::opening(ui.ctx(), egui::Id::unique("report_open"), column.is_some());
+        let mut left = rect;
+        if let Some(width) = fits.filter(|_| open > 0.0) {
+            let at = rect.right() - width + (1.0 - open) * (width + size::SHEET_GAP);
+            let report = Rect::from_min_size(egui::pos2(at, rect.top()), egui::vec2(width, rect.height()));
+            left.max.x = report.left() - size::SHEET_GAP;
             let _s = crate::perf::span("report");
-            self.report_side(ui, report.with_min_x(line.right()));
-            let response = widgets::drag_rule(ui, &p, egui::Id::unique("report_rule"), line);
-            let most = (rect.width() - size::PROFILE_MIN_WIDTH).min(size::REPORT_MAX).max(size::REPORT_MIN);
-            self.store.follow_rule("panels/report_width", &mut self.report_width, &response, |at| (rect.right() - at.x).clamp(size::REPORT_MIN, most));
-            Rect::from_min_max(rect.min, egui::pos2(report.left(), rect.bottom()))
-        } else {
-            rect
-        };
-        let channels = self.sheet_trace(rect.height(), regions);
+            widgets::sheet(ui, &p, report, |ui| self.report_side(ui, report));
+            if column.is_some() {
+                regions.report = Some(report);
+                let gap = Rect::from_min_max(left.right_top(), report.left_bottom());
+                let response = widgets::drag_rule(ui, &p, egui::Id::unique("report_rule"), gap);
+                let most = (rect.width() - size::PROFILE_MIN_WIDTH - size::SHEET_GAP).min(size::REPORT_MAX).max(size::REPORT_MIN);
+                self.store.follow_rule("panels/report_width", &mut self.report_width, &response, |at| (rect.right() - at.x - size::SHEET_GAP / 2.0).clamp(size::REPORT_MIN, most));
+            }
+        }
+        let trace = self.sheet_trace(ui.ctx(), rect.height(), regions);
         // A tab that is gone shows the profile.
         let report_tab = matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS);
         if column.is_some() && report_tab {
             self.sheet_tab = TAB_PROFILE;
         }
+        widgets::sheet(ui, &p, left, |ui| self.main_sheet(ui, left, rect.height(), trace, (column.is_none(), fits.is_some()), regions));
+    }
+
+    /// The sheet itself in `rect`, `sheet` tall: its title row, and what its
+    /// tab shows; whether the report column is `folded` into it, and whether
+    /// it has room beside it.
+    fn main_sheet(&mut self, ui: &mut Ui, rect: Rect, sheet: f32, trace: SheetTrace, (folded, column_fits): (bool, bool), regions: &mut Regions) {
         let trace_tab = regions.trace_tab;
-        let Some(below) = self.sheet_title(ui, left, regions, |app, ui, title| app.title_row(ui, title, column.is_none(), fits.is_some(), trace_tab)) else { return };
+        let Some(below) = self.sheet_title(ui, rect, regions, |app, ui, title| app.title_row(ui, title, folded, column_fits, trace_tab)) else { return };
         // Folded, the title row's tabs choose what the sheet shows.
         if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.trace.hide();
@@ -503,12 +547,12 @@ impl App {
         self.main_plot.set_tolerance(tolerance);
         let facts = self.profile_facts(tolerance);
         drop(facts_span);
-        self.sheet_plots(ui, below, rect.height(), channels, facts, Self::trace_facts, regions);
+        self.sheet_plots(ui, below, sheet, trace, facts, Self::trace_facts, regions);
     }
 
     /// The title row of the sheet in `rect`, of either view, as `title_row`
-    /// draws it, and the rule under it. The room below them; none where the
-    /// sheet is folded to its title row.
+    /// draws it. The room below it; none where the sheet is folded to its
+    /// title row.
     pub(crate) fn sheet_title(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions, title_row: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Option<Rect> {
         let title = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         regions.title = title;
@@ -516,7 +560,6 @@ impl App {
             let _s = crate::perf::span("title_row");
             title_row(self, ui, title);
         }
-        ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, self.palette.rule));
         let below = rect.with_min_y(title.bottom());
         if below.height() < 1.0 {
             // Nothing drawn that F6 could give the keys to.
@@ -539,7 +582,7 @@ impl App {
         ui: &mut Ui,
         below: Rect,
         sheet: f32,
-        (channels, sized): (Vec<(Channel, f32)>, usize),
+        SheetTrace { channels, sized, open }: SheetTrace,
         facts: ProfileFacts,
         trace_facts: impl FnOnce(&mut Self, ProfileFacts) -> TraceFacts,
         regions: &mut Regions,
@@ -548,18 +591,20 @@ impl App {
             let facts = trace_facts(self, facts);
             return self.trace_tab(ui, below, facts, regions);
         }
-        let (profile, legend, trace) = profile_rects(below, &channels, regions);
+        let (profile, legend, trace) = profile_rects(below, &channels, open, regions);
         if profile.height() > 1.0 {
             self.show_profile(ui, profile, &facts, regions);
         }
-        ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, self.palette.rule));
         {
             let _s = crate::perf::span("legend");
             self.legend_strip(ui, legend, facts.worst.as_ref().is_some_and(|w| w.beyond));
         }
         if let Some(trace) = trace {
             let facts = trace_facts(self, facts);
+            let clip = ui.clip_rect();
+            ui.set_clip_rect(clip.intersect(below));
             self.trace_under(ui, trace, (&channels, sized), facts, sheet, regions);
+            ui.set_clip_rect(clip);
         } else {
             self.on_sheet().0.hide();
         }
@@ -570,7 +615,6 @@ impl App {
     /// pins it (in Fitting it also selects the point in the Points tab).
     fn show_profile(&mut self, ui: &mut Ui, rect: Rect, facts: &ProfileFacts, regions: &mut Regions) {
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect, 0.0, p.sheet);
         // The report column folded, its notice floats over the profile's
         // top-left margin, never pushing the plot: the plot keeps its band
         // clear above the airfoil.
@@ -606,12 +650,10 @@ impl App {
     /// The trace's tab, in `below` the title row, of either view: its
     /// channels share all of its height down to the axis row.
     fn trace_tab(&mut self, ui: &mut Ui, below: Rect, facts: TraceFacts, regions: &mut Regions) {
-        let p = self.palette.clone();
         let wanted = self.trace.wanted();
         let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).floor().max(0.0);
         let channels = self.drawn_channels(wanted.into_iter().map(|c| (c, h)).collect());
         let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
-        ui.painter().rect_filled(below, 0.0, p.sheet);
         regions.trace = Some(trace);
         // The place chosen shows on the profile, so the sheet turns to it.
         if self.show_trace(ui, trace, &channels, facts) {
@@ -637,14 +679,14 @@ impl App {
     }
 
     /// The shown run's first notice that offers something, over the top-left
-    /// margin of `profile`: level 1 (sheet, a rule outline, 4 corners, the
-    /// level-1 shadow), at most 520 wide and three lines, whole on hover. Where it stands: the
+    /// margin of `profile`: level 1 (sheet, a rule outline, a menu's
+    /// corners, the level-1 shadow), at most 520 wide and three lines, whole on hover. Where it stands: the
     /// profile keeps the data below it. None where the profile is too
     /// narrow or too short to hold it whole.
     fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
         let notice = self.notices().into_iter().find(|n| !n.actions.is_empty())?.alone();
         let p = self.palette.clone();
-        let margin = size::INSET;
+        let margin = size::LABEL_GAP;
         // At most 520 wide with its frame: the frame's margins and rule
         // come off the text's width.
         let pad = 2.0 * size::CONTROL_GAP;
@@ -768,7 +810,7 @@ impl App {
     /// icon that shows a hidden report column where it fits.
     fn title_row(&mut self, ui: &mut Ui, rect: Rect, folded: bool, column_fits: bool, trace_tab: bool) {
         let p = self.palette.clone();
-        let (mut left, room) = title_frame(ui, &p, rect, |ui| {
+        let (mut left, room) = title_frame(ui, rect, |ui| {
             if folded
                 && !self.report_column
                 && column_fits
@@ -950,8 +992,7 @@ impl App {
     fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, missed: bool) {
         let mixing = self.mode == Mode::Mixing;
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
-        let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
+        let mut inner = rect.shrink2(egui::vec2(size::LABEL_GAP, 0.0));
         let gap = size::CONTROL_GAP;
         let foldable = if mixing { self.trace.is_on(Channel::Curvature) } else { !self.trace.wanted().is_empty() };
         if foldable {
