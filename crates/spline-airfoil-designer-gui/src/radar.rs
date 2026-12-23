@@ -2597,10 +2597,11 @@ mod tests {
 
     /// Screenshots of the chart in light and dark at 1, 2, 3, 5, 8 and 12
     /// spokes (one locked from 3), the keys on the centre at 5 and the
-    /// pointer on a handle at 8, into `SPLINE_AIRFOIL_DESIGNER_SHOTS` where it names a folder.
+    /// pointer on a handle at 8 (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
     #[test]
+    #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
     fn radar_shots() {
-        let Some(dir) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS").map(std::path::PathBuf::from) else { return };
+        let dir = crate::test_support::shots_folder();
         std::fs::create_dir_all(&dir).unwrap();
         let mut draw = Draw(0x1234_5678_9ABC_DEF1);
         for n in [1, 2, 3, 5, 8, 12] {

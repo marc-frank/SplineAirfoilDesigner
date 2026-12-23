@@ -158,6 +158,12 @@ pub(crate) fn cancelled(h: &Harness<'static, App>) -> bool {
     h.state().running.as_ref().is_some_and(|r| r.live().cancelled())
 }
 
+/// The folder that `SPLINE_AIRFOIL_DESIGNER_SHOTS` names; fails where it
+/// names none. A test that only takes pictures asks for it first.
+pub(crate) fn shots_folder() -> PathBuf {
+    std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS").expect("SPLINE_AIRFOIL_DESIGNER_SHOTS names no folder for the pictures").into()
+}
+
 /// Copies the project file that `SPLINE_AIRFOIL_DESIGNER_LIBRARY` names
 /// into `dir`: the file itself is only read.
 pub(crate) fn library_copy(dir: &tempfile::TempDir) -> PathBuf {
