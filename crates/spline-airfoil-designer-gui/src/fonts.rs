@@ -1,7 +1,7 @@
 //! The one family of the Logbook design: B612, regular and bold, carried
 //! by the app (assets/fonts, SIL Open Font License) on the desktop and in
 //! the browser alike, so the window looks the same everywhere. B612 covers
-//! Latin-1 and the Greek and math signs the app writes (κ, Δ, ∫, −, ⁻, ≤,
+//! Latin-1 and the Greek and math signs the app writes (κ, Δ, ∫, ², −, ≤,
 //! ≥, →); egui's own fonts stay last in each family as a safety net for
 //! what a file brings (a name in another script). There is no monospace
 //! face: B612's digits are tabular, so numbers line up in it.
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn b612_has_every_sign() {
         with_fonts(definitions(false), |ui| {
-            let signs = "κ Δ ∫ µ × ° ¹ ² ³ ⁰ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ − ⁻ ≤ ≥ → ← – é";
+            let signs = "κ Δ ∫ µ × ° ² ³ − ≤ ≥ → ← – é";
             for family in [FontFamily::Proportional, bold()] {
                 let missing: String = ui.ctx().fonts_mut(|f| signs.chars().filter(|c| !f.has_glyph(&FontId::new(11.0, family.clone()), *c)).collect());
                 assert!(missing.trim().is_empty(), "{family:?} lacks {missing:?}");

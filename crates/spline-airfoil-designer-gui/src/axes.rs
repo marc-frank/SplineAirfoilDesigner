@@ -117,18 +117,9 @@ pub fn whole_number_levels(levels: Vec<Level>, min: f64, max: f64) -> Vec<Level>
     kept
 }
 
-const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
-
 /// `%g` of C with `digits` significant digits.
 fn g(v: f64, digits: usize) -> String {
     spline_airfoil_designer::formatting::format_spec(v, &format!(".{digits}g"))
-}
-
-/// `10ⁿ` in superscript digits.
-fn power_of_ten(n: i64) -> String {
-    let sign = if n < 0 { "⁻" } else { "" };
-    let digits: String = n.unsigned_abs().to_string().chars().map(|c| SUPERSCRIPT[c.to_digit(10).unwrap_or(0) as usize]).collect();
-    format!("10{sign}{digits}")
 }
 
 /// The labels of a log axis's levels, whose values are in decades; empty
@@ -136,34 +127,29 @@ fn power_of_ten(n: i64) -> String {
 /// their labels (`fits`, of a value and its label) they are labelled alone;
 /// where one has, the multiples 2 and 5 are too, and where none has, every
 /// value. The axis has one style of label: where any would take the
-/// exponent form ("10⁻⁵"), all do ("10⁻⁴", not "0.0001").
+/// exponent form, as the app writes its numbers ("1e-05"), all do ("1e-04",
+/// not "0.0001").
 pub fn log_labels(levels: &[Level], fits: impl Fn(f64, &str) -> bool) -> Vec<Vec<String>> {
     let values = || levels.iter().flat_map(|l| l.values.iter().copied());
-    let labelled_powers = values().filter(|&v| is_power_of_ten(v) && fits(v, &in_powers(v))).count();
+    let labelled_powers = values().filter(|&v| is_power_of_ten(v) && fits(v, &exponent(v))).count();
     let labelled = |v: f64| match labelled_powers {
         0 => true,
         1 => is_power_of_ten(v) || is_2_or_5(v),
         _ => is_power_of_ten(v),
     };
     let plain = |v: f64| g(10f64.powf(v), 1);
-    let powers = values().any(|v| labelled(v) && plain(v).contains('e'));
-    let label = |v: f64| match (labelled(v), powers) {
+    let exponents = values().any(|v| labelled(v) && plain(v).contains('e'));
+    let label = |v: f64| match (labelled(v), exponents) {
         (false, _) => String::new(),
-        (true, true) => in_powers(v),
+        (true, true) => exponent(v),
         (true, false) => plain(v).replace('.', &spline_airfoil_designer::formatting::decimal_point().to_string()),
     };
     levels.iter().map(|l| l.values.iter().map(|&v| label(v)).collect()).collect()
 }
 
-/// `v` decades as a power of ten and the one digit on it.
-fn in_powers(v: f64) -> String {
-    let mut n = (v + 1e-9).floor() as i64;
-    let mut mantissa = g(10f64.powf(v - n as f64), 1);
-    if mantissa == "10" {
-        (mantissa, n) = ("1".to_string(), n + 1);
-    }
-    let lead = if mantissa == "1" { String::new() } else { format!("{mantissa}·") };
-    format!("{lead}{}", power_of_ten(n))
+/// `v` decades with the one digit on the exponent: "2e-05", "1e+00".
+fn exponent(v: f64) -> String {
+    spline_airfoil_designer::formatting::format_spec(10f64.powf(v), ".0e")
 }
 
 /// The digits before and after the decimal point of a label up to which a
@@ -315,14 +301,14 @@ mod tests {
         assert_eq!(linear_labels(&levels).concat(), ["1", "2", "1.5"]);
     }
 
-    /// A log axis from 1 down to 10⁻⁵ writes every decade as a power of
-    /// ten, not "0.0001" beside "10⁻⁵"; one whose labels all read plainly
-    /// keeps them so.
+    /// A log axis from 10 down to 1e-05 writes every decade with an
+    /// exponent, as the app writes its numbers, not "0.0001" beside "1e-05";
+    /// one whose labels all read plainly keeps them so.
     #[test]
     fn a_log_axis_has_one_style_of_label() {
         let decades: Vec<f64> = (-5..=1).map(f64::from).collect();
-        assert_eq!(log(&decades, true), ["10⁻⁵", "10⁻⁴", "10⁻³", "10⁻²", "10⁻¹", "10⁰", "10¹"]);
-        assert_eq!(log(&[2f64.log10() - 5.0, 5f64.log10() - 4.0, 9f64.log10() - 3.0], false), ["2·10⁻⁵", "5·10⁻⁴", "9·10⁻³"]);
+        assert_eq!(log(&decades, true), ["1e-05", "1e-04", "1e-03", "1e-02", "1e-01", "1e+00", "1e+01"]);
+        assert_eq!(log(&[2f64.log10() - 5.0, 5f64.log10() - 4.0, 9f64.log10() - 3.0], false), ["2e-05", "5e-04", "9e-03"]);
         assert_eq!(log(&[-2.0, -1.0, 0.0], true), ["0.01", "0.1", "1"]);
         // A multiple between the powers is not labelled where two of them
         // are, so it does not decide the style.
@@ -345,7 +331,7 @@ mod tests {
     fn log_axes_add_the_multiples() {
         let levels = tick_values(-6.1, -4.6, 70.0, true);
         let counts: Vec<usize> = levels.iter().map(|l| l.values.len()).collect();
-        // 10⁻⁶ and 10⁻⁵; 2, 5 and 20 times 10⁻⁶; the rest from 0.8 to 25.
+        // 1e-06 and 1e-05; 2, 5 and 20 times 1e-06; the rest from 0.8 to 25.
         assert_eq!(counts, [2, 3, 8], "{levels:?}");
         assert_eq!(levels[0].values, [-6.0, -5.0]);
         assert_eq!(tick_values(-3.8, -3.2, 70.0, true).len(), 1);
