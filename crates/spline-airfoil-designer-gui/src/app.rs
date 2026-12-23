@@ -1227,7 +1227,7 @@ impl App {
         use crate::actions::SaveAnswer;
         use crate::web::Incoming;
         match item {
-            Incoming::File { .. } | Incoming::Files { .. } | Incoming::Text(_) | Incoming::SaveFolder { .. } => true,
+            Incoming::Files { .. } | Incoming::Text(_) | Incoming::SaveFolder { .. } => true,
             Incoming::ProjectSave { save, answer } => match answer {
                 SaveAnswer::Changed(_) => true,
                 SaveAnswer::Written(_) => self.saved_later.iter().any(|l| l.number == *save && l.then.is_some()),
@@ -1242,7 +1242,6 @@ impl App {
     fn incoming(&mut self, item: crate::web::Incoming) {
         use crate::web::Incoming;
         match item {
-            Incoming::File { name, bytes, path } => self.open_bytes(&name, &bytes, path.as_deref()),
             Incoming::Files { files, folders } => self.open_read_files(files, &folders),
             Incoming::Text(text) => self.paste_text(&text),
             Incoming::FileWritten { words, written } => self.file_written(words, written),
@@ -1329,7 +1328,11 @@ impl App {
         let line = match (project, &folders[..], airfoils) {
             (Some(p), _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
             (Some(p), _, _) => tf("window-drop-project-of", &[("count", crate::i18n::count(files.len())), ("name", name(p).into())]),
-            (None, [], 0) => return (crate::actions::cannot_open_type(&crate::actions::extension(paths[0])), false),
+            // The type of the first by name, which the drop says too.
+            (None, [], 0) => {
+                let first = paths.iter().min_by_key(|p| name(p)).map_or_else(String::new, |p| crate::actions::extension(p));
+                return (crate::actions::cannot_open_type(&first), false);
+            }
             (None, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
             (None, [], 1) => t("window-drop-one-airfoil"),
             (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
@@ -1947,7 +1950,7 @@ impl eframe::App for App {
         #[cfg(target_arch = "wasm32")]
         let arrived = crate::web::take();
         #[cfg(target_arch = "wasm32")]
-        let files = arrived.iter().any(|item| matches!(item, crate::web::Incoming::File { .. } | crate::web::Incoming::Files { .. }));
+        let files = arrived.iter().any(|item| matches!(item, crate::web::Incoming::Files { .. }));
         #[cfg(not(target_arch = "wasm32"))]
         let files = false;
         // Files dropped, or handed over by the browser, may open another

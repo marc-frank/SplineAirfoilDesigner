@@ -551,33 +551,54 @@ impl ToRead {
         }
     }
 
-    /// The file read, to load aligned to its data or not, for the load
-    /// window; why not.
+    /// Whether it is a project, by its name.
+    fn is_project(&self) -> bool {
+        match self {
+            ToRead::Path(path) => is_project(path),
+            ToRead::Read(f) => is_project(Path::new(&f.name)),
+            ToRead::Unread(_) => false,
+        }
+    }
+
+    /// Whether it is a file that is there, of a type the app does not open.
+    fn other_type(&self) -> bool {
+        match self {
+            ToRead::Path(path) => !openable(path) && path.is_file(),
+            ToRead::Read(f) => !openable(Path::new(&f.name)) && !f.folder,
+            ToRead::Unread(_) => false,
+        }
+    }
+
+    /// The airfoil file read, opened alone or with others, for the load
+    /// window, to load aligned to its data or not; why not.
     fn read(self, align: bool) -> std::result::Result<ReadReport, Unread> {
-        let (source, stem, parsed, path) = match self {
-            ToRead::Unread(unread) => return Err(unread),
-            ToRead::Path(path) => {
-                let source = file_name(&path);
-                if extension(&path) != ".dat" {
-                    return Err(Unread { reason: not_an_airfoil(&source), source });
-                }
-                let stem = stem(&path);
-                let parsed = spline_airfoil_designer::io::read_text(&path).and_then(|text| read_airfoil_text(&text, Some(&stem)));
-                (source, stem, parsed, path.to_string_lossy().into_owned())
-            }
-            ToRead::Read(f) => {
-                let source = f.name.clone();
-                // Not read at all (a folder that could not be), or not an airfoil.
-                let bytes = match &f.bytes {
-                    Err(e) => return Err(Unread { reason: f.unread(e), source }),
-                    Ok(_) if extension(Path::new(&f.name)) != ".dat" => return Err(Unread { reason: not_an_airfoil(&source), source }),
-                    Ok(bytes) => bytes,
-                };
-                let stem = stem(Path::new(&f.name));
-                (source, stem.clone(), read_airfoil_text(&decode(bytes), Some(&stem)), f.path.clone().unwrap_or_default())
-            }
+        let source = self.name();
+        self.report(&source, align).map_err(|reason| Unread { source, reason })
+    }
+
+    /// [`Self::read`] of the file `source`: why it could not be read or
+    /// holds no coordinates, as the window or the status line says it.
+    fn report(self, source: &str, align: bool) -> std::result::Result<ReadReport, String> {
+        let airfoil = extension(Path::new(source)) == ".dat";
+        // The path is empty for a file the browser keeps no handle of.
+        let (text, path) = match &self {
+            ToRead::Unread(unread) => return Err(unread.reason.clone()),
+            ToRead::Path(path) => (airfoil.then(|| spline_airfoil_designer::io::read_text(path)), path.to_string_lossy().into_owned()),
+            ToRead::Read(f) => match &f.bytes {
+                Err(e) => return Err(f.unread(e)),
+                Ok(bytes) => (airfoil.then(|| Ok(decode(bytes))), f.path.clone().unwrap_or_default()),
+            },
         };
-        read_report(parsed, &stem, &path, Origin::Loaded, align).map_err(|reason| Unread { source, reason })
+        let text = text.ok_or_else(|| not_an_airfoil(source))?;
+        let stem = stem(Path::new(source));
+        match text.and_then(|text| read_airfoil_text(&text, Some(&stem))) {
+            Err(e) => Err(cannot_open(source, &e.0)),
+            Ok(None) => Err(tf("actions-no-coordinates", &[("name", source.into())])),
+            Ok(Some(parsed)) => {
+                let name = parsed.name.clone().unwrap_or_else(|| stem.clone());
+                Ok(ReadReport::placed_in(parsed, source, &stem, &name, &path, Origin::Loaded, align))
+            }
+        }
     }
 }
 
@@ -711,23 +732,6 @@ impl SavingSplines {
     }
 }
 
-/// An airfoil file read, for the load window; why not, as the window or
-/// the status line says it, where it could not be read or holds no
-/// coordinates. `path` is empty for a file the browser read. `align`: to
-/// load aligned to its data.
-fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str, origin: Origin, align: bool) -> std::result::Result<ReadReport, String> {
-    let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
-    // A browser's path (fsa/<id>/<name>) ends in the name too.
-    match parsed {
-        Err(e) => Err(cannot_open(&source, &e.0)),
-        Ok(None) => Err(tf("actions-no-coordinates", &[("name", source.as_str().into())])),
-        Ok(Some(parsed)) => {
-            let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
-            Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, origin, align))
-        }
-    }
-}
-
 /// A save that failed: "Could not save library.asfproj: the disk is
 /// full. The file on disk is unchanged." (a project is written beside its
 /// file and put in its place only when whole), or where no file is there,
@@ -847,81 +851,79 @@ impl App {
         crate::web::pick_airfoil_folder();
     }
 
-    /// Opens airfoil files and folders chosen or dropped together: a
-    /// project among them opens alone; else every airfoil file, and those
-    /// of each folder (sorted by name, not its subfolders), waits in the
-    /// load window, as one file does alone. A file of another type is
-    /// listed as one that could not be read; files of other types alone
-    /// open nothing.
+    /// Opens airfoil files and folders chosen or dropped together
+    /// ([`Self::open_together`]): the files, sorted by name, then those of
+    /// each folder (sorted by name, not its subfolders).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
-        if self.refused_while_fitting("open") {
-            return;
-        }
-        if let Some(project) = paths.iter().find(|p| !p.is_dir() && is_project(p)) {
-            return self.open_path(project);
-        }
-        if let Some(first) = paths.first().filter(|_| paths.iter().all(|p| p.is_file() && !openable(p))) {
-            return self.fail(cannot_open_type(&extension(first)));
-        }
-        // The files chosen by name, then each folder's.
         let (folders, mut files): (Vec<&PathBuf>, Vec<&PathBuf>) = paths.iter().partition(|p| p.is_dir());
-        files.sort_by_key(|p| file_name(p));
-        let mut listed: Vec<std::result::Result<PathBuf, Unread>> = files.into_iter().map(|p| Ok(p.clone())).collect();
+        // A project first: of several the first chosen opens, as the drop
+        // overlay says.
+        files.sort_by_key(|p| (!is_project(p)).then(|| file_name(p)));
+        let mut listed: Vec<ToRead> = files.into_iter().map(|p| ToRead::Path(p.clone())).collect();
         for folder in &folders {
             match spline_airfoil_designer::naming::airfoil_files(folder) {
-                Ok(names) => listed.extend(names.into_iter().map(|n| Ok(folder.join(n)))),
+                Ok(names) => listed.extend(names.into_iter().map(|n| ToRead::Path(folder.join(n)))),
                 Err(e) => {
                     let source = file_name(folder);
-                    listed.push(Err(Unread { reason: folder_unread(&source, &e.0), source }));
+                    listed.push(ToRead::Unread(Unread { reason: folder_unread(&source, &e.0), source }));
                 }
             }
         }
-        match &listed[..] {
-            [] => match &folders[..] {
-                [folder] => self.fail(no_airfoils_in(&file_name(folder))),
-                _ => self.fail(no_airfoils_in_folders(folders.len())),
-            },
-            [Ok(path)] => self.open_path(path),
-            [Err(u)] => self.fail(u.reason.clone()),
-            _ => self.begin_reading(listed.into_iter().map(|l| l.map_or_else(ToRead::Unread, ToRead::Path)).collect()),
-        }
+        let folders: Vec<String> = folders.into_iter().map(|p| file_name(p)).collect();
+        self.open_together(listed, &folders);
     }
 
     /// Opens files the browser read together (chosen in its picker, of a
-    /// folder, dropped): a project among them opens alone; else the airfoil
-    /// files wait in the load window, one alone as it always did. `folders`:
-    /// the folders chosen or dropped, which say so when they hold none.
+    /// folder, dropped, a recent file): as [`Self::open_together`].
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub fn open_read_files(&mut self, mut files: Vec<ReadFile>, folders: &[String]) {
+    pub fn open_read_files(&mut self, files: Vec<ReadFile>, folders: &[String]) {
+        self.open_together(files.into_iter().map(ToRead::Read).collect(), folders);
+    }
+
+    /// Opens files chosen, dropped or read together: a project among them
+    /// opens alone; else the airfoil files wait in the load window, as one
+    /// does alone. A file of another type is listed as one that could not
+    /// be read; files of other types alone open nothing. `folders`: the
+    /// folders among what was chosen, which say so when they hold none.
+    fn open_together(&mut self, mut files: Vec<ToRead>, folders: &[String]) {
         if self.refused_while_fitting("open") {
             return;
         }
-        if let Some(k) = files.iter().position(|f| is_project(Path::new(&f.name))) {
-            let f = files.swap_remove(k);
-            return match &f.bytes {
-                Ok(bytes) => self.open_bytes(&f.name, bytes, f.path.as_deref()),
-                Err(e) => self.fail(f.unread(e)),
-            };
+        if let Some(k) = files.iter().position(ToRead::is_project) {
+            return self.open_alone(files.swap_remove(k));
         }
-        match &files[..] {
+        if let Some(first) = files.first().filter(|_| folders.is_empty() && files.iter().all(ToRead::other_type)) {
+            return self.fail(cannot_open_type(&extension(Path::new(&first.name()))));
+        }
+        match (files.len(), folders) {
             // Nothing chosen says nothing; folders without airfoils say so.
-            [] => match folders {
-                [] => {}
-                [folder] => self.fail(no_airfoils_in(folder)),
-                _ => self.fail(no_airfoils_in_folders(folders.len())),
-            },
-            [f] => match &f.bytes {
-                Ok(bytes) => self.open_bytes(&f.name, bytes, f.path.as_deref()),
-                Err(e) => self.fail(f.unread(e)),
-            },
-            _ => self.load_read_files(files),
+            (0, []) => {}
+            (0, [folder]) => self.fail(no_airfoils_in(folder)),
+            (0, _) => self.fail(no_airfoils_in_folders(folders.len())),
+            (1, _) => self.open_alone(files.remove(0)),
+            _ => self.begin_reading(files),
         }
     }
 
-    /// The load window for several files the browser read.
-    fn load_read_files(&mut self, files: Vec<ReadFile>) {
-        self.begin_reading(files.into_iter().map(ToRead::Read).collect());
+    /// Opens one file: a project, or an airfoil in the load window.
+    fn open_alone(&mut self, file: ToRead) {
+        match file {
+            ToRead::Path(path) => self.open_path(&path),
+            ToRead::Read(ReadFile { name, bytes: Ok(bytes), path, .. }) if is_project(Path::new(&name)) => {
+                self.open_project_from(ProjectSource::Bytes { name, bytes, path });
+            }
+            file => self.offer_file(file),
+        }
+    }
+
+    /// Reads one airfoil file and offers it in the load window, or says why
+    /// it could not be read.
+    fn offer_file(&mut self, file: ToRead) {
+        match file.read(self.load_align()) {
+            Ok(report) => self.offer(report),
+            Err(unread) => self.fail(unread.reason),
+        }
     }
 
     /// Reads several airfoil files for the load window: at once where they
@@ -1027,26 +1029,8 @@ impl App {
         }
     }
 
-    /// Opens a file the browser read: an airfoil or a project.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<&str>) {
-        if self.refused_while_fitting("open") {
-            return;
-        }
-        let ext = extension(Path::new(name));
-        if is_project(Path::new(name)) {
-            self.open_project_from(ProjectSource::Bytes { name: name.to_string(), bytes: bytes.to_vec(), path: path.map(String::from) });
-        } else if ext == ".dat" {
-            let stem = stem(Path::new(name));
-            let parsed = read_airfoil_text(&decode(bytes), Some(&stem));
-            self.set_parsed_airfoil(parsed, &stem, path.unwrap_or(""));
-        } else {
-            self.fail(cannot_open_type(&ext));
-        }
-    }
-
     /// Opens an airfoil or project file: a recent file, the path in a text
-    /// pasted, or what [`Self::open_airfoil_paths`] opens alone. A file that
+    /// pasted, or what [`Self::open_together`] opens alone. A file that
     /// is no airfoil by its name is opened as a project, by its content, as
     /// Open project opened it: a recent project may have any name.
     pub fn open_path(&mut self, path: &Path) {
@@ -1064,26 +1048,10 @@ impl App {
                 return;
             }
             if extension(path) == ".dat" {
-                self.load_airfoil(path);
+                self.offer_file(ToRead::Path(path.to_path_buf()));
             } else {
                 self.open_project(path);
             }
-        }
-    }
-
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    fn load_airfoil(&mut self, path: &Path) {
-        let filename = stem(path);
-        let parsed = spline_airfoil_designer::io::read_text(path).and_then(|text| read_airfoil_text(&text, Some(&filename)));
-        self.set_parsed_airfoil(parsed, &filename, &path.to_string_lossy());
-    }
-
-    /// Makes a read airfoil file the airfoil; `path` is empty for one the
-    /// browser read.
-    fn set_parsed_airfoil(&mut self, parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str) {
-        match read_report(parsed, filename, path, Origin::Loaded, self.load_align()) {
-            Ok(report) => self.offer(report),
-            Err(e) => self.fail(e),
         }
     }
 

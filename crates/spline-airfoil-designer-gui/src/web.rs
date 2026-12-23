@@ -16,10 +16,9 @@ use crate::i18n::tf;
 
 /// What arrived for the window.
 pub enum Incoming {
-    /// A chosen or dropped file; `path` for one that can be written back.
-    File { name: String, bytes: Vec<u8>, path: Option<String> },
     /// Files read together: chosen together in the picker, dropped
-    /// together, or the airfoil files of a folder (`folder`, its name).
+    /// together, or the airfoil files of a folder (`folder`, its name); or
+    /// a recent file alone.
     Files { files: Vec<ReadFile>, folders: Vec<String> },
     /// The clipboard's text.
     Text(String),
@@ -134,7 +133,8 @@ fn extensions(list: &[&str]) -> JsValue {
 fn deliver_file(value: &JsValue) {
     let (id, name) = (text_field(value, "id"), text_field(value, "name"));
     let path = Some(fsa_path(&id, &name));
-    deliver(Incoming::File { name, bytes: bytes(&field(value, "bytes")), path });
+    let file = ReadFile { name, bytes: Ok(bytes(&field(value, "bytes"))), path, folder: false };
+    deliver(Incoming::Files { files: vec![file], folders: Vec::new() });
 }
 
 thread_local! {

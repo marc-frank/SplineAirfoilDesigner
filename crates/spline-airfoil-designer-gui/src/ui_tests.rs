@@ -2580,7 +2580,7 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
         // The browser's bytes.
         let mut read = harness();
         read.run_steps(2);
-        read.state_mut().open_bytes(name, &bytes, None);
+        read.state_mut().open_read_files(vec![read_file(name, &bytes)], &[]);
         finish(&mut read);
         assert_eq!(read.state().projects.airfoils().len(), 3, "{name}: bytes");
         // A pasted path.
@@ -6189,6 +6189,11 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
     assert_eq!(load_window(&h).title(), "Open airfoil");
 }
 
+/// A file as the browser hands it over once read.
+fn read_file(name: &str, bytes: &[u8]) -> crate::actions::ReadFile {
+    crate::actions::ReadFile { name: name.into(), bytes: Ok(bytes.to_vec()), path: None, folder: false }
+}
+
 /// Files the browser read together (its picker, a folder, a drop) wait in
 /// the same window: a file of another type is listed as not read, a
 /// project among them opens alone, a folder without airfoils says so, and
@@ -6198,7 +6203,7 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
 fn files_read_together_wait_in_one_load_window() {
     use crate::actions::ReadFile;
     let (_dir, [a, b, _]) = airfoil_folder();
-    let file = |name: &str, bytes: Vec<u8>| ReadFile { name: name.into(), bytes: Ok(bytes), path: None, folder: false };
+    let file = |name: &str, bytes: Vec<u8>| read_file(name, &bytes);
     let unread_folder = |name: &str| ReadFile { name: name.into(), bytes: Err("Access is denied".into()), path: None, folder: true };
     let mut h = harness();
     h.run_steps(2);
@@ -6220,6 +6225,12 @@ fn files_read_together_wait_in_one_load_window() {
     h.state_mut().open_read_files(vec![unread_folder("uiuc")], &["uiuc".into()]);
     h.run_steps(2);
     assert_eq!(h.state().status, "Cannot read the folder uiuc: access is denied");
+    // Files of other types alone open nothing, one or several, as on the
+    // desktop.
+    h.state_mut().open_read_files(vec![file("notes.txt", b"notes".to_vec()), file("more.txt", b"more".to_vec())], &[]);
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none(), "no load window without an airfoil");
+    assert_eq!(h.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
     // One file alone: the window for one file.
     h.state_mut().open_read_files(vec![file("a.dat", std::fs::read(&a).unwrap())], &[]);
     h.run_steps(3);
@@ -15914,13 +15925,13 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
                 h.state_mut().confirm_discard("New project cancelled", |_| {});
             }),
         ),
-        ("mistakes", Box::new(move |h| h.state_mut().open_bytes("e387_typed.dat", mistakes.as_bytes(), None))),
-        ("load", Box::new(|h| h.state_mut().open_bytes("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes(), None))),
+        ("mistakes", Box::new(move |h| h.state_mut().open_read_files(vec![read_file("e387_typed.dat", mistakes.as_bytes())], &[]))),
+        ("load", Box::new(|h| h.state_mut().open_read_files(vec![read_file("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes())], &[]))),
         (
             "load_placed",
             Box::new(|h| {
                 h.state_mut().store.set_bool("load/align", true);
-                h.state_mut().open_bytes("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes(), None);
+                h.state_mut().open_read_files(vec![read_file("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes())], &[]);
             }),
         ),
         (
@@ -17708,9 +17719,16 @@ fn a_drop_says_what_it_does() {
     let dir = tempfile::tempdir().unwrap();
     let notes = dir.path().join("notes.txt");
     std::fs::write(&notes, "not an airfoil").unwrap();
-    drop_file(&mut h, notes);
+    drop_file(&mut h, notes.clone());
     h.run_steps(2);
     assert_eq!(h.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
+    // Two of different types: the drop names the type the overlay named.
+    let more = dir.path().join("more.csv");
+    std::fs::write(&more, "not an airfoil").unwrap();
+    let line = hover(&mut h, &[&notes.to_string_lossy(), &more.to_string_lossy()]).expect("the overlay");
+    hover(&mut h, &[]);
+    h.state_mut().open_airfoil_paths(&[notes, more]);
+    assert_eq!(h.state().status, line);
 
     // While a fit runs.
     h.state_mut().new_naca_airfoil("2412", 81, true);
