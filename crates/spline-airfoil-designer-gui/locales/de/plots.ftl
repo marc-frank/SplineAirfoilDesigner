@@ -265,8 +265,8 @@ plots-verdict-max = Maximale Abweichung { $deviation }
 plots-verdict-max-full =
     { $case ->
         [at] Maximale Abweichung { $deviation } { $place }.
-        [rounded] Maximale Abweichung { $deviation }; die Punkte sind auf { $rounding } gerundet.
-        [at-rounded] Maximale Abweichung { $deviation } { $place }; die Punkte sind auf { $rounding } gerundet.
+        [rounded] Maximale Abweichung { $deviation }; allein die Rundung verschiebt die Punkte um bis zu { $rounding }.
+        [at-rounded] Maximale Abweichung { $deviation } { $place }; allein die Rundung verschiebt die Punkte um bis zu { $rounding }.
        *[plain] Maximale Abweichung { $deviation }.
     }
 
@@ -319,7 +319,7 @@ plots-fact-tolerance = Toleranz
 plots-fact-rms-tolerance = RMS-Toleranz
 plots-tolerance-met = { $tolerance }, eingehalten
 plots-tolerance-not-met = { $tolerance }, nicht eingehalten
-plots-fact-rounding = Rundung der Daten
+plots-fact-rounding = Datenrundung
 plots-fact-runs-back = Läuft zurück
 plots-runs-back-after = nach dem Punkt { $place }
 plots-caution-runs-back = Zwischen zwei benachbarten Punkten läuft die Kurve auf sich selbst zurück, um { $distance } der Profiltiefe, was die Abweichung an den Punkten nicht zeigt. Weniger Kontrollpunkte oder mehr Glättung halten sie auf dem Lauf ihrer Punkte.

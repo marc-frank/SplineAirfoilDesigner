@@ -11591,7 +11591,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     h.run_steps(3);
     let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
     let decimals = h.state().airfoil().unwrap().precision;
-    let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::number(floor, ".3e"));
+    let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::number(floor, ".2e"));
     assert!(h.query_by_label(&rounding).is_some(), "{rounding}");
     // A tolerance below the rounding.
     let below = floor / 10.0;
@@ -12268,7 +12268,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     // The worst point: the verdict, the run table and the trace.
     let verdict = h.state().verdict().unwrap().full;
     near(said_x(&verdict, "at x "), &unit, points[worst], &verdict);
-    assert!(verdict.ends_with(&format!("; the points are rounded to {}.", number(rounding, ".2e"))), "{verdict}");
+    assert!(verdict.ends_with(&format!("; rounding alone moves the points by up to {}.", number(rounding, ".2e"))), "{verdict}");
     let column = crate::runs::column_named("Worst point").unwrap();
     // The run's row, under its airfoil's.
     let cell = h.state_mut().table().rows[1].1[column].0.clone();
@@ -12280,7 +12280,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     let tag = trace.worst.clone().expect("the worst stem's tag");
     near(said_x(&tag, "at x "), &unit, points[worst], &tag);
     // The data's rounding in the trace's legend.
-    let said = format!("Data rounding {}", number(rounding, ".1e"));
+    let said = format!("Data rounding {}", number(rounding, ".2e"));
     assert!(trace.legend.iter().chain(&trace.legend_dropped).any(|l| *l == said), "{said} in {:?} {:?}", trace.legend, trace.legend_dropped);
     // A run that keeps no rounding (of an older project) shows the same,
     // the sheet's own from the airfoil's decimals.
@@ -21524,7 +21524,7 @@ fn an_aligned_airfoil_is_described_with_the_decimals_of_its_file() {
     h.state_mut().on_fit();
     finish(&mut h);
     let facts = h.state_mut().report_facts("Deviation").unwrap();
-    assert!(facts.iter().any(|(_, v)| v == "8.839e-05, 1 decimal"), "{facts:?}");
+    assert!(facts.iter().any(|(_, v)| v == "8.84e-05, 1 decimal"), "{facts:?}");
     let notices = h.state().notices();
     assert!(notices.iter().any(|n| n.text.contains("the file's 1 decimal (")), "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
     let table = h.state_mut().point_table(1);
