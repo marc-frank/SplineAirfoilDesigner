@@ -170,7 +170,8 @@ impl App {
     }
 
     /// The radar chart of the weights of the airfoils mixed, in `rect` of
-    /// the mix column; a note where fewer than two are. A spoke under the
+    /// the mix column; with fewer than two its scale and a point that does
+    /// not move. A spoke under the
     /// pointer lights its row and its source line.
     pub(crate) fn mix_chart(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
@@ -185,14 +186,6 @@ impl App {
             return;
         }
         let active = self.mix_weights();
-        if active.len() < 2 {
-            // With none, nothing is said here: the notice of those left out
-            // says why, or the invitation asks for airfoils.
-            if active.len() == 1 {
-                crate::plots::centred_hint(ui, rect, rect, self.mix.needs_two(&self.projects), p.pencil, 0.0);
-            }
-            return;
-        }
         let names: Vec<String> = active.iter().map(|m| self.mix.chosen[m.0].name.clone()).collect();
         let handles: Vec<String> = names.iter().map(|n| i18n::tf("mixing-handle", &[("name", n.as_str().into())])).collect();
         let mut weights: Vec<f64> = active.iter().map(|m| m.2).collect();

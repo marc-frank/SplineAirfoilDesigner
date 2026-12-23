@@ -78,7 +78,7 @@ fn frame_allocations(h: &mut Harness<'static, App>) -> usize {
 
 /// A frame costs as much with hundreds of fits of an airfoil mixed as with
 /// a few: a row counts them, and writes the text of the one mixed alone,
-/// until its chevron lists them; and the fits that would replace the rough
+/// until its dropdown lists them; and the fits that would replace the rough
 /// ones a notice speaks of are looked for once.
 #[test]
 fn a_frame_does_not_grow_with_the_fits_of_an_airfoil() {
@@ -102,7 +102,7 @@ fn a_frame_does_not_grow_with_the_fits_of_an_airfoil() {
     let file = app.projects.file.as_mut().unwrap();
     file.runs.retain(|r| r.is_mix() || rough.iter().any(|(_, n)| *n == r.number));
     app.projects.touch();
-    // Every row has a chevron from its second fit on.
+    // Every row has a choice from its second fit on.
     let mut frame_with = |fits: usize| {
         let app = h.state_mut();
         let file = app.projects.file.as_mut().unwrap();
@@ -231,9 +231,9 @@ fn choosing_airfoils_through_the_add_list() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen.len(), 1);
     assert_eq!(h.state().mix.chosen[0].airfoil, keys[1]);
-    // No chart (a note is painted in its place), and the weight field,
-    // named by its airfoil, says why it takes no weight.
-    assert!(h.query_by_label_contains("on the chart").is_none(), "no chart's handles");
+    // The chart's one point does not move, and the weight field, named by
+    // its airfoil, says why it takes no weight.
+    assert!(h.get_by_label("Weight of naca0012 on the chart").accesskit_node().is_disabled());
     let field = h.get_by_role_and_label(Role::TextInput, "Weight of naca0012");
     assert_eq!(field.accesskit_node().description().as_deref(), Some("A mix needs two airfoils: add another"));
     // The list is still open; cleared, it lists all three.
@@ -353,6 +353,13 @@ fn stored(h: &mut Harness<'static, App>) -> (u32, AirfoilKey) {
     let entry = h.state().mix.entry.unwrap_or_else(|| panic!("not in the project: {}", h.state().status));
     assert_eq!(h.state_mut().mix_in_project(), Some(entry.run), "{}", h.state().status);
     (entry.run, entry.airfoil)
+}
+
+/// Whether the column's foot says nothing of the mix and offers no button:
+/// the project holds it as it is.
+fn says_no_difference(h: &Harness<'static, App>) -> bool {
+    ["as the project has it", "is not in the project", "stays as it was"].iter().all(|w| h.query_by_label_contains(w).is_none())
+        && ["Update mix", "Add to project"].iter().all(|b| h.query_by_role_and_label(Role::Button, b).is_none())
 }
 
 /// The name of run `number`'s airfoil.
@@ -501,25 +508,21 @@ fn two_airfoils_are_a_mix_in_the_project() {
     assert_eq!(stored(&mut h).0, number);
 }
 
-/// The column's line names the mix's run after a check. Every change is in
-/// the project with it: a weight, a lock, the name typed.
+/// Every change is in the project with the mix: a weight, a lock, the name
+/// typed; the column's foot has nothing to say of it.
 #[test]
 fn every_change_is_in_the_project() {
     let mut h = three_mixed();
     let (number, key) = stored(&mut h);
     let held = holds(h.state());
-    let words = |h: &Harness<'static, App>| format!("In the project as mix {number}, {}", name_of(h, number));
-    assert!(h.query_by_label(&words(&h)).is_some(), "the column says where the mix is");
-    for gone in ["Add to project", "Update mix"] {
-        assert!(h.query_by_label(gone).is_none(), "{gone}");
-    }
+    assert!(says_no_difference(&h));
     shot(&mut h, "mixing_in_project");
     let outline = h.state().projects.airfoil_arc(key).unwrap().outline.coordinates.clone();
     assert!(h.state_mut().set_mix_weight(0, 0.6));
     assert_eq!(stored(&mut h), (number, key));
     assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap()[0].weight, 0.6);
     assert_ne!(h.state().projects.airfoil_arc(key).unwrap().outline.coordinates, outline, "the outline is the new mix's");
-    assert!(h.query_by_label(&words(&h)).is_some());
+    assert!(says_no_difference(&h));
     assert!(h.state_mut().set_mix_locked(0, true));
     assert_eq!(stored(&mut h), (number, key));
     assert!(h.state().projects.run(number).unwrap().sources().unwrap()[0].locked);
@@ -610,7 +613,7 @@ fn a_drag_is_stored_when_it_ends() {
     assert!(h.state().mix.dragging);
     assert_ne!(h.state().mix_weights()[0].2, run.sources().unwrap()[0].weight);
     assert_eq!(h.state().projects.run(number), Some(&run), "not while it is dragged");
-    assert!(h.query_by_label_contains(&format!("In the project as mix {number}")).is_some() && h.query_by_label("Update mix").is_none());
+    assert!(says_no_difference(&h));
     h.input_mut().events.push(button(at - egui::vec2(0.0, 40.0), false));
     h.run_steps(3);
     assert!(!h.state().mix.dragging);
@@ -1637,20 +1640,7 @@ fn the_mixing_view_keeps_the_rules() {
     assert!((chart.left() - add.left()).abs() < 0.5 && (chart.right() - hide.right()).abs() < 0.5, "the chart from the label column to the slot: {chart:?}");
     // The top spoke's name apart from the head (review finding 359).
     assert!(chart.top() - equal.bottom() >= size::LABEL_GAP, "{chart:?} {equal:?}");
-    assert!(drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
-    // A short window: the chart gives way, so the column does not scroll
-    // and its controls keep Add to project's edges.
-    h.set_size(egui::vec2(1100.0, 780.0));
-    h.run_steps(4);
-    let (short, _) = h.state().mix_view.chart_rects.expect("the chart");
-    assert!(short.height() < chart.height(), "{short:?} {chart:?}");
-    let (combo, add) = (rect_of(&h, "Spline group"), rect_of(&h, "Add to project"));
-    assert!((combo.right() - add.right()).abs() < 0.5, "no scroll bar: {combo:?} {add:?}");
-    let column = h.state().sidebar_rect;
-    let facts = rects_of(&h, "Max thickness").into_iter().find(|r| column.contains_rect(*r)).unwrap();
-    assert!(facts.bottom() < add.top(), "the facts in view over the foot: {facts:?} {add:?}");
-    h.set_size(egui::vec2(1500.0, 950.0));
-    h.run_steps(4);
+    assert!(chart.contains_rect(drawn) && (drawn.center().y - chart.center().y).abs() < 1.0, "in the middle of its room: {drawn:?} in {chart:?}");
     // A row's weight field is named by its airfoil; the Mix group's
     // values are labels of the toolkit's (selectable), not painted text.
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some(), "the weight field named");
@@ -1678,19 +1668,21 @@ fn the_mixing_view_keeps_the_rules() {
         let name = rects_of(&h, names[k]).into_iter().find(|r| (r.center().y - removes[k].center().y).abs() < 2.0).expect("its name on the row");
         assert!(name.left() > column.left() + size::PROFILE[0] && name.right() < weights[k].left(), "{name:?}");
     }
-    // 2412 has two fits of the group, so a chevron to choose; the others,
-    // with one, have none.
-    let fit = rect_of(&h, "Fit of naca2412");
-    assert!(fit.right() < weights[0].left() && (fit.center().y - weights[0].center().y).abs() < 0.5, "{fit:?}");
-    for name in &names[1..] {
-        assert!(h.query_by_label(&format!("Fit of {name}")).is_none(), "nothing to choose for {name}");
+    // Every row says the continuity of its fit; 2412 has two fits of the
+    // group, so a choice, the others, with one, none.
+    for (k, name) in names.iter().enumerate() {
+        let fit = rect_of(&h, &format!("Fit of {name}"));
+        assert!(fit.right() < weights[k].left() && (fit.center().y - weights[k].center().y).abs() < 0.5, "{fit:?}");
+        let label = format!("Fit of {name}");
+        let combo = h.get_by_role_and_label(Role::ComboBox, &label);
+        assert_eq!((combo.accesskit_node().value().as_deref(), combo.accesskit_node().is_disabled()), (Some("C3"), k > 0), "{name}");
     }
 }
 
-/// The chevron of an airfoil with several fits of the group lists them,
-/// newest first, the one mixed checked; one chosen is mixed.
+/// The dropdown of an airfoil with several fits lists them, newest first,
+/// each with its continuity, the one mixed checked; one chosen is mixed.
 #[test]
-fn a_row_s_chevron_chooses_its_fit() {
+fn a_row_s_dropdown_chooses_its_fit() {
     let mut h = three_mixed();
     let items = h.state().fit_items(0);
     assert_eq!(items.len(), 2);
@@ -1700,12 +1692,114 @@ fn a_row_s_chevron_chooses_its_fit() {
         h.get_by_label("Fit of naca2412").click();
         h.run_steps(3);
         shot(&mut h, "mixing_fit_menu");
-        h.get_by_role_and_label(Role::Button, &items[k].1).click();
+        h.get_by_role_and_label(Role::Button, &format!("{}, {}", items[k].1, items[k].2)).click();
         h.run_steps(3);
         assert_eq!(fit(&h), items[k].0);
     }
     // The mix in the project names its fits: a newer one does not follow.
     assert_eq!(h.state().mix.chosen[0].run, Some(items[0].0));
+}
+
+/// The continuity is chosen airfoil by airfoil: in the group of the C3 fits
+/// a row offers the airfoil's G3 fit too, and chosen it is mixed with the
+/// C3 fits of the others, which stay though each has a newer G3 fit. One
+/// without a fit of the group, left out, is mixed by the same dropdown.
+#[test]
+fn a_row_chooses_the_continuity_of_its_airfoil() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let c3 = h.state().mix_group().unwrap();
+    let c3_fits: Vec<u32> = h.state().mix_weights().iter().map(|m| m.1).collect();
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.continuity.geometric = true;
+    h.run_steps(2);
+    for &key in &keys {
+        h.state_mut().switch_airfoil(key);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    // Not picked: the newest of the group, in a draft.
+    h.state_mut().new_mix();
+    h.state_mut().set_mix_group(c3);
+    h.state_mut().choose_airfoil(keys[1]);
+    h.state_mut().choose_airfoil(keys[2]);
+    h.state_mut().choose_airfoil(keys[0]);
+    h.run_steps(3);
+    let value = |h: &Harness<'static, App>, name: &str| h.get_by_role_and_label(Role::ComboBox, &format!("Fit of {name}")).accesskit_node().value();
+    let values = |h: &Harness<'static, App>| ["naca0012", "naca4415", "naca2412"].map(|n| value(h, n).unwrap_or_default());
+    assert_eq!(values(&h), ["C3", "C3", "C3"]);
+    let choose = |h: &mut Harness<'static, App>, name: &str, i: usize, continuity: &str| {
+        let (run, value, words) = h.state().fit_items(i).into_iter().find(|f| f.1 == continuity).unwrap();
+        h.get_by_label(&format!("Fit of {name}")).click();
+        h.run_steps(3);
+        shot(h, "mixing_continuity_menu");
+        h.get_by_role_and_label(Role::Button, &format!("{value}, {words}")).click();
+        h.run_steps(3);
+        assert_eq!(h.state().mix_fit(i), Some(run));
+    };
+    choose(&mut h, "naca4415", 1, "G3");
+    assert_eq!(values(&h), ["C3", "G3", "C3"]);
+    assert_eq!(h.state().mix_group(), Some(c3.any()));
+    assert_eq!((h.state().mix_fit(0), h.state().mix_fit(2).map(|n| h.state().mix.chosen[2].run == Some(n))), (Some(c3_fits[1]), Some(true)), "the others stay");
+    shot(&mut h, "mixing_continuity_chosen");
+    choose(&mut h, "naca4415", 1, "C3");
+    assert_eq!(values(&h), ["C3", "C3", "C3"]);
+    // Without a C3 fit an airfoil is left out of that group.
+    h.state_mut().set_mix_group(c3);
+    let app = h.state_mut();
+    app.projects.file.as_mut().unwrap().runs.retain(|r| r.number != c3_fits[2]);
+    app.projects.touch();
+    h.run_steps(3);
+    assert_eq!(h.state().mix_active().len(), 2);
+    assert_eq!(values(&h), ["C3", "", "C3"]);
+    choose(&mut h, "naca4415", 1, "G3");
+    assert_eq!(values(&h), ["C3", "G3", "C3"]);
+    assert_eq!(h.state().mix_active().len(), 3);
+}
+
+/// The Weights group has one height, however many airfoils are mixed: what
+/// is under it stays in its place. With none and with one the chart is the
+/// scale of two with a point that no drag moves.
+#[test]
+fn the_weights_group_keeps_its_height() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    let mut places = Vec::new();
+    for n in 0..=3 {
+        if n > 0 {
+            assert!(h.state_mut().choose_airfoil(keys[n - 1]));
+        }
+        h.run_steps(3);
+        shot(&mut h, &format!("mixing_weights_of_{n}"));
+        let (chart, drawn) = h.state().mix_view.chart_rects.expect("the chart");
+        assert!(chart.contains_rect(drawn), "{n}: {drawn:?} in {chart:?}");
+        places.push((chart, rect_of(&h, "Add airfoil").top()));
+        // The rules of the column: with nothing at its foot, none over it.
+        let foot = h.state().sidebar_rect.bottom() - 60.0;
+        let ruled = leaves(&h.output().shapes).into_iter().any(|(s, _)| matches!(s, egui::Shape::LineSegment { points, .. } if points[0].y > foot && points[0].y == points[1].y && h.state().sidebar_rect.contains(points[0])));
+        assert_eq!(ruled, n == 1, "{n}");
+        if n < 2 {
+            let from = if n == 0 { chart.center() } else { rect_of(&h, "Weight of naca2412 on the chart").center() };
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            h.input_mut().events.extend([egui::Event::PointerMoved(from), button(from, true)]);
+            h.run_steps(2);
+            let to = from + egui::vec2(0.0, 40.0);
+            h.input_mut().events.push(egui::Event::PointerMoved(to));
+            h.run_steps(2);
+            assert!(!h.state().mix.dragging, "{n}");
+            h.input_mut().events.push(button(to, false));
+            h.run_steps(2);
+            assert!(h.state().mix_weights().iter().all(|m| m.2 == 1.0), "{n}");
+        }
+    }
+    assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
+    // Nor does it give way in a lower window: the column scrolls.
+    h.set_size(egui::vec2(1500.0, 600.0));
+    h.run_steps(4);
+    assert_eq!(h.state().mix_view.chart_rects.unwrap().0.height(), places[0].0.height());
 }
 
 /// An airfoil added to a mix brings its newest finished fit: a fit
@@ -1737,7 +1831,7 @@ fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
     assert_eq!(h.state().mix_fit(1), Some(finished), "the finished fit, not the cancelled one");
     let items = h.state().fit_items(1);
     assert_eq!(items.iter().map(|i| i.0).collect::<Vec<_>>(), [finished, cancelled]);
-    assert!(!items[0].1.contains("cancelled") && items[1].1.ends_with(", cancelled"), "{items:?}");
+    assert!(!items[0].2.contains("cancelled") && items[1].2.ends_with(", cancelled"), "{items:?}");
     // Chosen, it is mixed, and the tooltip of its row says so.
     h.state_mut().set_mix_runs(&[(1, cancelled)]);
     h.run_steps(2);
@@ -1746,7 +1840,7 @@ fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
     h.input_mut().events.push(egui::Event::PointerMoved(name.center()));
     // Past the tooltip's delay.
     h.run_steps(40);
-    assert!(h.query_by_label_contains(&items[1].1).is_some(), "the tooltip names the cancelled fit");
+    assert!(h.query_by_label_contains(&items[1].2).is_some(), "the tooltip names the cancelled fit");
 }
 
 /// The texts the last frame painted that start in `rect` (points), each
@@ -2387,23 +2481,21 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_airfoil_is_gone() {
 }
 
 /// While a name is typed for a stored mix nothing else of it differs: the
-/// column's foot goes on saying where the project holds it, and offers no
-/// Update mix.
+/// column's foot says nothing, and offers no Update mix.
 #[test]
 fn a_name_being_typed_keeps_the_foot() {
     let mut h = three_mixed();
     let (number, _) = stored(&mut h);
-    let words = format!("In the project as mix {number}, {}", name_of(&h, number));
-    assert!(h.query_by_label(&words).is_some());
+    assert!(says_no_difference(&h));
     h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(2);
     h.input_mut().events.push(egui::Event::Text("R".into()));
     h.run_steps(2);
     assert!(h.state().mix.name_pending());
-    assert!(h.query_by_label(&words).is_some(), "only a name not taken yet differs");
-    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
+    assert!(says_no_difference(&h), "only a name not taken yet differs");
     key_enter(&mut h);
-    assert!(h.query_by_label(&format!("In the project as mix {number}, R")).is_some());
+    assert_eq!(name_of(&h, number), "R");
+    assert!(says_no_difference(&h));
 }
 
 /// Duplicate mix is named so in Edit whatever mix was on the sheet, and
@@ -2879,7 +2971,6 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     let sources = run.sources().unwrap().to_vec();
     let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
     let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
-    let words = |h: &Harness<'static, App>| format!("In the project as mix {number}, {}", name_of(h, number));
     let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
     h.state_mut().set_mix_group(other);
     h.run_steps(2);
@@ -2892,7 +2983,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     assert_eq!(h.state().projects.run(number), Some(&run), "the lock stays on the sheet");
     h.state_mut().adjust_mix(number);
     assert_eq!(stored(&mut h), (number, key));
-    assert!(h.query_by_label(&words(&h)).is_some());
+    assert!(says_no_difference(&h));
     // The name emptied in the other group: the run's blend.
     h.state_mut().set_mix_group(other);
     h.run_steps(2);
@@ -2903,7 +2994,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     assert_eq!(h.state().projects.run(number), Some(&run));
     h.state_mut().set_mix_group(first);
     assert_eq!(stored(&mut h), (number, key));
-    assert!(h.query_by_label(&words(&h)).is_some());
+    assert!(says_no_difference(&h));
     // Named again and emptied while its airfoil is fitted: a copy of the
     // run, under the run's blend.
     h.state_mut().set_mix_group(other);
@@ -2937,7 +3028,6 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     let (number, key) = stored(&mut h);
     let run = h.state().projects.run(number).unwrap().clone();
     let first = h.state().mix_group().unwrap();
-    let words = |h: &Harness<'static, App>| format!("In the project as mix {number}, {}", name_of(h, number));
     // naca0012 fitted with 3 sections: a group no other airfoil has a fit of.
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().switch_airfoil(keys[1]);
@@ -2961,7 +3051,7 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     assert_eq!(h.state().mix.undo_text(), "&Undo name");
     h.state_mut().set_mix_group(first);
     assert_eq!(stored(&mut h), (number, key));
-    assert!(h.query_by_label(&words(&h)).is_some());
+    assert!(says_no_difference(&h));
     // naca0012 and naca4415 removed, the name emptied: the blend of the
     // run's sources, which the mix is again once they are restored.
     let sources = run.sources().unwrap().to_vec();
@@ -2979,7 +3069,7 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
     assert_eq!(stored(&mut h), (number, key));
-    assert!(h.query_by_label(&words(&h)).is_some());
+    assert!(says_no_difference(&h));
 }
 
 /// Fit all airfoils leaves out the airfoils that are only a mix (their
@@ -5364,34 +5454,6 @@ fn a_name_cut_in_the_add_list_is_whole_on_hover() {
     assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0]]);
 }
 
-/// The mix column's chart gives up height so that the column need not
-/// scroll; where the column has to scroll with the smallest chart too, the
-/// chart has its full height (review finding 37). Whatever the window's
-/// height, to a fraction of a point, a column whose chart gave way has
-/// nothing to scroll (review finding 36).
-#[test]
-fn the_chart_gives_way_only_where_that_keeps_the_column_from_scrolling() {
-    let mut h = three_mixed();
-    h.set_size(egui::vec2(1100.0, 1400.0));
-    h.run_steps(4);
-    let chart = |h: &Harness<'static, App>| h.state().mix_view.chart_rects.expect("the chart").0.height();
-    let full = chart(&h);
-    let (mut gave_way, mut scrolls) = (0, 0);
-    for step in 0..160 {
-        let height = 900.0 - 0.3 * (step % 4) as f32 - 10.0 * (step / 4) as f32;
-        h.set_size(egui::vec2(1100.0, height));
-        h.run_steps(3);
-        let spare = h.state().mix_view.spare;
-        if spare < 0.0 {
-            assert_eq!(chart(&h), full, "{spare} left at {height}: full height in a column that scrolls");
-            scrolls += 1;
-        } else {
-            gave_way += usize::from(chart(&h) < full);
-        }
-    }
-    assert!(gave_way > 0 && scrolls > 0, "{gave_way} {scrolls}");
-}
-
 /// A view of the Mixing profile the user zoomed stays for another mix of
 /// about the same size in it, and is fitted to one it would not show: of
 /// airfoils in millimetres after a unit chord (review finding 41).
@@ -6155,8 +6217,8 @@ fn a_deleted_fit_without_another_is_not_said_to_be_replaced() {
 
 /// With nothing chosen the invitation on the sheet is the one request: the
 /// column says once that no airfoil is chosen, and nothing in the place of
-/// the chart, the rows and the facts, nor at its foot. "Add another" is said
-/// with one airfoil (review finding 616).
+/// the rows and the facts, nor at its foot. "Add another" is Equal weights'
+/// to say with one airfoil (review finding 616).
 #[test]
 fn an_empty_mix_is_invited_once() {
     let (mut h, keys) = three_airfoils();
@@ -6175,7 +6237,6 @@ fn an_empty_mix_is_invited_once() {
     // One: another is asked for.
     h.state_mut().choose_airfoil(keys[0]);
     h.run_steps(3);
-    assert!(painted(&h, "A mix needs two airfoils: add another"), "{}", said(&h));
     assert_eq!(tooltips_at(&mut h, equal), ["A mix needs two airfoils: add another"]);
     // One without a fit of the group: none is mixed, and its notice says why.
     h.state_mut().remove_chosen(0);
@@ -6222,8 +6283,7 @@ fn the_foot_of_a_mix_that_differs_is_true_of_every_cause() {
     h.state_mut().new_naca_airfoil("0018", 41, true);
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().iter().filter(|a| a.outline.display_name() == "naca0018").count(), 2);
-    assert!(h.query_by_label(&format!("In the project as mix {number}, naca0018")).is_some());
-    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
+    assert!(says_no_difference(&h));
     // Only the weights differ, as after an undo the project refused.
     let chosen = &mut h.state_mut().mix.chosen;
     (chosen[0].weight, chosen[1].weight) = (chosen[0].weight + 0.1, chosen[1].weight - 0.1);
@@ -6627,7 +6687,7 @@ fn the_view_choice_is_a_dropdown_only_where_the_count_shows() {
     assert!(dropdowns > 0, "a width where only a dropdown leaves the count its room");
 }
 
-/// The chevron of an airfoil's fits is a drop-down's: it points the way the
+/// The chevron of an airfoil's fits is a dropdown's: it points the way the
 /// menu will open, down or, at the window's foot, up, and back toward the
 /// button while it is open. Review finding 356.
 #[test]

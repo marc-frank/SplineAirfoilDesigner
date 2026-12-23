@@ -390,7 +390,7 @@ fn a_row_s_label_names_its_control() {
 
 /// The sentences of views with nothing to show, painted in their middle,
 /// are read by a screen reader: the Points table's, the trace's channels',
-/// the weights chart's and the Mix group's. Review finding 407.
+/// and the Mix group's. Review finding 407.
 #[test]
 fn the_sentence_of_an_empty_view_is_read() {
     let mut h = harness();
@@ -409,10 +409,8 @@ fn the_sentence_of_an_empty_view_is_read() {
     h.state_mut().set_mode(Mode::Mixing);
     h.state_mut().choose_airfoil(keys[0]);
     h.run_steps(4);
-    for id in ["mixing-needs-another", "mixing-facts-none"] {
-        let text = crate::i18n::t(id);
-        assert!(read_where_painted(&h, h.ctx.content_rect(), &text), "{text}");
-    }
+    let text = crate::i18n::t("mixing-facts-none");
+    assert!(read_where_painted(&h, h.ctx.content_rect(), &text), "{text}");
 }
 
 /// A fact of the report has its label for a screen reader, not its value

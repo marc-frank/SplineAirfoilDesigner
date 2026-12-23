@@ -17,9 +17,6 @@ pub(crate) struct LeftColumn<T, A, B> {
     pub tools: Option<T>,
     pub area: A,
     pub body: B,
-    /// The height the rows leave of the room between the head and the
-    /// area; below 0 where they scroll.
-    pub spare: f32,
 }
 
 /// A row of a column `height` tall across `ui`, `inset` in from its edges:
@@ -83,14 +80,15 @@ impl App {
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
             let [top, bottom] = size::COLUMN_AREA_PAD.map(|v| v as i8);
             let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top, bottom };
-            let area = egui::Panel::bottom("column_area").frame(frame.inner_margin(margin)).show(ui, |ui| {
+            let area = egui::Panel::bottom("column_area").show_separator_line(false).frame(frame.inner_margin(margin)).show(ui, |ui| {
+                let from = ui.cursor().top();
                 let given = area(self, ui);
-                (ui.min_rect().height(), given)
+                (ui.min_rect().height(), ui.cursor().top() > from, given)
             });
             // The area takes the height of its content (a plan line grown
             // to two lines, a job's three, the other mode's) on the frame
             // it changes, not on the next: that frame is laid out again.
-            let (height, given) = area.inner;
+            let (height, says, given) = area.inner;
             let content = egui::Id::unique("column_area_content");
             let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
             if last.is_some_and(|h| (h - height).abs() > 0.5) {
@@ -98,8 +96,10 @@ impl App {
             }
             ui.ctx().data_mut(|d| d.insert_temp(content, height));
             let top = area.response.rect;
-            ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
-            let room = ui.available_rect_before_wrap().height();
+            // (An area with nothing to say has no rule over it.)
+            if says {
+                ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
+            }
             widgets::scroll_in_the_inset(ui);
             let scrolled = egui::ScrollArea::vertical().id_salt(mode.value()).auto_shrink([false, false]).show(ui, |ui| {
                 // Blocks, sections and their rules follow without gaps.
@@ -108,7 +108,7 @@ impl App {
                 widgets::keys_into_view(ui);
                 given
             });
-            LeftColumn { tools: head.inner, area: given, body: scrolled.inner, spare: room - scrolled.content_size.y }
+            LeftColumn { tools: head.inner, area: given, body: scrolled.inner }
         });
         self.sidebar_rect = shown.response.rect;
         if hide {

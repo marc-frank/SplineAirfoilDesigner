@@ -1860,17 +1860,20 @@ impl Mix {
 
     /// Mixes fit `run` of each chosen airfoil `i` of `fits`: where one is
     /// not of the group mixed, the group is then the narrowest that holds
-    /// all fits mixed.
+    /// all fits mixed, and the other airfoils keep the fits they are mixed
+    /// with (their newest of that group may be another).
     pub fn set_runs(&mut self, work: &mut Work, fits: &[(usize, u32)]) {
         let differs = |&&(i, run): &&(usize, u32)| self.chosen.get(i).is_some_and(|c| c.run != Some(run));
         let Some(&(first, _)) = fits.iter().find(differs) else { return };
         let mut mixed: BTreeMap<usize, u32> = self.active(work.projects).into_iter().collect();
         mixed.extend(fits.iter().copied());
         let all = MixGroup::holding(mixed.values().filter_map(|&n| work.projects.run(n)).map(MixGroup::of));
-        let group = self.group_mixed(work.projects).filter(|g| all.is_some_and(|all| g.holds(all))).or(all);
+        let shown = self.group_mixed(work.projects);
+        let group = shown.filter(|g| all.is_some_and(|all| g.holds(all))).or(all);
+        let fits: Vec<(usize, u32)> = if group == shown { fits.to_vec() } else { mixed.into_iter().collect() };
         self.change(work, Changed::Fit(self.chosen[first].airfoil), |mix, _| {
             mix.group = group;
-            for &(i, run) in fits {
+            for (i, run) in fits {
                 if let Some(c) = mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
                     c.run = Some(run);
                 }
