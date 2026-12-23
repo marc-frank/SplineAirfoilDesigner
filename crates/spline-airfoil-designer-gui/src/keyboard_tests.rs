@@ -106,3 +106,127 @@ fn the_preview_tells_points_left_out_by_shape() {
     assert_eq!(marks(&h, alert), (0, 0));
     assert_eq!(marks(&h, pencil).0, 1, "a ring on the mistake left in");
 }
+
+/// naca2412 of 161 points, fitted, its Points tab shown beside the profile.
+fn points_tab() -> Harness<'static, App> {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(0);
+    h.run_steps(3);
+    h
+}
+
+/// Presses Tab until the keys are in the Points table.
+fn tab_into_points(h: &mut Harness<'static, App>) {
+    for _ in 0..200 {
+        key(h, egui::Key::Tab, NONE);
+        h.run_steps(1);
+        if focused(h).is_some_and(|(_, at, _)| h.state().explorer.points_rect.contains_rect(at)) {
+            return;
+        }
+    }
+    panic!("Tab does not reach the Points table");
+}
+
+/// The Points table is one Tab stop, and its keys reach every cell: arrows,
+/// a page, Home and End move the selection, with Shift they extend it, and
+/// the row they go to is in view. Review finding 400.
+#[test]
+fn the_points_table_is_worked_with_the_keys() {
+    let mut h = points_tab();
+    tab_into_points(&mut h);
+    key(&mut h, egui::Key::Tab, NONE);
+    h.run_steps(1);
+    assert!(!focused(&h).is_some_and(|(_, at, _)| h.state().explorer.points_rect.contains_rect(at)), "one stop");
+    key(&mut h, egui::Key::Tab, SHIFT);
+    h.run_steps(2);
+    let at = |h: &Harness<'static, App>, line: usize| {
+        let (_, row, shown) = focused(h).expect("the table keeps the keys");
+        assert!(h.state().explorer.points_rect.contains_rect(row) && shown.expand(0.5).contains_rect(row), "{row:?} shows {shown:?}");
+        assert_eq!(h.state().explorer.point_selection.unwrap().1 .0, line);
+        assert_eq!(h.state().probe.pinned(), Some(line), "the point of the plots too");
+    };
+    let press = |h: &mut Harness<'static, App>, k, modifiers| {
+        h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+        key(h, k, modifiers);
+        h.input_mut().events.push(egui::Event::ModifiersChanged(NONE));
+        h.run_steps(2);
+    };
+    // The first arrow selects the current row.
+    press(&mut h, egui::Key::ArrowDown, NONE);
+    at(&h, 0);
+    assert_eq!(h.state().explorer.point_selection, Some(((0, 0), (0, 2))));
+    for _ in 0..79 {
+        key(&mut h, egui::Key::ArrowDown, NONE);
+    }
+    h.run_steps(2);
+    at(&h, 79);
+    press(&mut h, egui::Key::End, NONE);
+    at(&h, 160);
+    press(&mut h, egui::Key::PageUp, NONE);
+    let page = 160 - h.state().explorer.point_selection.unwrap().1 .0;
+    assert!(page > 5, "a page of {page}");
+    press(&mut h, egui::Key::Home, NONE);
+    at(&h, 0);
+    // Cells: from the last of the row to the one before, down in its column.
+    press(&mut h, egui::Key::ArrowLeft, NONE);
+    press(&mut h, egui::Key::ArrowDown, NONE);
+    assert_eq!(h.state().explorer.point_selection, Some(((1, 1), (1, 1))));
+    press(&mut h, egui::Key::ArrowDown, SHIFT);
+    press(&mut h, egui::Key::ArrowRight, SHIFT);
+    assert_eq!(h.state().explorer.point_selection, Some(((1, 1), (2, 2))));
+    let table = h.state_mut().point_table(1);
+    let rows = &table.tables[0].1;
+    assert_eq!(copied(&mut h), [format!("{}\t{}\n{}\t{}", rows[1][1], rows[1][2], rows[2][1], rows[2][2])]);
+    // Space takes the whole row.
+    press(&mut h, egui::Key::Space, NONE);
+    assert_eq!(h.state().explorer.point_selection, Some(((2, 0), (2, 2))));
+    // A click gives the table the keys at the row clicked, and the window
+    // keeps its own (Z).
+    let row = rects_of(&h, &rows[4].join(" "))[0];
+    crate::ui_tests::click_at(&mut h, row.left() + 10.0, row.center().y);
+    h.run_steps(2);
+    press(&mut h, egui::Key::ArrowDown, NONE);
+    assert_eq!(h.state().explorer.point_selection, Some(((5, 0), (5, 0))));
+    assert!(!h.state().typing(&h.ctx));
+}
+
+/// Among the control points the keys pass over the titles of the sections.
+/// Review finding 400.
+#[test]
+fn the_keys_pass_over_the_sections_titles() {
+    let mut h = points_tab();
+    h.state_mut().set_point_kind(1);
+    h.run_steps(3);
+    let table = h.state_mut().point_table(2);
+    let first = table.tables[0].1.len();
+    tab_into_points(&mut h);
+    // Line 0 is the first section's title, `first + 1` the second's.
+    let mut lines = Vec::new();
+    for _ in 0..first + 1 {
+        key(&mut h, egui::Key::ArrowDown, NONE);
+        h.run_steps(1);
+        lines.push(h.state().explorer.point_selection.unwrap().1 .0);
+    }
+    assert_eq!(lines, (1..=first).chain([first + 2]).collect::<Vec<_>>());
+}
+
+/// The border of the Points table's row with the keys is painted over the
+/// fill of its selected cells. Review finding 401.
+#[test]
+fn the_focus_border_of_a_selected_point_row_is_whole() {
+    let mut h = points_tab();
+    tab_into_points(&mut h);
+    key(&mut h, egui::Key::Space, NONE);
+    h.run_steps(2);
+    let (_, row, _) = focused(&h).unwrap();
+    let (edge, selected) = (h.state().palette.edge, h.state().palette.selected);
+    let shapes = shapes(&h);
+    let border = shapes.iter().position(|s| matches!(s, egui::Shape::Rect(r) if r.stroke.color == edge && r.stroke.width == 1.0 && r.rect == row)).expect("the border");
+    let fill = shapes.iter().rposition(|s| matches!(s, egui::Shape::Rect(r) if r.fill == selected && row.expand(0.1).contains_rect(r.rect))).expect("the selected cells");
+    assert!(border > fill, "the border is painted {border}, the fill {fill}");
+}

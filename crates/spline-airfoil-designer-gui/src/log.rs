@@ -1801,10 +1801,11 @@ impl App {
         if delete && free {
             Command::Delete.run(self, ui.ctx());
         }
-        let has_keys = free && ui.memory(|m| m.has_focus(table_focus())) && !self.explorer.points_have_keys;
-        if !has_keys {
+        if !free || !ui.memory(|m| m.has_focus(table_focus())) {
             return;
         }
+        // Reached by Tab from the Points table, it has these keys too.
+        self.explorer.points_have_keys = false;
         if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) && !table.order.is_empty() {
             self.projects.selected = table.order.iter().copied().collect();
             self.explorer.grid.anchor = table.order.first().copied();

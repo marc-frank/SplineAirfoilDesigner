@@ -108,7 +108,15 @@ pub const GROUPS: [Group; 13] = [
     },
     Group {
         name: "keys-group-points",
-        keys: &[("keys-points-all", "Ctrl+A"), ("keys-points-copy", "Ctrl+C")],
+        keys: &[
+            ("keys-points-move", "Down, Up"),
+            ("keys-points-cell", "Right, Left"),
+            ("keys-points-page", "Page Down, Page Up"),
+            ("keys-points-ends", "Home, End"),
+            ("keys-points-range", "Shift with a move"),
+            ("keys-points-all", "Ctrl+A"),
+            ("keys-points-copy", "Ctrl+C"),
+        ],
     },
     Group {
         name: "keys-group-profile",
