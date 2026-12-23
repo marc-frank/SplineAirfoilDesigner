@@ -7093,3 +7093,48 @@ fn a_smooth_fit_made_of_the_mix_is_not_offered() {
         assert_eq!(h.query_by_label("Mix their smooth fits").is_some(), offered, "run {number}");
     }
 }
+
+/// A refusal is said, not reported as an error: with only an empty draft in
+/// the list, Delete says there is no mix to delete, and Update mix with
+/// nothing mixed why not, with no error chime and nothing counted in the
+/// message log. Review finding 354.
+#[test]
+fn a_refused_delete_or_update_of_a_mix_is_no_error() {
+    use crate::messages::Kind;
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    crate::chime::asked_for();
+    let plain = |h: &Harness<'static, App>, said: &str| {
+        let app = h.state();
+        assert_eq!((app.status.as_str(), app.status_kind, app.messages.unseen_errors()), (said, Kind::Ordinary, 0));
+        assert_eq!(crate::chime::asked_for(), []);
+    };
+    h.ctx.memory_mut(|m| m.request_focus(MIXES.focus()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(3);
+    plain(&h, "No mix to delete");
+    h.state_mut().set_status("");
+    h.state_mut().change_mix(|mix, work| mix.update(work));
+    let said = h.state().status.clone();
+    assert!(!said.is_empty(), "why it cannot be updated");
+    plain(&h, &said);
+    // A mix of an airfoil being fitted.
+    for key in keys {
+        h.state_mut().choose_airfoil(key);
+    }
+    let (number, airfoil) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(airfoil);
+    crate::test_support::start_held_fit(&mut h);
+    let why = h.state().delete_mix_why_not(number).expect("its airfoil is being fitted");
+    h.state_mut().set_mode(Mode::Mixing);
+    h.state_mut().delete_mix(number);
+    plain(&h, &why);
+    assert!(h.state().projects.run(number).is_some(), "it stays");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}

@@ -558,10 +558,10 @@ impl App {
         busy_why(&self.projects, self.fitted_now(), number)
     }
 
-    /// Delete mix: [`Self::delete_mixes`] of the one mix `number`.
+    /// Delete mix: [`Self::delete_mix_rows`] of the one mix `number`.
     #[cfg(test)]
     pub fn delete_mix(&mut self, number: u32) {
-        self.delete_mixes(&[number], false);
+        self.delete_mix_rows(&[crate::mix_list::MixRow::Stored(number)]);
     }
 
     /// Takes the stored mixes `numbers` out of the project ([`Mix::delete`]);
@@ -570,9 +570,6 @@ impl App {
     /// the one over it: [`App::mix_after`]), or an empty draft. Not asked
     /// about: Undo takes it back.
     pub(crate) fn delete_mixes(&mut self, numbers: &[u32], draft: bool) {
-        if let Some(why) = numbers.iter().find_map(|&n| self.delete_mix_why_not(n)) {
-            return self.fail(why);
-        }
         let open = match self.mix.entry {
             Some(e) => numbers.contains(&e.run),
             None => draft,

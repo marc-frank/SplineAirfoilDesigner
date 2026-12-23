@@ -1091,7 +1091,7 @@ impl Mix {
     /// mix's history.
     pub fn update(&mut self, work: &mut Work) {
         if let Some(why) = self.why_none(work.projects) {
-            return work.fail(why);
+            return work.say(why);
         }
         self.settle(work);
         self.quietly();

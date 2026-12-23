@@ -367,8 +367,12 @@ impl App {
         rows.iter().filter_map(|row| row.number()).find_map(|n| self.delete_mix_why_not(n))
     }
 
-    /// Deletes the mixes `rows`, the draft let go with them.
+    /// Deletes the mixes `rows`, the draft let go with them, or says why
+    /// they cannot be.
     pub(crate) fn delete_mix_rows(&mut self, rows: &[MixRow]) {
+        if let Some(why) = self.delete_mixes_why_not(rows) {
+            return self.set_status(why);
+        }
         let numbers: Vec<u32> = rows.iter().filter_map(|row| row.number()).collect();
         self.delete_mixes(&numbers, rows.contains(&MixRow::Draft));
     }
@@ -463,10 +467,7 @@ impl App {
             Some(Asked::Copy(rows)) => {
                 self.copy_mixes(ui.ctx(), &rows);
             }
-            Some(Asked::Delete(rows)) => match self.delete_mixes_why_not(&rows) {
-                Some(why) => self.fail(why),
-                None => self.delete_mix_rows(&rows),
-            },
+            Some(Asked::Delete(rows)) => self.delete_mix_rows(&rows),
             Some(Asked::Key(command)) => command.run(self, ui.ctx()),
         }
     }
