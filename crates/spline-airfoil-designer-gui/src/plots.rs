@@ -1269,7 +1269,8 @@ pub struct ComparedRun {
     /// to show it."
     pub tooltip: String,
     pub curves: Vec<BSpline>,
-    /// The curve sampled as the shown curve is, a polyline a section.
+    /// The curve sampled as the shown curve is, a polyline a section; none
+    /// while the profile's curves are off.
     pub sampled: Vec<Vec<Vec2>>,
     /// Each data point's foot on its curves (section, parameter) and its
     /// signed deviation from them, outward positive.

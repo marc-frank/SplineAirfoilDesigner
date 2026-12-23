@@ -205,16 +205,21 @@ impl App {
                     ("deviation", deviation.into()),
                 ],
             );
-            let curves = match (self.main_plot.show_curve, &frame) {
-                (false, _) => vec![],
-                (true, None) => run.result.curves(),
-                (true, Some(chord)) => {
+            let curves = match &frame {
+                None => run.result.curves(),
+                Some(chord) => {
                     let mut mapped = run.result.clone();
                     mapped.place(|p| chord.place(p));
                     mapped.curves()
                 }
             };
-            drawn.push(ComparedRun { of_mix: run.is_mix(), ..ComparedRun::of(label, tooltip, curves, &data, density) });
+            let mut compared = ComparedRun { of_mix: run.is_mix(), ..ComparedRun::of(label, tooltip, curves, &data, density) };
+            // Curve off takes the curves from the profile, as the shown
+            // run's; the trace measures them as before.
+            if !self.main_plot.show_curve {
+                compared.sampled.clear();
+            }
+            drawn.push(compared);
             comparing.rows.push((row, name));
         }
         self.main_plot.compared_note = (comparing.total > comparing.rows.len())
