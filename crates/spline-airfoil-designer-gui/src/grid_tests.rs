@@ -475,3 +475,32 @@ fn the_folded_token_is_no_button() {
     crate::ui_tests::hover_at(&mut h, at);
     assert_eq!(ground(&h), Some(raised), "under the pointer");
 }
+
+/// The Columns view compares closed airfoils by what their rows say: names
+/// and deviations that differ are in ink, and Only differences keeps them.
+/// An open airfoil's row, whose runs are listed, is not compared. Review
+/// finding 352.
+#[test]
+fn closed_airfoils_are_compared_in_the_columns_view() {
+    use crate::runs::{AIRFOIL_COLUMN, MAX_DEVIATION_COLUMN};
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(1);
+    h.state_mut().explorer.open_airfoils.clear();
+    h.run_steps(3);
+    let table = h.state_mut().table();
+    assert!(table.order.iter().all(|r| matches!(r, Row::Airfoil(_))) && table.order.len() == 2);
+    assert!(table.differs[AIRFOIL_COLUMN] && table.differs[MAX_DEVIATION_COLUMN]);
+    let ink = h.state().palette.ink;
+    for name in ["naca0012", "naca2412"] {
+        let rect = h.state().explorer.grid.table_rect;
+        let colours: Vec<_> = painted_text_shapes(&h).filter(|t| t.galley.text() == name && rect.contains(t.pos)).map(|t| t.galley.job.sections[0].format.color).collect();
+        assert_eq!(colours, [ink], "{name}");
+    }
+    h.state_mut().set_only_differences(true);
+    h.run_steps(3);
+    let shown: Vec<usize> = h.state().explorer.grid.sections.iter().map(|s| s.0).collect();
+    assert!(shown.contains(&AIRFOIL_COLUMN) && shown.contains(&MAX_DEVIATION_COLUMN), "{shown:?}");
+    let blank = |c: usize| table.rows.iter().all(|(_, cells)| cells[c].0 == crate::runs::Cell::Blank);
+    let blank = (0..table.differs.len()).filter(|&c| blank(c) && c != crate::runs::RUN_COLUMN);
+    assert!(blank.clone().count() > 0 && blank.clone().all(|c| !table.differs[c]), "blank cells say no difference");
+}

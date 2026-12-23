@@ -991,9 +991,8 @@ impl App {
         let derive_span = crate::perf::span("table.derive");
         let project = self.projects.file.as_ref().map(|f| f.created.clone());
         let next_run = self.projects.file.as_ref().map_or(0, |f| f.next_run);
-        // (An airfoil's row, blank but for what sums its runs up, is not
-        // compared.)
-        let mut list = List::new(&LOG, built.rows, built.tokens, |row| !matches!(row, Row::Airfoil(_)));
+        // (An open airfoil's row is not compared: its runs are.)
+        let mut list = List::new(&LOG, built.rows, built.tokens, |i, _| !matches!(built.kinds[i], RowKind::Airfoil { open: true, .. }));
         let order = &list.order;
         // An airfoil's row wears its best run's lamp, but F8 goes to the
         // run itself.

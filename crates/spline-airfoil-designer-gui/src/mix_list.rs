@@ -262,7 +262,7 @@ impl App {
             rows.insert(0, (MixRow::Draft, Rc::new(cells)));
         }
         let drafted = key.draft.is_some();
-        let list = List::new(&MIXES, rows, mix.grid.column_tokens(&values), |row| *row != MixRow::Draft);
+        let list = List::new(&MIXES, rows, mix.grid.column_tokens(&values), |_, row| *row != MixRow::Draft);
         let list = Rc::new(MixList { key, filters, list, shown, total: stored.len() });
         mix.list = Some(list.clone());
         // Mixes that are gone are selected no more.
