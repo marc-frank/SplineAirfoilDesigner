@@ -2015,7 +2015,9 @@ impl App {
 
     /// Reads the project and opens it: at once when it is read within a
     /// second, else in a dialog that shows how far the reading is and can
-    /// cancel it. False when the project was not opened and will not be.
+    /// cancel it. False where it did not open: a fit runs, it cannot be
+    /// read, or the user is asked about unsaved changes, after which it can
+    /// still open.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
         if self.refused_while_fitting("open") {
             return false;
