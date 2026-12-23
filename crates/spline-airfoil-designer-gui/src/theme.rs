@@ -378,8 +378,8 @@ pub mod size {
     /// The drop-down part of a split toggle.
     pub const SPLIT_ARROW: f32 = 20.0;
     /// A dropdown is this much wider than its longest item: the padding,
-    /// a gap, the 8-point chevron and the padding at the right.
-    pub const DROPDOWN_EXTRA: f32 = CELL_PADDING + LABEL_GAP + 8.0 + CELL_PADDING;
+    /// a gap, the chevron's box and the padding at the right.
+    pub const DROPDOWN_EXTRA: f32 = CELL_PADDING + CONTROL_GAP + GLYPH + CELL_PADDING;
     /// A number field is this much wider than its widest value.
     pub const SPIN_EXTRA: f32 = CELL_PADDING + STEP_STRIP + CELL_PADDING;
     /// A checkbox's box, in a row of the control height.
