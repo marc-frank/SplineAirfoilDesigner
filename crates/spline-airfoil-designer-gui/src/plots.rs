@@ -21,7 +21,7 @@ use crate::axes;
 use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Strokes, INSIDE, OUTSIDE};
 pub use crate::overlays::CombLaw;
 use spline_airfoil_designer::formatting::number;
-use crate::theme::{size, typeface, Glyph, Line, Palette};
+use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
 
 /// What + and - on the profile zoom by, in notches of the wheel: a press,
 /// and each repeat of the key held, some thirty a second.
@@ -2535,10 +2535,7 @@ impl MainPlot {
         let mut curve: Option<(f32, Pos2)> = None;
         for section in &drawn.curve {
             for w in section.windows(2) {
-                let (a, b) = (w[0], w[1]);
-                let d = b - a;
-                let t = if d.length_sq() > 0.0 { ((at - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
-                let q = a + d * t;
+                let q = nearest_on_segment(at, w[0], w[1]);
                 let distance = q.distance(at);
                 if distance <= size::HOVER_CURVE && curve.is_none_or(|(b, _)| distance < b) {
                     curve = Some((distance, q));
@@ -2551,7 +2548,7 @@ impl MainPlot {
         // A compared run's label holds the pointer; else its line within
         // reach.
         let reach = |line: &Vec<Vec<Pos2>>| -> f32 {
-            line.iter().flat_map(|s| s.windows(2)).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min)
+            line.iter().flat_map(|s| s.windows(2)).map(|w| nearest_on_segment(at, w[0], w[1]).distance(at)).fold(f32::INFINITY, f32::min)
         };
         let label = drawn.compared_labels.iter().position(|(r, _)| r.contains(at)).and_then(|i| drawn.compared_label_runs.get(i).copied()).filter(|k| *k < self.compared.len());
         let near = drawn.compared.iter().enumerate().map(|(k, l)| (k, reach(l))).filter(|(k, d)| *d <= size::HOVER_POINT && *k < self.compared.len());
@@ -2658,13 +2655,6 @@ fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32
     let base = tip - d * side;
     painter.add(egui::Shape::convex_polygon(vec![tip, base + across, base - across], color, Stroke::NONE));
     Rect::from_center_size(tip - d * (side / 2.0), EVec2::splat(side + 4.0))
-}
-
-/// The distance from `q` to the segment `a`–`b`.
-pub(crate) fn distance_to_segment(q: Pos2, a: Pos2, b: Pos2) -> f32 {
-    let d = b - a;
-    let t = if d.length_sq() > 0.0 { ((q - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
-    (a + d * t).distance(q)
 }
 
 /// A thin line's width.

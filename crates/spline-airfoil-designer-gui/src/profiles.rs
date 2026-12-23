@@ -15,7 +15,7 @@ use spline_airfoil_designer::bspline_varpro::airfoil::{outline_size, Chord};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile};
 use spline_airfoil_designer::Vec2;
 
-use crate::theme::{size, Line};
+use crate::theme::{nearest_on_segment, size, Line};
 
 /// How far a simplified outline may stray from the drawn one, in points.
 const TOLERANCE: f32 = 0.33;
@@ -119,10 +119,7 @@ fn simplified(line: &[Pos2], tolerance: f32) -> Vec<Pos2> {
     keep[line.len() - 1] = true;
     let mut spans = vec![(0, line.len() - 1)];
     while let Some((a, b)) = spans.pop() {
-        let (p, q) = (line[a], line[b]);
-        let d = q - p;
-        let length = d.length();
-        let off = |r: Pos2| if length > 0.0 { (d.x * (r.y - p.y) - d.y * (r.x - p.x)).abs() / length } else { r.distance(p) };
+        let off = |r: Pos2| nearest_on_segment(r, line[a], line[b]).distance(r);
         let farthest = (a + 1..b).map(|k| (k, off(line[k]))).max_by(|x, y| x.1.total_cmp(&y.1));
         if let Some((k, _)) = farthest.filter(|(_, far)| *far > tolerance) {
             keep[k] = true;
@@ -217,6 +214,22 @@ mod tests {
         let right = thick.iter().map(|q| q.x).fold(0.0, f32::max);
         assert!((width(&thick) - right - m).abs() < 1e-4 && width(&thick) < w - 2.0, "{}", width(&thick));
         assert!((width(&drawn(&naca("2412"))) - w).abs() < 0.05, "a 2412 takes the whole box");
+    }
+
+    /// A point out past the end of a straight stretch, in line with it, is
+    /// drawn: one x of a flat lower side typed 1.30 for 0.30 shows as the
+    /// spike it is (review finding 270).
+    #[test]
+    fn a_spike_in_line_with_a_flat_side_is_drawn() {
+        let upper = (0..=20).map(|k| 1.0 - k as f64 / 20.0).map(|x| Vec2::new(x, 0.4 * x.sqrt() * (1.0 - x)));
+        let mut points: Vec<Vec2> = upper.chain((1..=20).map(|k| Vec2::new(k as f64 / 20.0, 0.0))).collect();
+        assert_eq!(points[26].x, 0.3);
+        points[26].x = 1.3;
+        let d = drawn(&points);
+        let right = d.iter().map(|q| q.x).fold(f32::MIN, f32::max);
+        let trailing = d[0].x;
+        assert!(right > trailing + 0.2 * trailing, "the spike at {right}, the trailing edge at {trailing}: {d:?}");
+        assert!((width(&d) - size::PROFILE[0]).abs() < 0.05, "it reaches across the box it is scaled to: {}", width(&d));
     }
 
     /// An airfoil of a project opened after another is drawn as itself,

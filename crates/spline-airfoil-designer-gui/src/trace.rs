@@ -23,8 +23,8 @@ use crate::overlays::{
     Stations,
 };
 use crate::menu::{self, Menu};
-use crate::plots::{distance_to_segment, pointed_at, MainPlot};
-use crate::theme::{size, typeface, Glyph, Line, Palette};
+use crate::plots::{pointed_at, MainPlot};
+use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
 
 // The trace's words, in English as the tests name them; the window shows
 // them in the active language (the functions below).
@@ -1113,7 +1113,7 @@ impl Trace {
     /// reach, as on the profile: the shown run's own marks win where they are
     /// as near (within the tie).
     fn compared_at(&self, at: Pos2) -> Option<usize> {
-        let reach = |line: &Vec<Pos2>| line.windows(2).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min);
+        let reach = |line: &Vec<Pos2>| line.windows(2).map(|w| nearest_on_segment(at, w[0], w[1]).distance(at)).fold(f32::INFINITY, f32::min);
         let here = self.drawn.compared.iter().filter(|(_, area, _)| area.contains(at));
         let (k, near) = here.map(|(k, _, line)| (*k, reach(line))).min_by(|a, b| a.1.total_cmp(&b.1))?;
         let tips = self.drawn.tips.iter().map(|q| q.distance(at));

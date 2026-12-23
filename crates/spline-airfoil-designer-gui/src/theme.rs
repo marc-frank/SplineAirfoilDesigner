@@ -1026,6 +1026,13 @@ impl Line {
     }
 }
 
+/// The point of the segment `a`–`b` nearest `q`.
+pub fn nearest_on_segment(q: Pos2, a: Pos2, b: Pos2) -> Pos2 {
+    let d = b - a;
+    let t = if d.length_sq() > 0.0 { ((q - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
+    a + d * t
+}
+
 /// The part of the segment `a`–`b` inside `rect`, as the segment's
 /// fractions where it enters and leaves (Liang-Barsky); `None` if it misses.
 pub fn clip_segment(a: Pos2, b: Pos2, rect: Rect) -> Option<(f32, f32)> {
