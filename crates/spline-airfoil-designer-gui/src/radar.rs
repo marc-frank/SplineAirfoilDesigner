@@ -159,6 +159,16 @@ pub fn settle(weights: &mut [f64], locked: &[bool]) {
     }
 }
 
+/// Whether any weight changed from `before`. Where none did but by
+/// rounding, they are `before` again, to the last bit.
+fn changed_from(weights: &mut [f64], before: &[f64]) -> bool {
+    let changed = weights.iter().zip(before).any(|(a, b)| (a - b).abs() > TINY);
+    if !changed {
+        weights.copy_from_slice(before);
+    }
+    changed
+}
+
 /// Sets weight `i` to `value` (held to what the locked leave) and shares
 /// the rest among the other unlocked weights in their proportions, or
 /// equally where they hold none. A locked weight, or one with no other
@@ -180,7 +190,7 @@ pub fn set_weight(weights: &mut [f64], locked: &[bool], i: usize, value: f64) ->
     }
     weights[i] = value;
     settle(weights, locked);
-    weights != before.as_slice()
+    changed_from(weights, &before)
 }
 
 /// Gives the unlocked weights equal shares of what the locked leave.
@@ -196,24 +206,19 @@ pub fn equalize(weights: &mut [f64], locked: &[bool]) -> bool {
         *w = share;
     }
     settle(weights, locked);
-    // Equal already, to rounding (a share of what a lock leaves is no
-    // exact 1/n): nothing to do, nothing changed.
-    let changed = weights.iter().zip(&before).any(|(a, b)| (a - b).abs() > TINY);
-    if !changed {
-        weights.copy_from_slice(&before);
-    }
-    changed
+    changed_from(weights, &before)
 }
 
 /// Adds a spoke, unlocked: the new weight takes its share from the
 /// unlocked weights only, `b/(m+1)` of what the locked leave (`b`) among
 /// the `m` unlocked, which are scaled by `m/(m+1)` so their proportions
-/// stay; the locked keep theirs. With none unlocked (a first spoke, or
-/// every one locked) the new weight is `1/(n+1)` and all are scaled.
+/// stay; the locked keep theirs, and where they hold everything the new
+/// weight is 0. With none unlocked (a first spoke, or every one locked) the
+/// new weight is `1/(n+1)` and all are scaled.
 pub fn add(weights: &mut Vec<f64>, locked: &mut Vec<bool>) {
     let m = unlocked_count(locked);
     let budget = budget(weights, locked);
-    if m == 0 || budget <= TINY {
+    if m == 0 {
         let n = weights.len() as f64;
         for w in weights.iter_mut() {
             *w *= n / (n + 1.0);
@@ -310,7 +315,7 @@ fn solve_centroid(weights: &mut [f64], locked: &[bool], from: &[f64], target: [f
         weights[i] = v * budget;
     }
     settle(weights, locked);
-    weights != before.as_slice()
+    changed_from(weights, &before)
 }
 
 /// Where a centroid lies against the polygon of the tips (in their order
@@ -1598,6 +1603,31 @@ mod tests {
         assert_eq!((w[1], w[4]), held, "the locked weights never moved");
     }
 
+    /// A weight set to what it is, or stepped past an end it stands at,
+    /// changes no weight, to the last bit; so too the centre moved to
+    /// where it is (review finding 171).
+    #[test]
+    fn nothing_to_change_changes_nothing() {
+        let mut draw = Draw(0x1234_5678_9ABC_DEF1);
+        for case in 0..20_000 {
+            let mut w = draw.weights(4);
+            let mut locked = vec![false; 4];
+            locked[3] = case % 2 == 0;
+            let i = case % 3;
+            set_weight(&mut w, &locked, i, if case % 5 == 0 { draw.next() } else { 0.0 });
+            let before = w.clone();
+            assert!(!set_weight(&mut w, &locked, i, before[i]), "{before:?} to {w:?}");
+            assert_eq!(w, before);
+            if before[i] == 0.0 {
+                assert!(!set_weight(&mut w, &locked, i, -0.01), "{before:?} to {w:?}");
+                assert_eq!(w, before);
+            }
+            let (mut rest, here) = (Vec::new(), centroid(&w));
+            assert!(!move_centre(&mut w, &locked, &mut rest, here), "{before:?} to {w:?}");
+            assert_eq!(w, before);
+        }
+    }
+
     /// Equal weights: the unlocked share what the locked leave.
     #[test]
     fn equal_weights_share_what_the_locked_leave() {
@@ -1663,6 +1693,14 @@ mod tests {
         assert!((w[3] - 0.5 / 3.0).abs() < 1e-15, "{w:?}");
         assert!((w[2] / w[1] - 1.5).abs() < 1e-12, "the unlocked proportions stay: {w:?}");
         assert_weights(&w);
+        // The locked weights hold everything: they keep it, and nothing is
+        // left for the new one (review finding 166).
+        for held in [vec![1.0, 0.0, 0.0], vec![0.0, 0.0, 1.0]] {
+            let mut locked: Vec<bool> = held.iter().map(|&w| w == 1.0).collect();
+            let mut w = held.clone();
+            add(&mut w, &mut locked);
+            assert_eq!(w, [held.as_slice(), &[0.0]].concat());
+        }
         // Removing: the fourth's weight goes to the unlocked others.
         let mut w2 = vec![0.5, 0.2, 0.2, 0.1];
         let mut l2 = vec![true, false, false, false];
