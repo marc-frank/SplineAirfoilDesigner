@@ -2345,6 +2345,32 @@ mod tests {
         assert!((trailing - 1.0).abs() < 1e-15, "{trailing}");
     }
 
+    /// The nose of a symmetric outline without a nose point is halfway
+    /// between the two points beside it, with a curve as before one, and
+    /// whichever end the points are listed from: the axis has its "0" there.
+    #[test]
+    fn a_nose_between_two_points_is_halfway_in_both_listings() {
+        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+        points.remove(40);
+        // A symmetric curve of two sections that meet on the axis.
+        let side = |s: f64| [(0.0, 0.0), (0.0, 0.03), (0.1, 0.07), (0.45, 0.07), (0.75, 0.03), (1.0, 0.0)].map(|(x, y)| Vec2::new(x, s * y)).to_vec();
+        let curve = |points: Vec<Vec2>| BSpline::uniform(5, points).unwrap();
+        for s in [1.0, -1.0] {
+            let mut plot = MainPlot::default();
+            plot.set_data(&points);
+            for fitted in [false, true] {
+                if fitted {
+                    plot.show_curves(vec![curve(side(s).into_iter().rev().collect()), curve(side(-s))], false);
+                }
+                let (m, _) = Measured::of(&mut plot, (1, Quantity::Curvature, false, false), None, false, 0.0);
+                assert_eq!(m.data_only, !fitted);
+                let (a, b, le) = (m.station[39], m.station[40], m.axis.leading.unwrap());
+                assert!(((le - a) / (b - a) - 0.5).abs() < 1e-6, "side {s}, fitted {fitted}: {le} between {a} and {b}");
+            }
+            points.reverse();
+        }
+    }
+
     /// A curve that is not a two-sided outline keeps its ticks and drops
     /// the side names.
     #[test]
