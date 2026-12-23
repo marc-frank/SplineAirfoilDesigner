@@ -29,7 +29,7 @@ use eframe::egui;
 use spline_airfoil_designer::formatting::number;
 
 use crate::theme::{size, typeface, Line, Palette};
-use crate::widgets;
+use crate::widgets::{self, Tip};
 
 /// Weights (and sums of them) at or below this are none.
 const TINY: f64 = 1e-12;
@@ -822,13 +822,16 @@ impl RadarChart<'_> {
         };
         let mut grab: Option<Grab> = ui.data(|d| d.get_temp::<Hold>(grab_id)).filter(|h| h.spokes == spokes).and_then(|h| h.grab.kept(still));
         let reach = size::RADAR_HIT / 2.0;
-        let handles_at = |weights: &[f64], pos: egui::Pos2| {
+        // What is at a place, `among` some of the handles: those that move
+        // for a press, all for what is under the pointer.
+        type Among<'a> = &'a dyn Fn(&Target) -> bool;
+        let handles_at = |weights: &[f64], pos: egui::Pos2, among: Among| {
             let mut hits: Vec<(Target, egui::Pos2, f32)> = Vec::new();
-            if centre_moves {
+            if among(&Target::Centre) {
                 let at = disc.centre(weights);
                 hits.push((Target::Centre, at, (at - pos).length()));
             }
-            for i in (0..n).filter(|&i| moves(i)) {
+            for i in (0..n).filter(|&i| among(&Target::Vertex(i))) {
                 let at = disc.vertex(i, weights[i]);
                 hits.push((Target::Vertex(i), at, (at - pos).length()));
             }
@@ -839,11 +842,11 @@ impl RadarChart<'_> {
             hits
         };
         // A press on a spoke's track, off its handle, takes the handle there.
-        let track_at = |pos: egui::Pos2| {
+        let track_at = |pos: egui::Pos2, among: Among| {
             if (pos - disc.center).length() <= reach {
                 return None;
             }
-            let near = (0..n).filter(|&i| moves(i)).map(|i| (i, disc.off_spoke(i, pos))).filter(|&(_, d)| d <= reach / 2.0);
+            let near = (0..n).filter(|&i| among(&Target::Vertex(i))).map(|i| (i, disc.off_spoke(i, pos))).filter(|&(_, d)| d <= reach / 2.0);
             near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
         };
         let mut jumped = false;
@@ -857,9 +860,9 @@ impl RadarChart<'_> {
         // Only the primary button takes a handle: another moves nothing.
         if chart.drag_started_by(egui::PointerButton::Primary) {
             if let Some(pos) = chart.interact_pointer_pos() {
-                let hits = handles_at(weights, pos);
+                let hits = handles_at(weights, pos, &still);
                 grab = match hits.as_slice() {
-                    [] => track_at(pos).map(|i| {
+                    [] => track_at(pos, &still).map(|i| {
                         jumped = true;
                         Grab::Held(Target::Vertex(i), egui::Vec2::ZERO, None)
                     }),
@@ -955,13 +958,32 @@ impl RadarChart<'_> {
         });
         let held = taken.filter(|_| grab.is_some());
         // Under the pointer: the handle a press would take (the centre
-        // where handles lie on one another), else a spoke's track.
+        // where handles lie on one another), else a spoke's track; where a
+        // press would take nothing, one that does not move.
         let hover_pos = chart.hover_pos().filter(|_| grab.is_none());
-        let under = held.or_else(|| {
+        let at_pointer = |among: Among| -> Option<(Target, bool)> {
             let pos = hover_pos?;
-            let hits = handles_at(weights, pos);
-            hits.iter().find(|h| h.0 == Target::Centre).or(hits.first()).map(|h| h.0).or_else(|| track_at(pos).map(Target::Vertex))
-        });
+            let hits = handles_at(weights, pos, among);
+            let handle = hits.iter().find(|h| h.0 == Target::Centre).or(hits.first()).map(|h| (h.0, true));
+            handle.or_else(|| track_at(pos, among).map(|i| (Target::Vertex(i), false)))
+        };
+        let found = at_pointer(&still).or_else(|| at_pointer(&|_| n >= 2));
+        let under = held.or(found.map(|(target, _)| target));
+        // What a handle says: what it does, or why it does not move. Beside
+        // the handle under the pointer, and to a screen reader always.
+        let tip_of = |target: Target| match target {
+            Target::Centre if centre_moves => self.texts.centre_tip,
+            Target::Vertex(i) if moves(i) => self.texts.handle_tip,
+            Target::Vertex(i) if locked[i] => self.texts.locked_tip,
+            _ => "",
+        };
+        let over = found.filter(|(_, handle)| *handle).map(|(target, _)| target);
+        let describe = |ui: &egui::Ui, handle: &egui::Response, target: Target| {
+            ui.ctx().accesskit_node_builder(handle.id, |node| node.set_description(tip_of(target)));
+            if over == Some(target) {
+                handle.clone().tip(tip_of(target));
+            }
+        };
 
         // The keys: each handle that moves is a Tab stop, a slider for a
         // screen reader, in the spokes' order and then the centre.
@@ -976,6 +998,7 @@ impl RadarChart<'_> {
             let name = self.texts.handle_names.get(i).unwrap_or(&self.names[i]).clone();
             let (value, enabled) = (weights[i], moves(i));
             handle.widget_info(move || egui::WidgetInfo::slider(enabled, value, &name));
+            describe(ui, &handle, Target::Vertex(i));
             if !(enabled && handle.has_focus()) {
                 continue;
             }
@@ -1004,6 +1027,7 @@ impl RadarChart<'_> {
             let s = warp_point(centroid(weights), warped);
             let (value, name) = (s[0].hypot(s[1]), self.texts.centre_name.to_string());
             handle.widget_info(move || egui::WidgetInfo::slider(centre_moves, value, &name));
+            describe(ui, &handle, Target::Centre);
             if centre_moves && handle.has_focus() {
                 focused = Some(Target::Centre);
                 ui.memory_mut(|m| m.set_focus_lock_filter(handle.id, arrows));
@@ -1064,26 +1088,21 @@ impl RadarChart<'_> {
         };
         out.centre_hovered = under == Some(Target::Centre);
         if under.is_some() || label_under.is_some() {
-            let cursor = match (under, grab.is_some()) {
+            let cursor = match (under.filter(still), grab.is_some()) {
                 (Some(Target::Centre), _) => egui::CursorIcon::Move,
                 (Some(_), true) => egui::CursorIcon::Grabbing,
                 (Some(_), false) => egui::CursorIcon::Grab,
                 (None, _) => egui::CursorIcon::Default,
             };
             ui.ctx().set_cursor_icon(cursor);
+            // A track, or a label, says it at the pointer.
             let tip = match under {
-                Some(Target::Centre) => Some(self.texts.centre_tip.to_string()),
-                Some(Target::Vertex(_)) => Some(self.texts.handle_tip.to_string()),
+                Some(target) => tip_of(target),
                 // A name cut short is whole on hover.
-                None => label_under.and_then(|i| labels[i].as_ref().is_some_and(|l| l.cut).then(|| self.names[i].clone())),
+                None => label_under.filter(|&i| labels[i].as_ref().is_some_and(|l| l.cut)).map_or("", |i| self.names[i].as_str()),
             };
-            if let Some(tip) = tip.filter(|t| !t.is_empty() && grab.is_none()) {
-                chart.on_hover_text(tip);
-            }
-        } else if let (Some(pos), true) = (hover_pos, n >= 2) {
-            // A locked handle says why it does not move.
-            if (0..n).any(|i| locked[i] && (disc.vertex(i, weights[i]) - pos).length() <= reach) && !self.texts.locked_tip.is_empty() {
-                chart.on_hover_text(self.texts.locked_tip);
+            if !tip.is_empty() && over.is_none() && grab.is_none() {
+                chart.on_hover_text_at_pointer(tip);
             }
         }
         let lit = out.hovered.or(self.highlight).filter(|&i| i < n);
