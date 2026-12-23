@@ -1085,3 +1085,36 @@ fn a_missed_stem_and_its_dot_are_on_one_line() {
     let worst = h.state().trace.drawn.worst_stem.expect("the worst stem's tag");
     assert!(missed.contains(&worst), "its leader: {worst} of {missed:?}");
 }
+
+/// Zoomed in as far as it goes, the trace stays where it is however far the
+/// wheel turns on, with the place under the pointer where it was. Review
+/// finding 323.
+#[test]
+fn the_wheel_at_the_deepest_zoom_leaves_the_trace_where_it_is() {
+    let mut h = harness_of(1500.0, 950.0);
+    fitted(&mut h, "2412", 8);
+    h.run_steps(3);
+    let area = h.state().trace.drawn.channels[0].2;
+    let at = egui::pos2(area.left() + 0.3 * area.width(), area.center().y);
+    let under = |h: &Harness<'static, App>| {
+        let (lo, hi) = h.state().trace.drawn.view;
+        lo + 0.3 * (hi - lo)
+    };
+    let before = under(&h);
+    let span = |h: &Harness<'static, App>| h.state().trace.drawn.view.1 - h.state().trace.drawn.view.0;
+    let mut turns = 0;
+    while span(&h) > 1.0001e-4 {
+        wheel(&mut h, at, egui::Modifiers::NONE);
+        turns += 1;
+        assert!(turns < 200, "{}", span(&h));
+    }
+    h.run_steps(2);
+    let deepest = h.state().trace.drawn.view;
+    assert!((under(&h) - before).abs() < 1e-6, "{before} {}", under(&h));
+    for _ in 0..5 {
+        wheel(&mut h, at, egui::Modifiers::NONE);
+    }
+    h.run_steps(2);
+    let view = h.state().trace.drawn.view;
+    assert!((view.0 - deepest.0).abs() < 1e-9 && (view.1 - deepest.1).abs() < 1e-9, "{deepest:?} {view:?}");
+}

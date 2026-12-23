@@ -921,6 +921,14 @@ fn clamp_view((lo, hi): (f64, f64)) -> (f64, f64) {
     (lo, lo + span)
 }
 
+/// The stretch `(a, b)` zoomed by `factor` about the station `at`, which
+/// stays where it is: in as far as the least span, where a longer way in
+/// would end beside it ([`clamp_view`]).
+fn zoomed((a, b): (f64, f64), at: f64, factor: f64) -> (f64, f64) {
+    let factor = factor.min((b - a) / LEAST_SPAN);
+    (at - (at - a) / factor, at + (b - at) / factor)
+}
+
 /// Where an upright line `width` points wide is centred to fill whole
 /// pixels at `x`: on a pixel's middle, one of an even width between two.
 fn on_pixels(x: f32, width: f32) -> f32 {
@@ -1195,8 +1203,7 @@ impl Trace {
             if notches != 0.0 {
                 let at = ui.ctx().input(|i| i.pointer.hover_pos()).map_or((lo + hi) / 2.0, |q| station_at(q.x));
                 let factor = crate::widgets::wheel_log_zoom(notches).exp();
-                let (a, b) = self.target();
-                self.go((at - (at - a) / factor, at + (b - at) / factor), motion_ms);
+                self.go(zoomed(self.target(), at, factor), motion_ms);
                 crate::motion::cancel_scroll_y(ui.ctx());
             }
             if touch.is_none() {
@@ -1219,7 +1226,7 @@ impl Trace {
         }
         if let Some((pos, factor)) = crate::widgets::pinch(&response, touch) {
             let at = station_at(pos.x);
-            self.go((at - (at - lo) / f64::from(factor), at + (hi - at) / f64::from(factor)), 0);
+            self.go(zoomed((lo, hi), at, f64::from(factor)), 0);
         }
         if response.dragged_by(egui::PointerButton::Primary) && touch.is_none() {
             let dx = f64::from(response.drag_delta().x);
