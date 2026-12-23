@@ -1809,6 +1809,7 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
     let top = ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let (r, response) = ui.allocate_exact_size(egui::vec2(size::REPORT_LABEL, line.max(label.size().y + 2.0 * pad)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &f.label));
         // Its first line level with the value's.
         ui.painter().galley(r.min + egui::vec2(0.0, pad), label, p.pencil);
         if let Some(caution) = &f.caution {
