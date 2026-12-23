@@ -338,22 +338,24 @@ pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
 pub enum ToleranceSource {
     /// 1e-6 times the airfoil's chord ([`outline_size`]).
     Size,
-    /// One unit in the last decimal of the rounded data.
+    /// One unit in the last decimal of the rounded data, to three figures.
     Decimals,
     /// The expected maximum of the estimated noise of the points.
     Noise,
 }
 
 /// [`default_tolerance`] and the rule that set it: the largest of the
-/// three. Where the last decimal and the size give the same value, it is
-/// the decimal's, the reason a reader of the file can see.
+/// three. Where the last decimal and the size give the same value to three
+/// figures (a chord a little longer than 1), it is the decimal's, the
+/// reason a reader of the file can see.
 pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (f64, ToleranceSource) {
     let mut tol = (1e-6 * outline_size(points), ToleranceSource::Size);
     let sigma = noise_share(points);
     if let Some(d) = decimals.or_else(|| decimal_places(points)) {
         let unit = 10f64.powi(-d);
-        if unit >= tol.0 {
-            tol = (unit, ToleranceSource::Decimals);
+        let figures = |v: f64| format!("{v:.2e}");
+        if unit > tol.0 || figures(unit) == figures(tol.0) {
+            tol = (unit.max(tol.0), ToleranceSource::Decimals);
         }
         if sigma <= 3.0 * unit / 12f64.sqrt() {
             return tol;
@@ -1172,7 +1174,7 @@ mod tests {
     }
 
     /// The rule that set an automatic tolerance: the last decimal (also
-    /// where the size gives as much), the size of unrounded points, or the
+    /// where the size gives as much to three figures), the size of unrounded points, or the
     /// noise of points that scatter more than their rounding explains.
     #[test]
     fn the_tolerance_says_where_it_comes_from() {
@@ -1180,6 +1182,16 @@ mod tests {
         let (naca, rounded, coarse) = (airfoil.points(81), airfoil.rounded(81, 6), airfoil.rounded(81, 4));
         assert_eq!(default_tolerance_and_source(&rounded, Some(6)), (1e-6, ToleranceSource::Decimals));
         assert_eq!(default_tolerance_and_source(&coarse, Some(4)).1, ToleranceSource::Decimals);
+        // Thickness lengthens the chord a little, and the size's tolerance;
+        // that is no other reason. Two percent are.
+        for code in ["4415", "4424"] {
+            let points = Naca4::new(code, true).unwrap().rounded(81, 6);
+            let size = 1e-6 * outline_size(&points);
+            assert!(size > 1e-6, "{code}: {size:e}");
+            assert_eq!(default_tolerance_and_source(&points, Some(6)), (size, ToleranceSource::Decimals), "{code}");
+        }
+        let longer: Vec<Vec2> = rounded.iter().map(|p| (p * 1.02).map(|v| (v * 1e6).round() / 1e6)).collect();
+        assert_eq!(default_tolerance_and_source(&longer, Some(6)).1, ToleranceSource::Size);
         let scaled: Vec<Vec2> = naca.iter().map(|p| p * 50.0).collect();
         assert_eq!(default_tolerance_and_source(&scaled, None).1, ToleranceSource::Size);
         // Every other point pushed out by 1e-3 of the chord.
