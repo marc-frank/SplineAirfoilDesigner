@@ -201,8 +201,8 @@ mixing-needs-another = Eine Mischung braucht zwei Profile: ein weiteres hinzufü
 mixing-needs-two = Eine Mischung braucht zwei Profile
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
-mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern keine andere gewählt ist, eine abgebrochene nur, wenn alle abgebrochen sind
-mixing-fit-only-tip = Die einzige Anpassung dieses Profils, die hier gemischt werden kann: Mit einer anderen Stetigkeit erneut anpassen, um zu wählen
+mixing-fit-tip = Die Anpassung dieses Profils nach Stetigkeit wählen: standardmäßig die neueste der Gruppe, eine abgebrochene nur, wenn alle abgebrochen sind
+mixing-fit-only-tip = Die einzige Anpassung dieses Profils, die hier gemischt werden kann: in der Ansicht „Anpassung“ mit einer anderen Stetigkeit neu anpassen, um eine Auswahl zu haben
 mixing-fit-item =
     Lauf { $run }, { $points } { $count ->
         [one] Kontrollpunkt
