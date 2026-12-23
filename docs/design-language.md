@@ -1307,7 +1307,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the total of the sections); a saved order wins, a column it lacks
   following the one before it in the first order. The gutter (14), Run and
   Airfoil are pinned. A column is as wide as its widest cell or its head
-  with the triangle and funnel's room; numbers stand right, 22 in, under
+  with the triangle and funnel's room; the Airfoil column gives way to
+  the widest head of the columns that scroll (`Grid::lay`), so that
+  each can be scrolled into view, a longer name cut with an ellipsis and
+  whole on hover; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
   "Not used by this run" on hover: of a stored mix, every setting and
   outcome of a solver (Time, Converged) and all that is measured against
@@ -1730,7 +1733,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   the selected mixes New mix (`Plus`), Delete mix
   (`Delete`; not asked about, as undo takes it back) and Copy, apart from
   them the hide chevron. Number (the mix's run number) and Mix (the thumbnail and the name, 240 at
-  most) are pinned, then the measures with their numbers at the right and
+  most, less in a narrow table, as in the log) are pinned, then the measures with their numbers at the right and
   last what it is mixed of (in the Columns view a line an airfoil, the
   weights under each other). The measures are the run's report's, blank while
   the background measuring takes what an older project's report lacks;
