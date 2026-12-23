@@ -23,11 +23,14 @@ use eframe::egui::{self, Event, MouseWheelSource, MouseWheelUnit, RawInput, View
 const RISE_SHARE: f64 = 0.10;
 const DECAY_SHARE: f64 = 0.40;
 
-/// Settle thresholds so tiny sub-notch fractions glide smoothly without
-/// keeping repaints alive past invisibility.
-pub const SCROLL_SETTLE: f64 = 1e-3;
-pub const ZOOM_SETTLE: f64 = 1e-6;
-pub const UNIT_SETTLE: f64 = 1e-7;
+/// What is left of a glide when it ends, too little to be seen: the last
+/// step goes all of it, so the way is exact and the repaints end. Of a
+/// scroll in points, of a zoom in its logarithm (a tenth of a point at
+/// 1000 points from the pointer), of the trace as a share of the stretch
+/// in view.
+pub const SCROLL_SETTLE: f64 = 0.05;
+pub const ZOOM_SETTLE: f64 = 1e-4;
+pub const STRETCH_SETTLE: f64 = 5e-5;
 
 /// One axis of a two-stage wheel momentum glide.
 #[derive(Clone, Copy, Debug, Default)]
@@ -312,6 +315,30 @@ mod tests {
             total += g.advance(dt, 350, SCROLL_SETTLE);
         }
         assert!((total - 200.0).abs() < 1e-9, "total={total}");
+    }
+
+    /// A glide ends once what is left cannot be seen: a notch scrolls for
+    /// about a second and zooms for little more than two (review finding
+    /// 436).
+    #[test]
+    fn a_glide_ends_once_nothing_more_can_be_seen_to_move() {
+        let frames = |distance: f64, duration_ms: u64, settle: f64| {
+            let mut g = GlideAxis::default();
+            g.push(distance);
+            let (mut frames, mut total, mut last) = (0, 0.0, 0.0);
+            while g.active() {
+                last = g.advance(1.0 / 60.0, duration_ms, settle);
+                total += last;
+                frames += 1;
+            }
+            assert!((total - distance).abs() < 1e-9, "the whole way: {total}");
+            assert!(last < 2.0 * settle, "no jump at the end: {last}");
+            frames
+        };
+        let scroll = frames(40.0, 350, SCROLL_SETTLE);
+        let zoom = frames(crate::widgets::wheel_log_zoom(1.0), 650, ZOOM_SETTLE);
+        assert!((50..=65).contains(&scroll), "{scroll} frames of a scroll");
+        assert!((110..=140).contains(&zoom), "{zoom} frames of a zoom");
     }
 
     #[test]
