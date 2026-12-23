@@ -126,14 +126,34 @@ fitting-sweep-start = { $name } wird in { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufen
     } angepasst (variiert: { $axes })
+fitting-several-missed = { $of ->
+        [runs] { $count ->
+            [one] { $count } Lauf verfehlte
+           *[other] { $count } Läufe verfehlten
+        }
+       *[fits] { $count ->
+            [one] { $count } verfehlte
+           *[other] { $count } verfehlten
+        }
+    } die Toleranz
+fitting-several-unconverged = { $of ->
+        [runs] { $count ->
+            [one] { $count } Lauf konvergierte
+           *[other] { $count } Läufe konvergierten
+        }
+       *[fits] { $count ->
+            [one] { $count } konvergierte
+           *[other] { $count } konvergierten
+        }
+    } nicht
 fitting-sweep-cancelled-best = Parametervariation nach { $count ->
-        [one] { $count } Lauf
-       *[other] { $count } Läufen
-    } in { $duration } abgebrochen. Kleinste RMS-Abweichung { $rms } ({ $combo }).
+        [one] { $count } abgeschlossenem Lauf
+       *[other] { $count } abgeschlossenen Läufen
+    } in { $duration } abgebrochen{ $shortfalls }. Kleinste RMS-Abweichung { $rms } ({ $combo }).
 fitting-sweep-done-best = { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufe
-    } in { $duration } angepasst. Kleinste RMS-Abweichung { $rms } ({ $combo }), jetzt in den Anpassungseinstellungen.
+    } in { $duration } angepasst{ $shortfalls }. Kleinste RMS-Abweichung { $rms } ({ $combo }), jetzt in den Anpassungseinstellungen.
 fitting-sweep-cancelled-none = Parametervariation abgebrochen, bevor eine Anpassung abgeschlossen war.
 fitting-sweep-none = Keine Anpassung der Parametervariation ist gelungen.
 fitting-sweep-left-out = { $count ->
@@ -184,22 +204,15 @@ fitting-fit-selected = Die aus&gewählten Profile anpassen
 fitting-fit-selected-one = Das aus&gewählte Profil anpassen
 fitting-fit-selected-count = Die { $count } aus&gewählten Profile anpassen
 fitting-airfoil-progress = [{ $place }/{ $total }] { $name } wird angepasst...
+fitting-airfoils-failed = ({ $count } fehlgeschlagen)
 fitting-airfoils-cancelled = Nach { $duration } abgebrochen: { $done } von { $count ->
         [one] { $count } Profil
        *[other] { $count } Profilen
-    } angepasst
-fitting-airfoils-cancelled-failed = Nach { $duration } abgebrochen: { $done } von { $count ->
-        [one] { $count } Profil
-       *[other] { $count } Profilen
-    } angepasst ({ $failed } fehlgeschlagen).
+    } angepasst{ $shortfalls }{ $failed }
 fitting-airfoils-done = { $count ->
         [one] { $count } Profil
        *[other] { $count } Profile
-    } in { $duration } angepasst
-fitting-airfoils-done-failed = { $count ->
-        [one] { $count } Profil
-       *[other] { $count } Profile
-    } in { $duration } angepasst ({ $failed } fehlgeschlagen).
+    } in { $duration } angepasst{ $shortfalls }{ $failed }
 
 ## Hinweise der Regeln unter einem Einstellungsfeld (settings.rs)
 

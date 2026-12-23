@@ -902,7 +902,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   points, max deviation 8.24e-06, missed 2e-06, in 6 ms" (where a section
   at a corner takes fewer, each section's: "13, 12 control points"),
   "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07 at degree 5, 30
-  control points, now in the fit settings.", "[3/12] Fitting e387...",
+  control points, now in the fit settings.", with fits that fell short a
+  problem that counts them, as one such fit is ("Fitted 12 airfoils in
+  8.20 s, 2 missed the tolerance"), "[3/12] Fitting e387...",
   "Fitted 1,597 airfoils in 4m 12s (3 failed). The message log lists
   them.", "Cancelled after 1m 5s: 40 of 1,600 airfoils fitted",
   "Cancelled e387 after 31 evaluations".

@@ -535,3 +535,108 @@ fn too_few_points_on_a_side_come_with_the_sections_to_lower_to() {
     let said = "6 sections: lopsided has too few points on one side of its leading edge for 6 sections. Lower Sections to 5 or fewer.";
     assert!(errors(&h).iter().any(|e| e == said), "{:?}", errors(&h));
 }
+
+/// The end of a job of several fits says of the lines of the message log
+/// whether it lists them all: also one said again, which joins the line it
+/// repeats; and it counts an airfoil a step of which failed before the job
+/// was cancelled inside it. Review finding 610.
+#[test]
+fn a_jobs_end_counts_the_lines_of_its_failures() {
+    let mut h = harness();
+    let first = add_lopsided(&mut h, "a");
+    add_lopsided(&mut h, "b");
+    h.state_mut().switch_airfoil(first);
+    h.state_mut().settings.control_points.value.set(6);
+    h.state_mut().settings.sections.value.set(8);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert_eq!(errors(&h).len(), 1);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let status = h.state().status.clone();
+    assert!(status.starts_with("Fitted 0 airfoils in ") && status.ends_with(" (2 failed). The message log lists them."), "{status}");
+    assert_eq!(errors(&h).len(), 3, "a's line, b's and the end: {:?}", errors(&h));
+    // A sweep of 6 and 7 sections: the first cannot be cut, and Cancel comes
+    // in the fit of the second.
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = false;
+        s.degree.value.set(2);
+        s.continuity.order = 1;
+        s.control_points.value.set(3);
+        s.sections.value.set(6);
+        s.sections.toggle(true);
+        s.sections.end.set(7);
+    }
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(false);
+    h.state().running.as_ref().expect("the second step runs").cancel();
+    finish(&mut h);
+    let status = h.state().status.clone();
+    assert!(status.starts_with("Cancelled after ") && status.ends_with(": 0 of 2 airfoils fitted (1 failed). The message log lists them."), "{status}");
+}
+
+/// Fit all with a sweep says at its end how many combinations it left out,
+/// as Fit spline does. Review finding 611.
+#[test]
+fn fit_all_says_what_its_sweep_left_out() {
+    let (mut h, _) = naca_airfoils(&["2412", "0012"]);
+    h.state_mut().settings.sections.value.set(1);
+    h.state_mut().settings.degree.value.set(2);
+    h.run_steps(2);
+    sweep_counts(&mut h, 10, 11);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.toggle(true);
+        s.sections.end.set(3);
+    }
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let status = h.state().status.clone();
+    let left_out = ". Left out 4 combinations with too few control points for their degree and junctions, or too low a degree for their continuity.";
+    assert!(status.starts_with("Fitted 2 airfoils in ") && status.ends_with(left_out), "{status}");
+}
+
+/// Fit all and a sweep whose fits missed the tolerance end as a problem that
+/// counts them, as a single fit that missed it does, and so does one with a
+/// fit that did not converge. Review finding 612.
+#[test]
+fn several_fits_that_missed_the_tolerance_end_as_a_problem() {
+    use crate::chime::{asked_for, Chime};
+    let mut h = harness();
+    for code in ["2412", "0012"] {
+        h.state_mut().new_naca_airfoil(code, 13, true);
+        h.run_steps(2);
+    }
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+    }
+    h.run_steps(2);
+    asked_for();
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let status = h.state().status.clone();
+    assert!(status.starts_with("Fitted 2 airfoils in ") && status.ends_with(", 2 missed the tolerance"), "{status}");
+    assert_eq!(h.state().status_kind, Kind::Problem(Glyph::LampMissed));
+    assert_eq!(asked_for(), [Chime::Completion], "as a single fit that missed");
+    // Both with a sweep of the degree: the runs are counted.
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(4);
+        s.degree.toggle(true);
+        s.degree.end.set(5);
+    }
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let status = h.state().status.clone();
+    assert!(status.starts_with("Fitted 2 airfoils in ") && status.ends_with(", 4 runs missed the tolerance"), "{status}");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let status = h.state().status.clone();
+    assert!(status.starts_with("Fitted 2 runs in ") && status.contains(", 2 missed the tolerance. Lowest RMS deviation "), "{status}");
+    assert_eq!(h.state().status_kind, Kind::Problem(Glyph::LampMissed));
+}
