@@ -17370,6 +17370,28 @@ fn a_drop_says_what_it_does() {
     finish(&mut h);
 }
 
+/// Looking whether the log's rows, or the list of the mixes, are still
+/// those of the filters copies nothing: a condition such as <2e-06 on a
+/// library's deviations rules out thousands of values, and both views look
+/// several times a frame.
+#[test]
+fn a_table_that_holds_copies_no_filter() {
+    let mut h = crate::mixing_tests::three_mixed();
+    let ruled_out: std::collections::BTreeSet<String> = (0..5000).map(|k| format!("{k}e-09")).collect();
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::MAX_DEVIATION_COLUMN, ruled_out.clone());
+    h.state_mut().mix.grid.filters.excluded.insert(crate::mix_list::THICKNESS_COLUMN, ruled_out);
+    let table = h.state_mut().table();
+    let app = h.state_mut();
+    let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&table, &app.table())));
+    assert!(copied < 100, "{copied} allocations for rows that hold");
+    // A frame of the list of the mixes.
+    h.run_steps(3);
+    let list = h.state().mix.list.clone().expect("the list");
+    let app = h.state_mut();
+    let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&list, &app.mix_list(Duration::ZERO))));
+    assert!(copied < 1000, "{copied} allocations for a list that holds");
+}
+
 /// A sweep goes on while the main window is minimized or covered: eframe
 /// then calls `App::logic` alone, which follows the job, so the next fit
 /// starts and each run is added without a frame being drawn.

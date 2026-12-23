@@ -195,7 +195,6 @@ impl std::ops::Deref for Table {
 }
 
 /// What the rows are made from.
-#[derive(PartialEq)]
 struct TableKey {
     stamp: u64,
     /// Airfoils, runs and searches (a change that was not stamped).
@@ -208,6 +207,42 @@ struct TableKey {
     open_airfoils: BTreeSet<AirfoilKey>,
     /// The language its texts are in.
     locale: i18n::Locale,
+}
+
+impl TableKey {
+    fn of(app: &App) -> Self {
+        let grouped = app.explorer.grouped();
+        TableKey {
+            stamp: app.projects.stamp,
+            counts: Self::counts(app),
+            filters: app.explorer.grid.filters.clone(),
+            sort: app.explorer.grid.sort,
+            expanded: app.explorer.expanded.clone(),
+            grouped,
+            open_airfoils: if grouped { app.explorer.open_airfoils.clone() } else { BTreeSet::new() },
+            locale: i18n::active(),
+        }
+    }
+
+    fn counts(app: &App) -> [usize; 3] {
+        [app.projects.airfoils().len(), app.projects.runs().len(), app.projects.searches().len()]
+    }
+
+    /// Whether rows made from this are those of `app` as it is
+    /// ([`Grid::filters_listed`]). Asked several times a frame, so nothing
+    /// is copied for it: a filter can rule out thousands of values.
+    fn holds(&self, app: &App) -> bool {
+        let TableKey { stamp, counts, filters, sort, expanded, grouped, open_airfoils, locale } = self;
+        let explorer = &app.explorer;
+        *stamp == app.projects.stamp
+            && *counts == Self::counts(app)
+            && *sort == explorer.grid.sort
+            && *grouped == explorer.grouped()
+            && *locale == i18n::active()
+            && *expanded == explorer.expanded
+            && (!grouped || *open_airfoils == explorer.open_airfoils)
+            && filters == explorer.grid.filters_listed(filters)
+    }
 }
 
 /// The rows a closed row opens to, each with its lamp.
@@ -919,20 +954,10 @@ impl App {
     /// them, made anew only when the project, the filters, the sorting or
     /// the open searches changed.
     pub(crate) fn table(&mut self) -> Rc<Table> {
-        let mut key = TableKey {
-            stamp: self.projects.stamp,
-            counts: [self.projects.airfoils().len(), self.projects.runs().len(), self.projects.searches().len()],
-            filters: self.explorer.grid.filters_listed(self.explorer.table.as_ref().map(|t| &t.key.filters)),
-            sort: self.explorer.grid.sort,
-            expanded: self.explorer.expanded.clone(),
-            grouped: self.explorer.grouped(),
-            open_airfoils: if self.explorer.grouped() { self.explorer.open_airfoils.clone() } else { BTreeSet::new() },
-            locale: i18n::active(),
-        };
-        if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key == key) {
+        if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key.holds(self)) {
             return table.clone();
         }
-        key.filters = self.explorer.grid.filters.clone();
+        let key = TableKey::of(self);
         // Another language: the runs plot's axes and tooltips are said anew.
         if self.explorer.table.as_ref().is_some_and(|t| t.key.locale != key.locale) {
             self.explorer.forget_points();

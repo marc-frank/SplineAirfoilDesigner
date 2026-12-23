@@ -100,13 +100,12 @@ pub(crate) static MIXES: Spec = Spec {
     },
 };
 
-/// What the list is made from.
+/// What the list is made from beside its filters.
 #[derive(PartialEq)]
 struct ListKey {
     stamp: u64,
     /// The draft's name, and what it is mixed of so far.
     draft: Option<(String, Vec<String>)>,
-    filters: Filters,
     sort: (usize, bool),
     written: Written,
 }
@@ -117,6 +116,7 @@ type Written = (char, i18n::Locale);
 /// The list as made, kept until what it is made from changes.
 pub(crate) struct MixList {
     key: ListKey,
+    filters: Filters,
     list: List<MixRow>,
     /// The mixes the filters leave, and those of the project.
     shown: usize,
@@ -228,19 +228,19 @@ impl App {
     /// The list: the draft while there is one, then the mixes the filters
     /// leave, as sorted. Mixes not measured yet are, while the frame has
     /// time `left` for it.
-    fn mix_list(&mut self, mut left: Duration) -> Rc<MixList> {
+    pub(crate) fn mix_list(&mut self, mut left: Duration) -> Rc<MixList> {
         let draft = self.mix.entry.is_none().then(|| {
             let made = if self.mix.chosen.is_empty() { vec![i18n::t("mixing-state-empty")] } else { self.mix_composition() };
             (self.mix_name(), made)
         });
         let written = (decimal_point(), i18n::active());
         let grid = &self.mix.grid;
-        let filters = grid.filters_listed(self.mix.list.as_ref().map(|l| &l.key.filters));
-        let mut key = ListKey { stamp: self.projects.stamp, draft, filters, sort: grid.sort, written };
-        if let Some(list) = self.mix.list.as_ref().filter(|l| l.key == key && (!l.waiting || left.is_zero())) {
+        let key = ListKey { stamp: self.projects.stamp, draft, sort: grid.sort, written };
+        let holds = |l: &MixList| l.key == key && l.filters == *grid.filters_listed(&l.filters);
+        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l) && (!l.waiting || left.is_zero())) {
             return list.clone();
         }
-        key.filters = grid.filters.clone();
+        let filters = grid.filters.clone();
         self.mix.cells.keep_as_written();
         let stored = self.stored_mixes();
         let mut waiting = false;
@@ -278,7 +278,7 @@ impl App {
         }
         let drafted = key.draft.is_some();
         let list = List::new(&MIXES, rows, mix.grid.column_tokens(&values), |row| *row != MixRow::Draft);
-        let list = Rc::new(MixList { key, list, shown, total: stored.len(), waiting });
+        let list = Rc::new(MixList { key, filters, list, shown, total: stored.len(), waiting });
         mix.list = Some(list.clone());
         // Mixes that are gone are selected no more.
         let some = !mix.selected.is_empty();
