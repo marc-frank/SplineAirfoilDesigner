@@ -334,7 +334,7 @@ impl Projects {
 
     /// The file name, or `Unsaved project`.
     pub fn name(&self) -> String {
-        self.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| i18n::t("runlog-unsaved-project"), |n| n.to_string_lossy().into_owned())
+        self.path.as_deref().map_or_else(|| i18n::t("runlog-unsaved-project"), crate::actions::file_name)
     }
 
     /// The explorer's label.

@@ -1236,7 +1236,7 @@ impl App {
         for (k, file) in recent.iter().enumerate() {
             let shown = crate::store::shown_path(file);
             let path = std::path::Path::new(shown);
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| shown.to_string());
+            let name = crate::actions::file_name(path);
             let folder = path.parent().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
             let (row, response) = ui.allocate_exact_size(egui::vec2(width, size::ROW_HEIGHT), Sense::click());
             if response.hovered() {
