@@ -10158,7 +10158,7 @@ fn the_font_licence_is_shown() {
     h.state_mut().dialog = Some(crate::dialogs::Dialog::about());
     h.run_steps(3);
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_none(), "the licence is folded");
-    h.get_by_label("Show the licence").click();
+    h.get_by_label("Show the license").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_some());
     assert!(h.query_by_label_contains("SIL Open Font License, Version 1.1").is_some());
@@ -10181,7 +10181,7 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
     };
     h.state_mut().dialog = Some(crate::dialogs::Dialog::about());
     h.run_steps(3);
-    h.get_by_label("Show the licence").click();
+    h.get_by_label("Show the license").click();
     settles(&mut h, "the font licence");
     h.state_mut().dialog = None;
     h.state_mut().shortcuts_to_front();
@@ -21797,7 +21797,7 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     h.input_mut().events.push(egui::Event::PointerMoved(at.center()));
     h.run_steps(40);
     shot(&mut h, "runs_back_e472_caution");
-    let caution = painted_texts(&h).into_iter().find(|t| t.starts_with("Between two neighbouring points the curve runs back on itself")).expect("the caution");
+    let caution = painted_texts(&h).into_iter().find(|t| t.starts_with("Between two neighboring points the curve runs back on itself")).expect("the caution");
     assert!(caution.contains("Fewer control points or more smoothing"), "{caution}");
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(1.0, 1.0)));
     h.run_steps(4);

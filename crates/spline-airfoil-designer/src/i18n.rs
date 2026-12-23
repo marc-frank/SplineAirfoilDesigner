@@ -497,8 +497,8 @@ pub fn parse_errors(source: &str) -> Vec<String> {
 /// The copy rules every message of both languages obeys (Logbook):
 /// spelled out, no bullets or middle dots, no emoji, and no line break in
 /// mid-sentence, as it stays on screen beside the lines the tooltip wraps;
-/// German addresses the reader as "Sie" and quotes with „…“. The problems
-/// of one `.ftl` source, each as `line: problem: text`.
+/// English is spelled as in America; German addresses the reader as "Sie"
+/// and quotes with „…“. The problems of one `.ftl` source, each as `line: problem: text`.
 pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
     let mut problems = Vec::new();
     // The braces open before a line, and the text of the message's line
@@ -536,11 +536,19 @@ pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
         if !library && value.split('(').skip(1).any(|p| matches!(p.as_bytes(), [a, b',', b' ', b, b')', ..] if a.is_ascii_digit() && b.is_ascii_digit())) {
             problem("ordinary space in a coordinate pair");
         }
+        let words: Vec<String> = value.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+        // How British words begin that America spells otherwise.
+        const BRITISH: [&str; 18] = [
+            "behaviour", "centre", "colour", "favour", "grey", "initialis", "labell", "licence", "maximis", "metre", "millimetre", "minimis",
+            "neighbour", "normalis", "optimis", "organis", "parameteris", "recognis",
+        ];
+        if locale == Locale::En && words.iter().any(|w| BRITISH.iter().any(|b| w.starts_with(b))) {
+            problem("British spelling");
+        }
         if locale == Locale::De {
             if value.contains(" %") {
                 problem("ordinary space before a percent sign");
             }
-            let words: Vec<String> = value.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
             if words.iter().any(|w| ["du", "dich", "dir", "dein", "deine", "deinen", "deinem", "deiner", "deines"].contains(&w.as_str())) {
                 problem("German addresses the reader as Sie, never du");
             }
@@ -703,6 +711,19 @@ mod tests {
         assert_eq!(none, "no file");
         assert_eq!(one, "1 file");
         assert_eq!(many, "1,600 files");
+    }
+
+    /// English texts are in American spelling. Review finding 645.
+    #[test]
+    fn british_spellings_break_the_copy_rules() {
+        let of = |locale, text: &str| copy_rule_problems(locale, &format!("test-centre = {text}\n")).len();
+        for text in ["Centre of the mix", "two neighbouring points", "Show the licence", "Colours", "normalised points"] {
+            assert_eq!(of(Locale::En, text), 1, "{text}");
+        }
+        for text in ["Center of the mix", "Fit cancelled", "within a tolerance", "otherwise", "a grid of precise lines"] {
+            assert_eq!(of(Locale::En, text), 0, "{text}");
+        }
+        assert_eq!(of(Locale::De, "Lizenz im Centre Pompidou"), 0);
     }
 
     #[test]
