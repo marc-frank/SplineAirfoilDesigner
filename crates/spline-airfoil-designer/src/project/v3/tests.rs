@@ -1754,6 +1754,7 @@ fn every_refusal_names_its_place() {
             "Airfoil 1 (naca0012), run 1 cut: its junctions are not increasing.",
         ),
         (golden_edit("{\"number\":3,", "\"corners\":[4]", "\"corners\":[5]"), "Airfoil 2 (wedge10), run 3 cut: corner 5 is not one of its junctions."),
+        (golden_edit("{\"number\":3,", "\"corners\":[4]", "\"corners\":[4,4]"), "Airfoil 2 (wedge10), run 3 cut: its corners are not increasing."),
         // A junction between two points: after one of them, at a point.
         (
             golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":8,\"point\":[0.0,0.0]}]"),
@@ -2154,6 +2155,10 @@ fn files_go_to_the_reader_of_their_format() {
     let mut broken = GOLDEN.to_vec();
     broken[40] = 0xff;
     assert_eq!(message(&broken), "The file is not a project file: invalid utf-8 sequence of 1 bytes from index 40.");
+    // A file that ends after the first byte of a character of two.
+    let accented = golden_edit("\"airfoils\"", "NACA 0012", "N\u{c4}CA 0012");
+    let at = accented.find('\u{c4}').unwrap();
+    assert_eq!(message(&accented.as_bytes()[..at + 1]), format!("The file is not a project file: incomplete utf-8 byte sequence from index {at}."));
 }
 
 /// A file of the Python app's first format, which had no version: the
@@ -2328,6 +2333,16 @@ fn the_writer_refuses_what_the_reader_would() {
         (Box::new(|p: &mut ProjectFile| p.next_search = 0), "Head: 'next_search' must be at least 1, got 0."),
         (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).airfoil = AirfoilKey(4)), "Run 1: its airfoil is not in the project."),
         (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).search = Some(9)), "Run 2: its search 9 is not in the project."),
+        (Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.searches[0]).airfoil = AirfoilKey(4)), "Search 1: its airfoil is not in the project."),
+        // The file does not say which airfoil a fit is of: its search's.
+        (
+            Box::new(|p: &mut ProjectFile| {
+                let outline = Outline { name: "Another".into(), ..p.airfoils[0].outline.clone() };
+                let other = p.add_airfoil(outline);
+                Arc::make_mut(&mut p.runs[1]).airfoil = other;
+            }),
+            "Airfoil 1 (naca0012), search 1, fit 2: its airfoil is not its search's.",
+        ),
         (
             Box::new(|p: &mut ProjectFile| {
                 let again = p.searches[0].clone();
