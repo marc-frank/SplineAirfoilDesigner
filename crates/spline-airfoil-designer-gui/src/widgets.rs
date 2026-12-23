@@ -226,6 +226,15 @@ pub fn row_name(ui: &Ui) -> Option<String> {
     ui.stack().iter().find_map(|s| s.info.tags.get_downcast::<String>(ROW_NAME)).filter(|name| !name.is_empty()).cloned()
 }
 
+/// A label, the value of the row `ui` is in, with the row's name for a
+/// screen reader.
+pub fn value_of_row(ui: &Ui, value: Response) -> Response {
+    match row_name(ui) {
+        Some(name) => value.accessible_name(name),
+        None => value,
+    }
+}
+
 /// The primary action, the one per window, as a split button: the action
 /// across `width` less a chevron part a control's height wide at its
 /// right, which opens a menu of more ways to take it (`more` names that
@@ -2192,9 +2201,7 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: 
     let room = rect.shrink2(Vec2::new(size::CELL_PADDING, 0.0));
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let value = row.add(egui::Label::new(RichText::new(text).color(color)).truncate());
-    if let Some(name) = row_name(ui) {
-        ui.ctx().accesskit_node_builder(value.id, |node| node.set_label(name));
-    }
+    let value = value_of_row(ui, value);
     // Not available, the caller's tooltip says why.
     value.tip(tooltip);
     response.tip(tooltip)
