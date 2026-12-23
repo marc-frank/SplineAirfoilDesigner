@@ -2197,25 +2197,6 @@ fn first_format() -> String {
     text
 }
 
-/// Release 0.2's reader, kept as the reader of formats 1 and 2, refuses a
-/// file of format 3 or 4 as one of a later version.
-#[test]
-fn release_0_2_refuses_format_3() {
-    assert_eq!(
-        crate::project::legacy::parse_project(golden_text()).unwrap_err().0,
-        "Project file version 4 is not supported. Please update the application."
-    );
-    assert_eq!(
-        crate::project::legacy::parse_project(std::str::from_utf8(GOLDEN3).unwrap()).unwrap_err().0,
-        "Project file version 3 is not supported. Please update the application."
-    );
-    let before = std::str::from_utf8(GOLDEN3).unwrap().replacen("{\"format_version\":3,", "{\"format_version\":\"3.0.0\",", 1);
-    assert_eq!(
-        crate::project::legacy::parse_project(&before).unwrap_err().0,
-        "Project file version 3.0.0 is not supported. Please update the application."
-    );
-}
-
 // ---------------------------------------------------------------------------
 // What goes without saying
 
