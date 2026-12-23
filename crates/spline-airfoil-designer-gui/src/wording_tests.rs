@@ -1006,4 +1006,6 @@ fn the_report_of_a_narrow_miss_says_so() {
     assert!(h.state().verdict().unwrap().short.starts_with("Within 1e-05"), "{}", h.state().verdict().unwrap().short);
     let what = h.state_mut().report_what().unwrap();
     assert!(!what.contains("control points, for 1e-05."), "{what}");
+    h.state_mut().set_language(Language::German);
+    assert!(h.state().verdict().unwrap().short.starts_with("Innerhalb von 1e-05"), "{}", h.state().verdict().unwrap().short);
 }

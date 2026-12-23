@@ -238,7 +238,7 @@ plots-verdict-cancelled-full =
         [one] Nach { $count } Auswertung abgebrochen: der letzte Schritt, keine abgeschlossene Anpassung.
        *[other] Nach { $count } Auswertungen abgebrochen: der letzte Schritt, keine abgeschlossene Anpassung.
     }
-plots-verdict-within = Innerhalb { $tolerance }
+plots-verdict-within = Innerhalb von { $tolerance }
 plots-verdict-within-full =
     { $metric ->
         [max-at] Innerhalb der Toleranz { $tolerance }: maximale Abweichung { $deviation } { $place }.
