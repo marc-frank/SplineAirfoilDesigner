@@ -1575,8 +1575,15 @@ impl App {
 
     /// Chooses the log's view: rows, columns or chart; kept between
     /// sessions ([`kept_columns_view`]; the old key goes). The selection
-    /// keeps to the rows the view lists ([`Self::keep_listed`]).
+    /// keeps to the rows the view lists ([`Self::keep_listed`]); the Chart
+    /// left, the folders that hold the runs selected in it open, so that the
+    /// rows list them.
     pub fn set_log_view(&mut self, view: usize) {
+        if self.explorer.chart && view != 2 {
+            for row in self.projects.selected.clone() {
+                self.open_to(row);
+            }
+        }
         self.explorer.grid.columns_view = view == 1;
         self.explorer.chart = view == 2;
         let (columns_view, chart) = (self.explorer.grid.columns_view, self.explorer.chart);

@@ -24440,6 +24440,46 @@ fn a_filter_typed_half_way_costs_no_selection() {
     assert_eq!(h.state().projects.selected, std::collections::BTreeSet::from([Row::Run(5)]), "left before");
 }
 
+/// The runs picked in the Chart are selected and listed in the Rows and the
+/// Columns view too, the folders that hold them opened: those of a box, all
+/// of them (Ctrl+A), and the best run that a closed airfoil's row became.
+/// Folders without one stay closed. Review finding 897.
+#[test]
+fn runs_picked_in_the_chart_stay_selected_in_the_rows() {
+    for (pick, back) in [("box", egui::Key::R), ("box", egui::Key::P), ("all", egui::Key::R), ("airfoil", egui::Key::R)] {
+        let mut h = small_project(1500.0, 950.0);
+        let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+        h.state_mut().explorer.forget_open_rows();
+        h.state_mut().projects.selected = std::collections::BTreeSet::from([Row::Airfoil(keys[1])]);
+        h.run_steps(2);
+        key(&mut h, egui::Key::C, egui::Modifiers::NONE);
+        h.run_steps(4);
+        match pick {
+            "box" => {
+                let points = h.state().comparison.drawn_points.clone();
+                let all = points.iter().fold(egui::Rect::NOTHING, |r, (_, q)| r.union(egui::Rect::from_min_max(*q, *q))).expand(6.0);
+                drag_to(&mut h, all.min, all.max, egui::Modifiers::SHIFT, 4);
+                release_at(&mut h, all.max, egui::Modifiers::SHIFT);
+            }
+            "all" => {
+                key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+                h.run_steps(2);
+            }
+            _ => {}
+        }
+        let selected = h.state().projects.selected.clone();
+        assert!(if pick == "airfoil" { selected.len() == 1 } else { selected.len() > 5 }, "{pick}: {selected:?}");
+        key(&mut h, back, egui::Modifiers::NONE);
+        h.run_steps(3);
+        assert!(!h.state().explorer.chart);
+        assert_eq!(h.state().projects.selected, selected, "{pick}, {back:?}");
+        let table = h.state_mut().table();
+        assert!(selected.iter().all(|r| table.places.contains_key(r)), "{pick}, {back:?}: listed");
+        assert_eq!(h.state().explorer.open_airfoils.contains(&keys[0]), pick != "airfoil", "{pick}");
+        assert!(h.state().explorer.open_airfoils.contains(&keys[1]), "{pick}");
+    }
+}
+
 /// Files of other types chosen, dropped or named together with a folder that
 /// holds no airfoils say which files the app opens, as without the folder,
 /// and are not read as a project. With an airfoil in the folder they are

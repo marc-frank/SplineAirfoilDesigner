@@ -1549,7 +1549,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   inside it (a closed search's fits by its row), Ctrl+Shift adding to the
   selection, and the status line says "Selected 14 runs" ("Selected 2 runs
   and 1 search"); a box with no run inside leaves the selection as it was
-  ("No run is inside the box: the selection stays"). The box belongs to
+  ("No run is inside the box: the selection stays"). In Rows and Columns
+  the runs selected in the Chart are listed, their folders opened. The box belongs to
   the drag that drew it: a release the chart did not see drops it, and the
   view does not pan under it. The sweep's own chart has no box, and a
   click on a point picks nothing there.
