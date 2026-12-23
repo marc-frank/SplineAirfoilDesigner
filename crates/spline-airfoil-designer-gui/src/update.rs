@@ -994,8 +994,8 @@ mod tests {
         assert_eq!(said("wget", failed, b""), "wget ended with code 4");
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         assert_eq!([Kind::Msi.button(), Kind::Dmg.button(), Kind::Exe.button()], ["Herunterladen und installieren", "Herunterladen und öffnen", "Herunterladen"]);
-        assert!(newer_release("<html>", "0.2.0", Some(WINDOWS)).unwrap_err().starts_with("die Antwort beschreibt keine Version"));
-        assert_eq!(newer_release("{}", "0.2.0", Some(WINDOWS)), Err("die Antwort nennt keine Version".into()));
+        assert!(newer_release("<html>", "0.2.0", Some(WINDOWS)).unwrap_err().starts_with("Die Antwort beschreibt keine Version"));
+        assert_eq!(newer_release("{}", "0.2.0", Some(WINDOWS)), Err("Die Antwort nennt keine Version".into()));
         assert_eq!(newer_release(r#"{"message":"Not Found"}"#, "0.2.0", Some(WINDOWS)), Err("Not Found".into()));
         assert_eq!(said("wget", failed, b""), "wget wurde mit Code 4 beendet");
         assert_eq!(said("curl", failed, b"curl: (6) Could not resolve host\n"), "curl: (6) Could not resolve host");

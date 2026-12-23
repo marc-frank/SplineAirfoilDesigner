@@ -51,7 +51,7 @@ core-sections-too-few-side-points = { $count ->
 # Der Name eines Profils, dem weder Datei noch erste Zeile einen geben.
 core-airfoil-unnamed = Profil
 # Die Fehler eines Schnitts (nach „...cut: “).
-core-cut-seams = er hat { $junctions ->
+core-cut-seams = Er hat { $junctions ->
     [one] 1 Übergang
    *[other] { $junctions } Übergänge
 }, aber { $seams ->
@@ -61,7 +61,7 @@ core-cut-seams = er hat { $junctions ->
 core-cut-junction-at-point = Übergang { $junction } liegt auf Punkt { $point }, nicht innerhalb einer Kontur aus { $points } Punkten
 core-cut-junction-after-point = Übergang { $junction } ist nach Punkt { $after } eingefügt, nicht innerhalb einer Kontur aus { $points } Punkten
 core-cut-junction-not-finite = Übergang { $junction } ist an einem Punkt eingefügt, der nicht endlich ist
-core-cut-not-increasing = seine Übergänge sind nicht aufsteigend sortiert
+core-cut-not-increasing = Seine Übergänge sind nicht aufsteigend sortiert
 core-cut-junction-between-one = Übergang { $junction } ist zwischen den Punkten { $after } und { $next } eingefügt, die zusammenfallen
 core-cut-corner-not-looked-for = Übergang { $junction } ist eine Ecke, laut den Einstellungen wird aber nicht nach Ecken gesucht
 core-cut-corner-inserted = Übergang { $junction } ist eine Ecke, ist aber zwischen Punkten eingefügt
@@ -70,7 +70,7 @@ core-cut-beyond-layout = { $sections ->
     [one] Übergang { $junction } ist Übergang { $layout } einer Aufteilung in 1 Abschnitt
    *[other] Übergang { $junction } ist Übergang { $layout } einer Aufteilung in { $sections } Abschnitte
 }
-core-cut-layout-order = die Übergänge seiner Aufteilung sind nicht in der richtigen Reihenfolge
+core-cut-layout-order = Die Übergänge seiner Aufteilung sind nicht in der richtigen Reihenfolge
 
 ## Anpassungseinstellungen und Ergebnisse (models.rs)
 
@@ -108,8 +108,8 @@ core-settings-tolerance-metric = tolerance_metric muss „max_deviation“ oder 
 core-settings-tolerance-positive = tolerance muss positiv sein, nicht { $value }
 core-settings-knot-gap = min_knot_gap muss zwischen 0 und 0,5 liegen, nicht { $value }
 # Die Fehler einer angepassten Kurve (nach „...curve: “).
-core-curve-no-control-points = sie hat keine Kontrollpunkte
-core-curve-knot-vectors = sie hat { $sections } Abschnitte aus Kontrollpunkten, aber nicht ebenso viele Knotenvektoren
+core-curve-no-control-points = Sie hat keine Kontrollpunkte
+core-curve-knot-vectors = Sie hat { $sections } Abschnitte aus Kontrollpunkten, aber nicht ebenso viele Knotenvektoren
 core-curve-section-degree = Abschnitt { $section } ist keine Kurve vom Grad { $degree } ({ $reason })
 
 ## Profile mischen (mixing.rs)
@@ -385,20 +385,20 @@ core-place-metadata = Metadaten
 core-place-airfoil-list = Liste der Profile
 core-place-head = Dateikopf
 # Was mit einem Wert einer Projektdatei nicht stimmt; $key ist sein Schlüssel.
-core-json-missing = das Feld „{ $key }“ fehlt
-core-json-not-object = es ist kein Objekt
+core-json-missing = Das Feld „{ $key }“ fehlt
+core-json-not-object = Es ist kein Objekt
 core-json-not-number = „{ $key }“ ist keine Zahl
 core-json-not-count = „{ $key }“ ist keine Anzahl
 core-json-not-bool = „{ $key }“ ist weder true noch false
 core-json-not-text = „{ $key }“ ist kein Text
 core-json-not-list = „{ $key }“ ist keine Liste
-core-json-point-short = ein Punkt von „{ $key }“ hat weniger als zwei Koordinaten
+core-json-point-short = Ein Punkt von „{ $key }“ hat weniger als zwei Koordinaten
 core-json-few-points = „{ $key }“ enthält weniger als zwei Punkte
-core-json-junctions-split = die Indizes der Übergänge teilen die Koordinaten nicht auf
+core-json-junctions-split = Die Indizes der Übergänge teilen die Koordinaten nicht auf
 core-json-corner-junctions = „corner_junctions“ enthält etwas anderes als true oder false
-core-json-corners-layout = die Übergänge an Ecken und aus der Aufteilung ergeben nicht die Indizes der Übergänge
-core-json-lists-differ = seine Listen sind unterschiedlich lang
-core-json-search-tolerance = die Suche hat keine Toleranz
+core-json-corners-layout = Die Übergänge an Ecken und aus der Aufteilung ergeben nicht die Indizes der Übergänge
+core-json-lists-differ = Seine Listen sind unterschiedlich lang
+core-json-search-tolerance = Die Suche hat keine Toleranz
 # Läufe oder Suchen eines Optimierers, den es heute nicht gibt ($known:
 # retired, früher vorhanden, oder unknown): $stored ist sein Name in der
 # Datei, $shown der, als den sie angezeigt werden, $numbers ihre Nummern
@@ -439,18 +439,18 @@ core-utf8-incomplete = unvollständige UTF-8-Bytefolge ab Index { $index }
 core-check-at-least-one = „{ $key }“ muss mindestens 1 sein, ist aber { $value }
 core-check-too-large = „{ $key }“ ist { $value }, mehr als eine Datei aufnehmen kann
 core-check-comes-before = „{ $missing }“ muss vor „{ $key }“ stehen
-core-check-no-tolerance = sie hat keine Toleranz
-core-check-not-of-layout = er hat { $junctions ->
+core-check-no-tolerance = Sie hat keine Toleranz
+core-check-not-of-layout = Er hat { $junctions ->
     [one] 1 Übergang
    *[other] { $junctions } Übergänge
 } und keine Aufteilung, aber { $sections ->
     [one] 1 Abschnitt hat
    *[other] { $sections } Abschnitte haben
 } { $layout }
-core-check-curve-degree = sie hat den Grad { $degree }, ihre Einstellungen aber den Grad { $settings }
+core-check-curve-degree = Sie hat den Grad { $degree }, ihre Einstellungen aber den Grad { $settings }
 core-check-curve-sections = { $has ->
-    [one] sie hat 1 Abschnitt, ihr Schnitt ergibt aber { $sections }
-   *[other] sie hat { $has } Abschnitte, ihr Schnitt ergibt aber { $sections }
+    [one] Sie hat 1 Abschnitt, ihr Schnitt ergibt aber { $sections }
+   *[other] Sie hat { $has } Abschnitte, ihr Schnitt ergibt aber { $sections }
 }
 core-check-values-sections = „{ $key }“ hat { $has ->
     [one] 1 Wert
@@ -468,34 +468,34 @@ core-check-values-junctions = „{ $key }“ hat { $has ->
 }
 core-check-report-point = „{ $key }“ ist Punkt { $point }, aber die Kontur hat nur { $points } Punkte
 core-check-number-below = Nummer { $number } ist nicht kleiner als { $key }
-core-check-run-number-taken = ein anderer Lauf hat die Nummer { $number }
-core-check-search-number-taken = eine andere Suche hat die Nummer { $number }
-core-check-layout-entries = er hat { $junctions ->
+core-check-run-number-taken = Ein anderer Lauf hat die Nummer { $number }
+core-check-search-number-taken = Eine andere Suche hat die Nummer { $number }
+core-check-layout-entries = Er hat { $junctions ->
     [one] 1 Übergang
    *[other] { $junctions } Übergänge
 }, aber { $entries ->
     [one] 1 Angabe
    *[other] { $entries } Angaben
 } zur Aufteilung
-core-check-corners-increasing = seine Ecken sind nicht aufsteigend sortiert
+core-check-corners-increasing = Seine Ecken sind nicht aufsteigend sortiert
 core-check-corner-junction = Ecke { $corner } ist keiner seiner Übergänge
 core-check-history-lengths = „{ $key }“ hat { $has ->
     [one] 1 Wert
    *[other] { $has } Werte
 }, „error“ aber { $errors }
 core-check-comes-without = „{ $key }“ ist ohne „{ $other }“ angegeben
-core-check-transform-finite = seine Nase und Hinterkante müssen endliche Punkte sein
-core-check-transform-one-point = seine Nase und Hinterkante fallen zusammen
+core-check-transform-finite = Seine Nase und Hinterkante müssen endliche Punkte sein
+core-check-transform-one-point = Seine Nase und Hinterkante fallen zusammen
 # Die Fehler dessen, woraus ein Mischungslauf gemacht ist (nach „...mix: “).
-core-check-mix-empty = sie nennt keine Profile
-core-check-mix-weights = ihre Gewichte müssen endlich und mindestens 0 sein und sich zu 1 addieren
-core-check-mix-of-fit = eine Anpassung einer Suche kann keine Mischung sein
-core-check-mix-of-itself = sie nennt ihren eigenen Lauf als Quelle
-core-check-no-fits = sie hat keine Anpassungen
-core-check-ended-on = sie endete nicht mit einer ihrer Anpassungen
-core-check-fit-airfoil = ihr Profil ist nicht das ihrer Suche
-core-check-fit-date = ihr Datum ist nicht das ihrer Suche
-core-check-fit-cut = ihr Schnitt ist nicht der ihrer Suche
+core-check-mix-empty = Sie nennt keine Profile
+core-check-mix-weights = Die Gewichte müssen endlich und mindestens 0 sein und sich zu 1 addieren
+core-check-mix-of-fit = Eine Anpassung einer Suche kann keine Mischung sein
+core-check-mix-of-itself = Sie nennt ihren eigenen Lauf als Quelle
+core-check-no-fits = Sie hat keine Anpassungen
+core-check-ended-on = Sie endete nicht mit einer ihrer Anpassungen
+core-check-fit-airfoil = Das Profil ist nicht das ihrer Suche
+core-check-fit-date = Das Datum ist nicht das ihrer Suche
+core-check-fit-cut = Der Schnitt ist nicht der ihrer Suche
 # Ein Speichern, das fehlschlug, und warum.
 core-save-search-airfoil-missing = Das Profil von Suche { $search } ist nicht im Projekt.
 core-save-run-search-missing = Die Suche { $search } von Lauf { $run } ist nicht im Projekt.
@@ -506,11 +506,11 @@ core-place-fit-request = Anpassungsauftrag
 core-place-fit-report = Anpassungsbericht
 core-place-fit-result = Anpassungsergebnis
 core-place-worker-message = Nachricht des Hintergrundprozesses
-core-wire-run-back = der Rücklauf ist nicht [] oder [Punkt, Abstand]
-core-wire-shape = die Profilform ist nicht [Dicke, Stelle, Wölbung, Stelle]
+core-wire-run-back = Der Rücklauf ist nicht [] oder [Punkt, Abstand]
+core-wire-shape = Die Profilform ist nicht [Dicke, Stelle, Wölbung, Stelle]
 core-wire-unknown-type = unbekannter Typ „{ $kind }“
-core-wire-inserted-junction = ein eingefügter Übergang ist nicht [after, x, y]
-core-wire-junction = ein Übergang ist nicht [gap, angle, jump, jump], mit oder ohne Größenangabe
+core-wire-inserted-junction = Ein eingefügter Übergang ist nicht [after, x, y]
+core-wire-junction = Ein Übergang ist nicht [gap, angle, jump, jump], mit oder ohne Größenangabe
 
 ## Was die Anpassungsbibliothek sagt (said.rs): ihre Fehler, eine Meldung
 ## je Variante.

@@ -260,16 +260,16 @@ fitting-sorted = Sortiert
 fitting-update-download-install = Herunterladen und installieren
 fitting-update-download-open = Herunterladen und öffnen
 fitting-update-download = Herunterladen
-fitting-update-not-a-release = die Antwort beschreibt keine Version ({ $error })
-fitting-update-no-release-named = die Antwort nennt keine Version
+fitting-update-not-a-release = Die Antwort beschreibt keine Version ({ $error })
+fitting-update-no-release-named = Die Antwort nennt keine Version
 fitting-update-tool-failed = { $code ->
         [none] { $tool } wurde vorzeitig beendet
        *[other] { $tool } wurde mit Code { $code } beendet
     }
-fitting-update-no-tool = weder curl noch wget ist installiert
-fitting-update-not-text = die Antwort ist kein Text
-fitting-update-ended-early = die Prüfung endete vorzeitig
-fitting-update-no-folder = es gibt keinen Ordner, in den heruntergeladen werden kann
+fitting-update-no-tool = Weder curl noch wget ist installiert
+fitting-update-not-text = Die Antwort ist kein Text
+fitting-update-ended-early = Die Prüfung endete vorzeitig
+fitting-update-no-folder = Es gibt keinen Ordner, in den heruntergeladen werden kann
 fitting-update-bytes = { $arrived } von { $size } Bytes empfangen
 fitting-update-checking = Suche nach Updates
 fitting-update-available = { $name } { $version } ist verfügbar
