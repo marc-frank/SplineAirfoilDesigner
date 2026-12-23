@@ -299,6 +299,7 @@ actions-saving = Saving { $name }
 actions-fit-stopped = the fit stopped unexpectedly
 actions-cancelled-before-first-step = cancelled before the first step
 actions-worker-did-not-start = the fitting worker did not start: { $error }
+actions-worker-of-another-version = another version of the app has been published since this page was opened. Save the project and reload the page to fit.
 actions-could-not-start = The app could not start: { $error }
 # The message box after an error ended the app on the desktop (crash.rs):
 # its title, and its text with and without the file it is written to.

@@ -1,7 +1,8 @@
 //! The browser version's fitting worker (a web worker): fits on a thread of
 //! its own, so the page stays responsive while it runs.
 //!
-//! It says `ready` once it listens, then takes fit requests and answers each
+//! It says that it listens, and the version it is of
+//! (`spline_airfoil_designer::project::wire::READY`), then takes fit requests and answers each
 //! with its updates and its result with the reports of its fits, in the
 //! messages of
 //! `spline_airfoil_designer::project::wire`. The page stops a fit by ending the worker.
@@ -25,7 +26,7 @@ fn main() {
     });
     scope.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
     onmessage.forget();
-    let _ = scope.post_message(&JsValue::from_str("ready"));
+    let _ = scope.post_message(&JsValue::from_str(&format!("{} {}", spline_airfoil_designer::project::wire::READY, spline_airfoil_designer::VERSION)));
 }
 
 /// Posts every update. The curves go along at most every 30 ms (and with

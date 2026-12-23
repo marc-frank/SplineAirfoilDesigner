@@ -8,7 +8,8 @@
   <!-- The browser version of the app (packaging/web). Build: trunk build --release (from this folder). -->
   <link data-trunk rel="rust" data-bin="SplineAirfoilDesigner" data-wasm-opt="s" />
   <!-- Fits run in this web worker (crates/spline-airfoil-designer-worker), so the page stays responsive. -->
-  <link data-trunk rel="rust" href="../spline-airfoil-designer-worker/Cargo.toml" data-bin="fit-worker" data-type="worker" data-loader-shim data-wasm-opt="s" />
+  <link data-trunk rel="rust" href="../spline-airfoil-designer-worker/Cargo.toml" data-bin="fit-worker" data-type="worker" data-wasm-opt="s" />
+  <link data-trunk rel="copy-file" href="web/fit-worker_loader.js" />
   <link data-trunk rel="copy-file" href="web/fs.js" />
   <link data-trunk rel="copy-file" href="web/sw.js" />
   <link data-trunk rel="copy-file" href="web/manifest.webmanifest" />
