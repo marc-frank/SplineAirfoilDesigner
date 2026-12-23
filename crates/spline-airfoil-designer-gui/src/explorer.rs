@@ -1443,12 +1443,14 @@ impl App {
         for &key in keys {
             // Its mix is restored with it, or was deleted before it.
             let deleted = self.projects.deleted.iter().flat_map(|d| &d.runs);
-            let Some(mix) = self.projects.file.iter().flat_map(|f| &f.runs).chain(deleted).find(|r| r.airfoil == key && r.is_mix()) else { continue };
-            let name = self.projects.airfoil_name(key);
-            if !self.projects.airfoils().iter().any(|a| a.key != key && a.outline.display_name() == name) {
+            if !self.projects.file.iter().flat_map(|f| &f.runs).chain(deleted).any(|r| r.airfoil == key && r.is_mix()) {
                 continue;
             }
-            let free = self.free_name_of(name, mix, Some(key));
+            let name = self.projects.airfoil_name(key);
+            let free = self.free_name(name, Some(key));
+            if free == name {
+                continue;
+            }
             let Some(airfoil) = self.projects.file.as_mut().and_then(|f| f.airfoils.iter_mut().find(|a| a.key == key)) else { continue };
             let outline = &mut Arc::make_mut(airfoil).outline;
             (outline.name, outline.filename) = (free.clone(), String::new());

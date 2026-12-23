@@ -656,14 +656,21 @@ pub(crate) fn made_of<'a>(parts: impl IntoIterator<Item = (&'a str, f64)>) -> Ve
     parts.into_iter().map(|(name, weight)| i18n::tf("mixing-composition-part", &[("name", name.into()), ("weight", number(weight, ".3f").into())])).collect()
 }
 
-/// Whether `name` is `base`, or `base` numbered ("... (2)").
-fn numbered_of(base: &str, name: &str) -> bool {
-    if base.is_empty() || name == base {
-        return name == base;
-    }
-    let numbered = i18n::tf("mixing-name-numbered", &[("name", base.into()), ("count", "\u{1}".into())]);
-    let Some((before, after)) = numbered.split_once('\u{1}') else { return false };
-    name.strip_prefix(before).and_then(|n| n.strip_suffix(after)).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 2))
+/// `name` without the number it has ("Root" of "Root (2)").
+fn unnumbered(name: &str) -> &str {
+    let numbered = i18n::tf("mixing-name-numbered", &[("name", "\u{1}".into()), ("count", "\u{2}".into())]);
+    let base = || {
+        let (before, rest) = numbered.split_once('\u{1}')?;
+        let (between, after) = rest.split_once('\u{2}')?;
+        let (base, number) = name.strip_prefix(before)?.strip_suffix(after)?.rsplit_once(between)?;
+        (!base.is_empty() && number.parse::<usize>().is_ok_and(|n| n >= 2)).then_some(base)
+    };
+    base().unwrap_or(name)
+}
+
+/// Whether two names are the same but for their numbers.
+fn same_unnumbered(a: &str, b: &str) -> bool {
+    unnumbered(a) == unnumbered(b)
 }
 
 /// The places of `chosen` among a stored mix's `sources`
@@ -1144,26 +1151,16 @@ impl App {
         self.free_name(&self.mix_base_name(), except)
     }
 
-    /// A name no airfoil of the project but `except` has: `base`, else it
-    /// numbered ("... (2)").
-    fn free_name(&self, base: &str, except: Option<AirfoilKey>) -> String {
+    /// A name no airfoil of the project but `except` has: `name`, else it
+    /// with the first free number ("... (2)") in place of its own.
+    pub(crate) fn free_name(&self, name: &str, except: Option<AirfoilKey>) -> String {
         let taken = |name: &str| self.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name);
-        if !taken(base) {
-            return base.to_string();
+        if !taken(name) {
+            return name.to_string();
         }
+        let base = unnumbered(name);
         let numbered = |k: usize| i18n::tf("mixing-name-numbered", &[("name", base.into()), ("count", k.into())]);
         (2..).map(numbered).find(|name| !taken(name)).unwrap_or_default()
-    }
-
-    /// The free name nearest to `name`, that of the stored mix `run`: a
-    /// blended name is numbered from the blend. The airfoil `except` may
-    /// have it.
-    pub(crate) fn free_name_of(&self, name: &str, run: &Run, except: Option<AirfoilKey>) -> String {
-        let sources = run.mix.as_deref().unwrap_or_default();
-        let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-        let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
-        let blended = core::blend_name(&names, &weights);
-        self.free_name(if numbered_of(&blended, name) { &blended } else { name }, except)
     }
 
     /// The name the stored mix of `airfoil` is updated under. A blended
@@ -1174,11 +1171,11 @@ impl App {
     }
 
     /// [`Self::mix_entry_name`] of a mix whose own name is `base`. The name
-    /// it has stays where it is that one, or that one numbered: also where
-    /// another airfoil has got it since.
+    /// it has stays where it is that one, or, blended, that one but for the
+    /// number: also where another airfoil has got it since.
     fn entry_name(&self, airfoil: AirfoilKey, base: &str) -> String {
         let now = self.projects.airfoil_name(airfoil);
-        if now == base || self.mix.name.trim().is_empty() && numbered_of(base, now) {
+        if now == base || self.mix.name.trim().is_empty() && same_unnumbered(base, now) {
             return now.to_string();
         }
         self.free_name(base, Some(airfoil))
@@ -1542,7 +1539,7 @@ impl App {
         self.refresh_mix();
         // A blended name goes on blending; another is the user's.
         let name = self.projects.airfoil_name(run.airfoil);
-        if !numbered_of(&self.blended_mix_name(), name) {
+        if !same_unnumbered(&self.blended_mix_name(), name) {
             self.mix.name = name.to_string();
         }
     }
@@ -1550,16 +1547,15 @@ impl App {
     /// Duplicate mix: a copy of stored mix `number`, its outline and run as
     /// the project stores them (its curve, whatever became of its sources
     /// since), the run dated now and unaligned, added as a new entry of its
-    /// own under its name numbered (a blended name numbered from the
-    /// blend), and opened on the sheet. One step of the mix's history, after
-    /// the step of a name being typed, which is taken first: the copy is
-    /// named from the name the first has then.
+    /// own under its name numbered, and opened on the sheet. One step of the
+    /// mix's history, after the step of a name being typed, which is taken
+    /// first: the copy is named from the name the first has then.
     pub fn duplicate_mix(&mut self, number: u32) {
         self.settle_mix();
         let Some(file) = self.projects.file.as_ref() else { return };
         let Some(run) = file.run(number).filter(|r| r.is_mix()) else { return };
         let Some(outline) = file.airfoil(run.airfoil).map(|a| a.outline.clone()) else { return };
-        let name = self.free_name_of(outline.display_name(), run, None);
+        let name = self.free_name(outline.display_name(), None);
         let outline = Outline { name: name.clone(), filename: String::new(), ..outline };
         let copy = Run { timestamp: now_iso(), transform: None, ..run.clone() };
         self.mix_step(|app| {
@@ -2672,9 +2668,10 @@ mod tests {
         for locale in [Locale::En, Locale::De] {
             with_locale(locale, || {
                 for (name, of) in [("naca", true), ("naca (2)", true), ("naca (13)", true), ("naca (1)", false), ("naca (x)", false), ("nacae (2)", false), ("nac", false)] {
-                    assert_eq!(numbered_of("naca", name), of, "{name}");
+                    assert_eq!(same_unnumbered("naca", name), of, "{name}");
                 }
-                assert!(!numbered_of("", "naca") && !numbered_of("", " (2)"));
+                assert!(!same_unnumbered("", "naca") && !same_unnumbered("", " (2)"));
+                assert_eq!(unnumbered("naca (2) (3)"), "naca (2)");
             });
         }
     }
