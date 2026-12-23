@@ -640,8 +640,7 @@ impl Measured {
         m.junctions = stations.junctions();
         if curvature && points_on && quantity == 0 {
             use spline_airfoil_designer::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
-            let value = |k: usize, u: f64| comb_values(&curves[k], &[u], 0)[0] * m.unit;
-            m.extrema = curvature_extrema(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u), value(k, u))).collect();
+            m.extrema = curvature_extrema(&curves).into_iter().map(|(k, u, kappa)| (k, stations.station(k, u), kappa * m.unit)).collect();
             m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
         }
         if curvature {
@@ -2249,6 +2248,30 @@ mod tests {
         let (l, w, room) = (3.445_241_2_f32, 34.283_86_f32, 37.729_1_f32);
         assert!(room - l >= w && l + w / 2.0 > room - w / 2.0, "the rounding case");
         assert!((name_centre(0.0, l, room, w) - (l + w / 2.0)).abs() < 1e-4);
+    }
+
+    /// Where the curvature jumps at a knot (every knot of a quadratic), the
+    /// peak before the jump is marked at its own height and the dip behind it
+    /// at its, whichever way the curve runs (review finding 293).
+    #[test]
+    fn an_extremum_at_a_jump_is_marked_at_the_height_of_its_side() {
+        let mut legs = vec![Vec2::zeros()];
+        for i in 0..4 {
+            let (length, angle) = (0.7f64.powi(i), 0.4 * f64::from(i));
+            legs.push(legs[i as usize] + length * Vec2::new(angle.cos(), angle.sin()));
+        }
+        let back: Vec<Vec2> = legs.iter().rev().copied().collect();
+        for (points, peak, dip) in [(legs, 0, 1), (back, 1, 0)] {
+            let curve = BSpline::uniform(2, points).unwrap();
+            let m = Measured::shape_of_curves(vec![curve.clone()], &[], None, (0, 0, true, true), vec![]);
+            let pair = m.extrema.windows(2).find(|w| w[0].1 == w[1].1).expect("a peak and a dip at one knot");
+            let u = m.stations.as_ref().unwrap().parameter_in(0, pair[0].1);
+            let limits = [comb_values(&curve, &[u - 1e-9], 0)[0] * m.unit, comb_values(&curve, &[u + 1e-9], 0)[0] * m.unit];
+            assert!(limits[peak].abs() > 1.2 * limits[dip].abs(), "{limits:?}");
+            for (extremum, limit) in pair.iter().zip(limits) {
+                assert!((extremum.2 - limit).abs() < 1e-6 * limit.abs(), "{pair:?} {limits:?}");
+            }
+        }
     }
 
     #[test]

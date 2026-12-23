@@ -930,7 +930,9 @@ fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> (f64, f64) {
 }
 
 /// Where the curvature has the extrema [`fairness`] counts: `(curve,
-/// parameter)` of each.
+/// parameter, κ)` of each. κ is the value the curvature turns from: at a
+/// knot where the curvature jumps, of the side the extremum is on, which
+/// the parameter alone does not say.
 ///
 /// A junction belongs to both curves, so the curvature is one sequence
 /// along the chain across every junction where the tangent is continuous
@@ -946,13 +948,17 @@ fn largest_between(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> (f64, f64) {
 /// one sign, or level to within rounding noise, the first sample was at
 /// one end of the level going one way and at the other end going the
 /// other.
-pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
+pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
     curvature_runs(curves, &grids, &kappas)
         .into_iter()
         .flat_map(|(at, kappa)| {
             let arc = Arc::new(curves, &at);
-            turn_stretches(&kappa, threshold).into_iter().map(|(first, last)| arc.middle(first, last)).collect::<Vec<_>>()
+            let place = |(t, (first, last)): (usize, (usize, usize))| {
+                let (s, u) = arc.middle(first, last);
+                (s, u, kappa[t])
+            };
+            turns(&kappa, threshold).into_iter().zip(turn_stretches(&kappa, threshold)).map(place).collect::<Vec<_>>()
         })
         .collect()
 }
@@ -1543,8 +1549,9 @@ mod tests {
         assert!(found.len() >= 4, "{found:?}");
         assert_eq!(found.len(), fairness(&curves).curvature_extrema);
         let step = 1e-4;
-        for &(s, u) in &found {
+        for &(s, u, kappa) in &found {
             assert_eq!(s, 0);
+            assert!((kappa - curve.curvature(u)).abs() < 1e-4 * kappa.abs(), "{u}: {kappa}");
             // Not a monotone stretch: the curvature turns within a step of it.
             let k = |v: f64| curve.curvature(v.clamp(0.0, 1.0));
             let (before, at, after) = (k(u - 0.02), k(u), k(u + 0.02));
@@ -1570,7 +1577,7 @@ mod tests {
                     .collect();
             let curve = BSpline::uniform(3, points).unwrap();
             let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
-            let at = |c: &BSpline| -> Vec<Vec2> { curvature_extrema(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
+            let at = |c: &BSpline| -> Vec<Vec2> { curvature_extrema(&[c.clone()]).iter().map(|&(_, u, _)| c.point(u)).collect() };
             let (forward, mut backward) = (at(&curve), at(&reversed));
             backward.reverse();
             // The peak of each bend and the minimum on the straight part.
@@ -1586,7 +1593,8 @@ mod tests {
 
     /// Where the curvature may jump at a knot (every knot of a quadratic)
     /// both its limits are sampled, so the extrema at the knot are the same
-    /// points whichever way the curve runs.
+    /// points whichever way the curve runs, each with the curvature of its
+    /// own side.
     #[test]
     fn a_curvature_jump_at_a_knot_is_seen_from_both_sides() {
         let reversed =
@@ -1603,7 +1611,13 @@ mod tests {
         let found = curvature_extrema(&[curve.clone()]);
         // The peak at the knot's left limit, the dip at its right limit (a
         // sample before the knot when it was sampled once, from the right).
-        assert_eq!(found[..2], [(0, knot), (0, knot)], "{found:?}");
+        let kappa = |d: Vec<Vec2>| (d[1].x * d[2].y - d[1].y * d[2].x) / d[1].norm().powi(3);
+        let (left, right) = (kappa(curve.left_derivatives(knot, 2)), kappa(curve.derivatives(knot, 2)));
+        assert!(left > 1.2 * right, "{left} {right}");
+        for (&(s, u, k), limit) in found.iter().zip([left, right]) {
+            assert_eq!((s, u), (0, knot), "{found:?}");
+            assert!((k - limit).abs() < 1e-12 * limit, "{k} {limit}");
+        }
         // An arch bumped unevenly, degree 2 to 5: the same extrema reversed.
         let arch: Vec<Vec2> = (0..15)
             .map(|i| {
@@ -1614,8 +1628,8 @@ mod tests {
         for degree in 2..=5 {
             let curve = BSpline::uniform(degree, arch.clone()).unwrap();
             let back = reversed(&curve);
-            let forward: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u)| curve.point(u)).collect();
-            let mut backward: Vec<Vec2> = curvature_extrema(&[back.clone()]).iter().map(|&(_, u)| back.point(u)).collect();
+            let forward: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u, _)| curve.point(u)).collect();
+            let mut backward: Vec<Vec2> = curvature_extrema(&[back.clone()]).iter().map(|&(_, u, _)| back.point(u)).collect();
             backward.reverse();
             assert_eq!(forward.len(), backward.len(), "degree {degree}");
             assert_eq!(fairness(&[curve.clone()]).curvature_extrema, fairness(&[back]).curvature_extrema);
@@ -1659,7 +1673,7 @@ mod tests {
         assert_eq!(fairness(&halves).curvature_extrema, 1);
         let found = curvature_extrema(&halves);
         assert_eq!(found.len(), 1);
-        let (s, u) = found[0];
+        let (s, u, _) = found[0];
         assert!((halves[s].point(u) - top).norm() < 1e-15, "{found:?}");
         // Listed the other way round: the same.
         let back: Vec<BSpline> = halves
@@ -1668,7 +1682,7 @@ mod tests {
             .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
             .collect();
         assert_eq!(fairness(&back).curvature_extrema, 1);
-        let (s, u) = curvature_extrema(&back)[0];
+        let (s, u, _) = curvature_extrema(&back)[0];
         assert!((back[s].point(u) - top).norm() < 1e-15);
         // The second half turned about the junction by a degree: a corner,
         // where neither side's curvature runs on to a peak.
@@ -1840,7 +1854,7 @@ mod tests {
             assert!((f.max_curvature - kappa).abs() <= 1e-6 * kappa, "{:e} {kappa:e}", f.max_curvature);
             assert!((f.max_curvature_slope - slope).abs() <= 1e-6 * slope, "{:e} {slope:e}", f.max_curvature_slope);
         }
-        let at: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u)| curve.point(u)).collect();
+        let at: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u, _)| curve.point(u)).collect();
         assert!(at.iter().any(|p| (p - curve.point(u0)).norm() < 1e-12), "{at:?}");
     }
 

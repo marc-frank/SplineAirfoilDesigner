@@ -1787,9 +1787,9 @@ impl MainPlot {
     pub fn refresh_extrema(&mut self) {
         use spline_airfoil_designer::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
         let on = self.show_extrema && !self.curves.is_empty();
-        let place = |found: Vec<(usize, f64)>| found.into_iter().map(|(s, u)| (s, self.curves[s].point(u))).collect();
-        self.extrema = if on { place(curvature_extrema(&self.curves)) } else { vec![] };
-        self.inflections = if on { place(curvature_inflections(&self.curves)) } else { vec![] };
+        let place = |s: usize, u: f64| (s, self.curves[s].point(u));
+        self.extrema = if on { curvature_extrema(&self.curves).into_iter().map(|(s, u, _)| place(s, u)).collect() } else { vec![] };
+        self.inflections = if on { curvature_inflections(&self.curves).into_iter().map(|(s, u)| place(s, u)).collect() } else { vec![] };
     }
 
     pub fn refresh_knots(&mut self) {
