@@ -197,8 +197,8 @@ mixing-needs-another = A mix needs two airfoils: add another
 mixing-needs-two = A mix needs two airfoils
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
-mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where all are cancelled
-mixing-fit-only-tip = The only fit of this airfoil that can be mixed here: fit it again in Fitting with another continuity to choose between them
+mixing-fit-tip = Choose the fit of this airfoil by continuity: its newest of the group by default, a cancelled one only where all are cancelled
+mixing-fit-only-tip = The only fit of this airfoil that can be mixed here: fit it again with another continuity in Fitting to have a choice
 mixing-fit-item =
     Run { $run }, { $points } { $count ->
         [one] control point

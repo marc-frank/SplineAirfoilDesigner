@@ -59,8 +59,9 @@ What SplineAirfoilDesigner does, feature by feature. The
   sections and continuity, so C3 and G3 fits are entries of their own, or
   those of any continuity together. The view
   is laid out as Fitting's: in the left column the radar chart, the
-  airfoils mixed with their weights and locks (a chevron chooses the fit
-  where an airfoil has several), and the mix's thickness, camber,
+  airfoils mixed with their weights and locks (a dropdown in each row
+  shows its fit's continuity and chooses among the airfoil's fits, of any
+  continuity), and the mix's thickness, camber,
   leading-edge radius and junctions; the mix's profile over its sources
   with Fitting's legend strip, where Mixed airfoils hides the sources, and
   its curvature trace, the sources' curvature beside the mix's; under it the
@@ -70,8 +71,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. As soon as two airfoils mix, the mix
   is in the project as an airfoil of its own, naming the runs it
-  was mixed of, and every change goes with it; the column says where it
-  is. Stored mixes live in Mixing alone, not in Fitting's run log. The plus over the list adds
+  was mixed of, and every change goes with it. Stored mixes live in Mixing alone, not in Fitting's run log. The plus over the list adds
   another entry to it, and the one before stays. The list is the log's
   table: it sorts, filters, moves and hides its columns, is pivoted to a
   column a mix to compare them side by side (P), and takes the arrow keys, and several mixes are copied or deleted at once. A click on a mix in
