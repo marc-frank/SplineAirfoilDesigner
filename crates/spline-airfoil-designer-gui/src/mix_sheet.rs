@@ -217,16 +217,13 @@ impl App {
     /// mix's junctions, for their chips.
     fn mix_profile(&mut self, ui: &mut Ui, rect: Rect, facts: &crate::plots::ProfileFacts) {
         let p = self.palette.clone();
-        let active = self.mix_active();
         if rect.height() < 1.0 {
             return;
         }
         ui.painter().rect_filled(rect, 0.0, p.sheet);
         let crate::mixing::MixState { plot, probe, trace, .. } = &mut self.mix;
         crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, facts);
-        if let Some(k) = self.mix.plot.drawn.compared_hover {
-            self.mix.hover_now = active.get(k).map(|&(i, _)| i);
-        }
+        self.compared_under_pointer(self.mix.plot.drawn.compared_hover, None);
     }
 
     /// The radar chart of the weights of the airfoils mixed, in `rect` of

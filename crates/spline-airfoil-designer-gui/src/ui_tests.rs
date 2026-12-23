@@ -16170,7 +16170,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     let layers = &plot.drawn.layers;
     assert!(layers.iter().position(|l| *l == "compared runs") < layers.iter().position(|l| *l == "curve"), "under the shown curve");
     assert_eq!(plot.drawn.compared_labels.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run 2", "run 3", "run 24, cancelled"], "a cancelled run says so");
-    assert_eq!(h.state().trace.drawn.compared_lines, 6, "a deviation and a curvature line each");
+    assert_eq!(h.state().trace.drawn.compared.len(), 6, "a deviation and a curvature line each");
     assert!(h.query_by_label("run 1, compared with run 2, run 3 and run 24").is_some(), "the title row");
     // The report stays the shown run's, under a line that names the
     // selection and the runs compared with it.
@@ -16178,16 +16178,6 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(h.state_mut().report_head(), (Some(line.to_string()), "Run 1".to_string()));
     assert!(h.query_by_label(line).is_some(), "drawn over the run");
     assert!(h.state().verdict().is_some(), "with its verdict");
-    // The trace's labels stand inside their channels, clear of the next
-    // channel's title line.
-    {
-        let trace = &h.state().trace.drawn;
-        assert_eq!(trace.compared_labels.len(), 6, "{:?}", trace.compared_labels);
-        for label in &trace.compared_labels {
-            let inside = trace.channels.iter().any(|(_, _, area)| area.shrink2(egui::vec2(0.0, crate::theme::size::CONTROL_GAP - 0.5)).contains_rect(*label));
-            assert!(inside, "{label:?} in {:?}", trace.channels);
-        }
-    }
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false), ("911", 911.0, 512.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -16248,7 +16238,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     h.run_steps(3);
     assert_eq!(h.state().projects.selected.len(), 1);
     assert!(!h.state().comparing.any());
-    assert!(h.state().main_plot.compared.is_empty() && h.state().trace.drawn.compared_lines == 0);
+    assert!(h.state().main_plot.compared.is_empty() && h.state().trace.drawn.compared.len() == 0);
     assert_eq!(h.state_mut().report_head().0, None, "one run selected: its title names it");
 }
 

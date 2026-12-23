@@ -2661,7 +2661,7 @@ fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32
 }
 
 /// The distance from `q` to the segment `a`–`b`.
-fn distance_to_segment(q: Pos2, a: Pos2, b: Pos2) -> f32 {
+pub(crate) fn distance_to_segment(q: Pos2, a: Pos2, b: Pos2) -> f32 {
     let d = b - a;
     let t = if d.length_sq() > 0.0 { ((q - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
     (a + d * t).distance(q)

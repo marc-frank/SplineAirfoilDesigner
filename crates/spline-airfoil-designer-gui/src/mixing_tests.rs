@@ -19,7 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{drop_file, fit_new_naca, painted_text_shapes, press_right, text_rect, wheel_event};
+use crate::test_support::{drop_file, fit_new_naca, leaves, painted_text_shapes, press_right, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
@@ -4933,7 +4933,7 @@ fn a_stored_mix_shown_has_no_deviation() {
         let plot = &h.state().main_plot;
         assert_eq!(plot.compared.len(), 1);
         assert_eq!(plot.compared[0].tooltip.contains("max deviation"), compared == fitted, "{}", plot.compared[0].tooltip);
-        assert_eq!(h.state().trace.drawn.compared_lines, lines, "the curvature's alone");
+        assert_eq!(h.state().trace.drawn.compared.len(), lines, "the curvature's alone");
     }
     shot(&mut h, "mixing_stored_compared");
 }
@@ -5066,19 +5066,28 @@ fn the_trace_shows_the_mix() {
     let drawn = h.state().mix.trace.drawn.clone();
     assert_eq!(drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature], "a mix has no deviation");
     assert!(drawn.curvature_points > 100 && !drawn.dashed, "{}", drawn.curvature_points);
-    assert_eq!((drawn.compared_lines, drawn.compared_labels.len(), drawn.data_dots), (3, 0, 0), "the airfoils mixed, unnamed");
+    assert_eq!((drawn.compared.len(), drawn.data_dots), (3, 0), "the airfoils mixed");
     assert!(!h.state().mix.plot.drawn.layers.contains(&"data"), "its outline is not drawn as data");
     // The junction's chip says where it is.
     let tip = h.state().mix_junctions()[0].tip.clone();
     assert!(tip.starts_with("Junction at the nose, C3: gap\u{a0}0, angle\u{a0}0°"), "{tip}");
     assert_eq!(drawn.junctions.len(), 1);
     shot(&mut h, "mixing_trace");
-    // A row under the pointer: its line in ink, with its name.
+    // A row under the pointer: its line in ink.
     let name = h.state().mix.chosen[0].name.clone();
     let row = rect_of(&h, &format!("Remove {name}"));
+    let inked = |h: &Harness<'static, App>| {
+        let (area, ink) = (h.state().regions.trace.unwrap(), h.state().palette.ink);
+        let lines = leaves(&h.output().shapes).into_iter().filter_map(|(shape, _)| match shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == ink && stroke.width == crate::theme::size::COMPARED_LINE => Some(points),
+            _ => None,
+        });
+        lines.filter(|l| l.iter().all(|q| area.contains(*q))).count()
+    };
+    let before = inked(&h);
     h.input_mut().events.push(egui::Event::PointerMoved(row.center()));
     h.run_steps(3);
-    assert_eq!(h.state().mix.trace.drawn.compared_labels.len(), 1, "{name} is named");
+    assert!(inked(&h) > before + 10, "{name}'s dashes in ink: {} of {before}", inked(&h));
     shot(&mut h, "mixing_trace_lit");
     // The curve under the pointer moves the probe in both, a click pins it.
     let curve = h.state().mix.plot.drawn.curve[0].clone();
@@ -5112,7 +5121,7 @@ fn the_trace_shows_the_mix() {
     // Without the airfoils mixed.
     h.state_mut().mix.plot.show_compared = false;
     h.run_steps(3);
-    assert_eq!(h.state().mix.trace.drawn.compared_lines, 0);
+    assert_eq!(h.state().mix.trace.drawn.compared.len(), 0);
     // Folded with Fitting's.
     h.get_by_label(crate::sheet::HIDE_TRACE).click();
     h.run_steps(3);
@@ -5145,7 +5154,7 @@ fn the_sources_lines_follow_the_shape_after_a_drag() {
     h.input_mut().time = None;
     h.run_steps(3);
     let trace = &h.state().mix.trace;
-    assert!(trace.drawn.compared_lines == 3 && trace.shape_is_current());
+    assert!(trace.drawn.compared.len() == 3 && trace.shape_is_current());
     assert!(trace.compared_is_current(), "the sources' lines on the stations of the mix's shape");
 }
 

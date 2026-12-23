@@ -232,11 +232,11 @@ Curve off takes them from the profile with the shown run's curve; the
 trace keeps them. In the trace each is a phantom pencil line through its deviations (no stems)
 and its curvature, mapped onto the shown run's stations through each data
 point's foot (a deviation beyond the channel's scale takes the line out
-of the channel and back), labelled at the right end where the channel has room for
-them all (labels the room cannot hold are dropped, all of them), drawn
-over the channel's own marks, so no stem or line crosses them. The log's
+of the channel and back), under the channel's own marks and without a
+label, which would stand on the lines. The log's
 row under the pointer draws its run in ink; a compared
-line under the pointer (within 6 points) gives its row the hover fill
+line under the pointer (within 6 points), on the profile or in the trace,
+gives its row the hover fill
 and the tooltip "Run 9410: 2 × 11 control points, max deviation
 8.244e-06. Click to show it.", and a click shows it (the selection stays,
 so the run shown before is compared now). A stored mix compared has no

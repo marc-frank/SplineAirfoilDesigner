@@ -23,7 +23,7 @@ use crate::overlays::{
     Stations,
 };
 use crate::menu::{self, Menu};
-use crate::plots::MainPlot;
+use crate::plots::{distance_to_segment, MainPlot};
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
 // The trace's words, in English as the tests name them; the window shows
@@ -268,9 +268,15 @@ pub struct Drawn {
     /// The curvature line's points, whether it is long-dashed, the data's
     /// own curvature dots, the curvature points (extrema, inflections).
     pub curvature_points: usize,
-    /// The compared runs' lines drawn, both channels, and their labels.
-    pub compared_lines: usize,
-    pub compared_labels: Vec<Rect>,
+    /// The compared runs' lines drawn, both channels: each with its run's
+    /// place among them and its channel's plot area; the shown run's
+    /// curvature line, a stretch a section.
+    pub compared: Vec<(usize, Rect, Vec<Pos2>)>,
+    pub curve: Vec<Vec<Pos2>>,
+    /// The compared run whose line is under the pointer, and the one
+    /// clicked there.
+    pub compared_hover: Option<usize>,
+    pub compared_clicked: Option<usize>,
     pub dashed: bool,
     pub data_dots: usize,
     pub extrema: usize,
@@ -740,9 +746,8 @@ struct Sampled {
 /// A compared run in the trace: its signed deviations through the data
 /// points' stations (in station order) and its curvature on a unit chord
 /// along them, each data point's foot on its curves mapped onto the shown
-/// run's station of that point; its label.
+/// run's station of that point.
 struct ComparedLines {
-    label: String,
     deviation: Vec<(f64, f64)>,
     curvature: Vec<(f64, f64)>,
 }
@@ -762,7 +767,7 @@ impl ComparedLines {
             m.order.get(k + 1).map_or(s, |&j| s + (m.station[j] - s) * f)
         };
         let curvature = values.iter().map(|&(k, f, v)| (at(k, f), v * m.unit)).collect();
-        ComparedLines { label: run.label.clone(), deviation, curvature }
+        ComparedLines { deviation, curvature }
     }
 }
 
@@ -1104,6 +1109,18 @@ impl Trace {
         self.measured.as_ref().filter(|m| m.key.0 == plot.generation()).and_then(|m| m.station.get(i).copied())
     }
 
+    /// The compared run whose line the last frame drew nearest `at` within
+    /// reach, as on the profile: the shown run's own marks win where they are
+    /// as near (within the tie).
+    fn compared_at(&self, at: Pos2) -> Option<usize> {
+        let reach = |line: &Vec<Pos2>| line.windows(2).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min);
+        let here = self.drawn.compared.iter().filter(|(_, area, _)| area.contains(at));
+        let (k, near) = here.map(|(k, _, line)| (*k, reach(line))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let tips = self.drawn.tips.iter().map(|q| q.distance(at));
+        let own = tips.chain(self.drawn.curve.iter().map(reach)).fold(f32::INFINITY, f32::min);
+        (near <= size::HOVER_POINT && near + size::HOVER_TIE < own).then_some(k)
+    }
+
     /// The data point nearest to `station`, of the measured curve.
     fn nearest(&self, station: f64) -> Option<usize> {
         let m = self.measured.as_ref()?;
@@ -1247,9 +1264,20 @@ impl Trace {
             probe.hovered(i);
         }
         let at_station = |i: usize| (i, measured.station.get(i).copied());
+        // A compared run's line under the pointer says whose it is, and a
+        // click there shows that run (a mix's source is no run to show).
+        drawn.compared_hover = response.hover_pos().and_then(|at| self.compared_at(at)).filter(|k| *k < plot.compared.len());
+        if let Some(k) = drawn.compared_hover {
+            response.clone().on_hover_text_at_pointer(&plot.compared[k].tooltip);
+            if !plot.compared_as_sources {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                drawn.compared_clicked = Some(k).filter(|_| response.clicked());
+            }
+        }
+        let ink = drawn.compared_hover.or(plot.compared_ink);
         if response.clicked() {
             response.request_focus();
-            if let Some(pos) = response.interact_pointer_pos() {
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| drawn.compared_clicked.is_none()) {
                 probe.choose(nearest(pos.x).map(at_station));
             }
         }
@@ -1374,7 +1402,7 @@ impl Trace {
                     if junctions && chips == channel {
                         paint_chips(ui, &painter, p, (title, line), measured, facts, &to_x, (lo, hi), &mut drawn);
                     }
-                    self.paint_deviation(&painter, &clipped, p, (title, area, line), measured, facts, plot.compared_ink, to_x, &mut drawn);
+                    self.paint_deviation(&painter, &clipped, p, (title, area, line), measured, facts, (ink, plot.compared_as_sources), to_x, &mut drawn);
                 }
                 Channel::Curvature => {
                     let text = crate::overlays::quantity_names()[quantity];
@@ -1407,13 +1435,8 @@ impl Trace {
                         continue;
                     }
                     let dots = measured.data_only || (self.data_curvature && quantity == 0);
-                    let compared: Vec<(&str, &[(f64, f64)], bool)> = self
-                        .compared
-                        .iter()
-                        .flat_map(|(_, l)| l.iter().enumerate())
-                        .map(|(k, l)| (l.label.as_str(), l.curvature.as_slice(), plot.compared_ink == Some(k)))
-                        .collect();
-                    let compared = (compared.as_slice(), plot.compared_as_sources);
+                    let compared: Vec<&[(f64, f64)]> = self.compared.iter().flat_map(|(_, l)| l.iter().map(|l| l.curvature.as_slice())).collect();
+                    let compared = (compared.as_slice(), (ink, plot.compared_as_sources));
                     paint_curvature(&painter, &clipped, p, area, measured, (line, compared), dots, provisional, (lo, hi), to_x, &mut drawn);
                 }
             }
@@ -1547,7 +1570,7 @@ impl Trace {
         (title, area, line): (Rect, Rect, &mut TitleLine),
         m: &Measured,
         facts: &TraceFacts,
-        ink: Option<usize>,
+        ink: (Option<usize>, bool),
         to_x: impl Fn(f64) -> f32,
         drawn: &mut Drawn,
     ) {
@@ -1639,16 +1662,16 @@ impl Trace {
         painter.text(Pos2::new(gutter, area.top() + area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-outside"), font.clone(), p.pencil);
         painter.text(Pos2::new(gutter, area.bottom() - area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-inside"), font.clone(), p.pencil);
         // The compared runs: a phantom polyline each through their stems'
-        // tips (no stems), labelled at the right end.
-        let compared: Vec<(&str, Vec<Pos2>, bool)> = self
+        // tips (no stems).
+        let compared: Vec<(usize, Vec<Pos2>)> = self
             .compared
             .iter()
             .flat_map(|(_, l)| l.iter().enumerate())
             // A mix has none.
             .filter(|(_, l)| !l.deviation.is_empty())
-            .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), unbounded(*d))).collect(), ink == Some(k)))
+            .map(|(k, l)| (k, l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), unbounded(*d))).collect()))
             .collect();
-        let labels = paint_compared_lines(clipped, p, area, &compared, false, drawn);
+        paint_compared_lines(clipped, p, area, compared, ink, drawn);
         // The stems, or a band per pixel column where they crowd.
         let crowded = |k: usize| {
             let x = stems[k].1;
@@ -1681,8 +1704,6 @@ impl Trace {
             drawn.beyond += usize::from(*miss);
         }
         drawn.bands = columns.len();
-        // The compared runs' labels over the stems and the lines.
-        paint_compared_labels(painter, p, area, &labels, drawn);
         // The legend at the right of the title line: what the lines are,
         // the rounding rightmost.
         #[derive(Clone, Copy, PartialEq)]
@@ -2050,57 +2071,16 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     chosen
 }
 
-/// Compared runs' lines in a channel: thin phantom pencil lines (ink for
-/// the one whose row is under the pointer), under the channel's own marks;
-/// the `sources` of a mix as on its profile, in the chord line's grey, the
-/// lit one over the others and alone with its label.
-/// Their labels, each at its line's right end in view, to draw over the
-/// marks ([`paint_compared_labels`]).
-fn paint_compared_lines<'a>(clipped: &egui::Painter, p: &Palette, area: Rect, lines: &[(&'a str, Vec<Pos2>, bool)], sources: bool, drawn: &mut Drawn) -> Vec<(f32, &'a str, egui::Color32)> {
-    let mut labels = vec![];
-    let lit_last = lines.iter().filter(|l| !(sources && l.2)).chain(lines.iter().filter(|l| sources && l.2));
-    for (label, points, ink) in lit_last {
-        let color = if *ink { p.ink } else if sources { p.rule } else { p.pencil };
-        Line::Phantom.draw(clipped, points, Stroke::new(size::COMPARED_LINE, color));
-        let end = points.iter().filter(|q| q.x <= area.right() + 0.5 && q.x >= area.left() - 0.5).last();
-        if let Some(end) = end.filter(|_| *ink || !sources) {
-            labels.push((end.y, *label, color));
-        }
-        drawn.compared_lines += 1;
-    }
-    labels
-}
-
-/// The compared runs' labels over a channel's marks, in Micro on a sheet
-/// halo at the right end of their lines, 13 apart in the order of their
-/// ends and kept inside the channel with a gap above and below, so no
-/// label meets the next channel's title line. A channel too short for them
-/// all has none (the profile names them).
-fn paint_compared_labels(painter: &egui::Painter, p: &Palette, area: Rect, labels: &[(f32, &str, egui::Color32)], drawn: &mut Drawn) {
-    if labels.is_empty() {
-        return;
-    }
-    let font = FontId::proportional(typeface::MICRO);
-    let galleys: Vec<_> = labels.iter().map(|(_, text, color)| painter.layout_no_wrap(text.to_string(), font.clone(), *color)).collect();
-    let half = galleys.iter().map(|g| g.size().y).fold(0.0, f32::max) / 2.0;
-    let (top, bottom) = (area.top() + size::CONTROL_GAP + half, area.bottom() - size::CONTROL_GAP - half);
-    if bottom < top || (labels.len() - 1) as f32 * size::COMPARED_LABEL_STACK > bottom - top {
-        return;
-    }
-    let mut order: Vec<usize> = (0..labels.len()).collect();
-    order.sort_by(|a, b| labels[*a].0.total_cmp(&labels[*b].0));
-    let mut ys: Vec<f32> = order.iter().map(|&k| labels[k].0.clamp(top, bottom)).collect();
-    for k in 1..ys.len() {
-        ys[k] = ys[k].max(ys[k - 1] + size::COMPARED_LABEL_STACK);
-    }
-    let over = ys.last().map_or(0.0, |y| (y - bottom).max(0.0));
-    for (k, y) in order.into_iter().zip(ys) {
-        let galley = galleys[k].clone();
-        let y = (y - over).max(top);
-        let rect = Rect::from_min_size(Pos2::new(area.right() - galley.size().x - 4.0, y - galley.size().y / 2.0), galley.size() + EVec2::new(4.0, 0.0));
-        painter.rect_filled(rect, 0.0, p.sheet);
-        painter.galley(rect.min + EVec2::new(2.0, 0.0), galley, labels[k].2);
-        drawn.compared_labels.push(rect);
+/// The compared runs' lines (each with its run's place among them) in a
+/// channel, under the shown run's: phantom, in pencil, a mix's `sources` in
+/// the rule's grey; the one `lit` in ink over the others, which may run
+/// along it.
+fn paint_compared_lines(clipped: &egui::Painter, p: &Palette, area: Rect, mut lines: Vec<(usize, Vec<Pos2>)>, (lit, sources): (Option<usize>, bool), drawn: &mut Drawn) {
+    lines.sort_by_key(|(k, _)| lit == Some(*k));
+    for (k, points) in lines {
+        let color = if lit == Some(k) { p.ink } else if sources { p.rule } else { p.pencil };
+        Line::Phantom.draw(clipped, &points, Stroke::new(size::COMPARED_LINE, color));
+        drawn.compared.push((k, area, points));
     }
 }
 
@@ -2114,7 +2094,7 @@ fn paint_curvature(
     p: &Palette,
     area: Rect,
     m: &Measured,
-    (line, (compared, sources)): (&[(usize, Vec<(f64, f64)>)], (&[(&str, &[(f64, f64)], bool)], bool)),
+    (line, (compared, ink)): (&[(usize, Vec<(f64, f64)>)], (&[&[(f64, f64)]], (Option<usize>, bool))),
     dots: bool,
     provisional: bool,
     (lo, hi): (f64, f64),
@@ -2128,7 +2108,7 @@ fn paint_curvature(
     // The range fits what is in view, zero included.
     let values = line.iter().flat_map(|(_, l)| l.iter().map(|(_, v)| law(*v))).chain(data.iter().map(|(_, v)| law(*v)));
     // The compared runs' lines count too, in view.
-    let values = values.chain(compared.iter().flat_map(|(_, l, _)| l.iter().filter(|(s, _)| in_view(*s)).map(|(_, v)| law(*v))));
+    let values = values.chain(compared.iter().flat_map(|l| l.iter().filter(|(s, _)| in_view(*s)).map(|(_, v)| law(*v))));
     let (mut low, mut high) = values.fold((0.0f64, 0.0f64), |(l, h), v| (l.min(v), h.max(v)));
     if high - low <= 0.0 {
         (low, high) = (-1.0, 1.0);
@@ -2170,9 +2150,8 @@ fn paint_curvature(
         drawn.scale.push((y, text));
     }
     // The compared runs' lines under the shown one.
-    let lines: Vec<(&str, Vec<Pos2>, bool)> =
-        compared.iter().map(|(label, l, ink)| (*label, l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect(), *ink)).collect();
-    let labels = paint_compared_lines(clipped, p, area, &lines, sources, drawn);
+    let lines = compared.iter().map(|l| l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect()).enumerate().collect();
+    paint_compared_lines(clipped, p, area, lines, ink, drawn);
     // The line.
     for (k, l) in line {
         let points: Vec<Pos2> = l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect();
@@ -2183,6 +2162,7 @@ fn paint_curvature(
             clipped.add(egui::Shape::line(points.clone(), stroke));
         }
         drawn.curvature_points += points.len();
+        drawn.curve.push(points);
     }
     drawn.dashed = provisional && !line.is_empty();
     // The data's own curvature.
@@ -2200,8 +2180,6 @@ fn paint_curvature(
         clipped.circle(Pos2::new(to_x(*s), zero), r, p.sheet, Stroke::new(Line::Medium.width(), p.section(*k)));
         drawn.inflections += 1;
     }
-    // The compared runs' labels over it all.
-    paint_compared_labels(painter, p, area, &labels, drawn);
 }
 
 /// Where a side name `w` wide is centred: on its anchor's x, as near it

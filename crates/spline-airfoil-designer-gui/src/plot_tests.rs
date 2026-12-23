@@ -6,8 +6,9 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
+use crate::mixing_tests::{texts_in, tooltips_at};
 use crate::test_support::{leaves, painted_text_shapes, text_rect, wheel_event_holding};
-use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
+use crate::ui_tests::{click_at, double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -874,7 +875,7 @@ fn compared_runs_stay_in_the_trace_with_the_curve_off() {
     h.run_steps(4);
     let drawn = |h: &Harness<'static, App>| {
         let profile = &h.state().main_plot.drawn;
-        (h.state().trace.drawn.compared_lines, profile.compared.iter().flatten().map(Vec::len).sum::<usize>() > 0, profile.compared_labels.len())
+        (h.state().trace.drawn.compared.len(), profile.compared.iter().flatten().map(Vec::len).sum::<usize>() > 0, profile.compared_labels.len())
     };
     assert_eq!(drawn(&h), (4, true, 2), "a deviation and a curvature line each");
     h.state_mut().main_plot.show_curve = false;
@@ -1018,24 +1019,81 @@ fn the_left_axes_of_the_profile_and_the_trace_are_one_line() {
     }
 }
 
-/// The trace's side names stand a point clear of the tick labels, as
-/// painted, and inside the axis row. Review finding 325.
+/// The compared runs' lines in the trace have no labels, which stood on the
+/// lines: the one under the pointer says whose it is, as on the profile, its
+/// row in the log is lit, and a click there shows that run and pins no
+/// point. Review finding 321.
 #[test]
-fn the_side_names_stand_clear_of_the_tick_labels() {
+fn a_compared_line_in_the_trace_is_named_under_the_pointer() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for n in [2, 3] {
+        h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(4);
+    let trace = h.state().regions.trace.expect("the trace");
+    let named: Vec<String> = texts_in(&h, trace).into_iter().map(|t| t.0).filter(|t| t.starts_with("run ")).collect();
+    assert!(named.is_empty(), "no labels on the lines: {named:?}");
+    // In the deviation: the runs' curvatures lie on one another.
+    let area = h.state().trace.drawn.channels[0].2;
+    let mut met = vec![];
+    for across in [0.2, 0.35, 0.65, 0.8] {
+        let mut y = area.top() + 1.0;
+        while y < area.bottom() && met.len() < 2 {
+            let at = egui::pos2(area.left() + across * area.width(), y);
+            hover_at(&mut h, at);
+            if let Some(Row::Run(n)) = h.state().explorer.hovered_on_plot {
+                if met.iter().all(|(m, _)| *m != n) {
+                    met.push((n, at));
+                }
+            }
+            y += 2.0;
+        }
+    }
+    met.sort_by_key(|m| m.0);
+    assert_eq!(met.iter().map(|m| m.0).collect::<Vec<_>>(), [2, 3], "each found under the pointer");
+    let tips = tooltips_at(&mut h, met[1].1);
+    assert!(tips.iter().any(|t| t.starts_with("Run 3: ")), "{tips:?}");
+    shot(&mut h, "compared_in_the_trace");
+    click_at(&mut h, met[1].1.x, met[1].1.y);
+    assert_eq!(h.state().shown_run(), Some(3));
+    assert_eq!(h.state().probe.pinned(), None, "the click showed the run, it pinned no point");
+}
+
+/// Zoomed in as far as it goes, the trace stays where it is however far the
+/// wheel turns on, with the place under the pointer where it was. Review
+/// finding 323.
+#[test]
+fn the_wheel_at_the_deepest_zoom_leaves_the_trace_where_it_is() {
     let mut h = harness_of(1500.0, 950.0);
     fitted(&mut h, "2412", 8);
     h.run_steps(3);
-    shot(&mut h, "trace_axis_row");
-    let axis = h.state().trace.drawn.axis.expect("the axis row");
-    let ink = |t: &egui::epaint::TextShape| t.galley.mesh_bounds.translate(t.pos.to_vec2());
-    let row = painted_text_shapes(&h).filter(|t| axis.contains(text_rect(t).center()));
-    let (names, ticks): (Vec<_>, Vec<_>) = row.partition(|t| crate::trace::SIDE_NAMES.contains(&t.galley.text()));
-    assert!(names.len() == 3 && ticks.len() > 5, "{} {}", names.len(), ticks.len());
-    let ticks = ticks.iter().map(|t| ink(t).bottom()).fold(0.0, f32::max);
-    for name in names {
-        let at = ink(name);
-        assert!(at.top() >= ticks + 0.9 && at.bottom() <= axis.bottom(), "{:?} at {at:?}, the ticks to {ticks}, the row {axis:?}", name.galley.text());
+    let area = h.state().trace.drawn.channels[0].2;
+    let at = egui::pos2(area.left() + 0.3 * area.width(), area.center().y);
+    let under = |h: &Harness<'static, App>| {
+        let (lo, hi) = h.state().trace.drawn.view;
+        lo + 0.3 * (hi - lo)
+    };
+    let before = under(&h);
+    let span = |h: &Harness<'static, App>| h.state().trace.drawn.view.1 - h.state().trace.drawn.view.0;
+    let mut turns = 0;
+    while span(&h) > 1.0001e-4 {
+        wheel(&mut h, at, egui::Modifiers::NONE);
+        turns += 1;
+        assert!(turns < 200, "{}", span(&h));
     }
+    h.run_steps(2);
+    let deepest = h.state().trace.drawn.view;
+    assert!((under(&h) - before).abs() < 1e-6, "{before} {}", under(&h));
+    for _ in 0..5 {
+        wheel(&mut h, at, egui::Modifiers::NONE);
+    }
+    h.run_steps(2);
+    let view = h.state().trace.drawn.view;
+    assert!((view.0 - deepest.0).abs() < 1e-9 && (view.1 - deepest.1).abs() < 1e-9, "{deepest:?} {view:?}");
 }
 
 /// A stem, its dot and the worst one's leader are on one line, and each stem
@@ -1086,35 +1144,22 @@ fn a_missed_stem_and_its_dot_are_on_one_line() {
     assert!(missed.contains(&worst), "its leader: {worst} of {missed:?}");
 }
 
-/// Zoomed in as far as it goes, the trace stays where it is however far the
-/// wheel turns on, with the place under the pointer where it was. Review
-/// finding 323.
+/// The trace's side names stand a point clear of the tick labels, as
+/// painted, and inside the axis row. Review finding 325.
 #[test]
-fn the_wheel_at_the_deepest_zoom_leaves_the_trace_where_it_is() {
+fn the_side_names_stand_clear_of_the_tick_labels() {
     let mut h = harness_of(1500.0, 950.0);
     fitted(&mut h, "2412", 8);
     h.run_steps(3);
-    let area = h.state().trace.drawn.channels[0].2;
-    let at = egui::pos2(area.left() + 0.3 * area.width(), area.center().y);
-    let under = |h: &Harness<'static, App>| {
-        let (lo, hi) = h.state().trace.drawn.view;
-        lo + 0.3 * (hi - lo)
-    };
-    let before = under(&h);
-    let span = |h: &Harness<'static, App>| h.state().trace.drawn.view.1 - h.state().trace.drawn.view.0;
-    let mut turns = 0;
-    while span(&h) > 1.0001e-4 {
-        wheel(&mut h, at, egui::Modifiers::NONE);
-        turns += 1;
-        assert!(turns < 200, "{}", span(&h));
+    shot(&mut h, "trace_axis_row");
+    let axis = h.state().trace.drawn.axis.expect("the axis row");
+    let ink = |t: &egui::epaint::TextShape| t.galley.mesh_bounds.translate(t.pos.to_vec2());
+    let row = painted_text_shapes(&h).filter(|t| axis.contains(text_rect(t).center()));
+    let (names, ticks): (Vec<_>, Vec<_>) = row.partition(|t| crate::trace::SIDE_NAMES.contains(&t.galley.text()));
+    assert!(names.len() == 3 && ticks.len() > 5, "{} {}", names.len(), ticks.len());
+    let ticks = ticks.iter().map(|t| ink(t).bottom()).fold(0.0, f32::max);
+    for name in names {
+        let at = ink(name);
+        assert!(at.top() >= ticks + 0.9 && at.bottom() <= axis.bottom(), "{:?} at {at:?}, the ticks to {ticks}, the row {axis:?}", name.galley.text());
     }
-    h.run_steps(2);
-    let deepest = h.state().trace.drawn.view;
-    assert!((under(&h) - before).abs() < 1e-6, "{before} {}", under(&h));
-    for _ in 0..5 {
-        wheel(&mut h, at, egui::Modifiers::NONE);
-    }
-    h.run_steps(2);
-    let view = h.state().trace.drawn.view;
-    assert!((view.0 - deepest.0).abs() < 1e-9 && (view.1 - deepest.1).abs() < 1e-9, "{deepest:?} {view:?}");
 }
