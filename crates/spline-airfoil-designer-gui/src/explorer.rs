@@ -1358,15 +1358,16 @@ impl App {
         let rows = self.filtered_runs();
         drop(rows_span);
         let points_span = crate::perf::span("refresh.points");
-        // A run with nothing in a column plotted is left out: the rows
-        // plotted, their cells shared with the log's.
+        // A run with nothing in a column plotted (not used, or not measured
+        // yet) is left out: the rows plotted, their cells shared with the
+        // log's.
         let x_column = match x_axis {
             XAxis::Column(c) => Some(c),
             XAxis::Sorted => None,
         };
         let rows: Vec<(u32, crate::grid::Cells)> = rows
             .into_iter()
-            .filter(|(_, cells)| x_column.is_none_or(|c| cells[c].0 != Cell::Empty) && cells[yc].0 != Cell::Empty)
+            .filter(|(_, cells)| x_column.is_none_or(|c| !cells[c].0.is_none()) && !cells[yc].0.is_none())
             .collect();
         // A column's values along an axis: its numbers, or, where it holds
         // text (yes and no too), the place of each text in their list sorted
@@ -1461,7 +1462,9 @@ impl App {
         c.y_ticks = y_ticks;
         drop(labels_span);
         let set_span = crate::perf::span("refresh.set");
-        c.set(xy.iter().map(|p| p.1).collect(), None, self.explorer.follow.active());
+        // Added one after another by a job of several fits or as they are
+        // measured, the points leave a view the user zoomed where it is.
+        c.set(xy.iter().map(|p| p.1).collect(), None, self.explorer.follow.active() || self.measuring.is_some());
         // Runs that differ only in the setting along x are a series (a
         // sweep's), and the fits of a search are one: each is joined by a
         // line. Along a result nothing is, and the runs sorted are one line.
