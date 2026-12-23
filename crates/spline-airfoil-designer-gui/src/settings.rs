@@ -661,14 +661,17 @@ impl Settings {
         }
     }
 
-    /// The spline settings of the sidebar.
+    /// The spline settings of the sidebar. With the sections swept they are
+    /// what its steps are made of ([`combination_configs`]), each judged on
+    /// its own ([`sweep_fits`]): the step of the Sections value may be one
+    /// left out.
     pub fn spline_config(&self) -> Result<SplineConfig> {
         // An entry for every junction, or none where all are Continuity's.
         let mut junctions = self.junction_specs();
         if junctions.iter().all(|spec| *spec == self.continuity_spec()) {
             junctions.clear();
         }
-        SplineConfig {
+        let config = SplineConfig {
             degree: self.degree.value.value,
             num_control_points: self.control_points.value.value,
             num_sections: self.sections.value.value,
@@ -676,8 +679,11 @@ impl Settings {
             junction_continuity: junctions,
             bezier: self.bezier,
             split_at_corners: self.corners,
+        };
+        if self.sections.active {
+            return Ok(config);
         }
-        .validated()
+        config.validated()
     }
 
     /// The fit settings of the sidebar (the tolerance as set; the caller

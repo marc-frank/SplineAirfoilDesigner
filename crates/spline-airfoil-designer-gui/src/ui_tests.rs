@@ -24506,12 +24506,12 @@ fn an_action_that_closes_the_project_asks_while_it_is_being_saved() {
     assert_eq!((runs(&h), h.state().status.as_str()), (1, "Cancelled: the project stays open"));
 }
 
-/// Where Fit spline refuses the settings, the plan line says why, as the
-/// status line then does, and promises no fits: a sweep of the control
-/// points, and of the sections down from 2 to 1, leaves degree 2 with C3.
-/// Review finding 868.
+/// A sweep of the control points, and of the sections down from 2 to 1,
+/// with degree 2 at C3 fits the steps of one section and leaves out those
+/// of two, as it does with the sections up from 1 to 2, and the plan line
+/// says so. Review finding 868.
 #[test]
-fn the_plan_line_says_why_the_settings_are_refused() {
+fn a_sweep_to_fewer_sections_leaves_out_what_no_fit_can_have() {
     let (mut h, _) = naca_airfoils(&["2412"]);
     sweep_counts(&mut h, 10, 11);
     let sections = |s: &mut crate::settings::Settings| {
@@ -24524,12 +24524,12 @@ fn the_plan_line_says_why_the_settings_are_refused() {
         change(&mut h.state_mut().settings);
         h.run_steps(3);
     }
-    assert!(h.state().settings.spline_config().is_err(), "refused");
-    let plan = h.state().plan_line();
-    assert_eq!(plan, "C3 needs degree 3 or more. Raise the degree, or choose C2 or lower.");
+    assert_eq!((h.state().settings.degree.value.value, h.state().settings.continuity), (2, Junction::C3));
+    assert_eq!(h.state().plan_line(), "2 fits: control points 10 to 11, degree 2, sections 1 to 2, C3. 2 are left out, with too few control points for their degree and junctions or too low a degree for their continuity.");
     h.state_mut().on_fit();
-    assert_eq!(h.state().status, plan);
-    assert!(!h.state().fitting() && h.state().projects.runs().is_empty());
+    finish(&mut h);
+    let sections: Vec<(usize, usize)> = h.state().projects.runs().iter().map(|r| (r.spline_config.num_sections, r.spline_config.num_control_points)).collect();
+    assert_eq!(sections, [(1, 10), (1, 11)], "{}", h.state().status);
 }
 
 /// A filter typed character by character keeps the selected rows that the
