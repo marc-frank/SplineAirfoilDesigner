@@ -892,6 +892,15 @@ fn compared_runs_stay_in_the_trace_with_the_curve_off() {
     assert_eq!(drawn(&h), (4, true, 2));
 }
 
+/// The straight lines painted in the last frame, along or down.
+fn straight_lines(h: &Harness<'static, App>) -> Vec<[egui::Pos2; 2]> {
+    let line = |c: &egui::epaint::ClippedShape| match &c.shape {
+        egui::Shape::LineSegment { points, .. } if points[0].x == points[1].x || points[0].y == points[1].y => Some(*points),
+        _ => None,
+    };
+    h.output().shapes.iter().filter_map(line).collect()
+}
+
 /// The last step of a fit the user cancelled is judged by nothing, as a
 /// step of a running fit: with its tolerance missed, its stems are pencil
 /// inside the corridor's scale, its whiskers and its worst point are not
@@ -932,4 +941,27 @@ fn a_cancelled_step_is_not_judged_by_the_tolerance() {
     let alert = app.palette.alert;
     let red: Vec<String> = crate::ui_tests::painted_text_colors(&h).into_iter().filter(|t| t.1 == alert).map(|t| t.0).collect();
     assert!(red.is_empty(), "{red:?}");
+}
+
+/// The trace on its own tab has no line of its own under the title row's:
+/// one rule parts them, as on every tab, in both views. Review finding
+/// 388.
+#[test]
+fn one_rule_parts_the_trace_tab_from_the_title_row() {
+    let mut h = harness_of(911.0, 512.0);
+    fitted(&mut h, "2412", 8);
+    let mut mixed = crate::mixing_tests::three_mixed();
+    mixed.set_size(egui::vec2(911.0, 512.0));
+    for h in [&mut h, &mut mixed] {
+        h.run_steps(4);
+        h.state_mut().set_sheet_tab(crate::sheet::TAB_TRACE);
+        h.run_steps(3);
+        let title = h.state().regions.title;
+        let rules: Vec<f32> = straight_lines(h)
+            .into_iter()
+            .filter(|[a, b]| a.y == b.y && (a.y - title.bottom()).abs() < 2.0 && (b.x - a.x).abs() > 0.9 * title.width())
+            .map(|l| l[0].y)
+            .collect();
+        assert_eq!(rules.len(), 1, "{rules:?} about {}", title.bottom());
+    }
 }
