@@ -176,7 +176,7 @@ impl SplineConfig {
 
     /// How an outline is cut into sections for these settings.
     pub fn split(&self) -> Split {
-        Split { sections: self.num_sections, corners: self.split_at_corners, least: 0 }
+        Split { sections: self.num_sections, corners: self.split_at_corners }
     }
 
     /// The continuity set for every junction (the `num_sections - 1` the

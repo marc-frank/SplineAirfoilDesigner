@@ -95,7 +95,6 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
         if let Json::Object(fields) = &mut json {
             fields.push(("split_at_corners".into(), Json::Bool(true)));
             fields.push(("layout_sections".into(), int(a.split.sections)));
-            fields.push(("section_points".into(), int(a.split.least)));
             fields.push(("corner_junctions".into(), Json::Array(a.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
             fields.push(("layout_junctions".into(), Json::Array(a.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
         }
@@ -818,7 +817,7 @@ mod tests {
         let (c, o, a) = parse_request(&request(&config, &options, &airfoil)).unwrap();
         assert_eq!((&c, &o, &a), (&config, &options, &airfoil));
         // Cut at a corner: the worker fits the same sections and junctions.
-        let ridged = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), SplineConfig::default().split(), "saratov", "Saratov");
+        let ridged = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), SplineConfig::default().split(), 0, "saratov", "Saratov");
         let (c, _, a) = parse_request(&request(&SplineConfig::default(), &options, &ridged)).unwrap();
         assert_eq!((a.num_sections(), &a, c.split_at_corners), (3, &ridged, true));
         // Cut between two points that tie for the nose: the inserted point

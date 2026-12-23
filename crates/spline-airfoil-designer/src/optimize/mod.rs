@@ -663,7 +663,7 @@ pub(crate) mod tests {
     /// corners an airfoil is cut at.
     fn cut(points: Vec<Vec2>, config: &SplineConfig) -> AirfoilData {
         if config.split_at_corners {
-            crate::geometry::tests::cut_at_every_corner(points, config.split(), "", "")
+            crate::geometry::tests::cut_at_every_corner(points, config.split(), 0, "", "")
         } else {
             AirfoilData::new(points, config.split(), "", "", 5).unwrap()
         }
@@ -773,7 +773,7 @@ pub(crate) mod tests {
             (four.clone(), AirfoilData::new(wedge(0.005, None), four.split(), "", "", 5).unwrap(), list(&[Junction::G2, Junction::G0, Junction::G1]), list(&[Junction::C3, Junction::C0, Junction::C3])),
             // Cut at every corner, as projects written before: the ridge
             // beside the layout's junction.
-            (g3.clone(), crate::geometry::tests::cut_at_every_corner(saratov(), Split::at_corners(2, 0), "", ""), list(&[Junction::G3, Junction::G0]), list(&[Junction::C3, Junction::C0])),
+            (g3.clone(), crate::geometry::tests::cut_at_every_corner(saratov(), Split::at_corners(2), 0, "", ""), list(&[Junction::G3, Junction::G0]), list(&[Junction::C3, Junction::C0])),
         ];
         for (config, airfoil, by_varpro, by_lsq) in cases {
             for (options, expected) in [(&varpro, by_varpro), (&lsq, by_lsq)] {

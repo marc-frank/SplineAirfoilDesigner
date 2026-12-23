@@ -71,7 +71,7 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
         if let Json::Object(fields) = &mut json {
             fields.push(("split_at_corners".into(), Json::Bool(true)));
             fields.push(("layout_sections".into(), int(a.split.sections)));
-            fields.push(("section_points".into(), int(a.split.least)));
+            fields.push(("section_points".into(), int(0)));
             fields.push(("corner_junctions".into(), Json::Array(a.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
             fields.push(("layout_junctions".into(), Json::Array(a.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
         }
