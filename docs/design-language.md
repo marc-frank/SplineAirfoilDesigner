@@ -148,7 +148,8 @@ where egui's half would leave 1.5:1).
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
 | Hover | within 12 points of the curve a 9-point ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals, the deviation in chords) on one line, never wrapped, a deviation below 1e-12 chord, which is rounding, as "Deviation 0, on the curve"; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
 | The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's first corner (top right first) with nothing of the curve, the data, the other labels or a floating notice under it. With no corner free there is no key, and the tooltips of the Curvature comb and Deviation toggles end with their lines of it |
-| The marked run | a 9-point ink dot ringed in the sheet colour |
+| Selected runs (the runs chart) | a 9-point pencil ring |
+| The shown run (the runs chart) | an 11-point ink ring |
 | Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed. In the framed charts (the report's, the runs chart, the load window's preview) a tick label that would overlap one already drawn on its axis is left out (major labels first), a label at an end of the plot area reaches past it by half its size where the margin inside the box holds that (at the left the y axis's labels leave it 5 points), and a log axis with a power of ten in view has its grid lines at powers of ten alone. It labels them, their multiples 2 and 5 too while fewer than two powers have room for their labels, and every multiple where none has. It has one style of label: where any label in view takes the exponent form, written as the app writes its numbers ("1e-05"), all do ("1e-04", not "0.0001"). So has a linear axis, the profile's too: the decimals of its steps while the largest label at a major tick takes at most nine digits, else an exponent for all (`axes::linear_labels`) |
 
 Sky and earth on a plot mean only the sections (the comb, the curvature
@@ -1204,7 +1205,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   unsaved; "No project"); the tokens, then the filter field, then the
   "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
   "Invert": raised while on, and a "Not" token leads the row); the count
-  in pencil, "37 of 12,407 runs" (the "of" part while a filter is set),
+  in pencil, in Rows and Columns "37 of 12,400 airfoils, 12,407 runs", in
+  the Chart "37 of 12,407 runs" (the "of" part while a filter is set),
   ", 12 need attention" in alert (the rows F8 stops at, those inside
   closed rows too, their kinds in the tooltip: "12 need attention: 9
   missed their tolerance, 3 did not converge. F8 goes to the next."; the
@@ -1212,7 +1214,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   F8 does), ", 3 selected" from two, the whole count saying in its tooltip
   what each part counts; [Rows | Columns | Chart], kept, each segment its
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
-  Load settings, Delete and Copy; and, 8 apart at the right end, the
+  Align, Load settings, Delete and Copy; and, 8 apart at the right end, the
   chevron that hides the log ("Hide the run log
   (Ctrl+Shift+E)"). Tooltips say what the icon does with its key, the detail
   after it ("Delete selected (Delete). Edit > Restore undoes this."). The filter
@@ -1870,8 +1872,9 @@ are filled.
 - **Three lines are the message log** (`Glyph::Messages`), at the status
   line's right.
 - **A plus adds, the bin removes** (`Glyph::Plus`, `Delete`): an airfoil
-  to and from the mix (the Mixing view's table: its bar row and its
-  rows), the bin as it deletes a run in the log. **A padlock locks** (`Lock`) a weight of the mix, an icon toggle
+  to and from the mix (the mix column's Airfoils group: its head and its
+  rows) and a mix to and from the list of the mixes (New mix and Delete
+  mix in its bar row), the bin as it deletes a run in the log. **A padlock locks** (`Lock`) a weight of the mix, an icon toggle
   raised while on; **an equals sign** (`Equal`) gives the unlocked weights
   equal shares (the mix column's Weights head).
 - Text symbols are limited to → (from one value to the next), Greek
