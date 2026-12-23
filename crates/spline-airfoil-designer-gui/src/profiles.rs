@@ -69,18 +69,18 @@ pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
     let inset = size::PROFILE_INSET;
     let [w, h] = size::PROFILE;
     let room = egui::vec2(w - 2.0 * inset, h - 2.0 * inset);
-    fitted(coordinates, room).into_iter().map(|q| q + egui::vec2(inset, inset)).collect()
+    fitted(coordinates, room, size::PROFILE_STRETCH).into_iter().map(|q| q + egui::vec2(inset, inset)).collect()
 }
 
 /// An outline transformed so its chord ([`Chord`]) runs from the leading
 /// edge to the trailing edge left to right (one without a chord, an arc,
-/// as it lies), up stretched by `PROFILE_STRETCH`, and scaled as large as
+/// as it lies), up stretched by `stretch`, and scaled as large as
 /// fits in `room`: the largest scale at which both its width and its height
 /// fit, whatever reaches farthest (the nose, a cambered side, a spike).
 /// From the room's left, its height centred; simplified. Points from the
 /// room's top left; the log's profiles and the New NACA airfoil dialog's.
-pub fn fitted(coordinates: &[Vec2], room: egui::Vec2) -> Vec<Pos2> {
-    let points = on_chord(coordinates);
+pub fn fitted(coordinates: &[Vec2], room: egui::Vec2, stretch: f32) -> Vec<Pos2> {
+    let points = on_chord(coordinates, stretch);
     let Some(first) = points.first() else { return points };
     let (low, high) = points.iter().fold((*first, *first), |(l, h), q| (l.min(*q), h.max(*q)));
     let span = high - low;
@@ -93,12 +93,12 @@ pub fn fitted(coordinates: &[Vec2], room: egui::Vec2) -> Vec<Pos2> {
 }
 
 /// The points of an outline on a chord from (0, 0) to (1, 0), up stretched
-/// by `PROFILE_STRETCH`, y down; without a chord, as they lie from the
+/// by `stretch`, y down; without a chord, as they lie from the
 /// first, in shares of their size. None where they are all in one place.
-fn on_chord(coordinates: &[Vec2]) -> Vec<Pos2> {
+fn on_chord(coordinates: &[Vec2], stretch: f32) -> Vec<Pos2> {
     let Some(&first) = coordinates.first() else { return Vec::new() };
     let chord = Chord::of(coordinates).unwrap_or_else(|| Chord { leading: first, trailing: first + Vec2::new(outline_size(coordinates), 0.0) });
-    let place = |q: &Vec2| egui::pos2(chord.along(*q) as f32, -(chord.across(*q) as f32) * size::PROFILE_STRETCH);
+    let place = |q: &Vec2| egui::pos2(chord.along(*q) as f32, -(chord.across(*q) as f32) * stretch);
     coordinates.iter().map(place).filter(|q| q.x.is_finite() && q.y.is_finite()).collect()
 }
 
