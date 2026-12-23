@@ -470,24 +470,20 @@ pub struct Split {
     /// A junction that sits on a corner of the data is a corner: joined
     /// with G0.
     pub corners: bool,
-    /// Of an airfoil of a project written while corners cut the outline
-    /// themselves: the points a section beside a corner had to have. 0 for
-    /// a cut of now, which this does not change.
-    pub least: usize,
 }
 
 impl Split {
     /// The layout of a section count, its junctions on corners of the data
-    /// as corners. (`least`: of projects written before, else 0.)
-    pub fn at_corners(sections: usize, least: usize) -> Self {
-        Split { sections, corners: true, least }
+    /// as corners.
+    pub fn at_corners(sections: usize) -> Self {
+        Split { sections, corners: true }
     }
 }
 
 impl From<usize> for Split {
     /// The layout of a section count alone.
     fn from(sections: usize) -> Self {
-        Split { sections, corners: false, least: 0 }
+        Split { sections, corners: false }
     }
 }
 
@@ -1030,12 +1026,12 @@ pub(crate) mod tests {
     /// as projects written while corners cut the outline themselves keep
     /// theirs. A layout junction gave way to the nearest corner (the first
     /// of two as near) within two points of it, or so near that the section
-    /// between them would have had fewer than `split.least` points; every
-    /// other corner was one section more.
-    pub fn cut_at_every_corner(points: Vec<Vec2>, split: Split, filename: &str, name: &str) -> AirfoilData {
+    /// between them would have had fewer than `least` points; every other
+    /// corner was one section more.
+    pub fn cut_at_every_corner(points: Vec<Vec2>, split: Split, least: usize, filename: &str, name: &str) -> AirfoilData {
         let found = clear_corners(&points, None);
         let (_, layout) = split_by(&points, split.sections, Ties::First).unwrap();
-        let gives_way = |distance: usize| distance <= 2 || distance + 1 < split.least;
+        let gives_way = |distance: usize| distance <= 2 || distance + 1 < least;
         let mut seams: std::collections::BTreeMap<usize, Seam> = found.iter().map(|&c| (c, Seam { corner: true, layout: None })).collect();
         for (k, place) in layout.iter().enumerate() {
             let Place::Point(j) = *place else { unreachable!("the first of tied points") };
@@ -1114,7 +1110,7 @@ pub(crate) mod tests {
     #[test]
     fn a_junction_on_a_corner_is_a_corner() {
         let cut = |pts: &[Vec2], sections: usize| {
-            let (s, j, seams) = cut_into_sections(pts, Split::at_corners(sections, 0), None).unwrap();
+            let (s, j, seams) = cut_into_sections(pts, Split::at_corners(sections), None).unwrap();
             assert_eq!((s.len(), seams.len()), (sections, sections - 1));
             assert!(s.windows(2).all(|w| w[0].last() == w[1].first()));
             // The junctions of the count, each the layout's own.
@@ -1182,7 +1178,7 @@ pub(crate) mod tests {
         for points in [naca, wedge(0.005, None), wedge(0.005, Some(0.75)), diamond(), saratov(), cut_nose()] {
             let outline = Outline { coordinates: points.clone(), filename: "f".into(), name: "n".into(), precision: 5 };
             for sections in 1..=6 {
-                for split in [Split::from(sections), Split::at_corners(sections, 0)] {
+                for split in [Split::from(sections), Split::at_corners(sections)] {
                     let a = outline.cut(split).unwrap();
                     assert_eq!(a.outline(), outline);
                     assert_eq!(outline.with_cut(&a.cut(), split).unwrap(), a, "{sections} {split:?}");
@@ -1191,7 +1187,7 @@ pub(crate) mod tests {
                 }
             }
             for sections in 1..=4 {
-                let legacy = cut_at_every_corner(points.clone(), Split::at_corners(sections, 0), "f", "n");
+                let legacy = cut_at_every_corner(points.clone(), Split::at_corners(sections), 0, "f", "n");
                 assert_eq!(outline.with_cut(&legacy.cut(), legacy.split).unwrap(), legacy, "{sections}");
                 let config = SplineConfig { num_sections: sections, ..Default::default() };
                 assert_eq!(legacy.cut().check(&points, &config), Ok(()), "{sections}");
@@ -1339,7 +1335,7 @@ pub(crate) mod tests {
             assert_eq!(s.iter().map(Vec::len).sum::<usize>(), n + shared, "{count}");
             // A cut with an inserted junction is taken as it is.
             let outline = a.outline();
-            for split in [Split::from(count), Split::at_corners(count, 0)] {
+            for split in [Split::from(count), Split::at_corners(count)] {
                 let cut = outline.cut(split).unwrap();
                 assert_eq!(outline.with_cut(&cut.cut(), split).unwrap(), cut, "{count}");
                 let config = SplineConfig { num_sections: count, split_at_corners: split.corners, ..Default::default() };
@@ -1427,13 +1423,13 @@ pub(crate) mod tests {
     /// corner.
     #[test]
     fn airfoils_keep_their_cut() {
-        let a = AirfoilData::new(wedge(0.005, None), Split::at_corners(4, 0), "wedge", "Wedge", 5).unwrap();
-        assert_eq!((a.num_sections(), a.split), (4, Split::at_corners(4, 0)));
+        let a = AirfoilData::new(wedge(0.005, None), Split::at_corners(4), "wedge", "Wedge", 5).unwrap();
+        assert_eq!((a.num_sections(), a.split), (4, Split::at_corners(4)));
         assert_eq!(a.at_corner(), [false, true, true, false]);
         assert_eq!(a.sections.iter().map(Vec::len).sum::<usize>(), 401 + 3);
         let plain = a.resplit(4).unwrap();
         assert_eq!((plain.num_sections(), plain.split, plain.at_corner()), (4, Split::from(4), vec![false; 4]));
-        assert_eq!(a.resplit(Split::at_corners(1, 0)).unwrap().num_sections(), 1);
+        assert_eq!(a.resplit(Split::at_corners(1)).unwrap().num_sections(), 1);
     }
 
     /// A point's side is where the outline is cut into its sides: before

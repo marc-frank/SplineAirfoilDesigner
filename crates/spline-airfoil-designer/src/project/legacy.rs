@@ -599,7 +599,7 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
         if !fits {
             return Err(part.error(crate::i18n::t("core-json-corners-layout")));
         }
-        (seams, Split::at_corners(layout_sections, part.count_or("section_points", 0)?))
+        (seams, Split::at_corners(layout_sections))
     } else {
         let seams = (0..junctions.len()).map(|k| Seam { corner: false, layout: Some(k) }).collect();
         (seams, Split::from(junctions.len() + 1))
@@ -1761,7 +1761,7 @@ mod tests {
         assert!(config.split_at_corners);
         // An airfoil cut at a corner behind its nose, as projects of before
         // keep theirs: it stays as it is kept.
-        let cut = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), Split::at_corners(4, 7), "saratov", "Saratov");
+        let cut = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), Split::at_corners(4), 7, "saratov", "Saratov");
         assert_eq!(cut.seams[2], Seam { corner: true, layout: Some(2) });
         let mut p = project();
         p.airfoils[0].data = cut.clone();
@@ -1769,7 +1769,7 @@ mod tests {
         let text = project_text(&p);
         let loaded = parse_project(&text).unwrap().project;
         assert_eq!((&loaded.airfoils[0].data, &loaded.runs[0].spline_config), (&cut, &config));
-        assert_eq!(loaded.airfoils[0].data.split, Split::at_corners(4, 7));
+        assert_eq!(loaded.airfoils[0].data.split, Split::at_corners(4));
         // Cut by the count alone, with settings that leave corners alone:
         // the junction indices and no other keys.
         let plain = SplineConfig { split_at_corners: false, ..config.clone() };
@@ -1789,6 +1789,11 @@ mod tests {
             parse_project(&json.to_string())
         };
         assert_eq!(json(&|_| {}).unwrap().project.airfoils[0].data, cut);
+        // The points a section beside a corner had to have are not read: the
+        // junctions are given.
+        for points in [serde_json::json!(7), serde_json::json!("seven")] {
+            assert_eq!(json(&|a| a["section_points"] = points.clone()).unwrap().project.airfoils[0].data, cut);
+        }
         let wrong: [&dyn Fn(&mut serde_json::Value); 5] = [
             &|a| a["corner_junctions"] = serde_json::json!([false, false]),
             &|a| a["layout_junctions"] = serde_json::json!([0, 1, 1]),
