@@ -555,8 +555,8 @@ pub fn to_dxf(curves: &[BSpline], scale: f64, layer: &str, units: Units) -> Resu
     Ok(d.lines.join("\n") + "\n")
 }
 
-/// Arc length of a curve between `a` and `b` (its domain by default) by
-/// 16-point Gauss-Legendre quadrature on every knot span.
+/// Arc length of a curve over its domain, by 16-point
+/// Gauss-Legendre quadrature on every knot span.
 pub fn arc_length(curve: &BSpline) -> f64 {
     let (lo, hi) = curve.domain();
     let mut breaks: Vec<f64> = curve.knots.iter().copied().filter(|&k| k > lo && k < hi).collect();
