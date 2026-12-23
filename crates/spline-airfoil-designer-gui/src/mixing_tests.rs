@@ -1333,7 +1333,7 @@ fn the_spline_dropdown_is_not_cut() {
                 assert_eq!(painted.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), [text, count], "{language:?} at zoom {zoom}");
                 let (text, count) = (painted[0].1, painted[1].1);
                 assert!(row.contains_rect(count.shrink(0.5)) && text.right() + crate::theme::size::LABEL_GAP <= count.left() + 0.5, "{row:?} {text:?} {count:?}");
-                assert!((row.right() - count.right() - (text.left() - row.left())).abs() < 1.0, "the count at the right edge: {row:?} {count:?}");
+                assert!((row.right() - count.right() - crate::theme::size::CELL_PADDING).abs() < 1.0, "the count at the right edge: {row:?} {count:?}");
             }
             if zoom == 1.0 {
                 shot(&mut h, &format!("mixing_spline_open_{}", language.value()));
