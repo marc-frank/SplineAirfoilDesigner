@@ -111,10 +111,14 @@ runlog-either-both = { $runs } other { $runs ->
        *[other] searches
     } go either way.
 runlog-removed = Removed { $what } from the project. Edit > Restore deleted runs brings them back.
-runlog-deleted-runs = Deleted { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    }. Edit > Restore deleted runs brings them back.
+runlog-deleted-runs = Deleted { $runs } runs. Edit > Restore deleted runs brings them back.
+# One run, or one search with its runs, by its number and its airfoil's name.
+runlog-deleted-run = Deleted run { $number } of { $name }. Edit > Restore deleted runs brings them back.
+runlog-deleted-search = Deleted { $runs ->
+        [0] search { $number }
+        [one] search { $number } and its run { $run }
+       *[other] search { $number } and its { $runs } runs
+    } of { $name }. Edit > Restore deleted runs brings them back.
 runlog-deleted-runs-searches = Deleted { $runs } { $runs ->
         [one] run
        *[other] runs

@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
-use crate::ui_tests::{click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
+use crate::ui_tests::{answer, click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -210,7 +210,7 @@ fn a_legend_popover_leaves_the_window_s_other_keys() {
     key(&mut h, egui::Key::Delete, NONE);
     h.run_steps(2);
     match &h.state().dialog {
-        Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 from the project?"), "{}", c.message),
+        Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 of naca2412?"), "{}", c.message),
         _ => panic!("Delete asks"),
     }
     assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the popover stays open");
@@ -465,18 +465,32 @@ fn keys_with_a_row_menu_open_leave_the_log_alone() {
     assert_eq!(h.state().projects.runs().len(), 3, "no run was deleted");
 }
 
-/// The question before one run is deleted names it. Review finding 85.
+/// The question before one run is deleted names it and its airfoil, and so
+/// do its button and the status after, also where another airfoil is on
+/// screen. Several are counted. Review findings 85 and 600.
 #[test]
 fn the_question_before_one_run_is_deleted_names_it() {
     let mut h = three_fits();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
     h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
     h.run_steps(2);
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     match &h.state().dialog {
-        Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 from the project?"), "{}", c.message),
+        Some(Dialog::Confirm(c)) => {
+            assert!(c.message.starts_with("Delete run 2 of naca2412? "), "{}", c.message);
+            assert_eq!((c.title.as_str(), c.accept.label.as_str()), ("Delete run", "Delete run 2"));
+        }
         _ => panic!("Delete asks"),
     }
+    answer(&mut h, "Delete run 2");
+    assert_eq!(h.state().status, "Deleted run 2 of naca2412. Edit > Restore deleted runs brings them back.");
+    h.state_mut().projects.selected = [Row::Run(1), Row::Run(3)].into_iter().collect();
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    answer(&mut h, "Delete 2 runs");
+    assert_eq!(h.state().status, "Deleted 2 runs. Edit > Restore deleted runs brings them back.");
 }
 
 /// Selected runs that a filter hides drop out of the selection, so no

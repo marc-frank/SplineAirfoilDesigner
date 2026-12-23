@@ -111,10 +111,14 @@ runlog-either-both = { $runs ->
        *[other] { $searches } Toleranzsuchen
     } werden in beiden Fällen gelöscht.
 runlog-removed = { $what } aus dem Projekt entfernt. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-runlog-deleted-runs = { $runs ->
-        [one] { $runs } Lauf
-       *[other] { $runs } Läufe
-    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-deleted-runs = { $runs } Läufe gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+# Ein Lauf oder eine Suche mit ihren Läufen, mit Nummer und Name des Profils.
+runlog-deleted-run = Lauf { $number } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-deleted-search = { $runs ->
+        [0] Suche { $number }
+        [one] Suche { $number } und ihr Lauf { $run }
+       *[other] Suche { $number } und ihre { $runs } Läufe
+    } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 runlog-deleted-runs-searches = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe

@@ -24,7 +24,6 @@ use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
 use crate::dialogs::{CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread};
-use crate::explorer::Row;
 use crate::i18n::{self, clause, count, FluentValue};
 
 /// A message of `id` with its arguments, in the active language.
@@ -2572,25 +2571,23 @@ impl App {
             // row stands for its fits, and the search goes with them.
             let (r, n) = (removal.other_runs, removal.other_searches);
             let (runs, searches) = (plain(r), plain(n));
-            // One run alone is named, so that the question says which.
-            let one = if (r, n) == (1, 0) {
-                self.projects.selected.iter().find_map(|row| if let Row::Run(number) = row { Some(*number) } else { None })
-            } else {
-                None
-            };
-            let (title, message, button) = match (r, n) {
-                (0, 0) => return,
-                (0, _) => (
+            // One alone is named, so that the question says which.
+            let one = self.only_one(&self.projects.selected);
+            let (title, message, button) = match (one, r, n) {
+                (None, 0, 0) => return,
+                (Some(one), ..) => (
+                    tf(one.id("actions-delete-runs-title", "actions-delete-searches-title"), &[("count", plain(1))]),
+                    one.said("actions-delete-run-question", "actions-delete-search-question"),
+                    one.said("actions-delete-run-button", "actions-delete-search-button"),
+                ),
+                (None, 0, _) => (
                     tf("actions-delete-searches-title", &[("count", searches.clone())]),
                     tf("actions-delete-searches-question", &[("searches", searches.clone())]),
                     tf("actions-delete-searches-button", &[("count", searches)]),
                 ),
-                (_, 0) => (
+                (None, _, 0) => (
                     tf("actions-delete-runs-title", &[("count", runs.clone())]),
-                    match one {
-                        Some(number) => tf("actions-delete-run-question", &[("run", number.into())]),
-                        None => tf("actions-delete-runs-question", &[("runs", runs.clone())]),
-                    },
+                    tf("actions-delete-runs-question", &[("runs", runs.clone())]),
                     tf("actions-delete-runs-button", &[("count", runs)]),
                 ),
                 _ => (
@@ -2884,7 +2881,8 @@ mod i18n_tests {
     }
 
     /// The questions before rows go, as they were said before their texts
-    /// were messages.
+    /// were messages. One run or one search alone is named instead of counted
+    /// ([`crate::explorer::One`]).
     #[test]
     fn delete_and_remove_questions_keep_their_english() {
         let _en = ThreadLocale::new(Locale::En);
@@ -2895,14 +2893,14 @@ mod i18n_tests {
                 let searches = if n == 1 { "1 tolerance search".to_string() } else { format!("{n} tolerance searches") };
                 let (runs_v, searches_v) = (plain(r), plain(n));
                 match (r, n) {
-                    (0, 0) => {}
+                    (0, 0) | (0, 1) | (1, 0) => {}
                     (0, _) => {
-                        assert_eq!(tf("actions-delete-searches-title", &[("count", searches_v.clone())]), format!("Delete tolerance search{}", if n == 1 { "" } else { "es" }));
+                        assert_eq!(tf("actions-delete-searches-title", &[("count", searches_v.clone())]), "Delete tolerance searches");
                         assert_eq!(tf("actions-delete-searches-question", &[("searches", searches_v.clone())]), format!("Delete {searches} from the project?"));
                         assert_eq!(tf("actions-delete-searches-button", &[("count", searches_v)]), format!("Delete {searches}"));
                     }
                     (_, 0) => {
-                        assert_eq!(tf("actions-delete-runs-title", &[("count", runs_v.clone())]), format!("Delete run{}", plural(r)));
+                        assert_eq!(tf("actions-delete-runs-title", &[("count", runs_v.clone())]), "Delete runs");
                         assert_eq!(tf("actions-delete-runs-question", &[("runs", runs_v.clone())]), format!("Delete {runs} from the project?"));
                         assert_eq!(tf("actions-delete-runs-button", &[("count", runs_v)]), format!("Delete {runs}"));
                     }

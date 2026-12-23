@@ -190,15 +190,15 @@ actions-delete-runs-or-airfoils-title = { $count ->
         [one] Delete runs or airfoil
        *[other] Delete runs or airfoils
     }
-actions-delete-runs-question = Delete { $runs ->
-        [one] { $runs } run
-       *[other] { $runs } runs
-    } from the project?
-actions-delete-run-question = Delete run { $run } from the project?
-actions-delete-searches-question = Delete { $searches ->
-        [one] 1 tolerance search
-       *[other] { $searches } tolerance searches
-    } from the project?
+actions-delete-runs-question = Delete { $runs } runs from the project?
+actions-delete-run-question = Delete run { $number } of { $name }?
+actions-delete-run-button = Delete run { $number }
+actions-delete-searches-question = Delete { $searches } tolerance searches from the project?
+actions-delete-search-question = Delete { $runs ->
+        [0] search { $number }
+        [one] search { $number } and its run { $run }
+       *[other] search { $number } and its { $runs } runs
+    } of { $name }?
 actions-delete-runs-and-searches-question = Delete { $runs ->
         [one] { $runs } run
        *[other] { $runs } runs
@@ -210,10 +210,8 @@ actions-delete-runs-button = Delete { $count ->
         [one] { $count } run
        *[other] { $count } runs
     }
-actions-delete-searches-button = Delete { $count ->
-        [one] 1 tolerance search
-       *[other] { $count } tolerance searches
-    }
+actions-delete-searches-button = Delete { $count } tolerance searches
+actions-delete-search-button = Delete search { $number }
 
 ## Saving and exporting
 

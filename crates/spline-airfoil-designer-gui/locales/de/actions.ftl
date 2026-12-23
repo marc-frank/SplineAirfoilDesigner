@@ -187,15 +187,15 @@ actions-delete-runs-or-airfoils-title = { $count ->
         [one] Läufe löschen oder Profil entfernen
        *[other] Läufe löschen oder Profile entfernen
     }
-actions-delete-runs-question = { $runs ->
-        [one] { $runs } Lauf
-       *[other] { $runs } Läufe
-    } aus dem Projekt löschen?
-actions-delete-run-question = Lauf { $run } aus dem Projekt löschen?
-actions-delete-searches-question = { $searches ->
-        [one] 1 Toleranzsuche
-       *[other] { $searches } Toleranzsuchen
-    } aus dem Projekt löschen?
+actions-delete-runs-question = { $runs } Läufe aus dem Projekt löschen?
+actions-delete-run-question = Lauf { $number } von { $name } löschen?
+actions-delete-run-button = Lauf { $number } löschen
+actions-delete-searches-question = { $searches } Toleranzsuchen aus dem Projekt löschen?
+actions-delete-search-question = { $runs ->
+        [0] Suche { $number }
+        [one] Suche { $number } und ihren Lauf { $run }
+       *[other] Suche { $number } und ihre { $runs } Läufe
+    } von { $name } löschen?
 actions-delete-runs-and-searches-question = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
@@ -207,10 +207,8 @@ actions-delete-runs-button = { $count ->
         [one] { $count } Lauf löschen
        *[other] { $count } Läufe löschen
     }
-actions-delete-searches-button = { $count ->
-        [one] 1 Toleranzsuche löschen
-       *[other] { $count } Toleranzsuchen löschen
-    }
+actions-delete-searches-button = { $count } Toleranzsuchen löschen
+actions-delete-search-button = Suche { $number } löschen
 
 ## Speichern und Exportieren
 
