@@ -502,8 +502,7 @@ impl ProjectFile {
     /// update replaces, which would no longer be theirs; a new name or a
     /// lock, which keep the points, keeps them), or where `sources` name
     /// the run itself (a mix is made of fits that are there before it).
-    /// The reason is a sentence in the active language, for the button
-    /// that would update it.
+    /// The reason, in the active language, is worded to follow a colon.
     pub fn mix_update_refusal(&self, number: u32, outline: &Outline, sources: &[MixSource]) -> Option<String> {
         let Some(run) = self.run(number) else {
             return Some(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())]));
@@ -512,7 +511,7 @@ impl ProjectFile {
             return Some(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())]));
         }
         let Some(airfoil) = self.airfoil(run.airfoil) else {
-            return Some(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())]));
+            return Some(crate::i18n::clause(&crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])));
         };
         let others = self.runs_of(run.airfoil).any(|r| r.number != number) || self.searches.iter().any(|s| s.airfoil == run.airfoil);
         if others && airfoil.outline.coordinates != outline.coordinates {

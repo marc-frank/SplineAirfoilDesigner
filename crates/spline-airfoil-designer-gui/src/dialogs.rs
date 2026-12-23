@@ -2023,7 +2023,7 @@ impl App {
             }
             (_, Some(Err(e))) => {
                 update.download = None;
-                update.failed = Some(Failure::Download(i18n::tf("dialogs-download-failed", &[("reason", e.to_string().into())])));
+                update.failed = Some(Failure::Download(i18n::tf("dialogs-download-failed", &[("reason", i18n::clause(&e).into())])));
                 true
             }
             (Answer::Accept, _) => match &update.failed {

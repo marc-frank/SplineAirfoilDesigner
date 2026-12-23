@@ -2498,7 +2498,7 @@ fn a_mix_that_stays_is_changed_as_a_new_one() {
     assert_eq!(h.state().projects.run(number), Some(&run));
     let app = h.state();
     let added = app.projects.airfoil_name(app.mix.entry.unwrap().airfoil);
-    assert_eq!(app.status, format!("Added {added} to the project as run {second}. Run {number} stays as it was: {name} is being fitted"));
+    assert_eq!(app.status, format!("Added {added} to the project as run {second}. Run {number} stays as it was: {name} is being fitted."));
     finish(&mut h);
     // Fitted: its outline is no longer only the mix's.
     h.state_mut().adjust_mix(number);
@@ -2779,7 +2779,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     let copy = h.state().mix.entry.unwrap().run;
     assert_ne!(copy, number);
     assert_eq!((name_of(&h, copy), &h.state().projects.run(copy).unwrap().mix), (blend.clone(), &run.mix));
-    assert_eq!(h.state().status, format!("Added {blend} to the project as run {copy}. Run {number} stays as it was: Tip is being fitted"));
+    assert_eq!(h.state().status, format!("Added {blend} to the project as run {copy}. Run {number} stays as it was: Tip is being fitted."));
     finish(&mut h);
 }
 
@@ -4224,17 +4224,17 @@ fn undo_destroys_nothing_made_since() {
     let fitted = *kept.0.last().unwrap();
     undo_key(&mut h, true);
     assert_eq!(holds(h.state()), kept);
-    assert_eq!(h.state().status, format!("Not undone: {name} has other runs now."));
+    assert_eq!(h.state().status, format!("Not undone: {name} has other runs now"));
     // The step before it is next; again, there is nothing to put back.
     assert_eq!(h.state().mix_undo_text(), "&Undo add naca2412");
     undo_key(&mut h, false);
-    assert_eq!(h.state().status, format!("Not redone: Run {number} is in the project already."));
+    assert_eq!(h.state().status, format!("Not redone: run {number} is in the project already"));
     assert_eq!((holds(h.state()), stored(&mut h).0), (kept.clone(), number));
     // The fit deleted: it can still be restored, so its airfoil stays.
     h.state_mut().projects.selected = [Row::Run(fitted)].into();
     h.state_mut().delete_selected_runs();
     undo_key(&mut h, true);
-    assert_eq!(h.state().status, format!("Not undone: Edit > Restore deleted runs can still bring back runs of {name}."));
+    assert_eq!(h.state().status, format!("Not undone: Edit > Restore deleted runs can still bring back runs of {name}"));
     h.state_mut().restore_deleted_runs();
     assert_eq!(holds(h.state()), kept);
     undo_key(&mut h, false);
@@ -4244,9 +4244,9 @@ fn undo_destroys_nothing_made_since() {
     h.state_mut().remove_selected_airfoils();
     let without = holds(h.state());
     undo_key(&mut h, true);
-    assert_eq!(h.state().status, format!("Not undone: Run {number} is no longer in the project."));
+    assert_eq!(h.state().status, format!("Not undone: run {number} is no longer in the project"));
     undo_key(&mut h, false);
-    assert_eq!(h.state().status, format!("Not redone: Edit > Restore deleted runs can still bring back runs of {name}."));
+    assert_eq!(h.state().status, format!("Not redone: Edit > Restore deleted runs can still bring back runs of {name}"));
     assert_eq!(holds(h.state()), without);
     h.state_mut().restore_deleted_runs();
     assert_eq!(holds(h.state()), kept);

@@ -124,24 +124,25 @@ core-mix-message = { $count ->
    *[other] Aus { $count } Anpassungen nach Gewicht gemischt.
 }
 # Warum eine gespeicherte Mischung nicht an ihrer Stelle aktualisiert
-# werden kann (Mischung aktualisieren); $run ist die Nummer des
+# werden kann (Mischung aktualisieren), ein Grund, der einem Doppelpunkt
+# folgt, wie die zum Rückgängigmachen unten; $run ist die Nummer des
 # Mischungslaufs, $airfoil der Name des Mischungsprofils.
-core-mix-update-gone = Lauf { $run } ist nicht mehr im Projekt.
-core-mix-update-not-mix = Lauf { $run } ist keine Mischung.
-core-mix-update-other-runs = { $airfoil } hat neben seiner Mischung weitere Läufe, angepasst an die Kontur, die das Aktualisieren der Mischung ersetzen würde.
-core-mix-update-own-source = Eine Mischung kann nicht eine ihrer eigenen Quellen sein.
+core-mix-update-gone = Lauf { $run } ist nicht mehr im Projekt
+core-mix-update-not-mix = Lauf { $run } ist keine Mischung
+core-mix-update-other-runs = { $airfoil } hat neben seiner Mischung weitere Läufe, angepasst an die Kontur, die das Aktualisieren der Mischung ersetzen würde
+core-mix-update-own-source = Eine Mischung kann nicht eine ihrer eigenen Quellen sein
 # Warum sich das Speichern einer Mischung nicht rückgängig machen oder
 # wiederholen lässt (Rückgängig im Mischen); $run ist die Nummer des
 # Mischungslaufs, $airfoil der Name eines Profils.
-core-mix-step-there = Lauf { $run } ist bereits im Projekt.
-core-mix-step-changed = Lauf { $run } wurde seitdem geändert.
-core-mix-step-airfoil-there = { $airfoil } ist bereits im Projekt.
-core-mix-step-airfoil-gone = { $airfoil } ist nicht mehr im Projekt.
-core-mix-step-airfoil-changed = { $airfoil } wurde seitdem geändert.
-core-mix-step-other-runs = { $airfoil } hat jetzt weitere Läufe.
-core-mix-step-name = Ein anderes Profil heißt jetzt { $airfoil }.
+core-mix-step-there = Lauf { $run } ist bereits im Projekt
+core-mix-step-changed = Lauf { $run } wurde seitdem geändert
+core-mix-step-airfoil-there = { $airfoil } ist bereits im Projekt
+core-mix-step-airfoil-gone = { $airfoil } ist nicht mehr im Projekt
+core-mix-step-airfoil-changed = { $airfoil } wurde seitdem geändert
+core-mix-step-other-runs = { $airfoil } hat jetzt weitere Läufe
+core-mix-step-name = Ein anderes Profil heißt jetzt { $airfoil }
 # $airfoil ist der Name der anderen Mischung.
-core-mix-step-source = Lauf { $run } ist eine Quelle der Mischung { $airfoil }.
+core-mix-step-source = Lauf { $run } ist eine Quelle der Mischung { $airfoil }
 
 ## Der Anpassungsbericht (analysis.rs)
 

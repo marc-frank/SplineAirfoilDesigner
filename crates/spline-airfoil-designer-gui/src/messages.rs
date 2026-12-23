@@ -348,24 +348,6 @@ fn message_row(ui: &mut Ui, p: &Palette, m: &Message, width: f32, time_width: f3
     label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} {}", m.time, m.text)));
 }
 
-/// A part of a message that follows a name: its first letter lower case
-/// where its first word is a plain word ("No coordinates" becomes "no
-/// coordinates"; "RMS", "C:\data" and "e387" stay). The window says such
-/// parts through `i18n::clause`, whose English is this rule; kept for the
-/// test that holds the rule.
-#[cfg(test)]
-pub fn lower_first(text: &str) -> String {
-    let word = text.split(' ').next().unwrap_or("").trim_end_matches([',', ';', ':']);
-    let mut letters = word.chars();
-    let plain = letters.next().is_some_and(char::is_uppercase) && word.len() > 1 && letters.all(char::is_lowercase);
-    if plain {
-        let mut chars = text.chars();
-        chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
-    } else {
-        text.to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,14 +417,5 @@ mod tests {
         m.add("e912.dat: keine Koordinaten", Kind::Error);
         assert!(m.text(false).contains("\tFehler\te912.dat: keine Koordinaten\n"), "{}", m.text(false));
         assert!(m.text(false).contains("\tProblem\tLauf 3 ist auffällig\n"), "{}", m.text(false));
-    }
-
-    #[test]
-    fn a_name_is_followed_by_lower_case() {
-        assert_eq!(lower_first("No coordinates found in the file"), "no coordinates found in the file");
-        assert_eq!(lower_first("RMS deviation"), "RMS deviation");
-        assert_eq!(lower_first(r"C:\data\e387.dat is read-only"), r"C:\data\e387.dat is read-only");
-        assert_eq!(lower_first("Airfoil 1 (naca2412), run 2"), "airfoil 1 (naca2412), run 2");
-        assert_eq!(lower_first(""), "");
     }
 }

@@ -121,23 +121,24 @@ core-mix-message = { $count ->
     [one] Mixed from 1 fit by weight.
    *[other] Mixed from { $count } fits by weight.
 }
-# Why a stored mix cannot be updated in place (Update mix); $run is the
+# Why a stored mix cannot be updated in place (Update mix), a reason that
+# follows a colon, as those of undo below; $run is the
 # mix run's number, $airfoil the mix airfoil's name.
-core-mix-update-gone = Run { $run } is no longer in the project.
-core-mix-update-not-mix = Run { $run } is not a mix.
-core-mix-update-other-runs = { $airfoil } has runs besides its mix, fitted to the outline that updating the mix would replace.
-core-mix-update-own-source = A mix cannot be one of its own sources.
+core-mix-update-gone = run { $run } is no longer in the project
+core-mix-update-not-mix = run { $run } is not a mix
+core-mix-update-other-runs = { $airfoil } has runs besides its mix, fitted to the outline that updating the mix would replace
+core-mix-update-own-source = a mix cannot be one of its own sources
 # Why storing a mix cannot be undone or redone (undo in Mixing); $run is
 # the mix run's number, $airfoil an airfoil's name.
-core-mix-step-there = Run { $run } is in the project already.
-core-mix-step-changed = Run { $run } was changed since.
-core-mix-step-airfoil-there = { $airfoil } is in the project already.
-core-mix-step-airfoil-gone = { $airfoil } is no longer in the project.
-core-mix-step-airfoil-changed = { $airfoil } was changed since.
-core-mix-step-other-runs = { $airfoil } has other runs now.
-core-mix-step-name = Another airfoil is called { $airfoil } now.
+core-mix-step-there = run { $run } is in the project already
+core-mix-step-changed = run { $run } was changed since
+core-mix-step-airfoil-there = { $airfoil } is in the project already
+core-mix-step-airfoil-gone = { $airfoil } is no longer in the project
+core-mix-step-airfoil-changed = { $airfoil } was changed since
+core-mix-step-other-runs = { $airfoil } has other runs now
+core-mix-step-name = another airfoil is called { $airfoil } now
 # $airfoil is the other mix's name.
-core-mix-step-source = Run { $run } is a source of the mix { $airfoil }.
+core-mix-step-source = run { $run } is a source of the mix { $airfoil }
 
 ## The fit report (analysis.rs)
 

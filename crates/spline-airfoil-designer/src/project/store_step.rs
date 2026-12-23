@@ -152,8 +152,8 @@ impl StoreStep {
         }
     }
 
-    /// Why the step cannot be taken back (`back`) or again, a sentence in
-    /// the active language; None where it can. It cannot where the project
+    /// Why the step cannot be taken back (`back`) or again, in the active
+    /// language and worded to follow a colon; None where it can. It cannot where the project
     /// no longer holds the run or the airfoil as the step left them
     /// (deleted, updated since); where the airfoil, which would go or get
     /// other points, has other runs or searches; where the run, which
