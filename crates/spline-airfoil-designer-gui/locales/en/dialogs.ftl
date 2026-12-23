@@ -250,6 +250,7 @@ dialogs-hide-licence = Hide the licence
 dialogs-update-title = Update
 dialogs-update-available = { $app } { $version } is available. This is { $current }.
 dialogs-update-no-notes = This release has no notes.
+dialogs-update-no-file = This release has no file for this computer.
 dialogs-downloading = Downloading { $name }
 dialogs-try-again = Try again
 dialogs-open-release-page = Open the release page

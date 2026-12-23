@@ -1963,7 +1963,11 @@ impl App {
             group_gap(ui);
             // What changed: the release's notes, as a document, as tall as
             // the window leaves.
-            let below = 2.0 * size::INSET + size::CONTROL_HEIGHT + if update.failed.is_some() || downloading { 3.0 * typeface::READING_LINE } else { 0.0 };
+            let no_file = update.release.file.is_none();
+            let below = 2.0 * size::INSET
+                + size::CONTROL_HEIGHT
+                + if update.failed.is_some() || downloading { 3.0 * typeface::READING_LINE } else { 0.0 }
+                + if no_file { typeface::READING_LINE + size::INSET } else { 0.0 };
             scrolled(ui, document_frame(p), below, size::DIALOG_TEXT, false, |ui| {
                 ui.set_width(ui.available_width());
                 if update.release.notes.trim().is_empty() {
@@ -1972,6 +1976,10 @@ impl App {
                     crate::update::notes_ui(ui, p, &update.release.notes);
                 }
             });
+            if no_file {
+                group_gap(ui);
+                sentence(ui, p, i18n::s("dialogs-update-no-file"));
+            }
             if let Some(failed) = &update.failed {
                 group_gap(ui);
                 ui.horizontal_top(|ui| {
