@@ -5252,7 +5252,7 @@ fn the_tolerance_line_is_drawn_from_the_data() {
     for (q, on_line) in data.iter().zip(&before) {
         assert!(((on_line - q).norm() * on_screen - 14.0).abs() < 1e-6);
     }
-    assert!(h.state().main_plot.drawn.key.iter().any(|k| k == "Deviation against the tolerance: the phantom line is 0.0001"), "{:?}", h.state().main_plot.drawn.key);
+    assert!(h.state().main_plot.drawn.key.iter().any(|k| k == "Deviation against the tolerance: the tolerance line is at 0.0001"), "{:?}", h.state().main_plot.drawn.key);
     // At the fixed scale it is the tolerance times the scale.
     h.state_mut().main_plot.deviation_auto = false;
     h.run_steps(2);
@@ -11885,7 +11885,7 @@ fn the_profile_draws_every_layer() {
         let profile = h.state().regions.profile;
         assert!(profile.contains_rect(drawn.chips[0].0));
         assert_eq!(drawn.key[0], "Comb compressed, automatic scale");
-        assert!(drawn.key[1].starts_with("Deviation against the tolerance: the phantom line is 2e-05"), "{:?}", drawn.key);
+        assert!(drawn.key[1].starts_with("Deviation against the tolerance: the tolerance line is at 2e-05"), "{:?}", drawn.key);
         assert!(drawn.worst.is_some() && drawn.callout.is_none(), "within the tolerance the callout waits for the pointer");
         assert!(!drawn.dots, "61 points a side stand apart as rings");
         // The key keeps off the callout and inside the profile.
@@ -11990,7 +11990,7 @@ fn the_key_covers_none_of_the_curve() {
     assert_eq!((drawn.key.len(), drawn.key_rect), (2, None));
     let (comb, deviation) = (said(&mut h, "Curvature comb"), said(&mut h, "Deviation"));
     assert!(comb.ends_with("\nComb compressed, automatic scale"), "{comb}");
-    assert!(deviation.ends_with("\nDeviation against the tolerance: the phantom line is 2e-05"), "{deviation}");
+    assert!(deviation.ends_with("\nDeviation against the tolerance: the tolerance line is at 2e-05"), "{deviation}");
 }
 
 /// The deviation, the tolerance line, the key and the worst point judge
@@ -12007,7 +12007,7 @@ fn the_profile_judges_the_shown_run_by_its_own_tolerance() {
         let plot = &h.state().main_plot;
         let drawn = &plot.drawn;
         assert_eq!(plot.misses() > 0, missed, "{what}: the whiskers");
-        assert!(drawn.key[1].ends_with(&format!("the phantom line is {tolerance}")), "{what}: {:?}", drawn.key);
+        assert!(drawn.key[1].ends_with(&format!("the tolerance line is at {tolerance}")), "{what}: {:?}", drawn.key);
         assert!(drawn.layers.contains(&"tolerance line"), "{what}");
         assert_eq!(drawn.callout.is_some(), missed, "{what}: the worst point");
     };
@@ -12228,7 +12228,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     h.state_mut().main_plot.deviation_on = true;
     h.run_steps(2);
     let lines = h.state().main_plot.drawn.key.clone();
-    assert!(lines.contains(&format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))), "{lines:?}");
+    assert!(lines.contains(&format!("Deviation against the tolerance: the tolerance line is at {}", number(t, "g"))), "{lines:?}");
     h.state_mut().main_plot.deviation_auto = false;
     h.run_steps(2);
     let scale = h.state().main_plot.deviation_scale;

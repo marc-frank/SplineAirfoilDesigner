@@ -249,7 +249,7 @@ core-chain-continuity-entries = Expected { $expected ->
 }, got { $got }.
 core-search-tolerance-positive = Tolerance must be positive.
 core-search-section-too-short = Section { $section } has { $points } points, too few for its end conditions: they need { $count } control points, so at least { $least } points.
-core-search-bezier-too-few = The sections have too few points for Bezier curves that meet their end conditions.
+core-search-bezier-too-few = The sections have too few points for Bézier curves that meet their end conditions.
 # How a tolerance search ended. Stored in English in project files; the
 # window shows it in its language. $counts is the control points per
 # section ("13, 12"), $x the x/c where the closest fit is farthest off,

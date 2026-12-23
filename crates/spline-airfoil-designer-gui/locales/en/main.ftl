@@ -222,7 +222,7 @@ plot-worst-tip = Zoom to worst point (Z); press Z again to return
 ## Trace
 
 trace-axis-tip = Outline station axis, stretched near the nose (half arc length, half turning angle) so leading-edge curvature stays legible
-trace-quantity-tip = Choose the derivative shown in the trace and curvature comb
+trace-quantity-tip = Choose the quantity shown in the trace and curvature comb
 
 ## Report & Points
 
