@@ -78,8 +78,8 @@ pub(crate) struct Spec {
     pub order: fn() -> Vec<usize>,
     /// What its rows are sorted by at first, and whether ascending.
     pub sort: (usize, bool),
-    /// The most room the airfoils' names take, in points: a longer one is
-    /// cut there, whole on hover.
+    /// The most room the airfoils' names take, in points, where the table
+    /// has it ([`Grid::lay`]): a longer one is cut there, whole on hover.
     pub name_max: f32,
     /// A column whose cells list items: the Columns view has a line an item
     /// ([`Look::items`]).
@@ -606,6 +606,7 @@ impl<R: RowKey> Grid<R> {
         let mut width = Vec::with_capacity(n);
         let mut heads = Vec::with_capacity(n);
         let mut names = Vec::with_capacity(n);
+        let mut least = Vec::with_capacity(n);
         for c in 0..n {
             let name = (self.spec.label)(c);
             let (lines, mut head) = if whole { (vec![name.to_string()], measure(name)) } else { head_lines(name, &measure) };
@@ -620,10 +621,11 @@ impl<R: RowKey> Grid<R> {
             // Numbers end where their head does, left of the funnel's box.
             let cell_extra = if (self.spec.numbers)(c) { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
             width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
+            least.push((head + HEAD_EXTRA).ceil());
             heads.push(lines);
             names.push(measure(name));
         }
-        let w = Rc::new(Widths { width, heads, names, run_head: inset.head });
+        let w = Rc::new(Widths { width, least, heads, names, run_head: inset.head });
         list.widths.borrow_mut()[usize::from(whole)] = Some((key, w.clone()));
         w
     }
@@ -674,6 +676,7 @@ impl<R: RowKey> Grid<R> {
     /// Where the parts of the rows' view are in `area`: the gutter, the
     /// pinned Run and Airfoil columns and the other columns under their
     /// heads, the overview ruler at the right, before it [`Self::strip`].
+    /// The names leave the widest head of the columns that scroll its room.
     /// Paints their grounds.
     pub fn lay(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, inset: RunInset, profiles: bool) -> Laid {
         let (pinned, rest) = self.shown_columns();
@@ -682,7 +685,10 @@ impl<R: RowKey> Grid<R> {
         let all = |w: &Widths| size::GUTTER + pinned.iter().chain(&rest).map(|&c| w.width[c]).sum::<f32>() + size::SCROLL_BAR;
         let widths = Some(self.widths(ui, list, inset, profiles, true)).filter(|w| all(w) <= area.width() - self.strip);
         let widths = widths.unwrap_or_else(|| self.widths(ui, list, inset, profiles, false));
-        let pinned_width = size::GUTTER + pinned.iter().map(|&c| widths.width[c]).sum::<f32>();
+        let others = rest.iter().map(|&c| widths.least[c]).fold(0.0, f32::max);
+        let room = area.width() - self.strip - size::SCROLL_BAR - size::GUTTER - widths.width[RUN_COLUMN] - others;
+        let name = widths.width[AIRFOIL_COLUMN].min(room.floor()).max(widths.least[AIRFOIL_COLUMN]);
+        let pinned_width = size::GUTTER + pinned.iter().map(|&c| if c == AIRFOIL_COLUMN { name } else { widths.width[c] }).sum::<f32>();
         let mut lefts = vec![0.0];
         for &c in &rest {
             lefts.push(lefts.last().unwrap() + widths.width[c]);
@@ -704,7 +710,7 @@ impl<R: RowKey> Grid<R> {
         let viewport = Rect::from_min_max(egui::pos2(pinned_rect.right(), body.top()), egui::pos2(right, bottom));
         let rows_rect = Rect::from_min_max(body.min, viewport.max);
         let strip = Rect::from_min_max(viewport.right_top(), egui::pos2(right + self.strip, body.bottom()));
-        Laid { widths, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect }
+        Laid { widths, name, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect }
     }
 
     /// Before a frame's heads are drawn: where they were is forgotten.
@@ -735,10 +741,10 @@ impl<R: RowKey> Grid<R> {
     /// The rows under their heads, as `laid`. Only the rows in view are
     /// drawn.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &Laid, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
-        let Laid { widths, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
+        let Laid { widths, name, strip, pinned, rest, lefts, area, head, body, content, bars, pinned_rect, viewport, rows_rect } = laid;
         let (area, head, body, content, bars, pinned_rect, viewport, rows_rect) = (*area, *head, *body, *content, *bars, *pinned_rect, *viewport, *rows_rect);
         let Draw { list, selected, shown, linked, reveal, scroll } = draw;
-        let w = |c: usize| widths.width[c];
+        let w = |c: usize| if c == AIRFOIL_COLUMN { *name } else { widths.width[c] };
         let rows = list.rows.len();
         let grid = ui.scope_id().with((self.spec.id, "rows"));
         let mut area_ = egui::ScrollArea::both()
@@ -890,11 +896,9 @@ impl<R: RowKey> Grid<R> {
                             ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
                         }
                     }
-                    if spec.name_max.is_finite() {
-                        let room = rect.width() - CELL_EXTRA - if outline.is_some() { size::PROFILE[0] + size::CELL_PADDING } else { 0.0 };
-                        let (whole, text) = &cells[c];
-                        cut = Some((whole.clone(), widgets::elided(ui, text, &FontId::proportional(typeface::BASE), room))).filter(|cell| cell.1 != *text);
-                    }
+                    let room = rect.width() - CELL_EXTRA - if outline.is_some() { size::PROFILE[0] + size::CELL_PADDING } else { 0.0 };
+                    let (whole, text) = &cells[c];
+                    cut = Some((whole.clone(), widgets::elided(ui, text, &FontId::proportional(typeface::BASE), room))).filter(|cell| cell.1 != *text);
                 }
                 paint_cell(&painter, rect, cut.as_ref().unwrap_or(&cells[c]), &cell);
                 if let Some(name) = name_cell(ui, spec, grid.with((id, c)), rect, pinned_rect, &cells[c]).filter(|_| cut.is_some()) {
@@ -1742,6 +1746,8 @@ pub(crate) trait Look<R> {
 /// Where a table's parts are in its box.
 pub(crate) struct Laid {
     pub widths: Rc<Widths>,
+    /// The width of the airfoils' names' column.
+    name: f32,
     /// [`Grid::strip`], beside the rows and the bar under them: as tall
     /// whether they have one or not.
     pub strip: Rect,
@@ -1881,6 +1887,8 @@ pub(crate) type Held = BTreeMap<String, String>;
 /// The columns' widths and their heads' lines.
 pub(crate) struct Widths {
     pub width: Vec<f32>,
+    /// What its head takes of it.
+    pub least: Vec<f32>,
     pub heads: Vec<Vec<String>>,
     /// A head's width on one line (a row name in the Columns view).
     pub names: Vec<f32>,

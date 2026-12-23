@@ -513,6 +513,48 @@ fn the_round_buttons_room_does_not_flicker() {
     assert_eq!(kept, 40, "the button shows in the lowest log too");
 }
 
+/// A name of any length leaves the other columns room: the Airfoil column
+/// ends where a head of theirs still fits beside it, its name cut with an
+/// ellipsis and whole on hover, in the log and in the list of the mixes.
+/// Review finding 349.
+#[test]
+fn a_long_name_leaves_the_other_columns_room() {
+    use crate::runs::AIRFOIL_COLUMN;
+    use crate::theme::size;
+    let long = "a wing root section with a thick trailing edge, ".repeat(3);
+    let mut h = small_project(880.0, 420.0);
+    let mut outline = h.state().stored_outline().unwrap().clone();
+    (outline.name, outline.filename) = ("long".into(), long.trim().to_string());
+    outline.coordinates[1].y += 1e-6;
+    h.state_mut().projects.file.as_mut().unwrap().add_airfoil(outline);
+    h.state_mut().projects.touch();
+    h.run_steps(4);
+    // Right of the names, for the others, whose heads take more than 80.
+    let room = |table: egui::Rect, sections: &[(usize, egui::Rect)]| {
+        let name = sections.iter().find(|s| s.0 == AIRFOIL_COLUMN).expect("the pinned names").1;
+        table.right() - size::SCROLL_BAR - name.right()
+    };
+    let grid = &h.state().explorer.grid;
+    let left = room(grid.table_rect, &grid.sections);
+    assert!(left >= 80.0, "{left} left by the names");
+    let name = long.trim();
+    let cut = |h: &Harness<'static, App>, table: egui::Rect| painted_text_shapes(h).filter(|t| t.galley.text().ends_with('…') && table.contains(t.pos)).map(text_rect).last().expect("the name, cut");
+    let (table, at) = (grid.table_rect, cut(&h, grid.table_rect));
+    crate::ui_tests::shot(&mut h, "long_name_log");
+    assert!(table.contains(at.center()));
+    let tips = crate::mixing_tests::tooltips_at(&mut h, at.center());
+    assert!(tips.iter().any(|t| t.trim() == name), "{tips:?}");
+    // The mixes, in a window of half the size (200 % zoom).
+    let mut h = crate::mixing_tests::three_mixed();
+    h.state_mut().mix.name = long.clone();
+    h.set_size(egui::vec2(750.0, 475.0));
+    h.run_steps(6);
+    let grid = &h.state().mix_view.grid;
+    let left = room(grid.table_rect, &grid.sections);
+    assert!(left >= 80.0, "{left} left by the mixes' names");
+    crate::ui_tests::shot(&mut h, "long_name_mixes");
+}
+
 /// The token the first filters fold into does nothing, so it is no button:
 /// it takes no keys and keeps its fill under the pointer. Review finding
 /// 351.
