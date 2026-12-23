@@ -282,10 +282,15 @@ plots-report-empty-airfoil = Hier erscheint der Bericht der angezeigten Anpassun
 plots-report-title-search = Suche { $search }
 plots-report-title-run = Lauf { $run }
 plots-report-title-fit = Anpassung
+# $fewer: yes, wenn das Projekt die Anpassung der Suche mit einem Kontrollpunkt
+# weniger enthält, die die Toleranz verfehlt hat.
 plots-what-search-ended =
-    { $metric ->
-        [rms] Toleranzsuche { $search } endete mit dieser Anpassung: die kleinste Anzahl Kontrollpunkte, mit der die RMS-Abweichung innerhalb von { $tolerance } bleibt.
-       *[max] Toleranzsuche { $search } endete mit dieser Anpassung: die kleinste Anzahl Kontrollpunkte, mit der jeder Punkt innerhalb von { $tolerance } bleibt.
+    Toleranzsuche { $search } endete mit dieser Anpassung, bei der { $metric ->
+        [rms] die RMS-Abweichung
+       *[max] jeder Punkt
+    } innerhalb der Toleranz { $tolerance } bleibt{ $fewer ->
+        [yes] ; mit einem Kontrollpunkt weniger wird sie verfehlt.
+       *[no] .
     }
 plots-what-search-cancelled = Toleranzsuche { $search } wurde bei dieser Anpassung abgebrochen.
 plots-what-search-cancelled-fewest = Toleranzsuche { $search } wurde abgebrochen. Von ihren abgeschlossenen Anpassungen hat diese die wenigsten Kontrollpunkte innerhalb von { $tolerance }.

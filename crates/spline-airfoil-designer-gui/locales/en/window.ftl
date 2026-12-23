@@ -219,8 +219,8 @@ window-progress-evaluations = { $count ->
 window-progress-search = searching, fit { $fit }
 window-progress-steps = fit { $fit } of { $of }
 window-plan-starting = Starting the fit.
-window-plan-tolerance-max = Tolerance search: the fewest control points, from { $start }, that keep every point within { $tolerance }.
-window-plan-tolerance-rms = Tolerance search: the fewest control points, from { $start }, that keep the RMS deviation within { $tolerance }.
+window-plan-tolerance-max = Tolerance search: from { $start } control points to a count that keeps every point within { $tolerance }; one control point fewer misses it.
+window-plan-tolerance-rms = Tolerance search: from { $start } control points to a count that keeps the RMS deviation within { $tolerance }; one control point fewer misses it.
 window-plan-fit = Fit { $count } control points, degree { $degree }.
 window-plan-fit-joined = Fit { $count } control points, degree { $degree }, { $continuity }.
 # A sweep's plan: its parts, then how many fits or searches.

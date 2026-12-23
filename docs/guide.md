@@ -6,9 +6,9 @@ What SplineAirfoilDesigner does, feature by feature. The
 
 ## Features
 
-- **Tolerance mode** (VarPro LM): the fewest control points whose curve keeps
+- **Tolerance mode** (VarPro LM): a number of control points whose curve keeps
   its maximum or its RMS orthogonal deviation from the points within a
-  tolerance, with uniform or free knots as set. The automatic tolerance follows the file's decimals (or the noise
+  tolerance, where one control point fewer misses it, with uniform or free knots as set. The automatic tolerance follows the file's decimals (or the noise
   level of scanned data).
 - **Continuity per junction**: geometric G0-G3 or parametric C0-C3, one
   setting for all junctions or a list such as `G2, C1, G3`. C3 is the
