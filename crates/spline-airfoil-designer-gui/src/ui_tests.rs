@@ -17312,11 +17312,11 @@ fn a_drop_says_what_it_does() {
     let hover = |h: &mut Harness<'static, App>, names: &[&str]| {
         h.input_mut().hovered_files = names.iter().map(|n| egui::HoveredFile { path: Some(std::path::PathBuf::from(n)), ..Default::default() }).collect();
         h.run_steps(1);
-        h.state().drop_said.clone()
+        h.state().drop_said.as_ref().map(|said| said.line.clone())
     };
     let mut h = harness();
     h.run_steps(2);
-    assert_eq!(h.state().drop_said, None, "nothing dragged");
+    assert!(h.state().drop_said.is_none(), "nothing dragged");
     assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Drop to open e387.dat"));
     assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 3 files: the project, b.asfproj, opens alone"));
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 2 files: the project, B.SplineAirfoil, opens alone"));
@@ -17330,7 +17330,17 @@ fn a_drop_says_what_it_does() {
     assert_eq!(hover(&mut h, &["C:/a/notes.txt"]).as_deref(), Some("Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil)."));
     shot(&mut h, "drop_overlay_refused");
     hover(&mut h, &[]);
-    assert_eq!(h.state().drop_said, None);
+    assert!(h.state().drop_said.is_none());
+
+    // The disk is asked once about files that stay over the window, however
+    // many frames they do: the folder is gone meanwhile.
+    let moved = tempfile::tempdir().unwrap();
+    let moved_path = moved.path().to_string_lossy().into_owned();
+    let line = hover(&mut h, &[&moved_path]);
+    assert_eq!(line, Some(format!("Drop to open the airfoils in {}", crate::actions::file_name(moved.path()))));
+    drop(moved);
+    assert_eq!(hover(&mut h, &[&moved_path]), line);
+    hover(&mut h, &[]);
 
     // A file of another type, dropped.
     let dir = tempfile::tempdir().unwrap();

@@ -52,6 +52,17 @@ pub const DEFAULT_SCROLL_MS: u64 = 350;
 pub const DEFAULT_ZOOM_MS: u64 = 650;
 pub const MAX_MOTION_MS: u64 = 1000;
 
+/// What the drop overlay says of the files dragged over the window
+/// ([`App::drop_overlay`]).
+pub struct DropSaid {
+    /// The files it is said of, and whether a fit ran.
+    files: Vec<egui::HoveredFile>,
+    fitting: bool,
+    pub line: String,
+    /// The drop would open something.
+    opens: bool,
+}
+
 /// Ctrl+V as the window sees it. The toolkit takes the key's press and
 /// tells the window of the text it pastes; with no text on the clipboard,
 /// as where files were copied, it tells of none. V's release it always
@@ -188,9 +199,9 @@ pub struct App {
     pub sidebar_width: Option<f32>,
     /// Where the regions of the body were on the last frame.
     pub regions: crate::sheet::Regions,
-    /// The drop overlay's line as last drawn: what a drop of the files
-    /// dragged over the window would do (none while nothing is dragged).
-    pub drop_said: Option<String>,
+    /// What a drop of the files dragged over the window would do, as the
+    /// drop overlay last said it (none while nothing is dragged).
+    pub drop_said: Option<DropSaid>,
     /// What of the report's convergence chart was in view on the last
     /// frame.
     pub convergence_seen: Option<egui::Rect>,
@@ -1268,52 +1279,67 @@ impl App {
     }
 
     /// What dropping `files`, dragged over the window, would do: the drop
-    /// overlay's line (Logbook section 11). The browser names no file
-    /// before it is dropped.
-    pub(crate) fn drop_line(&self, files: &[egui::HoveredFile]) -> Option<String> {
-        if files.is_empty() {
-            return None;
-        }
+    /// overlay's line (Logbook section 11), and whether it opens anything.
+    /// The browser names no file before it is dropped. Each path is looked
+    /// at once, as asking whether it is a folder can take a while (a network
+    /// drive, thousands of files).
+    fn drop_line(&self, files: &[egui::HoveredFile]) -> (String, bool) {
         if self.fitting() {
-            return Some(crate::i18n::t("window-drop-busy"));
+            return (crate::i18n::t("window-drop-busy"), false);
         }
         use crate::i18n::{t, tf};
         let name = |p: &std::path::Path| crate::actions::file_name(p).to_string();
         let paths: Vec<&std::path::Path> = files.iter().filter_map(|f| f.path.as_deref()).collect();
         if paths.len() < files.len() {
-            return Some(match files.len() {
+            let line = match files.len() {
                 1 => t("window-drop-file"),
                 n => tf("window-drop-unnamed", &[("count", n.into())]),
-            });
+            };
+            return (line, true);
         }
-        let project = paths.iter().find(|p| !p.is_dir() && crate::actions::is_project(p));
-        let folders: Vec<&&std::path::Path> = paths.iter().filter(|p| p.is_dir()).collect();
-        let airfoils = paths.iter().filter(|p| !p.is_dir() && crate::actions::extension(p) == ".dat").count();
-        Some(match (project, &folders[..], airfoils) {
+        let (mut project, mut folders, mut airfoils) = (None, vec![], 0);
+        for &path in &paths {
+            if path.is_dir() {
+                folders.push(path);
+            } else if crate::actions::is_project(path) {
+                project = project.or(Some(path));
+            } else if crate::actions::extension(path) == ".dat" {
+                airfoils += 1;
+            }
+        }
+        let line = match (project, &folders[..], airfoils) {
             (Some(p), _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
             (Some(p), _, _) => tf("window-drop-project-of", &[("count", files.len().into()), ("name", name(p).into())]),
-            (None, [], 0) => crate::actions::cannot_open_type(&crate::actions::extension(paths[0])),
-            (None, [], 1) => match paths.iter().find(|p| crate::actions::extension(p) == ".dat") {
-                Some(p) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
-                _ => t("window-drop-one-airfoil"),
-            },
+            (None, [], 0) => return (crate::actions::cannot_open_type(&crate::actions::extension(paths[0])), false),
+            (None, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
+            (None, [], 1) => t("window-drop-one-airfoil"),
             (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
             (None, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
             (None, _, _) => tf("window-drop-mixed", &[("count", files.len().into())]),
-        })
+        };
+        (line, true)
     }
 
     /// The drop overlay while files are dragged over the window: a 2-point
     /// inset frame round the body (ink; pencil while a fit runs, when a
     /// drop opens nothing) and one line centred on the sheet, on a level-1
-    /// box so the plots under it do not cross it.
+    /// box so the plots under it do not cross it. What it says is worked out
+    /// once for the files dragged, and again when a fit starts or ends.
     fn drop_overlay(&mut self, ctx: &egui::Context) {
-        let files = ctx.input(|i| i.raw.hovered_files.clone());
-        self.drop_said = if self.modal_open() { None } else { self.drop_line(&files) };
-        let Some(line) = self.drop_said.clone() else { return };
+        if self.modal_open() {
+            self.drop_said = None;
+            return;
+        }
+        let fitting = self.fitting();
+        let said = self.drop_said.take().filter(|said| said.fitting == fitting && ctx.input(|i| i.raw.hovered_files == said.files));
+        self.drop_said = said.or_else(|| {
+            let files = ctx.input(|i| i.raw.hovered_files.clone());
+            let (line, opens) = (!files.is_empty()).then(|| self.drop_line(&files))?;
+            Some(DropSaid { files, fitting, line, opens })
+        });
+        let Some(said) = &self.drop_said else { return };
         let p = &self.palette;
-        let refused = self.fitting() || !files.iter().any(|f| f.path.as_deref().is_none_or(|p| p.is_dir() || crate::actions::openable(p)));
-        let color = if refused { p.pencil } else { p.ink };
+        let (line, color) = (said.line.clone(), if said.opens { p.ink } else { p.pencil });
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay")));
         let body = self.regions.body;
         painter.rect_stroke(body, 0.0, egui::Stroke::new(2.0, color), egui::StrokeKind::Inside);
