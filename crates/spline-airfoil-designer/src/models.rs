@@ -92,9 +92,9 @@ pub struct SplineConfig {
     pub bezier: bool,
     /// Join with G0 (C0) a junction that sits on a corner of the data,
     /// whatever continuity is set for it: for two sections, a sharp nose.
-    /// The section count alone places the junctions. In a run it says the
-    /// corners were looked at; the run's continuity is then the one fitted
-    /// ([`Self::as_fitted`]).
+    /// The section count alone places the junctions. A run keeps the
+    /// continuity that was set beside it; what its curve has follows from
+    /// its cut ([`crate::optimize::fitted_junctions`]).
     pub split_at_corners: bool,
 }
 
@@ -196,40 +196,6 @@ impl SplineConfig {
         let layout = self.junction_specs();
         let corner = Junction { order: 0, ..self.continuity };
         seams.iter().map(|s| s.layout.filter(|_| !s.corner).and_then(|k| layout.get(k)).copied().unwrap_or(corner)).collect()
-    }
-
-    /// The settings as a run that fitted an outline cut for them saves
-    /// them: with the continuity the curve has. A junction on a corner is
-    /// joined with G0 whatever the settings say, and the run says so:
-    /// - junctions that all have one continuity: that is its `continuity`,
-    ///   and it has no list (two sections at a sharp nose: `G0`);
-    /// - else every junction has in `junction_continuity` what the curve
-    ///   has there (`G3, G0, G3` for four sections at a sharp nose).
-    ///
-    /// Without a corner they are the settings as they are. Fitting the same
-    /// outline with the result gives the same curve, and the result of the
-    /// result is the same. (A corner beside the layout's junctions, of an
-    /// airfoil of a project written while corners cut the outline
-    /// themselves, has no place in the list: the settings then stay.)
-    pub fn as_fitted(&self, seams: &[Seam]) -> SplineConfig {
-        if !seams.iter().any(|s| s.corner) {
-            return self.clone();
-        }
-        let specs = self.seam_specs(seams);
-        if let Some(&one) = specs.first().filter(|first| specs.iter().all(|s| s == *first)) {
-            return SplineConfig { continuity: one, junction_continuity: vec![], ..self.clone() };
-        }
-        // Per junction of the layout: what the seam that stands for it has.
-        let mut layout = self.junction_specs();
-        for (seam, spec) in seams.iter().zip(&specs) {
-            if let Some(slot) = seam.layout.and_then(|k| layout.get_mut(k)) {
-                *slot = *spec;
-            }
-        }
-        if layout == self.junction_specs() {
-            return self.clone();
-        }
-        SplineConfig { junction_continuity: layout, ..self.clone() }
     }
 
     /// Orders of the junctions.
@@ -653,52 +619,6 @@ mod tests {
         assert!(!uniform(&FitResult { section_knots: fit.section_knots[..1].to_vec(), ..fit.clone() }));
         // A section with too few control points has none.
         assert_eq!(knots_left_out(3, &[vec![Vec2::zeros(); 3], vec![Vec2::zeros(); 4]]), [vec![], vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]]);
-    }
-
-    /// The settings a run saves have the continuity of its curve: G0 at
-    /// a junction on a corner.
-    #[test]
-    fn settings_as_fitted() {
-        let (corner, layout) = (|k| Seam { corner: true, layout: k }, |k| Seam { corner: false, layout: Some(k) });
-        let list = |s: &[Junction]| s.to_vec();
-        let set = SplineConfig::default();
-        assert_eq!((set.continuity, set.split_at_corners), (Junction::C3, true));
-        let set = SplineConfig { continuity: Junction::G3, ..set };
-        // No corner: the settings.
-        assert_eq!(set.as_fitted(&[layout(0)]), set);
-        assert_eq!(set.as_fitted(&[]), set);
-        // Two sections at a sharp nose: G0. (One section cut there, of a
-        // project written while corners cut the outline themselves, too.)
-        let g0 = SplineConfig { continuity: Junction::G0, ..set.clone() };
-        assert_eq!(set.as_fitted(&[corner(Some(0))]), g0);
-        let one = SplineConfig { num_sections: 1, ..set.clone() };
-        assert_eq!(one.as_fitted(&[corner(None)]), SplineConfig { continuity: Junction::G0, ..one.clone() });
-        // Parametric: C0.
-        let c3 = SplineConfig { continuity: Junction::C3, ..set.clone() };
-        let c0 = c3.as_fitted(&[corner(Some(0))]);
-        assert_eq!((c0.continuity, c0.junction_specs()), (Junction::C0, list(&[Junction::C0])));
-        // Four sections: the list of the layout's junctions, the nose G0.
-        let four = SplineConfig { num_sections: 4, ..set.clone() };
-        let seams = [layout(0), corner(Some(1)), layout(2)];
-        let fitted = four.as_fitted(&seams);
-        assert_eq!(fitted, SplineConfig { junction_continuity: list(&[Junction::G3, Junction::G0, Junction::G3]), ..four.clone() });
-        let listed = SplineConfig { junction_continuity: list(&[Junction::G2, Junction::C3, Junction::G1]), ..four.clone() };
-        assert_eq!(listed.as_fitted(&seams).junction_continuity, list(&[Junction::G2, Junction::G0, Junction::G1]));
-        // A junction of the layout the cut does not have keeps what is set.
-        assert_eq!(four.as_fitted(&[layout(0), corner(Some(1))]).junction_continuity, list(&[Junction::G3, Junction::G0, Junction::G3]));
-        // Of a project written while corners cut the outline themselves: a
-        // corner beside the layout's junctions, which the settings cannot
-        // name.
-        let three = SplineConfig { num_sections: 3, ..set.clone() };
-        assert_eq!(three.as_fitted(&[layout(0), corner(None), layout(1)]), three);
-        // Fitted again with what was saved: the same junctions, and saved
-        // the same.
-        for (config, seams) in [(&set, &[corner(Some(0))][..]), (&one, &[corner(None)]), (&c3, &[corner(Some(0))]), (&four, &seams), (&listed, &seams), (&three, &[layout(0), corner(None), layout(1)])] {
-            let saved = config.as_fitted(seams);
-            assert_eq!(saved.seam_specs(seams), config.seam_specs(seams), "{config:?}");
-            assert_eq!(saved.as_fitted(seams), saved, "{config:?}");
-            assert!(saved.clone().validated().is_ok(), "{saved:?}");
-        }
     }
 
     /// Fits are told apart by the settings their optimizer reads, and by

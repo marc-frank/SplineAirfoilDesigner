@@ -155,11 +155,9 @@ fn the_python_project_is_imported_on_its_cut() {
         let (report, measured) = (r.report.as_ref().unwrap(), o.report.as_ref().unwrap());
         let mut echoed: Report = measured.clone();
         echoed.echo(r, Some(6), 1.0, run.optimization_config.tolerance, run.optimization_config.tolerance_metric);
+        assert_eq!(report, &echoed);
         // The curvature measures and the shape the old version took are
         // left out, to be measured as this version measures them.
-        assert!(echoed.shape.is_some() && echoed.fairness.is_some());
-        (echoed.fairness, echoed.shape, echoed.shape_measured) = (None, None, false);
-        assert_eq!(report, &echoed);
         assert!(report.lacks_curvature() && report.lacks_shape());
     }
     // Direct LSQ wrote no knots: open uniform.
@@ -284,11 +282,6 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     assert!(line("{\"number\":2,").contains("\"iteration\":[0]") && !line("{\"number\":1,\"date\"").contains("\"iteration\""));
     assert!(!text.contains("\"worst_point\"") && !text.contains("\"fairness\"") && !text.contains("\"shape\""));
     saved_and_read(p);
-    // The reader of before makes the same file into its project silently,
-    // and with the continuity fitted.
-    let before = parse_project(std::str::from_utf8(V2).unwrap()).unwrap();
-    assert!(before.warnings.is_empty());
-    assert_eq!((before.project.searches.len(), before.project.runs[2].spline_config.continuity), (2, Junction::G0));
 }
 
 /// A project of a build that cut the outline at every corner itself keeps
@@ -323,9 +316,9 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
 
 /// A run keeps the settings it was written with, as they were set: the
 /// import does not bring them to the continuity fitted, which each run's
-/// cut gives (G0 where its airfoil has a sharp nose), as the reader of
-/// before told it. That reader also wrote it into the settings, which
-/// format 3 never does: saved and read again, the settings stay.
+/// cut gives (G0 where its airfoil has a sharp nose). Release 0.2 wrote
+/// that into the settings, which format 3 never does: saved and read again,
+/// the settings stay.
 #[test]
 fn imported_runs_keep_the_continuity_that_was_set() {
     use crate::geometry::tests::{cut_at_every_corner, cut_nose, wedge};
@@ -363,7 +356,6 @@ fn imported_runs_keep_the_continuity_that_was_set() {
     let specs = |s: &[Junction]| s.to_vec();
     let fitted: Vec<Vec<Junction>> = p.runs.iter().map(|r| r.fitted_continuity()).collect();
     assert_eq!(fitted, [specs(&[Junction::G0]), specs(&[Junction::G3]), specs(&[Junction::G3, Junction::G0]), specs(&[Junction::G0, Junction::G0])]);
-    assert_eq!(fitted, old.runs.iter().map(|r| old.junction_continuity(r)).collect::<Vec<_>>());
     saved_and_read(p);
 }
 
@@ -489,6 +481,34 @@ fn v2_with(change: impl Fn(&mut serde_json::Value)) -> Result<LoadedProject> {
     import.finish()
 }
 
+/// Of a report only its deviations are read: whatever its other keys hold,
+/// or if they are missing, the file is imported as the whole one is. A
+/// deviation that is none refuses it still (review finding 523).
+#[test]
+fn a_report_is_read_for_its_deviations_alone() {
+    let whole = v2_with(|_| ()).unwrap();
+    let reports = |change: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        v2_with(|j| {
+            let mut changed = 0;
+            for run in j["optimization_runs"].as_array_mut().unwrap() {
+                if let Some(report) = run["result"]["report"].as_object_mut() {
+                    change(report);
+                    changed += 1;
+                }
+            }
+            assert!(changed > 1);
+        })
+    };
+    let read = |key: &str| ["max_deviation", "rms_deviation", "section_max_deviation"].contains(&key);
+    let damaged = reports(&|r| r.iter_mut().filter(|(key, _)| !read(key)).for_each(|(_, value)| *value = "none".into())).unwrap();
+    let missing = reports(&|r| r.retain(|key, _| read(key))).unwrap();
+    for other in [damaged, missing] {
+        assert_eq!(other.project, whole.project);
+        assert_eq!(other.warnings, whole.warnings);
+    }
+    assert!(reports(&|r| r["max_deviation"] = "none".into()).is_err());
+}
+
 /// What no save could write is refused as the file is imported, at its
 /// place, not at the first save: the import holds runs and searches to the
 /// writer's checks (review findings 210, 216, 222).
@@ -594,9 +614,8 @@ fn a_run_of_another_degree_than_its_settings_has_that_of_its_curve() {
     saved_and_read(p);
 }
 
-/// A continuity that is none of G0 to G3, which the reader of before reads
-/// as G1 without a word, is G1 still, with a warning that names the run or
-/// the search.
+/// A continuity that is none of G0 to G3 is read as G1, with a warning that
+/// names the run or the search.
 #[test]
 fn an_unknown_continuity_is_g1_with_a_warning() {
     let mut json: serde_json::Value = serde_json::from_slice(V2).unwrap();
@@ -614,13 +633,11 @@ fn an_unknown_continuity_is_g1_with_a_warning() {
     let (loaded, _) = imported(json.to_string().as_bytes());
     assert!(!loaded.warnings.iter().any(|w| w.starts_with("Run 2:")), "{:?}", loaded.warnings);
     assert_eq!(run(&loaded.project, 2).spline_config.continuity, Junction::C2);
-    // The reader of before, reading for itself, says nothing, as it did.
-    assert!(parse_project(&json.to_string()).unwrap().warnings.is_empty());
 }
 
 /// The import reads the file in steps, then converts an airfoil a step: the
 /// progress grows to 1, 0.85 of it for the reading. A file cut off anywhere
-/// fails as the reader of before, reading it for itself, says.
+/// fails as the reader of before says, read at once.
 #[test]
 fn an_import_reads_and_converts_in_steps() {
     for (bytes, airfoils) in [(PYTHON, 1), (V2, 2), (V1_2, 1)] {
@@ -759,12 +776,11 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     let bytes = std::fs::read(&path).unwrap();
     let size = bytes.len();
     let loaded_at = started.elapsed();
-    // The file as the reader of before reads it for the import, the
-    // settings as they were set: what the import has to hold, read apart
-    // from it.
+    // The file as the reader of before reads it: what the import has to
+    // hold, read apart from it.
     let started = Instant::now();
     let text = String::from_utf8(bytes.clone()).unwrap();
-    let old = legacy::ProjectReader::new(text).dispatched().importing().read().unwrap().project;
+    let old = parse_project(&text).unwrap().project;
     let old_read_at = started.elapsed();
     let started = Instant::now();
     let Ok(Opened::Older(mut import)) = open(bytes) else { panic!("not a file of format 1 or 2") };

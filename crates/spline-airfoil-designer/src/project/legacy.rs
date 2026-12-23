@@ -3,9 +3,8 @@
 //! of older projects, into the project as that release kept it. It reads a
 //! file for the import into the project of format 3 ([`super::import`]),
 //! and the worker's messages ([`super::wire`]) are read with its decoders.
-//! Read for itself, as release 0.2 read a file (kept for the tests, which
-//! hold the import to it), it also links runs and searches as that release
-//! did and brings their settings to the continuity fitted.
+//! Settings stay as they were set, and the links between runs and searches
+//! as the file has them: the import repairs those, saying so.
 //!
 //! The versions it reads: 1.0, the Python application's (also a file
 //! without a version). 1.1: a tolerance run's `smoothing_weight` is the
@@ -25,8 +24,8 @@ use bspline_varpro::numfmt::shortest;
 use bspline_varpro::KnotPlacement;
 
 use crate::formatting::one_line;
-use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
-use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Cut, Outline, Place, Seam, Split, Ties};
+use crate::analysis::Report;
+use crate::geometry::{split_at, AirfoilData, Cut, Outline, Place, Seam, Split};
 use crate::models::{
     placement_from_value, FitResult, IterationRecord, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
     ToleranceMetric,
@@ -148,37 +147,6 @@ impl Default for ProjectFile {
     }
 }
 
-impl ProjectFile {
-    fn airfoil(&self, id: &str) -> Option<&AirfoilData> {
-        self.airfoils.iter().find(|a| a.id == id).map(|a| &a.data)
-    }
-
-    /// The junctions of an airfoil of the project cut for `config`, when
-    /// that gives `junctions` of them: as the airfoil is kept, when it is
-    /// cut for that section count and with or without corners as `config`
-    /// says (in a project written while corners cut the outline themselves,
-    /// also at corners beside the layout's junctions), else cut anew as
-    /// formats 1 and 2 cut, a tie at the first listed point
-    /// ([`Ties::First`]).
-    fn seams_of(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> Option<Vec<Seam>> {
-        let kept = self.airfoil(airfoil)?;
-        let as_kept = kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.cut.seams.len() == junctions;
-        if as_kept {
-            return Some(kept.cut.seams.clone());
-        }
-        let (_, _, seams) = cut_into_sections_by(&kept.outline.coordinates, config.split(), Ties::First, None).ok()?;
-        (seams.len() == junctions).then_some(seams)
-    }
-
-    /// The settings as a run that fitted an airfoil of the project with
-    /// them, into a curve of `junctions` junctions, saved them: with the
-    /// continuity as fitted ([`SplineConfig::as_fitted`]). As they are
-    /// where the project does not tell how the airfoil was cut.
-    fn config_as_fitted(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> SplineConfig {
-        self.seams_of(airfoil, config, junctions).map_or_else(|| config.clone(), |seams| config.as_fitted(&seams))
-    }
-}
-
 #[cfg(test)]
 impl ProjectFile {
     /// A project of one airfoil, and that airfoil's id.
@@ -186,6 +154,10 @@ impl ProjectFile {
         let mut project = ProjectFile::default();
         let id = project.add_airfoil(airfoil);
         (project, id)
+    }
+
+    fn airfoil(&self, id: &str) -> Option<&AirfoilData> {
+        self.airfoils.iter().find(|a| a.id == id).map(|a| &a.data)
     }
 
     /// Adds an airfoil and returns its id; one the project holds already
@@ -201,25 +173,6 @@ impl ProjectFile {
         let id = new_id();
         self.airfoils.push(ProjectAirfoil { id: id.clone(), data: airfoil });
         id
-    }
-
-    /// The continuity at each junction of a run's curve, from the start of
-    /// the outline on: `G0` (`C0`) at the corner the run joined, else what
-    /// its settings give that junction. Nothing for a curve of one section.
-    /// Where the project does not tell how the run's airfoil was cut, the
-    /// junctions are those of the settings alone.
-    pub fn junction_continuity(&self, run: &OptimizationRun) -> Vec<Junction> {
-        let config = &run.spline_config;
-        let junctions = run.result.section_control_points.len().saturating_sub(1);
-        let specs = match self.seams_of(&run.airfoil, config, junctions) {
-            Some(seams) => config.seam_specs(&seams),
-            None => config.junction_specs(),
-        };
-        if specs.len() == junctions {
-            specs
-        } else {
-            vec![]
-        }
     }
 
     /// The runs of an airfoil, in the order they were added.
@@ -685,50 +638,13 @@ pub(super) fn decode_optimization_config(json: &Json, place: &str) -> Result<(Op
     Ok((config.validated().map_err(|e| part.error(e.0))?, gone))
 }
 
+/// The deviations of a report. What it says of the fit and its settings the
+/// import fills again, and the curvature measures and the shape, which
+/// formats 1 and 2 took otherwise, are measured again
+/// ([`super::import`]): none of them is read, so that no file is refused
+/// for them.
 fn decode_report(json: &Json, place: &str) -> Result<Report> {
     let part = Part { json, place };
-    let fairness = match part.optional("max_curvature") {
-        None => None,
-        Some(_) => Some(FairnessReport {
-            // Formats 1 and 2 took them on the samples alone.
-            version: 1,
-            curvature_extrema: part.count("curvature_extrema")?,
-            // Formats 1 and 2 do not count them.
-            inflections: None,
-            roughness: part.float("roughness")?,
-            max_curvature_slope: part.float("max_curvature_slope")?,
-            max_curvature: part.float("max_curvature")?,
-            junctions: match part.optional("junctions") {
-                None => vec![],
-                Some(list) => part
-                    .list_of("junctions", list)?
-                    .iter()
-                    .map(|j| {
-                        let p = Part { json: j, place };
-                        Ok(JunctionReport {
-                            gap: p.float("gap")?,
-                            tangent_angle_deg: p.float("tangent_angle_deg")?,
-                            curvature_jump: p.float("curvature_jump")?,
-                            curvature_slope_jump: p.float("curvature_slope_jump")?,
-                            // Formats 1 and 2 do not measure them.
-                            size: None,
-                        })
-                    })
-                    .collect::<Result<_>>()?,
-            },
-            leading_edge_radius: part.opt_float("leading_edge_radius")?,
-        }),
-    };
-    let shape_measured = part.json.get("max_thickness").is_some();
-    let shape = match part.opt_float("max_thickness")? {
-        None => None,
-        Some(max_thickness) => Some(ShapeReport {
-            max_thickness,
-            max_thickness_x: part.float("max_thickness_x")?,
-            max_camber: part.float("max_camber")?,
-            max_camber_x: part.float("max_camber_x")?,
-        }),
-    };
     Ok(Report {
         max_deviation: part.float("max_deviation")?,
         // Formats 1 and 2 do not say where it is, nor whether the curve
@@ -737,16 +653,16 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
         run_back: None,
         rms_deviation: part.float("rms_deviation")?,
         section_max_deviation: part.floats_of("section_max_deviation", part.field("section_max_deviation")?)?,
-        control_points: part.count("control_points")?,
-        section_control_points: part.counts("section_control_points")?,
-        section_interior_knots: part.counts("section_interior_knots")?,
-        degree: part.count("degree")?,
-        tolerance: part.opt_float("tolerance")?,
-        tolerance_metric: ToleranceMetric::from_value(part.text_or("tolerance_metric", "max_deviation")?).map_err(|e| part.error(e.0))?,
-        precision_floor: part.opt_float("precision_floor")?,
-        fairness,
-        shape,
-        shape_measured,
+        control_points: 0,
+        section_control_points: vec![],
+        section_interior_knots: vec![],
+        degree: 0,
+        tolerance: None,
+        tolerance_metric: ToleranceMetric::default(),
+        precision_floor: None,
+        fairness: None,
+        shape: None,
+        shape_measured: false,
     })
 }
 
@@ -904,7 +820,7 @@ fn decode_search(json: &Json, place: &str) -> Result<Read<ToleranceSearch>> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedProject {
     pub project: ProjectFile,
-    /// The continuities that are none, read as G1.
+    /// The continuities of no known name, read as G1.
     pub warnings: Vec<String>,
     /// The runs and the searches of an optimizer that is none of today's,
     /// by index, with its name in lower case; their settings have the one
@@ -913,7 +829,7 @@ pub struct LoadedProject {
     pub search_optimizers: Vec<(usize, String)>,
 }
 
-/// Reads the text of a project file as release 0.2 read it.
+/// Reads the text of a project file at once.
 #[cfg(test)]
 pub(crate) fn parse_project(text: &str) -> Result<LoadedProject> {
     ProjectReader::new(text.to_string()).read()
@@ -1077,14 +993,6 @@ pub struct ProjectReader {
     airfoils: Option<Items<ProjectAirfoil>>,
     /// The text is not what the steps take it for.
     whole: bool,
-    /// Sent here by the dispatch of formats 3 and 4 ([`super::v3::open`]),
-    /// which reads a file that begins with a format_version of major 3 or
-    /// 4 itself: one of those found here did not come first.
-    dispatched: bool,
-    /// Read for the import into the project of format 3
-    /// ([`super::import`]), which keeps the settings as they were set and
-    /// repairs the links between runs and searches itself, saying so.
-    importing: bool,
 }
 
 impl ProjectReader {
@@ -1098,28 +1006,7 @@ impl ProjectReader {
             searches: None,
             airfoils: None,
             whole: false,
-            dispatched: false,
-            importing: false,
         }
-    }
-
-    /// The reader of a file the dispatch of format 3 sent here, as not of
-    /// that format.
-    pub(super) fn dispatched(mut self) -> Self {
-        self.dispatched = true;
-        self
-    }
-
-    /// The reader of a file to be imported into the project of format 3:
-    /// its runs keep the continuity that was set, not the one fitted (which
-    /// format 3 derives from each run's cut), and the searches no run names
-    /// and the runs naming a search the file does not hold are left as the
-    /// file has them, for the import to leave out and to unlink with a
-    /// warning. A continuity of no known name, read as G1 as always, is
-    /// said in a warning.
-    pub(super) fn importing(mut self) -> Self {
-        self.importing = true;
-        self
     }
 
     /// The share of the text that is read, 0 to 1.
@@ -1246,7 +1133,7 @@ impl ProjectReader {
     /// The project of the text read. Errors name the part that is wrong.
     pub fn finish(mut self) -> Result<LoadedProject> {
         while self.advance() {}
-        let ProjectReader { text, members, runs, searches, airfoils, whole, dispatched, importing, .. } = self;
+        let ProjectReader { text, members, runs, searches, airfoils, whole, .. } = self;
         // The lists were read in steps, or are in the text read whole.
         let (json, runs, searches, airfoils) = if whole {
             let json = Json::parse(&text).map_err(|e| Error::new(not_a_project(&super::said::serde_text(&e))))?;
@@ -1269,7 +1156,10 @@ impl ProjectReader {
             Error::new(crate::i18n::tf("core-project-version-invalid", &[("version", bspline_varpro::numfmt::quoted(&version).into())]))
         })?;
         if major > 2 {
-            if super::v3::read_here(major) && dispatched {
+            // The dispatch ([`super::v3::open`]) reads a file that begins
+            // with a version of those formats itself: this one did not come
+            // first.
+            if super::v3::read_here(major) {
                 bail!("{}", crate::i18n::tf("core-project-format-begin", &[("format", major.to_string().into())]));
             }
             bail!("{}", crate::i18n::tf("core-project-version-unsupported", &[("version", version.as_str().into())]));
@@ -1299,13 +1189,11 @@ impl ProjectReader {
         number_runs(&mut runs, 0);
         // A continuity that is none was always read as G1; the import says
         // so, by the number the file gives the run.
-        if importing {
-            for (i, named) in unknown.drain(..) {
-                warnings.push(crate::i18n::tf(
-                    "core-import-run-continuity",
-                    &[("run", crate::formatting::whole(runs[i].number as u64)), ("named", named.as_str().into())],
-                ));
-            }
+        for (i, named) in unknown.drain(..) {
+            warnings.push(crate::i18n::tf(
+                "core-import-run-continuity",
+                &[("run", crate::formatting::whole(runs[i].number as u64)), ("named", named.as_str().into())],
+            ));
         }
         if major == 1 && minor < 1 {
             for run in runs.iter_mut().filter(|r| r.optimization_config.tolerance.is_some()) {
@@ -1340,28 +1228,12 @@ impl ProjectReader {
                 search
             })
             .collect();
-        // A search keeps only runs it names; a run naming no search is a run
-        // of its own. (The import does both itself, and says so.)
-        if !importing {
-            let named: HashSet<&str> = runs.iter().filter_map(|r| r.search.as_deref()).collect();
-            searches.retain(|s| named.contains(s.search_id.as_str()));
-        }
-        if !importing {
-            let kept: HashSet<&str> = searches.iter().map(|s| s.search_id.as_str()).collect();
-            for run in &mut runs {
-                if run.search.as_deref().is_some_and(|id| !kept.contains(id)) {
-                    run.search = None;
-                }
-            }
-        }
         number_searches(&mut searches);
-        if importing {
-            for (k, named) in unknown {
-                warnings.push(crate::i18n::tf(
-                    "core-import-search-continuity",
-                    &[("search", crate::formatting::whole(searches[k].number as u64)), ("named", named.as_str().into())],
-                ));
-            }
+        for (k, named) in unknown {
+            warnings.push(crate::i18n::tf(
+                "core-import-search-continuity",
+                &[("search", crate::formatting::whole(searches[k].number as u64)), ("named", named.as_str().into())],
+            ));
         }
         let airfoils = if major < 2 {
             // Format 1: one airfoil, which every run and search fitted.
@@ -1392,8 +1264,7 @@ impl ProjectReader {
                     fitted.entry(search).or_insert(run.airfoil.as_str());
                 }
             }
-            // (One without runs, which only the import keeps, keeps the
-            // airfoil it names.)
+            // (One without runs keeps the airfoil it names.)
             for s in &mut searches {
                 if let Some(airfoil) = fitted.get(s.search_id.as_str()) {
                     s.airfoil = airfoil.to_string();
@@ -1401,45 +1272,8 @@ impl ProjectReader {
             }
             airfoils
         };
-        let mut project = ProjectFile { metadata, airfoils, runs, searches };
-        if !importing {
-            project.save_continuity_as_fitted();
-        }
+        let project = ProjectFile { metadata, airfoils, runs, searches };
         Ok(LoadedProject { project, warnings, run_optimizers, search_optimizers })
-    }
-}
-
-// A migration of the reader, kept with the others.
-impl ProjectFile {
-    /// Brings the runs and searches to the continuity they were fitted
-    /// with: those of projects written before runs saved it. Nothing
-    /// changes for one that has it.
-    fn save_continuity_as_fitted(&mut self) {
-        let junctions_of = |run: &OptimizationRun| run.result.section_control_points.len().saturating_sub(1);
-        let runs: Vec<Option<SplineConfig>> = self
-            .runs
-            .iter()
-            .map(|r| r.spline_config.split_at_corners.then(|| self.config_as_fitted(&r.airfoil, &r.spline_config, junctions_of(r))))
-            .collect();
-        // A search: of the fit it ended on.
-        let searches: Vec<Option<SplineConfig>> = self
-            .searches
-            .iter()
-            .map(|s| {
-                let ended_on = self.runs.iter().find(|r| r.run_id == s.result_run)?;
-                s.spline_config.split_at_corners.then(|| self.config_as_fitted(&s.airfoil, &s.spline_config, junctions_of(ended_on)))
-            })
-            .collect();
-        for (run, config) in self.runs.iter_mut().zip(runs) {
-            if let Some(config) = config {
-                run.spline_config = config;
-            }
-        }
-        for (search, config) in self.searches.iter_mut().zip(searches) {
-            if let Some(config) = config {
-                search.spline_config = config;
-            }
-        }
     }
 }
 
@@ -1523,32 +1357,6 @@ mod tests {
         p
     }
 
-    /// The continuity of a run's junctions is that of its curve: the
-    /// settings' where the outline has no corner there, none for one section.
-    #[test]
-    fn a_run_has_the_continuity_of_its_curve() {
-        let mut p = project();
-        let run = p.runs[0].clone();
-        assert!(run.spline_config.split_at_corners);
-        assert_eq!(p.junction_continuity(&run), [Junction::G3]);
-        // Per junction, and parametric.
-        let mut listed = run.clone();
-        listed.spline_config.junction_continuity = vec![Junction::C1];
-        assert_eq!(p.junction_continuity(&listed), [Junction::C1]);
-        // One section: no junction, whatever the settings say.
-        let mut one = run.clone();
-        one.result.section_control_points.truncate(1);
-        assert!(p.junction_continuity(&one).is_empty());
-        // Sections the airfoil is not cut into (a corner the run found in
-        // an airfoil that is another now): not told.
-        let mut three = run.clone();
-        three.result.section_control_points.push(three.result.section_control_points[0].clone());
-        assert!(p.junction_continuity(&three).is_empty());
-        // Without its airfoil: what the settings give.
-        p.airfoils.clear();
-        assert_eq!(p.junction_continuity(&run), [Junction::G3]);
-    }
-
     /// The junctions a file lists are read in either case and with spaces
     /// around them; a text that is no continuity is an error that names it.
     #[test]
@@ -1564,40 +1372,6 @@ mod tests {
         let german = crate::i18n::with_locale(crate::i18n::Locale::De, || read(r#""G2", "x9""#).unwrap_err().0);
         assert!(german.contains("Ungültige Stetigkeit 'X9' an einem Übergang; zum Beispiel G2 oder C1 verwenden"), "{german}");
     }
-
-    #[test]
-    fn reports_keep_their_shape_keys_or_their_absence() {
-        for (keys, shape) in [
-            (false, None),
-            (true, None),
-            (true, Some(ShapeReport { max_thickness: 0.12, max_thickness_x: 0.3, max_camber: 0.02, max_camber_x: 0.4 })),
-        ] {
-            let mut p = project();
-            p.runs[0].result.report = Some(Report {
-                max_deviation: 1e-5,
-                worst_point: None,
-                run_back: None,
-                rms_deviation: 1e-6,
-                section_max_deviation: vec![1e-5, 9e-6],
-                control_points: 3,
-                section_control_points: vec![2, 2],
-                section_interior_knots: vec![0, 0],
-                degree: 5,
-                tolerance: None,
-                tolerance_metric: ToleranceMetric::MaxDeviation,
-                precision_floor: None,
-                fairness: None,
-                shape,
-                shape_measured: keys,
-            });
-            let text = project_text(&p);
-            // A report saved before the shape keys (Python passes it through).
-            assert_eq!(text.contains("\"max_thickness\""), keys, "{keys} {shape:?}");
-            let loaded = parse_project(&text).unwrap().project;
-            assert_eq!(loaded.runs[0].result.report, p.runs[0].result.report);
-        }
-    }
-
 
     #[test]
     fn round_trip() {
@@ -1801,33 +1575,13 @@ mod tests {
         assert_eq!(json(&|a| a["corner_junctions"] = serde_json::json!([0, 0, 1])).unwrap_err().0, "Airfoil 1: 'corner_junctions' holds something other than true or false.");
     }
 
-    /// A run on an airfoil kept for other settings is read as cut the way
-    /// formats 1 and 2 cut, a tie at the first listed point: a flat front
-    /// whose two corners tie for the nose was cut at the first, a corner,
-    /// and its run was fitted with G0 there. (Cut as now, between the two,
-    /// at the middle of the face, the junction is no corner, and the
-    /// continuity would be left as set.)
-    #[test]
-    fn a_tie_is_read_as_formats_1_and_2_cut_it() {
-        let side: Vec<Vec2> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).map(|x| Vec2::new(x, 0.004 + 0.03 * x * (1.0 - x))).collect();
-        let points: Vec<Vec2> = side.iter().copied().chain([Vec2::zeros()]).chain(side.iter().rev().map(|p| Vec2::new(p.x, -p.y))).collect();
-        let config = SplineConfig::default();
-        assert!(config.split_at_corners && config.num_sections == 2);
-        let (_, first, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::First, None).unwrap();
-        assert_eq!((first, seams[0].corner), (vec![Place::Point(200)], true));
-        let (_, between, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::Between, None).unwrap();
-        assert_eq!((between, seams[0].corner), (vec![Place::Point(201)], false));
-        let (p, id) = ProjectFile::new(AirfoilData::new(points, 1, "flat", "Flat", 6).unwrap());
-        assert_eq!(p.config_as_fitted(&id, &config, 1).continuity, Junction::C0);
-    }
-
     #[test]
     fn errors_name_the_part() {
         let text = project_text(&project()).replace("\"degree\": 5,", "");
         assert_eq!(parse_project(&text).unwrap_err().0, "Run 1 spline settings: the 'degree' field is missing.");
         assert_eq!(parse_project("[1]").unwrap_err().0, "The file is not a project file: it holds no project.");
-        let newer = project_text(&project()).replacen("\"2.0.0\"", "\"3.0.0\"", 1);
-        assert_eq!(parse_project(&newer).unwrap_err().0, "Project file version 3.0.0 is not supported. Please update the application.");
+        let newer = project_text(&project()).replacen("\"2.0.0\"", "\"5.0.0\"", 1);
+        assert_eq!(parse_project(&newer).unwrap_err().0, "Project file version 5.0.0 is not supported. Please update the application.");
     }
 
     #[test]
@@ -1883,11 +1637,6 @@ mod tests {
         let loaded = parse_project(&text).unwrap();
         assert_eq!(loaded.project, p);
         assert_eq!(p.search_runs("s1").count(), 1);
-        // A search without runs is dropped; a run naming a missing search
-        // is a run of its own.
-        let text = edited(|j| j["optimization_runs"][0]["search"] = "gone".into());
-        let lone = parse_project(&text).unwrap().project;
-        assert!(lone.runs[0].search.is_none() && lone.searches.is_empty());
         // Format 1 held the searches of its one airfoil.
         let old = parse_project(&format_1(&p, "1.2.0", |_| {})).unwrap().project;
         assert_eq!(old.searches[0].airfoil, old.airfoils[0].id);

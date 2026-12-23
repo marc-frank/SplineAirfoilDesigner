@@ -1,9 +1,8 @@
 //! The import of project files of formats 1 and 2 into the project of
 //! format 3 ([`super::ProjectFile`]).
 //!
-//! The reader of release 0.2 (`legacy`) reads such a file as it always has,
-//! with all its migrations, except that it leaves each run's settings as
-//! they were set and leaves alone what the import repairs. The import then
+//! The reader of release 0.2 (`legacy`) reads such a file with all its
+//! migrations, each run's settings as they were set. The import then
 //! builds the project of format 3 of what was read, an airfoil at a time
 //! with its runs and searches, and says in its warnings what it changed on
 //! the way: a number that appeared twice, a run naming a search the file
@@ -71,7 +70,7 @@ impl Import {
     /// The import of the text of a file that the dispatch of format 3
     /// ([`super::v3::open`]) found not of that format.
     pub(super) fn new(text: String) -> Self {
-        Import { reader: Some(legacy::ProjectReader::new(text).dispatched().importing()), conversion: None, outcome: None, paths: [0; 3] }
+        Import { reader: Some(legacy::ProjectReader::new(text)), conversion: None, outcome: None, paths: [0; 3] }
     }
 
     /// The share of the import that is done, 0 to 1.
@@ -542,17 +541,15 @@ impl Conversion {
     /// it: the tolerance and its metric those of its settings, or of its
     /// search, as a search measures its fits; the rounding of the data that
     /// of the airfoil's decimals, in its chords. Its curvature measures and
-    /// its shape, which formats 1 and 2 took otherwise, are left out, to be
-    /// measured. One that is not of its curve's sections is left out whole.
+    /// its shape, which formats 1 and 2 took otherwise, were not read and
+    /// are to be measured. One that is not of its curve's sections is left
+    /// out whole.
     fn add(&mut self, mut run: Run, search: Option<&Search>, airfoil: &AirfoilData, place: &str) -> Result<()> {
         let report = run.result.report.take();
         v3::check_run(&run, search, &airfoil.outline.coordinates, place)?;
         if let Some(mut report) = report {
             let options = search.map_or(&run.optimization_config, |s| &s.optimization_config);
             report.echo(&run.result, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, options.tolerance, options.tolerance_metric);
-            report.fairness = None;
-            report.shape = None;
-            report.shape_measured = false;
             if v3::check_report(&report, run.result.section_control_points.len(), airfoil.outline.coordinates.len()).is_ok() {
                 run.result.report = Some(report);
             } else {
