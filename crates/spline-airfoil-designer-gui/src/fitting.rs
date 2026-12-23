@@ -689,7 +689,9 @@ impl App {
     /// loss history of its own fit; where the project keeps it ([`Kept`]:
     /// the fit it ended on; none without a project or a search). That
     /// airfoil's search of the same cut and settings ([`Search::same_fit`])
-    /// is replaced, its number and the alignment of its fits kept; a
+    /// is replaced, its number kept, and of its fits the number and the
+    /// alignment by the new fit of the same degree and control points, as a
+    /// run fitted again keeps its own: a mix of one still names it. A
     /// cancelled search does not replace a finished one. An error, the
     /// project unchanged, when the project has no number left to give. What
     /// the sheet shows is the caller's ([`App::show`]).
@@ -738,10 +740,20 @@ impl App {
             .collect();
         fits.push((outcome.raw.seconds.unwrap_or(outcome.elapsed), outcome.fit.clone(), true));
         fits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The fit of the search it replaces that each takes the place of,
+        // each of those once.
+        let mut held: Vec<Arc<Run>> = existing.map_or_else(Vec::new, |i| file.runs.iter().filter(|r| r.search == Some(file.searches[i].number)).cloned().collect());
+        let earlier: Vec<Option<Arc<Run>>> = fits
+            .iter()
+            .map(|(_, fit, _)| {
+                let at = held.iter().position(|r| r.result.degree == fit.degree && r.result.section_counts() == fit.section_counts())?;
+                Some(held.remove(at))
+            })
+            .collect();
         // The numbers first: a project without enough of them to give stays
         // as it was.
         let counters = (file.next_run, file.next_search);
-        let numbers = (0..fits.len()).map(|_| file.take_run_number()).collect::<spline_airfoil_designer::Result<Vec<u32>>>().and_then(|numbers| {
+        let numbers = earlier.iter().map(|r| r.as_ref().map_or_else(|| file.take_run_number(), |r| Ok(r.number))).collect::<spline_airfoil_designer::Result<Vec<u32>>>().and_then(|numbers| {
             let number = match existing {
                 Some(i) => file.searches[i].number,
                 None => file.take_search_number()?,
@@ -758,9 +770,9 @@ impl App {
         search.number = number;
         // The fits of the search it replaces go, and so do those deleted:
         // restored, they would be fits of a search that is no more.
-        let mut replaced: Vec<Arc<Run>> = Vec::new();
         let mut stood_for: Option<Arc<Run>> = None;
         if let Some(i) = existing {
+            let replaced: Vec<Arc<Run>>;
             (replaced, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| r.search == Some(number));
             let ended_on = file.searches[i].ended_on;
             stood_for = replaced.iter().find(|r| Some(r.number) == ended_on).or(replaced.last()).cloned();
@@ -769,11 +781,11 @@ impl App {
             }
             self.projects.deleted.retain(|d| !d.is_empty());
         }
-        let mut numbers = numbers.into_iter();
+        let last = numbers.last().copied();
         let mut since = 0.0;
         // One record per evaluation, the fits' in the order they ran.
         let mut records = history.iter().copied();
-        for (seconds, mut fit, ended_on) in fits {
+        for (((seconds, mut fit, ended_on), run), earlier) in fits.into_iter().zip(numbers).zip(earlier) {
             // Counted and timed from its own start, as the run alone.
             let own: Vec<IterationRecord> = records
                 .by_ref()
@@ -784,14 +796,12 @@ impl App {
             // As the run of its own count would have taken.
             fit.elapsed_seconds = seconds - since;
             since = seconds;
-            let run = numbers.next().expect("a number for every fit kept");
             if ended_on {
                 search.ended_on = Some(run);
             }
             // Its count and degree (a Bezier search's fits each have their
             // own); the search's date and cut.
             let (spline_config, optimization_config) = search.derived_fit_settings(&fit);
-            // The numbers are the largest yet: the runs stay in their order.
             let fit = Run {
                 number: run,
                 airfoil,
@@ -805,15 +815,14 @@ impl App {
                 transform: None,
                 mix: None,
             };
-            // Aligned as the replaced search's fit of as many control
-            // points, else as the fit that search's row stood for.
-            let earlier = replaced.iter().find(|r| r.result.section_counts() == fit.result.section_counts()).or(stood_for.as_ref());
-            let fit = file.aligned_as(earlier.map(|r| &**r), fit);
-            file.runs.push(Arc::new(fit));
+            // Aligned as the fit whose place it takes, else as the fit the
+            // replaced search's row stood for.
+            let fit = file.aligned_as(earlier.as_ref().or(stood_for.as_ref()).map(|r| &**r), fit);
+            crate::explorer::insert_by(&mut file.runs, Arc::new(fit), |r| r.number);
         }
         // The log, following a job of several fits, follows its last fit.
-        if let Some(last) = file.runs.last().filter(|r| r.search == Some(number)) {
-            self.explorer.follow.added(last.number);
+        if let Some(last) = last {
+            self.explorer.follow.added(last);
         }
         let ended_on = search.ended_on;
         match existing {
