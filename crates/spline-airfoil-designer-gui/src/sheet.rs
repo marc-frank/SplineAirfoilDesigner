@@ -1149,13 +1149,14 @@ impl App {
         let p = self.palette.clone();
         let mut recent: Vec<String> = self.store.recent_files().into_iter().take(RECENT_SHOWN).collect();
         let width = invitation_width(rect);
-        let lines = 24.0 + size::INSET + 3.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + size::INSET + typeface::BASE_LINE;
+        let lines = 24.0 + size::INSET + 3.0 * size::CONTROL_HEIGHT + 2.0 * size::STACKED_BUTTONS + size::INSET + typeface::BASE_LINE;
         // As many recent files as have room, whole (and their keys).
         let head = size::WIDE_GAP + typeface::BASE_LINE + size::CONTROL_GAP;
         let room = rect.height() - 2.0 * size::INSET - lines - head;
         recent.truncate((room / size::ROW_HEIGHT).floor().max(0.0) as usize);
         let list = if recent.is_empty() { 0.0 } else { head + recent.len() as f32 * size::ROW_HEIGHT };
         let mut ui = invitation_block(ui, &p, rect, i18n::s("window-invitation"), lines + list);
+        ui.spacing_mut().item_spacing.y = size::STACKED_BUTTONS;
         if widgets::key_button(&mut ui, &p, i18n::s("window-start-open"), "Ctrl+O", width).clicked() {
             self.on_open();
         }
@@ -1165,7 +1166,8 @@ impl App {
         if widgets::key_button(&mut ui, &p, i18n::s("window-start-naca"), "Ctrl+N", width).clicked() {
             self.on_new_naca();
         }
-        ui.add_space(size::INSET - size::CONTROL_GAP);
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        ui.add_space(size::INSET - size::STACKED_BUTTONS);
         ui.label(RichText::new(i18n::s("window-start-drop")).color(p.pencil));
         if recent.is_empty() {
             return;
