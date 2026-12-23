@@ -15871,8 +15871,8 @@ fn a_dialog_stays_where_it_opened() {
     }
 }
 
-/// New NACA airfoil's sentence takes two lines at most, for every code, so
-/// the room it keeps holds it.
+/// New NACA airfoil's sentence takes two lines at most, for every code and
+/// in both languages, so the room it keeps holds it.
 #[test]
 fn the_naca_sentence_fits_two_lines() {
     use crate::theme::{size, typeface};
@@ -15880,11 +15880,31 @@ fn the_naca_sentence_fits_two_lines() {
     let width = size::DIALOG_NARROW - 2.0 * size::INSET;
     let font = egui::FontId::proportional(typeface::READING);
     let lines = |text: String| h.ctx.fonts_mut(|f| f.layout(text, font.clone(), egui::Color32::WHITE, width).rows.len());
-    for k in 0..10_000 {
-        let said = crate::dialogs::decode(&format!("{k:04}"));
-        assert!(lines(said.clone()) <= 2, "{said}");
+    for locale in [crate::i18n::Locale::En, crate::i18n::Locale::De] {
+        let _in = crate::i18n::ThreadLocale::new(locale);
+        for k in 0..10_000 {
+            let said = crate::dialogs::decode(&format!("{k:04}"));
+            assert!(lines(said.clone()) <= 2, "{said}");
+        }
+        assert!(lines(crate::dialogs::decode("24")) <= 2);
     }
-    assert!(lines(crate::dialogs::decode("24")) <= 2);
+}
+
+/// What Cancel leaves stands whole on the one line a progress window has
+/// for it, in both languages. Review finding 569.
+#[test]
+fn a_progress_window_says_whole_what_cancel_leaves() {
+    use crate::theme::{size, typeface};
+    let h = harness();
+    let width = size::DIALOG_CONFIRM - 2.0 * size::INSET;
+    for locale in [crate::i18n::Locale::En, crate::i18n::Locale::De] {
+        let _in = crate::i18n::ThreadLocale::new(locale);
+        for id in ["dialogs-project-leaves", "dialogs-splines-leave-none", "dialogs-splines-leave-written"] {
+            let text = crate::i18n::t(id);
+            let taken = h.ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), egui::FontId::proportional(typeface::BASE), egui::Color32::WHITE).size().x);
+            assert!(taken <= width, "{text}: {taken} of {width}");
+        }
+    }
 }
 
 /// The temperature slider has the keys' ring and its keys: Left and Right
