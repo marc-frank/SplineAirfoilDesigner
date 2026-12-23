@@ -139,8 +139,7 @@ impl PlainTable<'_> {
         if let Some(checks) = &mut checks {
             let mut every = checks.checked.iter().all(|c| *c);
             let partly = !every && checks.checked.iter().any(|c| *c);
-            let all = widgets::on_top(ui, box_rect(head), (id, "check_all"), |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
-            all.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, every, checks.all_tip));
+            let all = widgets::on_top(ui, box_rect(head), (id, "check_all"), |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, "")).accessible_name(checks.all_tip);
             if all.on_hover_text(checks.all_tip).changed() {
                 checks.checked.fill(every);
             }
@@ -188,8 +187,7 @@ impl PlainTable<'_> {
                 paint(ui, rect, &cells);
                 if let Some(checks) = checks.as_mut().filter(|_| hidden != Some(i)) {
                     let one = widgets::on_top(ui, box_rect(rect), (id, "check", i), |ui| widgets::checkbox(ui, p, &mut checks.checked[i], ""));
-                    one.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, checks.checked[i], &name));
-                    one.on_hover_text(checks.one_tip);
+                    one.accessible_name(&name).on_hover_text(checks.one_tip);
                 }
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, is_selected, &name));
                 if response.on_hover_text(tip).clicked() {
