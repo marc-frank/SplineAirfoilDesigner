@@ -93,10 +93,13 @@ actions-opened-project =
     } and { $runs ->
         [one] { $runs } run
        *[other] { $runs } runs
-    }{ $changes ->
-        [0] {""}
-        [one] . The message log lists the change its import made.
-       *[other] . The message log lists the changes its import made.
+    }{ $listed ->
+        [none] {""}
+        [all] . The message log lists { $changes ->
+            [one] the change
+           *[other] the changes
+        } its import made.
+       *[last] . The message log lists the last { $kept } of the { $changes } changes its import made.
     }
 
 # Opened again after its changes were saved to the file: the file holds the

@@ -932,7 +932,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   points in 2 sections of 81", "Opened library.splineairfoil with 3
   airfoils and 120 runs", "Saved C:\data\e387.splineairfoil", "Copied the report",
   and where the clipboard did not take it "Could not copy: ...". What the import of an older project changed lands in the
-  message log one line each. The library's words for a setting the
+  message log one line each, and the status line says that they are there,
+  or how many of them the log keeps. The library's words for a setting the
   column keeps ("num_sections must be >= 1") are said as the column says
   them ("Sections must be 1 or more"). Nothing is said at the start.
 - **Wording**: one-line statuses have no final period; messages of more

@@ -92,10 +92,13 @@ actions-opened-project =
     } und { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufen
-    } { $changes ->
-        [0] geöffnet
-        [one] geöffnet. Das Meldungsprotokoll führt die beim Import vorgenommene Änderung auf.
-       *[other] geöffnet. Das Meldungsprotokoll führt die beim Import vorgenommenen Änderungen auf.
+    } { $listed ->
+        [none] geöffnet
+        [all] geöffnet. Das Meldungsprotokoll führt die beim Import { $changes ->
+            [one] vorgenommene Änderung
+           *[other] vorgenommenen Änderungen
+        } auf.
+       *[last] geöffnet. Das Meldungsprotokoll führt die letzten { $kept } der { $changes } beim Import vorgenommenen Änderungen auf.
     }
 
 # Erneut geöffnet, nachdem seine Änderungen in die Datei gespeichert wurden:

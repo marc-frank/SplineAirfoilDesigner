@@ -2198,15 +2198,23 @@ impl App {
         }
         // What the import of an older file changed on the way: each a line
         // of the message log (and of the console); the status line says
-        // that they are there, after what was opened.
+        // that they are there, or how many of them the log keeps, after
+        // what was opened.
+        let first_message = self.messages.next_number();
         for warning in &warnings {
             eprintln!("{warning}");
             self.messages.add(warning, crate::messages::Kind::Ordinary);
         }
-        let status = tf(
-            "actions-opened-project",
-            &[("name", file_name(path).into()), ("airfoils", count(airfoil_count)), ("runs", count(run_count)), ("changes", plain(warnings.len()))],
-        );
+        let (kept, all) = self.messages.kept_since(first_message, crate::messages::Kind::Ordinary);
+        let args = [
+            ("name", file_name(path).into()),
+            ("airfoils", count(airfoil_count)),
+            ("runs", count(run_count)),
+            ("changes", count(warnings.len())),
+            ("listed", if warnings.is_empty() { "none" } else if all { "all" } else { "last" }.into()),
+            ("kept", count(kept)),
+        ];
+        let status = tf("actions-opened-project", &args);
         self.set_status(status);
         self.explorer.forget_points();
         self.refresh_comparison();
@@ -2964,7 +2972,7 @@ mod i18n_tests {
         let corrected = |loaded, corrected| tf("actions-loaded-corrected", &[("status", "Loaded".into()), ("count", count(loaded)), ("corrected", count(corrected))]);
         assert_eq!((corrected(24, 3), corrected(1, 1)), ("Loaded, 3 of them corrected".to_string(), "Loaded, corrected".to_string()));
         for (changes, tail) in [(0, ""), (1, ". The message log lists the change its import made."), (2, ". The message log lists the changes its import made.")] {
-            let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", plain(changes))]);
+            let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", count(changes)), ("listed", if changes == 0 { "none" } else { "all" }.into()), ("kept", count(changes))]);
             assert_eq!(opened, format!("Opened a.splineairfoil with 1 airfoil and 1,200 runs{tail}"));
         }
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
@@ -3020,6 +3028,22 @@ mod tests {
         assert_eq!(chord_decimals(1e7), 0);
         for none in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(chord_decimals(none), 6, "{none}");
+        }
+    }
+
+    /// Where the import of a project changed more than the message log
+    /// keeps, the status line says how many of the changes it lists. Review
+    /// finding 610.
+    #[test]
+    fn opening_a_project_says_how_many_changes_the_log_lists() {
+        for (changes, tail) in [(1, " The message log lists the change its import made."), (199, " The message log lists the changes its import made."), (250, " The message log lists the last 199 of the 250 changes its import made.")] {
+            let mut h = crate::ui_tests::harness();
+            h.run_steps(2);
+            let loaded = super::LoadedProject { project: Default::default(), warnings: (1..=changes).map(|k| format!("Run {k} was changed")).collect() };
+            assert!(h.state_mut().open_loaded(loaded, std::path::PathBuf::from("old.splineairfoil"), false, None));
+            let status = &h.state().status;
+            assert_eq!(*status, format!("Opened old.splineairfoil with 0 airfoils and 0 runs.{tail}"));
+            assert_eq!(h.state().messages.shown(false).filter(|m| m.text.ends_with("was changed")).count(), changes.min(199));
         }
     }
 }
