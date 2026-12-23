@@ -275,3 +275,93 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
     let fill = shapes.iter().rposition(|s| matches!(s, egui::Shape::Rect(r) if r.fill == selected && row.expand(0.1).contains_rect(r.rect))).expect("the selected cells");
     assert!(border > fill, "the border is painted {border}, the fill {fill}");
 }
+
+/// Tab goes through a list that scrolls to its last control and Shift+Tab
+/// back to its first, each in view: the control's place and name.
+fn through(h: &mut Harness<'static, App>, modifiers: egui::Modifiers, last: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut names = Vec::new();
+    for _ in 0..80 {
+        key(h, egui::Key::Tab, modifiers);
+        h.run_steps(3);
+        let (id, at, shown) = focused(h).expect("a control has the keys");
+        let name = spoken(h).unwrap().1;
+        assert!(shown.expand(0.5).contains_rect(at), "{name:?} {id:?} at {at:?} shows {shown:?}, after {names:?}");
+        names.push(name.clone());
+        if last(&name) {
+            return names;
+        }
+    }
+    panic!("not reached: {names:?}");
+}
+
+/// Tab and Shift+Tab walk the whole of a column's values, of the Add
+/// airfoil list and of the stored mixes, each control in view. Review
+/// finding 403.
+#[test]
+fn tab_walks_the_whole_of_a_scrolled_list() {
+    // A column's values: the runs' numbers.
+    let mut h = small_project(1500.0, 950.0);
+    append_runs(&mut h, 20);
+    h.run_steps(3);
+    let column = crate::runs::RUN_COLUMN;
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(4);
+    let values: Vec<String> = h.state().column_values(column).into_iter().map(|v| v.text).collect();
+    assert!(values.len() > 2 * crate::theme::size::POPUP_VALUES);
+    let (first, last) = (values[0].clone(), values.last().unwrap().clone());
+    let down = through(&mut h, NONE, |name| name == last);
+    assert!(down.ends_with(&values), "{down:?}");
+    let up = through(&mut h, SHIFT, |name| name == first);
+    assert_eq!(up.len(), values.len() - 1, "{up:?}");
+
+    // The airfoils to add, more than the list shows.
+    let mut h = harness();
+    let codes: Vec<String> = (0..crate::theme::size::ADD_LIST_ROWS + 6).map(|k| format!("24{:02}", k + 6)).collect();
+    for code in &codes {
+        h.state_mut().new_naca_airfoil(code, 41, true);
+        h.run_steps(1);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    h.get_all_by_role_and_label(Role::Button, "Add airfoil").next().unwrap().click();
+    h.run_steps(4);
+    let names: Vec<String> = codes.iter().map(|c| format!("naca{c}")).collect();
+    let down = through(&mut h, NONE, |name| *name == names[names.len() - 1]);
+    assert!(down.ends_with(&names), "{down:?}");
+    let up = through(&mut h, SHIFT, |name| *name == names[0]);
+    assert_eq!(up.len(), names.len() - 1, "{up:?}");
+}
+
+/// [`tab_walks_the_whole_of_a_scrolled_list`], of the stored mixes, a menu:
+/// the arrows go through it too. Review finding 403.
+#[test]
+fn the_keys_walk_the_whole_list_of_stored_mixes() {
+    let mut h = crate::mixing_tests::three_mixed();
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let mix = file.runs.iter().rev().find(|r| r.is_mix()).expect("the mix is stored");
+        let mix = (**mix).clone();
+        for _ in 0..crate::theme::size::ADD_LIST_ROWS + 6 {
+            let mut run = mix.clone();
+            run.number = file.next_run;
+            file.next_run += 1;
+            file.runs.push(std::sync::Arc::new(run));
+        }
+        app.projects.touch();
+        app.new_mix();
+        app.set_explorer_visible(false);
+    }
+    h.run_steps(3);
+    let stored = h.state().stored_mixes();
+    h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
+    h.run_steps(3);
+    let of = |(run, name): &(u32, String)| format!("{name}, run {run}");
+    let (first, last) = (of(&stored[0]), of(stored.last().unwrap()));
+    let down = through(&mut h, NONE, |name| *name == last);
+    assert!(down.ends_with(&stored.iter().map(of).collect::<Vec<_>>()), "{down:?}");
+    through(&mut h, SHIFT, |name| *name == first);
+}

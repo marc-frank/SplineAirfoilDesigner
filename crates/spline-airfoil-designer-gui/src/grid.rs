@@ -1448,42 +1448,41 @@ impl<R: RowKey> Grid<R> {
                 let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
                 ui.painter().rect(list, radius, p.field, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(2.0)));
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(&mut inside, ROW, values.len(), |ui, range| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for k in range {
-                        let v = &values[k];
-                        let mut checked = !shown_excluded.contains(&v.text);
-                        let text = if v.text.is_empty() { i18n::s(self.spec.texts.unused) } else { v.text.as_str() };
-                        let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
-                        let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
-                        if hover.hovered() {
-                            ui.painter().rect_filled(row, 0.0, p.raised);
+                inside.spacing_mut().item_spacing.y = 0.0;
+                let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                widgets::scrolled_controls(&mut inside, area, ROW, values.len(), |ui, k| {
+                    let v = &values[k];
+                    let mut checked = !shown_excluded.contains(&v.text);
+                    let text = if v.text.is_empty() { i18n::s(self.spec.texts.unused) } else { v.text.as_str() };
+                    let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
+                    let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
+                    if hover.hovered() {
+                        ui.painter().rect_filled(row, 0.0, p.raised);
+                    }
+                    let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
+                    // The count at the right, before it the profile;
+                    // the name has the room these leave.
+                    let count = crate::fonts::layout_width(ui, &grouped(v.count), &FontId::proportional(typeface::BASE));
+                    let mut end = row.right() - size::CELL_PADDING - count - size::LABEL_GAP;
+                    let profile = outlines[k].as_ref().map(|outline| {
+                        let [pw, ph] = size::PROFILE;
+                        let at = Rect::from_min_size(egui::pos2(end - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
+                        end = at.left() - size::LABEL_GAP;
+                        (outline, at)
+                    });
+                    let most = end - cell.cursor().left();
+                    if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
+                        popup.keep(false, &mut said);
+                        if checked {
+                            popup.excluded.remove(&v.text);
+                        } else {
+                            popup.excluded.insert(v.text.clone());
                         }
-                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
-                        // The count at the right, before it the profile;
-                        // the name has the room these leave.
-                        let count = crate::fonts::layout_width(ui, &grouped(v.count), &FontId::proportional(typeface::BASE));
-                        let mut end = row.right() - size::CELL_PADDING - count - size::LABEL_GAP;
-                        let profile = outlines[k].as_ref().map(|outline| {
-                            let [pw, ph] = size::PROFILE;
-                            let at = Rect::from_min_size(egui::pos2(end - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
-                            end = at.left() - size::LABEL_GAP;
-                            (outline, at)
-                        });
-                        let most = end - cell.cursor().left();
-                        if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
-                            popup.keep(false, &mut said);
-                            if checked {
-                                popup.excluded.remove(&v.text);
-                            } else {
-                                popup.excluded.insert(v.text.clone());
-                            }
-                            said = None;
-                        }
-                        count_at(ui, row, v.count);
-                        if let Some((outline, at)) = profile {
-                            crate::profiles::paint(ui.painter(), at, outline, p.pencil);
-                        }
+                        said = None;
+                    }
+                    count_at(ui, row, v.count);
+                    if let Some((outline, at)) = profile {
+                        crate::profiles::paint(ui.painter(), at, outline, p.pencil);
                     }
                 });
             });

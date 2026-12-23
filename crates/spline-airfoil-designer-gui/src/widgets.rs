@@ -2142,6 +2142,11 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
 /// the keys could go to a control scrolled out of sight), by as little a
 /// scroll as shows it. Called at the end of the area's content.
 pub fn keys_into_view(ui: &Ui) {
+    control_into_view(ui, ui.style().scroll_animation);
+}
+
+/// [`keys_into_view`], the scroll as `animation` has it.
+fn control_into_view(ui: &Ui, animation: egui::style::ScrollAnimation) {
     let ctx = ui.ctx();
     // Asked first: on a click elsewhere, reading a control's response takes
     // the keys from it, also where they were given to it since.
@@ -2154,8 +2159,27 @@ pub fn keys_into_view(ui: &Ui) {
     // scrolled away (a list's search field), is whole.
     let rect = response.rect;
     if response.layer_id == ui.layer_id() && ui.min_rect().contains(rect.center()) && !response.interact_rect.contains_rect(rect) {
-        ui.scroll_to_rect(rect, None);
+        ui.scroll_to_rect_animation(rect, None, animation);
     }
+}
+
+/// A scrolled list of `rows` rows of controls, each `height` tall, in
+/// `area`. Only the rows in view are made, and one on either side of them:
+/// Tab and Shift+Tab go to that one, which scrolls it into view, and the
+/// next is there for the next press. A row keeps its ids as the list
+/// scrolls.
+pub fn scrolled_controls(ui: &mut Ui, area: egui::ScrollArea, height: f32, rows: usize, mut row: impl FnMut(&mut Ui, usize)) {
+    let pitch = height + ui.spacing().item_spacing.y;
+    area.show_rows(ui, height, rows, |ui, range| {
+        let first = ui.max_rect().min;
+        for k in range.start.saturating_sub(1)..range.end {
+            let top = first.y + (k as f32 - range.start as f32) * pitch;
+            let rect = egui::Rect::from_min_size(egui::pos2(first.x, top), Vec2::new(ui.max_rect().width(), height));
+            ui.scope_builder(egui::UiBuilder::new().scope_id(ui.scope_id().with(k)).max_rect(rect), |ui| row(ui, k));
+        }
+        // At once: the next Tab needs the row after this one.
+        control_into_view(ui, egui::style::ScrollAnimation::none());
+    });
 }
 
 /// Whether the list kept under `id` was not on screen before this pass: it
