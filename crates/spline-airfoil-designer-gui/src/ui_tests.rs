@@ -19402,11 +19402,10 @@ fn many_splines_are_saved_behind_a_progress_bar() {
 /// where its menu really stands (`Glyph::drop_down`): closed, the way the
 /// menu will open; open, back toward the control, the way it folds away.
 /// Fit spline's chevron opens its menu above it: up closed, down open.
-/// The log's Log view dropdown with the log dragged tall stands near the
-/// top and its list opens below: down closed, up open; with the log at
-/// its least in a short window it stands near the bottom, egui places the
-/// list above for want of room, and the chevron is up closed, down open,
-/// also before the list was ever shown.
+/// The log's Log view dropdown opens its list below, with the log dragged
+/// tall as with it at its least, where the list just fits under it: down
+/// closed, up open. (A dropdown whose list opens above:
+/// [`a_searched_lists_chevron_points_by_the_whole_list`].)
 #[test]
 fn drop_down_chevrons_point_by_their_menus() {
     use egui::accesskit::Role;
@@ -19442,9 +19441,8 @@ fn drop_down_chevrons_point_by_their_menus() {
     let (fit, arrow) = (h.get_by_role_and_label(Role::Button, "Fit spline").rect(), h.get_by_label(crate::sidebar::FIT_MORE).rect());
     let menu = |h: &Harness<'static, App>| h.query_by_label("Fit all 2 airfoils").map(|n| n.rect());
     check(&mut h, "Fit spline's chevron", fit.union(arrow), arrow, &menu, true, "dropdown_fit_spline");
-    // Log view: its list below with the log tall, above with the log at
-    // its least in a short window.
-    for (tall, above) in [(true, false), (false, true)] {
+    // Log view: its list below, with the log tall and at its least.
+    for tall in [true, false] {
         let mut h = harness_of(880.0, 420.0);
         h.state_mut().log_height = Some(if tall { 10_000.0 } else { 0.0 });
         h.state_mut().new_naca_airfoil("2412", 41, true);
@@ -19456,8 +19454,8 @@ fn drop_down_chevrons_point_by_their_menus() {
             let items: Vec<egui::Rect> = ["Columns", "Chart"].iter().flat_map(|l| rects_of(h, l)).filter(|r| !r.intersects(combo)).collect();
             items.into_iter().reduce(|a, b| a.union(b))
         };
-        let name = if tall { "dropdown_log_view_below" } else { "dropdown_log_view_above" };
-        check(&mut h, &format!("Log view, log tall {tall}"), combo, arrow, &list, above, name);
+        let name = if tall { "dropdown_log_view_tall" } else { "dropdown_log_view_least" };
+        check(&mut h, &format!("Log view, log tall {tall}"), combo, arrow, &list, false, name);
     }
 }
 
