@@ -1523,7 +1523,7 @@ fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
     ui.painter().galley(at, galley, p.ink);
     ui.painter().hline(under, underline.round() - 0.5, egui::Stroke::new(1.0, if response.hovered() { p.ink } else { p.pencil }));
     if response.has_focus() {
-        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
+        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.frame));
     }
     widgets::answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text));
@@ -1541,7 +1541,7 @@ fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
     glyph.paint(ui.painter(), egui::pos2(left + size::GLYPH / 2.0, rect.center().y), size::GLYPH, color);
     ui.painter().text(egui::pos2(left + size::GLYPH + size::CONTROL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
     if response.has_focus() {
-        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
+        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.frame));
     }
     widgets::answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));

@@ -866,7 +866,7 @@ impl<R: RowKey> Grid<R> {
                         // Its chevron stands before its text.
                         let centre = egui::pos2(rect.left() + cell.inset - size::ROW_CHEVRON / 2.0 + size::CELL_PADDING - 2.0, rect.center().y);
                         let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
-                        let chevron = row_chevron(ui, &painter, p, grid.with(("open_row", id)), hit, centre, ROW - size::CONTROL_GAP, open, &tip);
+                        let chevron = row_chevron(ui, &painter, p, fill_of(i, hovered).unwrap_or(p.sheet), grid.with(("open_row", id)), hit, centre, ROW - size::CONTROL_GAP, open, &tip);
                         if chevron.secondary_clicked() {
                             fold_menu = Some(*id);
                         }
@@ -896,12 +896,11 @@ impl<R: RowKey> Grid<R> {
                 }
             }
         }
-        // The focus row: a 1-point outline inside it in the edge grey, as a
-        // field's border with the keys, while the table has the keys.
+        // The focus row: its focus border, while the table has the keys.
         if let Some(i) = current.filter(|_| focused) {
             let y = body.top() + i as f32 * ROW - drawn.y;
             let line = Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW));
-            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, line, egui::CornerRadius::ZERO));
+            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, line, egui::CornerRadius::ZERO, fill_of(i, hovered).unwrap_or(p.sheet)));
         }
         // The heads: the gutter's and the pinned ones, then the others as
         // far as they are scrolled sideways.
@@ -994,13 +993,17 @@ impl<R: RowKey> Grid<R> {
         let hovered = response.hovered() && !response.dragged();
         let over = hovered && response.hover_pos().is_some_and(|q| q.x >= button.left());
         let open = self.popup.as_ref().is_some_and(|popup| popup.column == column);
+        let mut ground = p.frame;
         if response.is_pointer_button_down_on() && !over {
-            ui.painter().rect_filled(rect, 0.0, p.selected);
+            ground = p.selected;
+            ui.painter().rect_filled(rect, 0.0, ground);
         } else if hovered {
             // Heads stand on the frame; the Columns view's row names on the sheet.
-            ui.painter().rect_filled(rect, 0.0, if vertical { p.hover } else { p.raised });
+            ground = if vertical { p.hover } else { p.raised };
+            ui.painter().rect_filled(rect, 0.0, ground);
         }
         if over || open {
+            ground = p.selected;
             ui.painter().rect_filled(button, egui::CornerRadius::same(size::CONTROL_RADIUS), p.selected);
             self.shaded = Some((column, button));
         }
@@ -1039,7 +1042,7 @@ impl<R: RowKey> Grid<R> {
             ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
         }
         if response.has_focus() {
-            ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+            ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
                 self.open_popup(column, anchor);
             }
@@ -2084,15 +2087,15 @@ pub(crate) fn grouped(n: usize) -> String {
 /// The chevron that opens or closes rows, its glyph at `centre` and its
 /// button `hit`, named by its tooltip `tip`. With the keys, the focus border
 /// `tall` round it, as wide as the glyph, so it stays clear of the row's
-/// name after it.
+/// name after it, on the row's `ground`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn row_chevron(ui: &Ui, painter: &egui::Painter, p: &Palette, id: egui::Id, hit: Rect, centre: egui::Pos2, tall: f32, open: bool, tip: &str) -> egui::Response {
+pub(crate) fn row_chevron(ui: &Ui, painter: &egui::Painter, p: &Palette, ground: egui::Color32, id: egui::Id, hit: Rect, centre: egui::Pos2, tall: f32, open: bool, tip: &str) -> egui::Response {
     let chevron = ui.interact(hit, id, Sense::click());
     let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
     glyph.paint(painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
     if chevron.has_focus() {
         let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, tall)).intersect(hit);
-        painter.add(widgets::focus_border(p, around, widgets::control_radius()));
+        painter.add(widgets::focus_border(p, around, widgets::control_radius(), ground));
     }
     chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
     chevron.on_hover_text(tip)

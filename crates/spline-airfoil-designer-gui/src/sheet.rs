@@ -1244,7 +1244,7 @@ impl App {
             }
             // With the keys, a border in the edge grey, as a field's.
             if response.has_focus() {
-                ui.painter().add(crate::widgets::focus_border(&p, row, egui::CornerRadius::same(size::CONTROL_RADIUS)));
+                ui.painter().add(crate::widgets::focus_border(&p, row, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet));
             }
             let font = egui::FontId::proportional(typeface::BASE);
             let middle = row.center().y;

@@ -1142,7 +1142,7 @@ impl RadarChart<'_> {
         // With the keys, a handle's square shows the focus as a field does.
         let focus = |at: egui::Pos2| {
             let square = egui::Rect::from_center_size(at, egui::Vec2::splat(size::RADAR_HIT));
-            painter.add(widgets::focus_border(p, square, widgets::control_radius()));
+            painter.add(widgets::focus_border(p, square, widgets::control_radius(), p.frame));
         };
         if n > 2 {
             let outline = disc.outline(weights);

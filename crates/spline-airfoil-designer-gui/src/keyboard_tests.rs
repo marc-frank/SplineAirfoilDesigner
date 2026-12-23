@@ -269,9 +269,9 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
     key(&mut h, egui::Key::Space, NONE);
     h.run_steps(2);
     let (_, row, _) = focused(&h).unwrap();
-    let (edge, selected) = (h.state().palette.edge, h.state().palette.selected);
+    let (ink, selected) = (h.state().palette.ink, h.state().palette.selected);
     let shapes = leaves(&h.output().shapes);
-    let border = shapes.iter().position(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.stroke.color == edge && r.stroke.width == 1.0 && r.rect == row)).expect("the border");
+    let border = shapes.iter().position(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.stroke.color == ink && r.stroke.width == 1.0 && r.rect == row)).expect("the border");
     let fill = shapes.iter().rposition(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.fill == selected && row.expand(0.1).contains_rect(r.rect))).expect("the selected cells");
     assert!(border > fill, "the border is painted {border}, the fill {fill}");
 }
@@ -379,6 +379,35 @@ fn a_fact_of_the_report_is_read_with_its_label() {
     assert!(!facts.is_empty());
     for (label, _) in facts {
         assert!(read_where_painted(&h, report, &label), "{label}");
+    }
+}
+
+/// The border of the log's row or column with the keys is the edge grey,
+/// and ink on the selected grey, where the edge grey is too near it.
+/// Review finding 410.
+#[test]
+fn the_focus_border_stands_out_on_a_selected_row() {
+    let mut h = small_project(1500.0, 950.0);
+    for columns in [false, true] {
+        h.state_mut().set_log_view(usize::from(columns));
+        h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+        h.run_steps(2);
+        let next = if columns { egui::Key::ArrowRight } else { egui::Key::ArrowDown };
+        key(&mut h, next, NONE);
+        h.run_steps(3);
+        let border = |h: &Harness<'static, App>| {
+            let table = h.state().explorer.grid.table_rect;
+            let of_a_row = |r: &egui::Rect| if columns { r.height() > 0.5 * table.height() } else { (r.height() - crate::theme::size::ROW_HEIGHT).abs() < 0.5 && r.width() > 0.9 * table.width() };
+            let borders: Vec<egui::Color32> = crate::ui_tests::strokes(h).into_iter().filter(|(r, w, _)| *w == 1.0 && r.intersects(table) && r.width() < table.width() + 1.0 && of_a_row(r)).map(|s| s.2).collect();
+            assert_eq!(borders.len(), 1, "{borders:?} columns {columns}");
+            borders[0]
+        };
+        assert_eq!(h.state().projects.selected.len(), 1);
+        assert_eq!(border(&h), h.state().palette.ink, "selected, columns {columns}");
+        key(&mut h, egui::Key::Space, egui::Modifiers::COMMAND);
+        h.run_steps(3);
+        assert!(h.state().projects.selected.is_empty());
+        assert_eq!(border(&h), h.state().palette.edge, "not selected, columns {columns}");
     }
 }
 

@@ -89,7 +89,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
             ui.painter().rect_filled(under, 0.0, p.ink);
         }
         if response.has_focus() {
-            ui.painter().add(focus_border(p, rect, control_radius()));
+            ui.painter().add(focus_border(p, rect, control_radius(), p.sheet));
         }
         // Painted, not a widget of egui's: a tab, named for a screen reader here.
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, *name));
@@ -263,16 +263,19 @@ pub fn split_primary_button(
         let key = crate::i18n::shortcut(key);
         painter.text(egui::pos2(main.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, FontId::proportional(typeface::BASE), hint);
     }
-    let (fill, _, _) = fills(&more_response, more_enabled);
-    painter.rect_filled(chevron, CornerRadius { nw: 0, sw: 0, ne: r.ne, se: r.se }, fill);
+    let (more_fill, _, _) = fills(&more_response, more_enabled);
+    painter.rect_filled(chevron, CornerRadius { nw: 0, sw: 0, ne: r.ne, se: r.se }, more_fill);
     // The divide, in the colour of the labels it stands between.
     let line = if enabled || more_enabled { p.sheet } else { p.disabled };
     let x = chevron.left() - 0.5;
     painter.vline(x, (rect.top() + size::CONTROL_GAP)..=(rect.bottom() - size::CONTROL_GAP), egui::Stroke::new(1.0, line));
-    // With the keys: each part's own border in the edge grey, over the ink.
-    for (part, response, radius) in [(main, &main_response, CornerRadius { nw: r.nw, sw: r.sw, ne: 0, se: 0 }), (chevron, &more_response, CornerRadius { nw: 0, sw: 0, ne: r.ne, se: r.se })] {
+    // With the keys: each part's own border, over its fill.
+    for (part, response, radius, fill) in [
+        (main, &main_response, CornerRadius { nw: r.nw, sw: r.sw, ne: 0, se: 0 }, fill),
+        (chevron, &more_response, CornerRadius { nw: 0, sw: 0, ne: r.ne, se: r.se }, more_fill),
+    ] {
         if response.has_focus() {
-            painter.add(focus_border(p, part, radius));
+            painter.add(focus_border(p, part, radius, fill));
         }
     }
     // The menu, then the chevron that points by it.
@@ -302,7 +305,7 @@ fn unpainted<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A secondary button: its text and 12 points each side, no fill, a rule
 /// border; raised with an edge border under the pointer, the selected fill
-/// pressed; with the keys, the edge border alone, as a field's.
+/// pressed; with the keys, the focus border alone, as a field's.
 pub fn push_button(ui: &mut Ui, p: &Palette, enabled: bool, text: &str) -> Response {
     let width = push_button_width(ui, text);
     push_button_sized(ui, p, enabled, text, width)
@@ -320,25 +323,32 @@ pub fn push_button_sized(ui: &mut Ui, p: &Palette, enabled: bool, text: &str, wi
     let response = unpainted(ui, |ui| ui.add_enabled(live, button));
     ui.spacing_mut().button_padding.x = padding;
     if live {
-        let (fill, border) = if response.is_pointer_button_down_on() {
-            (Some(p.selected), p.edge)
-        } else if response.hovered() {
-            (Some(p.raised), p.edge)
-        } else if response.has_focus() {
-            (None, p.edge)
-        } else {
-            (None, p.rule)
-        };
-        let painter = ui.painter();
-        if let Some(fill) = fill {
-            painter.rect_filled(response.rect, control_radius(), fill);
-        }
-        painter.rect_stroke(response.rect, control_radius(), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-        painter.text(response.rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), p.ink);
+        paint_button(ui, p, &response);
+        ui.painter().text(response.rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), p.ink);
     } else {
         paint_disabled_button(ui, p, &response, text, control_radius());
     }
     response
+}
+
+/// The fill and the border of a secondary button that is available.
+fn paint_button(ui: &Ui, p: &Palette, response: &Response) {
+    let fill = if response.is_pointer_button_down_on() {
+        Some(p.selected)
+    } else if response.hovered() {
+        Some(p.raised)
+    } else {
+        None
+    };
+    let border = match fill {
+        _ if response.has_focus() => p.focus(fill.unwrap_or(p.frame)),
+        Some(_) => p.edge,
+        None => p.rule,
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(response.rect, control_radius(), fill);
+    }
+    ui.painter().rect_stroke(response.rect, control_radius(), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
 }
 
 /// A button that is not available: no fill, a rule border, its text in
@@ -359,21 +369,8 @@ pub fn push_button_width(ctx: &egui::Context, text: &str) -> f32 {
 /// ([`crate::keys::shown`]): the empty window's ways to start.
 pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
+    paint_button(ui, p, &response);
     let painter = ui.painter();
-    // With the keys, the edge border, as a field's.
-    let (fill, border) = if response.is_pointer_button_down_on() {
-        (Some(p.selected), p.edge)
-    } else if response.hovered() {
-        (Some(p.raised), p.edge)
-    } else if response.has_focus() {
-        (None, p.edge)
-    } else {
-        (None, p.rule)
-    };
-    if let Some(fill) = fill {
-        painter.rect_filled(rect, control_radius(), fill);
-    }
-    painter.rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
     let middle = rect.center().y;
     let font = FontId::proportional(typeface::BASE);
     painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, font.clone(), p.ink);
@@ -439,7 +436,7 @@ pub fn legend_toggle(
         painter.text(at, egui::Align2::LEFT_CENTER, name, FontId::proportional(typeface::BASE), color);
     }
     if response.has_focus() {
-        painter.add(focus_border(p, rect, corners));
+        painter.add(focus_border(p, rect, corners, fill.unwrap_or(p.frame)));
     }
     // Painted, not a widget of egui's: named for a screen reader here.
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
@@ -476,7 +473,7 @@ pub fn legend_arrow(
     if open {
         ui.painter().rect_stroke(rect, corners, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
     } else if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, corners));
+        ui.painter().add(focus_border(p, rect, corners, fill.unwrap_or(p.frame)));
     }
     let glyph = Glyph::drop_down(opens_upward(&response), open);
     glyph.paint(ui.painter(), rect.center(), size::GLYPH, if open || on { p.ink } else { p.pencil });
@@ -796,12 +793,14 @@ fn value_color(p: &Palette, state: State) -> egui::Color32 {
 /// The focus as a field shows it ([`field_frame`]): with the keys a
 /// control's own border, whole, 1 point, in the edge grey, on the control's
 /// edge and inside it, so it covers nothing in the control or beside it.
+/// `ground` is what it is drawn on: where the edge grey does not stand out
+/// there, as on a selected row, it takes another ([`Palette::focus`]).
 /// A control without a border of its own (a flat icon button, a toggle of
 /// the legend strip, a head, a link) takes this one in its place. A control
 /// whose border is the edge grey already (a check box, a segmented choice,
 /// the continuity matrix) draws its own in ink instead.
-pub(crate) fn focus_border(p: &Palette, rect: egui::Rect, radius: CornerRadius) -> egui::Shape {
-    egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(Line::Thin.width(), p.edge), egui::StrokeKind::Inside))
+pub(crate) fn focus_border(p: &Palette, rect: egui::Rect, radius: CornerRadius, ground: egui::Color32) -> egui::Shape {
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(Line::Thin.width(), p.focus(ground)), egui::StrokeKind::Inside))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -848,7 +847,7 @@ fn field_body(
         clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::s("window-clear-field")));
         // A Tab stop of its own: with the keys, its border, as a field's.
         if clear.has_focus() {
-            ui.painter().add(focus_border(p, button, control_radius()));
+            ui.painter().add(focus_border(p, button, control_radius(), p.field));
         }
         // The cross is part of the field: the pointer on it is on the field,
         // and a click there leaves the keys in the text.
@@ -960,13 +959,18 @@ fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, look: IconLook, name: &st
     let (rect, response) = ui.allocate_exact_size(Vec2::new(side + look.beside, side), sense);
     if enabled {
         let open = look.open || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-        if open || response.is_pointer_button_down_on() {
-            ui.painter().rect_filled(rect, control_radius(), p.selected);
+        let fill = if open || response.is_pointer_button_down_on() {
+            Some(p.selected)
         } else if look.on == Some(true) || response.hovered() {
-            ui.painter().rect_filled(rect, control_radius(), p.raised);
+            Some(p.raised)
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(rect, control_radius(), fill);
         }
         if response.has_focus() {
-            ui.painter().add(focus_border(p, rect, control_radius()));
+            ui.painter().add(focus_border(p, rect, control_radius(), fill.unwrap_or(p.frame)));
         }
     }
     let centre = egui::pos2(rect.left() + side / 2.0, rect.center().y);
@@ -1007,8 +1011,8 @@ pub fn popover_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool
 /// A round icon button that floats over a list at `centre` (the log's,
 /// that brings the newest run back into view): a 26 circle on the frame in
 /// a rule border, the glyph in ink; raised under the pointer, `selected`
-/// pressed; with the keys its border in the edge grey, as a field's. Always
-/// with its tooltip, and named by it.
+/// pressed; with the keys the colour of its border shows them
+/// ([`Palette::focus`]). Always with its tooltip, and named by it.
 pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::Pos2, glyph: Glyph, tooltip: &str) -> Response {
     let side = size::CONTROL_HEIGHT;
     let rect = egui::Rect::from_center_size(centre, Vec2::splat(side));
@@ -1020,7 +1024,7 @@ pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::P
     } else {
         p.frame
     };
-    let border = if response.has_focus() { p.edge } else { p.rule };
+    let border = if response.has_focus() { p.focus(fill) } else { p.rule };
     let width = Line::Thin.width();
     ui.painter().circle(centre, (side - width) / 2.0, fill, egui::Stroke::new(width, border));
     glyph.paint(ui.painter(), centre, size::GLYPH, p.ink);
@@ -1806,7 +1810,7 @@ fn number_body(
                 ui.painter().rect_filled(r.shrink(1.0), 0.0, p.selected);
             }
             if focused {
-                ui.painter().add(focus_border(p, r, CornerRadius::ZERO));
+                ui.painter().add(focus_border(p, r, CornerRadius::ZERO, if pressed { p.selected } else { p.field }));
             }
             glyph.paint(ui.painter(), r.center(), size::GLYPH, p.ink);
         }
@@ -1938,7 +1942,7 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
         ui.painter().rect_filled(rect, 0.0, p.raised);
     }
     if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, CornerRadius::ZERO));
+        ui.painter().add(focus_border(p, rect, CornerRadius::ZERO, if response.hovered() { p.raised } else { p.frame }));
     }
     let middle = rect.center().y;
     let left = rect.left() + size::INSET;
@@ -2048,8 +2052,8 @@ pub struct ChipLook {
 /// A chip that names a junction's continuity: 26 tall, its text in Base
 /// ink in a rule border, a 1.5 ink border where it overrides Continuity,
 /// the text in pencil where a rule set it; raised under the pointer. With
-/// the keys its border is the edge grey, as a field's; one that overrides
-/// keeps its ink border and is raised instead. Named `name` for a screen
+/// the keys the colour of its border shows them ([`Palette::focus`]); one
+/// that overrides keeps its ink border and is raised instead. Named `name` for a screen
 /// reader.
 #[allow(clippy::too_many_arguments)]
 pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str, look: ChipLook, name: &str, tooltip: &str) -> Response {
@@ -2058,17 +2062,18 @@ pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str
     let response = ui.interact(rect, id, if live { Sense::click() } else { Sense::hover() });
     let focused = response.has_focus();
     let painter = ui.painter();
-    if live && response.is_pointer_button_down_on() {
-        painter.rect_filled(rect, control_radius(), p.selected);
+    let fill = if live && response.is_pointer_button_down_on() {
+        p.selected
     } else if live && (response.hovered() || (focused && overridden)) {
-        painter.rect_filled(rect, control_radius(), p.raised);
+        p.raised
     } else {
-        painter.rect_filled(rect, control_radius(), p.frame);
-    }
+        p.frame
+    };
+    painter.rect_filled(rect, control_radius(), fill);
     let border = if overridden {
         egui::Stroke::new(size::OVERRIDE_BORDER, if live { p.ink } else { p.pencil })
     } else {
-        egui::Stroke::new(1.0, if focused { p.edge } else { p.rule })
+        egui::Stroke::new(1.0, if focused { p.focus(fill) } else { p.rule })
     };
     painter.rect_stroke(rect, control_radius(), border, egui::StrokeKind::Inside);
     let color = match state(ui) {
@@ -2096,7 +2101,7 @@ pub fn chip_width(ui: &Ui, text: &str) -> f32 {
 /// the track. The track is `selected` under the pointer and `rule` pressed,
 /// as a token's ground, the progress in ink on the latter. Cancelling, it
 /// reads "Cancelling..." in the disabled grey and takes no click. With the
-/// keys, the edge border, as a field's.
+/// keys, the focus border.
 /// Named by its label for a screen reader.
 pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: Option<f32>, cancelling: bool) -> Response {
     let sense = if cancelling { Sense::hover() } else { Sense::click() };
@@ -2121,6 +2126,14 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
     };
     let (ink, hint) = if cancelling { (p.disabled, p.disabled) } else { (p.ink, if pressed { p.ink } else { p.pencil }) };
     draw(painter, ink, hint);
+    // The keys' border, in the colour that shows on the track, and over the
+    // ink in the one that shows there.
+    let focus = |painter: &egui::Painter, ground: egui::Color32| {
+        if response.has_focus() {
+            painter.add(focus_border(p, rect, control_radius(), ground));
+        }
+    };
+    focus(painter, track);
     if let Some(share) = share.filter(|_| !cancelling) {
         let done = (rect.width() * share.clamp(0.0, 1.0)).round();
         if done > 0.0 {
@@ -2128,11 +2141,8 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
             let clipped = painter.with_clip_rect(filled.intersect(painter.clip_rect()));
             clipped.rect_filled(rect, control_radius(), p.ink);
             draw(&clipped, p.sheet, p.key_hint);
+            focus(&clipped, p.ink);
         }
-    }
-    // The edge grey shows over the track and over the ink alike.
-    if response.has_focus() {
-        painter.add(focus_border(p, rect, control_radius()));
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !cancelling, label));
     if cancelling {
@@ -2621,7 +2631,7 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
     };
     ui.painter().rect_filled(rect, control_radius(), fill);
     if response.has_focus() {
-        ui.painter().add(focus_border(p, rect, control_radius()));
+        ui.painter().add(focus_border(p, rect, control_radius(), fill));
     }
     ui.painter().text(egui::pos2(rect.left() + size::LABEL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, p.ink);
     let mut removed = false;
@@ -2629,7 +2639,7 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
         Glyph::Cross.paint(ui.painter(), egui::pos2(rect.right() - size::CONTROL_GAP - size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
         // The × is a Tab stop of its own: with the keys, its border.
         if remove.has_focus() {
-            ui.painter().add(focus_border(p, x_rect, control_radius()));
+            ui.painter().add(focus_border(p, x_rect, control_radius(), fill));
         }
         remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tf("window-remove-token", &[("token", text.into())])));
         let remove = remove.on_hover_text(crate::i18n::s("window-remove-filter"));
@@ -2850,7 +2860,7 @@ pub fn list_search(ui: &mut Ui, p: &Palette, id: egui::Id, width: f32, hint: &st
 }
 
 /// The frame of a row of a searched list, 26 tall: raised under the
-/// pointer, the edge border with the keys. One not `enabled` has neither.
+/// pointer, the focus border with the keys. One not `enabled` has neither.
 pub fn list_row(ui: &mut Ui, p: &Palette, enabled: bool) -> (egui::Rect, Response) {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (row, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), sense);
@@ -2858,7 +2868,7 @@ pub fn list_row(ui: &mut Ui, p: &Palette, enabled: bool) -> (egui::Rect, Respons
         ui.painter().rect_filled(row, control_radius(), p.raised);
     }
     if enabled && response.has_focus() {
-        ui.painter().add(focus_border(p, row, control_radius()));
+        ui.painter().add(focus_border(p, row, control_radius(), if response.hovered() { p.raised } else { p.sheet }));
     }
     (row, response)
 }
@@ -2950,7 +2960,7 @@ mod tests {
     fn the_focus_border_is_a_fields() {
         let p = crate::theme::Palette::new(false, 0);
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), Vec2::new(120.0, size::CONTROL_HEIGHT));
-        let border = focus_border(&p, rect, control_radius());
+        let border = focus_border(&p, rect, control_radius(), p.frame);
         let egui::Shape::Rect(shape) = &border else { panic!("{border:?}") };
         assert_eq!((shape.stroke.color, shape.stroke.width, shape.stroke_kind), (p.edge, 1.0, egui::StrokeKind::Inside));
         assert_eq!(shape.rect, rect, "on the control's own edge");
