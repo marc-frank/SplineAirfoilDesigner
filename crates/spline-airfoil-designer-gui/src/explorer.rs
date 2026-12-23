@@ -358,6 +358,32 @@ pub(crate) struct Removal {
     pub other_searches: usize,
 }
 
+/// The one run, or the one search with its fits and nothing else, that a
+/// deletion takes, as its question, button and status name it
+/// ([`App::only_one`]).
+pub(crate) struct One {
+    search: bool,
+    number: u32,
+    /// Its airfoil's name.
+    name: String,
+    /// The numbers of the runs that go.
+    runs: Vec<u32>,
+}
+
+impl One {
+    /// The message that fits: `run` for a run, `search` for a search.
+    pub fn id(&self, run: &'static str, search: &'static str) -> &'static str {
+        if self.search { search } else { run }
+    }
+
+    /// That message with the number, the airfoil's name, how many runs go
+    /// and the first of their numbers.
+    pub fn said(&self, run: &'static str, search: &'static str) -> String {
+        let first = self.runs.first().copied().unwrap_or_default();
+        i18n::tf(self.id(run, search), &[("number", self.number.into()), ("name", self.name.as_str().into()), ("runs", self.runs.len().into()), ("run", first.into())])
+    }
+}
+
 impl Removal {
     /// What goes, said: "naca0012 and its 2 runs", "2 airfoils and their
     /// 9 runs", "naca0012 and its run, and 3 other runs and 1 tolerance
@@ -1275,21 +1301,34 @@ impl App {
     /// other runs and searches that go; the airfoils themselves only when
     /// asked to remove them ([`Self::delete_rows`]).
     pub(crate) fn removal_of(&self, rows: &BTreeSet<Row>) -> Removal {
+        let (runs, searches) = self.taken(rows);
+        let airfoils: BTreeSet<AirfoilKey> = rows.iter().filter_map(|row| row.airfoil()).collect();
+        let own_runs = runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
+        let other_searches = searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
+        Removal { airfoils: airfoils.into_iter().collect(), own_runs, other_runs: runs.len() - own_runs, other_searches, ..Removal::default() }
+    }
+
+    /// The runs and the searches that go when `rows` are deleted
+    /// ([`Self::delete_rows`]).
+    fn taken(&self, rows: &BTreeSet<Row>) -> (Vec<&Run>, Vec<&Search>) {
         let searches: BTreeSet<u32> = rows.iter().filter_map(|row| row.search()).collect();
         let airfoils: BTreeSet<AirfoilKey> = rows.iter().filter_map(|row| row.airfoil()).collect();
-        let mut removal = Removal { airfoils: airfoils.iter().copied().collect(), ..Removal::default() };
-        let mut kept_fits = HashSet::new();
-        for r in self.projects.runs() {
-            if airfoils.contains(&r.airfoil) {
-                removal.own_runs += 1;
-            } else if goes(r, rows, &searches, &airfoils) {
-                removal.other_runs += 1;
-            } else if let Some(s) = r.search {
-                kept_fits.insert(s);
-            }
+        let (gone, kept): (Vec<&Run>, Vec<&Run>) = self.projects.runs().iter().map(|r| &**r).partition(|r| goes(r, rows, &searches, &airfoils));
+        let with_fits: HashSet<u32> = kept.iter().filter_map(|r| r.search).collect();
+        let searches = self.projects.searches().iter().map(|s| &**s).filter(|s| !with_fits.contains(&s.number) || airfoils.contains(&s.airfoil));
+        (gone, searches.collect())
+    }
+
+    /// The one run or search that goes when `rows` are deleted; None where
+    /// more goes, or nothing.
+    pub(crate) fn only_one(&self, rows: &BTreeSet<Row>) -> Option<One> {
+        let (runs, searches) = self.taken(rows);
+        let one = |search, number, airfoil| Some(One { search, number, name: self.projects.airfoil_name(airfoil).to_string(), runs: runs.iter().map(|r| r.number).collect() });
+        match (&runs[..], &searches[..]) {
+            ([run], []) => one(false, run.number, run.airfoil),
+            (fits, [s]) if fits.iter().all(|r| r.search == Some(s.number)) => one(true, s.number, s.airfoil),
+            _ => None,
         }
-        removal.other_searches = self.projects.searches().iter().filter(|s| !airfoils.contains(&s.airfoil) && !kept_fits.contains(&s.number)).count();
-        removal
     }
 
     /// Deletes the selected runs, and the selected searches with their
@@ -1333,6 +1372,7 @@ impl App {
     /// Edit > Restore deleted runs gives back; the selection keeps what
     /// stays.
     pub(crate) fn delete_rows(&mut self, rows: &BTreeSet<Row>, remove_airfoils: bool) {
+        let one = self.only_one(rows);
         let Some(file) = self.projects.file.as_mut() else { return };
         let searches: BTreeSet<u32> = rows.iter().filter_map(|row| row.search()).collect();
         let airfoils: BTreeSet<AirfoilKey> = rows.iter().filter_map(|row| row.airfoil()).collect();
@@ -1367,9 +1407,10 @@ impl App {
             let words = removal.words(&first_name.unwrap_or_default());
             return self.set_status(i18n::tf("runlog-removed", &[("what", words.into())]));
         }
-        self.set_status(match n {
-            0 => i18n::tf("runlog-deleted-runs", &[("runs", k.into())]),
-            n => i18n::tf("runlog-deleted-runs-searches", &[("runs", k.into()), ("searches", n.into())]),
+        self.set_status(match (one, n) {
+            (Some(one), _) => one.said("runlog-deleted-run", "runlog-deleted-search"),
+            (None, 0) => i18n::tf("runlog-deleted-runs", &[("runs", k.into())]),
+            (None, n) => i18n::tf("runlog-deleted-runs-searches", &[("runs", k.into()), ("searches", n.into())]),
         });
     }
 

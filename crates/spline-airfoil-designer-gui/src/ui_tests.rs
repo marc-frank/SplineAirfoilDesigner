@@ -5093,7 +5093,7 @@ fn questions_are_dialogs_of_the_app() {
     shot(&mut h, "q_delete_runs");
     assert_eq!(h.state().projects.runs().len(), 1, "asked first");
     // The dialog's button names what it deletes.
-    answer(&mut h, "Delete 1 run");
+    answer(&mut h, &format!("Delete run {number}"));
     assert!(h.state().projects.runs().is_empty());
     // Replacing a file: Enter answers Cancel, as Qt's question defaulted to No.
     use crate::dialogs::{Choice, Confirm, Dialog, Reply};
@@ -7519,7 +7519,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     answer(&mut h, "Delete 1 run");
     {
         let app = h.state();
-        assert_eq!(app.status, "Deleted 1 run. Edit > Restore deleted runs brings them back.");
+        assert_eq!(app.status, format!("Deleted run {own} of naca0012. Edit > Restore deleted runs brings them back."));
         assert!(app.projects.run(own).is_none());
         assert_eq!(app.airfoil().unwrap().name, "NACA 0012");
         assert!(app.fit().is_none() && app.shown_run().is_none());
@@ -9552,21 +9552,31 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
         assert_eq!((fits(&h), app.projects.search(search).and_then(|s| s.ended_on)), (all.clone(), Some(ended_on)));
         assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)]);
     }
-    // Its row selected, Delete counts what goes as the status does after:
-    // its fits, and the search.
+    // Its row selected, Delete names the search and counts the fits that go
+    // with it, as the status does after.
     let k = all.len();
+    let name = h.state().projects.airfoil_name(h.state().projects.search(search).unwrap().airfoil).to_string();
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     {
         let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!(c.title, "Delete runs");
-        assert_eq!(c.message, format!("Delete {k} runs and 1 tolerance search from the project? Edit > Restore deleted runs brings them back."));
-        assert_eq!(c.accept.label, format!("Delete {k} runs"));
+        assert_eq!(c.title, "Delete tolerance search");
+        assert_eq!(c.message, format!("Delete search {search} and its {k} runs of {name}? Edit > Restore deleted runs brings them back."));
+        assert_eq!(c.accept.label, format!("Delete search {search}"));
     }
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert_eq!(h.state().status, format!("Deleted {k} runs and 1 tolerance search. Edit > Restore deleted runs brings them back."));
+    assert_eq!(h.state().status, format!("Deleted search {search} and its {k} runs of {name}. Edit > Restore deleted runs brings them back."));
     assert!(h.state().projects.searches().is_empty() && h.state().projects.runs().is_empty());
+    // The last fit left takes its search with it: both are named.
+    h.state_mut().restore_deleted_runs();
+    h.state_mut().projects.selected = all.iter().filter(|&&f| f != last).map(|&f| Row::Run(f)).collect();
+    h.state_mut().delete_selected_runs();
+    h.state_mut().projects.selected = [Row::Run(last)].into_iter().collect();
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
+    assert_eq!(c.message, format!("Delete search {search} and its run {last} of {name}? Edit > Restore deleted runs brings them back."));
 }
 
 /// The number of a run or a search is never given again: not after it is

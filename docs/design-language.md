@@ -1898,7 +1898,7 @@ The design's section 7.7. Every dialog is built from one kit:
   1.5 border, ink, or alert on a destructive one. Destructive ones
   (delete, remove, replace, convert, Don't save) are alert, the alert
   tint under the pointer. A label names the action and its object
-  ("Delete 3 runs", "Remove e387", "Convert python.asfproj", "Create
+  ("Delete 3 runs", "Delete run 12", "Remove e387", "Convert python.asfproj", "Create
   NACA 2412"), its noun where the name is longer than 16 characters
   ("Save project" for library.splineairfoil, "Replace file"), or where
   the buttons with the name would not fit the question's width
