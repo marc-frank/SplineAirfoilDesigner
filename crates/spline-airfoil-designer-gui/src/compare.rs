@@ -3,11 +3,13 @@
 //! run's airfoil: runs, and searches through the fit they ended on; where
 //! that fit's own row is selected too, it is that one run. At
 //! most three are drawn beside the shown run, the three nearest its row in
-//! the log (on a tie the one above); selecting is comparing, so there is
-//! no command of its own, and "Stop comparing" (Esc) selects the shown run
-//! alone. While a fit runs the selected runs of its airfoil stay drawn
-//! behind the live curve (of several airfoils fitted, the one being fitted). With several rows selected the report names
-//! them and the runs compared over the shown run's report
+//! the log (on a tie the one above; with no run shown the first three);
+//! selecting is comparing, so there is no command of its own, and "Stop
+//! comparing" (Esc) selects the shown run alone. While a fit runs the
+//! selected runs of its airfoil stay drawn behind the live curve (of
+//! several airfoils fitted, the one being fitted), of more than three
+//! those nearest the run shown before it. With several rows selected the
+//! report names them and the runs compared over the shown run's report
 //! ([`App::selection_line`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,8 +44,10 @@ pub struct Comparing {
     pub total: usize,
     /// Selected runs of other airfoils: not compared.
     pub other_airfoils: usize,
-    /// The shown run's number, where one is shown.
-    pub shown: Option<u32>,
+    /// The run whose row in the log those drawn are the nearest: the shown
+    /// run, while a fit runs the one shown before it. None where no run is
+    /// shown or the log lists none of its rows: the first are drawn.
+    pub near: Option<u32>,
 }
 
 impl Comparing {
@@ -79,9 +83,9 @@ impl Comparing {
         let names = self.drawn_names();
         let mut text = if self.total > self.rows.len() {
             let args = [("names", names.into()), ("count", plain(self.rows.len()))];
-            match self.shown {
+            match self.near {
                 Some(run) => i18n::tf("actions-drawn-nearest-run", &[&args[..], &[("run", run.to_string().into())]].concat()),
-                None => i18n::tf("actions-drawn-nearest-shown", &args),
+                None => i18n::tf("actions-drawn-first", &args),
             }
         } else {
             i18n::tf("actions-drawn-beside", &[("names", names.into())])
@@ -143,14 +147,12 @@ impl App {
             return;
         }
         let mut comparing = Comparing { key: Some(key), ..Default::default() };
+        let latest = self.shown_run();
+        let place = latest.and_then(|_| self.shown_place(&table));
+        comparing.near = latest.filter(|_| place.is_some());
         // While a fit runs no run is on the sheet: every selected run of
-        // its airfoil is compared, nearest the current row.
-        let shown = if fitting { None } else { self.shown_run() };
-        comparing.shown = shown;
-        let at = shown
-            .and_then(|_| self.shown_place(&table))
-            .or_else(|| self.explorer.grid.current.and_then(|c| table.places.get(&c).copied()))
-            .unwrap_or(0);
+        // its airfoil is compared, the one shown before it too.
+        let shown = latest.filter(|_| !fitting);
         // By run, as two rows can hold one: a run's own row, which the
         // selection has before the searches', names it.
         let mut candidates: BTreeMap<u32, (usize, Row)> = BTreeMap::new();
@@ -176,7 +178,9 @@ impl App {
         }
         (comparing.total, comparing.other_airfoils) = (candidates.len(), others.len());
         let mut candidates: Vec<(usize, Row)> = candidates.into_values().collect();
-        // The nearest the shown row; on a tie the one above.
+        // The nearest the shown run's row, on a tie the one above; without
+        // one the first in the log.
+        let at = place.unwrap_or(0);
         candidates.sort_by_key(|&(place, _)| (place.abs_diff(at), place));
         candidates.truncate(DRAWN);
         candidates.sort_by_key(|&(place, _)| place);
@@ -306,7 +310,11 @@ impl App {
             ("none", String::new())
         };
         let c = &self.comparing;
-        let nearest = if c.total > c.rows.len() { "nearest" } else { "none" };
+        let nearest = match c.near {
+            _ if c.total <= c.rows.len() => "none",
+            Some(_) => "nearest",
+            None => "first",
+        };
         let args = [
             ("own", FluentValue::from(own)),
             ("run", run.into()),
@@ -315,17 +323,37 @@ impl App {
             ("total", plain(c.total)),
             ("nearest", nearest.into()),
         ];
-        let plots = match (own, c.rows.len()) {
-            ("none", 0) => i18n::t("actions-plots-show-none"),
-            ("none", 1) => i18n::tf("actions-plots-show", &args),
-            ("none", _) => i18n::tf("actions-plots-compare", &args),
-            (_, 0) => i18n::tf("actions-plots-show-own-alone", &args),
-            (_, _) => i18n::tf("actions-plots-compare-own", &args),
+        // With no run shown the plots show the airfoil's points; where it
+        // is not selected, and all selected is of other airfoils, that is
+        // why they show none of it.
+        let on_sheet = self.plotted();
+        let airfoil_of = |row: &Row| match *row {
+            Row::Run(n) => self.projects.run(n).map(|r| r.airfoil),
+            Row::Search(n) => self.projects.search(n).map(|s| s.airfoil),
+            Row::Airfoil(key) => Some(key),
+        };
+        let points_of = on_sheet.filter(|&key| self.projects.selected.contains(&Row::Airfoil(key))).and_then(|key| self.projects.airfoil_arc(key));
+        let all_others = c.other_airfoils > 0 && self.projects.selected.iter().all(|row| airfoil_of(row) != on_sheet);
+        let mut others = c.other_airfoils;
+        let plots = match (own, c.rows.len(), points_of) {
+            ("none", 0, Some(airfoil)) => {
+                let fitted = self.projects.runs().iter().any(|r| r.airfoil == airfoil.key);
+                i18n::tf("actions-plots-show-points", &[("name", airfoil.outline.display_name().into()), ("fitted", if fitted { "yes" } else { "no" }.into())])
+            }
+            ("none", 0, None) if all_others => {
+                others = 0;
+                i18n::t("actions-plots-show-none-of-others")
+            }
+            ("none", 0, None) => i18n::t("actions-plots-show-none"),
+            ("none", 1, _) => i18n::tf("actions-plots-show", &args),
+            ("none", ..) => i18n::tf("actions-plots-compare", &args),
+            (_, 0, _) => i18n::tf("actions-plots-show-own-alone", &args),
+            _ => i18n::tf("actions-plots-compare-own", &args),
         };
         // Each a clause of its own, joined by "; ".
         let mut line = vec![self.selection_words(), plots];
-        if c.other_airfoils > 0 {
-            line.push(i18n::tf("actions-plots-others", &[("count", count(c.other_airfoils))]));
+        if others > 0 {
+            line.push(i18n::tf("actions-plots-others", &[("count", count(others))]));
         }
         Some(line.join("; "))
     }
@@ -345,9 +373,9 @@ mod i18n_tests {
     use super::*;
     use crate::i18n::{Locale, ThreadLocale};
 
-    fn comparing(drawn: &[u32], total: usize, others: usize, shown: Option<u32>) -> Comparing {
+    fn comparing(drawn: &[u32], total: usize, others: usize, near: Option<u32>) -> Comparing {
         let rows = drawn.iter().map(|&n| (Row::Run(n), row_name(Row::Run(n)))).collect();
-        Comparing { rows, total, other_airfoils: others, shown, ..Default::default() }
+        Comparing { rows, total, other_airfoils: others, near, ..Default::default() }
     }
 
     /// The title row's words and tooltip say what they said before their
@@ -367,7 +395,7 @@ mod i18n_tests {
         let c = comparing(&[2, 3, 24], 1004, 1200, None);
         assert_eq!(
             c.title_tooltip(),
-            "Drawn beside it: run 2, run 3 and run 24, the 3 nearest the shown run in the log. 1200 selected runs are of other airfoils and are not drawn."
+            "Drawn beside it: run 2, run 3 and run 24, the first 3 in the log. 1200 selected runs are of other airfoils and are not drawn."
         );
         assert_eq!(row_name(Row::Search(3)), "search 3");
         let tip = |kind: &str, deviation: &str| {
@@ -397,6 +425,7 @@ mod i18n_tests {
         assert_eq!(plots("actions-plots-compare-own", "run", "run 7 and run 9", "none"), "the plots compare run 4 with run 7 and run 9");
         assert_eq!(plots("actions-plots-compare-own", "run", "run 7, run 8 and run 9", "nearest"), "the plots compare run 4 with run 7, run 8 and run 9, the nearest 3 of 1200 in the log");
         assert_eq!(plots("actions-plots-compare", "none", "run 7 and run 9", "none"), "the plots compare run 7 and run 9");
+        assert_eq!(plots("actions-plots-compare", "none", "run 7, run 8 and run 9", "first"), "the plots compare run 7, run 8 and run 9, the first 3 of 1200 in the log");
         assert_eq!(plots("actions-plots-show", "none", "run 7", "none"), "the plots show run 7");
         assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1))]), "1 of another airfoil is not drawn");
         assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1200))]), "1,200 of other airfoils are not drawn");

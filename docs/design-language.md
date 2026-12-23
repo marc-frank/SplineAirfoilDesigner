@@ -215,7 +215,9 @@ data it fits, so a point beside the curve is a deviation worth seeing.
 run that hold a fit of its airfoil (runs, and searches through the fit
 they ended on; a search and that fit's own row, both selected, are one
 run, named by its own row); selecting is comparing. At most three are drawn, the
-three nearest the shown row in the log (on a tie the one above), and the
+three nearest the shown run's row in the log (on a tie the one above;
+while a fit runs, the row of the run shown before it; with no run shown,
+the first three in the log), and the
 key says "3 of 5 selected runs drawn" when there are more. Each is a thin
 phantom pencil line 1.25 wide under the shown curve, labelled "run 9410"
 ("run 9410, cancelled") in Micro on a sheet halo 6 points past its

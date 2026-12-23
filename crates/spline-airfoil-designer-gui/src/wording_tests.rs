@@ -101,6 +101,78 @@ fn a_change_of_language_drops_the_notes_under_the_settings() {
     assert!(h.query_by_label(&noted[0].1).is_none(), "{noted:?} in a German window");
 }
 
+/// With airfoils selected that are not fitted the report names the one the
+/// plots show; with runs of other airfoils alone it gives the reason once.
+/// Review finding 604.
+#[test]
+fn the_selection_line_names_the_airfoil_shown_without_a_run() {
+    let (mut h, ids) = three_airfoils();
+    // naca4415, not fitted, is on the sheet.
+    assert!(h.state().fit().is_none() && h.state().projects.current == Some(ids[2]));
+    let line = |h: &mut Harness<'static, App>| h.state_mut().selection_line().unwrap();
+    select(&mut h, [Row::Airfoil(ids[1]), Row::Airfoil(ids[2])]);
+    assert_eq!(line(&mut h), "2 airfoils selected; the plots show naca4415, not fitted yet");
+    h.state_mut().set_language(Language::German);
+    assert_eq!(line(&mut h), "2 Profile ausgewählt; die Diagramme zeigen naca4415, noch nicht angepasst");
+    h.state_mut().set_language(Language::English);
+    // Of other airfoils alone: rows, then runs, then one with the airfoil.
+    select(&mut h, [Row::Airfoil(ids[0]), Row::Airfoil(ids[1])]);
+    assert_eq!(line(&mut h), "2 airfoils selected; the plots show none of them");
+    for key in &ids[..2] {
+        h.state_mut().toggle_airfoil(*key, true);
+    }
+    select(&mut h, [Row::Run(1), Row::Run(2), Row::Run(3)]);
+    assert_eq!(line(&mut h), "3 runs selected; the plots show none of them, as they are of other airfoils");
+    select(&mut h, [Row::Run(1), Row::Airfoil(ids[2])]);
+    assert_eq!(line(&mut h), "1 run and 1 airfoil selected; the plots show naca4415, not fitted yet; 1 of another airfoil is not drawn");
+    // Fitted before, but no run of it shown: nothing says it is not fitted.
+    h.state_mut().show(crate::app::Show::Airfoil(ids[1]));
+    select(&mut h, [Row::Airfoil(ids[1]), Row::Airfoil(ids[2])]);
+    assert_eq!(line(&mut h), "2 airfoils selected; the plots show naca0012");
+}
+
+/// While a fit runs the three runs compared are the nearest the run shown
+/// before it, wherever the log's current row is, and the tooltip names that
+/// run; with no run shown they are the first in the log. Review finding 658.
+#[test]
+fn the_runs_compared_are_the_nearest_the_run_the_text_names() {
+    let mut h = three_fits();
+    for n in [9usize, 11, 13] {
+        h.state_mut().settings.control_points.value.set(n);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let table = h.state_mut().table();
+    let listed: Vec<Row> = table.order.iter().copied().filter(|r| matches!(r, Row::Run(_))).collect();
+    assert_eq!(listed.len(), 6);
+    let [first, .., last] = listed[..] else { unreachable!() };
+    let Row::Run(shown) = last else { unreachable!() };
+    h.state_mut().select_run(last);
+    h.run_steps(2);
+    h.state_mut().explorer.grid.current = Some(first);
+    select(&mut h, listed.clone());
+    h.state_mut().explorer.grid.current = Some(first);
+    long_fit(&mut h);
+    assert!(h.state().fitting(), "the fit ended before it was looked at");
+    let drawn = |h: &Harness<'static, App>| h.state().comparing.rows.iter().map(|r| r.0).collect::<Vec<_>>();
+    assert_eq!(drawn(&h), listed[3..], "the run shown before, and the nearest it");
+    let tip = h.state().comparing.title_tooltip();
+    assert!(tip.ends_with(&format!(", the 3 nearest run {shown} in the log.")), "{tip}");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+    h.state_mut().show(crate::app::Show::Failed("no".into(), Vec::new()));
+    select(&mut h, listed.clone());
+    h.state_mut().explorer.grid.current = Some(last);
+    h.state_mut().projects.touch();
+    h.run_steps(2);
+    assert_eq!(drawn(&h), listed[..3]);
+    let tip = h.state().comparing.title_tooltip();
+    assert!(tip.ends_with(", the first 3 in the log."), "{tip}");
+    let line = h.state_mut().selection_line().unwrap();
+    assert!(line.ends_with(", the first 3 of 6 in the log"), "{line}");
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

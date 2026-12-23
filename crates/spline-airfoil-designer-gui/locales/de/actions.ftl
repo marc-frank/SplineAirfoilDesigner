@@ -324,7 +324,7 @@ actions-compared-with-some = , verglichen mit { $drawn } von { $total } ausgewä
 actions-compared-with = , verglichen mit { $names }
 actions-compared-count = , { $count } verglichen
 actions-drawn-nearest-run = Daneben dargestellt: { $names }, die { $count } Läufe, die im Laufprotokoll Lauf { $run } am nächsten stehen.
-actions-drawn-nearest-shown = Daneben dargestellt: { $names }, die { $count } Läufe, die im Laufprotokoll dem angezeigten Lauf am nächsten stehen.
+actions-drawn-first = Daneben dargestellt: { $names }, die ersten { $count } im Laufprotokoll.
 actions-drawn-beside = Daneben dargestellt: { $names }.
 actions-drawn-others =
     { $count ->
@@ -347,12 +347,20 @@ actions-selected-airfoils = { $count ->
     }
 actions-selected = { $items } ausgewählt
 # Die Teilsätze der Auswahlzeile des Berichts nach dem, was ausgewählt ist;
-# $own: fit, run oder unselected (Lauf $run); $nearest: nearest oder none.
+# $own: fit, run oder unselected (Lauf $run); $nearest: nearest, first oder none.
 actions-plots-show-none = die Diagramme zeigen keinen davon
+actions-plots-show-none-of-others = die Diagramme zeigen keinen davon, da sie zu anderen Profilen gehören
+# Das Profil auf dem Blatt, ausgewählt, ohne angezeigten Lauf.
+actions-plots-show-points =
+    die Diagramme zeigen { $fitted ->
+        [no] { $name }, noch nicht angepasst
+       *[yes] { $name }
+    }
 actions-plots-show = die Diagramme zeigen { $names }
 actions-plots-compare =
     die Diagramme vergleichen { $nearest ->
         [nearest] { $names }, die { $drawn } nächsten von { $total } im Laufprotokoll
+        [first] { $names }, die ersten { $drawn } von { $total } im Laufprotokoll
        *[none] { $names }
     }
 actions-plots-show-own-alone =
@@ -368,6 +376,7 @@ actions-plots-compare-own =
        *[run] Lauf { $run }
     } mit { $nearest ->
         [nearest] { $names }, den { $drawn } nächsten von { $total } im Laufprotokoll
+        [first] { $names }, den ersten { $drawn } von { $total } im Laufprotokoll
        *[none] { $names }
     }
 actions-plots-others = { $count ->
