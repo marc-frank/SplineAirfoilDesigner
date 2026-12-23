@@ -390,7 +390,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   alert border too) in the curvature channel's title line, clear of the
   title and its chevron; while a fit runs, the continuity it
   is fitted with.
-- **The axis row**: a rule from the plot areas' left edge on (the gutter
+- **The axis row**: a rule from the channels' left axis on, which
+  stands in line with the profile's above (the gutter
   holds the curvature scale's numbers, the lowest across the rule's
   height; where the channel's zero line would lie on the row beside the
   rule, the rule alone stands for it), 4-point ticks where the outline passes x/c 1,
