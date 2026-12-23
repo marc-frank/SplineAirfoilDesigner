@@ -202,6 +202,9 @@ pub struct Palette {
     pub scroll_thumb: Color32,
     /// The runs chart's dots where there are many of them: ink at 60 %.
     pub dense_dot: Color32,
+    /// The box that selects runs in their chart: ink at 6 %, see-through, so
+    /// the dots and lines in it show.
+    pub box_fill: Color32,
     /// The shadows of menus and popups (level 1) and of dialogs drawn
     /// inside the window (level 2).
     pub popup_shadow: Color32,
@@ -265,6 +268,7 @@ impl Palette {
             scrim: black(by_mode(0.28, 0.50)),
             scroll_thumb: ink.gamma_multiply(by_mode(0.30, 0.24)),
             dense_dot: mix(ink, sheet, 0.60),
+            box_fill: ink.linear_multiply(0.06),
             popup_shadow: black(by_mode(0.14, 0.45)),
             dialog_shadow: black(by_mode(0.20, 0.55)),
         }

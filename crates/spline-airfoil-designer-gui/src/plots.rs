@@ -3273,7 +3273,7 @@ impl ComparisonPlot {
             let to = ui.input(|i| i.pointer.interact_pos()).unwrap_or(from);
             let rect = Rect::from_two_pos(from, to).intersect(frame);
             let painter = ui.painter().with_clip_rect(frame);
-            painter.rect_filled(rect, 0.0, p.ink.linear_multiply(BOX_FILL));
+            painter.rect_filled(rect, 0.0, p.box_fill);
             let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
             Line::Dashed.draw(&painter, &corners, Stroke::new(Line::Thin.width(), p.pencil));
             self.drawn_box = Some(rect);
@@ -3327,9 +3327,6 @@ impl ComparisonPlot {
 pub(crate) fn pointed_at(response: &Response) -> Option<Pos2> {
     response.hover_pos().or_else(|| response.interact_pointer_pos().filter(|_| response.clicked()))
 }
-
-/// A box select's fill: ink at this share.
-const BOX_FILL: f32 = 0.06;
 
 /// Where the plan marks the value `x`, on its baseline; none out of view.
 fn plan_mark(c: &Canvas, x: f64) -> Option<Pos2> {
