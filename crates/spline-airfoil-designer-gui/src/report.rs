@@ -15,6 +15,7 @@ use spline_airfoil_designer::project::{AlignTo, Run};
 use crate::app::App;
 use crate::explorer::Row;
 use crate::i18n::{s, t, tf};
+use crate::mixing::{radius_text, share_at_chord};
 use crate::plots::{shape_plot, View};
 use crate::runs::{fit_attention, run_attention, search_attention, Attention};
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -1416,13 +1417,12 @@ impl App {
         c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None, caution: None });
         // The shape.
         if let Some(s) = &report.shape {
-            let at_chord = |v: f64, x: f64| tf("plots-at-chord", &[("value", number(100.0 * v, ".3f").into()), ("x", number(100.0 * x, ".1f").into())]);
             let mut facts = vec![
-                fact(t("plots-fact-max-thickness"), at_chord(s.max_thickness, s.max_thickness_x)),
-                fact(t("plots-fact-max-camber"), at_chord(s.max_camber, s.max_camber_x)),
+                fact(t("plots-fact-max-thickness"), share_at_chord(s.max_thickness, s.max_thickness_x, ".3f")),
+                fact(t("plots-fact-max-camber"), share_at_chord(s.max_camber, s.max_camber_x, ".3f")),
             ];
             if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius) {
-                facts.push(fact(t("plots-fact-leading-edge-radius"), crate::mixing::radius_text(r, ".6g")));
+                facts.push(fact(t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
             }
             let args = [
                 ("thickness", number(100.0 * s.max_thickness, ".1f").into()),
