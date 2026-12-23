@@ -83,6 +83,8 @@ mixing-title-count =
     }
 # The same of a mix in the project ($airfoils: mixing-title-count).
 mixing-title-run = Run { $run }, { $airfoils }
+# The same where the mix on the sheet is another than its run.
+mixing-title-differs = Differs from run { $run }, { $airfoils }
 # The plus in the list's bar, and why it is not available.
 mixing-new = New mix
 mixing-new-tip = Start another mix: this one stays in the list

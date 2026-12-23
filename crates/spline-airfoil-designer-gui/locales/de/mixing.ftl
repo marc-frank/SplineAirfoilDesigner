@@ -84,6 +84,8 @@ mixing-title-count =
     }
 # Dasselbe für eine Mischung im Projekt ($airfoils: mixing-title-count).
 mixing-title-run = Lauf { $run }, { $airfoils }
+# Dasselbe, wo die Mischung auf dem Blatt anders ist als ihr Lauf.
+mixing-title-differs = Weicht von Lauf { $run } ab, { $airfoils }
 # Der Knopf rechts in der Titelzeile.
 mixing-new = Neue Mischung
 mixing-new-tip = Eine weitere Mischung beginnen: Diese bleibt in der Liste

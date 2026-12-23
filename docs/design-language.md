@@ -1629,7 +1629,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   height, folding and Ctrl+Shift+E the log's. No report column.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
-  fit whole, and at the right the tabs Profile and Trace, where the trace
+  fit whole ("Differs from run 7, 2 airfoils" where the project changed
+  under it), and at the right the tabs Profile and Trace, where the trace
   does not fit, and Export (the title row's whole-sheet action,
   as Fitting's). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve

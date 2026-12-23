@@ -178,9 +178,10 @@ impl App {
     }
 
     /// The title row: the mix's name in Title Bold (what it is made of on
-    /// hover), its run and how many airfoils it mixes in pencil; at the
-    /// right the tabs Profile and Trace where the trace does not fit
-    /// (`trace_tab`) and Export (the mix, as File's exports in Mixing).
+    /// hover), its run, or that it differs from it, and how many airfoils it
+    /// mixes in pencil; at the right the tabs Profile and Trace where the
+    /// trace does not fit (`trace_tab`) and Export (the mix, as File's
+    /// exports in Mixing).
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect, trace_tab: bool) {
         let p = self.palette.clone();
         let (mut left, room) = crate::sheet::title_frame(ui, &p, rect, |ui| {
@@ -188,8 +189,9 @@ impl App {
             self.title_tabs(ui, &crate::sheet::sheet_tabs(trace_tab, false));
         });
         let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
+        let shown = self.entry_shown().is_some();
         let words = match self.mix.entry {
-            Some(e) => i18n::tf("mixing-title-run", &[("run", e.run.into()), ("airfoils", count.into())]),
+            Some(e) => i18n::tf(if shown { "mixing-title-run" } else { "mixing-title-differs" }, &[("run", e.run.into()), ("airfoils", count.into())]),
             None if self.mix.chosen.is_empty() => String::new(),
             None => count,
         };
