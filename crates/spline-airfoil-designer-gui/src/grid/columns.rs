@@ -295,29 +295,26 @@ impl<R: RowKey> Grid<R> {
             let sums_up = look.sums_up(i);
             let f = if shown == Some(i) && !sums_up { bold.clone() } else { font.clone() };
             let color = if sums_up { p.pencil } else { p.ink };
-            match look.fold(i, true) {
-                Some((open, tip)) => {
-                    let galley = painter.layout_no_wrap(cells[RUN_COLUMN].1.clone(), f, color);
-                    let group = size::ROW_CHEVRON + size::CONTROL_GAP + galley.size().x;
-                    let left = (rect.center().x - group / 2.0).round();
-                    let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
-                    let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
-                    let chevron = row_chevron(ui, &painter, p, fill.unwrap_or(p.frame), grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
-                    let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
-                    painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
-                    if chevron.secondary_clicked() {
-                        fold_menu = Some(*id);
-                    }
-                    if chevron.clicked() {
-                        toggle = Some((*id, !open));
-                    }
+            // The number in the middle, a folder's chevron before it, and the
+            // lamp before both, as far from them as in the rows' gutter.
+            let galley = painter.layout_no_wrap(cells[RUN_COLUMN].1.clone(), f, color);
+            let fold = look.fold(i, true);
+            let before = if fold.is_some() { size::ROW_CHEVRON + size::CONTROL_GAP } else { 0.0 };
+            let left = (rect.center().x - (before + galley.size().x) / 2.0).round();
+            if let Some((open, tip)) = fold {
+                let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
+                let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
+                let chevron = row_chevron(ui, &painter, p, fill.unwrap_or(p.frame), grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
+                if chevron.secondary_clicked() {
+                    fold_menu = Some(*id);
                 }
-                None => {
-                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, &cells[RUN_COLUMN].1, f, color);
+                if chevron.clicked() {
+                    toggle = Some((*id, !open));
                 }
             }
+            painter.galley(egui::pos2(left + before, rect.center().y - galley.size().y / 2.0), galley, color);
             if let Some(lamp) = look.lamp(i) {
-                lamp.glyph().paint_lamp(&painter, p, egui::pos2(rect.left() + size::RUN_COLUMN_GAP / 2.0 + size::LAMP / 2.0, rect.center().y));
+                lamp.glyph().paint_lamp(&painter, p, egui::pos2(left - size::CELL_PADDING - size::LAMP / 2.0, rect.center().y));
             }
             name_cell(ui, spec, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }

@@ -536,3 +536,39 @@ fn a_low_empty_log_cuts_no_sentence() {
         assert!(written > 0, "with room the sentence is there, filtered: {filtered}");
     }
 }
+
+/// In a head of the Columns view the lamp stands before the run's number
+/// (and a folder's chevron), with the gap of the rows' gutter. Review
+/// finding 383.
+#[test]
+fn the_lamp_stands_beside_the_runs_number() {
+    use crate::theme::size;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    crate::ui_tests::shot(&mut h, "columns_lamps");
+    let table = h.state().explorer.grid.table_rect;
+    let p = h.state().palette.clone();
+    let head = egui::Rect::from_min_size(table.min, egui::vec2(table.width(), size::HEAD_HEIGHT));
+    let shapes = leaves(&h.output().shapes);
+    let numbers: Vec<egui::Rect> = shapes.iter().filter_map(|(s, _)| match s { egui::Shape::Text(t) if t.galley.text().parse::<u32>().is_ok() => Some(text_rect(t)), _ => None }).filter(|r| head.contains(r.center())).collect();
+    let lamps: Vec<egui::Rect> = shapes
+        .iter()
+        .filter_map(|(s, _)| match s {
+            egui::Shape::Path(path) if path.fill == p.alert || path.stroke.color == egui::epaint::ColorMode::Solid(p.alert) => Some(egui::Rect::from_points(&path.points)),
+            _ => None,
+        })
+        .filter(|r| head.contains(r.center()))
+        .collect();
+    let mut beside = 0;
+    for number in &numbers {
+        let nearest = lamps.iter().filter(|l| l.right() <= number.left() && number.left() - l.right() < 60.0).max_by(|a, b| a.right().total_cmp(&b.right()));
+        if let Some(lamp) = nearest {
+            // The lamp's glyph lies up to 2 inside its grid.
+            let gap = number.left() - lamp.right();
+            assert!((size::CELL_PADDING..=size::CELL_PADDING + 2.5).contains(&gap), "{gap} from {lamp:?} to {number:?}");
+            beside += 1;
+        }
+    }
+    assert!(beside >= 2, "{lamps:?} {numbers:?}");
+}

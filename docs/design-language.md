@@ -1495,7 +1495,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   a right-click on the corner opens their menu, "Sort by run" (in the list
   of the mixes "Sort by number") over the items of a head's.
   The shown run's column has the ink bar
-  along its top and its number in bold; lamps sit in the run's head.
+  along its top and its number in bold; a lamp sits in the run's head just before its number
+  (or a folder's chevron), 6 from it as in the gutter.
   Folders are columns: an airfoil's ("2 runs" in pencil) and a search's
   have the 12 chevron before their name in the head ("Show the runs of
   this airfoil (Down)"; Down and Up open and close, as Right and Left do
