@@ -1170,7 +1170,7 @@ pub(crate) mod tests {
         assert_eq!(outline.with_cut(&out, Split::from(2)).unwrap_err().0, format!("junction 1 is at point {}, not inside an outline of {n} points", n - 1));
         assert_eq!(said(&cut(vec![0], vec![plain(0)]), 2, true).unwrap_err(), format!("junction 1 is at point 0, not inside an outline of {n} points"));
         assert_eq!(said(&cut(vec![200, 100], vec![plain(0), plain(1)]), 3, true).unwrap_err(), "its junctions are not increasing");
-        assert_eq!(said(&cut(vec![200], vec![]), 2, true).unwrap_err(), "it has 1 junctions but 0 seams");
+        assert_eq!(said(&cut(vec![200], vec![]), 2, true).unwrap_err(), "it has 1 junction but 0 seams");
         assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 2, false).unwrap_err(), "junction 1 is a corner, but the settings do not look for corners");
         assert_eq!(said(&cut(vec![200], vec![plain(1)]), 2, true).unwrap_err(), "junction 1 is junction 2 of a layout of 2 sections");
         assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 3, true), Ok(()), "one corner took two junctions of the layout");

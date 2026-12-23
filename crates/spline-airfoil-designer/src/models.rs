@@ -781,7 +781,7 @@ mod tests {
         assert_eq!(c.junction_specs(), [Junction::G2, Junction::C1]);
         assert_eq!(c.minimum_control_points(), 6);
         let bad = SplineConfig { num_sections: 3, junction_continuity: vec![Junction::G2], ..Default::default() };
-        assert_eq!(bad.validated().unwrap_err().0, "3 sections have 2 junction(s), but 1 continuity entries were given");
+        assert_eq!(bad.validated().unwrap_err().0, "3 sections have 2 junctions, but 1 continuity entry was given");
         let steep = SplineConfig { num_sections: 3, degree: 2, junction_continuity: vec![Junction::G2, Junction::C3], ..Default::default() };
         assert_eq!(steep.validated().unwrap_err().0, "C3 continuity requires degree >= 3");
         assert_eq!(minimum_control_points(&[], 1), 2);

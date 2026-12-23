@@ -6,7 +6,7 @@
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
 use crate::i18n::{outside_markers, with_locale, Locale};
 use crate::io::{Finding, Mistake};
-use crate::models::{OptimizerType, ToleranceMetric};
+use crate::models::{Junction, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::optimize::{search_message, SearchEnd};
 use crate::runs_table::COLUMNS;
 use crate::Vec2;
@@ -87,7 +87,7 @@ fn english_is_as_it_was() {
     let finding = |mistake| Finding { mistake, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
     assert_eq!(finding(Mistake::Repeated { times: 1 }).description(), "Written twice in a row");
     assert_eq!(finding(Mistake::Repeated { times: 2 }).description(), "Written 3 times in a row");
-    assert_eq!(finding(Mistake::RepeatedOutline { points: 1 }).description(), "The whole outline again, 1 more points");
+    assert_eq!(finding(Mistake::RepeatedOutline { points: 1 }).description(), "The whole outline again, 1 more point");
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
     let r = report();
     assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
@@ -96,6 +96,28 @@ fn english_is_as_it_was() {
         "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570."
     );
     assert_eq!(SearchEnd::Stopped.stored(), bspline_varpro::STOPPED);
+}
+
+/// A message with a number in it has the number's form of its words and
+/// verbs, one or several, in both languages.
+#[test]
+fn a_number_has_its_words_form() {
+    let config = |sections: usize, entries: usize| {
+        let c = SplineConfig { num_sections: sections, junction_continuity: vec![Junction::G2; entries], ..Default::default() };
+        c.validated().unwrap_err().0
+    };
+    let outline = |points| Finding { mistake: Mistake::RepeatedOutline { points }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
+    let stopped = |fits| SearchEnd::FitsUsed { fits, counts: "13".into(), x: "0.570".into(), back: None }.reason().unwrap();
+    assert_eq!(config(1, 1), "1 section has 0 junctions, but 1 continuity entry was given");
+    assert_eq!(config(2, 3), "2 sections have 1 junction, but 3 continuity entries were given");
+    let too_few = |sections, points: usize| crate::geometry::split_into_sections(&vec![Vec2::new(0.0, 0.0); points], sections).unwrap_err().0;
+    assert_eq!([too_few(1, 1), too_few(2, 1)], ["Need at least 2 points for 1 section, got 1", "Need at least 3 points for 2 sections, got 1"]);
+    assert_eq!(outline(2).description(), "The whole outline again, 2 more points");
+    assert_eq!([stopped(1), stopped(2)], ["The search stopped after 1 fit.", "The search stopped after 2 fits."]);
+    with_locale(Locale::De, || {
+        assert_eq!(config(1, 1), "1 Abschnitt hat 0 Übergänge, aber es wurde 1 Stetigkeitsangabe gemacht");
+        assert_eq!(config(2, 3), "2 Abschnitte haben 1 Übergang, aber es wurden 3 Stetigkeitsangaben gemacht");
+    });
 }
 
 /// A search's message is stored in English and read back from it, in any

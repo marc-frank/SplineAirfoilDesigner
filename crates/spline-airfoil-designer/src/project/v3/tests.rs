@@ -1670,11 +1670,11 @@ fn every_refusal_names_its_place() {
         // Settings the settings' own checks refuse.
         (
             golden_edit(search, "\"continuity\":\"G3\",", "\"continuity\":\"G3\",\"per_junction\":[\"G2\"],"),
-            "Airfoil 2 (wedge10), search 1 settings: 1 sections have 0 junction(s), but 1 continuity entries were given.",
+            "Airfoil 2 (wedge10), search 1 settings: 1 section has 0 junctions, but 1 continuity entry was given.",
         ),
         (
             golden_edit(first_run, "\"continuity\":\"G2\",", "\"continuity\":\"G2\",\"per_junction\":[],"),
-            "Airfoil 1 (naca0012), run 1 settings: 2 sections have 1 junction(s), but 0 continuity entries were given.",
+            "Airfoil 1 (naca0012), run 1 settings: 2 sections have 1 junction, but 0 continuity entries were given.",
         ),
         (
             golden_edit(first_run, "\"tolerance_metric\"", "\"tolerance\":-1,\"tolerance_metric\""),
@@ -1741,26 +1741,26 @@ fn every_refusal_names_its_place() {
         ),
         (
             golden_edit(first_run, "\"corners\":[]}", "\"corners\":[],\"layout\":[0,1]}"),
-            "Airfoil 1 (naca0012), run 1 cut: it has 1 junction(s) but 2 layout entries.",
+            "Airfoil 1 (naca0012), run 1 cut: it has 1 junction but 2 layout entries.",
         ),
         (
             golden_edit(first_run, "\"corners\":[]}", "\"corners\":[],\"layout\":[null]}"),
             "Airfoil 1 (naca0012), run 1 cut: junction 1 is neither a junction of the layout nor a corner.",
         ),
         // Section counts: of the cut, of the settings, of the search.
-        (golden_edit(first_run, "\"sections\":2", "\"sections\":3"), "Airfoil 1 (naca0012), run 1 cut: it has 1 junction(s) and no layout, but 3 sections have 2."),
+        (golden_edit(first_run, "\"sections\":2", "\"sections\":3"), "Airfoil 1 (naca0012), run 1 cut: it has 1 junction and no layout, but 3 sections have 2."),
         (
             golden_edit(first_run, ",[0.0,0.0,0.0,-0.0298,0.18,-0.0815,0.62,-0.0702,1.0,-0.00126]]", "]"),
-            "Airfoil 1 (naca0012), run 1 curve: it has 1 section(s), but its cut makes 2.",
+            "Airfoil 1 (naca0012), run 1 curve: it has 1 section, but its cut makes 2.",
         ),
         // A fit's settings of its own suit its search's cut as a run's do.
         (
             golden_edit("{\"number\":4,", "{\"number\":4,", &format!("{{\"number\":4,\"settings\":{},", FIT_SETTINGS.replace("\"sections\":1", "\"sections\":3"))),
-            "Airfoil 2 (wedge10), search 1, fit 4 cut: it has 0 junction(s) and no layout, but 3 sections have 2.",
+            "Airfoil 2 (wedge10), search 1, fit 4 cut: it has 0 junctions and no layout, but 3 sections have 2.",
         ),
         (
             golden_edit("{\"number\":4,", "1.0,0.0]]", "1.0,0.0],[1.0,0.0,-0.21,0.0904,-0.21,-0.0904,1.0,0.0]]"),
-            "Airfoil 2 (wedge10), search 1, fit 4 curve: it has 2 section(s), but its cut makes 1.",
+            "Airfoil 2 (wedge10), search 1, fit 4 curve: it has 2 sections, but its cut makes 1.",
         ),
         // Curves: of their settings' degree, each section a B-spline.
         (golden_edit("{\"number\":2,", "\"curve\":{\"degree\":3", "\"curve\":{\"degree\":2"), "Airfoil 1 (naca0012), run 2 curve: it is of degree 2, but its settings are of degree 3."),
@@ -1822,18 +1822,18 @@ fn every_refusal_names_its_place() {
             "Airfoil 1 (naca0012), run 1 curve.points: invalid length 11, expected an even number of coordinates.",
         ),
         // Lists of a history or a report as long as they must be.
-        (golden_edit("{\"number\":2,", "\"seconds\":[0.0009]", "\"seconds\":[]"), "Airfoil 1 (naca0012), run 2 history: 'seconds' has 0 value(s), but 'error' has 1."),
+        (golden_edit("{\"number\":2,", "\"seconds\":[0.0009]", "\"seconds\":[]"), "Airfoil 1 (naca0012), run 2 history: 'seconds' has 0 values, but 'error' has 1."),
         (
             golden_edit("{\"number\":2,", "\"seconds\":[0.0009]", "\"seconds\":[0.0009],\"iteration\":[1,2]"),
-            "Airfoil 1 (naca0012), run 2 history: 'iteration' has 2 value(s), but 'error' has 1.",
+            "Airfoil 1 (naca0012), run 2 history: 'iteration' has 2 values, but 'error' has 1.",
         ),
         (
             golden_edit(first_run, "[0.00071834,0.00069915]", "[0.00071834]"),
-            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value, but the curve has 2 sections.",
         ),
         (
             golden_edit(first_run, "\"gap\":[0.0]", "\"gap\":[]"),
-            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.gap' has 0 value(s), but the curve has 1 junction(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.gap' has 0 values, but the curve has 1 junction.",
         ),
         // A junction's size is its curvature and the slope of it, both or
         // neither.
@@ -1847,7 +1847,7 @@ fn every_refusal_names_its_place() {
         ),
         (
             golden_edit(first_run, "\"curvature\":[62.81]", "\"curvature\":[62.81,1.0]"),
-            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.curvature' has 2 value(s), but the curve has 1 junction(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.curvature' has 2 values, but the curve has 1 junction.",
         ),
         // The worst point is one of the outline's, after the lists are
         // checked; counts are whole numbers.
@@ -1865,7 +1865,7 @@ fn every_refusal_names_its_place() {
         ),
         (
             golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":9").replacen("[0.00071834,0.00069915]", "[0.00071834]", 1),
-            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value, but the curve has 2 sections.",
         ),
         (
             golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":3.0"),
@@ -2309,7 +2309,7 @@ fn the_writer_refuses_what_the_reader_would() {
         // A fit's settings of its own suit its search's cut.
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).spline_config.num_sections = 1),
-            "Airfoil 1 (naca0012), search 1, fit 2 cut: it has 1 junction(s) and no layout, but 1 sections have 0.",
+            "Airfoil 1 (naca0012), search 1, fit 2 cut: it has 1 junction and no layout, but 1 section has 0.",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
@@ -2330,7 +2330,7 @@ fn the_writer_refuses_what_the_reader_would() {
                 let report = measured(&run.result, (0.0, None, 0.0, &[0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, &run.optimization_config);
                 run.result.report = Some(report);
             }),
-            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value, but the curve has 2 sections.",
         ),
         (
             Box::new(|p: &mut ProjectFile| set_report(p, 1, &|r| r.worst_point = Some(21))),

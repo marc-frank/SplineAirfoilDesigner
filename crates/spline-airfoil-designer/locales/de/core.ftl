@@ -49,7 +49,13 @@ core-sections-too-few-side-points = { $count ->
 # Der Name eines Profils, dem weder Datei noch erste Zeile einen geben.
 core-airfoil-unnamed = Profil
 # Die Fehler eines Schnitts (nach „...cut: “).
-core-cut-seams = er hat { $junctions } Übergänge, aber { $seams } Nahtstellen
+core-cut-seams = er hat { $junctions ->
+    [one] 1 Übergang
+   *[other] { $junctions } Übergänge
+}, aber { $seams ->
+    [one] 1 Nahtstelle
+   *[other] { $seams } Nahtstellen
+}
 core-cut-junction-at-point = Übergang { $junction } liegt auf Punkt { $point }, nicht innerhalb einer Kontur aus { $points } Punkten
 core-cut-junction-after-point = Übergang { $junction } ist nach Punkt { $after } eingefügt, nicht innerhalb einer Kontur aus { $points } Punkten
 core-cut-junction-not-finite = Übergang { $junction } ist an einem Punkt eingefügt, der nicht endlich ist
@@ -83,13 +89,16 @@ core-metric-rms-deviation = RMS-Abweichung
 core-settings-bezier-count = Eine Bézier-Kurve vom Grad { $degree } hat { $count } Kontrollpunkte, nicht { $got }
 core-settings-continuity-degree = { $continuity }-Stetigkeit erfordert Grad >= { $minimum }, eingestellt ist { $degree }
 core-settings-continuity-entries = { $sections ->
-    [one] 1 Abschnitt hat { $junctions } Übergänge, aber es wurden { $entries } Stetigkeitsangaben gemacht
-   *[other] { $sections } Abschnitte haben { $junctions ->
-        [one] 1 Übergang
-       *[other] { $junctions } Übergänge
-    }, aber es wurden { $entries } Stetigkeitsangaben gemacht
-}
-core-settings-invalid-continuity = Ungültige Stetigkeit am Übergang { $spec }; zum Beispiel G2 oder C1 verwenden
+    [one] 1 Abschnitt hat
+   *[other] { $sections } Abschnitte haben
+} { $junctions ->
+    [one] 1 Übergang
+   *[other] { $junctions } Übergänge
+}, aber es { $entries ->
+    [one] wurde 1 Stetigkeitsangabe
+   *[other] wurden { $entries } Stetigkeitsangaben
+} gemacht
+core-settings-invalid-continuity = Ungültige Stetigkeit { $spec } an einem Übergang; zum Beispiel G2 oder C1 verwenden
 core-settings-spec-degree = { $spec }-Stetigkeit erfordert Grad >= { $minimum }
 core-settings-parameterization = parameterization muss „centripetal“ oder „arc_length“ sein, nicht { $value }
 core-settings-knot-placement = knot_placement muss „uniform“ oder „free“ sein, nicht { $value }
@@ -236,7 +245,10 @@ core-parquet-fewer-columns = Die Lauftabelle hat weniger Spalten als ihr Schema.
 
 ## Anpassungen und Toleranzsuchen (optimize)
 
-core-chain-continuity-entries = { $expected } Stetigkeitsangaben erwartet, { $got } erhalten.
+core-chain-continuity-entries = { $expected ->
+    [one] 1 Stetigkeitsangabe
+   *[other] { $expected } Stetigkeitsangaben
+} erwartet, { $got } erhalten.
 core-search-tolerance-positive = Die Toleranz muss positiv sein.
 core-search-section-too-short = Abschnitt { $section } hat { $points } Punkte, zu wenige für seine Endbedingungen: Diese benötigen { $count } Kontrollpunkte und damit mindestens { $least } Punkte.
 core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-Kurven, die ihre Endbedingungen erfüllen.
@@ -447,10 +459,13 @@ core-check-at-least-one = „{ $key }“ muss mindestens 1 sein, ist aber { $val
 core-check-too-large = „{ $key }“ ist { $value }, mehr als eine Datei aufnehmen kann
 core-check-comes-before = „{ $missing }“ muss vor „{ $key }“ stehen
 core-check-no-tolerance = sie hat keine Toleranz
-core-check-not-of-layout = { $junctions ->
-    [one] er hat 1 Übergang und keine Aufteilung, aber { $sections } Abschnitte haben { $layout }
-   *[other] er hat { $junctions } Übergänge und keine Aufteilung, aber { $sections } Abschnitte haben { $layout }
-}
+core-check-not-of-layout = er hat { $junctions ->
+    [one] 1 Übergang
+   *[other] { $junctions } Übergänge
+} und keine Aufteilung, aber { $sections ->
+    [one] 1 Abschnitt hat
+   *[other] { $sections } Abschnitte haben
+} { $layout }
 core-check-curve-degree = sie hat den Grad { $degree }, ihre Einstellungen aber den Grad { $settings }
 core-check-curve-sections = { $has ->
     [one] sie hat 1 Abschnitt, ihr Schnitt ergibt aber { $sections }
@@ -474,10 +489,13 @@ core-check-report-point = „{ $key }“ ist Punkt { $point }, aber die Kontur h
 core-check-number-below = Nummer { $number } ist nicht kleiner als { $key }
 core-check-run-number-taken = ein anderer Lauf hat die Nummer { $number }
 core-check-search-number-taken = eine andere Suche hat die Nummer { $number }
-core-check-layout-entries = { $junctions ->
-    [one] er hat 1 Übergang, aber { $entries } Angaben zur Aufteilung
-   *[other] er hat { $junctions } Übergänge, aber { $entries } Angaben zur Aufteilung
-}
+core-check-layout-entries = er hat { $junctions ->
+    [one] 1 Übergang
+   *[other] { $junctions } Übergänge
+}, aber { $entries ->
+    [one] 1 Angabe
+   *[other] { $entries } Angaben
+} zur Aufteilung
 core-check-corners-increasing = seine Ecken sind nicht aufsteigend sortiert
 core-check-corner-junction = Ecke { $corner } ist keiner seiner Übergänge
 core-check-history-lengths = „{ $key }“ hat { $has ->

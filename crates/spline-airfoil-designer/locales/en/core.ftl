@@ -20,7 +20,10 @@ core-mistake-repeated = { $count ->
     [2] Written twice in a row
    *[other] Written { $count } times in a row
 }
-core-mistake-repeated-outline = The whole outline again, { $points } more points
+core-mistake-repeated-outline = The whole outline again, { $points ->
+    [one] { $points } more point
+   *[other] { $points } more points
+}
 core-mistake-after-trailing-edge = A stray point after the closing trailing edge
 core-mistake-spike = Sticks out of the outline: mistyped
 core-mistake-far-off = Far off the rest of the outline
@@ -35,12 +38,24 @@ core-spline-file-count = { $path }: expected { $expected } control points, found
 
 core-leading-edge-empty = Cannot find leading edge in empty coordinate list
 core-sections-at-least-one = num_sections must be >= 1, got { $count }
-core-sections-too-few-points = Need at least { $least } points for { $count } sections, got { $points }
-core-sections-too-few-side-points = Need at least { $least } points on each side of the leading edge for { $count } sections, got { $upper } and { $lower }
+core-sections-too-few-points = Need at least { $least } points for { $count ->
+    [one] { $count } section
+   *[other] { $count } sections
+}, got { $points }
+core-sections-too-few-side-points = Need at least { $least } points on each side of the leading edge for { $count ->
+    [one] { $count } section
+   *[other] { $count } sections
+}, got { $upper } and { $lower }
 # The name of an airfoil whose file and first line name none.
 core-airfoil-unnamed = Airfoil
 # The problems of a cut (after "...cut: "), lower case.
-core-cut-seams = it has { $junctions } junctions but { $seams } seams
+core-cut-seams = it has { $junctions ->
+    [one] { $junctions } junction
+   *[other] { $junctions } junctions
+} but { $seams ->
+    [one] { $seams } seam
+   *[other] { $seams } seams
+}
 core-cut-junction-at-point = junction { $junction } is at point { $point }, not inside an outline of { $points } points
 core-cut-junction-after-point = junction { $junction } is inserted after point { $after }, not inside an outline of { $points } points
 core-cut-junction-not-finite = junction { $junction } is inserted at a point that is not finite
@@ -49,7 +64,10 @@ core-cut-junction-between-one = junction { $junction } is inserted between point
 core-cut-corner-not-looked-for = junction { $junction } is a corner, but the settings do not look for corners
 core-cut-corner-inserted = junction { $junction } is a corner, but is inserted between points
 core-cut-neither = junction { $junction } is neither a junction of the layout nor a corner
-core-cut-beyond-layout = junction { $junction } is junction { $layout } of a layout of { $sections } sections
+core-cut-beyond-layout = junction { $junction } is junction { $layout } of a layout of { $sections ->
+    [one] { $sections } section
+   *[other] { $sections } sections
+}
 core-cut-layout-order = its junctions of the layout are not in order
 
 ## Fit settings and results (models.rs)
@@ -69,7 +87,16 @@ core-metric-max-deviation = Max deviation
 core-metric-rms-deviation = RMS deviation
 core-settings-bezier-count = A Bezier curve of degree { $degree } has { $count } control points, got { $got }
 core-settings-continuity-degree = { $continuity } continuity requires degree >= { $minimum }, got { $degree }
-core-settings-continuity-entries = { $sections } sections have { $junctions } junction(s), but { $entries } continuity entries were given
+core-settings-continuity-entries = { $sections ->
+    [one] { $sections } section has
+   *[other] { $sections } sections have
+} { $junctions ->
+    [one] { $junctions } junction
+   *[other] { $junctions } junctions
+}, but { $entries ->
+    [one] { $entries } continuity entry was
+   *[other] { $entries } continuity entries were
+} given
 core-settings-invalid-continuity = Invalid junction continuity { $spec }; use e.g. G2 or C1
 core-settings-spec-degree = { $spec } continuity requires degree >= { $minimum }
 core-settings-parameterization = parameterization must be 'centripetal' or 'arc_length', got { $value }
@@ -214,7 +241,10 @@ core-parquet-fewer-columns = The runs table has fewer columns than its schema.
 
 ## Fits and tolerance searches (optimize)
 
-core-chain-continuity-entries = Expected { $expected } continuity entries, got { $got }.
+core-chain-continuity-entries = Expected { $expected ->
+    [one] { $expected } continuity entry
+   *[other] { $expected } continuity entries
+}, got { $got }.
 core-search-tolerance-positive = Tolerance must be positive.
 core-search-section-too-short = Section { $section } has { $points } points, too few for its end conditions: they need { $count } control points, so at least { $least } points.
 core-search-bezier-too-few = The sections have too few points for Bezier curves that meet their end conditions.
@@ -230,7 +260,10 @@ core-search-not-reached-limit = Tolerance not reached: { $limit } control points
 core-search-not-reached-fits-back = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
 core-search-not-reached-limit-back = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
 # What stopped a search that did not reach its tolerance, as a sentence.
-core-search-reason-fits = The search stopped after { $fits } fits.
+core-search-reason-fits = The search stopped after { $fits ->
+    [one] { $fits } fit
+   *[other] { $fits } fits
+}.
 core-search-reason-limit = { $limit } control points are as many as the points of a section allow.
 # How the fitting library's own tolerance search ended (projects of the
 # Python application hold it), stored and read back as above. $sections
@@ -400,19 +433,49 @@ core-check-at-least-one = '{ $key }' must be at least 1, got { $value }
 core-check-too-large = '{ $key }' is { $value }, more than a file holds
 core-check-comes-before = '{ $missing }' must come before '{ $key }'
 core-check-no-tolerance = it has no tolerance
-core-check-not-of-layout = it has { $junctions } junction(s) and no layout, but { $sections } sections have { $layout }
+core-check-not-of-layout = it has { $junctions ->
+    [one] { $junctions } junction
+   *[other] { $junctions } junctions
+} and no layout, but { $sections ->
+    [one] { $sections } section has
+   *[other] { $sections } sections have
+} { $layout }
 core-check-curve-degree = it is of degree { $degree }, but its settings are of degree { $settings }
-core-check-curve-sections = it has { $has } section(s), but its cut makes { $sections }
-core-check-values-sections = '{ $key }' has { $has } value(s), but the curve has { $sections } section(s)
-core-check-values-junctions = '{ $key }' has { $has } value(s), but the curve has { $junctions } junction(s)
+core-check-curve-sections = it has { $has ->
+    [one] { $has } section
+   *[other] { $has } sections
+}, but its cut makes { $sections }
+core-check-values-sections = '{ $key }' has { $has ->
+    [one] { $has } value
+   *[other] { $has } values
+}, but the curve has { $sections ->
+    [one] { $sections } section
+   *[other] { $sections } sections
+}
+core-check-values-junctions = '{ $key }' has { $has ->
+    [one] { $has } value
+   *[other] { $has } values
+}, but the curve has { $junctions ->
+    [one] { $junctions } junction
+   *[other] { $junctions } junctions
+}
 core-check-report-point = '{ $key }' is point { $point }, not one of an outline of { $points } points
 core-check-number-below = number { $number } is not below { $key }
 core-check-run-number-taken = another run has number { $number }
 core-check-search-number-taken = another search has number { $number }
-core-check-layout-entries = it has { $junctions } junction(s) but { $entries } layout entries
+core-check-layout-entries = it has { $junctions ->
+    [one] { $junctions } junction
+   *[other] { $junctions } junctions
+} but { $entries ->
+    [one] { $entries } layout entry
+   *[other] { $entries } layout entries
+}
 core-check-corners-increasing = its corners are not increasing
 core-check-corner-junction = corner { $corner } is not one of its junctions
-core-check-history-lengths = '{ $key }' has { $has } value(s), but 'error' has { $errors }
+core-check-history-lengths = '{ $key }' has { $has ->
+    [one] { $has } value
+   *[other] { $has } values
+}, but 'error' has { $errors }
 core-check-comes-without = '{ $key }' comes without '{ $other }'
 core-check-transform-finite = its nose and trailing edge must be finite points
 core-check-transform-one-point = its nose and trailing edge are one point

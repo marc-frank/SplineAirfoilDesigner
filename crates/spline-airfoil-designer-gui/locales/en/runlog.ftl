@@ -136,8 +136,14 @@ runlog-deleted-search = Deleted { $runs ->
 
 runlog-cancel-to-show-airfoil = Cancel the fit (Esc) to show another airfoil
 runlog-cancel-to-show-run = Cancel the fit (Esc) to show another run
-runlog-loaded-search = Loaded the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections } sections)
-runlog-loaded-run = Loaded the settings of run { $run } ({ $optimizer }, degree { $degree }, { $count } control points, { $sections } sections)
+runlog-loaded-search = Loaded the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    })
+runlog-loaded-run = Loaded the settings of run { $run } ({ $optimizer }, degree { $degree }, { $count } control points, { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    })
 runlog-select-run-to-load = Select one run in the log to load its settings
 
 ## The facts of a tolerance search in the report's Search group
@@ -166,8 +172,14 @@ runlog-control-points-hint = Fit the airfoil to see the control points of its cu
 runlog-control-points-fitting = The control points show when the fit is done
 runlog-points-data-tip = The airfoil's points as shown
 runlog-points-control-tip = The control points of the shown curve
-runlog-copied-points = Copied { $count } points
-runlog-copied-control-points = Copied { $count } control points
+runlog-copied-points = Copied { $count ->
+        [one] { $count } point
+       *[other] { $count } points
+    }
+runlog-copied-control-points = Copied { $count ->
+        [one] { $count } control point
+       *[other] { $count } control points
+    }
 runlog-copy-points-failed = Could not copy the points: { $reason }
 runlog-copy-control-points-failed = Could not copy the control points: { $reason }
 runlog-copied-values = Copied { $count } { $count ->

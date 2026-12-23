@@ -74,7 +74,10 @@ fitting-cut-failed = Cannot cut { $name } into its sections: { $reason }
 # A sweep's combination, a value of each swept setting, joined by ", ".
 fitting-combo-degree = degree { $value }
 fitting-combo-control-points = { $value } control points
-fitting-combo-sections = { $value } sections
+fitting-combo-sections = { $value ->
+        [one] { $value } section
+       *[other] { $value } sections
+    }
 fitting-combo-smoothing = smoothing weight { $value }
 
 # The swept settings in a sentence, joined by "and".
