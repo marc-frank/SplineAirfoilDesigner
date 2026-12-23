@@ -703,12 +703,7 @@ mod tests {
     /// take an eighth.
     #[test]
     fn a_search_the_limit_stops_names_it() {
-        let points: Vec<Vec2> = crate::airfoil::Naca4::new("0012", true)
-            .unwrap()
-            .points(61)
-            .iter()
-            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
-            .collect();
+        let points: Vec<Vec2> = crate::airfoil::Naca4::new("0012", true).unwrap().rounded(61, 6);
         let g3 = crate::Continuity::All(crate::Junction { order: 3, geometric: true });
         for (sections, continuity, knot_placement, tolerance, limited) in [
             (vec![points.clone()], crate::Continuity::Each(vec![]), KnotPlacement::Free, 1e-4, "section 1: 8 of at most 7"),
@@ -733,8 +728,7 @@ mod tests {
 
     /// A NACA 4-digit outline, its points rounded to 1e-6, cut at the nose.
     fn naca(code: &str, per_side: usize) -> Vec<Vec<Vec2>> {
-        let points = crate::airfoil::Naca4::new(code, true).unwrap().points(per_side);
-        let points: Vec<Vec2> = points.iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        let points = crate::airfoil::Naca4::new(code, true).unwrap().rounded(per_side, 6);
         vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()]
     }
 

@@ -876,7 +876,7 @@ mod tests {
     #[test]
     fn a_tie_survives_a_transform() {
         let naca = |code: &str, n: usize| {
-            let mut points: Vec<Vec2> = Naca4::new(code, true).unwrap().points(n).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+            let mut points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(n, 6);
             points.remove(n - 1);
             points
         };

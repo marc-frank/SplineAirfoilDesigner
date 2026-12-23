@@ -778,7 +778,7 @@ A chain is the list of its curves; it starts at the start of the first and ends 
 - Thickness at `σ = sqrt(x)`: `y_t = 5t(0.2969σ - 0.1260x - 0.3516x² + 0.2843x³ + a4·x⁴)`.
 - Camber: if `m == 0` or `p == 0`: 0 and slope 0. Else `x < p`: `y_c = m/p²·(2px - x²)`, slope `2m/p²·(p - x)`; `x >= p`: `y_c = m/(1-p)²·((1-2p) + 2px - x²)`, slope `2m/(1-p)²·(p - x)`.
 - `surface(σ, upper)`: `θ = atan(slope)`; `x_s = x - (±y_t) sin θ`, `y_s = y_c + (±y_t) cos θ` (`+` upper, `-` lower).
-- `points(n_per_side)`: `σ = sin(linspace(0, π, n)/2)`. Result: upper surface at `σ` reversed, then lower at `σ[1:]` (`2n - 1` points, TE upper first).
+- `points(n_per_side)`: `σ = sin(linspace(0, π, n)/2)`. Result: upper surface at `σ` reversed, then lower at `σ[1:]` (`2n - 1` points, TE upper first). `rounded(n_per_side, decimals)`: the same, each coordinate rounded to so many decimals, a tie to the even digit.
 
 ### 13.2 Leading edge and radius
 

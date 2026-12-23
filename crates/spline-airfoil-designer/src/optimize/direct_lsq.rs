@@ -96,7 +96,7 @@ mod tests {
     use bspline_varpro::{open_uniform_knots, BSpline};
 
     fn naca2412(per_side: usize) -> Vec<Vec2> {
-        Naca4::new("2412", true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect()
+        Naca4::new("2412", true).unwrap().rounded(per_side, 6)
     }
 
     /// The Direct LSQ control points of `points` moved by `shift`, moved back.

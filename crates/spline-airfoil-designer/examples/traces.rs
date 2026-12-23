@@ -19,8 +19,7 @@ impl Monitor for Trace {
 fn main() {
     for code in ["0012", "2412", "4415", "6409", "2421"] {
         for (cp, continuity) in [(25, Junction::C3), (20, Junction::C2), (30, Junction::C3)] {
-            let points: Vec<Vec2> =
-                Naca4::new(code, true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+            let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(81, 6);
             let data = AirfoilData::new(points, 2, "x", "x", 6).unwrap();
             let config = SplineConfig { num_control_points: cp, continuity, ..Default::default() };
             let mut trace = Trace(vec![]);

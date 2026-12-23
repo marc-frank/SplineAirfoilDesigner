@@ -420,7 +420,7 @@ mod tests {
     /// with `count` control points a section, 2 sections, G3.
     fn naca_fit(code: &str, count: usize, knots: KnotPlacement) -> FitResult {
         let naca = bspline_varpro::airfoil::Naca4::new(code, true).unwrap();
-        let points: Vec<Vec2> = naca.points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        let points: Vec<Vec2> = naca.rounded(81, 6);
         let data = AirfoilData::new(points, 2, "", code, 6).unwrap();
         let config = SplineConfig { degree: 5, num_control_points: count, continuity: Junction::G3, ..SplineConfig::default() };
         let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
