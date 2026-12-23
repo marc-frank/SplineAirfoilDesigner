@@ -577,6 +577,17 @@ pub(crate) fn radius_text(radius: f64, format: &str) -> String {
     }
 }
 
+/// A largest thickness or camber `value` at `x`, both in chords, in percent:
+/// "12.0% at 30.0% chord", the value in `format`. A camber of 0, a symmetric
+/// airfoil's, is nowhere on the chord: "0.0%".
+pub(crate) fn share_at_chord(value: f64, x: f64, format: &str) -> String {
+    let share = number(100.0 * value, format).into();
+    if value == 0.0 {
+        return i18n::tf("dialogs-percent", &[("percent", share)]);
+    }
+    i18n::tf("plots-at-chord", &[("value", share), ("x", number(100.0 * x, ".1f").into())])
+}
+
 /// The weights and locks the mix takes of the airfoils at `active`
 /// (places in `chosen`, the airfoils mixed): theirs brought to the rules,
 /// a sum of 1 ([`radar::settle`]) and at least two unlocked where there
@@ -2345,13 +2356,12 @@ impl App {
             ui.add_space(size::INSET);
             return;
         };
-        let at_chord = |v: f64, x: f64| i18n::tf("plots-at-chord", &[("value", number(100.0 * v, ".1f").into()), ("x", number(100.0 * x, ".1f").into())]);
         let mut rows: Vec<(String, String)> = Vec::new();
         if let Some((t, x)) = facts.thickness {
-            rows.push((i18n::t("plots-fact-max-thickness"), at_chord(t, x)));
+            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(t, x, ".1f")));
         }
         if let Some((c, x)) = facts.camber {
-            rows.push((i18n::t("plots-fact-max-camber"), at_chord(c, x)));
+            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(c, x, ".1f")));
         }
         if let Some(r) = facts.leading_edge_radius {
             rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
