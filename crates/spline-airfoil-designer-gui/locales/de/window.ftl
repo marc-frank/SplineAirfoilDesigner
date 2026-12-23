@@ -55,7 +55,7 @@ window-no-recent-files = Keine zuletzt geöffneten Dateien
 window-version-tip = { $name }. Klicken, um nach einer neueren Version zu suchen.
 window-version-tip-newer = { $name }. { $version } ist verfügbar. Klicken, um erneut zu suchen.
 window-update-button = Auf { $version } aktualisieren
-window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen und herunterladen.
+window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen und die neue Version herunterladen.
 
 ## Statuszeile (app.rs)
 
