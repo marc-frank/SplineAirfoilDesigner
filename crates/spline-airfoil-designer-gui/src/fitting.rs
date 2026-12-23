@@ -434,38 +434,28 @@ pub(crate) fn settings_error_words(settings: &crate::settings::Settings, local: 
     settings_words_in(english.as_ref().map_or(local, |e| e.0.as_str()), local)
 }
 
-/// Why an airfoil cannot be cut as the settings cut it: "naca2412 has 9
-/// points, too few for 10 sections. Lower Sections to 8 or fewer."
-#[cfg(test)]
-fn cut_words(name: &str, error: &str) -> String {
-    cut_words_in(name, error, error)
-}
-
-/// [`cut_words`] of the error as the core says it in English (`english`,
-/// whose words are read) and in the active language (`local`).
-fn cut_words_in(name: &str, english: &str, local: &str) -> String {
-    let error = english;
-    let numbers: Vec<usize> = error.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
-    match (error.starts_with("Need at least"), &numbers[..]) {
-        (true, [_, sections, points]) => {
-            let most = points.saturating_sub(1).max(1);
-            let args = [
-                ("name", name.into()),
-                ("points", points.to_string().into()),
-                ("sections", sections.to_string().into()),
-                ("most", most.to_string().into()),
-            ];
-            i18n::tf("fitting-cut-too-few", &args)
-        }
-        _ => i18n::tf("fitting-cut-failed", &[("name", name.into()), ("reason", clause(local).into())]),
+/// Why `outline` cannot be cut as the settings cut it: "naca2412 has 9
+/// points, too few for 10 sections. Lower Sections to 8 or fewer." Of a
+/// sweep's step after its combination (`combo`; empty without a sweep).
+/// `error` is the core's, said where fewer sections would not help.
+fn cut_error_words(outline: &Outline, split: spline_airfoil_designer::geometry::Split, combo: &[(Axis, AxisValue)], error: &str) -> String {
+    let (points, most) = (outline.coordinates.len(), outline.most_sections());
+    let words = if (1..split.sections).contains(&most) {
+        let id = if points <= split.sections { "fitting-cut-too-few" } else { "fitting-cut-too-few-side" };
+        let args = [
+            ("name", outline.display_name().into()),
+            ("points", points.to_string().into()),
+            ("sections", split.sections.to_string().into()),
+            ("most", most.to_string().into()),
+        ];
+        i18n::tf(id, &args)
+    } else {
+        i18n::tf("fitting-cut-failed", &[("name", outline.display_name().into()), ("reason", clause(error).into())])
+    };
+    if combo.is_empty() {
+        return words;
     }
-}
-
-/// Why `outline` cannot be cut by `split` ([`cut_words`]), `local` the
-/// core's error in the active language: its words are read in English.
-fn cut_error_words(name: &str, outline: &Outline, split: spline_airfoil_designer::geometry::Split, local: &str) -> String {
-    let english = i18n::english(|| outline.cut(split).err());
-    cut_words_in(name, english.as_ref().map_or(local, |e| e.0.as_str()), local)
+    i18n::tf("fitting-step-failed", &[("what", sweep_words(combo).into()), ("reason", words.into())])
 }
 
 /// A sweep's combination in words, as the fit settings name it: "degree
@@ -568,14 +558,13 @@ impl App {
         // alignment shows them; so is the automatic tolerance, of their
         // decimals.
         let outline = self.stored_outline().cloned().unwrap_or_else(|| shown.outline());
-        let name = shown.display_name().to_string();
         let (config, opt) = match self.configs() {
             Ok(c) => c,
             Err(e) => return self.fail(settings_error_words(&self.settings, &e.0)),
         };
         let airfoil = match outline.cut(config.split()) {
             Ok(a) => a,
-            Err(e) => return self.fail(cut_error_words(&name, &outline, config.split(), &e.0)),
+            Err(e) => return self.fail(cut_error_words(&outline, config.split(), &[], &e.0)),
         };
         self.show_to_fit(airfoil.clone());
         if self.settings.sweeping() {
@@ -972,7 +961,7 @@ impl App {
                     let mut sweep = sweep;
                     let combo = sweep.combos[sweep.index].clone();
                     sweep.index += 1;
-                    self.log_error(step_failed(&sweep_words(&combo), &e.0));
+                    self.log_error(cut_error_words(&outline, config.split(), &combo, &e.0));
                     sweep.failed.push(combo);
                     self.draw_sweep_chart(sweep.chart());
                     return self.next_sweep_step(sweep);
@@ -1533,9 +1522,7 @@ impl App {
                     return;
                 }
                 Err(e) => {
-                    let words = cut_error_words(outline.display_name(), outline, config.split(), &e.0);
-                    let words = if all.sweeping() { i18n::tf("fitting-step-failed", &[("what", sweep_words(combo).into()), ("reason", words.into())]) } else { words };
-                    self.log_error(words);
+                    self.log_error(cut_error_words(outline, config.split(), combo, &e.0));
                     all.failed_here = true;
                     all.step += 1;
                     all.steps_done += 1;
@@ -1675,10 +1662,18 @@ mod tests {
         assert_eq!(settings_words("min_knot_gap must be between 0 and 0.5, got 0.7"), "Knot spacing must be between 0 and 0.5 of a section");
         assert_eq!(settings_words("A Bezier curve of degree 5 has 6 control points, got 8"), "A Bézier section of degree 5 has 6 control points, not 8");
         assert_eq!(settings_words("Something else"), "These settings cannot be fitted: something else");
+        assert_eq!(cut_error_words(&wedge(), 10.into(), &[], ""), "naca2412 has 9 points, too few for 10 sections. Lower Sections to 8 or fewer.");
         assert_eq!(
-            cut_words("naca2412", "Need at least 11 points for 10 sections, got 9"),
-            "naca2412 has 9 points, too few for 10 sections. Lower Sections to 8 or fewer."
+            cut_error_words(&Outline { coordinates: Vec::new(), ..wedge() }, 1.into(), &[], "No points"),
+            "Cannot cut naca2412 into its sections: no points",
+            "fewer sections would not help"
         );
+    }
+
+    /// Nine points, four on each side of the nose.
+    fn wedge() -> Outline {
+        let coordinates = (-4..=4).map(|i: i32| spline_airfoil_designer::Vec2::new(0.25 * f64::from(i.abs()), -0.02 * f64::from(i))).collect();
+        Outline { coordinates, filename: "naca2412".into(), name: "naca2412".into(), precision: 6 }
     }
 
     /// German says them in its own sentences, reads the library's words in
@@ -1692,7 +1687,7 @@ mod tests {
         );
         assert_eq!(settings_words_in("Something else", "Etwas anderes"), "Mit diesen Einstellungen ist keine Anpassung möglich: Etwas anderes");
         assert_eq!(
-            cut_words_in("naca2412", "Need at least 11 points for 10 sections, got 9", "Mindestens 11 Punkte"),
+            cut_error_words(&wedge(), 10.into(), &[], ""),
             "naca2412 hat 9 Punkte, zu wenige für 10 Abschnitte. „Abschnitte“ auf höchstens 8 verringern."
         );
         let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::Sections, AxisValue::Int(1)), (Axis::ControlPoints, AxisValue::Int(12))];
@@ -1750,8 +1745,8 @@ mod tests {
             settings_words("G3 continuity requires degree >= 3, got 2"),
             settings_words("A Bezier curve of degree 5 has 6 control points, got 8"),
             settings_words("Something else"),
-            cut_words("naca2412", "Need at least 11 points for 10 sections, got 9"),
-            cut_words("naca2412", "Something else"),
+            cut_error_words(&wedge(), 10.into(), &combo, ""),
+            cut_error_words(&Outline { coordinates: Vec::new(), ..wedge() }, 1.into(), &[], "Something else"),
             sweep_words(&combo),
             step_failed("e387", "No coordinates"),
             metric_name(ToleranceMetric::RmsDeviation),

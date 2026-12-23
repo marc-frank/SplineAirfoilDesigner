@@ -81,6 +81,7 @@ fitting-settings-degree = { $spec } erfordert mindestens Grad { $least }. Den Gr
 fitting-settings-bezier = Ein Bézier-Abschnitt vom Grad { $degree } hat { $points } Kontrollpunkte, nicht { $count }
 fitting-settings-other = Mit diesen Einstellungen ist keine Anpassung möglich: { $reason }
 fitting-cut-too-few = { $name } hat { $points } Punkte, zu wenige für { $sections } Abschnitte. „Abschnitte“ auf höchstens { $most } verringern.
+fitting-cut-too-few-side = { $name } hat auf einer Seite der Vorderkante zu wenige Punkte für { $sections } Abschnitte. „Abschnitte“ auf höchstens { $most } verringern.
 fitting-cut-failed = { $name } lässt sich nicht in seine Abschnitte aufteilen: { $reason }
 
 fitting-combo-degree = Grad { $value }

@@ -77,6 +77,7 @@ fitting-settings-bezier = A Bézier section of degree { $degree } has { $points 
 fitting-settings-other = These settings cannot be fitted: { $reason }
 # Why an airfoil cannot be cut as the settings cut it.
 fitting-cut-too-few = { $name } has { $points } points, too few for { $sections } sections. Lower Sections to { $most } or fewer.
+fitting-cut-too-few-side = { $name } has too few points on one side of its leading edge for { $sections } sections. Lower Sections to { $most } or fewer.
 fitting-cut-failed = Cannot cut { $name } into its sections: { $reason }
 
 # A sweep's combination, a value of each swept setting, joined by ", ".
