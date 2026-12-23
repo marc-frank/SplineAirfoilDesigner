@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use web_time::Instant;
 
+use spline_airfoil_designer::analysis::{deviation_text, tolerance_text};
 use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
 use spline_airfoil_designer::models::{junctions_text, same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig, ToleranceMetric};
@@ -397,15 +398,14 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
         .filter(|s| !s.met && SearchEnd::parse(&s.message).is_some_and(|end| end.runs_back()))
         .and(fit.report.as_ref())
         .and_then(|r| r.run_back.flatten());
-    let (metric, deviation) = if let Some((_, distance)) = back {
-        ("back", number(distance, ".2e"))
+    let (metric, reached) = if let Some((_, distance)) = back {
+        ("back", Some(distance))
     } else if rms {
-        ("rms", number(fit.rms_deviation(), ".2e"))
-    } else if let Some(max) = max {
-        ("max", number(max, ".2e"))
+        ("rms", Some(fit.rms_deviation()))
     } else {
-        ("none", String::new())
+        (if max.is_some() { "max" } else { "none" }, max)
     };
+    let deviation = reached.map(|d| deviation_text(d, options.tolerance)).unwrap_or_default();
     let shortfall = shortfall(outcome, options);
     let check = match shortfall {
         Some(Glyph::LampMissed) => "missed",
@@ -413,7 +413,7 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
         None if options.tolerance.is_some() && search.is_some() => "within",
         None => "none",
     };
-    let tolerance = options.tolerance.map(|t| number(t, ".3g")).unwrap_or_default();
+    let tolerance = options.tolerance.map(|t| tolerance_text(t, reached.unwrap_or_default())).unwrap_or_default();
     let args = [
         ("name", name.into()),
         ("counts", counts.into()),

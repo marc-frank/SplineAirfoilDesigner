@@ -1792,7 +1792,7 @@ impl MainPlot {
     #[cfg(test)]
     pub fn misses(&self) -> usize {
         match (&self.feet, self.tolerance_length()) {
-            (Some(feet), Some(t)) if self.deviation_on => feet.distance.iter().filter(|d| d.abs() > t).count(),
+            (Some(feet), Some(t)) if self.deviation_on => feet.distance.iter().filter(|d| !spline_airfoil_designer::analysis::keeps_within(d.abs(), t)).count(),
             _ => 0,
         }
     }

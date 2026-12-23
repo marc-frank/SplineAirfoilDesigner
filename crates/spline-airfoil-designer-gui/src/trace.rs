@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as EVec2};
 
-use spline_airfoil_designer::analysis::{jump_text, resolved_deviation};
+use spline_airfoil_designer::analysis::{deviation_text, jump_text, keeps_within, resolved_deviation, tolerance_text};
 use spline_airfoil_designer::formatting::{fixed, number};
 use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
 use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
@@ -1614,7 +1614,8 @@ impl Trace {
         // nothing of the user, nor does the one a fit was cancelled at, so
         // its stems beyond the corridor stay pencil, clipped at the edge,
         // with no wash.
-        let beyond = |d: f64| !step && matches!(facts.corridor, Corridor::Max(t) if d.abs() > t);
+        let limit = if let Corridor::Max(t) = facts.corridor { Some(t) } else { None };
+        let beyond = |d: f64| !step && limit.is_some_and(|t| !keeps_within(d.abs(), t));
         let (lo, hi) = (area.left() - 1.0, area.right() + 1.0);
         let measured = if m.deviation.len() == m.station.len() { m.order.as_slice() } else { &[] };
         let stems: Vec<(usize, f32, f64)> = measured
@@ -1720,9 +1721,9 @@ impl Trace {
             Corridor::Max(t) => items.push((crate::i18n::tf("plots-trace-legend-tolerance", &[("tolerance", number(t, ".3g").into())]), Swatch::Phantom)),
             Corridor::Rms { tolerance: t, rms } => {
                 if let Some(r) = rms.filter(|r| r.is_finite() && *r > 0.0) {
-                    items.push((crate::i18n::tf("plots-trace-legend-rms", &[("deviation", number(r, ".2e").into())]), Swatch::Solid));
+                    items.push((crate::i18n::tf("plots-trace-legend-rms", &[("deviation", deviation_text(r, Some(t)).into())]), Swatch::Solid));
                 }
-                items.push((crate::i18n::tf("plots-trace-legend-rms-tolerance", &[("tolerance", number(t, ".3g").into())]), Swatch::Dotted));
+                items.push((crate::i18n::tf("plots-trace-legend-rms-tolerance", &[("tolerance", tolerance_text(t, rms.unwrap_or_default()).into())]), Swatch::Dotted));
             }
             Corridor::None => {}
         }
@@ -1752,7 +1753,7 @@ impl Trace {
         if let Some((w, x)) = worst {
             let d = m.deviation[w];
             let color = if beyond(d) { p.alert } else { p.ink };
-            let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(d.abs(), ".2e").into()), ("x", fixed(m.x[w], 3).into())]);
+            let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", deviation_text(d.abs(), limit).into()), ("x", fixed(m.x[w], 3).into())]);
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
             let box_size = EVec2::new(crate::widgets::plot_chip_width(&galley), size::TRACE_CHIP_HEIGHT);
             let in_line = line.place(x - box_size.x / 2.0, box_size.x);
