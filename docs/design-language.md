@@ -1199,7 +1199,7 @@ on every frame: a library has 12,407 runs. Each row's cells are written
 once for what the row is made of (`log::RowCells`: the run and its
 airfoil, a search with its fit, an airfoil with its best run, held
 weakly, so a run put anew in its place is another) and measured once
-(`log::CellMeasures`), so a filter typed, a sort, Only differences, a
+(`grid::CellMeasures`), so a filter typed, a sort, Only differences, a
 hidden column or a run added writes and measures no other row again;
 the ruler's ticks are worked out when the rows, the selection or the
 track's height change. The chart's tooltips are written when hovered
@@ -1312,7 +1312,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   shown or hidden in turn, the list scrolled where the window is too low, over Reset column
   order) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
-- **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
+- **Columns**: results first by default (`runs_table::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points,
   Alignment, ..., Date; Control points reads as the count where the sections have it
   alike, "12" beside Sections, else each section's, "13, 12", and sorts by
@@ -1420,7 +1420,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   opens its airfoil (a search's row stays closed, standing for its fit);
   a run shown from the chart or by F8 opens the folders that hold it.
   Selecting a closed folder's row does not open it. A filter shows an airfoil when
-  one of its runs passes, one not fitted when its name does ("No airfoil
+  one of its runs passes, one not fitted when its name and alignment do ("No airfoil
   matches these filters."); the count reads "37 of 12,400 airfoils,
   12,407 runs, 12 need attention". Selecting an airfoil's row shows its best run,
   or the airfoil not fitted. Runs never take their airfoil along: an
@@ -1433,7 +1433,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   are deleted, "Delete the 2 runs of naca0012 that pass the filters and
   keep the airfoil, or remove naca0012 from the project with all its
   runs?"): Delete 3 runs, the default, keeps the airfoils; Remove
-  naca0012 (the name by `dialogs::button_object`; "Remove 2 airfoils"
+  naca0012 (the name by `dialogs::Reply::naming`; "Remove 2 airfoils"
   for several) removes them with their runs; Cancel. Airfoils without
   runs, nothing else selected, have no runs to delete: the question is
   only "Remove naca4415 from the project?" (`explorer::Removal`), with
@@ -1445,9 +1445,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   open folder's row there is passed over (its rows listed below it are
   what the range takes), a closed one's taken; an end is always taken.
   An airfoil not
-  fitted is filtered by its name alone (`Matcher::shows_name`: the words
-  of the text and the Airfoil column's filter, whose list holds it; a
-  filter on a column it has no value in leaves it shown). Its row's Load
+  fitted is filtered by its name and alignment (`Matcher::shows_not_fitted`:
+  the words of the text and the filters of the Airfoil and the Alignment
+  column, whose lists hold its values; a filter on a column it has no value
+  in leaves it shown). Its row's Load
   settings is not offered. The Chart, which shows runs, turns an
   airfoil's row in the selection into its best run's. The open airfoils
   and searches are the project's: another
@@ -1455,7 +1456,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   2 airfoils", `rows_words`); while a fit runs a click on an airfoil's
   row says "Cancel the fit first (Esc) to show another airfoil". The shown
   run's bar stands on the nearest row listed that holds it, not bold. Runs appended below the rows in view
-  (a batch's the user scrolled away from, see While fitting, or a single
+  (a batch's the user scrolled away from, or a single
   fit's; in the Columns view, to the right of the columns in view) bring
   up the log's round button (see Following a batch; no ribbon across the
   rows' foot since 2026-12-10, the owner's request: one control), its
