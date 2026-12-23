@@ -976,6 +976,64 @@ fn equal_weights_with_the_keys_in_a_weight_field() {
     assert!(equal(&h), "nothing written back: {:?}", chosen_weights(&h));
 }
 
+/// What the rows' controls and the chart's handles do, worked as a user
+/// does: a weight typed with Enter, Lock, Equal weights, an arrow key on a
+/// handle, a drag of the handle in the middle, Remove. Each does it to the
+/// airfoil it names, is stored in the mix's run, and is one step to undo.
+#[test]
+fn every_control_of_the_mix_is_one_stored_step() {
+    type Mixed = Vec<(String, f64, bool)>;
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let mixed = |h: &Harness<'static, App>| h.state().mix.chosen.iter().map(|c| (c.name.clone(), c.weight, c.locked)).collect::<Mixed>();
+    let in_run = |h: &Harness<'static, App>| h.state().projects.run(number).unwrap().sources().unwrap().iter().map(|s| (s.name.clone(), s.weight, s.locked)).collect::<Mixed>();
+    let near = |a: &Mixed, b: &Mixed| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 1e-9 && a.2 == b.2);
+    // Does `act`, which leaves `then` mixed, and back and again.
+    let step = |h: &mut Harness<'static, App>, what: &str, act: &dyn Fn(&mut Harness<'static, App>), then: &[(&str, f64, bool)]| {
+        let before = mixed(h);
+        act(h);
+        h.run_steps(3);
+        let then: Mixed = then.iter().map(|&(name, weight, locked)| (name.into(), weight, locked)).collect();
+        assert!(near(&mixed(h), &then), "{what}: {:?}", mixed(h));
+        assert!(near(&in_run(h), &then), "{what}, stored: {:?}", in_run(h));
+        undo_key(h, true);
+        assert!(near(&mixed(h), &before) && near(&in_run(h), &before), "{what}, undone: {:?} {:?}", mixed(h), in_run(h));
+        undo_key(h, false);
+        assert!(near(&mixed(h), &then) && near(&in_run(h), &then), "{what}, again: {:?} {:?}", mixed(h), in_run(h));
+    };
+    let click = |label: &'static str| {
+        move |h: &mut Harness<'static, App>| {
+            let at = rect_of(h, label).center();
+            click_at(h, at.x, at.y);
+        }
+    };
+    let type_06 = |h: &mut Harness<'static, App>| {
+        type_weight(h, "naca2412", "0.6");
+        key_enter(h);
+    };
+    step(&mut h, "0.6 typed", &type_06, &[("naca2412", 0.6, false), ("naca0012", 0.2, false), ("naca4415", 0.2, false)]);
+    step(&mut h, "Lock", &click("Lock the weight of naca0012"), &[("naca2412", 0.6, false), ("naca0012", 0.2, true), ("naca4415", 0.2, false)]);
+    step(&mut h, "Equal weights", &click("Equal weights"), &[("naca2412", 0.4, false), ("naca0012", 0.2, true), ("naca4415", 0.4, false)]);
+    let arrow = |h: &mut Harness<'static, App>| {
+        click("Weight of naca2412 on the chart")(h);
+        key(h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    };
+    step(&mut h, "Up on a handle", &arrow, &[("naca2412", 0.41, false), ("naca0012", 0.2, true), ("naca4415", 0.39, false)]);
+    step(&mut h, "Unlock", &click("Lock the weight of naca0012"), &[("naca2412", 0.41, false), ("naca0012", 0.2, false), ("naca4415", 0.39, false)]);
+    // The handle in the middle dragged up, towards naca2412: one step,
+    // whatever weights it leaves.
+    let before = mixed(&h);
+    let at = rect_of(&h, "Center of the mix").center();
+    drag(&mut h, at, at - egui::vec2(0.0, 20.0));
+    h.run_steps(3);
+    let dragged = mixed(&h);
+    assert!(dragged[0].1 > before[0].1 + 0.01 && (mixed_sum(h.state()) - 1.0).abs() < 1e-9, "{before:?} {dragged:?}");
+    assert!(near(&in_run(&h), &dragged), "{:?}", in_run(&h));
+    undo_key(&mut h, true);
+    assert!(near(&mixed(&h), &before) && near(&in_run(&h), &before), "one step: {:?}", mixed(&h));
+    step(&mut h, "Remove", &click("Remove naca0012"), &[("naca2412", 0.41 / 0.8, false), ("naca4415", 0.39 / 0.8, false)]);
+}
+
 /// Going through the weight fields without typing, with the mouse or Tab,
 /// changes nothing: a third shown as 0.333 stays a third, nothing is
 /// stored and there is no step to undo. The text a weight reads as, typed
