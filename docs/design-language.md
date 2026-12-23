@@ -205,7 +205,9 @@ zoom to it."), and a click on it, or Z, goes there. Where Z has no
 worst point the status line says why (no airfoil, a fit running, a fit
 that failed, no run shown, no fit yet). While the profile is zoomed away from its
 autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro
-pencil on a sheet halo 6 points right of the autoscale icon. Both are
+pencil on a sheet halo 6 points right of the autoscale icon. Every halo
+of a label, here and in the trace, is its text and 2 points each side
+(`size::HALO`, `widgets::halo_label`). Both are
 drawn over the grid and the marks, and a junction's chip keeps clear of
 them where it has room. A junction out of view has no chip.
 
@@ -394,7 +396,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   curvature in the trace").
 - **Junctions**: a 1-point line in the edge grey through each channel's
   plot area with the junction's chip (as on the profile, its caution's
-  alert border too) in the curvature channel's title line, clear of the
+  alert border too, `widgets::plot_chip`, but 15 tall, as the worst
+  point's tag, a point less than the line) in the curvature channel's title line, clear of the
   title and its chevron; while a fit runs, the continuity it
   is fitted with.
 - **The axis row**: a rule from the channels' left axis on, which

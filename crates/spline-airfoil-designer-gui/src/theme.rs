@@ -671,6 +671,10 @@ pub mod size {
     pub const COMPARED_LINE: f32 = 1.25;
     pub const COMPARED_LABEL_OUT: f32 = 6.0;
     pub const COMPARED_LABEL_STACK: f32 = 13.0;
+    /// A label on a plot stands on a halo, a box in the sheet colour: its
+    /// text and this much each side. None over and under the text, so that
+    /// of labels stacked a line apart none covers another's.
+    pub const HALO: f32 = 2.0;
     /// The probe's ring on the profile. Pinned, a ring this big round it,
     /// and a triangle this wide and tall on the trace's station axis.
     pub const PROBE_RING: f32 = 9.0;
@@ -703,8 +707,10 @@ pub mod size {
     /// in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below that.
     pub const TRACE_CHANNELS: [(f32, f32); 3] = [(450.0, 64.0), (370.0, 52.0), (330.0, 48.0)];
     pub const TRACE_ONE_CHANNEL: f32 = 280.0;
-    /// A channel's title line, over its plot area; the station axis row.
+    /// A channel's title line, over its plot area; a chip in it, a point
+    /// lower, so its border keeps off the plot area; the station axis row.
     pub const TRACE_TITLE: f32 = 16.0;
+    pub const TRACE_CHIP_HEIGHT: f32 = TRACE_TITLE - 1.0;
     pub const TRACE_AXIS: f32 = BAR_HEIGHT;
     /// A stem's dot within the tolerance and beyond it.
     pub const STEM_DOT: f32 = 2.5;

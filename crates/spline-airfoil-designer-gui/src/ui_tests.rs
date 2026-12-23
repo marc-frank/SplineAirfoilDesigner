@@ -11941,6 +11941,45 @@ fn a_miss_shows_its_worst_point() {
     shot(&mut h, "p4_miss");
 }
 
+/// The labels of the plots stand on one halo: their text and 2 points at
+/// each side, whether the callout, the key, a compared run's name or the
+/// trace's readout. The chips have one border and one room round their
+/// text, in the trace a point lower than on the profile.
+#[test]
+fn the_plots_labels_have_one_halo_and_their_chips_one_look() {
+    use crate::theme::typeface;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    h.state_mut().click_run(Row::Run(2), &order, egui::Modifiers::COMMAND);
+    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-9);
+    h.state_mut().main_plot.comb_on = true;
+    h.state_mut().main_plot.refresh_comb();
+    h.state_mut().probe.choose(Some((20, None)));
+    h.run_steps(4);
+    let laid = |text: &str| h.ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), egui::FontId::proportional(typeface::MICRO), egui::Color32::WHITE).size());
+    let (drawn, trace) = (&h.state().main_plot.drawn, &h.state().trace.drawn);
+    let mut labels = drawn.compared_labels.clone();
+    labels.extend(drawn.callout.clone());
+    labels.push((trace.readout_at.expect("a readout"), trace.readout.clone().unwrap()));
+    assert_eq!(labels.len(), 3, "{labels:?}");
+    for (rect, text) in &labels {
+        let room = rect.size() - laid(text);
+        assert!((room - egui::vec2(4.0, 0.0)).length() < 0.05, "{text}: {room:?} round it");
+    }
+    let key = drawn.key_rect.expect("a corner is free");
+    let widest = drawn.key.iter().map(|l| laid(l).x).fold(0.0, f32::max);
+    assert!((key.width() - widest - 4.0).abs() < 0.5 && (key.height() - typeface::MICRO_LINE * drawn.key.len() as f32).abs() < 0.05, "{key:?} round {widest}: {:?}", drawn.key);
+    let tag = (trace.worst_tag.expect("the worst tag"), trace.worst.clone().unwrap());
+    let junction = &trace.junctions[0];
+    for (rect, text, height) in [(drawn.chips[0].0, &drawn.chips[0].1, 16.0), (junction.0, &junction.1, 15.0), (tag.0, &tag.1, 15.0)] {
+        assert!((rect.width() - laid(text).x - 8.0).abs() < 0.05 && (rect.height() - height).abs() < 0.05, "{text}: {rect:?}");
+    }
+    shot(&mut h, "p_labels");
+}
+
 /// How much of the airfoil lies under a label at `rect`: the places of the
 /// curve, taken along its lines however far apart its points are, and the
 /// data points.

@@ -2118,6 +2118,35 @@ pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str
     response.tip(tooltip)
 }
 
+/// The box of a label on a plot, its text on its halo ([`size::HALO`]).
+pub fn halo_size(galley: &egui::Galley) -> Vec2 {
+    galley.size() + Vec2::new(2.0 * size::HALO, 0.0)
+}
+
+/// Paints a label of a plot, laid out in its colour, on its halo, a box of
+/// [`halo_size`] whose left top corner is `at`: that box.
+pub fn halo_label(painter: &egui::Painter, p: &Palette, at: egui::Pos2, galley: std::sync::Arc<egui::Galley>) -> egui::Rect {
+    let rect = egui::Rect::from_min_size(at, halo_size(&galley));
+    painter.rect_filled(rect, 0.0, p.sheet);
+    // Lines aligned right are laid out left of their galley's origin.
+    painter.galley(at + Vec2::new(size::HALO, 0.0) - galley.rect.min.to_vec2(), galley, p.ink);
+    rect
+}
+
+/// The width of a chip on a plot ([`plot_chip`]) round `galley`.
+pub fn plot_chip_width(galley: &egui::Galley) -> f32 {
+    galley.size().x + 2.0 * size::CONTROL_GAP
+}
+
+/// Paints a chip on a plot in `rect`, a junction's or the worst point's
+/// tag: its text in the middle, on the sheet, with a rule border, an alert
+/// one with `caution`.
+pub fn plot_chip(painter: &egui::Painter, p: &Palette, rect: egui::Rect, galley: std::sync::Arc<egui::Galley>, caution: bool) {
+    let border = egui::Stroke::new(Line::Thin.width(), if caution { p.alert } else { p.rule });
+    painter.rect(rect, CornerRadius::same(size::CONTROL_RADIUS), p.sheet, border, egui::StrokeKind::Inside);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, p.ink);
+}
+
 /// The width of a chip of `text`: the text and 8 each side, at least
 /// square.
 pub fn chip_width(ui: &Ui, text: &str) -> f32 {
