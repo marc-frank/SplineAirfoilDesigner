@@ -194,12 +194,12 @@ runlog-copied-values = { $count ->
 
 ## Das Laufdiagramm
 
-runlog-runs-sorted-by = Läufe sortiert nach { $column }
+runlog-runs-sorted-by = Läufe sortiert nach „{ $column }“
 # Der Tooltip eines Punkts: $counts wie die Seitenleiste sie schreibt
 # („2 × 30“), $quantity die Spalte der y-Achse, $value ihr Wert.
-runlog-chart-point = Lauf { $run }: { $counts } Kontrollpunkte, { $quantity } { $value }
-runlog-chart-point-cancelled = Lauf { $run }, abgebrochen: { $counts } Kontrollpunkte, { $quantity } { $value }
-runlog-chart-point-search-cancelled = Lauf { $run } einer abgebrochenen Suche: { $counts } Kontrollpunkte, { $quantity } { $value }
+runlog-chart-point = Lauf { $run }: { $counts } Kontrollpunkte, „{ $quantity }“ { $value }
+runlog-chart-point-cancelled = Lauf { $run }, abgebrochen: { $counts } Kontrollpunkte, „{ $quantity }“ { $value }
+runlog-chart-point-search-cancelled = Lauf { $run } einer abgebrochenen Suche: { $counts } Kontrollpunkte, „{ $quantity }“ { $value }
 # „Diagramm [y] über [x]“, mit je einer Auswahlliste; während einer
 # Parametervariation folgt runlog-chart-the-sweep.
 runlog-chart-plot = Diagramm
