@@ -1134,6 +1134,11 @@ impl Canvas {
         }
     }
 
+    /// Dots `diameter` wide as they show, inside a `halo`.
+    pub fn dots(&self, points: impl IntoIterator<Item = [f64; 2]>, diameter: f32, fill: Color32, halo: Stroke) {
+        self.markers(points, Marker::Circle, diameter + halo.width, fill, halo);
+    }
+
     /// Ticks across a curve, `length` long: at each point, square to the
     /// curve's direction there (both in plot values) as the screen shows it.
     pub fn ticks(&self, at: impl IntoIterator<Item = ([f64; 2], [f64; 2])>, length: f32, stroke: Stroke) {
@@ -2168,7 +2173,7 @@ impl MainPlot {
         for parity in (0..2).filter(|_| self.show_extrema) {
             let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
             let halo = Stroke::new(thin, p.sheet);
-            c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT + 2.0 * thin, p.section(parity), halo);
+            c.dots(of(&self.extrema), size::EXTREMUM_DOT, p.section(parity), halo);
             c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Medium.width(), p.section(parity)));
         }
         if self.show_extrema && !(self.extrema.is_empty() && self.inflections.is_empty()) {
@@ -3239,10 +3244,10 @@ impl ComparisonPlot {
                 hollow();
                 c.markers(alert, Marker::Circle, size::RUN_MARK_DENSE, p.alert, Stroke::NONE);
             } else {
-                let (side, halo) = (size::RUN_MARK + size::RUN_MARK_HALO, Stroke::new(size::RUN_MARK_HALO, p.sheet));
-                c.markers(finished, Marker::Circle, side, p.ink, halo);
+                let halo = Stroke::new(size::RUN_MARK_HALO, p.sheet);
+                c.dots(finished, size::RUN_MARK, p.ink, halo);
                 hollow();
-                c.markers(alert, Marker::Circle, side, p.alert, halo);
+                c.dots(alert, size::RUN_MARK, p.alert, halo);
             }
             let ring = |color| Stroke::new(Line::Medium.width(), color);
             c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring(p.pencil));
@@ -3398,7 +3403,7 @@ fn shape_axes<'a>(key: &'a [KeyEntry<'a>]) -> Axes<'a> {
         y_ticks: None,
         whole_y: false,
         equal_aspect: false,
-        marker_pad: marker_pad(7.0, 2.0),
+        marker_pad: marker_pad(size::MAXIMUM_DOT + Line::Thick.width(), Line::Thick.width()),
         profile: false,
         key,
     }
@@ -3425,20 +3430,9 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bsp
     show_plot(ui, p, "shape_plot", view, &axes, motion_ms, |c| {
         c.polyline(thickness.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
         c.polyline(camber.iter().copied(), Stroke::new(Line::Medium.width(), p.edge), Line::Dashed);
-        c.markers(
-            [[100.0 * shape.max_thickness_x, 100.0 * shape.max_thickness]],
-            Marker::Circle,
-            7.0,
-            p.pencil,
-            Stroke::new(Line::Thick.width(), p.sheet),
-        );
-        c.markers(
-            [[100.0 * shape.max_camber_x, 100.0 * shape.max_camber]],
-            Marker::Circle,
-            7.0,
-            p.edge,
-            Stroke::new(Line::Thick.width(), p.sheet),
-        );
+        let halo = Stroke::new(Line::Thick.width(), p.sheet);
+        c.dots([[100.0 * shape.max_thickness_x, 100.0 * shape.max_thickness]], size::MAXIMUM_DOT, p.pencil, halo);
+        c.dots([[100.0 * shape.max_camber_x, 100.0 * shape.max_camber]], size::MAXIMUM_DOT, p.edge, halo);
     });
 }
 

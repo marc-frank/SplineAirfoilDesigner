@@ -817,3 +817,29 @@ fn the_deviation_toggle_shows_a_miss_only_of_a_run_that_missed() {
     assert!(look(&mut h, true, Some(1e-9)), "missed");
     assert!(!look(&mut h, false, Some(1e-9)), "off");
 }
+
+/// A dot is as wide as its size in the theme says, whatever its halo: the
+/// curvature extrema on the profile, as in the trace and on their toggle,
+/// the runs of the chart and the maxima of the shape chart (review finding
+/// 387).
+#[test]
+fn a_dot_is_as_wide_as_its_size_says() {
+    let mut h = harness_of(1500.0, 1400.0);
+    fitted(&mut h, "2412", 8);
+    h.state_mut().main_plot.show_extrema = true;
+    h.state_mut().main_plot.refresh_extrema();
+    h.state_mut().store.set_bool("report/open/Shape", true);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let p = h.state().palette.clone();
+    // The fill reaches the radius; egui draws the pen outside it.
+    let dots = |rect: egui::Rect| -> Vec<f32> {
+        circles(&h, rect).into_iter().filter(|c| c.fill != p.sheet && c.stroke.color == p.sheet && c.stroke.width > 0.0).map(|c| 2.0 * c.radius).collect()
+    };
+    let extrema = dots(profile_frame(&h));
+    assert!(!extrema.is_empty() && extrema.iter().all(|d| *d == size::EXTREMUM_DOT), "{extrema:?}");
+    let runs = dots(h.state().comparison.view.drawn.frame.unwrap());
+    assert_eq!(runs, [size::RUN_MARK]);
+    let shape = h.state().report_panel.as_ref().unwrap().view.drawn.frame.unwrap();
+    assert_eq!(dots(shape), [size::MAXIMUM_DOT; 2], "the maxima");
+}
