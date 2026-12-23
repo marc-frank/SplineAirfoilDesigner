@@ -2691,7 +2691,7 @@ pub fn curve_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, s
         form_row(ui, p, i18n::s("dialogs-density"), true, |ui| {
             let fmt = |v: f64| format!("{}", v.round() as i64);
             let parse = |t: &str| widgets::parse_scientific(t).map(f64::round);
-            let step = |v: f64, k: i32| step_1_2_5(v, k);
+            let step = |v: f64, k: i32| widgets::ladder_step(v, k, 1.0);
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
             let range = (CURVE_DENSITIES.0 as f64, CURVE_DENSITIES.1 as f64);
             changed |= widgets::number_field(
@@ -2787,24 +2787,6 @@ pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, sh
 /// The deviation scales the Scale field takes.
 pub const DEVIATION_SCALES: (f64, f64) = (0.001, 1e9);
 
-/// `k` steps along 1, 2, 5, 10, 20, ... from `v` (from the step below or
-/// above `v` when it is between two).
-pub fn step_1_2_5(v: f64, k: i32) -> f64 {
-    if !(v.is_finite() && v > 0.0) || k == 0 {
-        return v;
-    }
-    // Index on the 1-2-5 ladder: 3 per decade.
-    let ladder = |i: i32| [1.0, 2.0, 5.0][i.rem_euclid(3) as usize] * 10f64.powi(i.div_euclid(3));
-    let mut i = 3 * v.log10().floor() as i32;
-    while ladder(i + 1) <= v * (1.0 + 1e-9) {
-        i += 1;
-    }
-    // `i` is the rung at or below `v`; from between two rungs one step
-    // either way takes the nearer rung on that side.
-    let on_rung = (ladder(i) - v).abs() <= 1e-9 * v;
-    ladder(if k < 0 && !on_rung { i + k + 1 } else { i + k })
-}
-
 /// The Deviation toggle and its scale: automatic (a deviation as large as
 /// the reference is 14 points long) or fixed (so many times its size).
 pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, missed: bool, live: bool, show_name: bool) {
@@ -2831,20 +2813,9 @@ pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, missed: b
             changed |= widgets::segmented(ui, p, &mut auto, &scales, width);
         });
         form_row(ui, p, i18n::s("dialogs-fixed-scale"), !auto, |ui| {
-            let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, "g");
-            let parse = |t: &str| widgets::parse_scientific(t);
-            let step = |v: f64, k: i32| step_1_2_5(v, k);
-            let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
+            let tip = i18n::s("dialogs-overlay-deviation-scale-tip");
             ui.add_enabled_ui(!auto, |ui| {
-                changed |= widgets::number_field(
-                    ui,
-                    p,
-                    "deviation_scale",
-                    &mut scale,
-                    DEVIATION_SCALES,
-                    Field::new(width, i18n::s("dialogs-overlay-deviation-scale-tip")),
-                    &f,
-                );
+                changed |= widgets::scientific_field(ui, p, "deviation_scale", &mut scale, DEVIATION_SCALES, 1.0, Field::new(width, tip));
             });
         });
         changed
@@ -2885,7 +2856,7 @@ pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool,
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, scale_ratio, step_1_2_5};
+    use super::{decode, scale_ratio};
     use eframe::egui;
 
     /// The NACA dialog's sentence says what `Naca4` makes of the digits,
@@ -2967,16 +2938,6 @@ mod tests {
         assert_eq!(at * scale_ratio(Some(1.0), Some(1.5)), egui::pos2(1000.0, 200.0));
         assert_eq!(at * scale_ratio(Some(1.5), Some(1.5)), at);
         assert_eq!(at * scale_ratio(None, Some(1.5)), at, "unknown: as it is");
-    }
-
-    /// The wheel walks the deviation scale along 1, 2, 5, 10, ...; from
-    /// between two rungs it lands on the nearer one in that direction.
-    #[test]
-    fn the_scale_steps_along_1_2_5() {
-        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b;
-        for (v, k, want) in [(1.0, 1, 2.0), (2.0, 1, 5.0), (5.0, 1, 10.0), (10.0, -1, 5.0), (1.0, -1, 0.5), (1.0, 3, 10.0), (3.0, 1, 5.0), (3.0, -1, 2.0), (1000.0, 2, 5000.0), (0.002, -1, 0.001)] {
-            assert!(close(step_1_2_5(v, k), want), "{v} {k}: {}", step_1_2_5(v, k));
-        }
     }
 }
 
