@@ -1850,9 +1850,13 @@ in both focused and unfocused windows. Both preserve fractional ticks. As
 in Chrome, three lines or characters count as one default wheel step. One
 line gives a third of the scrolling distance and a third of the logarithmic
 zoom. The system's page setting applies to vertical scrolling. Scrolling,
-horizontal panning and zooming use the same critically damped glide so
-consecutive wheel turns build velocity and coast smoothly to rest over the
-configured duration, on every mouse and platform, focused or not. In the
+horizontal panning and zooming use the same glide (`motion::GlideAxis`), two
+stages in a row: a wheel step goes into the first, which empties into the
+second with the time constant 0.10 of the set duration, and the second into
+the movement with 0.40 of it. So the movement starts softly, consecutive
+wheel turns build velocity, and it coasts to rest without going too far, on
+every mouse and platform, focused or not. After the set duration about nine
+tenths of the way are done, after twice that all but one per cent. In the
 browser, on Windows and on X11 the events do not say whether a touchpad or
 a wheel scrolls, and a touchpad is treated as a wheel. Number
 fields accumulate a full physical notch of the main wheel before stepping.

@@ -31,7 +31,7 @@ pub const REPEAT_NOTCHES: f64 = 0.25;
 
 /// A running zoom glide.
 struct Glide {
-    spring: crate::motion::GlideAxis,
+    axis: crate::motion::GlideAxis,
     center: PlotPoint,
 }
 
@@ -39,8 +39,8 @@ impl Glide {
     /// A zoom by `notches` of the wheel about `center`, added to what is
     /// left of the one that runs.
     fn push(glide: &mut Option<Glide>, notches: f64, center: PlotPoint) {
-        let g = glide.get_or_insert_with(|| Glide { spring: Default::default(), center });
-        g.spring.push(crate::widgets::wheel_log_zoom(notches));
+        let g = glide.get_or_insert_with(|| Glide { axis: Default::default(), center });
+        g.axis.push(crate::widgets::wheel_log_zoom(notches));
         g.center = center;
     }
 }
@@ -758,11 +758,11 @@ pub fn show_plot(
                     user_moved = true;
                 }
                 if let Some(g) = glide {
-                    let dlog = g.spring.step_ctx(plot_ui.ctx(), motion_ms, crate::motion::ZOOM_SETTLE);
+                    let dlog = g.axis.step_ctx(plot_ui.ctx(), motion_ms, crate::motion::ZOOM_SETTLE);
                     if dlog != 0.0 {
                         plot_ui.zoom_bounds(EVec2::splat(dlog.exp() as f32), g.center);
                     }
-                    if !g.spring.active() {
+                    if !g.axis.active() {
                         *glide = None;
                     }
                 }

@@ -1381,7 +1381,8 @@ pub fn wheel_pan(ctx: &egui::Context) -> f32 {
     })
 }
 
-/// The profile, charts and trace share a wheel step and a critically damped glide.
+/// What `notches` of the wheel zoom by, as the natural logarithm of the
+/// factor, on the profile, the charts and the trace.
 pub fn wheel_log_zoom(notches: f64) -> f64 {
     1.02f64.ln() * 15.0 * notches
 }
