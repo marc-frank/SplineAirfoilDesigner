@@ -5986,6 +5986,25 @@ fn a_dialog_s_note_stands_under_its_control() {
     assert!((units.top() - note.bottom() - size::CONTROL_GAP).abs() < 1.0, "{units:?} under {note:?}");
 }
 
+/// The load window's preview keeps room for its axis: at the least window
+/// its plot area holds three ticks and its x labels stand inside its frame
+/// (review finding 344).
+#[test]
+fn the_load_preview_keeps_its_axis_in_a_low_window() {
+    use crate::theme::size;
+    for (height, mistakes) in [(420.0, 2), (520.0, 10), (640.0, 10), (950.0, 10)] {
+        let mut h = harness_of(880.0, height);
+        h.state_mut().paste_text(&naca_with_mistakes(mistakes));
+        h.run_steps(6);
+        let drawn = load_window(&h).view.drawn.clone();
+        let (outer, frame) = (drawn.outer.unwrap(), drawn.frame.unwrap());
+        assert!(frame.height() >= 2.0 * size::PROFILE_TICK_MIN, "{height}: {frame:?}");
+        assert!(outer.height() <= size::PREVIEW_MAX, "{height}: {outer:?}");
+        assert!(!drawn.x_labels.is_empty() && drawn.x_labels.iter().all(|r| outer.contains_rect(*r)), "{height}: {:?} in {outer:?}", drawn.x_labels);
+        shot(&mut h, &format!("low_preview_{height}"));
+    }
+}
+
 /// An airfoil with too few points for the Sections value in the settings
 /// column loads all the same, among several files, alone and pasted: it
 /// shows in one section, and the fit says why it cannot cut it. Points
