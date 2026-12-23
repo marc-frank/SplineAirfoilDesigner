@@ -335,6 +335,11 @@ impl Projects {
         self.path.as_deref().map_or_else(|| i18n::t("runlog-unsaved-project"), crate::actions::file_name)
     }
 
+    /// Its name, with "*" while it is unsaved.
+    pub fn title(&self) -> String {
+        format!("{}{}", self.name(), if self.modified { "*" } else { "" })
+    }
+
     /// The explorer's label.
     pub fn label(&self) -> String {
         match &self.file {
@@ -345,7 +350,7 @@ impl Projects {
                     0 => i18n::tf("runlog-project-counts", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k))]),
                     n => i18n::tf("runlog-project-counts-searches", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k)), ("searches", i18n::count(n))]),
                 };
-                format!("{}{}\n{counts}", self.name(), if self.modified { "*" } else { "" })
+                format!("{}\n{counts}", self.title())
             }
         }
     }

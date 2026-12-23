@@ -19,7 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, shots_folder, start_held_fit, text_rect, wheel_event};
+use crate::test_support::{bar_control_height, drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, shots_folder, start_held_fit, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
@@ -1582,7 +1582,7 @@ fn the_mixing_view_keeps_the_rules() {
                     continue;
                 }
                 let height = match () {
-                    _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
+                    _ if rect.top() < size::BAR_HEIGHT => bar_control_height(&name),
                     // The two share a field's height.
                     _ if ["Increase", "Decrease"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
                     _ => size::CONTROL_HEIGHT,
@@ -5999,7 +5999,7 @@ fn undo_and_redo_name_an_airfoil_with_an_ampersand() {
     for (item, then) in [("Undo add B&W", egui::Key::Z), ("Redo add B&W", egui::Key::Y)] {
         h.get_by_label("Edit").click();
         h.run_steps(2);
-        assert!(h.query_by_role_and_label(Role::Button, item).is_some(), "{item}: {} {}", h.state().mix.undo_text(), h.state().mix.redo_text());
+        assert!(menu_item(&h, item).is_some(), "{item}: {} {}", h.state().mix.undo_text(), h.state().mix.redo_text());
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         key(&mut h, then, egui::Modifiers::COMMAND);
         h.run_steps(3);

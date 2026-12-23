@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use web_time::Instant;
 
-use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, RichText, Ui};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, Ui};
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::FitResult;
 
@@ -18,7 +18,7 @@ use crate::grid::{Grid, GridAct, RowKey, RowsDrawn};
 use crate::history::History;
 use crate::i18n::s;
 use crate::job::LiveMode;
-use crate::menu::{self, pressed_without_alt, Menu};
+use crate::menu::{pressed_without_alt, Menu};
 use crate::mixing::Mode;
 use crate::plots::{ComparisonPlot, LossPlot, MainPlot};
 use crate::settings::{Settings, Values};
@@ -30,6 +30,7 @@ use crate::widgets;
 mod commands;
 mod display;
 mod shown;
+mod title_bar;
 pub(crate) use commands::Command;
 pub(crate) use shown::Show;
 
@@ -292,6 +293,9 @@ pub struct App {
     /// The window title as last set: setting it draws a frame, so it is
     /// set only when it changes.
     title_set: Option<String>,
+    /// The app's icon in the title bar, made for the screen's scale.
+    #[cfg(windows)]
+    icon: Option<egui::TextureHandle>,
     /// The display choices last written to the settings file or read from it.
     saved_display: Vec<(&'static str, serde_json::Value)>,
     /// The sidebar settings last written to the settings file.
@@ -459,6 +463,8 @@ impl App {
             close_accepted: None,
             after_dialog: None,
             title_set: None,
+            #[cfg(windows)]
+            icon: None,
             saved_display: Vec::new(),
             saved_settings,
             preparing: None,
@@ -1296,86 +1302,6 @@ impl App {
         ("menu-help", Self::help_menu),
     ];
 
-    fn menu_bar(&mut self, ui: &mut Ui) {
-        // Bar items with 10 px beside and 4 px above their text, 4 px apart.
-        let bar = egui::style::StyleModifier::new(|style| {
-            egui::containers::menu::menu_style(style);
-            style.spacing.button_padding = egui::Vec2::from(size::MENU_TITLE_PAD);
-            style.spacing.item_spacing.x = size::CONTROL_GAP;
-        });
-        let p = self.palette.clone();
-        let mut titles = Vec::new();
-        let mut chosen = None;
-        egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(menu::style())).ui(ui, |ui| {
-            ui.add_space(size::CONTROL_GAP);
-            for (title, menu) in Self::MENUS {
-                let (button, act) = menu::bar_menu(ui, &p, s(title), || menu(self));
-                titles.push((s(title), button));
-                chosen = act.or(chosen.take());
-            }
-            // The right end of the bar: the version of this copy, always
-            // there and quiet (the third text grey); a click on it checks
-            // for a newer release. A newer release that is known is
-            // offered left of it.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(size::CONTROL_GAP);
-                let this = format!("v{}", spline_airfoil_designer::VERSION);
-                let name = format!("{} {}", spline_airfoil_designer::APP_NAME, spline_airfoil_designer::VERSION);
-                // In the browser the page is the release: nothing to check.
-                #[cfg(target_arch = "wasm32")]
-                ui.label(RichText::new(this).color(p.pencil)).on_hover_text(name);
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let latest = self.updates.latest.as_ref().map(|release| release.version.clone());
-                    let tip = match &latest {
-                        Some(version) => crate::i18n::tf("window-version-tip-newer", &[("name", name.as_str().into()), ("version", version.as_str().into())]),
-                        None => crate::i18n::tf("window-version-tip", &[("name", name.as_str().into())]),
-                    };
-                    if ui.add(egui::Button::new(RichText::new(this).color(p.pencil))).on_hover_text(tip).clicked() {
-                        self.check_for_updates(ui.ctx());
-                    }
-                    if let Some(version) = latest {
-                        let tip = crate::i18n::tf("window-update-tip", &[("app", spline_airfoil_designer::APP_NAME.into()), ("version", version.as_str().into())]);
-                        if ui.button(crate::i18n::tf("window-update-button", &[("version", version.as_str().into())])).on_hover_text(tip).clicked() {
-                            self.open_update();
-                        }
-                    }
-                }
-            });
-        });
-        if let Some(act) = chosen {
-            act(self, ui.ctx());
-        }
-        // Alt and a menu's access key opens the menu, in place of one that
-        // is open (an open menu's items take their letters only without
-        // Alt). Its title takes the keys: a field being typed in lets go of
-        // them and takes what was typed before an item acts, and the arrows
-        // move in the menu, not in the log behind it. None opens behind a
-        // dialog.
-        let live = !self.modal_open();
-        #[cfg(target_arch = "wasm32")]
-        crate::web::set_menu_letters(&titles.iter().filter_map(|(title, _)| menu::access_key_code(title)).map(|key| key.name().to_lowercase()).collect::<Vec<_>>());
-        for (title, button) in &titles {
-            let pressed = live && menu::access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
-            if pressed {
-                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(button));
-                button.request_focus();
-                self.menu_by_key = Some(button.id);
-                ui.ctx().request_repaint();
-            }
-        }
-        // Closed (an item chosen, Esc, a click elsewhere), it gives the keys
-        // up to what holds them by default (the log; in Mixing the list of
-        // the mixes).
-        if let Some(id) = self.menu_by_key {
-            let open = titles.iter().any(|(_, b)| b.id == id && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(b)));
-            if !open {
-                self.menu_by_key = None;
-                ui.memory_mut(|m| m.surrender_focus(id));
-            }
-        }
-    }
-
     /// File: opening (any file the app opens, a folder, a recent file),
     /// starting anew, the project, what is written out of it, Exit.
     fn file_menu(&mut self) -> Menu<Act> {
@@ -1651,7 +1577,7 @@ impl App {
     fn title(&self) -> String {
         match &self.projects.file {
             None => spline_airfoil_designer::APP_NAME.to_string(),
-            Some(_) => format!("{}{} - {}", self.projects.name(), if self.projects.modified { "*" } else { "" }, spline_airfoil_designer::APP_NAME),
+            Some(_) => format!("{} - {}", self.projects.title(), spline_airfoil_designer::APP_NAME),
         }
     }
 
@@ -1836,11 +1762,11 @@ impl eframe::App for App {
         }
 
         let p = self.palette.clone();
-        let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
-            ui.spacing_mut().interact_size.y = size::MENU_BAR_HEIGHT - 1.0;
-            self.menu_bar(ui)
+        let bar = egui::Panel::top("menu").exact_size(size::BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = size::BAR_HEIGHT - 1.0;
+            self.title_bar(ui)
         });
-        let r = menu.response.rect;
+        let r = bar.response.rect;
         ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         self.status_bar(ui);
         let mixing = self.mode == crate::mixing::Mode::Mixing;

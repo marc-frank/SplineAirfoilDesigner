@@ -89,6 +89,8 @@ mod widgets;
 #[cfg(test)]
 mod wording_tests;
 #[cfg(windows)]
+mod windows_frame;
+#[cfg(windows)]
 mod windows_session;
 #[cfg(windows)]
 mod windows_wheel;
@@ -96,9 +98,11 @@ mod windows_wheel;
 #[cfg(not(target_arch = "wasm32"))]
 use eframe::egui;
 
+/// The app's icon, `side` pixels square (none: as drawn).
 #[cfg(not(target_arch = "wasm32"))]
-fn icon() -> Option<egui::IconData> {
-    let image = image::load_from_memory(include_bytes!("../assets/app_icon.png")).ok()?.into_rgba8();
+fn icon(side: Option<u32>) -> Option<egui::IconData> {
+    let image = image::load_from_memory(include_bytes!("../assets/app_icon.png")).ok()?;
+    let image = side.map_or_else(|| image.clone(), |side| image.resize_exact(side, side, image::imageops::FilterType::Lanczos3)).into_rgba8();
     let (width, height) = image.dimensions();
     Some(egui::IconData { rgba: image.into_raw(), width, height })
 }
@@ -166,7 +170,7 @@ fn open_window() -> eframe::Result {
         .with_maximized(true)
         .with_min_inner_size(theme::size::MIN_WINDOW)
         .with_drag_and_drop(true);
-    if let Some(icon) = icon() {
+    if let Some(icon) = icon(None) {
         viewport = viewport.with_icon(icon);
     }
     // An AppImage has a menu entry of its own (packaging/linux/AppRun), which
@@ -187,6 +191,7 @@ fn open_window() -> eframe::Result {
             #[cfg(windows)]
             if let Some(window) = parent::window_of(cc) {
                 windows_session::install(window, leaving::loses_work);
+                windows_frame::install(window, &cc.egui_ctx);
             }
             let mut app = app::App::new(cc);
             // As files dropped together open: a project among them alone,

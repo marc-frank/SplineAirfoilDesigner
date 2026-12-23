@@ -6,6 +6,8 @@
 
 ## Das Projekt (explorer.rs)
 
+# Der Name der Tabelle der Läufe, in ihrer Leiste.
+runlog-name = Laufprotokoll
 runlog-unsaved-project = Ungespeichertes Projekt
 runlog-no-project = Kein Projekt
 # Die zweite Zeile zum Projektnamen in der oberen Zeile des

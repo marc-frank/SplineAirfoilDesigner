@@ -393,7 +393,11 @@ pub mod size {
     pub const LEAST_WORDS: f32 = 32.0;
     /// A bar row: a control and 2 above and below.
     pub const BAR_HEIGHT: f32 = 30.0;
-    pub const MENU_BAR_HEIGHT: f32 = 28.0;
+    /// A button of the window in its title bar, as wide as Windows' own.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub const WINDOW_BUTTON: f32 = 46.0;
+    /// The least room the bar gives the project's name: with less it goes.
+    pub const PROJECT_NAME_MIN: f32 = 72.0;
     pub const STATUS_HEIGHT: f32 = 26.0;
     /// A row of a table.
     pub const ROW_HEIGHT: f32 = 22.0;
@@ -1156,6 +1160,17 @@ pub enum Glyph {
     Lock,
     /// An equals sign: the weights that are not locked get equal shares.
     Equal,
+    /// Save: a disk.
+    Save,
+    /// Undo and Redo: an arrow back round, and on round.
+    Undo,
+    Redo,
+    /// The window's Maximize, a square, and Restore, a square before
+    /// another.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Maximize,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Restore,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow
     /// square). Failed is the cross.
@@ -1278,6 +1293,47 @@ impl Glyph {
                 &[(8.0, 10.0), (8.0, 11.5)],
             ],
             Glyph::Equal => &[&[(3.0, 6.0), (13.0, 6.0)], &[(3.0, 10.0), (13.0, 10.0)]],
+            Glyph::Save => &[
+                &[(2.5, 2.5), (11.0, 2.5), (13.5, 5.0), (13.5, 13.5), (2.5, 13.5), (2.5, 2.5)],
+                &[(5.0, 2.5), (5.0, 6.0), (10.0, 6.0), (10.0, 2.5)],
+                &[(5.0, 13.5), (5.0, 9.0), (11.0, 9.0), (11.0, 13.5)],
+            ],
+            // Half a circle of radius 3.5 about (9.5, 8.5) or (6.5, 8.5),
+            // every 22.5°.
+            Glyph::Undo => &[
+                &[
+                    (3.0, 5.0),
+                    (9.5, 5.0),
+                    (10.84, 5.27),
+                    (11.97, 6.03),
+                    (12.73, 7.16),
+                    (13.0, 8.5),
+                    (12.73, 9.84),
+                    (11.97, 10.97),
+                    (10.84, 11.73),
+                    (9.5, 12.0),
+                    (5.0, 12.0),
+                ],
+                &[(6.0, 2.0), (3.0, 5.0), (6.0, 8.0)],
+            ],
+            Glyph::Redo => &[
+                &[
+                    (13.0, 5.0),
+                    (6.5, 5.0),
+                    (5.16, 5.27),
+                    (4.03, 6.03),
+                    (3.27, 7.16),
+                    (3.0, 8.5),
+                    (3.27, 9.84),
+                    (4.03, 10.97),
+                    (5.16, 11.73),
+                    (6.5, 12.0),
+                    (11.0, 12.0),
+                ],
+                &[(10.0, 2.0), (13.0, 5.0), (10.0, 8.0)],
+            ],
+            Glyph::Maximize => &[&[(3.5, 3.5), (12.5, 3.5), (12.5, 12.5), (3.5, 12.5), (3.5, 3.5)]],
+            Glyph::Restore => &[&[(3.0, 5.5), (10.5, 5.5), (10.5, 13.0), (3.0, 13.0), (3.0, 5.5)], &[(5.5, 5.5), (5.5, 3.0), (13.0, 3.0), (13.0, 10.5), (10.5, 10.5)]],
             Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
             Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }
