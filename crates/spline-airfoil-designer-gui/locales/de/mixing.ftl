@@ -1,4 +1,4 @@
-# SplineAirfoilDesigner: deutsche (de) Texte der Ansicht „Mischung“: die Reiter und Menüeinträge des Modus, die Mischspalte mit dem Diagramm der Gewichte, das Blatt mit dem Profil der Mischung über der Tabelle ihrer Profile, die Liste „Profil hinzufügen“ (Fluent).
+# SplineAirfoilDesigner: deutsche (de) Texte der Ansicht „Mischung“: die Reiter und Menüeinträge des Modus, die Mischspalte mit dem Diagramm der Gewichte, das Blatt mit dem Profil der Mischung über der Liste der Mischungen, die Liste „Profil hinzufügen“ (Fluent).
 #
 # Jede Id in dieser Datei beginnt mit "mixing-"; Ids sind über alle
 # .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
@@ -96,7 +96,7 @@ mixing-export-update = Zuerst „Mischung aktualisieren“: Die Exporte schreibe
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
-## Das Blatt, die Tabelle der Profile und das Diagramm (mix_sheet.rs)
+## Das Blatt, die Liste der Mischungen und das Diagramm (mix_sheet.rs, mix_list.rs)
 
 mixing-airfoils = Profile
 # Die Liste der Mischungen des Projekts.
@@ -126,7 +126,7 @@ mixing-mixes-count-tip-shown =
         [one] passt
        *[other] passen
     } zu den Filtern.
-# In der Spalte „Lauf“: die Mischung auf dem Blatt, noch nicht im Projekt.
+# In der Spalte „Nummer“: die Mischung auf dem Blatt, noch nicht im Projekt.
 mixing-draft = Entwurf
 # Die Tooltips des Papierkorbs in der Leiste der Liste: für eine gespeicherte Mischung, für mehrere, für den Entwurf, ohne Mischung im Projekt, ohne Auswahl.
 mixing-delete-tip = Die ausgewählte Mischung aus dem Projekt löschen (Entf). Rückgängig (Strg+Z) holt sie zurück
@@ -179,7 +179,7 @@ mixing-head-camber-at = Wölbungsrücklage
 mixing-head-radius = Nasenradius
 # Eine Nase ohne Radius, eine Ecke.
 mixing-radius-sharp = spitz
-# Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Leiste der Tabelle), die Markierung einer solchen Zeile und was sie bedeutet, beim Überfahren.
+# Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Zeile unter denen der Profile), der Knopf, der ein solches Profil markiert, was er bedeutet und was zu tun ist, beim Überfahren.
 mixing-off-chord = { $count } nicht ausgerichtet
 mixing-off-chord-row = { $name } ausrichten
 mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: hier wählen, woran dieses ausgerichtet wird.
