@@ -126,9 +126,8 @@ window-continuity-c1 = C1: the first derivatives match across the junction (stri
 window-continuity-c2 = C2: the first two derivatives match across the junction (stricter than G2, requiring more control points; kept when airfoils are mixed)
 window-continuity-c3 = C3: the first three derivatives match across the junction (stricter than G3, requiring more control points; kept when airfoils are mixed)
 
-# Where the points have a corner: $places lists window-place-leading-edge
-# and window-place-x items; $count is how many.
-window-place-leading-edge = the leading edge
+# Where the points have a corner: $places lists window-place-nose and
+# window-place-x items; $count is how many.
 window-place-x = x { $x }
 window-corner-at = { $count ->
         [one] At { $places }
@@ -138,12 +137,10 @@ window-corner-at-tip = A junction sits on a point where the points bend sharply,
 window-corner-sparse = Unclear, sparse points
 window-corner-sparse-tip = The points bend sharply at a junction, but they are more than 1 % of the chord apart there, and the sides do not meet at the point: too few to tell a corner from a tight bend. Not joined with G0.
 window-corner-none = No junction on a corner
-window-corner-none-tip =
-    The points have a corner at { $count ->
-        [one] { $places }
-       *[other] { $places }
-    }, where the Sections setting places
-    no junction: it is fitted like the rest of its side.
+window-corner-none-tip = { $count ->
+        [one] The points have a corner at { $places }, where the Sections setting places no junction: it is fitted like the rest of its side.
+       *[other] The points have corners at { $places }, where the Sections setting places no junction: each is fitted like the rest of its side.
+    }
 
 # Where a junction sits (x/c along the chord).
 window-place-nose = the nose

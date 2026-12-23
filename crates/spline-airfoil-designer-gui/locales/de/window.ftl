@@ -124,7 +124,6 @@ window-continuity-c3 = C3: Die ersten drei Ableitungen stimmen am Übergang übe
 
 # Wo die Punkte eine Ecke haben: $places zählt die Orte auf, jeder mit
 # seiner Präposition; $count ist ihre Anzahl.
-window-place-leading-edge = an der Vorderkante
 window-place-x = bei x { $x }
 window-corner-at = { $count ->
         [one] Ecke { $places }
@@ -134,12 +133,10 @@ window-corner-at-tip = Ein Übergang liegt auf einem Punkt, an dem die Punktfolg
 window-corner-sparse = Unklar, dünn verteilte Punkte
 window-corner-sparse-tip = Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als 1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
 window-corner-none = Kein Übergang auf einer Ecke
-window-corner-none-tip =
-    Die Punktfolge hat { $count ->
-        [one] eine Ecke { $places }, an der
-       *[other] Ecken { $places }, an denen
-    } die Einstellung „Abschnitte“
-    keinen Übergang vorsieht: Die Kurve wird dort wie der Rest ihrer Seite angepasst.
+window-corner-none-tip = { $count ->
+        [one] Die Punktfolge hat eine Ecke { $places }, an der die Einstellung „Abschnitte“ keinen Übergang vorsieht: Die Kurve wird dort wie der Rest ihrer Seite angepasst.
+       *[other] Die Punktfolge hat Ecken { $places }, an denen die Einstellung „Abschnitte“ keinen Übergang vorsieht: Die Kurve wird dort jeweils wie der Rest ihrer Seite angepasst.
+    }
 
 # Wo ein Übergang liegt, mit seiner Präposition (x/c entlang der Sehne).
 window-place-nose = an der Nase

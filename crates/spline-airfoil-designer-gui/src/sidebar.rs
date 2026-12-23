@@ -261,7 +261,7 @@ fn corners_found(outline: &Outline, junctions: &[Place]) -> (String, String) {
         let mut places: Vec<String> = vec![];
         for c in corners {
             let place = if Place::Point(c.index) == le {
-                i18n::t("window-place-leading-edge")
+                i18n::t("window-place-nose")
             } else {
                 i18n::tf("window-place-x", &[("x", number(frame.along(coords[c.index]), ".3f").into())])
             };

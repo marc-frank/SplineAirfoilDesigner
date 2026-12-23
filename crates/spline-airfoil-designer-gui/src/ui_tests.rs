@@ -6362,7 +6362,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     assert!(h.state().settings.corners, "joined unless switched off");
-    const SHARP: &str = "At the leading edge";
+    const SHARP: &str = "At the nose";
     assert!(h.query_by_label(SHARP).is_none(), "a NACA nose is round");
     // A wedge: straight sides meeting at a point, finely sampled.
     let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).collect();
@@ -21396,7 +21396,7 @@ fn an_aligned_airfoil_shows_the_corner_its_fit_joins_with_g0() {
     assert!(h.state_mut().set_airfoil(biconvex(800.0, 200, 1), "", Loading { aligned: true, ..Loading::plain(Origin::Created) }));
     h.run_steps(3);
     assert!(h.state().projects.airfoils()[0].align.is_some(), "aligned to its data");
-    assert!(h.query_by_label("At the leading edge").is_some(), "the note under Corners");
+    assert!(h.query_by_label("At the nose").is_some(), "the note under Corners");
     let cut = h.state().next_cut().expect("an airfoil");
     assert_eq!(cut.airfoil.as_ref().unwrap().at_corner(), [true, true], "the chip's G0");
     h.run_steps(2);
