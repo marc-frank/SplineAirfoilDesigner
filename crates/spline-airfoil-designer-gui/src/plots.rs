@@ -1251,6 +1251,9 @@ pub struct ProfileFacts {
     /// The shown run is aligned to its curve: its chord line is the curve's,
     /// not the data's.
     pub on_curve_chord: bool,
+    /// A fit is running: its steps need nothing of the user, so no whisker
+    /// is a miss.
+    pub fitting: bool,
 }
 
 /// The data point farthest from the curve.
@@ -2088,15 +2091,16 @@ impl MainPlot {
             drawn.layers.push("comb");
         }
         // 3. Deviation: whiskers in pencil, and in alert, thicker with a
-        // larger tip, beyond the tolerance. The side is the tip: a dot
-        // for a point outside the curve, a ring for one inside.
+        // larger tip, beyond the tolerance of a fit that has ended. The side
+        // is the tip: a dot for a point outside the curve, a ring for one
+        // inside.
         let deviation_scale = if self.deviation_auto {
             self.deviation_reference().map(|r| f64::from(size::DEVIATION_REFERENCE) / scale / r)
         } else {
             Some(self.deviation_scale)
         };
         if let (true, Some(feet), Some(factor)) = (self.deviation_shown(), &self.feet, deviation_scale) {
-            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length()) {
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length().filter(|_| !facts.fitting)) {
                 paint_deviation(c, p, &d);
                 #[cfg(test)]
                 { drawn.deviation = Some(d); }

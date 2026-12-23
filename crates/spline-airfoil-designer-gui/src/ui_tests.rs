@@ -12470,7 +12470,7 @@ fn traced(w: f32, ht: f32, dark: bool, per_side: usize) -> Harness<'static, App>
 /// Runs frames, a little apart, until a running fit's step is on the
 /// profile and the trace has drawn it; whether one came before the fit
 /// ended.
-fn until_a_live_step(h: &mut Harness<'static, App>) -> bool {
+pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) -> bool {
     for _ in 0..2000 {
         h.step();
         let app = h.state();

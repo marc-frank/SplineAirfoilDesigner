@@ -1878,7 +1878,7 @@ Drawn with Deviation on, at least 2 data points and a curve.
 
 1. Foot points (12.5): every shown curve, live or finished, is searched once and cached until the curves change.
 2. The reference is the tolerance (without one, `max|signed distance|`); the tolerance, in chords, is drawn in the units of the points: times the airfoil's chord (12.3 [Rust]). Auto draws the reference at 14 screen points at any zoom; Fixed multiplies each distance in data units by the chosen scale. Every whisker uses that same scale, misses too.
-3. With `outward = +1` for counterclockwise data and `-1` otherwise, a whisker's tip is `foot + scale·|distance|·outward·normal`. It is a dot outside the curve (`outward·distance > 0`) and a ring inside; a miss is drawn in alert and thicker.
+3. With `outward = +1` for counterclockwise data and `-1` otherwise, a whisker's tip is `foot + scale·|distance|·outward·normal`. It is a dot outside the curve (`outward·distance > 0`) and a ring inside; a miss is drawn in alert and thicker [Rust: once the fit has ended; the steps of a running fit are drawn in pencil].
 4. The envelope runs through the tips in data order and splits where the side changes, both pieces ending at the interpolated foot at zero distance.
 5. The tolerance line, only with a maximum-deviation tolerance, runs through the data points offset by `scale·tolerance` along the data polygon's outward normal.
 
