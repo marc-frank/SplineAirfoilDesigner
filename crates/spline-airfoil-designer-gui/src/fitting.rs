@@ -447,7 +447,7 @@ fn settings_words_in(english: &str, local: &str) -> String {
         return i18n::t("fitting-settings-tolerance");
     }
     if error.starts_with("min_knot_gap must be") {
-        return i18n::t("fitting-settings-knot-spacing");
+        return i18n::tf("fitting-settings-knot-spacing", &[("most", number(0.5, "g").into())]);
     }
     if let (Some(spec), Some(least)) = (error.split(' ').next(), number_after(error, "requires degree >= ")) {
         // A continuity, or a junction's, above what the degree joins.

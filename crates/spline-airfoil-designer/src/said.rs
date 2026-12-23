@@ -44,7 +44,7 @@ pub fn library(error: &LibraryError) -> String {
         DxfLayer { name } => ("core-lib-dxf-layer", vec![("name", bspline_varpro::numfmt::quoted(name).into()), ("quote", "\"".into())]),
         NoSectionsToMerge => ("core-lib-no-sections-to-merge", vec![]),
         MergeDegrees => ("core-lib-merge-same-degree", vec![]),
-        MinKnotGap => ("core-lib-knot-gap", vec![]),
+        MinKnotGap => ("core-lib-knot-gap", vec![("most", crate::formatting::number(0.5, "g").into())]),
         ContinuityEntries { expected, got } => ("core-chain-continuity-entries", vec![("expected", number(expected)), ("got", number(got))]),
         SectionPoints => ("core-lib-section-points", vec![]),
         CountPerSection => ("core-lib-count-per-section", vec![]),

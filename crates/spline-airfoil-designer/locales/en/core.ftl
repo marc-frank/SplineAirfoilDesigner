@@ -105,7 +105,7 @@ core-settings-parameterization = parameterization must be 'centripetal' or 'arc_
 core-settings-knot-placement = knot_placement must be 'uniform' or 'free', got { $value }
 core-settings-tolerance-metric = tolerance_metric must be 'max_deviation' or 'rms_deviation', got { $value }
 core-settings-tolerance-positive = tolerance must be positive, got { $value }
-core-settings-knot-gap = min_knot_gap must be between 0 and 0.5, got { $value }
+core-settings-knot-gap = min_knot_gap must be between 0 and { $most }, got { $value }
 # The problems of a fitted curve (after "...curve: "), lower case.
 core-curve-no-control-points = it has no control points
 core-curve-knot-vectors = it has { $sections } sections of control points but not as many knot vectors
@@ -520,7 +520,7 @@ core-lib-export-non-finite = Cannot export non-finite coordinates or knots.
 core-lib-dxf-layer = Invalid DXF layer name { $name }: it must not be empty or contain control characters or any of < > / \ { $quote } : ; ? * | = `.
 core-lib-no-sections-to-merge = There are no sections to merge.
 core-lib-merge-same-degree = All sections must have the same degree to be merged.
-core-lib-knot-gap = min_knot_gap must be between 0 and 0.5.
+core-lib-knot-gap = min_knot_gap must be between 0 and { $most }.
 core-lib-section-points = Each section needs at least two finite points shaped (n, dim).
 core-lib-count-per-section = Need one control-point count per section.
 core-lib-count-at-least = Control-point count must be at least degree + 1.

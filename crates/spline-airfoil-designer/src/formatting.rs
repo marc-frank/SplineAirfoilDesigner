@@ -46,6 +46,12 @@ pub fn number(v: f64, spec: &str) -> String {
     }
 }
 
+/// A number with as few digits as say it exactly, and the display decimal
+/// point.
+pub fn shortest(v: f64) -> String {
+    numfmt::shortest(v).replace('.', &decimal_point().to_string())
+}
+
 /// A number in a format spec: `.Ne`, `.Nf`, `.Ng` or `g`.
 pub fn format_spec(v: f64, spec: &str) -> String {
     let (precision, kind) = spec.split_at(spec.len() - 1);

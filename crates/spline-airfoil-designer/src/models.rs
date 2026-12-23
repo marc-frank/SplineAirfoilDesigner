@@ -363,12 +363,12 @@ impl Default for OptimizationConfig {
 impl OptimizationConfig {
     pub fn validated(self) -> Result<Self> {
         if let Some(t) = self.tolerance.filter(|t| t.is_nan() || *t <= 0.0) {
-            bail!("{}", crate::i18n::tf("core-settings-tolerance-positive", &[("value", bspline_varpro::numfmt::shortest(t).into())]));
+            bail!("{}", crate::i18n::tf("core-settings-tolerance-positive", &[("value", crate::formatting::shortest(t).into())]));
         }
         if !(0.0..=0.5).contains(&self.min_knot_gap) {
             bail!(
                 "{}",
-                crate::i18n::tf("core-settings-knot-gap", &[("value", bspline_varpro::numfmt::shortest(self.min_knot_gap).into())])
+                crate::i18n::tf("core-settings-knot-gap", &[("most", crate::formatting::number(0.5, "g").into()), ("value", crate::formatting::shortest(self.min_knot_gap).into())])
             );
         }
         Ok(self)

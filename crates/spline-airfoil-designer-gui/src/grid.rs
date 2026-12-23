@@ -891,7 +891,7 @@ impl<R: RowKey> Grid<R> {
                         let [pw, ph] = size::PROFILE;
                         let box_ = Rect::from_min_size(egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y - ph / 2.0), egui::vec2(pw, ph)).intersect(pinned_rect);
                         if box_.width() > 0.0 && box_.height() > 0.0 {
-                            ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
+                            ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(crate::profiles::tip());
                         }
                     }
                     let room = rect.width() - CELL_EXTRA - if outline.is_some() { size::PROFILE[0] + size::CELL_PADDING } else { 0.0 };

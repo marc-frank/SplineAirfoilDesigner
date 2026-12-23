@@ -90,7 +90,7 @@ fitting-fit-cancelled-after = { $name } nach { $count ->
 
 fitting-settings-sections = „Abschnitte“ muss mindestens 1 sein
 fitting-settings-tolerance = Die Toleranz muss größer als 0 sein. Einen Wert wie 1e-5 eingeben oder „Automatisch“ aktivieren.
-fitting-settings-knot-spacing = „Knotenabstand“ muss zwischen 0 und 0,5 der Abschnittslänge liegen
+fitting-settings-knot-spacing = „Knotenabstand“ muss zwischen 0 und { $most } der Abschnittslänge liegen
 fitting-settings-degree = { $spec } erfordert mindestens Grad { $least }. Den Grad erhöhen oder { $lower } oder niedriger wählen.
 fitting-settings-bezier = Ein Bézier-Abschnitt vom Grad { $degree } hat { $points } Kontrollpunkte, nicht { $count }
 fitting-settings-other = Mit diesen Einstellungen ist keine Anpassung möglich: { $reason }
@@ -205,7 +205,7 @@ fitting-sweep-failed = { $count ->
         [one] { $count } Anpassung ist
        *[other] { $count } Anpassungen sind
     } fehlgeschlagen.
-fitting-sweep-too-many = Die Parametervariation hat mehr als 10.000 Kombinationen: ihren Bereich verkleinern
+fitting-sweep-too-many = Die Parametervariation hat mehr als { $most } Kombinationen: ihren Bereich verkleinern
 fitting-sweep-too-few = Keine Kombination der Parametervariation hat genug Kontrollpunkte für ihren Grad und ihre Übergänge und zugleich einen Grad, der für ihre Stetigkeit hoch genug ist
 
 fitting-one-airfoil = Das Projekt enthält ein Profil
