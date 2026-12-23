@@ -93,6 +93,8 @@ struct Fairing {
     /// The sections' rows times their scales, side by side in the chain's
     /// control points.
     rows: DMatrix<f64>,
+    /// `RᵀR`.
+    gram: DMatrix<f64>,
     /// Per section, the scale of its rows and the first of them.
     sections: Vec<(f64, usize)>,
 }
@@ -102,21 +104,23 @@ fn fairing(measures: &[f64], knots: &[Vec<f64>], degree: usize, order: usize, we
     let chain: f64 = measures.iter().sum();
     let energy: Vec<SparseRows> = knots.iter().map(|k| energy_rows(k, degree, order)).collect();
     let mut rows = DMatrix::zeros(energy.iter().map(SparseRows::nrows).sum(), energy.iter().map(SparseRows::ncols).sum());
+    let mut gram = DMatrix::zeros(rows.ncols(), rows.ncols());
     let mut sections = Vec::with_capacity(knots.len());
     let (mut row, mut column) = (0, 0);
     for (section, &measure) in energy.iter().zip(measures) {
-        let share = (chain / measure).powi(2 * order as i32 - 1).sqrt();
+        let scale = (chain / measure).powi(2 * order as i32 - 1).sqrt() * weight.sqrt();
         for i in 0..section.nrows() {
             let (start, values) = section.row(i);
             for (c, v) in values.iter().enumerate() {
-                rows[(row + i, column + start + c)] = share * v * weight.sqrt();
+                rows[(row + i, column + start + c)] = scale * v;
             }
         }
-        sections.push((share * weight.sqrt(), row));
+        gram.view_mut((column, column), (section.ncols(), section.ncols())).copy_from(&(section.gram() * (scale * scale)));
+        sections.push((scale, row));
         row += section.nrows();
         column += section.ncols();
     }
-    Fairing { rows, sections }
+    Fairing { rows, gram, sections }
 }
 
 /// Everything solved at one `(u, θ)`.
@@ -155,7 +159,6 @@ impl PointJacobian {
 /// Reduced residual and exact Jacobians as functions of the chain
 /// parameters `u` and the junction shape parameters `θ`.
 pub struct VarProProblem {
-    pub sections: Vec<Vec<Vec2>>,
     pub data: Vec<Vec2>,
     pub knots: Vec<Vec<f64>>,
     pub degree: usize,
@@ -165,9 +168,6 @@ pub struct VarProProblem {
     /// Initial shape parameters.
     pub theta: Vec<f64>,
     data_matrix: DMatrix<f64>,
-    regularization: f64,
-    /// `mλS`, from the penalty rows.
-    fairing_energy: Option<DMatrix<f64>>,
     /// `R`: the weighted fairing rows, then `√reg·I`.
     penalty_root: DMatrix<f64>,
     /// `RᵀR = mλS + reg·I`.
@@ -234,14 +234,15 @@ impl VarProProblem {
         let weight = smoothing * data.len() as f64;
         // The penalty's root is its quadrature, for the bending
         // `√(mλ (T/T_s)³ w_q) B''(u_q)` at every node of every span, then
-        // `√reg·I`, and `mλS` is built from the same rows.
+        // `√reg·I`, and `RᵀR` is built from the same rows.
         let fairing = (smoothing > 0.0).then(|| self::fairing(constraints.measures(), &knots, degree, order, weight));
-        let fairing_energy = fairing.as_ref().map(|f| f.rows.transpose() * &f.rows);
         let fairing_rows = fairing.as_ref().map_or(0, |f| f.rows.nrows());
         let ridge = if regularization > 0.0 { total } else { 0 };
         let mut penalty_root = DMatrix::zeros(fairing_rows + ridge, total);
+        let mut penalty_gram = DMatrix::identity(total, total) * regularization;
         if let Some(f) = &fairing {
             penalty_root.rows_mut(0, fairing_rows).copy_from(&f.rows);
+            penalty_gram += &f.gram;
         }
         for i in 0..ridge {
             penalty_root[(fairing_rows + i, i)] = regularization.sqrt();
@@ -283,16 +284,13 @@ impl VarProProblem {
 
         let mut problem = VarProProblem {
             blocks: Blocks::new(sections),
-            sections: sections.to_vec(),
             data_matrix: points_to_matrix(&data),
             data,
             knots,
             degree,
             constraints,
             theta,
-            regularization,
-            fairing_energy,
-            penalty_gram: penalty_root.transpose() * &penalty_root,
+            penalty_gram,
             penalty_root,
             fairing_sections: fairing.map_or(vec![], |f| f.sections),
             center,
@@ -310,7 +308,7 @@ impl VarProProblem {
     }
 
     pub fn num_sections(&self) -> usize {
-        self.sections.len()
+        self.knots.len()
     }
 
     pub fn num_points(&self) -> usize {
@@ -369,12 +367,8 @@ impl VarProProblem {
         let fresh = self.cache.borrow().as_ref().is_some_and(|s| s.u == u && s.theta == theta);
         if !fresh {
             let n = self.block_matrix(u, 0);
-            let mut a = n.gram();
-            if let Some(s) = &self.fairing_energy {
-                a += s;
-            }
             let constraints = self.constraints.build(theta);
-            let kkt = KktSolver::new(&a, &constraints.c, self.regularization);
+            let kkt = KktSolver::new(n.gram() + &self.penalty_gram, &constraints.c);
             // Solved for the offset from the centroid, so a singular system's
             // minimum-norm solution does not depend on where the data lie.
             let total = self.total_controls();
@@ -558,16 +552,16 @@ impl VarProProblem {
 
     /// `(J_uᵀ J_u, J_uᵀ X)` for `J_u = ∂r/∂u` without forming `J_u`: its
     /// data and penalty rows are `[N H; R H] W_k` plus the tangents on the
-    /// diagonal, so `J_uᵀ J_u` needs only `G = (N H)ᵀ N H + Hᵀ (RᵀR) H` and
-    /// the few weights of each column. `R` has a row for every quadrature
-    /// node, several times as many as control points: it enters through
-    /// `RᵀR` and `Rᵀ X`, never as `R H`. `X` has one row per residual.
+    /// diagonal, so `J_uᵀ J_u` needs only `(N H)ᵀ N H + Hᵀ (RᵀR) H` and the
+    /// few weights of each column. That matrix is `H` itself: `H` solves
+    /// `(NᵀN + RᵀR) H + Cᵀ M = I` with `C H = 0`. `R` has a row for every
+    /// quadrature node, several times as many as control points: it enters
+    /// through `Rᵀ X` alone, never as `R H`. `X` has one row per residual.
     pub fn normal_equations(&self, u: &[f64], theta: &[f64], x: &DMatrix<f64>) -> (DMatrix<f64>, DMatrix<f64>) {
         let f = self.point_jacobian(u, theta);
         let layout = self.layout();
         let points = self.num_points();
-        let g = f.nh.transpose() * &f.nh + f.h.transpose() * (&self.penalty_gram * &f.h);
-        let total = g.nrows();
+        let total = f.h.nrows();
         // Ŵ = [W_0; W_1], the weights as dense (2T, N) columns: T is small,
         // so dense products beat sparse loops over the N² pairs.
         let mut w = DMatrix::zeros(2 * total, points);
@@ -576,12 +570,12 @@ impl VarProProblem {
                 w.view_mut((k * total + f.first[j], j), (f.width, 1)).copy_from_slice(f.weights(k, j));
             }
         }
-        // Y = diag(G, G) Ŵ / 2 + [diag(t_0) N H, diag(t_1) N H]ᵀ, so that
+        // Y = diag(H, H) Ŵ / 2 + [diag(t_0) N H, diag(t_1) N H]ᵀ, so that
         // J_uᵀ J_u - diag(t_0² + t_1²) = ŴᵀY + (ŴᵀY)ᵀ.
         let mut y = DMatrix::zeros(2 * total, points);
         for k in 0..2 {
             let mut block = y.rows_mut(k * total, total);
-            block.gemm(0.5, &g, &w.rows(k * total, total), 0.0);
+            block.gemm(0.5, &f.h, &w.rows(k * total, total), 0.0);
             for j in 0..points {
                 block.column_mut(j).axpy(f.tangent[(j, k)], &f.nh.row(j).transpose(), 1.0);
             }

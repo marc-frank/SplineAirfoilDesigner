@@ -9,29 +9,31 @@ use crate::linalg::CompleteOrthogonal;
 /// constraints, and of the problem on their null space.
 const RCOND: f64 = 1e-12;
 
-/// The factored KKT matrix `[[A + reg·I, Cᵀ], [C, 0]]` for repeated solves.
+/// The factored KKT matrix `[[H, Cᵀ], [C, 0]]` for repeated solves, `H` the
+/// problem's normal matrix, its ridge included.
 ///
-/// Every constraint row is scaled to unit norm first, and its right-hand
-/// side with it. The rows of a high continuity order have entries of the
-/// order of `(n - p)^r` (4.5e7 for G3 at 80 control points), where the rest
-/// of the matrix is of order 1, so the unscaled matrix's condition number
-/// told nothing about the problem (NACA 2412, two sections, G3: 5.5e7 at 25
-/// control points and 3.0e9 at 60, against 1.3e2 and 1.8e2 with the rows
-/// scaled) and its LU pivots could fail the regularity test while the
-/// problem was regular. Scaling a row changes neither the solution nor the
+/// Every constraint row is scaled first, to the size of `H` (its largest
+/// diagonal entry), and its right-hand side with it. The rows of a high
+/// continuity order have entries of the order of `(n - p)^r` (4.5e7 for G3
+/// at 80 control points), those of `H` are of order 1 without smoothing and
+/// grow with the smoothing, the points and the control points (2e7 at a
+/// smoothing of 1e-3 and 60 control points a section). Side by side
+/// unscaled, or with the rows of `C` scaled to 1, the two made pivots of
+/// very different sizes, which failed the regularity test while the problem
+/// was regular. Scaling a row changes neither the solution nor the
 /// constraint it states, only its multiplier, which is scaled back before
 /// it is returned.
 ///
 /// A (nearly) singular matrix is solved on the null space of the
 /// constraints instead: the control points that meet them (in least squares
 /// if they conflict) at the smallest norm, and among those that minimize
-/// `xᵀ(A + reg·I)x - 2bᵀx` the one of the smallest norm. The callers solve
+/// `xᵀHx - 2bᵀx` the one of the smallest norm. The callers solve
 /// for the control points' offsets from the data centroid, so this is the
 /// offset nearest the centroid and does not depend on where the data lie.
 /// The pseudo-inverse of the whole unscaled matrix, used before, gives the
 /// same control points where the constraints are consistent: with
-/// `A + reg·I` positive semidefinite, the null space of the matrix is the
-/// control points that `A + reg·I` and `C` both leave free times the
+/// `H` positive semidefinite, the null space of the matrix is the
+/// control points that `H` and `C` both leave free times the
 /// multipliers that `Cᵀ` leaves free, so the norm of the multipliers does
 /// not pull on the control points. It differs only where the constraints
 /// conflict, trading their residual against the data's. Its fault was the
@@ -39,7 +41,7 @@ const RCOND: f64 = 1e-12;
 /// largest constraint row, as was the regularity test.
 pub struct KktSolver {
     num_controls: usize,
-    /// The norm each constraint row was divided by (1 for a zero row).
+    /// What each constraint row was divided by (1 for a zero row).
     scales: Vec<f64>,
     method: Method,
 }
@@ -47,22 +49,22 @@ pub struct KktSolver {
 enum Method {
     Lu(LU<f64, Dyn, Dyn>),
     /// `x = C⁺d + Z M⁺ Zᵀ(b - H C⁺d)` and `μ = (C⁺)ᵀ(b - H x)`, for the
-    /// scaled `C` and `d`, `H = A + reg·I` and `M = ZᵀHZ`.
+    /// scaled `C` and `d` and `M = ZᵀHZ`.
     NullSpace { h: DMatrix<f64>, c_pinv: DMatrix<f64>, z: DMatrix<f64>, reduced: Box<CompleteOrthogonal> },
 }
 
 impl KktSolver {
-    pub fn new(a: &DMatrix<f64>, c: &DMatrix<f64>, regularization: f64) -> Self {
-        let n = a.nrows();
-        let (k, scales) = assemble(a, c, regularization);
-        let size = k.nrows();
+    pub fn new(h: DMatrix<f64>, c: &DMatrix<f64>) -> Self {
+        let (c, scales) = equilibrated(c, h.diagonal().amax());
+        let k = assemble(&h, &c);
+        let (n, size) = (h.nrows(), k.nrows());
         let lu = k.lu();
         let pivots: Vec<f64> = lu.u().diagonal().iter().map(|v| v.abs()).collect();
         let largest = pivots.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let smallest = pivots.iter().copied().fold(f64::INFINITY, f64::min);
         let (largest, smallest) = if pivots.is_empty() { (1.0, 1.0) } else { (largest, smallest) };
         let regular = pivots.iter().all(|p| p.is_finite()) && smallest > size as f64 * f64::EPSILON * largest;
-        let method = if regular { Method::Lu(lu) } else { null_space(a, c, &scales, regularization) };
+        let method = if regular { Method::Lu(lu) } else { null_space(h, &c) };
         KktSolver { num_controls: n, scales, method }
     }
 
@@ -105,26 +107,23 @@ impl KktSolver {
     }
 }
 
-/// The KKT matrix with every constraint row scaled to unit norm, and the
-/// norms.
-fn assemble(a: &DMatrix<f64>, c: &DMatrix<f64>, regularization: f64) -> (DMatrix<f64>, Vec<f64>) {
-    let n = a.nrows();
-    let (c, scales) = equilibrated(c);
+/// The KKT matrix of `h` and the scaled constraint rows `c`.
+fn assemble(h: &DMatrix<f64>, c: &DMatrix<f64>) -> DMatrix<f64> {
+    let n = h.nrows();
     let size = n + c.nrows();
     let mut k = DMatrix::zeros(size, size);
-    k.view_mut((0, 0), (n, n)).copy_from(a);
-    for i in 0..n {
-        k[(i, i)] += regularization;
-    }
+    k.view_mut((0, 0), (n, n)).copy_from(h);
     k.view_mut((0, n), (n, c.nrows())).copy_from(&c.transpose());
-    k.view_mut((n, 0), c.shape()).copy_from(&c);
-    (k, scales)
+    k.view_mut((n, 0), c.shape()).copy_from(c);
+    k
 }
 
-/// The constraint rows scaled to unit norm, and the norms (1 for a zero row,
-/// which no scale makes a constraint).
-fn equilibrated(c: &DMatrix<f64>) -> (DMatrix<f64>, Vec<f64>) {
-    let scales: Vec<f64> = c.row_iter().map(|row| row.norm()).map(|norm| if norm > 0.0 { norm } else { 1.0 }).collect();
+/// The constraint rows scaled to the norm `size` (1 where it is 0), and
+/// what each was divided by (1 for a zero row, which no scale makes a
+/// constraint).
+fn equilibrated(c: &DMatrix<f64>, size: f64) -> (DMatrix<f64>, Vec<f64>) {
+    let size = if size > 0.0 { size } else { 1.0 };
+    let scales: Vec<f64> = c.row_iter().map(|row| row.norm() / size).map(|scale| if scale > 0.0 { scale } else { 1.0 }).collect();
     let mut c = c.clone();
     for (mut row, scale) in c.row_iter_mut().zip(&scales) {
         row /= *scale;
@@ -137,7 +136,7 @@ fn equilibrated(c: &DMatrix<f64>) -> (DMatrix<f64>, Vec<f64>) {
 /// `x = C⁺d + Z y` with `y` the minimum-norm minimizer of the problem on
 /// `Z`. `C⁺d` lies in the row space of `C`, orthogonal to `Z`, so `x` has
 /// the smallest norm of all the solutions. The multipliers are the
-/// least-squares solution of `Cᵀμ = b - (A + reg·I)x`.
+/// least-squares solution of `Cᵀμ = b - Hx`.
 ///
 /// Both factorizations are complete orthogonal decompositions (Householder
 /// QR with column pivoting), and `y` is solved through the factors, not
@@ -148,18 +147,9 @@ fn equilibrated(c: &DMatrix<f64>) -> (DMatrix<f64>, Vec<f64>) {
 /// gave `|USVᵀ - M| = 1.7e-2` for `M = ZᵀAZ`, a solution whose projected
 /// gradient was 8e-4, and control points 1.6e-3 apart for the points moved
 /// or listed the other way; now 3e-16, and 1e-10 and 2e-15 apart.
-fn null_space(a: &DMatrix<f64>, c: &DMatrix<f64>, scales: &[f64], regularization: f64) -> Method {
-    let n = a.nrows();
-    let mut scaled = c.clone();
-    for (mut row, scale) in scaled.row_iter_mut().zip(scales) {
-        row /= *scale;
-    }
-    let constraints = CompleteOrthogonal::new(&scaled, RCOND);
+fn null_space(h: DMatrix<f64>, c: &DMatrix<f64>) -> Method {
+    let constraints = CompleteOrthogonal::new(c, RCOND);
     let (c_pinv, z) = (constraints.pinv(), constraints.null());
-    let mut h = a.clone();
-    for i in 0..n {
-        h[(i, i)] += regularization;
-    }
     let reduced = Box::new(CompleteOrthogonal::new(&(z.transpose() * &h * &z), RCOND));
     Method::NullSpace { h, c_pinv, z, reduced }
 }
@@ -168,14 +158,16 @@ fn null_space(a: &DMatrix<f64>, c: &DMatrix<f64>, scales: &[f64], regularization
 mod tests {
     use super::*;
     use crate::airfoil::Naca4;
-    use crate::basis::SparseRows;
+    use crate::basis::{energy_rows, SparseRows};
     use crate::chain::{initial_chain_parameters, locate};
     use crate::constraints::{ChainConstraints, Junction};
     use crate::{open_uniform_knots, Vec2, CENTRIPETAL};
 
     /// NACA 2412, 81 points a side cut at the nose, `n` control points a
-    /// section, G3: the normal matrix and the junction's constraint rows.
-    fn nose_g3(n: usize) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
+    /// section, G3, with a bending of weight `smoothing`: the normal matrix
+    /// (its ridge 1e-12 included), the junction's constraint rows with
+    /// their values, and the right-hand side.
+    fn nose_g3(n: usize, smoothing: f64) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
         let points: Vec<Vec2> =
             Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
         let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
@@ -187,7 +179,13 @@ mod tests {
         let basis = SparseRows::new(&u, &knots, &[0, n, 2 * n], 5, 0, |v| locate(v, 2));
         let data = crate::chain::chain_data(&sections);
         let rhs = basis.tr_mul(&DMatrix::from_fn(data.len(), 2, |i, k| data[i][k]));
-        (basis.gram(), constraints.c, constraints.d, rhs)
+        let mut h = basis.gram() + DMatrix::identity(2 * n, 2 * n) * 1e-12;
+        for (s, knots) in knots.iter().enumerate() {
+            // Each section takes half of the chain's parameter: (T/T_s)³ = 8.
+            let mut block = h.view_mut((s * n, s * n), (n, n));
+            block += energy_rows(knots, 5, 2).gram() * (8.0 * data.len() as f64 * smoothing);
+        }
+        (h, constraints.c, constraints.d, rhs)
     }
 
     fn condition(k: &DMatrix<f64>) -> f64 {
@@ -202,24 +200,42 @@ mod tests {
     #[test]
     fn scaled_rows_keep_the_kkt_matrix_well_conditioned() {
         for n in [25, 60] {
-            let (a, c, _, _) = nose_g3(n);
-            let (k, _) = assemble(&a, &c, 1e-12);
+            let (h, c, _, _) = nose_g3(n, 0.0);
+            let k = assemble(&h, &equilibrated(&c, h.diagonal().amax()).0);
             assert!(condition(&k) < 1e3, "{n} control points: condition {:e}", condition(&k));
         }
     }
 
-    /// The multipliers returned are those of the rows as given: `Ax + Cᵀμ = b`
+    /// Strong smoothing leaves the system regular, and it is solved by the
+    /// LU. (With the constraint rows scaled to 1 beside the larger bending
+    /// the test of the pivots took the system for a singular one from a
+    /// smoothing of 3e-4 on.)
+    #[test]
+    fn strong_smoothing_is_no_singular_system() {
+        for smoothing in [1e-9, 1e-5, 3e-4, 1e-3, 1.0] {
+            let (h, c, d, rhs) = nose_g3(60, smoothing);
+            let solver = KktSolver::new(h.clone(), &c);
+            assert!(matches!(solver.method, Method::Lu(_)), "smoothing {smoothing:e}");
+            let (x, mu) = solver.solve_full(&rhs, Some(&d));
+            let stationary = (&h * &x + c.transpose() * &mu - &rhs).amax();
+            let feasible = (&c * &x - &d).component_div(&DMatrix::from_fn(d.nrows(), 2, |i, _| c.row(i).norm())).amax();
+            assert!(stationary < 1e-12 * h.amax().max(rhs.amax()), "smoothing {smoothing:e}: stationarity {stationary:e}");
+            assert!(feasible < 1e-12, "smoothing {smoothing:e}: feasibility {feasible:e}");
+        }
+    }
+
+    /// The multipliers returned are those of the rows as given: `Hx + Cᵀμ = b`
     /// and `Cx = d` hold to rounding, by the LU and by the null-space solve.
     #[test]
     fn multipliers_are_of_the_unscaled_rows() {
-        let (a, c, d, rhs) = nose_g3(25);
-        let lu = KktSolver::new(&a, &c, 1e-12);
+        let (h, c, d, rhs) = nose_g3(25, 0.0);
+        let lu = KktSolver::new(h.clone(), &c);
         assert!(matches!(lu.method, Method::Lu(_)));
-        let scales = equilibrated(&c).1;
-        let null = KktSolver { num_controls: a.nrows(), method: null_space(&a, &c, &scales, 1e-12), scales };
+        let (scaled, scales) = equilibrated(&c, h.diagonal().amax());
+        let null = KktSolver { num_controls: h.nrows(), method: null_space(h.clone(), &scaled), scales };
         for solver in [lu, null] {
             let (x, mu) = solver.solve_full(&rhs, Some(&d));
-            let stationary = (&a * &x + DMatrix::identity(a.nrows(), a.nrows()) * 1e-12 * &x + c.transpose() * &mu - &rhs).amax();
+            let stationary = (&h * &x + c.transpose() * &mu - &rhs).amax();
             let feasible = (&c * &x - &d).component_div(&DMatrix::from_fn(d.nrows(), 2, |i, _| c.row(i).norm())).amax();
             assert!(stationary < 1e-10 * rhs.amax(), "stationarity {stationary:e}");
             assert!(feasible < 1e-12, "feasibility {feasible:e}");
@@ -282,7 +298,7 @@ mod tests {
         {
             let solved = |shift: Vec2, reversed: bool| {
                 let [a, c, d, b] = degree_one(per_side, &cuts, n, fixed, shift, reversed);
-                let solver = KktSolver::new(&a, &c, 0.0);
+                let solver = KktSolver::new(a.clone(), &c);
                 assert!(matches!(solver.method, Method::NullSpace { .. }));
                 let (x, mu) = solver.solve_full(&b, Some(&d));
                 let stationary = (&a * &x + c.transpose() * &mu - &b).amax();
@@ -318,7 +334,7 @@ mod tests {
         // constraint given twice, x2 free.
         let a = DMatrix::from_row_slice(3, 3, &[1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
         let c = DMatrix::from_row_slice(2, 3, &[1.0, -1.0, 0.0, 1e6, -1e6, 0.0]);
-        let solver = KktSolver::new(&a, &c, 0.0);
+        let solver = KktSolver::new(a, &c);
         assert!(matches!(solver.method, Method::NullSpace { .. }));
         let b = DMatrix::from_column_slice(3, 1, &[2.0, 2.0, 0.0]);
         let (x, mu) = solver.solve_full(&b, None);
