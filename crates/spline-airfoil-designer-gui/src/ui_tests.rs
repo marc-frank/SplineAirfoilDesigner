@@ -5118,34 +5118,43 @@ fn questions_are_dialogs_of_the_app() {
     // The dialog's button names what it deletes.
     answer(&mut h, &format!("Delete run {number}"));
     assert!(h.state().projects.runs().is_empty());
-    // Replacing a file: Enter answers Cancel, as Qt's question defaulted to No.
-    use crate::dialogs::{Choice, Confirm, Dialog, Reply};
-    let replace = Reply::new("Replace x.asfproj".into()).destructive();
-    h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
-        default: Choice::Cancel,
-        cancelled: "Save cancelled".into(),
-        ..Confirm::new("Save project as".into(), "x.asfproj already exists. Replace it?".into(), replace, |app, _| app.set_status("Replaced"))
-    }));
-    h.run_steps(6);
+}
+
+/// Save project as adds the extension to a name typed without it and saves
+/// under a free name at once. Where that names a file, it asks before it
+/// replaces it: Enter answers Cancel and leaves the file as it is, Replace
+/// writes the project.
+#[test]
+fn save_project_as_asks_before_it_replaces_a_file() {
+    use crate::dialogs::{Choice, Dialog};
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().join("x")));
+    let saved = dir.path().join("x.splineairfoil");
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_save_project_as();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && !dir.path().join("x").exists(), "{}", h.state().status);
+    assert_eq!(read_project(&saved).airfoils.len(), 1);
+    std::fs::write(&saved, "another project").unwrap();
+    let ask = |h: &mut Harness<'static, App>| {
+        h.state_mut().on_save_project_as();
+        h.run_steps(6);
+        assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.default == Choice::Cancel));
+        assert!(h.query_by_label("x.splineairfoil already exists. Replace it?").is_some());
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), "another project", "asked first");
+    };
+    ask(&mut h);
     shot(&mut h, "q_replace");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    h.run_steps(2);
+    h.run_steps(5);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Save cancelled");
-    // The action hears which button was pressed (Convert, or Save as...,
-    // before a file of an older format is converted).
-    let convert = Reply::new("Convert x.asfproj".into()).destructive();
-    h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
-        other: Some(Reply::new("Elsewhere".into())),
-        cancelled: "Save cancelled".into(),
-        ..Confirm::new("Save project".into(), "x.asfproj was saved by an older version.".into(), convert, |app, choice| {
-            app.set_status(if choice == Choice::Other { "Saved elsewhere" } else { "Converted" });
-        })
-    }));
-    h.run_steps(3);
-    answer(&mut h, "Elsewhere");
-    assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "Saved elsewhere");
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "another project");
+    ask(&mut h);
+    answer(&mut h, "Replace x.splineairfoil");
+    assert_eq!(read_project(&saved).airfoils.len(), 1, "{}", h.state().status);
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
 /// The plot toggles, the live preview, the convergence axes and the runs
@@ -16008,7 +16017,7 @@ fn check_dialog(h: &mut Harness<'static, App>, state: &str, title: &str) {
 /// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`, each checked by
 /// [`check_dialog`]; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
-    use crate::dialogs::{Confirm, Dialog, Reply};
+    use crate::dialogs::Dialog;
     use crate::update::{Failure, Kind, Release, ReleaseFile, UpdateDialog};
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness_of(width, height);
@@ -16024,8 +16033,10 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
     }
     h.state_mut().new_naca_airfoil("0012", 81, true);
     h.run_steps(2);
-    let project = dir.path().join("library.asfproj");
+    let project = dir.path().join("library.splineairfoil");
     save_project(h.state().projects.file.as_ref().unwrap(), &project);
+    // The project's name typed without its extension.
+    let typed = project.with_extension("");
     let notes = "The second release.\n\n## Changes\n\n- **Corners are joined with G0.** A junction on a corner.\n- Sections can be Bézier curves.\n- The log keeps every run of a session.";
     let release = Release {
         version: "9.9.9".into(),
@@ -16079,13 +16090,10 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         (
             "replace_file",
             "Save project as",
-            Box::new(|h| {
-                let replace = Reply::new("Replace library.asfproj".into()).destructive();
-                h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
-                    default: crate::dialogs::Choice::Cancel,
-                    cancelled: "Save cancelled".into(),
-                    ..Confirm::new("Save project as".into(), "library.asfproj already exists. Replace it?".into(), replace, |_, _| {})
-                }));
+            Box::new(move |h| {
+                crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(typed.clone()));
+                h.state_mut().on_save_project_as();
+                crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
             }),
         ),
         (
