@@ -59,7 +59,7 @@ if (-not $SkipBuild) {
   # proc-macros are unaffected.
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
-  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p spline-airfoil-designer-gui --target $Target }
+  Invoke-Native "cargo build ($Target)" { cargo build --manifest-path (Join-Path $Root 'Cargo.toml') --release --locked -p spline-airfoil-designer-gui --target $Target }
 }
 $Bin = Join-Path $TargetDir "$Target\release"
 $Exe = Join-Path $Bin 'SplineAirfoilDesigner.exe'

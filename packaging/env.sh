@@ -6,7 +6,6 @@
 #   VERSION           the app's version, from crates/spline-airfoil-designer-gui/Cargo.toml
 #                     (override: SPLINE_AIRFOIL_DESIGNER_VERSION)
 #   DIST              output directory for release artifacts (default: $ROOT/dist/release)
-#   BUILD_DATE        UTC build date, YYYY-MM-DD
 #   CARGO_TARGET_DIR  cargo's target dir (default: $ROOT/target)
 #   APP_ID            the desktop id: Wayland app_id / X11 class, .desktop and icon name
 #   BIN_NAME          the executable's name
@@ -36,7 +35,6 @@ mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"
 export DIST
 
-export BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%d)}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 # Must match .with_app_id(...) in crates/spline-airfoil-designer-gui/src/main.rs, or Wayland shows no icon.
 export APP_ID=SplineAirfoilDesigner
