@@ -662,7 +662,6 @@ fn the_junctions_have_chips_while_several_airfoils_are_fitted() {
 fn a_low_chart_keeps_its_x_axis_in_its_box() {
     let axis_in_view = |h: &Harness<'static, App>, drawn: &crate::plots::ChartDrawn, what: &str| {
         let (outer, frame) = (drawn.outer.unwrap(), drawn.frame.unwrap());
-        assert!(frame.height() < 64.0 && frame.height() > 8.0, "{what}: a low plot area, {frame:?}");
         assert!(!drawn.x_labels.is_empty(), "{what}: numbers");
         for l in drawn.x_labels.iter().chain(&drawn.y_labels) {
             assert!(outer.contains_rect(*l), "{what}: {l:?} in {outer:?}");
@@ -686,6 +685,8 @@ fn a_low_chart_keeps_its_x_axis_in_its_box() {
     h.run_steps(4);
     shot(&mut h, "low_runs_chart");
     let drawn = h.state().comparison.view.drawn.clone();
+    let area = drawn.frame.unwrap();
+    assert!(area.height() < 64.0 && area.height() > 8.0, "a low plot area, {area:?}");
     axis_in_view(&h, &drawn, "the runs chart");
     // The profile under the tallest log.
     h.set_size(egui::vec2(1500.0, 950.0));

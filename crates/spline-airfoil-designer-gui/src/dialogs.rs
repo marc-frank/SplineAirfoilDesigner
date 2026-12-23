@@ -2332,8 +2332,9 @@ fn read_report_content(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut Rea
     let apart = if alone { 0.0 } else { ui.spacing().item_spacing.y + typeface::MICRO_LINE + size::INSET };
     let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE + apart;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
+    let least = crate::plots::chart_height(ui, &report.view, &preview_axes(report), ui.available_width());
     if report.has_mistakes() {
-        mistakes_table(app, ui, p, report, after, size::PREVIEW_MIN);
+        mistakes_table(app, ui, p, report, after, least);
         // A correction checked or not moves what loads.
         report.place();
     } else {
@@ -2358,23 +2359,8 @@ fn read_report_content(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut Rea
     let mut loads = vec![true; points.len()];
     removed.iter().for_each(|&i| loads[i] = false);
     let line: Vec<[f64; 2]> = (0..points.len()).filter(|&i| loads[i]).map(|i| xy(&i)).collect();
-    // x/c and y/c where what loads is at unit chord and level.
-    let unit = spline_airfoil_designer::geometry::ChordFrame::at_unit_chord(report.loads());
-    let axes = crate::plots::Axes {
-        x_label: if unit { i18n::s("plots-axis-xc") } else { i18n::s("plots-axis-x") },
-        y_label: if unit { i18n::s("plots-axis-yc") } else { i18n::s("plots-axis-y") },
-        log_x: false,
-        log_y: false,
-        x_ticks: None,
-        whole_x: false,
-        y_ticks: None,
-        whole_y: false,
-        equal_aspect: true,
-        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
-        profile: false,
-        key: &[],
-    };
-    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(size::PREVIEW_MIN, size::PREVIEW_MAX);
+    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(least, size::PREVIEW_MAX);
+    let axes = preview_axes(report);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, app.zoom_ms, |c| {
@@ -2415,6 +2401,26 @@ fn read_report_content(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut Rea
         report.place();
     }
     note(ui, p, &chord_words(report.loads()));
+}
+
+/// The axes of the load window's preview: x/c and y/c where what loads is
+/// at unit chord and level.
+fn preview_axes(report: &ReadReport) -> crate::plots::Axes<'static> {
+    let unit = spline_airfoil_designer::geometry::ChordFrame::at_unit_chord(report.loads());
+    crate::plots::Axes {
+        x_label: if unit { i18n::s("plots-axis-xc") } else { i18n::s("plots-axis-x") },
+        y_label: if unit { i18n::s("plots-axis-yc") } else { i18n::s("plots-axis-y") },
+        log_x: false,
+        log_y: false,
+        x_ticks: None,
+        whole_x: false,
+        y_ticks: None,
+        whole_y: false,
+        equal_aspect: true,
+        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
+        profile: false,
+        key: &[],
+    }
 }
 
 /// The row under the label Points whose box, `text`, aligns the airfoil or

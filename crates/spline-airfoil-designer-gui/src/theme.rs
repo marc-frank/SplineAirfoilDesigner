@@ -573,8 +573,8 @@ pub mod size {
     /// tall, and at least so tall where the window is short.
     pub const DIALOG_TEXT: f32 = 320.0;
     pub const DIALOG_TEXT_MIN: f32 = 96.0;
-    /// The preview of the load window: at least and at most so tall.
-    pub const PREVIEW_MIN: f32 = 104.0;
+    /// The preview of the load window: at most so tall (at least what its
+    /// axes need, `plots::chart_height`).
     pub const PREVIEW_MAX: f32 = 280.0;
     /// The list of keyboard shortcuts in its window: at most so tall.
     pub const SHORTCUTS_LIST: f32 = 560.0;
