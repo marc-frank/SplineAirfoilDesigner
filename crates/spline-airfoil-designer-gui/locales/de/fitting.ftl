@@ -104,17 +104,17 @@ fitting-combo-sections = { $value ->
         [one] { $value } Abschnitt
        *[other] { $value } Abschnitte
     }
-fitting-combo-smoothing = Glättungsgewicht { $value }
+fitting-combo-smoothing = Glättung { $value }
 
 fitting-over-degree = Grad
 fitting-over-control-points = Kontrollpunkte
 fitting-over-sections = Abschnitte
-fitting-over-smoothing = Glättungsgewicht
+fitting-over-smoothing = Glättung
 
 fitting-axis-degree = Grad
 fitting-axis-control-points = Kontrollpunkte
 fitting-axis-sections = Abschnitte
-fitting-axis-smoothing = Glättungsgewicht
+fitting-axis-smoothing = Glättung
 fitting-axis-max-deviation = Maximale Abweichung
 fitting-axis-rms-deviation = RMS-Abweichung
 

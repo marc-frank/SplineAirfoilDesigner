@@ -1515,7 +1515,7 @@ mod tests {
         s.control_points.value.set(2);
         let notes = s.settle_noting(&before);
         assert_eq!(notes[0], ("degree", "Für 2 Kontrollpunkte auf 1 gesenkt".to_string()));
-        assert_eq!((Axis::Smoothing.name(), Axis::Smoothing.in_sentence(), Axis::Smoothing.column()), ("Glättungsgewicht", "Glättungsgewicht", "Smoothing"));
+        assert_eq!((Axis::Smoothing.name(), Axis::Smoothing.in_sentence(), Axis::Smoothing.column()), ("Glättung", "Glättung", "Smoothing"));
         assert_eq!((Axis::ControlPoints.name(), Axis::ControlPoints.column()), ("Kontrollpunkte", "Control points"));
     }
 

@@ -101,19 +101,19 @@ fitting-combo-sections = { $value ->
         [one] { $value } section
        *[other] { $value } sections
     }
-fitting-combo-smoothing = smoothing weight { $value }
+fitting-combo-smoothing = smoothing { $value }
 
 # The swept settings in a sentence, joined by "and".
 fitting-over-degree = degree
 fitting-over-control-points = control points
 fitting-over-sections = sections
-fitting-over-smoothing = smoothing weight
+fitting-over-smoothing = smoothing
 
 # The swept settings as axis titles of the runs chart.
 fitting-axis-degree = Degree
 fitting-axis-control-points = Control points
 fitting-axis-sections = Sections
-fitting-axis-smoothing = Smoothing weight
+fitting-axis-smoothing = Smoothing
 fitting-axis-max-deviation = Max deviation
 fitting-axis-rms-deviation = RMS deviation
 
