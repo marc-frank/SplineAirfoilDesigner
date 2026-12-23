@@ -127,8 +127,8 @@ fn locked_id() -> egui::Id {
 }
 
 /// Runs `add` with its controls locked while `locked` (a fit runs): they
-/// are disabled, and draw so that their values stay readable (section 8.2
-/// of the design) rather than as not available.
+/// are disabled, and draw so that their values stay readable (design language,
+/// Components: Locked) rather than as not available.
 pub fn lock_form<R>(ui: &mut Ui, locked: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
     marked_locked(ui, !locked, |before| before || locked, add)
 }
@@ -193,7 +193,7 @@ pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: 
 }
 
 /// A form row whose label column is `label_width` wide: a dialog's, 112
-/// (Logbook section 7.7). The label is Base ink, dimmed when the row is
+/// (design language, Dialogs). The label is Base ink, dimmed when the row is
 /// off; the field takes the rest of the row, and the label names it for a
 /// screen reader ([`named_by`]).
 pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
@@ -1141,7 +1141,8 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, i
 }
 
 /// A segmented choice outside the settings column (the log's top row):
-/// each cell as wide as its label with 8 each side (Logbook section 8.3).
+/// each cell as wide as its label with 8 each side (design language, The log:
+/// Top row).
 pub fn segmented_by_labels<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)]) -> bool {
     let cells = label_cells(ui, items.iter().map(|i| i.1));
     segmented_cells(ui, p, value, items, &cells, "")
@@ -2351,8 +2352,8 @@ pub fn rule(ui: &mut Ui, p: &Palette) {
     ui.painter().rect_filled(rect, 0.0, p.rule);
 }
 
-/// Alt+Down opens the focused dropdown's list (Logbook section 8.4), as
-/// Space and Enter do.
+/// Alt+Down opens the focused dropdown's list (design language, Components:
+/// Dropdown), as Space and Enter do.
 pub(crate) fn alt_down_opens(ui: &Ui, response: &egui::Response) {
     if response.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown)) {
         egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(response));
@@ -2379,7 +2380,8 @@ impl MenuPlace {
         MenuPlace { align: egui::RectAlign::BOTTOM_START, alternatives: None, estimate }
     }
 
-    /// About how tall a menu of `rows` items (Logbook 8.8, each 26) is.
+    /// About how tall a menu of `rows` items (design language, Menus; each 26)
+    /// is.
     pub const fn menu_rows(rows: usize) -> f32 {
         rows as f32 * size::CONTROL_HEIGHT + 2.0 * size::MENU_MARGIN as f32 + 2.0
     }
@@ -2706,7 +2708,7 @@ pub fn cut_path(ui: &Ui, path: &str, font: &FontId, room: f32) -> String {
 }
 
 /// A filter's token: a 26-tall chip, raised, its text in ink and a 16 ×
-/// at its right (Logbook section 8.2). The chip and its × are two parts:
+/// at its right (design language, Components: Token). The chip and its × are two parts:
 /// the chip's response, and whether the × was clicked (the caller removes
 /// the filter). Without `removable` it has no × and does nothing: it has
 /// its tooltip alone, as a label.
@@ -2817,13 +2819,12 @@ pub fn ruler_marks(rows: usize, height: f32, ticks: impl IntoIterator<Item = (us
     marks
 }
 
-/// The overview ruler (Logbook section 7.4): the scroll bar of `rows` rows
+/// The overview ruler (design language, The log): the scroll bar of `rows` rows
 /// of `row_height` that is also a map of them, its `marks` ([`ruler_marks`],
-/// for the track's inner height) a row that needs attention, is selected
-/// or is shown, the thumb drawn over them. Dragging the thumb scrolls; a
-/// click on a tick brings its row (of a merged one, the row at the click)
-/// to the middle of the view, elsewhere on the track it pages. The new
-/// offset.
+/// for the track's inner height) a row that needs attention, is selected or is
+/// shown, the thumb drawn over them. Dragging the thumb scrolls; a click on a
+/// tick brings its row (of a merged one, the row at the click) to the middle of
+/// the view, elsewhere on the track it pages. The new offset.
 #[allow(clippy::too_many_arguments)]
 pub fn overview_ruler(
     ui: &mut Ui,
@@ -2863,11 +2864,11 @@ pub fn overview_ruler(
 }
 
 /// A dropdown whose list is searchable and grouped (the runs chart's
-/// axes, Logbook section 8.4): a search field over the list, which stays
-/// while the rows scroll, the groups' captions in Base Bold, items 26 tall
-/// with a check at the current one, which is in view as the list opens;
-/// Enter takes the first item the search leaves, and with nothing typed
-/// closes the list. Named `name` for assistive tools. Closed it is a
+/// axes; design language, Components: Searchable dropdown): a search field over
+/// the list, which stays while the rows scroll, the groups' captions in Base
+/// Bold, items 26 tall with a check at the current one, which is in view as the
+/// list opens; Enter takes the first item the search leaves, and with nothing
+/// typed closes the list. Named `name` for assistive tools. Closed it is a
 /// dropdown as the others.
 #[allow(clippy::too_many_arguments)]
 pub fn searchable_combo(

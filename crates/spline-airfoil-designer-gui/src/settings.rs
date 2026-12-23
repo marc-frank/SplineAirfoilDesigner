@@ -73,8 +73,8 @@ impl IntSweep {
     }
 
     /// Turns the sweep on or off. On, it sweeps to the end it had when it
-    /// was last turned off (Logbook 7.1, remembered ranges), within the
-    /// end's limits; the first time, to twice the value.
+    /// was last turned off, within the end's limits; the first time, to twice
+    /// the value.
     pub fn toggle(&mut self, on: bool) {
         if on == self.active || (on && !self.allowed) {
             return;
@@ -156,8 +156,8 @@ impl FloatSweep {
     }
 
     /// Turns the sweep on or off. On, it takes the end and the step it had
-    /// when it was last turned off (Logbook 7.1, remembered ranges); the
-    /// first time, from the value (or one step) to ten times it by the value.
+    /// when it was last turned off; the first time, from the value (or one
+    /// step) to ten times it by the value.
     pub fn toggle(&mut self, on: bool) {
         if on == self.active {
             return;
@@ -629,8 +629,9 @@ impl Settings {
     }
 
     /// `settle`, and what its rules changed beyond the user's change, a
-    /// note for each field (Logbook 7.1): its row's key and "Raised to 5
-    /// for G3", in the words of the change that caused it.
+    /// note for each field (design language, Notices and adjustment notes): its
+    /// row's key and "Raised to 5 for G3", in the words of the change that
+    /// caused it.
     pub fn settle_noting(&mut self, before: &Settings) -> Vec<(&'static str, String)> {
         let asked = self.clone();
         self.settle(before);
@@ -1286,8 +1287,8 @@ mod tests {
     }
 
     /// Turning a sweep off and on restores its last range, and a sweep
-    /// that ended keeps its ranges (Logbook 7.1, remembered ranges); the
-    /// first time, a sweep takes its default range.
+    /// that ended keeps its ranges; the first time, a sweep takes its default
+    /// range.
     #[test]
     fn a_sweep_turned_on_again_has_its_last_range() {
         let mut s = Settings::default();

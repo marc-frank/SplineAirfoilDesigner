@@ -1,7 +1,7 @@
-//! The log (Logbook section 7.4, with the table of section 8.6): the
-//! project's runs across the window under the sheet, as rows, as columns
-//! or as a chart. Its top row holds the project, the filter's tokens and
-//! field, the count, the view and the actions on the selected runs.
+//! The log (design language, The log): the project's runs across the window
+//! under the sheet, as rows, as columns or as a chart. Its top row holds the
+//! project, the filter's tokens and field, the count, the view and the actions
+//! on the selected runs.
 //!
 //! What the rows are made from (the filter, the sort, the counts, the
 //! columns' widths, the ruler's ticks) is worked out when they change, not
@@ -34,7 +34,7 @@ use crate::widgets;
 // shows each in the user's language (`runlog.ftl`, the functions after them).
 
 /// What the log says without a project, or without runs and an airfoil to
-/// fit (Logbook section 7.4, Empty log).
+/// fit (design language, The log: Empty).
 #[allow(dead_code)]
 pub const NO_PROJECT_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project.";
 /// What it says where the filters hide every run.
@@ -525,9 +525,9 @@ pub(crate) enum Following {
     Away,
 }
 
-/// The log following a batch's runs (Logbook section 7.4, While fitting):
-/// on as the batch starts; away once the user scrolls the newest run's row
-/// out of view; on again when they scroll it back into view (to the end,
+/// The log following a batch's runs (design language, The log: Following a
+/// batch): on as the batch starts; away once the user scrolls the newest run's
+/// row out of view; on again when they scroll it back into view (to the end,
 /// where new runs are listed last) or press the round button; off once the
 /// batch has ended and its last run is in view.
 #[derive(Debug, Default)]
@@ -1290,8 +1290,8 @@ impl App {
         }
     }
 
-    /// The round button of the log's runs (Logbook section 7.4, While
-    /// fitting), in the strip the table keeps free beside them for it, so
+    /// The round button of the log's runs (design language, The log:
+    /// Following a batch), in the strip the table keeps free beside them for it, so
     /// that it covers no cell: at the foot (in the Columns view, in the
     /// middle). `strip` is the room this frame was laid with; the frame
     /// after the button is first asked for has it. Shown while new runs are
@@ -1374,7 +1374,7 @@ impl App {
         }
         self.run_keys(ui, &table);
         self.explorer.follow.frame_done(!self.explorer.chart && self.projects.file.is_some());
-        // The log holds the keys by default (Logbook section 7.4, Keys).
+        // The log holds the keys by default (design language, The log: Keys).
         if !self.modal_open() {
             self.explorer.grid.take_free_keys(ui);
         }
@@ -1385,8 +1385,8 @@ impl App {
     /// from the report's Points table and gives the log its keys again; a
     /// click elsewhere leaves them there (a word selected in the report is
     /// what Ctrl+C copies), and one in a menu, a drop-down or a modal
-    /// dialog changes nothing. Esc returns the keys to the log (Logbook
-    /// section 7.4, Keys), from a field that gives them up or a word
+    /// dialog changes nothing. Esc returns the keys to the log (design
+    /// language, The log: Keys), from a field that gives them up or a word
     /// selected in the report.
     pub(crate) fn log_takes_keys(&mut self, ctx: &egui::Context, rect: Rect) {
         let esc = !self.modal_open() && !self.explorer.grid.popup_open();

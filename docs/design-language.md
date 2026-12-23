@@ -14,7 +14,7 @@ Everything below is implemented in
 [`fonts.rs`](../crates/spline-airfoil-designer-gui/src/fonts.rs) (the typeface).
 `theme.rs` is the **only** place colours, sizes and radii are defined.
 [`tests/design_language.rs`](../crates/spline-airfoil-designer-gui/tests/design_language.rs)
-fails if another GUI module sets its own (section 8). Only the insides of
+fails if another GUI module sets its own ("Adding to the GUI: checklist"). Only the insides of
 a framed chart (`show_plot`'s margins round its plot area) stay with the
 function that draws it.
 
@@ -103,7 +103,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
 | `scroll_thumb` | ink at 30 %, see-through | at 24 % | Every scroll bar's thumb: the same step on any surface, about 1.9:1 in both modes, and over the overview ruler's ticks |
 | `dense_dot` | ink at 60 % | the same | The runs chart's small dots past 500 runs |
-| `popup_shadow`, `dialog_shadow` | | | The two elevations (section 4) |
+| `popup_shadow`, `dialog_shadow` | | | The two elevations ("Radii and elevation") |
 
 Mixed tokens are mixed in sRGB over the sheet. `Palette::section(i)` and
 `Palette::tooth(i)` give a section's colour and its teeth's colour.
@@ -140,7 +140,7 @@ where egui's half would leave 1.5:1).
 | Control points | 5-point hollow squares in pencil |
 | Knots | ticks across the curve, 7 long, medium (1.5), in pencil |
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom; fixed, a tooth is 0.05 chord for each unit of the quantity, the compressed law's r fixed at 1, so one value draws one length in every run. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
-| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip, but while a fit runs all in pencil, as the trace's stems (section 6: a step needs nothing of the user), and so of the step a cancelled fit stopped at. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. Every deviation uses the same scale, including misses, without a separate length cap in either mode |
+| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip, but while a fit runs all in pencil, as the trace's stems ("The trace": a step needs nothing of the user), and so of the step a cancelled fit stopped at. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. Every deviation uses the same scale, including misses, without a separate length cap in either mode |
 | Tolerance | thin phantom line in pencil, the reference length out from the data; shown only with Deviation |
 | Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher (C2 and C3 too, which hold all that G2 and G3 do) measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution of their size (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE` times the larger κ, or dκ/ds, of the two sides there, `junction_sizes`, and times 1 where that is smaller; the chord from the trailing edge to the point farthest from it, whatever cut is on screen), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 4.20e-01 here.", the jump in the readout's `.2e`, as the measures under it (of a stored mix, which was not fitted: "Joined with C3, but ...") |
 | Curvature extrema, inflections | 5-point dots (as wide as they show) in a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
@@ -588,8 +588,7 @@ every choice's do, and at the least width each holds its label whole
 with at least 4 each side (about 5), which `the_settings_grid_follows_b612`
 checks.
 
-Three rules of the owner's hold for the settings column (section 7.1 of
-the design):
+Three rules of the owner's hold for the settings column:
 
 1. **Every settings control has the same width.** One control column,
    with one left and one right edge, for every row.
@@ -1186,7 +1185,7 @@ action, measured and drawn by `Menu::show`.
 
 ### The log (`log.rs`, `profiles.rs`)
 
-The design's section 7.4. What the rows are made from (the filter, the
+What the rows are made from (the filter, the
 sort, the counts, the lamps, the columns' widths and the ruler's ticks)
 is worked out when they change (`App::table`, kept as `log::Table`), not
 on every frame: a library has 12,407 runs. Each row's cells are written
@@ -1215,8 +1214,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
   Load settings, Delete and Copy; and, 8 apart at the right end, the
   chevron that hides the log ("Hide the run log
-  (Ctrl+Shift+E)", kept from before: the design's section 13 does not
-  take it away). Tooltips say what the icon does with its key, the detail
+  (Ctrl+Shift+E)"). Tooltips say what the icon does with its key, the detail
   after it ("Delete selected (Delete). Edit > Restore undoes this."). The filter
   keeps `FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts, then
@@ -1752,7 +1750,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
   mixes.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
-  button's width, a searched list (section 6: its search field
+  button's width, a searched list ("Components": its search field
   first, empty whenever it opens) of 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
@@ -1889,7 +1887,7 @@ that takes the `Palette`; none sets colours of its own.
 | Component | How |
 |---|---|
 | Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is a settings section's: a bar row with the chevron, the title and, closed, its values |
-| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::labelled_row` (its label column given: a dialog's is 112); the settings column's `Form::row` and `Form::note` (section 7.1 above) |
+| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::labelled_row` (its label column given: a dialog's is 112); the settings column's `Form::row` and `Form::note` ("The settings grid" above) |
 | Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Sentence of an empty view | `plots::centred_hint`: Base text in the middle of what is shown of the view, and a label for a screen reader; left out where its lines do not all fit the height, as is a button under it (Clear all filters) that does not |
@@ -1907,7 +1905,7 @@ that takes the `Palette`; none sets colours of its own.
 | Dropdown | `widgets::named_combo`: drawn as a field with a drop-down's chevron (down closed, up open; up closed, down open where egui places the list above for want of room below), named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title). A value longer than its room beside the chevron is cut with an ellipsis (`widgets::elided`), whole on hover and for a screen reader. Its list's items are those of the searchable one (one function draws both, `widgets::list_item`): rows 26 tall with nothing between them, a check before the item chosen. A list opens with the item chosen in view, wherever it was scrolled to before, and brings the item that Tab reaches into view, the searchable one too. What one chooses an item by but need not read once it is chosen stands in the list only, at the items' right edge in pencil (`widgets::noted_combo`: the Mixing view's Spline, "Degree 5, 2 sections" with "3 airfoils") |
 | Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the box's own border shows it: ink round an empty box (as under the pointer), the edge grey round a checked one. A click or Space checks and clears it, never Enter, which a dialog's default button takes. Named, with its state, for a screen reader; one that shows a bar as partly checked |
 | Focus | Shown as a field shows it, and nothing else: with the keys a control's own border, whole, 1 point (`Line::Thin`), in the edge grey, on the control's edge and inside it, so it covers nothing in the control or beside it; never a ring. On a fill where the edge grey is under 3:1 (a selected row, a pressed button, in light a raised one) it is ink, and where ink is too (the ink button under the pointer in dark) the sheet colour (`Palette::focus`, which takes the ground). `widgets::focus_border` draws it for a control without a border of its own (the primary and busy buttons, over their ink too; icon buttons, the legend strip's toggles and split arrow, tokens and their ×, a number field's chevron and a clearable field's ×, section heads, the report's group heads, the log's heads, the log's focus row and column, rows of the Points table, of the recent files and of the read report, links and disclosures, the message log's button, the radar chart's handles (their square); the report's and the sheet's caption tabs, each a control's height round its word with room either side; a log row's disclosure chevron; the count's runs that need attention ("2 need attention") and the trace's curvature title, their words with room). The trace's side names and Whole outline, words of its axis under the tick labels, have no room for a border round them: with the keys a 1-point line in the edge grey runs under the word, the border's foot. A control with a border of its own draws that one so: a secondary button, a key button, a chip, a dropdown (as a field: the field fill and the edge all round), the plots' autoscale button, the log's round button. Where the border is the edge grey already it turns ink (a check box's empty box, a segmented choice's and the continuity matrix's outline); where it is ink already the control is raised instead (a chip set apart). A dialog's focused button is its default and shows it by the default's 1.5 border. The temperature slider's handle takes the edge grey for its border. The profile and the trace show none (their keys are their own); the edge of the left column, the settings' or the mix's (egui's grab), shows them by its edge line in the edge grey. What the keys cannot work is not a Tab stop: the framed charts (the report's, the runs chart, the load window's preview), the scroll bars and the ruler, the rules between regions, the size grip, the log's click areas under its rows and columns. A control Tab reaches in a scrolled column (the settings, the report, a junction popover, the stored mixes) is scrolled into view by as little as shows it (`widgets::keys_into_view`); a long list of controls makes only its rows in view and one on either side of them, so Tab goes through all of it (`widgets::scrolled_controls`). Every Tab stop has a role and a name for a screen reader: a head of the log says its sort and filter, a field, a choice of several cells and a derived value are named by their row's label (`widgets::named_by`, which `labelled_row` and the settings' form use), a choice says the one chosen as its value, and in no row a choice is named by its cells and a text field by its hint or its tooltip, a plot says what it shows, a menu item with a check whether it is checked; menu items are raised, as under the pointer; egui's own buttons left in the menu bar and the context menus show the keys as pressed |
-| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled`. Each control draws this look itself, once and at full strength, egui's own buttons too (the log's Hide this column on Run's head, its text in `disabled`): egui fades nothing (section 2, contrast) |
+| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled`. Each control draws this look itself, once and at full strength, egui's own buttons too (the log's Hide this column on Run's head, its text in `disabled`): egui fades nothing ("Colour", contrast) |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available; a control its own rule had switched off stays as not available, since the fit does not use it (`widgets::available_ui`); the junction chain's lines in rule, its numbers and places in `disabled` |
 | Icon button | One look (`widgets::icon_button`, which the ones here and the icon toggle call): 26 square, the glyph in ink, raised under the pointer, `selected` pressed and while the popover or menu it opens is open; not available, the glyph in `disabled` and no fill. Always with a tooltip, and named for a screen reader. `flat_icon_button` is named by its tooltip; `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and says in its tooltip why it is not available; `popover_icon_button` is the message log's, with room for its count, and Mixing's Add airfoil |
 | Round button | `widgets::round_icon_button`: a 26 circle that floats beside a list's cells (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
@@ -1926,7 +1924,7 @@ selected and copied; the words beside them are not.
 
 ### Dialogs (`dialogs.rs`)
 
-The design's section 7.7. Every dialog is built from one kit:
+Every dialog is built from one kit:
 
 - **Where.** On the desktop a dialog is a window of its own, its title in
   the system's title bar; its first frame measures it hidden, then it
@@ -1974,7 +1972,7 @@ The design's section 7.7. Every dialog is built from one kit:
   NACA 2412"), its noun where the name is longer than 16 characters
   ("Save project" for library.splineairfoil, "Replace file"), or where
   the buttons with the name would not fit the question's width
-  (`Reply::noun`: "Remove airfoil" beside "Delete 12 runs"). One exception, as the design's section 7.7 names it:
+  (`Reply::noun`: "Remove airfoil" beside "Delete 12 runs"). One exception:
   "Don't save" stands beside "Save wing.asfproj" (or "Save project"),
   which names the project for both. A label that
   changes keeps the width of its longest form. Not available, a button
@@ -1988,11 +1986,11 @@ The design's section 7.7. Every dialog is built from one kit:
 - **Keys.** The first control takes the focus (a question without a form
   gives it to its default button) and shows the focus (a field by its
   caret and edge border, every other control by its own border as a
-  field's: "Focus" in section 6); Enter
+  field's: "Focus" in "Components"); Enter
   belongs to the control with the keys: a focused button presses itself,
   as a link, an icon and a field's chevron (which steps) do, and the
   default then does not; a number a field cannot read keeps it (Field, in
-  section 6), and the default does not act, clicked or by Enter, while a
+  "Components"), and the default does not act, clicked or by Enter, while a
   field of the dialog holds one; elsewhere Enter presses the default,
   also on a checkbox, which only a click or Space checks and clears; Esc
   and closing the window cancel, closing it as its Close or Cancel button

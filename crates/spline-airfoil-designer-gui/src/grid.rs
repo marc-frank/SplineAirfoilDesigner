@@ -1,9 +1,9 @@
 //! The table of runs the log (Fitting) and the list of the mixes (Mixing)
-//! share, with the table of Logbook section 8.6: heads that sort, filter,
-//! move and hide their columns, the filter field with its tokens, rows
-//! pinned at the left and scrolled both ways, the same pivoted (the
-//! Columns view, [`columns`]), the selection with the pointer and the keys,
-//! and the rows copied as text.
+//! share, with the table of the design language (Components: Table): heads that
+//! sort, filter, move and hide their columns, the filter field with its tokens,
+//! rows pinned at the left and scrolled both ways, the same pivoted (the
+//! Columns view, [`columns`]), the selection with the pointer and the keys, and
+//! the rows copied as text.
 //!
 //! A view says which columns there are ([`Spec`]), makes the rows
 //! ([`List`]) and says what one looks like beside its cells ([`Look`]); a
@@ -45,8 +45,8 @@ pub(crate) const HEAD: f32 = size::HEAD_HEIGHT;
 pub(crate) const HEAD_EXTRA: f32 = 2.0 * size::CELL_PADDING + size::CONTROL_GAP + size::SORT_TRIANGLE + size::FUNNEL_BOX;
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// How far in from a column's right edge its numbers and its head end
-/// (one right edge for both, Logbook section 7.4): left of the funnel's
-/// box, which never covers the head.
+/// (one right edge for both; design language, The log: Heads): left of the
+/// funnel's box, which never covers the head.
 const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
 
 /// What a row is known by.
@@ -112,7 +112,7 @@ pub(crate) struct Texts {
 
 impl Spec {
     /// The table's keyboard focus: its rows hold it, and by default
-    /// (Logbook section 7.4, Keys).
+    /// (design language, The log: Keys).
     pub fn focus(&self) -> egui::Id {
         egui::Id::unique((self.id, "table_focus"))
     }
@@ -417,7 +417,7 @@ impl<R: RowKey> Grid<R> {
         inside
     }
 
-    /// The table holds the keys by default (Logbook section 7.4, Keys):
+    /// The table holds the keys by default (design language, The log: Keys):
     /// takes them where nothing has them, and no menu is open (it has them).
     pub fn take_free_keys(&self, ui: &Ui) {
         let free = ui.memory(|m| m.focused().is_none()) && self.popup.is_none() && !self.keys_elsewhere && !egui::Popup::is_any_open(ui.ctx());
@@ -1343,13 +1343,12 @@ impl<R: RowKey> Grid<R> {
         true
     }
 
-    /// The column popup (Logbook section 7.4): 300 wide under its head. A
-    /// header with the column's name, Sort up, Sort down and Clear filter;
-    /// the condition, focused, with its syntax under it; Keep matching and
-    /// Add matching; "All values" with its count; the values with theirs.
-    /// `airfoil` gives the profile beside an airfoil's name. Whether the
-    /// filters or the sort changed. Its values are counted first
-    /// ([`Self::popup_asks`]).
+    /// The column popup (design language, The log): 300 wide under its head. A
+    /// header with the column's name, Sort up, Sort down and Clear filter; the
+    /// condition, focused, with its syntax under it; Keep matching and Add
+    /// matching; "All values" with its count; the values with theirs. `airfoil`
+    /// gives the profile beside an airfoil's name. Whether the filters or the
+    /// sort changed. Its values are counted first ([`Self::popup_asks`]).
     pub fn show_popup(&mut self, ctx: &egui::Context, p: &Palette, mut airfoil: impl FnMut(AirfoilKey) -> Option<Outline>) -> bool {
         let Some(popup) = &self.popup else { return false };
         let Some((_, _, values)) = popup.values.clone() else { return false };
@@ -2142,7 +2141,7 @@ pub(crate) fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<Str
 }
 
 /// The fill of a row (or a run's column in the Columns view): selected wins over hover,
-/// which wins over the band of its three (Logbook section 7.4, Rows).
+/// which wins over the band of its three (design language, The log: Rows).
 pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
     if selected {
         Some(p.selected)

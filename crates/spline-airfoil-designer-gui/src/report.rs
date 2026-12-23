@@ -163,9 +163,9 @@ pub const REVERT: &str = "Revert";
 #[cfg(test)]
 pub const REVERT_TIP: &str = "Revert this run to its original coordinates";
 
-/// A notice of the shown run (Logbook 7.3 item 5): a problem in Reading
-/// text after an alert bar, and its actions as secondary buttons. It
-/// belongs to the run and cannot be closed.
+/// A notice of the shown run (design language, Notices and adjustment notes): a
+/// problem in Reading text after an alert bar, and its actions as secondary
+/// buttons. It belongs to the run and cannot be closed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
     /// What the lines over the notices in the Report tab say as well: said
@@ -841,11 +841,11 @@ impl App {
         own.filter(|a| matches!(a, Attention::Failed | Attention::Cancelled)).or(missed).or(own)
     }
 
-    /// The notices of the shown fit (Logbook 7.3 item 5), each with the
-    /// fixes known to work: a tolerance below the data's rounding (Use
-    /// Auto tolerance, where the fit meets it), a tolerance missed (Show the
-    /// point, Use the next 1-2-5 step the fit meets as the tolerance, never
-    /// below the rounding), a cancelled fit (Fit again).
+    /// The notices of the shown fit (design language, Notices and adjustment
+    /// notes), each with the fixes known to work: a tolerance below the data's
+    /// rounding (Use Auto tolerance, where the fit meets it), a tolerance
+    /// missed (Show the point, Use the next 1-2-5 step the fit meets as the
+    /// tolerance, never below the rounding), a cancelled fit (Fit again).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -1188,7 +1188,8 @@ impl App {
         }
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
-            // offered (section 11): the column only says what it is for.
+            // offered (design language, The frame): the column only says what it
+            // is for.
             let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", count(self.projects.runs().len()))]) } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }

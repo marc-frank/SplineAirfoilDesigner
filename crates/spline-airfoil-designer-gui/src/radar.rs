@@ -1,7 +1,7 @@
-//! The radar chart of a mix's weights (docs/design-language.md, section 6,
-//! "Radar chart"): one spoke an airfoil, spoke 0 at the top and the others
-//! clockwise, each weight a point along its spoke. The weights are never
-//! negative and sum to 1.
+//! The radar chart of a mix's weights (design language, Components: Radar
+//! chart): one spoke an airfoil, spoke 0 at the top and the others clockwise,
+//! each weight a point along its spoke. The weights are never negative and sum
+//! to 1.
 //!
 //! The chart is warped radially, `r = w^p` with `p = ln 2 / ln n`, so the
 //! equal share `1/n` stands at half the radius whatever `n` is (two spokes

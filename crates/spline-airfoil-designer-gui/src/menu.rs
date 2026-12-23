@@ -1,8 +1,8 @@
-//! The menus (Logbook 8.8): the bar's, their submenus, the context menus
-//! and the drop-downs that hold a menu. A menu is a value, a [`Menu`]: its
-//! items in order, each with its text, its key, whether it is checked, why
-//! it is not available and what it does. [`Menu::show`] measures and draws
-//! them and gives back what the item chosen does.
+//! The menus (design language, Menus): the bar's, their submenus, the context
+//! menus and the drop-downs that hold a menu. A menu is a value, a [`Menu`]:
+//! its items in order, each with its text, its key, whether it is checked, why
+//! it is not available and what it does. [`Menu::show`] measures and draws them
+//! and gives back what the item chosen does.
 
 use std::borrow::Cow;
 
@@ -178,10 +178,10 @@ pub(crate) fn style() -> egui::style::StyleModifier {
     })
 }
 
-/// The columns of a menu (Logbook 8.8): a check column of 16 at the left,
-/// the text after it, the shortcuts right-aligned at one shared edge at
-/// least 32 from the longest text, in pencil; a submenu's chevron at the
-/// right, in the shortcut column. Items are 26 tall.
+/// The columns of a menu (design language, Menus): a check column of 16 at the
+/// left, the text after it, the shortcuts right-aligned at one shared edge at
+/// least 32 from the longest text, in pencil; a submenu's chevron at the right,
+/// in the shortcut column. Items are 26 tall.
 struct Columns {
     width: f32,
 }

@@ -1,16 +1,15 @@
-//! Comparing runs (explorer design, section 21). The compared runs are the
-//! selected rows other than the shown run that hold a fit of the shown
-//! run's airfoil: runs, and searches through the fit they ended on; where
-//! that fit's own row is selected too, it is that one run. At
-//! most three are drawn beside the shown run, the three nearest its row in
-//! the log (on a tie the one above; with no run shown the first three);
-//! selecting is comparing, so there is no command of its own, and "Stop
-//! comparing" (Esc) selects the shown run alone. While a fit runs the
-//! selected runs of its airfoil stay drawn behind the live curve (of
-//! several airfoils fitted, the one being fitted), of more than three
-//! those nearest the run shown before it. With several rows selected the
-//! report names them and the runs compared over the shown run's report
-//! ([`App::selection_line`]).
+//! Comparing runs (design language, Plot items: Compared runs). The compared
+//! runs are the selected rows other than the shown run that hold a fit of the
+//! shown run's airfoil: runs, and searches through the fit they ended on; where
+//! that fit's own row is selected too, it is that one run. At most three are
+//! drawn beside the shown run, the three nearest its row in the log (on a tie
+//! the one above; with no run shown the first three); selecting is comparing,
+//! so there is no command of its own, and "Stop comparing" (Esc) selects the
+//! shown run alone. While a fit runs the selected runs of its airfoil stay
+//! drawn behind the live curve (of several airfoils fitted, the one being
+//! fitted), of more than three those nearest the run shown before it. With
+//! several rows selected the report names them and the runs compared over the
+//! shown run's report ([`App::selection_line`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};

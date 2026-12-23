@@ -1,9 +1,9 @@
-//! The trace (Logbook, section 6): a recorder strip under the profile, as
-//! wide as it, that unrolls the outline from the upper trailing edge round
-//! the nose to the lower trailing edge on the comb's own station measure.
-//! The deviation channel plots how far each data point lies from the
-//! curve, the curvature channel how the curve bends; the station axis
-//! under them names the sides, which zoom the trace to them.
+//! The trace (design language, The trace): a recorder strip under the profile,
+//! as wide as it, that unrolls the outline from the upper trailing edge round
+//! the nose to the lower trailing edge on the comb's own station measure. The
+//! deviation channel plots how far each data point lies from the curve, the
+//! curvature channel how the curve bends; the station axis under them names the
+//! sides, which zoom the trace to them.
 //!
 //! It reads what the profile already holds: the data, the curves on
 //! screen (a finished fit's, or a running fit's last step) and their foot
@@ -130,7 +130,7 @@ impl Channel {
 /// The channels a sheet `sheet` tall shows of those `wanted` (top to
 /// bottom), each with its height: all of them at 64, 52 or 48 as the sheet
 /// allows, else the one last chosen at 48 while the sheet is at least 280,
-/// else none (section 5).
+/// else none (design language, The trace: Heights).
 pub fn channels(sheet: f32, wanted: &[Channel], last: Channel) -> Vec<(Channel, f32)> {
     if wanted.is_empty() {
         return vec![];

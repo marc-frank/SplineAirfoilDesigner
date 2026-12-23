@@ -2,7 +2,8 @@
 //! a line in its side's colour with its number, and between them a chip
 //! per junction with the continuity the next fit gives it. A chip opens a
 //! popover that sets the junction apart or back to Continuity. The chain
-//! always holds one valid entry per junction (Logbook, section 7.1).
+//! always holds one valid entry per junction (design language, The junction
+//! chain).
 //!
 //! Its lines are a diagram of the curve's sections, so like the plots it
 //! draws in sky and earth: the colour says which section is which side.

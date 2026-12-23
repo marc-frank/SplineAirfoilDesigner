@@ -311,10 +311,10 @@ pub struct Axes<'a> {
     /// Pixels an automatic range keeps around the data for its largest
     /// marker (0.7072 of its outer width, as pyqtgraph pads a scatter).
     pub marker_pad: f32,
-    /// The profile's frame (section 7.2 of the design): the sheet itself
-    /// with no box, fixed gutters, one level of ticks pointing out with a
-    /// label each, the axis titles written level in the left gutter, and
-    /// 16 points round the data when it autoscales.
+    /// The profile's frame (design language, Plot items): the sheet itself with
+    /// no box, fixed gutters, one level of ticks pointing out with a label
+    /// each, the axis titles written level in the left gutter, and 16 points
+    /// round the data when it autoscales.
     pub profile: bool,
     /// The key of a framed chart: it stands in the band above the plot
     /// area, so it never covers the data.
@@ -575,8 +575,9 @@ pub(crate) fn times_text(ratio: f64) -> String {
     if ratio >= 10.0 { format!("{ratio:.0}") } else { number(ratio, ".2g") }
 }
 
-/// The profile's frame in `outer`: its gutters off (section 7.2), the
-/// left one `left` wide (as its y labels need, [`MainPlot::left_gutter`]).
+/// The profile's frame in `outer`: its gutters off (design language, Plot
+/// items), the left one `left` wide (as its y labels need,
+/// [`MainPlot::left_gutter`]).
 pub fn profile_frame(outer: Rect, left: f32) -> Rect {
     let [_, right, bottom, top] = size::PROFILE_GUTTER;
     Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
@@ -1285,8 +1286,9 @@ pub struct WorstPoint {
     pub callout: String,
 }
 
-/// A compared run (explorer section 21): another selected run of the
-/// shown run's airfoil, drawn beside it on the profile and in the trace.
+/// A compared run (design language, Plot items: Compared runs): another
+/// selected run of the shown run's airfoil, drawn beside it on the profile and
+/// in the trace.
 #[derive(Debug, Clone, Default)]
 pub struct ComparedRun {
     /// "run 9410", "run 9410, cancelled".
@@ -1419,7 +1421,7 @@ impl Drawn {
 }
 
 /// The main plot, the profile: the data, the fit and its overlays, drawn
-/// in the order of section 7.2 of the design.
+/// in the design language's order (Plot items: Drawing order).
 pub struct MainPlot {
     pub view: View,
     /// Draw the fitted curve.
@@ -2090,7 +2092,7 @@ impl MainPlot {
         self.drawn = drawn;
     }
 
-    /// The layers, back to front (section 7.2 of the design).
+    /// The layers, back to front (design language, Plot items: Drawing order).
     fn paint(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, zoomed: bool) -> Drawn {
         let scale = f64::from(c.transform.dpos_dvalue_x().abs() as f32).max(f64::MIN_POSITIVE);
         let mut drawn = Drawn { transform: Some(c.transform), scale, ..Drawn::default() };

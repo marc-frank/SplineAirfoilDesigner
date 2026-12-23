@@ -1,8 +1,8 @@
 //! Every key of the window, grouped by where it works: the Keyboard
-//! shortcuts window (Help > Keyboard shortcuts, F1; Logbook section 7.7).
-//! Action descriptions come from `locales/en/main.ftl` via `i18n`; the
-//! keys are written here in English and shown in the active language's
-//! key names ([`key_text`]).
+//! shortcuts window (Help > Keyboard shortcuts, F1; design language, Dialogs).
+//! Action descriptions come from `locales/en/main.ftl` via `i18n`; the keys are
+//! written here in English and shown in the active language's key names
+//! ([`key_text`]).
 
 use crate::i18n;
 

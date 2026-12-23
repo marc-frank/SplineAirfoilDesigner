@@ -1,8 +1,8 @@
-//! The airfoils' profiles drawn small in the log (Logbook section 7.4):
-//! each airfoil's own outline as large as its 64 x 18 box holds, drawn
-//! 1.5 times as tall as true, so the shape reads and no outline is ever
-//! cut, however thick or broken. A broken file stands out before any
-//! number is read: a spike, a doubled outline, an open trailing edge.
+//! The airfoils' profiles drawn small in the log (design language, The log:
+//! Profiles): each airfoil's own outline as large as its 64 x 18 box holds,
+//! drawn 1.5 times as tall as true, so the shape reads and no outline is ever
+//! cut, however thick or broken. A broken file stands out before any number is
+//! read: a spike, a doubled outline, an open trailing edge.
 //!
 //! Each outline is simplified once (Ramer-Douglas-Peucker, to a third of a
 //! point) and kept, so a row draws one line of a few dozen points at most.
