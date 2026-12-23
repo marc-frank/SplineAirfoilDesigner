@@ -256,9 +256,9 @@ impl App {
     /// for all airfoils and for the selection, each showing what all of
     /// them have (none chosen where they differ).
     pub(crate) fn align_button(&mut self, ui: &mut Ui, p: &Palette) {
-        let ready = !self.projects.airfoils().is_empty() && !self.fitting();
-        let icon = widgets::named_icon_button(ui, p, Glyph::Align, ready, i18n::s("actions-align-name"), i18n::s("actions-align-icon-tip"));
-        if !ready {
+        let why = self.align_why_not(Scope::All);
+        let icon = widgets::named_icon_button(ui, p, Glyph::Align, why.is_none(), i18n::s("actions-align-name"), why.unwrap_or(i18n::s("actions-align-icon-tip")));
+        if why.is_some() {
             egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(&icon));
             return;
         }

@@ -1059,8 +1059,10 @@ const COPIED_SHOWN: f64 = 1.5;
 /// The button that copies the content of the block it stands in: a flat
 /// glyph of two sheets, at the right end of the block's header row and
 /// not a worded button under the block. After `mark_copied` it shows a
-/// check for a moment: the answer where it was asked.
-pub fn copy_button(ui: &mut Ui, p: &Palette, enabled: bool, tooltip: &str) -> Response {
+/// check for a moment: the answer where it was asked. Not available where
+/// there is a `why_not`, which its tooltip then says.
+pub fn copy_button(ui: &mut Ui, p: &Palette, why_not: Option<&str>, tooltip: &str) -> Response {
+    let enabled = why_not.is_none();
     let now = ui.input(|i| i.time);
     // The id the button gets.
     let left = ui.ctx().data(|d| d.get_temp::<f64>(ui.next_auto_id())).map(|at| COPIED_SHOWN - (now - at)).filter(|left| enabled && *left > 0.0);
@@ -1069,7 +1071,7 @@ pub fn copy_button(ui: &mut Ui, p: &Palette, enabled: bool, tooltip: &str) -> Re
     }
     // Without a text: named for assistive tools by what it does.
     let (glyph, name) = if left.is_some() { (Glyph::Copied, "window-copied") } else { (Glyph::Copy, "window-copy") };
-    icon_button(ui, p, glyph, IconLook::action(enabled), crate::i18n::s(name), tooltip)
+    icon_button(ui, p, glyph, IconLook::action(enabled), crate::i18n::s(name), why_not.unwrap_or(tooltip))
 }
 
 /// The copy button `button` copied: it shows so for a moment.

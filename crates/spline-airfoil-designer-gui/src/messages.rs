@@ -278,9 +278,9 @@ impl App {
                         self.messages.errors_only = errors_only;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let any = self.messages.shown(self.messages.errors_only).next().is_some();
-                        let tip = crate::i18n::s("msg-copy-tip");
-                        let button = widgets::copy_button(ui, p, any, tip);
+                        let none = self.messages.shown(self.messages.errors_only).next().is_none();
+                        let why = none.then(|| nothing_listed(self.messages.errors_only));
+                        let button = widgets::copy_button(ui, p, why, crate::i18n::s("msg-copy-tip"));
                         if button.clicked() {
                             copy = Some(button);
                         }
@@ -290,7 +290,7 @@ impl App {
                 ui.painter().hline(list.x_range(), list.top() - 0.5, egui::Stroke::new(1.0, p.rule));
                 let errors_only = self.messages.errors_only;
                 if self.messages.shown(errors_only).next().is_none() {
-                    let hint = crate::i18n::s(if errors_only { "msg-no-errors" } else { "msg-empty" });
+                    let hint = nothing_listed(errors_only);
                     let (rect, response) = ui.allocate_exact_size(list.size(), Sense::hover());
                     crate::plots::centred_hint(ui.painter(), rect, hint, p.pencil, size::INSET);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));
@@ -322,6 +322,12 @@ impl App {
             self.messages.set_open(false);
         }
     }
+}
+
+/// What the list says in place of messages where it has none, which is also
+/// why there is nothing to copy.
+fn nothing_listed(errors_only: bool) -> &'static str {
+    crate::i18n::s(if errors_only { "msg-no-errors" } else { "msg-empty" })
 }
 
 /// A message of the log: its time in pencil, its glyph, its text (ink for

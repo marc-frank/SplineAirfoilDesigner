@@ -11046,7 +11046,7 @@ fn every_control_shows_the_keys_as_a_field_does() {
             w::continuity_matrix(ui, &p, matrix, (2, true), [true, true], 200.0, &|_, _| String::new());
             w::flat_icon_button(ui, &p, Glyph::Copy, "Flat");
             w::named_icon_button(ui, &p, Glyph::Copy, true, "Named", "Named");
-            w::copy_button(ui, &p, true, "Copy");
+            w::copy_button(ui, &p, None, "Copy");
             w::named_icon_toggle(ui, &p, Glyph::Filter, true, false, "Invert", "Invert");
             w::popover_icon_button(ui, &p, Glyph::Messages, true, false, 0.0, "Popover", "Popover");
             w::token(ui, &p, "deviation", false, "");
@@ -20602,7 +20602,7 @@ fn every_icon_button_shows_the_pointer_alike() {
         ui.horizontal(|ui| {
             w::flat_icon_button(ui, &p, Glyph::Cross, "Flat");
             w::named_icon_button(ui, &p, Glyph::Delete, true, "Named", "Tip");
-            w::copy_button(ui, &p, true, "Tip");
+            w::copy_button(ui, &p, None, "Tip");
             w::named_icon_toggle(ui, &p, Glyph::InvertFilter, true, false, "Toggle", "Tip");
             w::popover_icon_button(ui, &p, Glyph::Messages, true, false, 0.0, "Popover", "Tip");
         });

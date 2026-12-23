@@ -581,7 +581,8 @@ impl App {
         // (The list is made anew of the filters as it is asked for next.)
         let asked = grid::bar(self, |app| &mut app.mix.grid, &mut row, &p, bar, |app, ui| {
             let picked = app.picked_mixes();
-            let copy = widgets::copy_button(ui, &p, !picked.is_empty(), i18n::s("mixing-copy-tip"));
+            let why = Command::Copy.why_not(app);
+            let copy = widgets::copy_button(ui, &p, why.as_deref(), i18n::s("mixing-copy-tip"));
             if copy.clicked() && app.copy_mixes(ui.ctx(), &picked.iter().copied().collect()) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }

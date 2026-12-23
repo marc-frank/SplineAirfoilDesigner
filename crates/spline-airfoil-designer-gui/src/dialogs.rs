@@ -2259,7 +2259,7 @@ fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
     let copy = egui::Rect::from_center_size(egui::pos2(right - size::CONTROL_HEIGHT / 2.0, line.center().y), egui::Vec2::splat(size::CONTROL_HEIGHT));
     // What it copies, as the tooltip says it: the name and the version.
     let tip = i18n::tf("dialogs-copy-version", &[("text", text.as_str().into())]);
-    let copied = widgets::on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
+    let copied = widgets::on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, None, &tip));
     widgets::answers_enter(ui, &copied);
     if copied.clicked() && app.copied(ui.ctx(), text, i18n::s("dialogs-copied-version")) {
         widgets::mark_copied(ui.ctx(), &copied);
