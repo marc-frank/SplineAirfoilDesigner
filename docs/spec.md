@@ -673,6 +673,8 @@ An optimizer's result is a `RawResult`: the control points and knots of every se
 
 [Rust: the settings are plain structs, not checked when they are made (a sweep's step is the sidebar's settings with the step's values, 19.13). `run_optimization` checks both first, as 5.4 and 5.5 say (`SplineConfig::validated`, `OptimizationConfig::validated`) and as saving does before it writes a run (15.8), and fails with the check's error. Settings it refuses are not fitted, also where the airfoil would let them be: two sections at C3 and degree 2 at a sharp nose, whose junction is joined with G0 (5.4), fail with `C3 continuity requires degree >= 3, got 2`. So no fit is made with settings that no save could write.]
 
+[Rust: a fit has at most 3,000 control points, all sections together (`MOST_CONTROL_POINTS`): its memory grows with their square. More are refused before the fit starts: `{count} control points in all sections together are more than a fit can have: at most 3000.`]
+
 [Rust: both optimizers fit a chain made from the airfoil's seams (4.2), whatever `split_at_corners` says (it only cuts the airfoil). Junctions: VarPro `seam_specs(airfoil.cut.seams)` (5.4), after `ValueError("Expected {airfoil.split.sections - 1} continuity entries, got {len(junction_specs())}.")` when those differ; Direct LSQ order 0 at a corner, else the order of `continuity`, parametric. `need_s` = 5.2 for the orders at the ends of section `s`. Control points for a count `n`: a section with a corner at an end gets `min(max(n, need_s), max(need_s, len_s - 1))`, the others `n` (so sections can differ; Direct LSQ then has one knot vector per section). A section with a corner at an end and `len_s < need_s + 1` points is fitted to `smoothest_through(points_s, need_s + 1)` (4.5) in place of its points; `error` is then of the airfoil's own points only, and the search's deviations too. At a junction inserted between two points (4.2) both sections are fitted to end on the inserted point (`AirfoilData::joined_sections`), as on a shared one: pinned there with fixed junctions, and with fitted junctions a point of the data like the others, which holds the junction between the two points it is inserted between (left out, the fitted junction of a symmetric outline has optima either side of its axis and the order of the points picks one: NACA 0012 of 81 points a side without its nose point, at G3 with 7, 9 or 10 control points 1.8e-1, 5.5e-2 and 3.2e-2 off its mirror image in the control points, with the point 7.9e-12, 7.5e-6 and 7.2e-10; a Bezier curve of degree 6 to 15, 3.3e-3 to 1.8e-1 off, with the point 7.1e-7 at most). It is not the airfoil's either, so `error` and the search's deviations leave it out alike; the fit minimises its distance with the others'. The error of every live update (11.1) is of the airfoil's own points as well, so the convergence chart ends on the run's RMS: the library's progress (8.8) gives each data point's chain parameter, and where the chain has points that are not the airfoil's the RMS is taken of the others (it reported the library's RMS over all of the chain's points, and with a fitted inserted junction its last value was not the run's). The search of 11.3 runs the count from `max_s need_s` to the smallest `len_s - 1` among the sections without a corner (when all have one: the largest `max(need_s, len_s - 1)`), and raises its too-few-points error only for a section without a corner. A fit of the search is the single run of the largest control-point count of its sections.]
 
 ### 11.3 VarPro LM
@@ -1248,7 +1250,7 @@ On the desktop every program error (a panic), of any thread, is added to `crash.
 
 ## 19. Graphical user interface
 
-An egui window (`crates/spline-airfoil-designer-gui`), on the desktop and in the browser. [design-language.md](design-language.md) and `theme.rs` say how it looks: its layout, colours, sizes, type, glyphs, plot marks and the parts of its dialogs. This section says what it does. Where the two name the same thing differently, the design language holds. Section numbers missing here belonged to parts only the Python version had. `UNLIMITED = 2³¹ - 1` is the maximum of integer fields without a limit; floating fields without a limit use +∞.
+An egui window (`crates/spline-airfoil-designer-gui`), on the desktop and in the browser. [design-language.md](design-language.md) and `theme.rs` say how it looks: its layout, colours, sizes, type, glyphs, plot marks and the parts of its dialogs. This section says what it does. Where the two name the same thing differently, the design language holds. Section numbers missing here belonged to parts only the Python version had. The degree, the control points and the sections are at most 10,000 [Rust: Python took up to `2³¹ - 1`, more than memory holds]; floating fields without a limit use +∞.
 
 ### 19.1 Window
 
@@ -1302,10 +1304,10 @@ An airfoil is called by its file, `filename or name or "Airfoil"`: a file is nam
 | Goal | `Goal` | choice | `Fixed count`, `Tolerance` | Fixed count |
 | | `Target` | choice | `Max deviation`, `RMS deviation` | Max deviation |
 | | `Max deviation`, or `RMS deviation` by Target | number, and below it the check box `Auto` | `1e-9 .. +∞`, in chords (12.3 [Rust]) | `1e-5`, Auto checked |
-| Curve | `Degree` | whole number with sweep | 1 .. UNLIMITED | 5 |
-| | `Control points` (`Start count` in tolerance goal) | whole number with sweep | 2 .. UNLIMITED | 10 |
+| Curve | `Degree` | whole number with sweep | 1 .. 10,000 | 5 |
+| | `Control points` (`Start count` in tolerance goal) | whole number with sweep | 2 .. 10,000 | 10 |
 | | `Bézier` | check box `Single span` | | off |
-| | `Sections` | whole number with sweep | 1 .. UNLIMITED, for each airfoil at most `max(1, N - 1)` | 2 |
+| | `Sections` | whole number with sweep | 1 .. 10,000, for each airfoil at most `max(1, N - 1)` | 2 |
 | | `Continuity` | matrix of the order and the kind | `G0..G3` (geometric) over `C0..C3` (parametric) | C3 |
 | | `Per junction` | a chip a junction | each `G0..G3`, `C0..C3` or as Continuity | as Continuity |
 | | `Corners` | check box `Join with G0` | | checked |

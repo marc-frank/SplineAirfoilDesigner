@@ -11171,16 +11171,16 @@ fn a_junction_on_a_corner_shows_g0() {
     assert_eq!(tip(&h), "Junction at the nose: G3, as Continuity");
 }
 
-/// A chain of thousands of junctions (no airfoil, so the section count has
-/// no bound) draws as quickly as one of a few: only the chips that fit are
-/// laid out.
+/// A chain of thousands of junctions (no airfoil, so its points do not
+/// bound the section count) draws as quickly as one of a few: only the
+/// chips that fit are laid out.
 #[test]
 fn a_long_junction_chain_draws_quickly() {
     let mut h = harness();
     h.run_steps(2);
-    h.state_mut().settings.sections.value.set(20000);
+    h.state_mut().settings.sections.value.set(10_000);
     h.run_steps(3);
-    assert_eq!(h.state().settings.sections.value.value, 20000);
+    assert_eq!(h.state().settings.sections.value.value, 10_000);
     let mut fastest = f64::INFINITY;
     for _ in 0..3 {
         let start = std::time::Instant::now();
@@ -24252,8 +24252,11 @@ fn a_sweep_of_too_many_fits_is_refused_and_one_within_the_limit_counted_once() {
     assert_eq!(crate::perf::count("sweep_fits"), 0, "counted before");
     assert_eq!(h.state().comparison.plan.as_ref().map(|p| p.planned.len()), Some(5000));
     let too_many = "The sweep has more than 10,000 combinations: narrow its range";
-    // (The largest is what a field makes of any longer number.)
-    for end in [10_011, i32::MAX as usize] {
+    // Several axes count together: with 2 and 3 sections there are twice as
+    // many. (The largest is what a field makes of any longer number.)
+    h.state_mut().settings.sections.toggle(true);
+    h.state_mut().settings.sections.end.set(3);
+    for end in [5011, usize::MAX] {
         h.state_mut().settings.control_points.end.set(end);
         h.run_steps(3);
         assert_eq!(h.state().plan_line(), too_many, "to {end}");
@@ -24267,10 +24270,8 @@ fn a_sweep_of_too_many_fits_is_refused_and_one_within_the_limit_counted_once() {
         assert!(!h.state().fitting() && h.state().projects.runs().len() == runs);
         assert_eq!(h.state().status, too_many);
     }
-    // Several axes count together; the limit itself is allowed.
+    // The limit itself is allowed.
     h.state_mut().settings.control_points.end.set(5010);
-    h.state_mut().settings.sections.toggle(true);
-    h.state_mut().settings.sections.end.set(3);
     h.run_steps(3);
     assert_eq!(h.state().settings.sweep_too_many(), None, "two times 5000");
     h.state_mut().settings.sections.end.set(4);

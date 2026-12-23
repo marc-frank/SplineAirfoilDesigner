@@ -240,6 +240,7 @@ core-chain-continuity-entries = Expected { $expected ->
     [one] { $expected } continuity entry
    *[other] { $expected } continuity entries
 }, got { $got }.
+core-chain-too-many-control-points = { $count } control points in all sections together are more than a fit can have: at most { $most }.
 core-search-tolerance-positive = Tolerance must be positive.
 core-search-section-too-short = Section { $section } has { $points } points, too few for its end conditions: they need { $count } control points, so at least { $least } points.
 core-search-bezier-too-few = The sections have too few points for Bézier curves that meet their end conditions.

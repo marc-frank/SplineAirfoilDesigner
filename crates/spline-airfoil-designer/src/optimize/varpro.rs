@@ -126,7 +126,7 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
 fn fixed_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationConfig, relay: &mut Relay) -> Result<RawResult> {
     let before = relay.evaluations;
     let mut steps = Steps { relay, chain, degree };
-    let result = bspline_varpro::fit(&chain.sections, &chain.counts(count), degree, &fit_options(chain, options), &mut steps)?;
+    let result = bspline_varpro::fit(&chain.sections, &chain.counts_to_fit(count)?, degree, &fit_options(chain, options), &mut steps)?;
     Ok(raw(chain, result, relay.evaluations - before))
 }
 

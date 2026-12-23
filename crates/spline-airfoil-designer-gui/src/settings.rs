@@ -10,8 +10,9 @@ use spline_airfoil_designer::models::{
 use spline_airfoil_designer::project::Run;
 use spline_airfoil_designer::Result;
 
-/// Maximum of integer fields without a limit.
-pub const UNLIMITED: usize = i32::MAX as usize;
+/// The largest degree, control point count and section count: more than any
+/// airfoil needs, and few enough to list a junction each and to fit.
+pub const LARGEST_COUNT: usize = 10_000;
 
 /// The most combinations of a sweep, those it leaves out counted: few
 /// enough to list and to draw. The message that refuses more
@@ -278,9 +279,9 @@ impl Default for Settings {
         };
         let mut s = Settings {
             choices,
-            sections: IntSweep::new(c.num_sections, 1, UNLIMITED),
-            degree: IntSweep::new(c.degree, 1, UNLIMITED),
-            control_points: IntSweep::new(c.num_control_points, 2, UNLIMITED),
+            sections: IntSweep::new(c.num_sections, 1, LARGEST_COUNT),
+            degree: IntSweep::new(c.degree, 1, LARGEST_COUNT),
+            control_points: IntSweep::new(c.num_control_points, 2, LARGEST_COUNT),
             smoothing: FloatSweep::new(o.smoothing_weight, o.smoothing_weight),
         };
         s.optimizer_changed();
@@ -353,7 +354,7 @@ impl Values {
         let d = &defaults.choices;
         let get = |key: &str| json.get(key);
         let flag = |key: &str, default: bool| get(key).and_then(serde_json::Value::as_bool).unwrap_or(default);
-        let count = |key: &str, default: usize| get(key).and_then(serde_json::Value::as_u64).map_or(default, |v| v.min(UNLIMITED as u64) as usize);
+        let count = |key: &str, default: usize| get(key).and_then(serde_json::Value::as_u64).map_or(default, |v| v.min(LARGEST_COUNT as u64) as usize);
         let float = |key: &str, default: f64, ok: fn(f64) -> bool| get(key).and_then(serde_json::Value::as_f64).filter(|v| ok(*v)).unwrap_or(default);
         let text = |key: &str| get(key).and_then(serde_json::Value::as_str);
         let continuity = Junction { order: count("continuity", d.continuity.order).min(3), geometric: flag("geometric", d.continuity.geometric) };
@@ -1522,6 +1523,21 @@ mod tests {
         assert_eq!((Axis::ControlPoints.name(), Axis::ControlPoints.column()), ("Kontrollpunkte", "Control points"));
     }
 
+    /// A degree or count of any length typed into its field is one the
+    /// settings can list and fit, with no airfoil open too: 9999999999
+    /// sections were taken as 2147483647, a list of gigabytes of junctions
+    /// (review finding 880).
+    #[test]
+    fn a_count_has_a_largest_value() {
+        let mut s = Settings::default();
+        for field in [&mut s.degree, &mut s.control_points, &mut s.sections] {
+            field.value.set(9_999_999_999);
+            assert_eq!(field.value.value, LARGEST_COUNT);
+        }
+        s.keep_curve_valid(Change::Other);
+        assert_eq!((s.junction_specs().len(), s.per_junction.len()), (LARGEST_COUNT - 1, LARGEST_COUNT - 1));
+    }
+
     /// The combinations of a sweep are counted without listing them, as
     /// many as it lists, and an end of any size makes no list of its
     /// length (review finding 438).
@@ -1552,13 +1568,15 @@ mod tests {
         for sweep in sweeps {
             let mut s = Settings::default();
             s.control_points.toggle(true);
+            s.smoothing.toggle(true);
+            s.smoothing.end = 1.0;
             sweep(&mut s).toggle(true);
             // The rules lift the end's limit, as beside a fixed count.
             s.settle(&Settings::default());
             let before = s.clone();
-            sweep(&mut s).end.set(UNLIMITED);
+            sweep(&mut s).end.set(usize::MAX);
             s.settle(&before);
-            assert_eq!(sweep(&mut s).end.value, UNLIMITED);
+            assert_eq!(sweep(&mut s).end.value, LARGEST_COUNT);
             assert!(s.sweep_too_many().is_some());
         }
         // The most sections there are to list.
