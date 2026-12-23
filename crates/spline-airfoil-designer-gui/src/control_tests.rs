@@ -516,6 +516,22 @@ fn every_dropdowns_list_looks_the_same() {
     assert!(!h.state().explorer.chart && !h.state().explorer.grid.columns_view, "the rows");
 }
 
+/// The longest item of a dropdown keeps a gap before the chevron when it
+/// is the one shown. Review finding 389.
+#[test]
+fn a_dropdowns_longest_item_keeps_off_its_chevron() {
+    let mut h = charted();
+    h.set_size(egui::vec2(911.0, 700.0));
+    h.run_steps(4);
+    h.state_mut().set_log_view(1);
+    h.run_steps(4);
+    let combo = axis(&h, "Log view");
+    let (text, at, _) = painted(&h, combo).pop().expect("its value");
+    assert!(!text.ends_with('…'), "{text}");
+    let chevron = combo.right() - size::CELL_PADDING - size::GLYPH;
+    assert!(at.right() + size::CONTROL_GAP <= chevron + 0.5, "{text} ends at {} before the chevron at {chevron}", at.right());
+}
+
 /// The recent files of the empty window say the end of their folders,
 /// which tells files of one name apart, cut from the left at a separator.
 /// Review finding 370.

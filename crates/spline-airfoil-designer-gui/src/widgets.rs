@@ -2285,7 +2285,7 @@ fn list_item(ui: &mut Ui, p: &Palette, current: bool, text: &str, note: Option<&
 /// A dropdown with a name for assistive tools: that of the label drawn
 /// beside it. One without a tooltip has no other name. It looks like a
 /// field: the field fill, a rule border with an edge at the bottom, its
-/// value in Base ink and an 8-point chevron at the right, which points by
+/// value in Base ink and a chevron at the right, which points by
 /// where egui places the list, below or above where there is no room
 /// ([`Glyph::drop_down`]).
 #[allow(clippy::too_many_arguments)]
@@ -2323,7 +2323,7 @@ pub fn noted_combo(
     let dropdown = Dropdown {
         name,
         value: items.get(current).copied().unwrap_or(""),
-        // As wide as the longest item, its padding and the chevron.
+        // As wide as the longest item and the room around it.
         width: if width > 0.0 { width } else { combo_width(ui, items) },
         tooltip,
         estimate: combo_estimate(items.len(), ui.spacing().combo_height),
