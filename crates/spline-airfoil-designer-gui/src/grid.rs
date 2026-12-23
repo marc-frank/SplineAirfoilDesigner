@@ -24,7 +24,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::{grouped, tab_row};
+use spline_airfoil_designer::formatting::{grouped, number, tab_row};
 use spline_airfoil_designer::project::AirfoilKey;
 
 use crate::i18n;
@@ -1210,7 +1210,7 @@ impl<R: RowKey> Grid<R> {
     /// removes the last token.
     pub fn filter_field(&mut self, ui: &mut Ui, p: &Palette) -> bool {
         let mut changed = false;
-        let tip = i18n::s(self.spec.texts.filter_tip);
+        let tip = i18n::tf(self.spec.texts.filter_tip, &[("number", number(9.5, ".1f").into())]);
         let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
         let before = self.filters.text.clone();
         let (edit, cleared) = widgets::clearable_field(ui, p, &format!("{}_filter", self.spec.id), &mut self.filters.text, width, i18n::s(self.spec.texts.filter_hint));

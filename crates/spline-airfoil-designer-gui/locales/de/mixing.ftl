@@ -143,10 +143,11 @@ mixing-status-copied =
     } kopiert
 # Der Filter der Liste wie der des Laufprotokolls (runlog-filter-hint, log-filter-field-tip) und seine Marken.
 mixing-filter-hint = Mischungen filtern: Wörter oder ein Vergleich wie >12 (maximale Dicke in %)
+# $number: eine Zahl mit dem Dezimalzeichen, das der Filter liest.
 mixing-filter-tip =
     Mischungen über alle Spalten filtern, zusätzlich zu den aktiven Spaltenfiltern.
     Jedes Wort muss passen. Text passt auch auf Wortteile (etwa einen Teil des Namens eines gemischten Profils).
-    Vergleiche filtern die maximale Dicke in % (>12, <=9,5); =spitz findet nur Zellen mit genau diesem Inhalt.
+    Vergleiche filtern die maximale Dicke in % (>12, <={ $number }); =spitz findet nur Zellen mit genau diesem Inhalt.
     Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus auf das Filterfeld).
 mixing-invert-tip = Filter umkehren: die Mischungen anzeigen, auf die er nicht passt
 mixing-token-not-tip = Zeigt die Mischungen, auf die die Filter nicht passen

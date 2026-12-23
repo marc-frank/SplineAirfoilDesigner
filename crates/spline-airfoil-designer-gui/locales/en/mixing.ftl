@@ -139,10 +139,11 @@ mixing-status-copied =
     }
 # The list's filter, as the log's (runlog-filter-hint, log-filter-field-tip), and its tokens.
 mixing-filter-hint = Filter mixes: words, or a comparison such as >12 (max thickness in %)
+# $number: a number with the decimal sign the filter reads.
 mixing-filter-tip =
     Filter mixes across all columns plus active column filters.
     Every word must match. Text matches substrings (such as part of the name of an airfoil mixed).
-    Comparisons filter the max thickness in % (>12, <=9.5); =sharp matches an exact cell.
+    Comparisons filter the max thickness in % (>12, <={ $number }); =sharp matches an exact cell.
     Press Enter to apply and return to the table (Ctrl+F or / focuses the filter).
 mixing-invert-tip = Invert the filter: show the mixes it does not match
 mixing-token-not-tip = Showing the mixes the filters do not match
