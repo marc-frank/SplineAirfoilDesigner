@@ -504,3 +504,35 @@ fn closed_airfoils_are_compared_in_the_columns_view() {
     let blank = (0..table.differs.len()).filter(|&c| blank(c) && c != crate::runs::RUN_COLUMN);
     assert!(blank.clone().count() > 0 && blank.clone().all(|c| !table.differs[c]), "blank cells say no difference");
 }
+
+/// The sentence of an empty table is written whole or not at all, and so is
+/// the button that clears the filters, however low the log is. Review
+/// finding 382.
+#[test]
+fn a_low_empty_log_cuts_no_sentence() {
+    use crate::theme::size;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for filtered in [false, true] {
+        if filtered {
+            h.state_mut().explorer.grid.filters.text = "no such airfoil".into();
+            h.state_mut().filters_changed();
+        }
+        let mut written = 0;
+        for more in (0..100).step_by(3) {
+            h.state_mut().log_height = Some(size::LOG_FIXED + size::ROW_HEIGHT + more as f32);
+            h.run_steps(3);
+            let table = h.state().explorer.grid.table_rect;
+            let below = table.top() + size::HEAD_HEIGHT;
+            for (shape, clip) in leaves(&h.output().shapes) {
+                let egui::Shape::Text(t) = shape else { continue };
+                let at = text_rect(t);
+                if !table.contains(at.center()) || at.center().y < below || !(t.galley.text().contains("fit") || t.galley.text().contains("filter")) {
+                    continue;
+                }
+                written += 1;
+                assert!(clip.y_range().contains(at.top()) && clip.y_range().contains(at.bottom()), "{:?} at {at:?} is cut at {clip:?}", t.galley.text());
+            }
+        }
+        assert!(written > 0, "with room the sentence is there, filtered: {filtered}");
+    }
+}
