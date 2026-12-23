@@ -32,17 +32,16 @@ runlog-search-name = Suche { $search }
 
 ## Läufe löschen und wiederherstellen
 
-# Was Bearbeiten > Wiederherstellen zurückholt.
-runlog-restored-words-airfoil = gelöschtes Profil { $name }
-runlog-restored-words-runs = { $runs ->
-        [one] { $runs } gelöschten Lauf
-       *[other] { $runs } gelöschte Läufe
-    }
-# Dasselbe als Menüeintrag, mit Zugriffstaste.
+# Der Menüeintrag Bearbeiten > Wiederherstellen, mit Zugriffstaste: was er zurückholt.
 runlog-restore-airfoil-menu = &Gelöschtes Profil { $name } wiederherstellen
+runlog-restore-airfoils-menu = { $airfoils } &gelöschte Profile wiederherstellen
 runlog-restore-runs-menu = { $runs ->
         [one] { $runs } &gelöschten Lauf wiederherstellen
        *[other] { $runs } &gelöschte Läufe wiederherstellen
+    }
+runlog-restore-searches-menu = { $searches ->
+        [one] { $searches } &gelöschte Toleranzsuche wiederherstellen
+       *[other] { $searches } &gelöschte Toleranzsuchen wiederherstellen
     }
 # Was das Entfernen von Profilen mitnimmt, im Akkusativ innerhalb eines
 # Satzes ($what ist der Name des Profils oder runlog-removal-airfoils).
@@ -111,7 +110,20 @@ runlog-either-both = { $runs ->
        *[other] { $searches } Toleranzsuchen
     } werden in beiden Fällen gelöscht.
 runlog-removed = { $what } aus dem Projekt entfernt. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-runlog-deleted-runs = { $runs } Läufe gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+# Was gelöscht wurde ($what: runlog-taken-runs und runlog-removal-other-searches)
+# und was wiederhergestellt wurde (das, oder ein Profil mit dem, was es
+# mitnahm).
+runlog-deleted = { $what } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-restored = { $what } wiederhergestellt
+# Nach der Zeile darüber ($status), wo die Namen gespeicherter Mischungen vergeben waren: die Namen, die sie jetzt haben.
+runlog-restored-renamed = { $status }. Umbenannt in { $names }, da { $count ->
+        [one] ein anderes Profil den alten Namen hat
+       *[other] andere Profile die alten Namen haben
+    }
+runlog-taken-runs = { $runs ->
+        [one] { $runs } Lauf
+       *[other] { $runs } Läufe
+    }
 # Ein Lauf oder eine Suche mit ihren Läufen, mit Nummer und Name des Profils.
 runlog-deleted-run = Lauf { $number } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 runlog-deleted-search = { $runs ->
@@ -119,26 +131,6 @@ runlog-deleted-search = { $runs ->
         [one] Suche { $number } und ihr Lauf { $run }
        *[other] Suche { $number } und ihre { $runs } Läufe
     } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-runlog-deleted-runs-searches = { $runs ->
-        [one] { $runs } Lauf
-       *[other] { $runs } Läufe
-    } und { $searches ->
-        [one] { $searches } Toleranzsuche
-       *[other] { $searches } Toleranzsuchen
-    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-runlog-restored-airfoil = { $runs ->
-        [one] { $name } und seinen Lauf wiederhergestellt
-       *[other] { $name } und seine { $runs } Läufe wiederhergestellt
-    }
-# Nach der Zeile darüber ($status), wo die Namen gespeicherter Mischungen vergeben waren: die Namen, die sie jetzt haben.
-runlog-restored-renamed = { $status }. Umbenannt in { $names }, da { $count ->
-        [one] ein anderes Profil den alten Namen hat
-       *[other] andere Profile die alten Namen haben
-    }
-runlog-restored-runs = { $runs ->
-        [one] { $runs } Lauf
-       *[other] { $runs } Läufe
-    } wiederhergestellt
 
 ## Läufe laden und anzeigen
 

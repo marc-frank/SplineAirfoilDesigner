@@ -76,23 +76,33 @@ pub struct Deleted {
 }
 
 impl Deleted {
-    /// What restoring it brings back, as Edit > Restore names it: "3
-    /// deleted runs", or "deleted naca4415" for an airfoil without runs.
-    #[cfg(test)]
-    pub(crate) fn restored_words(&self) -> String {
-        match (self.runs.len(), self.airfoils.first()) {
-            (0, Some(a)) => i18n::tf("runlog-restored-words-airfoil", &[("name", a.outline.display_name().into())]),
-            (k, _) => i18n::tf("runlog-restored-words-runs", &[("runs", k.into())]),
-        }
+    /// What it took away, as the status of the deletion and that of its
+    /// restoring say it: "naca0012 and its 2 runs" with airfoils
+    /// ([`Removal::words`]), "3 runs and 1 tolerance search" without.
+    fn words(&self) -> String {
+        let (k, n) = (self.runs.len(), self.searches.len());
+        let Some(first) = self.airfoils.first() else {
+            let runs = (k > 0).then(|| i18n::tf("runlog-taken-runs", &[("runs", k.into())]));
+            let searches = (n > 0).then(|| i18n::tf("runlog-removal-other-searches", &[("searches", n.into())]));
+            return i18n::and_list(&[runs, searches].into_iter().flatten().collect::<Vec<_>>());
+        };
+        let airfoils: BTreeSet<AirfoilKey> = self.airfoils.iter().map(|a| a.key).collect();
+        let own_runs = self.runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
+        let other_searches = self.searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
+        let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs, other_runs: k - own_runs, other_searches, ..Removal::default() };
+        removal.words(first.outline.display_name())
     }
 
     /// Edit > Restore's item for it, its access key marked ("Restore 3
     /// &deleted runs"), the name's own `&` doubled: one message a
-    /// language, so the key falls on the right word.
+    /// language, so the key falls on the right word. Without runs it says
+    /// the airfoils, or the searches.
     pub(crate) fn restore_label(&self) -> String {
-        match (self.runs.len(), self.airfoils.first()) {
-            (0, Some(a)) => i18n::tf("runlog-restore-airfoil-menu", &[("name", a.outline.display_name().replace('&', "&&").into())]),
-            (k, _) => i18n::tf("runlog-restore-runs-menu", &[("runs", k.into())]),
+        match (self.runs.len(), &self.airfoils[..], self.searches.len()) {
+            (0, [a], _) => i18n::tf("runlog-restore-airfoil-menu", &[("name", a.outline.display_name().replace('&', "&&").into())]),
+            (0, [], n) if n > 0 => i18n::tf("runlog-restore-searches-menu", &[("searches", n.into())]),
+            (0, [_, ..], _) => i18n::tf("runlog-restore-airfoils-menu", &[("airfoils", self.airfoils.len().into())]),
+            (k, ..) => i18n::tf("runlog-restore-runs-menu", &[("runs", k.into())]),
         }
     }
 
@@ -1395,23 +1405,14 @@ impl App {
         if removed.is_empty() {
             return;
         }
-        let (k, n, a) = (removed.runs.len(), removed.searches.len(), removed.airfoils.len());
-        let first_name = removed.airfoils.first().map(|a| a.outline.display_name().to_string());
+        let id = if removed.airfoils.is_empty() { "runlog-deleted" } else { "runlog-removed" };
+        let said = match one {
+            Some(one) if removed.airfoils.is_empty() => one.said("runlog-deleted-run", "runlog-deleted-search"),
+            _ => i18n::tf(id, &[("what", removed.words().into())]),
+        };
         self.projects.deleted.push(removed);
         self.rows_taken_out();
-        if a > 0 {
-            let batch = self.projects.deleted.last().expect("pushed above");
-            let own = batch.runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
-            let other_searches = batch.searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
-            let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs: own, other_runs: k - own, other_searches, ..Removal::default() };
-            let words = removal.words(&first_name.unwrap_or_default());
-            return self.set_status(i18n::tf("runlog-removed", &[("what", words.into())]));
-        }
-        self.set_status(match (one, n) {
-            (Some(one), _) => one.said("runlog-deleted-run", "runlog-deleted-search"),
-            (None, 0) => i18n::tf("runlog-deleted-runs", &[("runs", k.into())]),
-            (None, n) => i18n::tf("runlog-deleted-runs-searches", &[("runs", k.into()), ("searches", n.into())]),
-        });
+        self.set_status(said);
     }
 
     /// What follows runs, and airfoils with them, taken out of the project
@@ -1474,20 +1475,21 @@ impl App {
     /// has by now takes a free one.
     pub fn restore_deleted_runs(&mut self) {
         let (Some(batch), Some(file)) = (self.projects.deleted.pop(), self.projects.file.as_mut()) else { return };
-        let k = batch.runs.len();
+        // The comma that closes "naca0012 and its run, and 1 other run," in
+        // the removal's sentence has nothing after it here.
+        let mut status = i18n::tf("runlog-restored", &[("what", batch.words().trim_end_matches(',').into())]);
         self.projects.selected.clear();
-        let airfoil = batch.airfoils.first().map(|a| (a.key, a.outline.display_name().to_string()));
         let airfoils: Vec<AirfoilKey> = batch.airfoils.iter().map(|a| a.key).collect();
         for airfoil in batch.airfoils {
             insert_by(&mut file.airfoils, airfoil, |a| a.key);
         }
-        let restored: BTreeSet<u32> = batch.searches.iter().map(|s| s.number).collect();
+        let searches: BTreeSet<u32> = batch.searches.iter().map(|s| s.number).collect();
         for search in batch.searches {
             self.projects.selected.insert(Row::Search(search.number));
             insert_by(&mut file.searches, search, |s| s.number);
         }
         for run in batch.runs {
-            if !run.search.is_some_and(|s| restored.contains(&s)) {
+            if !run.search.is_some_and(|s| searches.contains(&s)) {
                 self.projects.selected.insert(Row::Run(run.number));
             }
             insert_by(&mut file.runs, run, |r| r.number);
@@ -1509,21 +1511,15 @@ impl App {
         self.drop_unlisted();
         self.explorer.forget_points();
         self.refresh_comparison();
-        match airfoil {
+        match airfoils.first() {
             // A removed airfoil is back on screen.
-            Some((key, name)) => {
-                self.switch_airfoil(key);
-                let mut status = i18n::tf("runlog-restored-airfoil", &[("name", name.into()), ("runs", k.into())]);
-                if !named.is_empty() {
-                    status = i18n::tf("runlog-restored-renamed", &[("status", status.into()), ("names", i18n::and_list(&named).into()), ("count", i18n::count(named.len()))]);
-                }
-                self.set_status(status);
-            }
-            None => {
-                self.show_restored();
-                self.set_status(i18n::tf("runlog-restored-runs", &[("runs", k.into())]));
-            }
+            Some(&key) => self.switch_airfoil(key),
+            None => self.show_restored(),
         }
+        if !named.is_empty() {
+            status = i18n::tf("runlog-restored-renamed", &[("status", status.into()), ("names", i18n::and_list(&named).into()), ("count", i18n::count(named.len()))]);
+        }
+        self.set_status(status);
     }
 
     /// Restored rows, selected where the log lists them, are shown as rows
@@ -2042,7 +2038,6 @@ mod i18n_tests {
         let three = Deleted::default();
         {
             let _en = ThreadLocale::new(Locale::En);
-            assert_eq!(three.restored_words(), "0 deleted runs");
             assert_eq!(three.restore_label(), "Restore 0 &deleted runs");
         }
         let _de = ThreadLocale::new(Locale::De);
