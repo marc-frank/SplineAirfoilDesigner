@@ -47,6 +47,10 @@ pub struct Projects {
     /// Set anew ([`Self::touch`]) with every change to the airfoils, runs
     /// and searches: what was made from them is out of date when it differs.
     pub stamp: u64,
+    /// Set anew with [`Self::stamp`], and where only shapes the background
+    /// measuring took came to the runs ([`Self::shapes_measured`]), which
+    /// the list of the mixes shows and the log does not.
+    pub shapes: u64,
     /// Set anew ([`Self::changed`]) with every change that makes the
     /// project unsaved. Unlike [`Self::stamp`], the measures the background
     /// measuring hands the project leave it, as they do not make the
@@ -200,6 +204,12 @@ impl Projects {
     /// Says that the airfoils, runs or searches changed.
     pub fn touch(&mut self) {
         self.stamp = next_stamp();
+        self.shapes = self.stamp;
+    }
+
+    /// Says that runs got the shapes they lacked, and nothing else.
+    pub fn shapes_measured(&mut self) {
+        self.shapes = next_stamp();
     }
 
     /// Says that the airfoils, runs or searches changed in a way the

@@ -1550,7 +1550,8 @@ fn the_mixing_view_keeps_the_rules() {
     // values are labels of the toolkit's (selectable), not painted text.
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some(), "the weight field named");
     let facts = h.state_mut().current_mix().unwrap().unwrap().facts.clone();
-    let (t, x) = facts.thickness.unwrap();
+    let maxima = facts.shape.maxima.unwrap();
+    let (t, x) = (maxima.max_thickness, maxima.max_thickness_x);
     let number = |v: f64| spline_airfoil_designer::formatting::number(100.0 * v, ".1f");
     let thickness = format!("{}% at {}% chord", number(t), number(x));
     assert!(h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(thickness.as_str())), "{thickness} a label of its own");
@@ -3415,6 +3416,52 @@ fn undo_and_redo_step_through_the_mix() {
     assert!(!h.state().undo_text().contains("naca"));
 }
 
+/// The list of the mixes and the tooltip of an airfoil mixed say the
+/// measures the run's report holds, as the report column does; of a run
+/// whose report lacks them (an older file's) the list has blank cells until
+/// the background measuring has given them to it (review finding 498).
+#[test]
+fn the_list_and_the_rows_say_the_measures_of_the_reports() {
+    use spline_airfoil_designer::analysis::Report;
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    for key in &keys[..2] {
+        assert!(h.state_mut().choose_airfoil(*key));
+    }
+    let (number, _) = stored(&mut h);
+    let edit = |h: &mut Harness<'static, App>, number: u32, change: fn(&mut Report)| {
+        let projects = &mut h.state_mut().projects;
+        let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+        change(std::sync::Arc::make_mut(run).result.report.as_mut().unwrap());
+        projects.touch();
+        h.run_steps(2);
+    };
+    let list = |h: &Harness<'static, App>| texts_in(h, h.state().regions.log.unwrap()).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let set = |r: &mut Report| {
+        r.shape.as_mut().unwrap().max_thickness = 0.345;
+        r.fairness.as_mut().unwrap().leading_edge_radius = Some(0.0777);
+    };
+    let measured = list(&h);
+    edit(&mut h, number, set);
+    let said = list(&h);
+    assert!(["34.5%", "0.0777"].iter().all(|t| said.iter().any(|s| s == t)), "{said:?}");
+    // Its first airfoil's fit.
+    let fit = h.state().mix_fit(0).unwrap();
+    edit(&mut h, fit, set);
+    let name = rect_of(&h, "naca2412").center();
+    let tip = tooltips_at(&mut h, name).join("\n");
+    assert!(tip.contains("Max thickness 34.5%") && tip.contains("0.0777"), "{tip}");
+    h.input_mut().events.push(egui::Event::PointerGone);
+    // As a file written before they were measured has them.
+    edit(&mut h, number, |r| (r.shape, r.shape_measured, r.fairness) = (None, false, None));
+    let said = list(&h);
+    assert!(said.contains(&number.to_string()) && !said.iter().any(|t| t.ends_with('%')), "blank: {said:?}");
+    h.state_mut().start_measuring();
+    crate::test_support::wait_measured(&mut h);
+    h.run_steps(2);
+    assert_eq!(list(&h), measured, "as the mix was stored with them");
+}
+
 /// The values of a row of the table, as its labels say them.
 fn says(h: &Harness<'static, App>, text: &str) -> bool {
     h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(text))
@@ -3422,13 +3469,11 @@ fn says(h: &Harness<'static, App>, text: &str) -> bool {
 
 /// The list of the mixes says what each is made of, where it is thickest
 /// and most cambered, and its leading-edge radius; the name of an airfoil
-/// mixed says the same of its fit on hover. A fit is measured while the
-/// frame has time left, and once.
+/// mixed says the same of its fit on hover.
 #[test]
 fn the_list_says_what_each_mix_is_and_measures() {
     use spline_airfoil_designer::bspline_varpro::airfoil::{leading_edge_radius, thickness_and_camber};
     use spline_airfoil_designer::formatting::number;
-    use std::time::Duration;
     let (mut h, keys) = three_airfoils();
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
@@ -3438,13 +3483,8 @@ fn the_list_says_what_each_mix_is_and_measures() {
     for key in &keys[..2] {
         assert!(h.state_mut().choose_airfoil(*key));
     }
-    h.state_mut().current_mix();
-    assert_eq!(h.state_mut().mixed_shape(0, &mut Duration::default()), None, "no time left");
-    let mut left = Duration::from_nanos(1);
-    assert!(h.state_mut().mixed_shape(0, &mut left).is_some());
-    assert!(left.is_zero(), "one fit at least, then no more");
-    let shape = h.state_mut().mixed_shape(0, &mut left).expect("measured already");
-    assert_eq!(shape.lines().len(), 5);
+    let shape = crate::mixing::Shape::of_run(h.state().projects.run(h.state().mix_fit(0).unwrap()).unwrap());
+    assert_eq!(shape.unwrap().lines().len(), 5);
     // Three mixes: the newest first.
     for (k, weight) in [0.2, 0.45, 0.7].into_iter().enumerate() {
         if k > 0 {
@@ -6199,8 +6239,8 @@ fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
     }
 }
 
-/// A mix that comes on the sheet is measured before the list of the mixes
-/// decides whether its filters hide it: one a numeric condition lets
+/// A mix that comes on the sheet has its measures, which are its report's,
+/// when the list of the mixes decides whether its filters hide it: one a numeric condition lets
 /// through keeps the filter, one an inverted condition rules out clears it
 /// (review finding 143).
 #[test]

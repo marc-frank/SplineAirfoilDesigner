@@ -12,14 +12,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
 use eframe::egui::{self, Align, Key, Layout, Rect, Ui, Vec2};
 use spline_airfoil_designer::formatting::decimal_point;
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
 use crate::app::{App, Command};
-use crate::grid::{self, row_popup, Cells, Draw, LaidTable, List, MadeOf, Look, Move, RunInset, Spec, Texts, Values};
+use crate::grid::{self, row_popup, Cells, Draw, LaidTable, List, Look, Move, RunInset, Spec, Texts, Values};
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
@@ -28,10 +27,6 @@ use crate::profiles::Outline;
 use crate::runs::{Cell, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::{size, Glyph};
 use crate::widgets;
-
-/// How long a frame measures mixes at most (one at least): the others'
-/// values come in over the next frames.
-const MEASURING: Duration = Duration::from_millis(8);
 
 /// A row of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -103,7 +98,8 @@ pub(crate) static MIXES: Spec = Spec {
 /// What the list is made from beside its filters.
 #[derive(PartialEq)]
 struct ListKey {
-    stamp: u64,
+    /// [`Projects::shapes`](crate::explorer::Projects::shapes).
+    shapes: u64,
     /// The draft's name, and what it is mixed of so far.
     draft: Option<(String, Vec<String>)>,
     sort: (usize, bool),
@@ -121,8 +117,6 @@ pub(crate) struct MixList {
     /// The mixes the filters leave, and those of the project.
     shown: usize,
     total: usize,
-    /// Mixes are not measured yet.
-    waiting: bool,
 }
 
 impl std::ops::Deref for MixList {
@@ -134,12 +128,11 @@ impl std::ops::Deref for MixList {
 }
 
 /// What a stored mix's cells were made of: its run, held weakly (the same
-/// allocation is the same content), its name, and whether it was measured.
+/// allocation is the same content, its report's measures too) and its name.
 /// With them its airfoil, whose profile a column filter's values show.
 pub(crate) struct Source {
     run: Weak<Run>,
     name: String,
-    measured: bool,
     airfoil: AirfoilKey,
 }
 
@@ -147,16 +140,15 @@ pub(crate) struct Source {
 struct Made<'a> {
     run: &'a Arc<Run>,
     name: &'a str,
-    measured: bool,
 }
 
 impl grid::MadeOf<Source> for Made<'_> {
     fn is(&self, source: &Source) -> bool {
-        source.run.as_ptr() == Arc::as_ptr(self.run) && source.name == self.name && source.measured == self.measured
+        source.run.as_ptr() == Arc::as_ptr(self.run) && source.name == self.name
     }
 
     fn source(&self) -> Source {
-        Source { run: Arc::downgrade(self.run), name: self.name.to_string(), measured: self.measured, airfoil: self.run.airfoil }
+        Source { run: Arc::downgrade(self.run), name: self.name.to_string(), airfoil: self.run.airfoil }
     }
 }
 
@@ -224,35 +216,29 @@ impl App {
     }
 
     /// The list: the draft while there is one, then the mixes the filters
-    /// leave, as sorted. Mixes not measured yet are, while the frame has
-    /// time `left` for it, and mix `first` whatever time is left.
-    pub(crate) fn mix_list(&mut self, mut left: Duration, first: Option<u32>) -> Rc<MixList> {
+    /// leave, as sorted. What a mix measures is its report's; one that
+    /// lacks some has blank cells until the background measuring has given
+    /// them to the project ([`App::tick_measuring`]).
+    pub(crate) fn mix_list(&mut self) -> Rc<MixList> {
         let draft = self.mix.entry.is_none().then(|| {
             let made = if self.mix.chosen.is_empty() { vec![i18n::t("mixing-state-empty")] } else { self.mix_composition() };
             (self.mix_name(), made)
         });
         let written = (decimal_point(), i18n::active());
         let grid = &self.mix.grid;
-        let key = ListKey { stamp: self.projects.stamp, draft, sort: grid.sort, written };
+        let key = ListKey { shapes: self.projects.shapes, draft, sort: grid.sort, written };
         let holds = |l: &MixList| l.key == key && l.filters == *grid.filters_listed(&l.filters);
-        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l) && (!l.waiting || (left.is_zero() && first.is_none()))) {
+        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l)) {
             return list.clone();
         }
         let filters = grid.filters.clone();
         self.mix.cells.keep_as_written();
         let stored = self.stored_mixes();
-        let mut waiting = false;
         for (number, name) in &stored {
             let Some(run) = self.projects.run_arc(*number).cloned() else { continue };
-            let made = |measured| Made { run: &run, name, measured };
-            if self.mix.cells.get(*number).is_some_and(|kept| made(true).is(&kept.source)) {
-                continue;
-            }
-            let mut unlimited = Duration::MAX;
-            let shape = self.run_shape(&run, if first == Some(*number) { &mut unlimited } else { &mut left });
-            waiting |= shape.is_none();
+            let shape = Shape::of_run(&run);
             let of = || (Cell::Int(i64::from(*number)), number.to_string());
-            self.mix.cells.of(*number, made(shape.is_some()), || {
+            self.mix.cells.of(*number, Made { run: &run, name }, || {
                 cells_of(of(), name, shape.as_ref(), &composition(run.mix.as_deref().unwrap_or_default()).join(", "))
             });
         }
@@ -277,7 +263,7 @@ impl App {
         }
         let drafted = key.draft.is_some();
         let list = List::new(&MIXES, rows, mix.grid.column_tokens(&values), |row| *row != MixRow::Draft);
-        let list = Rc::new(MixList { key, filters, list, shown, total: stored.len(), waiting });
+        let list = Rc::new(MixList { key, filters, list, shown, total: stored.len() });
         mix.list = Some(list.clone());
         // Mixes that are gone are selected no more.
         let some = !mix.selected.is_empty();
@@ -290,17 +276,15 @@ impl App {
 
     /// The list ([`Self::mix_list`]), its selection following the sheet:
     /// another mix there is selected alone and brought into view; filters
-    /// that hide it are cleared. That is decided on its measures, which a
-    /// filter may ask for: not measured yet, it is first.
-    fn listed_mixes(&mut self, left: Duration) -> Rc<MixList> {
+    /// that hide it are cleared.
+    fn listed_mixes(&mut self) -> Rc<MixList> {
         let shown = self.mix_row_shown();
         let another = self.mix.row_shown.replace(shown) != Some(shown);
-        let judged = another && self.mix.grid.filters.is_set();
-        let mut list = self.mix_list(left, shown.number().filter(|_| judged));
+        let mut list = self.mix_list();
         if another {
-            if judged && !list.places.contains_key(&shown) {
+            if self.mix.grid.filters.is_set() && !list.places.contains_key(&shown) {
                 self.mix.grid.filters.clear();
-                list = self.mix_list(Duration::ZERO, None);
+                list = self.mix_list();
             }
             self.mix.selected = BTreeSet::from([shown]);
             (self.mix.grid.current, self.mix.grid.anchor) = (Some(shown), Some(shown));
@@ -344,7 +328,7 @@ impl App {
     /// The selected mixes the list shows, in its order: what the bar's
     /// actions, the Edit menu's and Delete are for.
     pub(crate) fn picked_mixes(&mut self) -> Vec<MixRow> {
-        let list = self.listed_mixes(Duration::ZERO);
+        let list = self.listed_mixes();
         list.order.iter().copied().filter(|row| self.mix.selected.contains(row)).collect()
     }
 
@@ -362,7 +346,7 @@ impl App {
     /// or the next over it; where the filters hide them all, the newest.
     pub(crate) fn mix_after(&mut self, gone: &[u32]) -> Option<u32> {
         let shown = self.mix_row_shown();
-        let list = self.mix_list(Duration::ZERO, None);
+        let list = self.mix_list();
         let stays = |row: &MixRow| row.number().filter(|n| !gone.contains(n));
         let listed = list.places.get(&shown).and_then(|&at| {
             let (over, under) = list.order.split_at(at);
@@ -393,7 +377,7 @@ impl App {
     /// columns shown, then a line a mix, tab separated. True when something
     /// was copied.
     pub(crate) fn copy_mixes(&mut self, ctx: &egui::Context, rows: &BTreeSet<MixRow>) -> bool {
-        let list = self.listed_mixes(Duration::ZERO);
+        let list = self.listed_mixes();
         let Some((text, copied)) = self.mix.grid.text_of(&list, rows) else { return false };
         self.copied(ctx, text, i18n::tf("mixing-status-copied", &[("count", copied.len().into())]))
     }
@@ -417,13 +401,10 @@ impl App {
         }
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         ui.painter().rect_filled(bar, 0.0, p.frame);
-        let list = self.listed_mixes(Duration::ZERO);
+        let list = self.listed_mixes();
         self.mixes_bar(ui, bar, &list);
         // As the bar's buttons left them.
-        let list = self.listed_mixes(MEASURING);
-        if list.waiting {
-            ui.ctx().request_repaint();
-        }
+        let list = self.listed_mixes();
         let below = Rect::from_min_max(egui::pos2(rect.left(), bar.bottom()), rect.max);
         if below.height() < 1.0 {
             return;
@@ -632,9 +613,7 @@ impl App {
 
     /// The drop-down of a column's filter, while it is open.
     pub(crate) fn mix_column_popup(&mut self, ctx: &egui::Context) {
-        // Counted again once all of them are measured.
-        let waiting = self.mix.list.as_ref().is_some_and(|l| l.waiting);
-        let stamp = self.projects.stamp.wrapping_mul(2) + u64::from(waiting);
+        let stamp = self.projects.shapes;
         if let Some(column) = self.mix.grid.popup_asks(stamp) {
             let others = self.mix.grid.matcher(Some(column));
             let mut values = Values::of(column, &self.mix.grid.filters);

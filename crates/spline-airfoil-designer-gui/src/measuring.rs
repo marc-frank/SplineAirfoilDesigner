@@ -9,16 +9,16 @@
 //! again (`FairnessReport::version`), and the import of formats 1 and 2, and the reading of format 3.0, leave out
 //! the curvature measures and the shape, which they took otherwise
 //! ([`spline_airfoil_designer::project`]'s import and format 3's reader).
-//! The log sorts and filters by them, so they are measured once the project
-//! is open (from its third frame, so its first are drawn as fast as
-//! without), without holding the window: first the curvature measures of
-//! every run that lacks them or has older ones (a few milliseconds a run),
-//! then the shapes (some 15). Each pass's measures go into the
-//! project when the pass ends, and every few seconds during the long one,
-//! so the log is rebuilt a few times at most. They do not make the project
-//! unsaved: a save keeps them, else the next opening measures them again.
-//! The report of a run shown meanwhile measures what it lacks itself
-//! (crate::report).
+//! The log and the list of the mixes sort and filter by them, so they are
+//! measured once the project is open (from its third frame, so its first
+//! are drawn as fast as without), without holding the window: first the
+//! curvature measures of every run that lacks them or has older ones (a few
+//! milliseconds a run), then the shapes (some 15). Each pass's measures go
+//! into the project when the pass ends, and every few seconds during the
+//! long one, so the log is rebuilt a few times at most. They do not make
+//! the project unsaved: a save keeps them, else the next opening measures
+//! them again. The report of a run shown meanwhile measures what it lacks
+//! itself (crate::report).
 //!
 //! The measuring works on copies of what it measures (each run's curve and
 //! report), not on the project's runs: those stay the project's alone, so

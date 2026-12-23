@@ -17747,7 +17747,7 @@ fn a_table_that_holds_copies_no_filter() {
     h.run_steps(3);
     let list = h.state().mix.list.clone().expect("the list");
     let app = h.state_mut();
-    let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&list, &app.mix_list(Duration::ZERO, None))));
+    let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&list, &app.mix_list())));
     assert!(copied < 1000, "{copied} allocations for a list that holds");
 }
 

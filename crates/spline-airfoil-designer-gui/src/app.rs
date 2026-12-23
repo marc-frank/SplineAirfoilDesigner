@@ -2136,7 +2136,11 @@ impl App {
                 // not among its columns, and a run that took only its shape
                 // keeps its row's cells.
                 let mut moved = Vec::new();
-                curvature = measuring.adopt(measured, &mut file.runs, aside, &mut moved).curvature;
+                let took = measuring.adopt(measured, &mut file.runs, aside, &mut moved);
+                curvature = took.curvature;
+                if took.shape {
+                    projects.shapes_measured();
+                }
                 if curvature {
                     projects.touch();
                 }
