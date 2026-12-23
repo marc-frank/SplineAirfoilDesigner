@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use crate::app::App;
@@ -100,6 +101,23 @@ pub(crate) fn painted_text_shapes<'a, S>(h: &'a Harness<'_, S>) -> impl Iterator
 /// Where a painted text stands.
 pub(crate) fn text_rect(t: &egui::epaint::TextShape) -> egui::Rect {
     t.galley.rect.translate(t.pos.to_vec2())
+}
+
+/// The layers of popups, menus and windows over the window.
+pub(crate) fn popup_layers(h: &Harness<'static, App>) -> Vec<egui::LayerId> {
+    h.ctx.memory(|m| m.areas().visible_layer_ids()).into_iter().filter(|l| !matches!(l.order, egui::Order::Background | egui::Order::Tooltip)).collect()
+}
+
+/// The control labelled `label` of the popup or menu that is open, None
+/// where it has none: a control of the window behind it, which may have the
+/// same name, is not it.
+pub(crate) fn menu_item<'a>(h: &'a Harness<'static, App>, label: &'a str) -> Option<egui_kittest::Node<'a>> {
+    let popups = popup_layers(h);
+    let inside: Vec<_> = h.ctx.viewport(|v| {
+        let layers = v.this_pass.widgets.layers().filter(|(layer, _)| popups.contains(layer));
+        layers.flat_map(|(_, controls)| controls).map(|w| w.id.accesskit_id()).collect()
+    });
+    h.query_all_by_label(label).find(|n| inside.contains(&n.accesskit_node().locate().0))
 }
 
 /// A new NACA airfoil of `points` points a side, fitted with the settings

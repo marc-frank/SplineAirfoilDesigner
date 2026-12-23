@@ -12,7 +12,7 @@ use crate::app::{App, Command};
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
 use crate::mixing::Mode;
-use crate::test_support::{cancelled, right_click_at, start_held_fit};
+use crate::test_support::{cancelled, menu_item, right_click_at, start_held_fit};
 use crate::ui_tests::{answer, click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -533,7 +533,7 @@ fn runs_a_restore_or_a_project_change_hides_are_not_selected() {
 
 /// Whether the item `label` of the open menu is available.
 pub(crate) fn available(h: &Harness<'static, App>, label: &str) -> bool {
-    let node = h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap_or_else(|| panic!("no item {label:?}"));
+    let node = menu_item(h, label).unwrap_or_else(|| panic!("no item {label:?}"));
     !node.accesskit_node().is_disabled()
 }
 

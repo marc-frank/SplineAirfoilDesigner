@@ -42,6 +42,7 @@ use egui_kittest::Harness;
 
 use crate::app::App;
 use crate::i18n;
+use crate::test_support::popup_layers;
 
 /// Words that stay as they are in every language: proper names, format
 /// and unit names, symbols. A word left outside the markers that is one of
@@ -455,11 +456,6 @@ struct Target {
     enabled: bool,
     at: egui::Pos2,
     name: String,
-}
-
-/// The layers of popups, menus and windows over the window.
-fn popup_layers(h: &Harness<'static, App>) -> Vec<egui::LayerId> {
-    h.ctx.memory(|m| m.areas().visible_layer_ids()).into_iter().filter(|l| !matches!(l.order, egui::Order::Background | egui::Order::Tooltip)).collect()
 }
 
 /// The controls of the last frame in the layers `keep` takes: those that

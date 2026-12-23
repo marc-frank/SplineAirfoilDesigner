@@ -19,7 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{drop_file, fit_new_naca, leaves, painted_text_shapes, press_right, start_held_fit, text_rect, wheel_event};
+use crate::test_support::{drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, start_held_fit, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
@@ -415,11 +415,10 @@ fn click_row(h: &mut Harness<'static, App>, row: MixRow, button: egui::PointerBu
     h.run_steps(3);
 }
 
-/// Clicks `item` of the menu of stored mix `number`'s row, the last of the
-/// nodes of that name.
+/// Clicks `item` of the menu of stored mix `number`'s row.
 fn row_menu(h: &mut Harness<'static, App>, number: u32, item: &str) {
     click_row(h, MixRow::Stored(number), egui::PointerButton::Secondary, egui::Modifiers::NONE);
-    h.query_all_by_role_and_label(Role::Button, item).last().unwrap_or_else(|| panic!("no {item:?}")).click();
+    menu_item(h, item).unwrap_or_else(|| panic!("no {item:?}")).click();
     h.run_steps(3);
 }
 
@@ -1332,7 +1331,7 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
         h.run_steps(3);
         held(&h, &format!("{modifiers:?} {k:?}"), Some(&run));
     }
-    menu_item(&mut h, "File", "Save project");
+    choose_item(&mut h, "File", "Save project");
     held(&h, "File > Save project", Some(&run));
     click(&mut h, "Show in project");
     held(&h, "Show in project", Some(&run));
@@ -2138,7 +2137,7 @@ fn a_mix_is_deleted_from_the_list() {
     h.run_steps(2);
     click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
     shot(&mut h, "mixing_list_menu");
-    h.query_all_by_role_and_label(Role::Button, "Delete mix").last().unwrap().click();
+    menu_item(&h, "Delete mix").expect("the item").click();
     h.run_steps(3);
     assert_eq!(mixes(&h), [second]);
     assert_eq!(stored(&mut h).0, second);
@@ -2525,11 +2524,10 @@ fn weights(app: &App) -> Vec<(f64, bool)> {
 }
 
 /// Clicks `item` of the menu `menu`.
-fn menu_item(h: &mut Harness<'static, App>, menu: &str, item: &str) {
+fn choose_item(h: &mut Harness<'static, App>, menu: &str, item: &str) {
     h.get_by_label(menu).click();
     h.run_steps(2);
-    // Under the menu bar the view may have a button of the same name.
-    h.query_all_by_role_and_label(Role::Button, item).last().unwrap_or_else(|| panic!("no {item:?}")).click();
+    menu_item(h, item).unwrap_or_else(|| panic!("no {item:?}")).click();
     h.run_steps(3);
 }
 
@@ -2566,7 +2564,7 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     h.state_mut().select_run(Row::Run(run.number));
     h.run_steps(2);
     assert_eq!(h.state().mix_run_target(), Some(run.number));
-    menu_item(&mut h, "Runs", "Adjust mix");
+    choose_item(&mut h, "Runs", "Adjust mix");
     let app = h.state();
     assert_eq!(app.mode, Mode::Mixing);
     assert_eq!(weights(app), mixed, "the weights and locks as stored");
@@ -3265,7 +3263,7 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("Select airfoils or runs in the log first"));
     h.state_mut().projects.selected = [Row::Run(older), Row::Airfoil(keys[1]), Row::Airfoil(keys[2])].into_iter().collect();
     h.run_steps(2);
-    menu_item(&mut h, "Runs", "Mix selected airfoils");
+    choose_item(&mut h, "Runs", "Mix selected airfoils");
     let app = h.state();
     assert_eq!(app.mode, Mode::Mixing);
     let mut chosen: Vec<_> = app.mix.chosen.iter().map(|c| c.airfoil).collect();
@@ -3544,11 +3542,11 @@ fn undo_and_redo_step_through_the_mix() {
     h.state_mut().remove_chosen(1);
     h.run_steps(2);
     assert_eq!(h.state().mix.chosen.len(), 2);
-    menu_item(&mut h, "Edit", "Undo remove naca0012");
+    choose_item(&mut h, "Edit", "Undo remove naca0012");
     assert_eq!(h.state().mix.chosen.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["naca2412", "naca0012", "naca4415"]);
     assert_eq!(weights(h.state()), dragged);
     assert_eq!(h.state().mix.redo_text(), "&Redo remove naca0012");
-    menu_item(&mut h, "Edit", "Redo remove naca0012");
+    choose_item(&mut h, "Edit", "Redo remove naca0012");
     assert_eq!(h.state().mix.chosen.len(), 2);
     // Five steps back (three airfoils chosen, the drag, the removal):
     // nothing chosen.
@@ -3566,7 +3564,7 @@ fn undo_and_redo_step_through_the_mix() {
     let count = h.state().settings.control_points.value.value;
     h.state_mut().settings.control_points.value.set(count + 5);
     h.run_steps(2);
-    menu_item(&mut h, "Edit", &format!("Undo control points {count} to {}", count + 5));
+    choose_item(&mut h, "Edit", &format!("Undo control points {count} to {}", count + 5));
     assert_eq!(h.state().settings.control_points.value.value, count);
     assert_eq!(h.state().mix.chosen.len(), 1, "the mix stays");
 }
@@ -4040,14 +4038,14 @@ fn the_keys_walk_the_list() {
 #[test]
 fn the_menus_are_the_list_s_in_mixing() {
     let (mut h, [first, second, _]) = three_mixes();
-    menu_item(&mut h, "Edit", "Delete selected mixes");
+    choose_item(&mut h, "Edit", "Delete selected mixes");
     assert_eq!(mixes(&h), [second, first]);
-    menu_item(&mut h, "Runs", "Invert filter");
+    choose_item(&mut h, "Runs", "Invert filter");
     assert!(h.state().mix_view.grid.filters.invert && !h.state().explorer.grid.filters.invert);
-    menu_item(&mut h, "Runs", "Clear all filters");
+    choose_item(&mut h, "Runs", "Clear all filters");
     assert!(!h.state().mix_view.grid.filters.is_set());
     h.state_mut().set_explorer_visible(false);
-    menu_item(&mut h, "Runs", "Filter mixes");
+    choose_item(&mut h, "Runs", "Filter mixes");
     h.run_steps(3);
     assert!(h.state().explorer_visible);
     assert_eq!(h.state().mix_view.grid.filter_id, h.ctx.memory(|m| m.focused()));
@@ -4057,11 +4055,11 @@ fn the_menus_are_the_list_s_in_mixing() {
     assert!(h.get_by_role_and_label(Role::Button, "Chart").accesskit_node().is_disabled(), "the log's alone");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
-    menu_item(&mut h, "Runs", "Columns");
+    choose_item(&mut h, "Runs", "Columns");
     assert!(h.state().mix_view.grid.columns_view && !h.state().explorer.grid.columns_view);
-    menu_item(&mut h, "Runs", "Only differences");
+    choose_item(&mut h, "Runs", "Only differences");
     assert!(h.state().mix_view.grid.only_differences && !h.state().explorer.grid.only_differences);
-    menu_item(&mut h, "Runs", "Rows");
+    choose_item(&mut h, "Runs", "Rows");
     assert!(!h.state().mix_view.grid.columns_view);
 }
 
@@ -4465,7 +4463,7 @@ fn undo_takes_the_project_along() {
     let (next, _) = stored(&mut h);
     assert_eq!(next, number + 1);
     assert!(!h.state().mix.can_redo());
-    menu_item(&mut h, "Edit", "Undo add naca0012");
+    choose_item(&mut h, "Edit", "Undo add naca0012");
     assert_eq!(holds(h.state()), before);
 }
 
@@ -4908,10 +4906,12 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
     press_right(&mut h, at);
     h.run_steps(2);
     assert_eq!(loads(&h), [false, false, false]);
+    assert!(menu_item(&h, "Load settings").is_some(), "one of the three is the menu's");
     crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.get_by_label("Fit").click();
     h.run_steps(3);
     assert_eq!(loads(&h), [false, false, false]);
+    assert!(menu_item(&h, "Load settings").is_some(), "one of the three is the menu's");
     crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     // A run that was fitted is compared and loaded as before.
     h.state_mut().select_run(Row::Run(fit));
@@ -5873,7 +5873,7 @@ fn adjust_mix_says_that_the_mix_is_on_the_sheet() {
     let (mut h, [_, second, third]) = three_mixes();
     for (number, available) in [(third, false), (second, true)] {
         click_row(&mut h, MixRow::Stored(number), egui::PointerButton::Secondary, egui::Modifiers::NONE);
-        let item = h.query_all_by_role_and_label(Role::Button, "Adjust mix").last().expect("the item");
+        let item = menu_item(&h, "Adjust mix").expect("the item");
         assert_eq!(!item.accesskit_node().is_disabled(), available, "run {number}");
         let at = item.rect().center();
         if !available {
@@ -5942,7 +5942,7 @@ fn show_in_project_waits_for_the_fit() {
     assert_eq!(tooltips_at(&mut h, at), [crate::app::busy()]);
     click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
     assert!(h.state().fitting());
-    let item = h.query_all_by_role_and_label(Role::Button, "Show in project").last().expect("the item");
+    let item = menu_item(&h, "Show in project").expect("the item");
     assert!(item.accesskit_node().is_disabled(), "the row's menu");
     h.state_mut().cancel_now();
     finish(&mut h);
@@ -6062,7 +6062,7 @@ fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
         available
     };
     let runs = h.state().projects.runs().len();
-    menu_item(&mut h, "Runs", "Duplicate mix");
+    choose_item(&mut h, "Runs", "Duplicate mix");
     let copy = h.state().mix.entry.expect("the copy is open").run;
     assert_eq!(h.state().projects.runs().len(), runs + 1);
     let weights = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().sources().unwrap().iter().map(|s| s.weight).collect::<Vec<_>>();
@@ -6071,7 +6071,7 @@ fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
     h.run_steps(2);
     assert!(!available(&mut h, "Duplicate mix"), "two selected");
     assert!(available(&mut h, "New mix"));
-    menu_item(&mut h, "Runs", "New mix");
+    choose_item(&mut h, "Runs", "New mix");
     assert!(h.state().mix.entry.is_none(), "a draft");
     assert!(!available(&mut h, "New mix"), "a draft is a new mix already");
 }
@@ -6554,7 +6554,7 @@ fn an_airfoil_off_unit_chord_is_aligned_from_its_row() {
     h.run_steps(3);
     shot(&mut h, "mixing_off_chord_menu");
     let item = crate::i18n::s("actions-align-menu-data").replace('&', "");
-    h.query_all_by_role_and_label(Role::Button, &item).last().expect("the choice").click();
+    menu_item(&h, &item).expect("the choice").click();
     h.run_steps(4);
     let align = |h: &Harness<'static, App>, key| h.state().projects.airfoil_arc(key).unwrap().align;
     assert_eq!(align(&h, key), Some(spline_airfoil_designer::project::AlignTo::Data));

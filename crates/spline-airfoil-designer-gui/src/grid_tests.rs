@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::test_support::right_click_at;
+use crate::test_support::{menu_item, right_click_at};
 use crate::ui_tests::{append_runs, click_at, drag, fills, key, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -163,9 +163,8 @@ fn a_click_in_a_drop_down_above_the_log_leaves_the_log_the_keys() {
     assert!(has_keys(&h), "the log has the keys");
     // The newest run's menu, which has no room below its row.
     click_run(&mut h, 15, egui::PointerButton::Secondary, NONE);
-    let row = run_cell(&h, "15").expect("its row").center();
-    let near = |at: &egui::Pos2| at.y < top && (*at - row).length() < 250.0;
-    let item = h.query_all_by_label("Load settings").map(|n| n.rect().center()).find(near).expect("the menu's item above the log");
+    let item = menu_item(&h, "Load settings").expect("the menu's item").rect().center();
+    assert!(item.y < top, "the menu's item, at {item:?}, is above the log");
     click_at(&mut h, item.x, item.y);
     assert!(!egui::Popup::is_any_open(&h.ctx) && h.state().status.starts_with("Loaded the settings"), "{}", h.state().status);
     assert!(has_keys(&h), "the log has the keys");
