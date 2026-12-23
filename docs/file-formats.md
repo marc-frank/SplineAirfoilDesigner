@@ -36,18 +36,26 @@ airfoil holds its points, its runs and its searches, a search its fits),
 one compact record per line. The app writes format 4
 (`"format_version":4`, the first member), reads format 3 (release 0.3)
 as well, and imports files of formats 1 and 2 (the Python version's and
-releases 0.1 and 0.2) once on opening. Format 4 is format 3 with three
-additions. A mix stored as an airfoil names the runs it was mixed of by
-their numbers, with their weights and locks, so it can be adjusted later;
-a run that was deleted since is simply gone. And a run's curvature
-measures say which way of measuring took them (`fairness.version`,
-absent for the first), so that those of an older way are measured again
-once the project is open. And a run's report says how far its curve runs
-back on itself between two neighbouring points at most (`run_back`: the
-first of the two and the distance in chords, `null` where the curve runs
-forward); one without it is measured once the project is open too. Every float reopens bit for
-bit; a reader ignores keys it does not know, and anything an older reader
-would misread needs a new format version.
+releases 0.1 and 0.2) once on opening. Format 4 is format 3 with
+these keys more, each optional, and one fewer:
+
+- A mix stored as an airfoil names the runs it was mixed of by their
+  numbers (`run`), with their locks (`locked`) beside their weights, so it
+  can be adjusted later; a run that was deleted since is simply gone.
+- An airfoil says what it is aligned to (`align`), and a run's `transform`
+  whether its chord is of the points or of the curve (`to`).
+- A run's curvature measures say which way of measuring took them
+  (`fairness.version`, absent for the first), so that those of an older
+  way are measured again once the project is open.
+- A run's report says how far its curve runs back on itself between two
+  neighbouring points at most (`run_back`: the first of the two and the
+  distance in chords, `null` where the curve runs forward); one without it
+  is measured once the project is open too.
+- A run's outcome no longer has `iterations`, which said the same as
+  `evaluations`; in a file that has it, it is skipped.
+
+Every float reopens bit for bit; a reader ignores keys it does not know,
+and anything an older reader would misread needs a new format version.
 
 Projects are saved as `.splineairfoil`. Up to 0.2.1, when the app was
 called Airfoil Spline Fitter, they were saved as `.asfproj`: the content is
