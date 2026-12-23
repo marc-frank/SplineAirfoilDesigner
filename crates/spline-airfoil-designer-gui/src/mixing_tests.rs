@@ -6580,6 +6580,28 @@ fn a_source_does_not_take_another_s_airfoil_of_its_name() {
     assert_eq!(listed_sources(&h), (vec![keys[0], twin], vec!["naca0012".to_string()]));
 }
 
+/// A blended name stays a blended one in a mix opened with a source gone: the
+/// Name field stays empty, and the name follows the airfoils when the mix is
+/// updated (review finding 163).
+#[test]
+fn a_blended_name_stays_blended_where_a_source_is_gone() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    let old = name_of(&h, number);
+    another(&mut h, &[keys[0], keys[2]]);
+    assert!(h.state_mut().set_mix_weight(0, 0.9));
+    deleted_in_fitting(&mut h, &[Row::Airfoil(keys[1])]);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.name, "", "nobody typed it");
+    h.get_by_role_and_label(Role::Button, "Update mix").click();
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, number);
+    let now = name_of(&h, number);
+    assert!(now != old && now.starts_with(&h.state().blended_mix_name()), "{now}");
+}
+
 /// A mix made of the one on the sheet, also by another mix, cannot be added
 /// to it: the list says why (review finding 165).
 #[test]
