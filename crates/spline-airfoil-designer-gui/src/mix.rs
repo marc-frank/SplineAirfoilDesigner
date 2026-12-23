@@ -1348,6 +1348,13 @@ impl Mix {
         self.history.restored(now);
     }
 
+    /// How many of the stores made for steps of the history are held, and
+    /// how many were made (the tests read it).
+    #[cfg(test)]
+    pub fn stores_held(&self) -> (usize, usize) {
+        (self.stores.iter().flatten().count(), self.stores.len())
+    }
+
     /// Takes the mix as it is now as a step of the history, where it
     /// changed since the last.
     fn step_taken(&mut self) {
