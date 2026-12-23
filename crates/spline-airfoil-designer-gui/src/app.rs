@@ -1168,10 +1168,10 @@ impl App {
         // In Mixing they step through the mix's history, also from a
         // weight field or a handle of the chart that has the keys (as from
         // a settings field), not from the Add airfoil list's search or a
-        // window of its own; a fit running does not stop them.
-        // The filter of the list of the mixes has a text undo of its own.
-        let in_filter = self.mix.grid.filter_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
-        if !fitting_view && !window_keys && !self.popover_open(ctx) && !in_filter {
+        // window of its own; a fit running does not stop them. A text field
+        // (the mix's name, the filter of the list) has a text undo of its
+        // own.
+        if !fitting_view && !window_keys && !self.popover_open(ctx) && !widgets::text_field_has_keys(ctx) {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
                 (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);

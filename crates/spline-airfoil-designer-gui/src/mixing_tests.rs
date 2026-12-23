@@ -781,9 +781,9 @@ fn redo_with_nothing_to_redo_ends_a_held_drag_first() {
     assert_eq!(h.state().mix_undo_text(), "&Undo weights");
 }
 
-/// Ctrl+Z from the Name field takes the name typed first, as the field
-/// letting go of the keys would, and then takes it back: also where the
-/// name is the first step of the mix's history. Ctrl+Y takes it again.
+/// Ctrl+Z from the Name field takes back the name typed there, also where
+/// the mix's history holds no step yet, and Ctrl+Y brings it again: the
+/// field's own steps, so the mix has none to redo.
 #[test]
 fn undo_from_the_name_field_takes_back_the_name_typed() {
     let (mut h, _) = three_airfoils();
@@ -800,7 +800,7 @@ fn undo_from_the_name_field_takes_back_the_name_typed() {
     assert_ne!(h.state().status, "Nothing to undo");
     assert_eq!(h.state().mix.name, "", "the name typed was taken back");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref().unwrap_or_default(), "");
-    assert_eq!(h.state().mix_redo_text(), "&Redo name");
+    assert!(!h.state().mix_can_undo() && !h.state().mix_can_redo(), "no step of the mix");
     undo_key(&mut h, false);
     assert_eq!(h.state().mix.name, "Wing root", "taken again");
 }
@@ -5658,4 +5658,40 @@ fn several_mixes_come_back_with_one_refresh() {
     assert_eq!(h.state().status, "Restored 3 mixes");
     assert_eq!(refreshes(&mut h, App::mix_redo), 1, "Redo");
     assert_eq!(mixes(&h), Vec::<u32>::new());
+}
+
+/// Ctrl+Z and Ctrl+Y in the Name field are the field's own: they take back
+/// and bring again what was typed since it got the keys, and no step of the
+/// mix. The keys gone, what is left in it is one step (review finding 139).
+#[test]
+fn undo_in_the_name_field_steps_through_the_text_alone() {
+    let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    let (number, _) = stored(&mut h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    let weights = chosen_weights(&h);
+    let undo = h.state().mix_undo_text();
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Root".into()));
+    h.run_steps(2);
+    for _ in 0..3 {
+        undo_key(&mut h, true);
+        assert_eq!(h.state().mix.name, "");
+        assert_eq!((chosen_weights(&h), h.state().mix_undo_text()), (weights.clone(), undo.clone()), "no step of the mix");
+        assert_eq!(h.state().projects.run(number), Some(&run));
+    }
+    undo_key(&mut h, false);
+    assert_eq!(h.state().mix.name, "Root");
+    key_enter(&mut h);
+    assert_eq!(name_of(&h, number), "Root");
+    assert_eq!(h.state().mix_undo_text(), "&Undo name");
+    // With the keys again: the text typed before is a step of the mix, not
+    // of the field, and one mix's name is not brought into another.
+    h.state_mut().mix.name = "Tip".into();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(3);
+    undo_key(&mut h, true);
+    assert_eq!(h.state().mix.name, "Tip");
 }
