@@ -28,7 +28,7 @@ use std::f64::consts::{LN_2, TAU};
 use eframe::egui;
 use spline_airfoil_designer::formatting::number;
 
-use crate::theme::{nearest_on_segment, size, typeface, Line, Palette};
+use crate::theme::{clip_segment, nearest_on_segment, size, typeface, Line, Palette};
 use crate::widgets::{self, Tip};
 
 /// Weights (and sums of them) at or below this are none.
@@ -659,11 +659,6 @@ impl Disc {
         let (d, s) = (spoke(i, self.n), self.unit(pos));
         unwarp((s[0] * d[0] + s[1] * d[1]).clamp(0.0, 1.0), self.p)
     }
-
-    /// The distance from `pos` to spoke `i`, from the middle to its tip.
-    fn off_spoke(&self, i: usize, pos: egui::Pos2) -> f32 {
-        nearest_on_segment(pos, self.center, self.vertex(i, 1.0)).distance(pos)
-    }
 }
 
 /// The labels' room above and below the disc: two lines.
@@ -849,7 +844,7 @@ impl RadarChart<'_> {
             if (pos - disc.center).length() <= reach {
                 return None;
             }
-            let near = (0..n).filter(|&i| among(&Target::Vertex(i))).map(|i| (i, disc.off_spoke(i, pos))).filter(|&(_, d)| d <= reach / 2.0);
+            let near = (0..n).filter(|&i| among(&Target::Vertex(i))).map(|i| (i, nearest_on_segment(pos, disc.center, disc.vertex(i, 1.0)).distance(pos))).filter(|&(_, d)| d <= reach / 2.0);
             near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
         };
         // A press and its release in one frame are no drag to the toolkit: a
@@ -1405,7 +1400,7 @@ fn ring_values(painter: &egui::Painter, disc: &Disc, p: &Palette, outline: &[egu
     let font = egui::FontId::proportional(typeface::MICRO);
     let middle = egui::Rect::from_center_size(disc.center, egui::Vec2::splat(size::RADAR_HIT));
     let apart = size::CONTROL_GAP / 2.0;
-    let crossed = |line: &[egui::Pos2], rect: egui::Rect| line.windows(2).any(|ab| segment_meets(rect, ab[0], ab[1]));
+    let crossed = |line: &[egui::Pos2], rect: egui::Rect| line.windows(2).any(|ab| clip_segment(ab[0], ab[1], rect).is_some());
     let rings = disc.rings().map(|w| disc.ring(w));
     let others = |k: usize, rect: egui::Rect| rings.iter().enumerate().filter(|&(j, ring)| j != k && crossed(ring, rect)).count();
     let off_handles = |rect: egui::Rect, by: f32| handles.iter().all(|&(at, r)| rect.distance_to_pos(at) > r + Line::Thin.width() + by);
@@ -1439,31 +1434,6 @@ fn ring_values(painter: &egui::Painter, disc: &Disc, p: &Palette, outline: &[egu
         let covers = |v: &RingValue| others(outermost, v.halo) + usize::from(crossed(outline, v.halo));
         alone.map(|(v, _)| v).min_by_key(covers).into_iter().collect()
     })
-}
-
-/// Whether the segment from `a` to `b` meets `rect` (Liang and Barsky's
-/// clipping: what is left of the segment inside each edge's side).
-fn segment_meets(rect: egui::Rect, a: egui::Pos2, b: egui::Pos2) -> bool {
-    let d = b - a;
-    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
-    for (q, r) in [(-d.x, a.x - rect.min.x), (d.x, rect.max.x - a.x), (-d.y, a.y - rect.min.y), (d.y, rect.max.y - a.y)] {
-        if q == 0.0 {
-            if r < 0.0 {
-                return false;
-            }
-        } else {
-            let t = r / q;
-            if q < 0.0 {
-                t0 = t0.max(t);
-            } else {
-                t1 = t1.min(t);
-            }
-            if t0 > t1 {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 #[cfg(test)]
@@ -2623,17 +2593,6 @@ mod tests {
             assert!(drawn.bottom() <= rect.bottom() + 0.5 && rect.bottom() - drawn.bottom() < 1.5, "n = {n}: no room left under it: {drawn:?} in {rect:?}");
             assert!(drawn.left() >= rect.left() - 0.5 && drawn.right() <= rect.right() + 0.5, "n = {n}: {drawn:?} in {rect:?}");
         }
-    }
-
-    /// [`segment_meets`]: across, into, inside, beside and past a corner.
-    #[test]
-    fn a_segment_meets_a_rect() {
-        let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(10.0, 4.0));
-        assert!(segment_meets(rect, egui::pos2(-5.0, 2.0), egui::pos2(15.0, 2.0)), "across it");
-        assert!(segment_meets(rect, egui::pos2(5.0, -5.0), egui::pos2(5.0, 1.0)), "into it");
-        assert!(segment_meets(rect, egui::pos2(2.0, 1.0), egui::pos2(3.0, 2.0)), "inside it");
-        assert!(!segment_meets(rect, egui::pos2(-5.0, 6.0), egui::pos2(15.0, 5.0)), "under it");
-        assert!(!segment_meets(rect, egui::pos2(9.0, -10.0), egui::pos2(20.0, 3.0)), "past its corner");
     }
 
     /// Screenshots of the chart in light and dark at 1, 2, 3, 5, 8 and 12

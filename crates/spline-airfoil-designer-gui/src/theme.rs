@@ -1303,6 +1303,18 @@ impl Glyph {
 mod tests {
     use super::*;
 
+    /// [`clip_segment`]: across, into, inside, beside and past a corner.
+    #[test]
+    fn a_segment_is_clipped_to_a_rect() {
+        let rect = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(10.0, 4.0));
+        let clip = |a: [f32; 2], b: [f32; 2]| clip_segment(a.into(), b.into(), rect);
+        assert_eq!(clip([-5.0, 2.0], [15.0, 2.0]), Some((0.25, 0.75)), "across it");
+        assert_eq!(clip([5.0, -4.0], [5.0, 4.0]), Some((0.5, 1.0)), "into it");
+        assert_eq!(clip([2.0, 1.0], [3.0, 2.0]), Some((0.0, 1.0)), "inside it");
+        assert_eq!(clip([-5.0, 6.0], [15.0, 5.0]), None, "under it");
+        assert_eq!(clip([9.0, -10.0], [20.0, 3.0]), None, "past its corner");
+    }
+
     fn hex_of(c: Color32) -> String {
         format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
     }
