@@ -649,6 +649,44 @@ fn an_import_reads_and_converts_in_steps() {
     }
 }
 
+/// The runs of an optimizer that is no more, or of a name that is none, are
+/// said in one line of each optimizer, by their numbers in the project,
+/// and so are its searches; an optimizer of today is not named.
+#[test]
+fn a_retired_optimizer_is_said_once_with_its_runs() {
+    let of = |changes: &[(&str, usize, &str)]| {
+        let loaded = v2_with(|j| {
+            for (list, at, name) in changes {
+                j[*list][*at]["optimization_config"]["optimizer"] = (*name).into();
+            }
+        })
+        .unwrap();
+        let other = imported(V2).0.warnings;
+        let said: Vec<String> = loaded.warnings.iter().filter(|w| !other.contains(w)).cloned().collect();
+        assert_eq!(said.len() + other.len(), loaded.warnings.len());
+        (said, loaded.project)
+    };
+    let runs = "optimization_runs";
+    // The second run of number 3, at index 3, is run 11 in the project.
+    let (said, project) = of(&[(runs, 0, "bfgs"), (runs, 1, "BFGS"), (runs, 2, "bfgs"), (runs, 3, "bfgs"), (runs, 4, "mystery"), ("tolerance_searches", 0, "slsqp")]);
+    assert_eq!(
+        said,
+        [
+            "4 runs were made with the retired optimizer 'bfgs' and are shown as VarPro LM: runs 1 to 3 and 11.",
+            "Run 4 was made with the unknown optimizer 'mystery' and is shown as VarPro LM.",
+            "Search 1 was made with the retired optimizer 'slsqp' and is shown as VarPro LM.",
+        ]
+    );
+    for number in [1, 2, 3, 4, 11] {
+        assert_eq!(project.options_of(run(&project, number)).optimizer, OptimizerType::VarPro, "{number}");
+    }
+    assert_eq!(of(&[(runs, 0, "Direct-LSQ"), (runs, 1, "GN-VarPro")]).0, Vec::<String>::new());
+    let german = crate::i18n::with_locale(crate::i18n::Locale::De, || {
+        v2_with(|j| [0, 1, 2, 4].iter().for_each(|&i| j[runs][i]["optimization_config"]["optimizer"] = "bfgs".into())).unwrap().warnings
+    });
+    assert!(german.contains(&"4 Läufe entstanden mit dem nicht mehr vorhandenen Optimierer „bfgs“ und werden als VarPro LM angezeigt: Läufe 1 bis 4.".to_string()), "{german:?}");
+}
+
 /// A number taken before, or too large for a project, is given anew after
 /// the largest of the file, with a warning.
 #[test]
@@ -686,8 +724,8 @@ fn a_real_project_is_imported_whole() {
 }
 
 /// The user's AG 25 project, the file SPLINE_AIRFOIL_DESIGNER_AG25 names, is imported
-/// whole ([`imported_whole`]); its runs of retired optimizers are said so by
-/// the reader of before, as they always were, and nothing else is. Its
+/// whole ([`imported_whole`]); its runs of retired optimizers are said in a
+/// line of each optimizer, and nothing else is. Its
 /// runs of two sections are on the cut the airfoil kept, its 195 runs of
 /// one section on the cut their settings make.
 #[test]
@@ -696,13 +734,11 @@ fn the_ag_25_project_is_imported_whole() {
     imported_whole("SPLINE_AIRFOIL_DESIGNER_AG25", true, |_| [976, 195, 0]);
 }
 
-/// The one warning of the reader of before that an import of the user's
-/// files may pass on: a run of an optimizer that was retired. The reader
-/// says so of every such run, as it always did; an optimizer it does not
-/// know, and every repair of the import's own, would mean the file was not
-/// read as it was written.
+/// The one warning an import of the user's files may give: which runs an
+/// optimizer that was retired made. An optimizer that is unknown, and every
+/// repair, would mean the file was not read as it was written.
 fn retired_optimizer(warning: &str) -> bool {
-    warning.starts_with("Optimizer '") && warning.contains("' was retired;")
+    warning.contains(" made with the retired optimizer '")
 }
 
 /// A project of the user's, the file the variable `var` names (read, never

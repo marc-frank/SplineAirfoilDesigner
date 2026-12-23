@@ -11,6 +11,8 @@
 # The last two items of a list ("a, b and c"); $head holds the items
 # before the last, joined by ", ".
 core-list-and = { $head } and { $last }
+# Three or more numbers in a row: "1 to 3".
+core-list-range = { $first } to { $last }
 
 ## Airfoil and spline files (io.rs)
 
@@ -414,8 +416,17 @@ core-json-corner-junctions = 'corner_junctions' holds something other than true 
 core-json-corners-layout = the corner and layout junctions do not describe the junction indices
 core-json-lists-differ = its lists differ in length
 core-json-search-tolerance = the search has no tolerance
-core-import-optimizer-retired = Optimizer '{ $stored }' was retired; showing the run as { $shown }.
-core-import-optimizer-unknown = Optimizer '{ $stored }' is unknown; showing the run as { $shown }.
+# Runs or searches of an optimizer that is none of today's ($known:
+# retired, or unknown): $stored is its name in the file, $shown the one
+# they are shown as, $numbers their numbers ("1 to 3 and 11").
+core-import-run-optimizer = { $count ->
+    [one] Run { $numbers } was made with the { $known } optimizer '{ $stored }' and is shown as { $shown }.
+   *[other] { $count } runs were made with the { $known } optimizer '{ $stored }' and are shown as { $shown }: runs { $numbers }.
+}
+core-import-search-optimizer = { $count ->
+    [one] Search { $numbers } was made with the { $known } optimizer '{ $stored }' and is shown as { $shown }.
+   *[other] { $count } searches were made with the { $known } optimizer '{ $stored }' and are shown as { $shown }: searches { $numbers }.
+}
 core-import-run-continuity = Run { $run }: continuity '{ $named }' is unknown; it is now G1.
 core-import-search-continuity = Search { $search }: continuity '{ $named }' is unknown; it is now G1.
 core-project-not-project = The file is not a project file: { $reason }.

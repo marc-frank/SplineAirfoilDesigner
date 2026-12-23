@@ -660,15 +660,13 @@ fn decode_spline_config_said(json: &Json, place: &str) -> Result<(SplineConfig, 
     Ok((config, unknown))
 }
 
-/// Settings of a run; also returns a warning for a retired or unknown optimizer.
+/// Settings of a run; also the optimizer the file names, in lower case,
+/// where that is none of today's.
 pub(super) fn decode_optimization_config(json: &Json, place: &str) -> Result<(OptimizationConfig, Option<String>)> {
     let part = Part { json, place };
     let stored = part.text("optimizer")?;
-    let (optimizer, known) = OptimizerType::from_value(stored);
-    let warning = (stored.to_lowercase() != optimizer.value()).then(|| {
-        let id = if known { "core-import-optimizer-retired" } else { "core-import-optimizer-unknown" };
-        crate::i18n::tf(id, &[("stored", stored.into()), ("shown", optimizer.display_name().into())])
-    });
+    let (optimizer, _) = OptimizerType::from_value(stored);
+    let gone = Some(stored.to_lowercase()).filter(|name| name != optimizer.value());
     let tolerance = part.opt_float("tolerance")?;
     let default_placement = if tolerance.is_none() { "uniform" } else { "free" };
     let knot_placement: KnotPlacement =
@@ -687,7 +685,7 @@ pub(super) fn decode_optimization_config(json: &Json, place: &str) -> Result<(Op
         // Projects from before this setting were fitted with 0.001.
         min_knot_gap: part.float_or("min_knot_gap", 1e-3)?,
     };
-    Ok((config.validated().map_err(|e| part.error(e.0))?, warning))
+    Ok((config.validated().map_err(|e| part.error(e.0))?, gone))
 }
 
 fn decode_report(json: &Json, place: &str) -> Result<Report> {
@@ -833,25 +831,28 @@ fn start_where_it_grew_from(config: &mut SplineConfig, options: &OptimizationCon
     }
 }
 
-/// A run, with what the fit settings say of it (`grow_control_points`) and
-/// the continuity it names that is none.
-type RunRead = (OptimizationRun, Option<bool>, Option<String>);
-
-/// A search, with what its settings say as a run's do.
-type SearchRead = (ToleranceSearch, Option<bool>, Option<String>);
+/// A run or a search, with what its settings say that it does not keep.
+struct Read<T> {
+    item: T,
+    /// `grow_control_points`.
+    grew: Option<bool>,
+    /// The continuity it names that is none.
+    continuity: Option<String>,
+    /// The optimizer it names that is none of today's.
+    optimizer: Option<String>,
+}
 
 /// A run; one of format 1 names no airfoil (`airfoil` is empty).
-fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<RunRead> {
+fn decode_run(json: &Json, place: &str) -> Result<Read<OptimizationRun>> {
     let run = Part { json, place };
     let control_points = Part { json, place: &crate::i18n::tf("core-place-control-points", &[("place", place.into())]) }
         .sections("section_control_points")?;
-    let (spline_config, unknown) =
+    let (spline_config, continuity) =
         decode_spline_config_said(run.field("spline_config")?, &crate::i18n::tf("core-place-spline-settings", &[("place", place.into())]))?;
-    let (optimization_config, warning) = decode_optimization_config(
+    let (optimization_config, optimizer) = decode_optimization_config(
         run.field("optimization_config")?,
         &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]),
     )?;
-    warnings.extend(warning);
     let grew = decode_grew(run.field("optimization_config")?, &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]))?;
     let result = decode_fit_result(
         run.field("result")?,
@@ -871,18 +872,17 @@ fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<Ru
         loss_history,
         search: run.optional("search").map(|v| run.text_of("search", v).map(str::to_string)).transpose()?,
     };
-    Ok((run, grew, unknown))
+    Ok(Read { item: run, grew, continuity, optimizer })
 }
 
-fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<SearchRead> {
+fn decode_search(json: &Json, place: &str) -> Result<Read<ToleranceSearch>> {
     let s = Part { json, place };
-    let (spline_config, unknown) =
+    let (spline_config, continuity) =
         decode_spline_config_said(s.field("spline_config")?, &crate::i18n::tf("core-place-spline-settings", &[("place", place.into())]))?;
-    let (optimization_config, warning) = decode_optimization_config(
+    let (optimization_config, optimizer) = decode_optimization_config(
         s.field("optimization_config")?,
         &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]),
     )?;
-    warnings.extend(warning);
     if optimization_config.tolerance.is_none() {
         return Err(s.error(crate::i18n::t("core-json-search-tolerance")));
     }
@@ -904,14 +904,20 @@ fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result
         elapsed_seconds: s.float_or("elapsed_seconds", 0.0)?,
         cancelled: s.bool_or("cancelled", false)?,
     };
-    Ok((search, grew, unknown))
+    Ok(Read { item: search, grew, continuity, optimizer })
 }
 
-/// A project read from a file, with warnings about retired settings.
+/// A project read from a file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedProject {
     pub project: ProjectFile,
+    /// The continuities that are none, read as G1.
     pub warnings: Vec<String>,
+    /// The runs and the searches of an optimizer that is none of today's,
+    /// by index, with its name in lower case; their settings have the one
+    /// that stands for it. The import says so.
+    pub run_optimizers: Vec<(usize, String)>,
+    pub search_optimizers: Vec<(usize, String)>,
 }
 
 /// Reads the text of a project file as release 0.2 read it.
@@ -926,15 +932,14 @@ pub(crate) fn parse_project(text: &str) -> Result<LoadedProject> {
 struct Items<T> {
     /// The place of the item of a number: "Run 3".
     place: fn(usize) -> String,
-    decode: fn(&Json, &str, &mut Vec<String>) -> Result<T>,
+    decode: fn(&Json, &str) -> Result<T>,
     items: Vec<T>,
     failed: Option<Error>,
-    warnings: Vec<String>,
 }
 
 impl<T> Items<T> {
-    fn new(place: fn(usize) -> String, decode: fn(&Json, &str, &mut Vec<String>) -> Result<T>) -> Self {
-        Items { place, decode, items: Vec::new(), failed: None, warnings: Vec::new() }
+    fn new(place: fn(usize) -> String, decode: fn(&Json, &str) -> Result<T>) -> Self {
+        Items { place, decode, items: Vec::new(), failed: None }
     }
 
     /// Decodes the list's next item; the item when it could be.
@@ -943,7 +948,7 @@ impl<T> Items<T> {
             return None;
         }
         let place = (self.place)(self.items.len() + 1);
-        match (self.decode)(json, &place, &mut self.warnings) {
+        match (self.decode)(json, &place) {
             Ok(item) => {
                 self.items.push(item);
                 self.items.last()
@@ -962,24 +967,23 @@ impl<T> Items<T> {
         self
     }
 
-    fn done(self, warnings: &mut Vec<String>) -> Result<Vec<T>> {
-        warnings.extend(self.warnings);
+    fn done(self) -> Result<Vec<T>> {
         self.failed.map_or(Ok(self.items), Err)
     }
 }
 
-fn runs_of_list() -> Items<RunRead> {
+fn runs_of_list() -> Items<Read<OptimizationRun>> {
     Items::new(|n| super::places::listed_run(n), decode_run)
 }
 
-fn searches_of_list() -> Items<SearchRead> {
+fn searches_of_list() -> Items<Read<ToleranceSearch>> {
     Items::new(|n| super::places::listed_search(n), decode_search)
 }
 
 fn airfoils_of_list() -> Items<ProjectAirfoil> {
     Items::new(
         |n| super::places::airfoil(n),
-        |json, place, _| {
+        |json, place| {
             let id = Part { json, place }.text("airfoil_id")?.to_string();
             Ok(ProjectAirfoil { id, data: decode_airfoil(json, place)? })
         },
@@ -1075,8 +1079,8 @@ pub struct ProjectReader {
     /// The members read whole: all but the lists of runs, searches and
     /// airfoils.
     members: Vec<(String, Json)>,
-    runs: Option<Items<RunRead>>,
-    searches: Option<Items<SearchRead>>,
+    runs: Option<Items<Read<OptimizationRun>>>,
+    searches: Option<Items<Read<ToleranceSearch>>>,
     airfoils: Option<Items<ProjectAirfoil>>,
     /// The text is not what the steps take it for.
     whole: bool,
@@ -1287,13 +1291,15 @@ impl ProjectReader {
             (None, None) => None,
         };
         let mut unknown: Vec<(usize, String)> = vec![];
+        let (mut run_optimizers, mut search_optimizers) = (vec![], vec![]);
         let mut runs: Vec<OptimizationRun> = runs
-            .map_or(Ok(vec![]), |r| r.done(&mut warnings))?
+            .map_or(Ok(vec![]), Items::done)?
             .into_iter()
             .enumerate()
-            .map(|(i, (mut run, grew, named))| {
+            .map(|(i, Read { item: mut run, grew, continuity, optimizer })| {
                 start_where_it_grew_from(&mut run.spline_config, &run.optimization_config, grew, major);
-                unknown.extend(named.map(|n| (i, n)));
+                unknown.extend(continuity.map(|n| (i, n)));
+                run_optimizers.extend(optimizer.map(|n| (i, n)));
                 run
             })
             .collect();
@@ -1331,12 +1337,13 @@ impl ProjectReader {
             (None, None) => None,
         };
         let mut searches: Vec<ToleranceSearch> = searches
-            .map_or(Ok(vec![]), |s| s.done(&mut warnings))?
+            .map_or(Ok(vec![]), Items::done)?
             .into_iter()
             .enumerate()
-            .map(|(k, (mut search, grew, named))| {
+            .map(|(k, Read { item: mut search, grew, continuity, optimizer })| {
                 start_where_it_grew_from(&mut search.spline_config, &search.optimization_config, grew, major);
-                unknown.extend(named.map(|n| (k, n)));
+                unknown.extend(continuity.map(|n| (k, n)));
+                search_optimizers.extend(optimizer.map(|n| (k, n)));
                 search
             })
             .collect();
@@ -1377,7 +1384,7 @@ impl ProjectReader {
                 Some(read) => read,
                 None => airfoils_of_list().all(list.list("airfoils")?),
             };
-            let airfoils: Vec<ProjectAirfoil> = airfoils.done(&mut warnings)?;
+            let airfoils: Vec<ProjectAirfoil> = airfoils.done()?;
             let mut ids: HashSet<&str> = HashSet::new();
             if let Some(i) = airfoils.iter().position(|a| !ids.insert(a.id.as_str())) {
                 bail!("{}", crate::i18n::tf("core-project-airfoil-id-twice", &[("airfoil", (i + 1).into())]));
@@ -1405,7 +1412,7 @@ impl ProjectReader {
         if !importing {
             project.save_continuity_as_fitted();
         }
-        Ok(LoadedProject { project, warnings })
+        Ok(LoadedProject { project, warnings, run_optimizers, search_optimizers })
     }
 }
 
@@ -1613,7 +1620,8 @@ mod tests {
         let text = project_text(&project()).replace("\"gn-varpro\"", "\"bfgs\"").replace("\"rms_error\": 1e-07", "\"rms_error\": Infinity");
         let loaded = parse_project(&text).unwrap();
         assert_eq!(loaded.project.runs[0].optimization_config.optimizer, OptimizerType::VarPro);
-        assert_eq!(loaded.warnings, vec!["Optimizer 'bfgs' was retired; showing the run as VarPro LM."]);
+        assert_eq!(loaded.run_optimizers, [(0, "bfgs".to_string())]);
+        assert!(loaded.warnings.is_empty() && loaded.search_optimizers.is_empty());
         assert_eq!(loaded.project.runs[0].result.rms_error, f64::INFINITY);
     }
 
