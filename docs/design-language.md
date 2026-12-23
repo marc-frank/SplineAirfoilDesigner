@@ -324,7 +324,7 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
 - **Deviation**: zero line in rule; a stem a data point, up outside the
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
-  dot and an alert-tint wash over its stations once the run has ended
+  dot (each stem centred to fill whole pixels, its dot on its line) and an alert-tint wash over its stations once the run has ended
   (while a fit runs a step needs nothing of the user, nor does the one a
   cancelled fit stopped at: its stems stay
   pencil, clipped at the channel's edge, with no wash, as the design's
