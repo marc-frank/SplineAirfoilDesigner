@@ -24386,3 +24386,39 @@ fn the_plan_line_says_why_the_settings_are_refused() {
     assert_eq!(h.state().status, plan);
     assert!(!h.state().fitting() && h.state().projects.runs().is_empty());
 }
+
+/// Files of other types chosen, dropped or named together with a folder that
+/// holds no airfoils say which files the app opens, as without the folder,
+/// and are not read as a project. With an airfoil in the folder they are
+/// listed as not read. Review finding 893.
+#[test]
+fn a_file_of_another_type_beside_a_folder_without_airfoils_is_no_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("empty");
+    std::fs::create_dir(&folder).unwrap();
+    let mut h = small_project(1500.0, 950.0);
+    let backup = dir.path().join("wing.bak");
+    save_project(h.state().projects.file.as_ref().unwrap(), &backup);
+    let notes = dir.path().join("wing.txt");
+    std::fs::write(&notes, "notes").unwrap();
+    let number = h.state().projects.airfoils().len();
+    for (paths, ext) in [(vec![&backup, &folder], ".bak"), (vec![&notes, &folder], ".txt"), (vec![&backup, &notes, &folder], ".bak")] {
+        let paths: Vec<_> = paths.into_iter().cloned().collect();
+        h.state_mut().set_status("");
+        h.state_mut().open_airfoil_paths(&paths);
+        h.run_steps(3);
+        assert!(h.state().dialog.is_none() && h.state().projects.airfoils().len() == number, "{ext}");
+        assert_eq!(h.state().status, format!("Cannot open {ext} files. Open an airfoil (.dat) or a project (.splineairfoil)."));
+    }
+    // As the browser reads them.
+    h.state_mut().set_status("");
+    h.state_mut().open_read_files(vec![read_file("notes.txt", b"notes")], &["empty".into()]);
+    h.run_steps(2);
+    assert_eq!(h.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
+    let (airfoils, [a, _, _]) = airfoil_folder();
+    std::fs::copy(a, folder.join("a.dat")).unwrap();
+    drop(airfoils);
+    h.state_mut().open_airfoil_paths(&[notes, folder]);
+    h.run_steps(3);
+    assert_eq!((load_many_window(&h).files.len(), load_many_window(&h).readable()), (2, 1));
+}

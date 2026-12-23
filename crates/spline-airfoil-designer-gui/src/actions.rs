@@ -891,8 +891,9 @@ impl App {
     /// Opens files chosen, dropped or read together: a project among them
     /// opens alone; else the airfoil files wait in the load window, as one
     /// does alone. A file of another type is listed as one that could not
-    /// be read; files of other types alone open nothing. `folders`: the
-    /// folders among what was chosen, which say so when they hold none.
+    /// be read; files of other types alone, or with folders that hold no
+    /// airfoils, open nothing. `folders`: the folders among what was chosen,
+    /// which say so when they hold none.
     fn open_together(&mut self, mut files: Vec<ToRead>, folders: &[String]) {
         if self.refused_while_fitting("open") {
             return;
@@ -900,7 +901,7 @@ impl App {
         if let Some(k) = files.iter().position(ToRead::is_project) {
             return self.open_alone(files.swap_remove(k));
         }
-        if let Some(first) = files.first().filter(|_| folders.is_empty() && files.iter().all(ToRead::other_type)) {
+        if let Some(first) = files.first().filter(|_| files.iter().all(ToRead::other_type)) {
             return self.fail(cannot_open_type(&extension(Path::new(&first.name()))));
         }
         match (files.len(), folders) {
