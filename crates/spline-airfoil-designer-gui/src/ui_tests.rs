@@ -17877,6 +17877,7 @@ fn a_drop_says_what_it_does() {
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 2 files: the project, B.SplineAirfoil, opens alone"));
     assert_eq!(hover(&mut h, &["C:/a/b.splineairfoil"]).as_deref(), Some("Drop to open b.splineairfoil"));
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/naca0012.dat", "C:/a/notes.txt"]).as_deref(), Some("Drop to open 2 airfoils"));
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/notes.txt"]).as_deref(), Some("Drop to open 1 airfoil"));
     let folder = tempfile::tempdir().unwrap();
     let folder_name = crate::actions::file_name(folder.path());
     let folder_path = folder.path().to_string_lossy().into_owned();

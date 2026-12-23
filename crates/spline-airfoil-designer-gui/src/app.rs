@@ -1337,7 +1337,6 @@ impl App {
                 return (crate::actions::cannot_open_type(&first), false);
             }
             (None, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
-            (None, [], 1) => t("window-drop-one-airfoil"),
             (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
             (None, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
             (None, _, _) => tf("window-drop-mixed", &[("count", crate::i18n::count(files.len()))]),

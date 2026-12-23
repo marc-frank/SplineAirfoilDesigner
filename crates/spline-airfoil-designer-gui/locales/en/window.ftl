@@ -79,7 +79,6 @@ window-drop-project-of = Drop to open { $count ->
         [one] { $count } file
        *[other] { $count } files
     }: the project, { $name }, opens alone
-window-drop-one-airfoil = Drop to open 1 airfoil
 window-drop-airfoils = Drop to open { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils
