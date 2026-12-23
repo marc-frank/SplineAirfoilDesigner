@@ -170,7 +170,8 @@ pub struct Palette {
     /// Secondary text, tick labels, notes, control points, knots.
     pub pencil: Color32,
     /// Text, the fitted curve, the primary button; the focus of a control
-    /// whose border is the edge grey already.
+    /// whose border is the edge grey already, or on a fill the edge grey
+    /// does not stand out on.
     pub ink: Color32,
     pub ink_hover: Color32,
     pub ink_pressed: Color32,
@@ -205,6 +206,19 @@ pub struct Palette {
     /// inside the window (level 2).
     pub popup_shadow: Color32,
     pub dialog_shadow: Color32,
+}
+
+/// The contrast of two colours, 1 to 21 (WCAG 2).
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let lum = |c: Color32| {
+        let lin = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 impl Palette {
@@ -254,6 +268,13 @@ impl Palette {
             popup_shadow: black(by_mode(0.14, 0.45)),
             dialog_shadow: black(by_mode(0.20, 0.55)),
         }
+    }
+
+    /// The colour of a border that shows the keys on `ground`: the edge
+    /// grey, where that is under 3:1 there ink, and where ink is too the
+    /// sheet colour (on `ink_hover` in dark).
+    pub fn focus(&self, ground: Color32) -> Color32 {
+        [self.edge, self.ink].into_iter().find(|&c| contrast(c, ground) >= 3.0).unwrap_or(self.sheet)
     }
 
     /// The colour of a section: sky for the first, earth for the second,
@@ -1380,19 +1401,6 @@ mod tests {
         assert_eq!((cool.sky, cool.earth, cool.alert), (warm.sky, warm.earth, warm.alert));
     }
 
-    /// WCAG 2 contrast of `a` on `b`.
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let lum = |c: Color32| {
-            let lin = |v: u8| {
-                let s = v as f32 / 255.0;
-                if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
-        };
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
-
     /// Every text pair reaches 4.5:1 and every edge 3:1, in both modes, at
     /// both ends of the temperature and in the middle.
     #[test]
@@ -1421,6 +1429,11 @@ mod tests {
                 // a disabled control (exempt from 4.5:1), kept readable at 3:1.
                 assert!(contrast(p.sheet, p.edge) >= 3.0, "locked choice {dark} {t}");
                 assert!(contrast(p.edge, p.frame) >= 3.0, "edge {dark} {t}");
+                // The border that shows the keys, on every fill a control or
+                // a row has.
+                for ground in surfaces.into_iter().chain([p.rule, p.ink, p.ink_hover, p.ink_pressed]) {
+                    assert!(contrast(p.focus(ground), ground) >= 3.0, "focus on {ground:?} {dark} {t}");
+                }
                 for hue in [p.sky, p.earth] {
                     assert!(contrast(hue, p.frame) >= 3.0 && contrast(hue, p.sheet) >= 3.0);
                 }

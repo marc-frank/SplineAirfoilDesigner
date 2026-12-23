@@ -279,14 +279,13 @@ impl<R: RowKey> Grid<R> {
         for i in first..end {
             let (id, cells) = &list.rows[i];
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, head.bottom()));
-            match fill_of(i, hovered) {
-                (true, _) => {
-                    painter.rect_filled(rect, 0.0, p.selected);
-                }
-                (false, true) => {
-                    painter.rect_filled(rect, 0.0, p.raised);
-                }
-                (false, false) => {}
+            let fill = match fill_of(i, hovered) {
+                (true, _) => Some(p.selected),
+                (false, true) => Some(p.raised),
+                (false, false) => None,
+            };
+            if let Some(fill) = fill {
+                painter.rect_filled(rect, 0.0, fill);
             }
             if shown == Some(i) {
                 painter.rect_filled(Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::SHOWN_BAR)), 0.0, p.ink);
@@ -303,7 +302,7 @@ impl<R: RowKey> Grid<R> {
                     let left = (rect.center().x - group / 2.0).round();
                     let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
                     let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
-                    let chevron = row_chevron(ui, &painter, p, grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
+                    let chevron = row_chevron(ui, &painter, p, fill.unwrap_or(p.frame), grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
                     let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
                     painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
                     if chevron.secondary_clicked() {
@@ -325,7 +324,7 @@ impl<R: RowKey> Grid<R> {
         // The focus column: the same outline inside it.
         if let Some(i) = current.filter(|_| focused && content.x > 0.0) {
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
-            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, if fill_of(i, hovered).0 { p.selected } else { p.sheet }));
         }
         // The corner: Only differences, and on a right-click, over the box
         // too, the menu of the run numbers, whose row has no name to click.

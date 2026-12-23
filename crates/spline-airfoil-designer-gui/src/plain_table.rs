@@ -177,11 +177,12 @@ impl PlainTable<'_> {
                 let sense = if i == current { egui::Sense::click() } else { egui::Sense::CLICK };
                 let response = ui.interact(rect, row_id(i), sense);
                 let is_selected = selected && i == current;
-                if let Some(fill) = crate::grid::row_fill(p, i, is_selected, response.hovered()) {
+                let fill = crate::grid::row_fill(p, i, is_selected, response.hovered());
+                if let Some(fill) = fill {
                     ui.painter().rect_filled(rect, 0.0, fill);
                 }
                 if response.has_focus() {
-                    focused = Some(rect);
+                    focused = Some((rect, fill.unwrap_or(p.sheet)));
                 }
                 let Row { cells, name, tip } = row(ui, i, room);
                 paint(ui, rect, &cells);
@@ -203,10 +204,9 @@ impl PlainTable<'_> {
             ui.memory_mut(|m| m.request_focus(row_id(i)));
         }
         ui.painter().rect_stroke(outline, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-        // With the keys, the row's outline in the edge grey, as a field's,
-        // whole over the rule round the table.
-        if let Some(rect) = focused {
-            ui.painter().with_clip_rect(shown.inner_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+        // With the keys, the row's focus border, whole over the rule round the table.
+        if let Some((rect, ground)) = focused {
+            ui.painter().with_clip_rect(shown.inner_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
         }
         ui.spacing_mut().item_spacing.y = gap;
         clicked.or(moved.filter(|&to| to != self.current || !self.selected))

@@ -1233,7 +1233,7 @@ impl App {
         }
         let open = table.airfoil_open;
         let tip = i18n::unmarked(if open { "menu-close-all-airfoils" } else { "menu-open-all-airfoils" });
-        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, id, hit, centre, ROW - size::CONTROL_GAP, open, &tip);
+        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, p.frame, id, hit, centre, ROW - size::CONTROL_GAP, open, &tip);
         if chevron.secondary_clicked() {
             *menu = Some(None);
         }

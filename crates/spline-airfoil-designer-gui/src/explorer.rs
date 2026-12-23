@@ -912,8 +912,10 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
                 };
                 picked = true;
             }
+            let mut ground = p.sheet;
             if let Some(((a, b), (c, d))) = *selection {
                 if (a.min(c)..=a.max(c)).contains(&index) {
+                    ground = p.selected;
                     for k in b.min(d)..=b.max(d).min(row.len() - 1) {
                         let left = if k == 0 { 0.0 } else { rights[k - 1] + size::CELL_PADDING };
                         let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::CELL_PADDING, rect.bottom()));
@@ -924,10 +926,10 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             for (cell, right) in row.iter().zip(&rights) {
                 ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, font.clone(), p.ink);
             }
-            // With the keys, the row's outline in the edge grey, as a
-            // field's, over the fill of its selected cells.
+            // With the keys, the row's focus border, over the fill of its
+            // selected cells.
             if response.has_focus() {
-                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
             }
             reached |= response.gained_focus();
             if response.has_focus() && (moved || response.gained_focus()) {

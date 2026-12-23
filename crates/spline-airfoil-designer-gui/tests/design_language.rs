@@ -298,8 +298,9 @@ fn the_settings_grid_measures_the_sidebar() {
 /// The focus is shown as a field shows it: the control's own border, 1
 /// point, on its edge and inside it, never a ring that reaches over its
 /// content or beside it. No focus ring is left, and the one border every
-/// control without one of its own takes is the field's: the edge grey,
-/// thin, inside, neither moved in nor out.
+/// control without one of its own takes is the field's: thin, inside,
+/// neither moved in nor out, in the edge grey or the colour that stands out
+/// on its ground (`Palette::focus`).
 #[test]
 fn the_focus_is_shown_as_a_fields() {
     let widgets = sources().into_iter().find(|(n, _)| n == "widgets.rs").unwrap().1;
@@ -314,7 +315,7 @@ fn the_focus_is_shown_as_a_fields() {
         }
     }
     let border = body(&widgets, "focus_border");
-    assert!(border.contains("p.edge") && border.contains("Line::Thin") && border.contains("StrokeKind::Inside"), "{border}");
+    assert!(border.contains("p.focus(ground)") && border.contains("Line::Thin") && border.contains("StrokeKind::Inside"), "{border}");
     assert!(!border.contains("expand(") && !border.contains("shrink("), "{border}");
     // The field's own: the edge grey all round with the keys.
     assert!(body(&widgets, "field_frame").contains("if hovered || focused { p.edge }"));

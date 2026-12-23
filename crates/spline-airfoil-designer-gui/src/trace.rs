@@ -2056,7 +2056,7 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     let hit = Rect::from_min_max(Pos2::new(text.left() - size::CONTROL_GAP, title.top()), Pos2::new(chevron.right() + size::CONTROL_GAP, title.bottom()));
     let response = ui.interact(hit, id.with("quantity"), Sense::click());
     if response.has_focus() {
-        ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius()));
+        ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius(), p.sheet));
     }
     let names = crate::overlays::quantity_names();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, names[quantity]));

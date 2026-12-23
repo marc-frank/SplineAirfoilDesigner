@@ -545,8 +545,7 @@ fn paint_autoscale(ui: &Ui, p: &Palette, frame: Rect, response: &Response) {
     let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
     let fill = if response.hovered() { p.raised } else { p.field };
     ui.painter().rect_filled(rect, radius, fill);
-    // With the keys, its border in the edge grey, as a field's.
-    let border = if response.hovered() || response.has_focus() { p.edge } else { p.rule };
+    let border = if response.has_focus() { p.focus(fill) } else if response.hovered() { p.edge } else { p.rule };
     ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     Glyph::Autoscale.paint(ui.painter(), rect.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
 }

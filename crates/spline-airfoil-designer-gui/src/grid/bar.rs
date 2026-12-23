@@ -137,7 +137,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
                         let (rect, clause) = ui.allocate_exact_size(egui::vec2(space + galley.size().x + room, size::CONTROL_HEIGHT), Sense::click());
                         ui.painter().galley(egui::pos2(rect.right() - room - galley.size().x, rect.center().y - galley.size().y / 2.0), galley, p.alert);
                         if clause.has_focus() {
-                            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
+                            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.frame));
                         }
                         clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
                         asked.next_attention = clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip).clicked();
