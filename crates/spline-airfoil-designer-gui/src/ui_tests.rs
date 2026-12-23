@@ -5777,7 +5777,7 @@ fn several_files_wait_in_one_load_window() {
     // c.dat: why it is not loaded.
     h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").click();
     h.run_steps(3);
-    assert!(h.query_by_label_contains("No coordinates in c.dat: the file needs x y pairs, one point per line. It is not loaded; the other files are.").is_some());
+    assert!(h.query_by_label_contains("No coordinates in c.dat: the file needs x y pairs, one point per line. This file is not loaded.").is_some());
     shot(&mut h, "s_load_many_unread");
     // Up moves the selection while the list has the keys; b keeps its checks.
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);

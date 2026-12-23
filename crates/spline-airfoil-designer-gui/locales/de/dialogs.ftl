@@ -110,7 +110,7 @@ dialogs-file-tip-mistakes =
         [one] { $count } Punkt
        *[other] { $count } Punkte
     } und hat { $mistakes } Fehler
-dialogs-unread = { $reason }. Diese Datei wird nicht geladen, die anderen schon.
+dialogs-unread = { $reason }. Diese Datei wird nicht geladen.
 
 ## Fortschrittsdialoge
 

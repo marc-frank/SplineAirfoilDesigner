@@ -117,7 +117,7 @@ dialogs-file-tip-mistakes =
        *[other] { $mistakes } mistakes
     }
 # $reason: why the file could not be read, a sentence without its period.
-dialogs-unread = { $reason }. It is not loaded; the other files are.
+dialogs-unread = { $reason }. This file is not loaded.
 
 ## Progress dialogs (opening and saving projects, reading airfoils, saving splines)
 
