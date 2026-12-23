@@ -225,6 +225,8 @@ runlog-no-airfoil-match-hint = Kein Profil passt zu diesen Filtern.
 runlog-chart-empty-hint = Jeder Lauf erscheint hier als Punkt. Das Profil anpassen, um den ersten darzustellen.
 runlog-chart-no-values = Keiner dieser Läufe hat einen Wert auf beiden Achsen.
 runlog-fit-to-see-run = { $name } anpassen (Strg+Eingabe), dann erscheint sein Lauf hier.
+# Während diese Anpassung läuft.
+runlog-run-to-come = Der Lauf von { $name } erscheint hier, sobald er abgeschlossen ist.
 
 ## Zeilen, wie Statusmeldungen sie zählen („3 Läufe“, „2 Läufe und 1 Suche“)
 

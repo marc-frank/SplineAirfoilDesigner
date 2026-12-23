@@ -216,6 +216,8 @@ runlog-no-airfoil-match-hint = No airfoil matches these filters.
 runlog-chart-empty-hint = Each run is a point here. Fit the airfoil to plot the first.
 runlog-chart-no-values = None of these runs has a value on both axes.
 runlog-fit-to-see-run = Fit { $name } (Ctrl+Enter) and its run appears here.
+# While that fit runs.
+runlog-run-to-come = The run of { $name } appears here when it is done.
 
 ## Rows as statuses count them ("3 runs", "2 runs and 1 search")
 

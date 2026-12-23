@@ -274,7 +274,11 @@ plots-verdict-max-full =
 plots-report-fitting = Anpassung läuft
 plots-report-fitting-what = Der Bericht dieser Anpassung erscheint, sobald sie abgeschlossen ist.
 plots-report-empty = Hier erscheint der Bericht der angezeigten Anpassung: wie genau sie den Punkten folgt, ihre Strakqualität und ihre Profilform.
-plots-report-empty-airfoil = Hier erscheint der Bericht der angezeigten Anpassung: wie genau sie den Punkten folgt, ihre Strakqualität und ihre Profilform. Das Profil anpassen (Strg+Eingabe) oder einen Lauf auswählen.
+# $runs: die Läufe des Projekts.
+plots-report-empty-airfoil = Hier erscheint der Bericht der angezeigten Anpassung: wie genau sie den Punkten folgt, ihre Strakqualität und ihre Profilform. { $runs ->
+        [0] Das Profil anpassen (Strg+Eingabe)
+       *[other] Das Profil anpassen (Strg+Eingabe) oder einen Lauf auswählen
+    }.
 plots-report-title-search = Suche { $search }
 plots-report-title-run = Lauf { $run }
 plots-report-title-fit = Anpassung

@@ -478,6 +478,8 @@ enum Empty {
     NoProject,
     /// No runs yet, with an airfoil to fit (its name).
     Fit(String),
+    /// The same while the first runs (the name of the airfoil fitted).
+    Fitting(String),
     /// The filters hide every run: [`NO_MATCH_HINT`].
     NoMatch,
     /// They hide every airfoil: [`NO_AIRFOIL_MATCH_HINT`].
@@ -493,6 +495,7 @@ impl Empty {
         match self {
             Empty::NoProject => i18n::t("runlog-no-project-hint"),
             Empty::Fit(name) => i18n::tf("runlog-fit-to-see-run", &[("name", name.as_str().into())]),
+            Empty::Fitting(name) => i18n::tf("runlog-run-to-come", &[("name", name.as_str().into())]),
             Empty::NoMatch => i18n::t("runlog-no-match-hint"),
             Empty::NoAirfoilMatch => i18n::t("runlog-no-airfoil-match-hint"),
             Empty::NoValues => i18n::t("runlog-chart-no-values"),
@@ -1404,8 +1407,11 @@ impl App {
             return Some(Empty::NoAirfoilMatch);
         }
         if self.projects.runs().is_empty() {
-            return Some(match self.stored_outline() {
-                Some(a) => Empty::Fit(a.display_name().to_string()),
+            // Of several airfoils the one being fitted.
+            let several = self.running.as_ref().and_then(|r| r.of_several()).map(|(_, outline)| outline);
+            return Some(match several.or(self.stored_outline()).map(|a| a.display_name().to_string()) {
+                Some(name) if self.fitting() => Empty::Fitting(name),
+                Some(name) => Empty::Fit(name),
                 None => Empty::NoProject,
             });
         }

@@ -685,3 +685,33 @@ fn f8_says_when_the_filters_hide_what_needs_attention() {
     h.run_steps(2);
     assert!(f8(&mut h).ends_with(" of 2 that need attention"), "{}", h.state().status);
 }
+
+/// While the first fit of a project runs the log says whose run will appear,
+/// not to start it: of several airfoils the one being fitted. The empty
+/// report offers to pick a run only where there is one. Review finding 614.
+#[test]
+fn the_empty_log_says_what_is_being_fitted() {
+    let (mut h, ids) = naca_airfoils(&["2412", "0012"]);
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Fit the airfoil (Ctrl+Enter).").is_some());
+    assert!(h.query_by_label_contains("pick a run").is_none(), "no run to pick");
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    // naca0012 is on the sheet, naca2412 fitted first.
+    assert_eq!(h.state().projects.current, Some(ids[1]));
+    h.state_mut().fit_airfoils(false);
+    h.run_steps(2);
+    assert!(h.state().fitting());
+    for view in [0, 1] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(2);
+        assert!(h.query_by_label("The run of naca2412 appears here when it is done.").is_some(), "view {view}");
+        assert!(h.query_by_label_contains("and its run appears here").is_none(), "view {view}");
+    }
+    h.state().running.as_ref().unwrap().cancel();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 1);
+    h.state_mut().switch_airfoil(ids[1]);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Fit the airfoil (Ctrl+Enter) or pick a run.").is_some());
+}

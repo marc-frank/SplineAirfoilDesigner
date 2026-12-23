@@ -1167,7 +1167,7 @@ impl App {
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
             // offered (section 11): the column only says what it is for.
-            let what = if self.airfoil().is_some() { t("plots-report-empty-airfoil") } else { t("plots-report-empty") };
+            let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", self.projects.runs().len().into())]) } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }
         let fit = self.fit().cloned().expect("a report has a fit");
