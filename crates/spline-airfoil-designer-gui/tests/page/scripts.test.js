@@ -79,13 +79,13 @@ test("a file keeps its id however often it is picked, also after a reload", asyn
   const [wing, tail] = [newFile("wing.splineairfoil"), newFile("tail.splineairfoil")];
   const first = page();
   first.pick(wing);
-  const { id } = await first.files.open("", []);
-  assert.strictEqual((await first.files.open("", [])).id, id);
+  const [{ id }] = await first.files.open("", [], false);
+  assert.strictEqual((await first.files.open("", [], false))[0].id, id);
   const again = page(first.handles);
   again.pick(wing);
-  assert.strictEqual((await again.files.open("", [])).id, id);
+  assert.strictEqual((await again.files.open("", [], false))[0].id, id);
   again.pick(tail);
-  assert.notStrictEqual((await again.files.open("", [])).id, id);
+  assert.notStrictEqual((await again.files.open("", [], false))[0].id, id);
   assert.strictEqual(first.handles.size, 2);
 });
 
@@ -93,7 +93,7 @@ test("many files picked together do not ask for every stored file one by one", a
   const handles = new Map(Array.from({ length: 100 }, (_, i) => ["old" + i, handleOf(newFile(`old${i}.dat`))]));
   const p = page(handles);
   p.pick(...Array.from({ length: 20 }, (_, i) => newFile(`new${i}.dat`)));
-  assert.strictEqual((await p.files.openMany("", [])).length, 20);
+  assert.strictEqual((await p.files.open("", [], true)).length, 20);
   assert.ok(handles.asked <= 40, `${handles.asked} transactions for 20 files`);
   assert.strictEqual(handles.size, 120);
 });
@@ -101,7 +101,7 @@ test("many files picked together do not ask for every stored file one by one", a
 test("a file opens where the browser stores nothing", async () => {
   const p = page(new Map(), { indexedDB: undefined });
   p.pick(newFile("a.dat"));
-  const { id } = await p.files.open("", []);
+  const [{ id }] = await p.files.open("", [], false);
   assert.strictEqual((await p.files.reopen(id)).name, "a.dat");
 });
 
@@ -109,7 +109,7 @@ test("stored files not among the recent ones are forgotten, but work on in the p
   const handles = new Map(["old", "listed"].map((id) => [id, handleOf(newFile(id + ".dat"))]));
   const p = page(handles);
   p.pick(newFile("open.dat"));
-  const { id } = await p.files.open("", []);
+  const [{ id }] = await p.files.open("", [], false);
   await p.files.forgetOthers(["listed"]);
   same([...handles.keys()].sort(), ["listed", id].sort());
   // Another page forgets it too: this one still has it.
@@ -137,7 +137,7 @@ test("one file that cannot be read leaves the others of a selection or a folder"
   const read = [["a.dat", "1 0"], ["b.dat", "it is locked"], ["c.dat", "0 0"]];
   const p = page();
   p.pick(...files);
-  same(texts(await p.files.openMany("", [])), read);
+  same(texts(await p.files.open("", [], true)), read);
   const entries = async function* () {
     for (const f of files) yield [f.name, handleOf(f)];
   };
@@ -158,7 +158,7 @@ test("a save sees a change since the project was opened, also where the file was
   const file = newFile("wing.splineairfoil", "mine");
   const p = page();
   p.pick(file);
-  const { id } = await p.files.open("", []);
+  const [{ id }] = await p.files.open("", [], false);
   p.files.opened(id);
   const save = async (replace) => {
     const token = p.files.beginSave(id, file.name, "", [], replace);
@@ -167,12 +167,33 @@ test("a save sees a change since the project was opened, also where the file was
   };
   same(await save(false), { id, name: file.name });
   Object.assign(file, { text: "another program's", modified: 9 });
-  await p.files.open("", []);
+  await p.files.open("", [], false);
   same(await save(false), { changed: true });
   assert.strictEqual(file.text, "another program's");
   // Opened, what was read is what the page has.
   p.files.opened(id);
   same(await save(false), { id, name: file.name });
+});
+
+test("a file saved to a place the picker asks for says when the browser left it empty", async () => {
+  const p = page();
+  const file = newFile("wing.step", "old");
+  // Chrome and Edge empty the file as it is chosen.
+  p.window.showSaveFilePicker = async () => handleOf(Object.assign(file, { text: "" }));
+  const save = () => {
+    const token = p.files.beginSave(null, "wing.step", "", [], true);
+    p.files.writeChunk(token, Buffer.from("new"));
+    return p.files.endSave(token);
+  };
+  assert.strictEqual((await save()).name, "wing.step");
+  assert.strictEqual(file.text, "new");
+  const full = { ...handleOf(file), createWritable: async () => ({ write: async () => { throw new Error("the disk is full"); }, abort: async () => {} }) };
+  p.window.showSaveFilePicker = async () => full;
+  await assert.rejects(save(), (e) => e.why === "the disk is full" && e.emptied === "wing.step");
+  p.window.showSaveFilePicker = async () => {
+    throw new Failure("AbortError", "closed");
+  };
+  assert.strictEqual(await save(), null);
 });
 
 test("a download that cannot be made fails its save", () => {

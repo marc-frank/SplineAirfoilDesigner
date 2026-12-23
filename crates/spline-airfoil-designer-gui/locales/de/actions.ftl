@@ -389,7 +389,6 @@ actions-web-file-not-taken = der Browser hat die Datei nicht angenommen
 actions-web-download-refused = der Browser hat das Herunterladen verweigert
 actions-web-no-window = kein Browserfenster
 actions-web-no-storage = der Browser speichert für diese Seite keine Daten
-actions-web-no-document = kein Dokument
 actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
 actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
 actions-web-no-read-file = der Browser hat das Lesen von { $name } nicht erlaubt

@@ -394,7 +394,6 @@ actions-web-file-not-taken = the browser did not take the file
 actions-web-download-refused = the browser refused the download
 actions-web-no-window = no browser window
 actions-web-no-storage = the browser keeps no data for this page
-actions-web-no-document = no document
 actions-web-no-write-folder = the browser did not allow writing to the folder
 actions-web-no-write-file = the browser did not allow writing { $name }
 actions-web-no-read-file = the browser did not allow reading { $name }
