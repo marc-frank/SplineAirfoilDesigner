@@ -45,13 +45,13 @@ pub(crate) fn title_frame(ui: &mut Ui, p: &Palette, rect: Rect, end: impl FnOnce
     (row.new_child(egui::UiBuilder::new().max_rect(left).layout(Layout::left_to_right(Align::Center))), room)
 }
 
-/// The name in a sheet's title row, in Title Bold, cut short past `room`.
-pub(crate) fn title_name(ui: &mut Ui, p: &Palette, name: String, room: f32) -> egui::Response {
+/// The name in a sheet's title row, in Title Bold, cut short past `room`;
+/// `tip` on hover, under the whole name where it is cut.
+pub(crate) fn title_name(ui: &mut Ui, p: &Palette, name: String, room: f32, tip: &str) {
     ui.scope(|ui| {
         ui.set_max_width(room);
-        ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate())
-    })
-    .inner
+        widgets::cut_label(ui, RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink), tip);
+    });
 }
 
 /// The tabs of a sheet's title row: Trace where the trace does not fit
@@ -769,7 +769,7 @@ impl App {
         let run_width = width(&run, &base);
         let verdict_width = verdict.as_ref().map_or(0.0, |_| lamp + width(&short, &base));
         let name_room = (texts - verdict_width - if show_run { run_width } else { 0.0 }).max(0.0);
-        title_name(&mut left, &p, name, name_room);
+        title_name(&mut left, &p, name, name_room, "");
         if show_run && !run.is_empty() {
             let label = left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
             if compared.is_some() {

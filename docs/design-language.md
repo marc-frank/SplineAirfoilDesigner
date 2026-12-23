@@ -1946,6 +1946,10 @@ The design's section 7.7. Every dialog is built from one kit:
   "Save project as..."); one that only shows a window (Keyboard shortcuts, About)
   does not.
 - **No emoji, no bullets or middle dots** as separators: use a comma.
+- A name in bold that is cut (a title, the settings' airfoil, the
+  project's in the log's top row) is whole in the first line of its
+  tooltip, in the tooltips' own font, what else it says under it
+  (`widgets::cut_label`).
 - Every icon button has a tooltip saying what it does, with its shortcut in
   brackets.
 - A control that is not available or locked keeps a tooltip: why, where a

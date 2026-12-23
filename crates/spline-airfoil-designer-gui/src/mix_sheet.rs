@@ -200,10 +200,7 @@ impl App {
         let words_width = crate::fonts::layout_width(&left, &words, &base) + size::LABEL_GAP;
         let words = if crate::fonts::layout_width(&left, &name, &title_font).ceil() + words_width <= room { words } else { String::new() };
         let composition = self.mix_composition().join(", ");
-        let label = crate::sheet::title_name(&mut left, &p, name, if words.is_empty() { room } else { room - words_width });
-        if !composition.is_empty() {
-            label.on_hover_text(&composition);
-        }
+        crate::sheet::title_name(&mut left, &p, name, if words.is_empty() { room } else { room - words_width }, &composition);
         if !words.is_empty() {
             left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate());
         }
