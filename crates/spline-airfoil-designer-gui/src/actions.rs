@@ -57,6 +57,18 @@ impl Loading {
     }
 }
 
+/// The question before splines are saved where `k` of the `n` files are in
+/// `folder` already, `first` the first of them.
+fn splines_there(first: &str, k: usize, n: usize, folder: &str) -> String {
+    match (k, n) {
+        (1, 1) => tf("actions-spline-there", &[("name", first.into()), ("folder", folder.into())]),
+        (1, _) => tf("actions-spline-there-of-several", &[("name", first.into()), ("folder", folder.into()), ("left", count(n - k))]),
+        (2, 2) => tf("actions-splines-both-there", &[("folder", folder.into())]),
+        _ if k == n => tf("actions-splines-all-there", &[("count", count(n)), ("folder", folder.into())]),
+        _ => tf("actions-splines-some-there", &[("count", count(k)), ("total", count(n)), ("folder", folder.into()), ("left", count(n - k))]),
+    }
+}
+
 /// The status after an airfoil loads: "Loaded e387: 61 points", "Pasted t
 /// with 1 of 2 corrections, aligned: 61 points".
 fn airfoil_status(how: Loading, name: &str, points: &str) -> String {
@@ -69,6 +81,7 @@ fn airfoil_status(how: Loading, name: &str, points: &str) -> String {
         _ if how.all == 0 => "none",
         0 => "read",
         1 if how.all == 1 => "its",
+        2 if how.all == 2 => "both",
         m if m == how.all => "all",
         _ => "some",
     };
@@ -1587,13 +1600,7 @@ impl App {
         }
         let n = plan.files.len();
         let first = plan.files.iter().zip(&there).find(|(_, &t)| t).map(|(f, _)| f.name.clone()).unwrap_or_default();
-        let shown = folder.shown.as_str();
-        let message = match (k, n) {
-            (1, 1) => tf("actions-spline-there", &[("name", first.as_str().into()), ("folder", shown.into())]),
-            (1, _) => tf("actions-spline-there-of-several", &[("name", first.as_str().into()), ("folder", shown.into())]),
-            _ if k == n => tf("actions-splines-all-there", &[("count", count(n)), ("folder", shown.into())]),
-            _ => tf("actions-splines-some-there", &[("count", count(k)), ("total", count(n)), ("folder", shown.into())]),
-        };
+        let message = splines_there(&first, k, n, &folder.shown);
         let accept = match k {
             1 => Reply::naming(&first, "actions-replace-named", "actions-replace-file"),
             _ => Reply::new(tf("actions-replace-files", &[("count", count(k))])),
@@ -2788,7 +2795,8 @@ mod i18n_tests {
             (0, 1, " as read"),
             (0, 3, " as read"),
             (1, 1, " with its correction"),
-            (2, 2, " with all 2 corrections"),
+            (2, 2, " with both corrections"),
+            (3, 3, " with all 3 corrections"),
             (1, 3, " with 1 of 3 corrections"),
             (12, 1600, " with 12 of 1,600 corrections"),
         ];
@@ -2811,11 +2819,33 @@ mod i18n_tests {
             (how(Origin::Created, 0, 0, true), "NACA 2412", "NACA 2412 erstellt, ausgerichtet: 61 Punkte"),
             (how(Origin::Loaded, 0, 2, false), "e387", "e387 ohne Korrekturen geladen: 61 Punkte"),
             (how(Origin::Loaded, 0, 2, true), "e387", "e387 ohne Korrekturen geladen, ausgerichtet: 61 Punkte"),
-            (how(Origin::Loaded, 2, 2, true), "e387", "e387 mit allen 2 Korrekturen geladen, ausgerichtet: 61 Punkte"),
+            (how(Origin::Loaded, 2, 2, true), "e387", "e387 mit beiden Korrekturen geladen, ausgerichtet: 61 Punkte"),
             (how(Origin::Loaded, 1, 1, false), "e387", "e387 mit seiner Korrektur geladen: 61 Punkte"),
         ] {
             assert_eq!(airfoil_status(loading, name, "61 Punkte"), said);
         }
+    }
+
+    /// Two files are "both", and one left to save is "the other one".
+    /// Review finding 641.
+    #[test]
+    fn the_question_about_splines_there_reads_right_at_one_and_two() {
+        let said = |k, n| splines_there("a.spline.dat", k, n, "out").split_once("out").map(|(there, ask)| (there.to_string(), ask.to_string())).unwrap();
+        let of = |there: &str, ask: &str| (there.to_string(), ask.to_string());
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            assert_eq!(said(1, 1), of("a.spline.dat is already in ", ". Replace it?"));
+            assert_eq!(said(1, 2), of("a.spline.dat is already in ", ". Replace it, or skip it and save the other one?"));
+            assert_eq!(said(1, 3), of("a.spline.dat is already in ", ". Replace it, or skip it and save the others?"));
+            assert_eq!(said(2, 2), of("Both spline files are already in ", ". Replace them?"));
+            assert_eq!(said(1600, 1600), of("All 1,600 spline files are already in ", ". Replace them?"));
+            assert_eq!(said(2, 3), of("2 of the 3 spline files are already in ", ". Replace them, or skip them and save the other one?"));
+            assert_eq!(said(2, 1600), of("2 of the 1,600 spline files are already in ", ". Replace them, or skip them and save the others?"));
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(said(2, 2), of("Beide Spline-Dateien sind bereits in ", " vorhanden. Ersetzen?"));
+        assert_eq!(said(2, 3), of("2 der 3 Spline-Dateien sind bereits in ", " vorhanden. Ersetzen oder überspringen und die andere speichern?"));
+        assert_eq!(said(1, 3).1, " vorhanden. Ersetzen oder überspringen und die übrigen speichern?");
     }
 
     #[test]

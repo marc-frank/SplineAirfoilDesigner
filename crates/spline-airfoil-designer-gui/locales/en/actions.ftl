@@ -63,8 +63,8 @@ actions-loaded-corrected =
 actions-loaded-some-unread = { $status } | { $count } could not be read
 # The status after an airfoil loads: "Loaded e387: 61 points", "Pasted
 # Pasted airfoil with 1 of 2 corrections, aligned: 61 points".
-# $action: loaded, pasted or created; $corrections: none, read, its, all
-# or some ($made of $all); $placed: none or aligned;
+# $action: loaded, pasted or created; $corrections: none, read, its, both,
+# all or some ($made of $all); $placed: none or aligned;
 # $points: actions-points.
 actions-airfoil-status =
     { $action ->
@@ -74,6 +74,7 @@ actions-airfoil-status =
     } { $name }{ $corrections ->
         [read] {" "}as read
         [its] {" "}with its correction
+        [both] {" "}with both corrections
         [all] {" "}with all { $all } corrections
         [some] {" "}with { $made } of { $all } corrections
        *[none] {""}
@@ -238,9 +239,17 @@ actions-no-fit-to-save = No fitted spline to save
 actions-save-splines-title = Save splines
 actions-skip-existing = Skip existing
 actions-spline-there = { $name } is already in { $folder }. Replace it?
-actions-spline-there-of-several = { $name } is already in { $folder }. Replace it, or skip it and save the others?
+# $left: how many of the files are not there yet.
+actions-spline-there-of-several = { $name } is already in { $folder }. Replace it, or skip it and save { $left ->
+        [one] the other one
+       *[other] the others
+    }?
+actions-splines-both-there = Both spline files are already in { $folder }. Replace them?
 actions-splines-all-there = All { $count } spline files are already in { $folder }. Replace them?
-actions-splines-some-there = { $count } of the { $total } spline files are already in { $folder }. Replace them, or skip them and save the others?
+actions-splines-some-there = { $count } of the { $total } spline files are already in { $folder }. Replace them, or skip them and save { $left ->
+        [one] the other one
+       *[other] the others
+    }?
 actions-replace-named = Replace { $name }
 actions-replace-file = Replace file
 actions-replace-files = Replace { $count ->

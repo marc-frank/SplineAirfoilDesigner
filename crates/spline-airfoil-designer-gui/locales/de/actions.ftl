@@ -67,12 +67,13 @@ actions-loaded-some-unread = { $status } | { $count ->
     }
 # Der Status nach dem Laden eines Profils: „e387 geladen: 61 Punkte“.
 # $action: loaded, pasted oder created; $corrections: none, read, its,
-# all oder some ($made von $all); $placed: none oder aligned;
+# both, all oder some ($made von $all); $placed: none oder aligned;
 # $points: actions-points.
 actions-airfoil-status =
     { $corrections ->
         [read] { $name } ohne Korrekturen
         [its] { $name } mit seiner Korrektur
+        [both] { $name } mit beiden Korrekturen
         [all] { $name } mit allen { $all } Korrekturen
         [some] { $name } mit { $made } von { $all } Korrekturen
        *[none] { $name }
@@ -235,9 +236,17 @@ actions-no-fit-to-save = Kein angepasster Spline zum Speichern
 actions-save-splines-title = Splines speichern
 actions-skip-existing = Vorhandene überspringen
 actions-spline-there = { $name } ist bereits in { $folder } vorhanden. Ersetzen?
-actions-spline-there-of-several = { $name } ist bereits in { $folder } vorhanden. Ersetzen oder überspringen und die übrigen speichern?
+# $left: wie viele der Dateien noch nicht vorhanden sind.
+actions-spline-there-of-several = { $name } ist bereits in { $folder } vorhanden. Ersetzen oder überspringen und { $left ->
+        [one] die andere
+       *[other] die übrigen
+    } speichern?
+actions-splines-both-there = Beide Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen?
 actions-splines-all-there = Alle { $count } Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen?
-actions-splines-some-there = { $count } der { $total } Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen oder überspringen und die übrigen speichern?
+actions-splines-some-there = { $count } der { $total } Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen oder überspringen und { $left ->
+        [one] die andere
+       *[other] die übrigen
+    } speichern?
 actions-replace-named = { $name } ersetzen
 actions-replace-file = Datei ersetzen
 actions-replace-files = { $count ->
