@@ -84,7 +84,7 @@ pub fn is_result(run: &Run, project: &ProjectFile) -> bool {
 /// The newest ([`age`]) of `runs` (of `project`) that is of `group`: the
 /// fit a mix takes of an airfoil by default (`runs` its runs,
 /// [`ProjectFile::runs_of`]), and where the run a stored mix names is gone
-/// ([`resolve_sources`]).
+/// or of another group ([`resolve_sources`]).
 pub fn newest_fit<'a>(runs: impl IntoIterator<Item = &'a Run>, group: MixGroup, project: &ProjectFile) -> Option<&'a Run> {
     runs.into_iter().filter(|r| MixGroup::of(&r.result) == group).max_by_key(|r| age(r, project))
 }
@@ -744,6 +744,17 @@ mod tests {
         let at = project.runs.iter().position(|r| r.number == 3).unwrap();
         project.runs[at] = Arc::new(fitted(3, kb, &crate::project::model::tests::curve(), "2026-12-07T12:00:00.000000+01:00"));
         assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::NoFit(kb)]);
+        // The run there says the airfoil, whatever that is called now and
+        // whichever other has its old name (review finding 168).
+        let held = project.clone();
+        Arc::make_mut(project.airfoils.iter_mut().find(|a| a.key == kb).unwrap()).outline.filename = "renamed".into();
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::NoFit(kb)]);
+        let other = project.add_airfoil(named("naca0012"));
+        project.runs.push(Arc::new(fitted(5, other, &b, "2026-12-07T13:00:00.000000+01:00")));
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::NoFit(kb)]);
+        project.runs.push(Arc::new(fitted(6, kb, &b, "2026-12-07T09:00:00.000000+01:00")));
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::Fallback(6)]);
+        project = held;
         // Its airfoil deleted too: missing.
         project.runs.retain(|r| r.airfoil != kb);
         project.airfoils.retain(|a| a.key != kb);
