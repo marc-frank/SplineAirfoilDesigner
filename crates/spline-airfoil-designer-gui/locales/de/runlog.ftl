@@ -212,8 +212,7 @@ runlog-y-axis = y-Achse
 runlog-x-axis = x-Achse
 runlog-chart-y-tip = Die Spalte, die für jeden Lauf auf der y-Achse aufgetragen wird
 runlog-chart-x-tip =
-    Die Spalte, entlang der die Läufe aufgetragen werden, oder „Sortiert“: die Läufe
-    nacheinander, in der Reihenfolge ihrer y-Werte.
+    Die Spalte, entlang der die Läufe aufgetragen werden, oder „Sortiert“: die Läufe nacheinander, in der Reihenfolge ihrer y-Werte.
     Angezeigt werden nur die Läufe, die zum Filter des Laufprotokolls passen.
 runlog-sweep-chart-tip = Das Diagramm folgt der Parametervariation und kehrt nach ihrem Ende zu den gewählten Spalten zurück
 runlog-no-run-in-box = Kein Lauf liegt im Rahmen: Die Auswahl bleibt erhalten

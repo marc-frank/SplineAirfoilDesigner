@@ -56,14 +56,12 @@ core-cut-layout-order = its junctions of the layout are not in order
 
 core-optimizer-varpro-tip =
     Levenberg-Marquardt Variable Projection (bspline-varpro).
-    Tolerance mode: fewest control points within a maximum
-    orthogonal deviation, non-uniform knots.
+    Tolerance mode: fewest control points within a maximum orthogonal deviation, non-uniform knots.
     Geometric (G) or parametric (C) continuity per junction.
     Recommended for CAD-quality results.
 core-optimizer-direct-lsq-tip =
     Direct LSQ: a single solve, no iteration.
-    One constrained least-squares solve on uniform knots, with the
-    data parameters taken from the point spacing (Parameterization).
+    One constrained least-squares solve on uniform knots, with the data parameters taken from the point spacing (Parameterization).
     Parametric continuity; junctions fixed or free (Junctions).
     Fastest, but less accurate than VarPro LM.
 # What a tolerance limits, as the window shows it.
@@ -184,8 +182,7 @@ core-column-junction-slope-jump = Junction Δ dκ/ds
 core-column-junction-slope-jump-tip = The largest jump of the curvature's slope at a junction
 core-column-alignment = Alignment
 core-column-alignment-tip =
-    What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0)
-    by the chord of its airfoil's points (Data) or of its own curve (Curve)
+    What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0) by the chord of its airfoil's points (Data) or of its own curve (Curve)
 core-column-junction-caution = Junction caution
 core-column-junction-caution-tip =
     Whether a junction's curvature, or its slope, jumps where the junction's continuity rules that out:

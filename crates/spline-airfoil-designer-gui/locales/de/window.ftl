@@ -111,8 +111,7 @@ window-tol-size = Ein Millionstel der Profiltiefe
 window-cancelled = Abgebrochen
 window-knot-gap-tip =
     Kleinster Abstand der freien Knoten, als Anteil eines Abschnitts.
-    Mit engeren Knoten folgt die Kurve den Daten genauer, kann sich aber
-    zwischen den Punkten stark krümmen, und Anpassungen dauern länger.
+    Mit engeren Knoten folgt die Kurve den Daten genauer, kann sich aber zwischen den Punkten stark krümmen, und Anpassungen dauern länger.
 
 window-continuity-g0 = G0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
 window-continuity-c0 = C0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
@@ -133,10 +132,7 @@ window-corner-at = { $count ->
     }
 window-corner-at-tip = Ein Übergang liegt auf einem Punkt, an dem die Punktfolge scharf abknickt, weit stärker als an den Nachbarpunkten.
 window-corner-sparse = Unklar, dünn verteilte Punkte
-window-corner-sparse-tip =
-    Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als
-    1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind
-    zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
+window-corner-sparse-tip = Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als 1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
 window-corner-none = Kein Übergang auf einer Ecke
 window-corner-none-tip =
     Die Punktfolge hat { $count ->

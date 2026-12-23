@@ -68,8 +68,7 @@ dialogs-make-one-tip = Make this correction
 dialogs-show-in-preview-tip = Show it in the preview; click again for the whole airfoil
 
 dialogs-preview-mistakes =
-    The line joins the points that are loaded. Crosses mark the points the checked corrections remove, rings
-    the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.
+    The line joins the points that are loaded. Crosses mark the points the checked corrections remove, rings the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.
 dialogs-preview-plain = The line joins the points that are loaded, where they load. Scroll to zoom, drag to pan.
 
 dialogs-no-chord = The points have no chord: their ends are farthest apart.

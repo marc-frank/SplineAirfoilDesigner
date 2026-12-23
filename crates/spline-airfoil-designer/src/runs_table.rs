@@ -565,7 +565,7 @@ Per junction of a run that had one says so",
     },
     Column {
         name: "Alignment",
-        tooltip: "What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0)\nby the chord of its airfoil's points (Data) or of its own curve (Curve)",
+        tooltip: "What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0) by the chord of its airfoil's points (Data) or of its own curve (Curve)",
         log: false,
         format: Format::Plain,
         kind: Kind::Text,

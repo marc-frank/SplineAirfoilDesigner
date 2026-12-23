@@ -57,13 +57,14 @@ fn ends() -> Vec<SearchEnd> {
     ]
 }
 
-/// The English the core showed before its texts came from the catalog.
+/// The English the core showed before its texts came from the catalog, each
+/// sentence of a tooltip on one line.
 #[test]
 fn english_is_as_it_was() {
     assert_eq!(
         OptimizerType::VarPro.tooltip(),
         "Levenberg-Marquardt Variable Projection (bspline-varpro).\n\
-         Tolerance mode: fewest control points within a maximum\n\
+         Tolerance mode: fewest control points within a maximum \
          orthogonal deviation, non-uniform knots.\n\
          Geometric (G) or parametric (C) continuity per junction.\n\
          Recommended for CAD-quality results."
@@ -71,7 +72,7 @@ fn english_is_as_it_was() {
     assert_eq!(
         OptimizerType::DirectLsq.tooltip(),
         "Direct LSQ: a single solve, no iteration.\n\
-         One constrained least-squares solve on uniform knots, with the\n\
+         One constrained least-squares solve on uniform knots, with the \
          data parameters taken from the point spacing (Parameterization).\n\
          Parametric continuity; junctions fixed or free (Junctions).\n\
          Fastest, but less accurate than VarPro LM."

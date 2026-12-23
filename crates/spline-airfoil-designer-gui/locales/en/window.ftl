@@ -114,8 +114,7 @@ window-tol-size = One millionth of the chord
 window-cancelled = Cancelled
 window-knot-gap-tip =
     Smallest spacing of free knots, as a fraction of a section.
-    Closer knots follow the data more tightly but can bend the
-    curve sharply between the points, and fits take longer.
+    Closer knots follow the data more tightly but can bend the curve sharply between the points, and fits take longer.
 
 # What a junction's continuity asks of the curve there.
 window-continuity-g0 = G0: sections meet continuously, allowing a sharp corner
@@ -137,10 +136,7 @@ window-corner-at = { $count ->
     }
 window-corner-at-tip = A junction sits on a point where the points bend sharply, far more than beside it.
 window-corner-sparse = Unclear, sparse points
-window-corner-sparse-tip =
-    The points bend sharply at a junction, but they are more than 1 % of
-    the chord apart there, and the sides do not meet at the point: too
-    few to tell a corner from a tight bend. Not joined with G0.
+window-corner-sparse-tip = The points bend sharply at a junction, but they are more than 1 % of the chord apart there, and the sides do not meet at the point: too few to tell a corner from a tight bend. Not joined with G0.
 window-corner-none = No junction on a corner
 window-corner-none-tip =
     The points have a corner at { $count ->
