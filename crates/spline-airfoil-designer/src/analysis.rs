@@ -616,13 +616,21 @@ pub fn junction_texts(gap: f64, angle_deg: f64, curvature_jump: f64, slope_jump:
 }
 
 /// A measure of a junction as every readout writes it, once resolved
-/// ([`Report::resolved_junctions`]): in `spec`, and one that is zero `0`.
+/// ([`Report::resolved_junctions`]), or the deviation of a point
+/// ([`resolved_deviation`]): in `spec`, and one that is zero `0`.
 pub fn jump_text(v: f64, spec: &str) -> String {
     if v == 0.0 {
         "0".into()
     } else {
         number(v, spec)
     }
+}
+
+/// A point's deviation in chords as the readouts of a point give it: one
+/// that cannot be told from zero in double precision (below 1e-12 chord) is
+/// 0, and the point on the curve.
+pub fn resolved_deviation(per_chord: f64) -> f64 {
+    if per_chord.abs() < 1e-12 { 0.0 } else { per_chord }
 }
 
 /// The precision floor of data of `precision` decimals, in chords of
@@ -735,6 +743,14 @@ pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f6
 
 #[cfg(test)]
 mod tests {
+    /// A deviation of rounding alone is none (review finding 272).
+    #[test]
+    fn a_deviation_of_rounding_is_zero() {
+        let text = |d: f64| super::jump_text(super::resolved_deviation(d), ".2e");
+        assert_eq!((text(-4.3e-17), text(9e-13), text(0.0)), ("0".into(), "0".into(), "0".into()));
+        assert_eq!((text(1.1e-12), text(-8.24e-6)), ("1.10e-12".into(), "-8.24e-06".into()));
+    }
+
     /// A junction fitted G2 or higher whose κ (G2) or dκ/ds (G3) jumps
     /// past the solver's resolution of their size there contradicts its
     /// continuity; one fitted lower, or with jumps of a fit's size, does

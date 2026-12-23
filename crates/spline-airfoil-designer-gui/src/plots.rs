@@ -10,7 +10,7 @@
 
 use eframe::egui::{self, Color32, Pos2, Rangef, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
-use spline_airfoil_designer::analysis::{foot_points, FootPoints};
+use spline_airfoil_designer::analysis::{foot_points, jump_text, resolved_deviation, FootPoints};
 use spline_airfoil_designer::geometry::{Chord, ChordFrame};
 use spline_airfoil_designer::bspline_varpro::airfoil::outline_size;
 use spline_airfoil_designer::bspline_varpro::basis::{distinct, linspace};
@@ -2587,9 +2587,10 @@ impl MainPlot {
                 let text = match feet {
                     // Measured in the units of the points, named in chords.
                     Some(feet) => {
-                        let d = feet.distance[i] * out_sign;
+                        let distance = feet.distance[i];
+                        let d = resolved_deviation(self.frame.per_chord(distance * out_sign));
                         let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
-                        let deviation = number(self.frame.per_chord(d.abs()), ".2e");
+                        let deviation = jump_text(d.abs(), ".2e");
                         let args = [("point", point.into()), ("x", x.into()), ("y", y.into()), ("deviation", deviation.into()), ("side", side.into())];
                         crate::i18n::tf("plots-point-readout-deviation", &args)
                     }

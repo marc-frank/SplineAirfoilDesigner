@@ -12114,6 +12114,37 @@ fn a_point_is_read_and_picked_on_the_profile() {
     assert!(h.state().main_plot.drawn.hover.is_none());
 }
 
+/// The end points of a fit lie on its curve, to rounding: the trace and the
+/// profile read their deviation as 0, on neither side (review finding
+/// 272).
+#[test]
+fn an_end_point_reads_as_on_the_curve() {
+    let mut h = traced(1500.0, 950.0, false, 81);
+    {
+        let plot = &mut h.state_mut().main_plot;
+        (plot.comb_on, plot.deviation_on) = (false, false);
+    }
+    h.run_steps(2);
+    let (_, _, area) = h.state().trace.drawn.channels[0];
+    click_at(&mut h, area.center().x, area.center().y);
+    h.run_steps(2);
+    for (at, side) in [(egui::Key::Home, "upper"), (egui::Key::End, "lower")] {
+        key(&mut h, at, egui::Modifiers::NONE);
+        h.run_steps(2);
+        let readout = h.state().trace.drawn.readout.clone().expect("a readout");
+        assert!(readout.starts_with(&format!("x 1.000, {side} side: deviation 0; ")), "{readout}");
+    }
+    for i in [0, 160] {
+        let q = h.state().main_plot.data_on_screen()[i];
+        // From outside the trailing edge, where the first of the two that
+        // share the place is the nearest.
+        h.input_mut().events.push(egui::Event::PointerMoved(q + egui::vec2(2.0, if i == 0 { -1.0 } else { 1.0 })));
+        h.run_steps(40);
+        let hover = h.state().main_plot.drawn.hover.clone().expect("the readout");
+        assert!(hover.ends_with(". Deviation 0, on the curve"), "{hover}");
+    }
+}
+
 /// The readout of a point of an airfoil in millimetres (a chord of 250,
 /// turned and moved) names its deviation in chords, as the report, the
 /// worst point's callout and the trace do: its distance from the curve over
