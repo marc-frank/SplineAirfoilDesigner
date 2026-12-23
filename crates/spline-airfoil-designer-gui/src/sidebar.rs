@@ -678,7 +678,7 @@ impl App {
             Row::Search(n) => self.projects.search(n).and_then(|search| search.cut.as_ref()),
             row => self.run_of_row(row).and_then(|run| run.cut.as_ref()),
         };
-        let next = self.next_cut().and_then(|next| Some(next.airfoil.as_ref()?.cut()));
+        let next = self.next_cut().and_then(|next| Some(next.airfoil.as_ref()?.cut.clone()));
         let (Some(cut), Some((c, o))) = (cut.filter(|cut| next.as_ref() == Some(cut) && !s.sections.active), self.row_settings(row)) else { return };
         let (Ok(config), Ok(options)) = (s.spline_config(), s.optimization_config()) else { return };
         if fitted_junctions(&config, &options, &cut.seams) == fitted_junctions(c, o, &cut.seams) {
@@ -940,7 +940,7 @@ impl App {
         }
         let outline = &airfoil.outline;
         let cut = outline.cut(split).ok();
-        let junctions = cut.as_ref().map_or(&[][..], |a| &a.junctions);
+        let junctions = cut.as_ref().map_or(&[][..], |a| &a.cut.junctions);
         let (places, corners) = (junction_places(&outline.coordinates, junctions), corners_found(outline, junctions));
         *kept = Some(Rc::new(NextCut { of: Arc::downgrade(airfoil), split, written, airfoil: cut, places, corners, counts: RefCell::default() }));
         kept.clone()
@@ -981,7 +981,7 @@ impl App {
         // Where the next fit has its junctions, and which it joins with G0:
         // those on a clear corner of the data while Corners is checked.
         let cut = self.next_cut();
-        let on_corner = |i: usize| cut.as_ref().and_then(|c| c.airfoil.as_ref()?.seams.get(i)).is_some_and(|s| s.corner);
+        let on_corner = |i: usize| cut.as_ref().and_then(|c| c.airfoil.as_ref()?.cut.seams.get(i)).is_some_and(|s| s.corner);
         let s = &mut self.settings;
         let (searching, has_junctions) = (s.tolerance_mode(), s.has_junctions());
         let sweep_row = |form: &mut Form, ui: &mut Ui, label: &'static str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {

@@ -257,7 +257,7 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
         bail!("{}", crate::i18n::t("core-search-bezier-too-few"));
     };
     let limit = (low..=most).take_while(|&count| at(count).is_some()).last().unwrap_or(low);
-    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None, frame: airfoil.chord_frame() };
+    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None, frame: airfoil.outline.chord_frame() };
     let began = Instant::now();
     search_counts(low, limit, config.num_control_points, tolerance, &mut relay, began, |count, relay| {
         let chain = at(count).expect("a count between the fewest and the most");

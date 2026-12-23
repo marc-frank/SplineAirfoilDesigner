@@ -582,7 +582,7 @@ mod tests {
             let config = SplineConfig { num_sections: sections, num_control_points: 7, continuity: Junction::C3, split_at_corners: true, ..SplineConfig::default() };
             let data = AirfoilData::new(points, config.split(), "", "wedge", 16).unwrap();
             let result = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
-            Run { cut: Some(data.cut()), result, spline_config: config, ..crate::project::model::tests::run(1, AirfoilKey(1)) }
+            Run { cut: Some(data.cut.clone()), result, spline_config: config, ..crate::project::model::tests::run(1, AirfoilKey(1)) }
         };
         let store = |parts: &[(&Run, f64)]| {
             let chains: Vec<Vec<BSpline>> = parts.iter().map(|(r, _)| as_it_lies(r)).collect();

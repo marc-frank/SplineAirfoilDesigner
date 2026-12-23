@@ -567,7 +567,7 @@ impl App {
     /// the junctions of the layout.
     pub fn junction_labels(&self, config: &SplineConfig, options: &OptimizationConfig) -> Vec<Junction> {
         match self.next_cut().as_ref().and_then(|c| c.airfoil.as_ref()) {
-            Some(a) if a.split == config.split() => fitted_junctions(config, options, &a.seams),
+            Some(a) if a.split == config.split() => fitted_junctions(config, options, &a.cut.seams),
             _ => {
                 let layout: Vec<Seam> = (0..config.num_sections.saturating_sub(1)).map(|k| Seam { corner: false, layout: Some(k) }).collect();
                 fitted_junctions(config, options, &layout)
@@ -600,7 +600,7 @@ impl App {
         // The airfoil's points as the project holds them, not as its
         // alignment shows them; so is the automatic tolerance, of their
         // decimals.
-        let outline = self.stored_outline().cloned().unwrap_or_else(|| shown.outline());
+        let outline = self.stored_outline().cloned().unwrap_or_else(|| shown.outline.clone());
         let (config, opt) = match self.configs() {
             Ok(c) => c,
             Err(e) => return self.fail(settings_error_words(&self.settings, &e.0)),
@@ -618,9 +618,9 @@ impl App {
         // Every junction as it will be joined: a corner of the data with G0
         // (C0), every junction of a Direct LSQ fit with C continuity. One
         // section has none to join, and the words name no continuity.
-        let specs = fitted_junctions(&config, &opt, &airfoil.seams);
+        let specs = fitted_junctions(&config, &opt, &airfoil.cut.seams);
         let joined = !specs.is_empty();
-        let mut args = vec![("name", airfoil.display_name().into()), ("degree", config.degree.to_string().into())];
+        let mut args = vec![("name", airfoil.outline.display_name().into()), ("degree", config.degree.to_string().into())];
         if joined {
             args.push(("mode", junctions_text(&specs, ", ").into()));
         }
@@ -644,7 +644,7 @@ impl App {
     /// Starts the fit `on_fit` prepared.
     fn start_fit(&mut self, (config, opt, airfoil): (SplineConfig, OptimizationConfig, AirfoilData)) {
         self.show_job_starting();
-        let live = Live::new(airfoil.display_name(), self.live_mode);
+        let live = Live::new(airfoil.outline.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Fit(job));
     }
@@ -959,7 +959,7 @@ impl App {
         let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
         self.show_job_starting();
         let names_text: Vec<&str> = names.iter().map(|a| a.in_sentence()).collect();
-        let name = self.airfoil().map(|a| a.display_name()).unwrap_or_default();
+        let name = self.airfoil().map(|a| a.outline.display_name()).unwrap_or_default();
         let args = [("count", count(combos.len())), ("name", name.into()), ("axes", i18n::and_all(&names_text).into())];
         self.set_status(i18n::tf("fitting-sweep-start", &args));
         let first_message = self.messages.next_number();
@@ -992,7 +992,7 @@ impl App {
         let combo = &sweep.combos[sweep.index];
         let (config, opt) = combination_configs(&sweep.base, &sweep.opt, combo);
         // Of the points the project holds, however they are shown.
-        let outline = self.stored_outline().cloned().or_else(|| self.airfoil().map(|a| a.outline()));
+        let outline = self.stored_outline().cloned().or_else(|| self.airfoil().map(|a| a.outline.clone()));
         let airfoil: AirfoilData = match outline {
             Some(outline) => match outline.cut(config.split()) {
                 Ok(a) => a,
@@ -1008,7 +1008,7 @@ impl App {
             },
             None => return self.finish_sweep(*sweep),
         };
-        let live = Live::new(airfoil.display_name(), self.live_mode);
+        let live = Live::new(airfoil.outline.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Sweep(job, sweep));
     }
@@ -1563,7 +1563,7 @@ impl App {
             let (config, opt) = combination_configs(&all.base, opt, combo);
             match outline.cut(config.split()) {
                 Ok(airfoil) => {
-                    let live = Live::new(airfoil.display_name(), self.live_mode);
+                    let live = Live::new(airfoil.outline.display_name(), self.live_mode);
                     let job = FitJob::start(config, opt, airfoil, live);
                     self.running = Some(Running::Airfoils(job, all));
                     return;

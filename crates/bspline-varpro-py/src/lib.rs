@@ -763,16 +763,8 @@ fn fit_airfoil(
     // (none for unrounded points).
     let decimals = decimals.or_else(|| airfoil::decimal_places(&points));
     let (sections, junctions, seams) = app::geometry::cut_into_sections(&points, config.split(), decimals).map_err(value_error)?;
-    let data = app::geometry::AirfoilData {
-        coordinates: points.clone(),
-        sections,
-        junctions,
-        seams,
-        split: config.split(),
-        filename: String::new(),
-        name: String::new(),
-        precision: decimals.unwrap_or(0),
-    };
+    let outline = app::geometry::Outline { coordinates: points.clone(), filename: String::new(), name: String::new(), precision: decimals.unwrap_or(0) };
+    let data = app::geometry::AirfoilData { outline, cut: app::geometry::Cut { junctions, seams }, sections, split: config.split() };
     let options = app::models::OptimizationConfig {
         tolerance: Some(tolerance),
         tolerance_metric: tolerance_metric(metric)?,

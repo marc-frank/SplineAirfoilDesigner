@@ -120,7 +120,7 @@ fn the_python_project_is_imported_on_its_cut() {
     assert_eq!(p.airfoils.len(), 1);
     let outline = &p.airfoils[0].outline;
     assert_eq!(p.airfoils[0].key, AirfoilKey(1));
-    assert_eq!(*outline, old.airfoils[0].data.outline());
+    assert_eq!(*outline, old.airfoils[0].data.outline);
     assert_eq!(
         (outline.name.as_str(), outline.filename.as_str(), outline.precision, outline.coordinates.len()),
         ("NACA 2412", "naca2412", 6, 81)
@@ -311,7 +311,7 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
     assert_eq!(outline.coordinates, saratov());
     for n in [2, 5] {
         let r = run(p, n);
-        assert_eq!(r.cut, Some(outline.cut(r.spline_config.split()).unwrap().cut()), "run {n}");
+        assert_eq!(r.cut, Some(outline.cut(r.spline_config.split()).unwrap().cut), "run {n}");
         assert_eq!(r.cut.as_ref().unwrap().seams.len() + 1, r.spline_config.num_sections);
     }
     assert_eq!(paths, [3, 2, 0]);
@@ -392,7 +392,7 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     let mut old = older();
     let settings = SplineConfig { split_at_corners: true, ..old.runs[0].spline_config.clone() };
     old.airfoils[0].data = AirfoilData::new(saratov(), settings.split(), "saratov", "Saratov", 5).unwrap();
-    assert_eq!(old.airfoils[0].data.junctions, [Place::Point(14)]);
+    assert_eq!(old.airfoils[0].data.cut.junctions, [Place::Point(14)]);
     // Fitted on three sections of the layout, which the file no longer has.
     let fitted_on = AirfoilData::new(saratov(), 3, "saratov", "Saratov", 5).unwrap();
     let result = &mut old.runs[0].result;
@@ -411,7 +411,7 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     assert_eq!(r.cut, None);
     assert_eq!((&r.spline_config, &r.result.section_control_points), (&settings, &old.runs[0].result.section_control_points));
     assert_eq!(r.result.report.as_ref().unwrap().section_max_deviation, measured.section_max_deviation);
-    assert_eq!(p.sections_of(r).unwrap().junctions, [Place::Point(14)]);
+    assert_eq!(p.sections_of(r).unwrap().cut.junctions, [Place::Point(14)]);
     saved_and_read(p);
 }
 
@@ -433,7 +433,7 @@ fn a_run_cut_on_import_is_cut_as_it_was_fitted() {
     assert_eq!(paths, [0, 1, 0]);
     let r = run(&loaded.project, 1);
     assert_eq!(r.cut.as_ref().unwrap().junctions, [Place::Point(79)]);
-    assert!(matches!(crate::geometry::Outline { coordinates: points, filename: "".into(), name: "".into(), precision: 6 }.cut(2).unwrap().junctions[0], Place::Inserted { after: 79, .. }));
+    assert!(matches!(crate::geometry::Outline { coordinates: points, filename: "".into(), name: "".into(), precision: 6 }.cut(2).unwrap().cut.junctions[0], Place::Inserted { after: 79, .. }));
     saved_and_read(&loaded.project);
 }
 
@@ -448,7 +448,7 @@ fn a_project_of_release_0_2_is_imported() {
     assert_eq!(paths, [1, 0, 0]);
     assert_eq!(run(p, 1).cut, Some(Cut::on_points(vec![10], vec![seam(0, false)])));
     assert_eq!((&run(p, 1).result, &run(p, 1).spline_config), (&old.runs[0].result, &old.runs[0].spline_config));
-    assert_eq!(p.airfoils[0].outline, old.airfoils[0].data.outline());
+    assert_eq!(p.airfoils[0].outline, old.airfoils[0].data.outline);
     assert_eq!((p.read_version.as_deref(), p.created.as_str()), (Some("2.0.0"), old.metadata.created.as_str()));
     saved_and_read(p);
 }
@@ -941,7 +941,7 @@ fn unlike_the_file(p: &ProjectFile, old: &legacy::ProjectFile) -> Vec<String> {
         changed.push(format!("{now}, not {then}"));
     }
     for (i, (a, o)) in p.airfoils.iter().zip(&old.airfoils).enumerate() {
-        if a.key != AirfoilKey(i as u32 + 1) || a.outline != o.data.outline() {
+        if a.key != AirfoilKey(i as u32 + 1) || a.outline != o.data.outline {
             changed.push(format!("airfoil {}", i + 1));
         }
     }

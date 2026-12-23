@@ -1924,7 +1924,7 @@ impl App {
         if self.mode == crate::mixing::Mode::Mixing {
             return i18n::tf(id, &[("name", self.mix_name().into()), ("mix", "yes".into())]);
         }
-        let name = self.airfoil().map(|a| a.display_name()).unwrap_or_default();
+        let name = self.airfoil().map(|a| a.outline.display_name()).unwrap_or_default();
         let mix = crate::report::mix_arg(self.shown());
         match self.shown_run() {
             Some(run) => i18n::tf(of_run, &[("name", name.into()), ("run", run.to_string().into()), mix]),

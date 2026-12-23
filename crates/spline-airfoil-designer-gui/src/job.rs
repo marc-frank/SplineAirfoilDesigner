@@ -270,8 +270,8 @@ impl FitJob {
     /// (`Running::progress`), not on the status line.
     pub fn start(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, live: Arc<Live>) -> Self {
         let monitor = Progress { live: live.clone(), start: Instant::now() };
-        let cut = airfoil.cut();
-        let name = airfoil.display_name().to_string();
+        let cut = airfoil.cut.clone();
+        let name = airfoil.outline.display_name().to_string();
         let counts = options.tolerance.is_none().then(|| spline_airfoil_designer::optimize::fitted_counts(&config, &options, &airfoil).ok()).flatten();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
@@ -296,7 +296,7 @@ impl FitJob {
     pub fn ended(config: SplineConfig, options: OptimizationConfig, airfoil: &AirfoilData, live: Arc<Live>, outcome: Result<Outcome>) -> Self {
         live.ended.store(true, Ordering::Release);
         let handle = std::thread::spawn(move || outcome);
-        let (cut, name) = (airfoil.cut(), airfoil.display_name().to_string());
+        let (cut, name) = (airfoil.cut.clone(), airfoil.outline.display_name().to_string());
         FitJob { live, config, options, cut, name, counts: None, handle: Some(handle), last_draw: None, shown_refits: 0 }
     }
 
@@ -388,7 +388,7 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
     let mut fit_of = |r: &RawResult, elapsed: f64| -> Result<FitResult> {
         let mut fit = r.fit_result(elapsed)?;
         let mut report = measured.next().expect("a report for each fit");
-        report.echo(&fit, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
+        report.echo(&fit, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, options.tolerance, options.tolerance_metric);
         fit.report = Some(report);
         Ok(fit)
     };
@@ -433,7 +433,7 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
     };
     let partial = match step {
         Some(raw) if arrived.finished().is_empty() => {
-            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed)?, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
+            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed)?, Some(airfoil.outline.precision), options.tolerance, options.tolerance_metric);
             let deviation = match options.tolerance_metric {
                 ToleranceMetric::MaxDeviation => report.max_deviation,
                 ToleranceMetric::RmsDeviation => report.rms_deviation,

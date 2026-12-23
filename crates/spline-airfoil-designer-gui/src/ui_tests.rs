@@ -1240,7 +1240,7 @@ fn nothing_happens_behind_a_dialog() {
     drop_file(&mut h, dropped.clone());
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().len(), 1, "the dropped file is not opened");
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 2412");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 2412");
     // Closed, the window takes them again.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -1513,7 +1513,7 @@ fn naca_points_have_an_end() {
 fn a_new_naca_airfoil_holds_no_point_twice_in_a_row() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 5000, true);
-    let made = &h.state().airfoil().unwrap().coordinates;
+    let made = &h.state().airfoil().unwrap().outline.coordinates;
     assert!(made.len() > 9900 && made.windows(2).all(|w| w[0] != w[1]), "{}", made.windows(2).filter(|w| w[0] == w[1]).count());
 }
 
@@ -1914,14 +1914,14 @@ fn the_report_has_tables_of_the_points() {
     let table = h.state_mut().point_table(1);
     let airfoil = h.state().airfoil().cloned().unwrap();
     assert_eq!(table.heads, ["Point", "x", "y"]);
-    assert_eq!((table.tables.len(), table.len()), (1, airfoil.coordinates.len()));
+    assert_eq!((table.tables.len(), table.len()), (1, airfoil.outline.coordinates.len()));
     let (title, rows) = &table.tables[0];
     assert_eq!((title, table.about.as_str()), (&None, "naca2412: 81 points"));
     // A value that is nothing at the decimals shown has no sign.
     assert_eq!(rows[0], ["1", "1.000000", "0.000000"]);
-    let nose = airfoil.coordinates.len() / 2;
+    let nose = airfoil.outline.coordinates.len() / 2;
     assert_eq!(rows[nose], [(nose + 1).to_string(), "0.000000".into(), "0.000000".into()]);
-    for (row, q) in rows.iter().zip(&airfoil.coordinates) {
+    for (row, q) in rows.iter().zip(&airfoil.outline.coordinates) {
         assert_eq!((row[1].parse::<f64>().unwrap(), row[2].parse::<f64>().unwrap()), (q.x, q.y), "the numbers of the airfoil");
     }
     // Aligned, the line says so (review finding 558).
@@ -2309,7 +2309,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     std::fs::write(&dat, text).unwrap();
     h.state_mut().open_path(&dat);
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().display_name(), "made_up");
+    assert_eq!(h.state().airfoil().unwrap().outline.display_name(), "made_up");
     h.state_mut().on_fit();
     finish(&mut h);
 
@@ -2327,7 +2327,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
         again.state_mut().open_path(&path);
         finish(&mut again);
         assert_eq!(again.state().projects.runs().len(), 1, "{ext}");
-        assert_eq!(again.state().airfoil().unwrap().display_name(), "made_up", "{ext}");
+        assert_eq!(again.state().airfoil().unwrap().outline.display_name(), "made_up", "{ext}");
         assert_eq!(again.state().projects.path.as_deref(), Some(path.as_path()), "{ext}");
     }
 
@@ -2850,7 +2850,7 @@ fn deep_zoom_draws_quickly() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    let center = h.state().airfoil().unwrap().coordinates[20];
+    let center = h.state().airfoil().unwrap().outline.coordinates[20];
     let bounds = egui_plot::PlotBounds::from_min_max([center.x - 2e-6, center.y - 1e-6], [center.x + 2e-6, center.y + 1e-6]);
     h.state_mut().main_plot.view.fit(Some(bounds));
     let start = std::time::Instant::now();
@@ -2874,7 +2874,7 @@ fn dialogs_focus_their_first_control() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Enter pressed Create");
-    assert_eq!(h.state().airfoil().map(|a| a.name.clone()), Some("NACA 0012".into()));
+    assert_eq!(h.state().airfoil().map(|a| a.outline.name.clone()), Some("NACA 0012".into()));
     // In Preferences (Edit > Preferences), Tab past the segmented choice (one
     // stop, its arrows move the choice) and the slider reaches Neutral,
     // which Enter then presses (Close is no longer the default).
@@ -5014,12 +5014,12 @@ fn questions_are_dialogs_of_the_app() {
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
     assert!(h.query_by_label("Save the changes to the project? Changes that are not saved are lost.").is_some());
     shot(&mut h, "q_unsaved_runs");
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 2412", "nothing changed yet");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 2412", "nothing changed yet");
     h.get_by_label("Cancel").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Cancelled: the project stays open");
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 2412");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 2412");
     // Don't save goes on to the new project.
     h.state_mut().on_new_project();
     h.run_steps(3);
@@ -5031,7 +5031,7 @@ fn questions_are_dialogs_of_the_app() {
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 0012");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 0012");
     // Deleting runs asks too; Delete deletes.
     h.state_mut().on_fit();
     finish(&mut h);
@@ -5246,7 +5246,7 @@ fn the_tolerance_line_is_drawn_from_the_data() {
     h.state_mut().main_plot.deviation_on = true;
     h.run_steps(2);
     let before = h.state().main_plot.tolerance_line.clone();
-    let data = h.state().airfoil().unwrap().coordinates.clone();
+    let data = h.state().airfoil().unwrap().outline.coordinates.clone();
     assert_eq!(before.len(), data.len());
     // At the automatic scale the tolerance is 14 points on screen.
     let on_screen = h.state().main_plot.drawn.scale;
@@ -5294,7 +5294,7 @@ fn file_mistakes_are_reported_before_loading() {
         Some(Dialog::ReadReport(r)) => Some(r.findings().iter().map(|f| f.line).collect::<Vec<_>>()),
         _ => None,
     };
-    let loaded = |h: &Harness<'static, App>| h.state().airfoil().map(|a| a.coordinates.len());
+    let loaded = |h: &Harness<'static, App>| h.state().airfoil().map(|a| a.outline.coordinates.len());
     let mut h = harness();
     h.state_mut().paste_text(text);
     h.run_steps(4);
@@ -5419,8 +5419,8 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     h.state_mut().open_path(&path);
     load_offered(&mut h);
     let a = h.state().airfoil().unwrap();
-    assert_eq!(a.coordinates, file, "loaded where the file has it");
-    assert_eq!(a.precision, 3);
+    assert_eq!(a.outline.coordinates, file, "loaded where the file has it");
+    assert_eq!(a.outline.precision, 3);
     assert!(h.state().status.starts_with("Loaded mm: "), "{}", h.state().status);
     assert!(!h.state().main_plot.axes_in_chords(), "the axes say x and y");
     // The profile shows the millimetre airfoil, after none.
@@ -5469,7 +5469,7 @@ fn the_load_window_names_the_lines_it_leaves_out() {
     assert!(!load_window(&h).has_mistakes());
     assert_eq!(load_window(&h).loads().len(), n);
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().coordinates.len(), n);
+    assert_eq!(h.state().airfoil().unwrap().outline.coordinates.len(), n);
     // Minus signs as tables print them, and two lines of prose with digits
     // after the points.
     let minus: String = std::iter::once("t\n".to_string())
@@ -5486,13 +5486,13 @@ fn the_load_window_names_the_lines_it_leaves_out() {
     shot(&mut h, "r_lines_left_out");
     load_offered(&mut h);
     let a = h.state().airfoil().unwrap();
-    assert_eq!(a.coordinates.len(), n);
-    assert!(a.coordinates.iter().filter(|q| q.y < 0.0).count() >= n / 2 - 1, "the lower side is below the chord");
+    assert_eq!(a.outline.coordinates.len(), n);
+    assert!(a.outline.coordinates.iter().filter(|q| q.y < 0.0).count() >= n / 2 - 1, "the lower side is below the chord");
     h.state_mut().paste_text(&minus);
     h.run_steps(3);
     assert!(h.query_by_label_contains("2 lines have digits but no x y pair, so they are left out").is_some());
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().coordinates.len(), n);
+    assert_eq!(h.state().airfoil().unwrap().outline.coordinates.len(), n);
     // With a mistake (the point of line 4 twice), the sentence follows the
     // one about the mistakes: the line with a letter O for a zero.
     h.state_mut().paste_text("t\n1 0\n0.5 0.05\n0.5 0.05\n0 0\n0.5 -0.05\n0.5 -O.05\n1 0\n");
@@ -5502,7 +5502,7 @@ fn the_load_window_names_the_lines_it_leaves_out() {
     assert!(h.query_by_label_contains(said).is_some(), "{said}");
     shot(&mut h, "r_line_left_out_with_a_mistake");
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().coordinates.len(), 5);
+    assert_eq!(h.state().airfoil().unwrap().outline.coordinates.len(), 5);
 }
 
 /// The points of a NACA 0012 written as a polyline that turns by 3
@@ -5539,8 +5539,8 @@ fn far_points_are_mistakes_and_the_outline_around_them_is_not() {
     assert_eq!(load_window(&h).loads().len(), outline.len());
     load_offered(&mut h);
     let a = h.state().airfoil().unwrap();
-    assert_eq!(a.coordinates.len(), outline.len());
-    assert_eq!(a.coordinates.iter().map(|q| q.x).fold(f64::NEG_INFINITY, f64::max), 1.0, "the rear is loaded");
+    assert_eq!(a.outline.coordinates.len(), outline.len());
+    assert_eq!(a.outline.coordinates.iter().map(|q| q.x).fold(f64::NEG_INFINITY, f64::max), 1.0, "the rear is loaded");
     // A mark after its upper side and one after its lower side.
     let nose = outline.len() / 2;
     let line = |&(x, y): &(f64, f64)| format!("{x:.6} {y:.6}\n");
@@ -5555,7 +5555,7 @@ fn far_points_are_mistakes_and_the_outline_around_them_is_not() {
     let found: Vec<(Mistake, Option<usize>)> = load_window(&h).findings().iter().map(|f| (f.mistake, f.line)).collect();
     assert_eq!(found, [(Mistake::FarOff, Some(nose + 3)), (Mistake::FarOff, Some(outline.len() + 3))]);
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().coordinates.len(), outline.len());
+    assert_eq!(h.state().airfoil().unwrap().outline.coordinates.len(), outline.len());
     // An end-of-data mark after a NACA 2412 of 6 decimals.
     let marked = format!("{}9.99E+02 9.99E+02\n", drawn_naca(1.0, 0.0, (0.0, 0.0), 6));
     let n = marked.lines().count() - 2;
@@ -5566,13 +5566,13 @@ fn far_points_are_mistakes_and_the_outline_around_them_is_not() {
     shot(&mut h, "r_far_off");
     load_offered(&mut h);
     let a = h.state().airfoil().unwrap();
-    assert_eq!((a.coordinates.len(), a.precision), (n, 6));
+    assert_eq!((a.outline.coordinates.len(), a.outline.precision), (n, 6));
     h.state_mut().paste_text(&marked);
     h.run_steps(3);
     h.get_by_label("Load as read").click();
     h.run_steps(3);
     let a = h.state().airfoil().unwrap();
-    assert_eq!((a.coordinates.len(), a.coordinates[n]), (n + 1, spline_airfoil_designer::Vec2::new(999.0, 999.0)));
+    assert_eq!((a.outline.coordinates.len(), a.outline.coordinates[n]), (n + 1, spline_airfoil_designer::Vec2::new(999.0, 999.0)));
 }
 
 /// Align to data places the airfoil in the preview as it shows once
@@ -5609,9 +5609,9 @@ fn align_to_data_shows_what_the_preview_showed_and_keeps_the_points() {
     let loads = load_window(&h).loads().to_vec();
     load_offered(&mut h);
     let a = h.state().airfoil().unwrap();
-    assert!(a.coordinates.iter().zip(&loads).all(|(p, q)| (p - q).norm() < 1e-12) && a.coordinates.len() == loads.len(), "what shows is what the preview showed");
+    assert!(a.outline.coordinates.iter().zip(&loads).all(|(p, q)| (p - q).norm() < 1e-12) && a.outline.coordinates.len() == loads.len(), "what shows is what the preview showed");
     // 3 decimals of millimetres, 250 to the chord: 5 of the chord.
-    assert_eq!(a.precision, 5);
+    assert_eq!(a.outline.precision, 5);
     assert!(h.state().main_plot.axes_in_chords());
     assert!(h.state().status.starts_with("Pasted drawn aligned: "), "{}", h.state().status);
     let held = &h.state().projects.airfoils()[0];
@@ -5620,7 +5620,7 @@ fn align_to_data_shows_what_the_preview_showed_and_keeps_the_points() {
     h.state_mut().align(crate::align::Scope::All, None);
     h.run_steps(2);
     let a = h.state().airfoil().unwrap();
-    assert_eq!((&a.coordinates, a.precision), (&read, 3));
+    assert_eq!((&a.outline.coordinates, a.outline.precision), (&read, 3));
     assert!(!h.state().main_plot.axes_in_chords());
 }
 
@@ -5808,7 +5808,7 @@ fn several_files_wait_in_one_load_window() {
     let b_read = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&b).unwrap(), None).unwrap().read_points;
     assert_eq!(airfoils[1].outline.coordinates, b_read, "b.dat as read, its mistake left in");
     assert_eq!(airfoils[1].outline.coordinates.len(), b_points);
-    assert_eq!(h.state().airfoil().unwrap().name, "a", "the first is shown");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "a", "the first is shown");
     assert!(h.state().store.bool("load/align", false), "the box is kept");
     assert!(h.state().messages.shown(true).any(|m| m.text.starts_with("No coordinates in c.dat")), "the message log says why");
     let keys: Vec<_> = airfoils.iter().map(|a| a.key).collect();
@@ -6492,7 +6492,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     };
     h.state_mut().paste_text(&outline("wedge", &|x| -half(x)));
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().name, "wedge");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "wedge");
     assert!(h.query_by_label(SHARP).is_some());
     shot(&mut h, "n_sharp_nose");
     // The Sections setting alone places the junctions: one section has
@@ -6512,7 +6512,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         let (s, a) = (&app.settings, app.airfoil().unwrap());
         // The settings are the user's: two sections, G3 where they join smoothly.
         assert_eq!((s.sections.value.value, s.continuity.order, a.num_sections()), (2, 3, 2));
-        assert!(a.seams[0].corner && breaks(app)[0] > 150.0, "{:?}", breaks(app));
+        assert!(a.cut.seams[0].corner && breaks(app)[0] > 150.0, "{:?}", breaks(app));
         // The run keeps its settings as they were set, and says that the
         // nose was looked at; its curve is G0 there.
         let run = &app.projects.runs()[0];
@@ -6536,7 +6536,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     finish(&mut h);
     {
         let a = h.state().airfoil().unwrap();
-        assert_eq!((a.num_sections(), a.seams[0].corner, a.split.corners), (2, false, false));
+        assert_eq!((a.num_sections(), a.cut.seams[0].corner, a.split.corners), (2, false, false));
     }
     // A flap-like kink on the lower side, 3/4 of the chord back: a corner
     // the library finds, and not one an airfoil is cut at. Only the nose.
@@ -6547,8 +6547,8 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     assert!(h.state().dialog.is_none());
     let names: Vec<&str> = h.state().projects.airfoils().iter().map(|a| a.outline.name.as_str()).collect();
     assert_eq!(names[names.len() - 2..], ["wedge", "flapped"]);
-    assert_eq!(h.state().airfoil().unwrap().name, "flapped");
-    assert_eq!(spline_airfoil_designer::bspline_varpro::corners::clear_corners(&h.state().airfoil().unwrap().coordinates, None).len(), 2);
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "flapped");
+    assert_eq!(spline_airfoil_designer::bspline_varpro::corners::clear_corners(&h.state().airfoil().unwrap().outline.coordinates, None).len(), 2);
     assert!(h.query_by_label(SHARP).is_some());
     shot(&mut h, "n_flap_corner");
     // (The curve has to round the kink: stopped, as the smooth nose.)
@@ -6560,8 +6560,8 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     {
         let app = h.state();
         let a = app.airfoil().unwrap();
-        let at: Vec<f64> = (0..a.junctions.len()).map(|k| a.junction_point(k).unwrap().x).collect();
-        assert!(at.len() == 1 && at[0].abs() < 1e-9 && a.seams[0].corner, "{at:?}");
+        let at: Vec<f64> = a.cut.junctions.iter().map(|j| j.point(&a.outline.coordinates).x).collect();
+        assert!(at.len() == 1 && at[0].abs() < 1e-9 && a.cut.seams[0].corner, "{at:?}");
         assert_eq!((app.settings.sections.value.value, app.settings.continuity.order), (2, 3));
         let run = app.projects.runs().last().unwrap();
         assert!(run.spline_config.split_at_corners && run.result.cancelled);
@@ -6611,7 +6611,7 @@ fn control_points_that_differ_read_per_section() {
     load_offered(&mut h);
     {
         let a = h.state().airfoil().unwrap();
-        assert_eq!((a.name.as_str(), a.num_sections(), a.seams[0].corner), ("diamond", 2, true));
+        assert_eq!((a.outline.name.as_str(), a.num_sections(), a.cut.seams[0].corner), ("diamond", 2, true));
     }
     let fit = |h: &mut Harness<'static, App>, count: usize| {
         h.state_mut().settings.control_points.value.set(count);
@@ -6755,7 +6755,7 @@ fn a_project_holds_several_airfoils() {
     {
         let app = h.state();
         assert_eq!(app.projects.label(), "Unsaved project*\n2 airfoils, 1 run");
-        assert_eq!(app.airfoil().unwrap().name, "NACA 0012");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 0012");
         assert!(app.fit().is_none() && app.shown_run().is_none());
         assert_eq!(app.projects.current, Some(app.projects.airfoils()[1].key));
     }
@@ -6778,7 +6778,7 @@ fn a_project_holds_several_airfoils() {
     shot(&mut h, "s_two_airfoils");
     // The settings column and the plot's head name the airfoil on screen;
     // another is picked in the log, by one of its runs.
-    assert_eq!(h.state().airfoil().unwrap().display_name(), "naca0012");
+    assert_eq!(h.state().airfoil().unwrap().outline.display_name(), "naca0012");
     assert_eq!(h.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the log, the settings column and the plot's head");
     // Selecting a run of the other airfoil shows that airfoil and the fit.
     let first = h.state().projects.runs()[0].number;
@@ -6786,7 +6786,7 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     {
         let app = h.state();
-        assert_eq!(app.airfoil().unwrap().name, "NACA 2412");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412");
         assert_eq!(app.projects.current, Some(ids[0]));
         assert_eq!(app.shown_run(), Some(first));
         assert_eq!(app.fit().unwrap().section_counts(), vec![10, 10]);
@@ -6828,7 +6828,7 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Airfoil(ids[0])]);
         assert_eq!(app.shown_run(), Some(best.number));
         assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[0]]);
-        assert_eq!(app.airfoil().unwrap().name, "NACA 2412");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412");
         assert_eq!(app.fit().unwrap().section_counts(), best.result.section_counts());
         // The sidebar has the settings of the last run, as the work was left.
         assert_eq!(app.settings.control_points.value.value as usize, runs[3].spline_config.num_control_points);
@@ -6854,7 +6854,7 @@ fn a_project_holds_several_airfoils() {
         let app = h.state();
         assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project. Edit > Restore deleted runs brings them back.");
         assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (1, 2));
-        assert_eq!(app.airfoil().unwrap().name, "NACA 2412");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412");
     }
     // The table shows the runs that are left, and the restored ones again.
     assert!(h.query_all_by_label("naca0012").next().is_none());
@@ -6866,7 +6866,7 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.status, "Restored naca0012 and its 2 runs");
         assert_eq!(app.projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>(), ids);
         assert_eq!(app.projects.runs().iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
-        assert_eq!(app.airfoil().unwrap().name, "NACA 0012");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 0012");
     }
     // An airfoil without runs goes without a question.
     h.state_mut().new_naca_airfoil("4415", 41, true);
@@ -6924,7 +6924,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     // run shown.
     h.state_mut().settings.sections.value.set(4);
     h.run_steps(3);
-    assert_eq!(h.state().airfoil().unwrap().cut(), cut);
+    assert_eq!(h.state().airfoil().unwrap().cut, cut);
     assert!(h.state().main_plot.drawn.chips[0].2.starts_with("Junction at the nose"));
     // A sweep of the section count shows its best on that run's own cut.
     {
@@ -6938,7 +6938,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     finish(&mut h);
     h.run_steps(3);
     let shown = h.state().shown_run().and_then(|n| h.state().projects.run(n)).cloned().unwrap();
-    assert_eq!(h.state().airfoil().unwrap().cut(), shown.cut.clone().unwrap());
+    assert_eq!(h.state().airfoil().unwrap().cut, shown.cut.clone().unwrap());
     let sections = shown.result.section_counts().len();
     let chips = &h.state().main_plot.drawn.chips;
     assert_eq!(chips.len(), sections - 1);
@@ -7554,7 +7554,7 @@ fn an_airfoil_keeps_its_place_when_its_last_run_goes() {
     assert!(h.query_all_by_label("naca0012").next().is_some(), "listed");
     h.state_mut().select_run(Row::Airfoil(ids[1]));
     h.run_steps(2);
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 0012", "selected, it comes on screen");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 0012", "selected, it comes on screen");
     assert!(h.state().fit().is_none(), "not fitted");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kept.splineairfoil");
@@ -7639,7 +7639,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         let app = h.state();
         assert_eq!(app.status, format!("Deleted run {own} of naca0012. Edit > Restore deleted runs brings them back."));
         assert!(app.projects.run(own).is_none());
-        assert_eq!(app.airfoil().unwrap().name, "NACA 0012");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 0012");
         assert!(app.fit().is_none() && app.shown_run().is_none());
         assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Airfoil(ids[1])]);
     }
@@ -7720,7 +7720,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
         assert_eq!(app.status, "Deleted 2 runs. Edit > Restore deleted runs brings them back.");
         assert_eq!(app.projects.airfoils().len(), 3);
         assert!(app.projects.runs().iter().all(|r| r.airfoil != ids[0]));
-        assert_eq!(app.airfoil().unwrap().name, "NACA 2412", "it stays on screen");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412", "it stays on screen");
     }
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -8025,7 +8025,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
         let shown = app.shown().unwrap();
         assert_eq!(shown.airfoil, ids[2]);
         assert_eq!(app.fit(), Some(&shown.result));
-        assert_eq!(app.airfoil().unwrap().name, "NACA 4415");
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 4415");
     }
     shot(&mut h, "fit_all_done");
     // The selection: a run of the first and the folder of the second.
@@ -8076,7 +8076,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     shot(&mut h, "x_empty_rows");
     h.state_mut().open_path(&path);
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().display_name(), "as5045");
+    assert_eq!(h.state().airfoil().unwrap().outline.display_name(), "as5045");
     h.state_mut().on_fit();
     finish(&mut h);
     h.run_steps(3);
@@ -8112,7 +8112,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let text: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     h.state_mut().paste_text(&text);
     load_offered(&mut h);
-    assert_eq!(h.state().airfoil().unwrap().display_name(), "Pasted airfoil");
+    assert_eq!(h.state().airfoil().unwrap().outline.display_name(), "Pasted airfoil");
     h.state_mut().projects.selected.clear();
     h.run_steps(3);
     assert!(h.query_by_label(said).is_none());
@@ -8182,7 +8182,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     assert_eq!(frames, 15);
     assert_eq!(reading.state().status, LOADED);
     assert_eq!(reading.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
-    assert_eq!(reading.state().airfoil().unwrap().name, "NACA 2412");
+    assert_eq!(reading.state().airfoil().unwrap().outline.name, "NACA 2412");
     assert!(reading.state().fit().is_some());
 
     // Cancel gives the reading up: the window is as it was.
@@ -9368,7 +9368,7 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     h.state_mut().new_naca_airfoil("0012", 41, true);
     assert!(!h.state().main_plot.view.fits_next(), "not fitted to the new airfoil");
     h.run_steps(3);
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 0012");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 0012");
     assert!(!h.state().main_plot.view.follow);
     let button = h.state().main_plot.view.autoscale_at.expect("the autoscale button");
     click_at(&mut h, button.x, button.y);
@@ -9398,7 +9398,7 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     h.state_mut().select_run(Row::Run(other));
     assert!(!h.state().main_plot.view.fits_next());
     h.run_steps(3);
-    assert_eq!(h.state().airfoil().unwrap().name, "NACA 0012");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 0012");
     assert!(!h.state().main_plot.view.follow && h.state().fit().is_some());
     // A new project: its first airfoil is fitted again.
     h.state_mut().discard_confirmed = true;
@@ -9511,7 +9511,7 @@ fn a_run_of_another_section_count_draws_on_its_own_sections() {
     assert_eq!(shown(&h), (2, 2));
     {
         let app = h.state();
-        assert_eq!(Some(app.airfoil().unwrap().cut()), app.projects.runs()[0].cut.clone());
+        assert_eq!(Some(app.airfoil().unwrap().cut.clone()), app.projects.runs()[0].cut.clone());
         assert_eq!(app.settings.sections.value.value, 3, "showing a run leaves the sidebar as it is");
     }
     // Its report is made for the sections it shows on.
@@ -9789,7 +9789,7 @@ fn fit_all_keeps_each_runs_cut() {
         assert_eq!(other.iter().map(|r| r.result.section_counts().len()).collect::<Vec<_>>(), [3]);
         // The new fit is on screen, on its three sections.
         assert_eq!(app.shown_run(), Some(runs[1].number));
-        assert_eq!(Some(app.airfoil().unwrap().cut()), runs[1].cut.clone());
+        assert_eq!(Some(app.airfoil().unwrap().cut.clone()), runs[1].cut.clone());
         runs.iter().map(|r| r.cut.as_ref().unwrap().junctions.len()).collect()
     };
     assert_eq!(cuts, [1, 2]);
@@ -9798,7 +9798,7 @@ fn fit_all_keeps_each_runs_cut() {
     h.run_steps(3);
     {
         let app = h.state();
-        assert_eq!(Some(app.airfoil().unwrap().cut()), app.projects.runs()[0].cut.clone());
+        assert_eq!(Some(app.airfoil().unwrap().cut.clone()), app.projects.runs()[0].cut.clone());
         assert_eq!(app.fit().unwrap().section_counts().len(), 2);
     }
     // Saved, each run keeps its cut.
@@ -11607,7 +11607,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     h.state_mut().on_report();
     h.run_steps(3);
     let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
-    let decimals = h.state().airfoil().unwrap().precision;
+    let decimals = h.state().airfoil().unwrap().outline.precision;
     let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::number(floor, ".2e"));
     assert!(h.query_by_label(&rounding).is_some(), "{rounding}");
     // A tolerance below the rounding.
@@ -12223,7 +12223,7 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
         (plot.comb_on, plot.deviation_on) = (false, false);
     }
     h.run_steps(2);
-    let points = h.state().airfoil().unwrap().coordinates.clone();
+    let points = h.state().airfoil().unwrap().outline.coordinates.clone();
     let chord = spline_airfoil_designer::geometry::Chord::of(&points).unwrap().length();
     assert!((chord - 250.0).abs() < 0.5, "{chord}");
     let fit = h.state().fit().cloned().unwrap();
@@ -12300,9 +12300,9 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     h.state_mut().paste_text(&drawn("drawn", &unit, length, degrees, at, 3));
     load_offered(&mut h);
     h.run_steps(2);
-    let points = h.state().airfoil().unwrap().coordinates.clone();
+    let points = h.state().airfoil().unwrap().outline.coordinates.clone();
     let chord = Chord::of(&points).unwrap().length();
-    assert!((chord - length).abs() < 0.5 && h.state().airfoil().unwrap().precision == 3, "{chord}");
+    assert!((chord - length).abs() < 0.5 && h.state().airfoil().unwrap().outline.precision == 3, "{chord}");
     assert!(!h.state().main_plot.axes_in_chords(), "where the file has it");
     // Auto: one unit of the file's last decimal, 0.001 mm, in chords.
     let t = h.state().settings.tolerance;
@@ -12385,12 +12385,12 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
         if k == 1 {
             assert_eq!(fact.at, "at the nose");
         } else {
-            near(said_x(&fact.at, "at x "), &unit, airfoil.junction_point(k).unwrap(), &fact.at);
+            near(said_x(&fact.at, "at x "), &unit, airfoil.cut.junctions[k].point(&airfoil.outline.coordinates), &fact.at);
         }
     }
     // Save fitted airfoil: millimetres where the airfoil was loaded, to 4
     // decimals, those that resolve a millionth of the chord.
-    let text = crate::actions::fitted_airfoil_text(&fit, &airfoil, &airfoil.name, 41).unwrap();
+    let text = crate::actions::fitted_airfoil_text(&fit, &airfoil, &airfoil.outline.name, 41).unwrap();
     for row in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
         assert!(row.split_whitespace().all(|v| v.split('.').nth(1).map(str::len) == Some(4)), "{row}");
     }
@@ -12433,7 +12433,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     h.state_mut().paste_text(&drawn("flapped", &flapped, length, degrees, at, 3));
     load_offered(&mut h);
     h.run_steps(3);
-    let points = h.state().airfoil().unwrap().coordinates.clone();
+    let points = h.state().airfoil().unwrap().outline.coordinates.clone();
     h.get_by_label("No junction on a corner").hover();
     h.run_steps(40);
     shot(&mut h, "mm_turned_corner");
@@ -12650,7 +12650,7 @@ fn the_trace_draws_a_fit() {
     }
     h.run_steps(3);
     shot(&mut h, "t_fitted");
-    let points = h.state().airfoil().unwrap().coordinates.len();
+    let points = h.state().airfoil().unwrap().outline.coordinates.len();
     let d = h.state().trace.drawn.clone();
     assert_eq!(d.titles, ["Deviation", "Curvature (κ)"]);
     assert!(d.messages.is_empty(), "{:?}", d.messages);
@@ -12880,7 +12880,7 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
     // two data points nearest the nose that straddle it, by the hairline
     // at each of them, pinned.
     let mid_chord = |h: &mut Harness<'static, App>| {
-        let data = h.state().airfoil().unwrap().coordinates.clone();
+        let data = h.state().airfoil().unwrap().outline.coordinates.clone();
         let frame = ChordFrame::of(&data);
         let x: Vec<f64> = data.iter().map(|q| frame.along(*q)).collect();
         let Ok(Place::Point(le)) = leading_edge(&data) else { panic!("a nose point") };
@@ -13003,7 +13003,7 @@ fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zoo
     h.run_steps(3);
     // The data points either side of x/c 0.5 on each side, nearest the
     // nose: the lower side's (y < 0) first, then the upper side's.
-    let data = h.state().airfoil().unwrap().coordinates.clone();
+    let data = h.state().airfoil().unwrap().outline.coordinates.clone();
     assert_eq!(data, points, "kept in the file's order");
     let frame = spline_airfoil_designer::geometry::ChordFrame::of(&data);
     let xc: Vec<f64> = data.iter().map(|q| frame.along(*q)).collect();
@@ -14917,10 +14917,10 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
     // The data with the curve, by the one map.
     let airfoil = app.airfoil().unwrap();
-    assert!(airfoil.coordinates.iter().zip(&data).all(|(p, q)| *p == chord.place(*q)), "the points with the curve");
-    assert_eq!(airfoil.precision, 6);
+    assert!(airfoil.outline.coordinates.iter().zip(&data).all(|(p, q)| *p == chord.place(*q)), "the points with the curve");
+    assert_eq!(airfoil.outline.precision, 6);
     let before = fitted.report.clone().unwrap();
-    let again = spline_airfoil_designer::analysis::fit_report(&airfoil.sections, &shown, Some(airfoil.precision), None);
+    let again = spline_airfoil_designer::analysis::fit_report(&airfoil.sections, &shown, Some(airfoil.outline.precision), None);
     assert!((again.max_deviation - before.max_deviation).abs() < 1e-12, "{} {}", again.max_deviation, before.max_deviation);
     assert!((again.rms_deviation - before.rms_deviation).abs() < 1e-12);
     // The airfoil's points and the other run as they were.
@@ -14942,7 +14942,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert!(app.messages.text(false).contains(&said));
     assert!(h.query_by_label(SHOWN_ON_CURVE).is_some());
     // The profile and the trace draw the points as the run shows them.
-    assert_eq!(app.main_plot.data(), airfoil.coordinates.as_slice());
+    assert_eq!(app.main_plot.data(), airfoil.outline.coordinates.as_slice());
     shot(&mut h, "align_to_curve_applied");
     // The other run shows the points as they are stored, and this one
     // shows them transformed again.
@@ -14963,7 +14963,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!((fourth.transform, fourth.airfoil), (None, other.airfoil));
     assert_eq!(app.projects.file.as_ref().unwrap().airfoils.len(), 2);
     assert_eq!(app.main_plot.data(), data.as_slice());
-    assert_eq!(app.airfoil().unwrap().precision, 6);
+    assert_eq!(app.airfoil().unwrap().outline.precision, 6);
     h.state_mut().show_run(&second);
     h.run_steps(3);
     h.get_by_label(REVERT).click();
@@ -14971,7 +14971,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let app = h.state();
     assert_eq!(app.projects.run(3).unwrap(), &stored, "the run as it was");
     assert_eq!(app.fit(), Some(&stored.result));
-    assert_eq!(app.airfoil().unwrap().coordinates, data);
+    assert_eq!(app.airfoil().unwrap().outline.coordinates, data);
     assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are.");
     assert_eq!(app.align_offer(), Some(offer));
     assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
@@ -15095,7 +15095,7 @@ fn all_airfoils_or_the_selected_ones_align_at_once() {
     assert_eq!(h.state().status, "Aligned to data: 3 airfoils and 3 runs");
     assert_eq!(h.state().alignment_of(Scope::All), Some(Some(AlignTo::Data)));
     stored(&h);
-    assert!(unit(Chord::of(&h.state().airfoil().unwrap().coordinates).unwrap(), 1e-12), "the points on screen");
+    assert!(unit(Chord::of(&h.state().airfoil().unwrap().outline.coordinates).unwrap(), 1e-12), "the points on screen");
     shot(&mut h, "align_all_data");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -15147,7 +15147,7 @@ fn all_airfoils_or_the_selected_ones_align_at_once() {
     assert_eq!(has(&h), [(None, None); 3]);
     let after = h.state().projects.file.clone().unwrap();
     assert_eq!((&after.airfoils, &after.runs), (&before.airfoils, &before.runs));
-    assert_eq!(h.state().airfoil().unwrap().coordinates, *points);
+    assert_eq!(h.state().airfoil().unwrap().outline.coordinates, *points);
     assert!(!h.state().main_plot.axes_in_chords());
 }
 
@@ -17976,7 +17976,7 @@ fn a_tab_in_an_airfoil_s_name_moves_no_value() {
     h.run_steps(3);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert_eq!(h.state().airfoil().expect("loaded").name, "x y");
+    assert_eq!(h.state().airfoil().expect("loaded").outline.name, "x y");
     h.state_mut().on_fit();
     finish(&mut h);
     let copied_row = |h: &mut Harness<'static, App>| -> Vec<Vec<String>> {
@@ -17996,7 +17996,7 @@ fn a_tab_in_an_airfoil_s_name_moves_no_value() {
     let mut h = harness();
     assert!(h.state_mut().open_project(&path));
     h.run_steps(3);
-    assert_eq!(h.state().airfoil().unwrap().name, "a b 0.5 0.5");
+    assert_eq!(h.state().airfoil().unwrap().outline.name, "a b 0.5 0.5");
     let rows = copied_row(&mut h);
     assert_eq!((rows.len(), rows[0].len()), (2, rows[1].len()), "{rows:?}");
 }
@@ -19111,7 +19111,7 @@ fn a_search_the_browser_cancels_keeps_its_fits_and_is_saved() {
     let airfoil = h.state().stored_outline().unwrap().cut(config.split()).unwrap();
     let mut worker = Worker { finished: 0, sent: vec![] };
     let desktop = run_optimization(&config, &options, &airfoil, &mut worker).unwrap();
-    let live = crate::job::Live::new(airfoil.display_name(), crate::job::LiveMode::Moderate);
+    let live = crate::job::Live::new(airfoil.outline.display_name(), crate::job::LiveMode::Moderate);
     let job = crate::job::FitJob::cancelled_in_browser(config.clone(), options.clone(), &airfoil, live, &worker.sent);
     h.state_mut().running = Some(crate::fitting::Running::Fit(job));
     finish(&mut h);
@@ -19162,7 +19162,7 @@ fn with_a_fit_the_traces_zero_is_the_datas_nose() {
     h.state_mut().settings.continuity.geometric = true;
     h.run_steps(2);
     fit_new_naca(&mut h, "4424", 18);
-    let data = h.state().airfoil().unwrap().coordinates.clone();
+    let data = h.state().airfoil().unwrap().outline.coordinates.clone();
     let Ok(Place::Point(i)) = leading_edge(&data) else { panic!("a nose point") };
     assert_eq!(ChordFrame::of(&data).along(data[i]), 0.0);
     let curve = spline_airfoil_designer::geometry::Chord::of_curves(&h.state().fit().unwrap().curves()).unwrap();
@@ -20380,7 +20380,7 @@ fn deleting_the_shown_run_aligned_alone_puts_its_airfoil_back() {
     h.state_mut().align_shown_to_curve();
     h.run_steps(4);
     let apart = |h: &Harness<'static, App>| {
-        let shown = &h.state().airfoil().unwrap().coordinates;
+        let shown = &h.state().airfoil().unwrap().outline.coordinates;
         assert_eq!(shown.len(), as_read.len());
         shown.iter().zip(&as_read).map(|(a, b)| (a.x - b.x).hypot(a.y - b.y)).fold(0.0, f64::max)
     };
@@ -21675,7 +21675,7 @@ fn auto_takes_no_coarse_spacing_for_noise() {
             (s.tolerance_goal, s.auto_tolerance) = (true, true);
         }
         h.run_steps(4);
-        let points = h.state().airfoil().unwrap().coordinates.clone();
+        let points = h.state().airfoil().unwrap().outline.coordinates.clone();
         let chord = spline_airfoil_designer::geometry::ChordFrame::of(&points).length;
         let (t, source) = (h.state().settings.tolerance, h.state().tolerance_source);
         // One unit of the last decimal, or the size where the chord is
@@ -21777,7 +21777,7 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     }
     assert!(back > 1e-2, "{back}");
     let (point, distance) = run.result.report.as_ref().unwrap().run_back.flatten().expect("the run keeps it");
-    assert!(distance > 1e-2 && point > h.state().airfoil().unwrap().coordinates.len() / 2, "{point} {distance}");
+    assert!(distance > 1e-2 && point > h.state().airfoil().unwrap().outline.coordinates.len() / 2, "{point} {distance}");
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
     // In alert, and the caution over it.
@@ -22146,7 +22146,7 @@ fn a_fit_cancelled_before_it_starts_leaves_the_run_on_its_sections() {
     assert!(h.state().preparing.is_some(), "about to start");
     h.state_mut().cancel_now();
     assert!(!h.state().fitting());
-    assert_eq!(h.state().airfoil().unwrap().cut(), cut);
+    assert_eq!(h.state().airfoil().unwrap().cut, cut);
     assert_sheet_shows_run(&h, 1);
 }
 
@@ -22983,7 +22983,7 @@ fn a_zoomed_trace_keeps_numbers_on_its_axes() {
             assert!(d.scale.len() >= 2, "{view:?}, fitted {fitted}: the curvature scale {:?}", d.scale);
             // Between two points the numbers are between theirs.
             let app = h.state();
-            let data = app.airfoil().as_ref().unwrap().coordinates.clone();
+            let data = app.airfoil().as_ref().unwrap().outline.coordinates.clone();
             let frame = spline_airfoil_designer::geometry::ChordFrame::of(&data);
             let area = d.channels[0].2;
             for (x, text) in &d.labels {
