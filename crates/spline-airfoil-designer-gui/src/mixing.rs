@@ -1379,9 +1379,13 @@ impl App {
         places.iter().for_each(|&(_, number)| self.explorer.follow.added(number));
         self.retain_selection();
         let shown = places.iter().rev().find(|&&(key, _)| self.projects.of_current(key));
-        // (A running fit keeps the screen.)
-        if let Some(run) = shown.filter(|_| !self.fitting()).and_then(|&(_, number)| self.projects.run(number)).cloned() {
-            self.show_run(&run);
+        if let Some(run) = shown.and_then(|&(_, number)| self.projects.run(number)).cloned() {
+            if !self.fitting() {
+                self.show_run(&run);
+            } else if !self.being_fitted(run.airfoil) {
+                // (A running fit keeps the screen.)
+                self.show_later(Some(&run));
+            }
         }
         self.explorer.forget_points();
         self.refresh_comparison();

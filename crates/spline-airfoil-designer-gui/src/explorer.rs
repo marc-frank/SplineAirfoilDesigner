@@ -1430,6 +1430,8 @@ impl App {
         self.projects.changed();
         self.retain_selection();
         match (next, self.projects.current) {
+            // (A running fit keeps the screen.)
+            _ if self.fitting() => self.show_later(None),
             (Some(Some(key)), _) => self.switch_airfoil(key),
             (Some(None), _) => self.clear_airfoil(),
             // The shown run went and its airfoil stays: shown as the
