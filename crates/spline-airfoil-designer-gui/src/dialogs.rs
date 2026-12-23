@@ -1620,6 +1620,9 @@ impl App {
 
     fn show_modal(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.dialog.take() else { return };
+        // As `open_dialog` closes an open menu: left open, the log would
+        // scroll with the dialog's keys and take its Esc.
+        self.messages.set_open(false);
         let p = self.palette.clone();
         let keep = match &mut dialog {
             Dialog::Naca(naca) => self.naca_dialog(ctx, &p, naca),

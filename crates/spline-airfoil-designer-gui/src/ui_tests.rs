@@ -5750,7 +5750,7 @@ fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
 
 /// The load window for several files, open.
 #[cfg(test)]
-fn load_many_window<'a>(h: &'a Harness<'static, App>) -> &'a crate::dialogs::LoadMany {
+pub(crate) fn load_many_window<'a>(h: &'a Harness<'static, App>) -> &'a crate::dialogs::LoadMany {
     match &h.state().dialog {
         Some(crate::dialogs::Dialog::LoadMany(m)) => m,
         _ => panic!("the load window for several files is not open"),
@@ -5761,7 +5761,7 @@ fn load_many_window<'a>(h: &'a Harness<'static, App>) -> &'a crate::dialogs::Loa
 /// its tenth point written twice (one mistake), c.dat without coordinates,
 /// and beside them a spline file and a text file, which are not airfoils.
 #[cfg(test)]
-fn airfoil_folder() -> (tempfile::TempDir, [std::path::PathBuf; 3]) {
+pub(crate) fn airfoil_folder() -> (tempfile::TempDir, [std::path::PathBuf; 3]) {
     let dir = tempfile::tempdir().unwrap();
     let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
     let a = drawn("a", &naca, 1.0, 0.0, (0.0, 0.0), 6);
