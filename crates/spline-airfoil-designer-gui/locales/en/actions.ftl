@@ -227,7 +227,10 @@ actions-saved = Saved { $path }
 actions-downloaded = Downloaded { $path }
 actions-save-cancelled = Save cancelled
 actions-could-not-save = Could not save { $name }: { $reason }
+# The file was there before.
 actions-could-not-save-unchanged = Could not save { $name }: { $reason }. The file on disk is unchanged.
+# No file is there.
+actions-could-not-save-elsewhere = Could not save { $name }: { $reason }. The project is not saved there. Choose another place with Save project as (Ctrl+Shift+S).
 actions-settings-not-read = Could not read the settings: { $reason }
 actions-settings-not-written = Could not save the settings: { $reason }
 actions-settings-put-aside = The settings were damaged and are put aside as { $name }

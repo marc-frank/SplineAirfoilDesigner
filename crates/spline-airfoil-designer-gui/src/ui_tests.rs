@@ -8300,7 +8300,7 @@ fn a_file_the_system_refuses_says_why_in_the_windows_language() {
     // The project's folder is gone.
     h.state_mut().projects.path = Some(dir.path().join("gone").join("held.splineairfoil"));
     h.state_mut().on_save_project();
-    assert_eq!(h.state().status, "Could not save held.splineairfoil: the file or folder was not found. The file on disk is unchanged.");
+    assert_eq!(h.state().status, "Could not save held.splineairfoil: the file or folder was not found. The project is not saved there. Choose another place with Save project as (Ctrl+Shift+S).");
     // Another program holds the project's file, or an airfoil's.
     #[cfg(windows)]
     {
