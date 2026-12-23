@@ -33,7 +33,7 @@ mod shown;
 pub(crate) use commands::Command;
 pub(crate) use shown::Show;
 
-/// The browser version (packaging/web): no Exit.
+/// The browser version (packaging/web), where Exit is not available.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
 /// Whether files and folders can be kept and written back: always on the
