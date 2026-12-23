@@ -4,8 +4,6 @@
 //! several of the group. Under the rows, what the user should know of them:
 //! the ones off unit chord, and the notices.
 
-use std::time::Duration;
-
 use eframe::egui::{self, Rect, RichText, Sense, Ui, Vec2};
 use spline_airfoil_designer::mixing::is_cancelled;
 
@@ -13,7 +11,7 @@ use crate::align::Scope;
 use crate::app::{Act, App};
 use crate::i18n;
 use crate::menu::{self, Menu};
-use crate::mixing::Smooth;
+use crate::mixing::{Shape, Smooth};
 use crate::report::{Notice, NoticeAction};
 use crate::sidebar::place;
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -33,8 +31,6 @@ struct RowFacts {
     locked: bool,
     /// Its weight may be locked (two others stay unlocked).
     may_lock: bool,
-    /// Its place in the mix.
-    place: usize,
     /// It lies off unit chord and is not aligned.
     off_chord: bool,
 }
@@ -272,7 +268,7 @@ impl App {
         let mixed = self.mix_weights();
         let locked = self.locks_counted();
         for (k, &(i, fit, weight, lock)) in mixed.iter().enumerate() {
-            facts[i] = RowFacts { fit: Some(fit), weight, locked: lock, may_lock: lock || crate::radar::may_lock(&locked, k), place: k, ..Default::default() };
+            facts[i] = RowFacts { fit: Some(fit), weight, locked: lock, may_lock: lock || crate::radar::may_lock(&locked, k), ..Default::default() };
         }
         // The mix's fits are the same airfoils', in the same order.
         if let Some(Ok(mix)) = self.current_mix() {
@@ -326,13 +322,11 @@ impl App {
     }
 
     /// What an airfoil's name says on hover: its whole name, the fit mixed
-    /// and what it measures.
-    fn row_tip(&mut self, i: usize, facts: &RowFacts) -> String {
+    /// and what its report measures.
+    fn row_tip(&self, i: usize, facts: &RowFacts) -> String {
         let fit = facts.fit.and_then(|n| self.fit_text(n)).unwrap_or_default();
         let mut lines = vec![self.mix.chosen[i].name.clone(), fit];
-        if let Some(shape) = self.mixed_shape(facts.place, &mut Duration::from_secs(1)) {
-            lines.extend(shape.lines());
-        }
+        lines.extend(facts.fit.and_then(|n| self.projects.run(n)).and_then(Shape::of_run).iter().flat_map(Shape::lines));
         lines.join("\n")
     }
 

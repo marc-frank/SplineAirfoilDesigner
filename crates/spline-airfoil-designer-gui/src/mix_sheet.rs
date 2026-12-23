@@ -38,8 +38,9 @@ impl Shape {
     /// camber.
     pub(crate) fn values(&self) -> [Option<(f64, String)>; HEADS.len()] {
         let share = |v: f64| (100.0 * v, percent(v));
-        let (t, c) = (self.thickness, self.camber);
-        let [a, b, c, d] = [t.map(|v| v.0), t.map(|v| v.1), c.map(|v| v.0), c.filter(|v| v.0 != 0.0).map(|v| v.1)].map(|v| v.map(share));
+        let m = self.maxima;
+        let place_of_camber = m.filter(|m| m.max_camber != 0.0).map(|m| m.max_camber_x);
+        let [a, b, c, d] = [m.map(|m| m.max_thickness), m.map(|m| m.max_thickness_x), m.map(|m| m.max_camber), place_of_camber].map(|v| v.map(share));
         [a, b, c, d, self.radius.map(|r| (r, radius(r)))]
     }
 

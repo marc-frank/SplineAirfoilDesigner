@@ -35,12 +35,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
-use spline_airfoil_designer::analysis::{jump_text, junction_texts};
+use spline_airfoil_designer::analysis::{airfoil_shape, jump_text, junction_texts, ShapeReport};
+use spline_airfoil_designer::bspline_varpro::airfoil::leading_edge_radius;
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
-use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
+use spline_airfoil_designer::bspline_varpro::diagnostics::{self, JunctionMeasure};
 use spline_airfoil_designer::formatting::{number, one_line};
 use spline_airfoil_designer::geometry::{AirfoilData, ChordFrame, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
@@ -295,10 +295,6 @@ pub struct MixState {
     index: Option<Index>,
     live: Option<Live>,
     pub(crate) smooth: Option<Smooth>,
-    /// The shapes measured of the fits mixed ([`App::mixed_shape`]), by
-    /// run, each with the curves on their chord it was measured of (a run
-    /// fitted again under its number may have others).
-    shapes: HashMap<u32, (Vec<BSpline>, Shape)>,
     /// The rows of the Add airfoil list for a search: the project's stamp,
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
@@ -351,7 +347,6 @@ impl MixState {
             index: None,
             live: None,
             smooth: None,
-            shapes: HashMap::new(),
             found: None,
             forget_typed: false,
         }
@@ -428,14 +423,29 @@ struct Live {
     mix: Result<Mix, String>,
 }
 
-/// What the table says of a fit mixed, in chords (none where it cannot
-/// be measured): its max thickness and max camber with where they are,
-/// and its leading-edge radius (0: sharp).
+/// The measures of a mix or of a fit mixed, in chords (none where it cannot
+/// be measured): its max thickness and max camber with where they are, and
+/// its leading-edge radius (0: sharp).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Shape {
-    pub thickness: Option<(f64, f64)>,
-    pub camber: Option<(f64, f64)>,
+    pub maxima: Option<ShapeReport>,
     pub radius: Option<f64>,
+}
+
+impl Shape {
+    /// Those `run`'s report holds; none while it lacks some, which the
+    /// background measuring gives it ([`crate::measuring`]).
+    pub fn of_run(run: &Run) -> Option<Shape> {
+        let report = run.result.report.as_ref().filter(|r| !r.lacks_curvature() && !r.lacks_shape())?;
+        Some(Shape { maxima: report.shape, radius: report.fairness.as_ref().and_then(|f| f.leading_edge_radius) })
+    }
+
+    /// Measured of `curves`: the mix on the sheet is no run while its
+    /// weights are dragged.
+    fn of_curves(curves: &[BSpline], chord: &ChordFrame) -> Shape {
+        let radius = chord.per_chord(leading_edge_radius(curves));
+        Shape { maxima: airfoil_shape(curves), radius: Some(radius).filter(|r| r.is_finite()) }
+    }
 }
 
 /// The mix of the chosen airfoils' fits.
@@ -489,11 +499,7 @@ fn same_curve(a: &Run, b: &Run) -> bool {
 /// What the column's Mix group says of the mix.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
-    /// Max thickness and camber with where they are, in chords.
-    pub thickness: Option<(f64, f64)>,
-    pub camber: Option<(f64, f64)>,
-    /// The leading edge's radius in chords; 0, a sharp one.
-    pub leading_edge_radius: Option<f64>,
+    pub shape: Shape,
     /// The continuity the mix has at its junctions
     /// ([`core::continuity_of`]), one where all have it; none with one
     /// section.
@@ -502,8 +508,6 @@ pub struct Facts {
     /// largest jump of the curvature, times the chord, 0 where rounding is
     /// all there is ([`diagnostics::resolved_junctions`], as the report's);
     /// none with one section.
-    ///
-    /// [`diagnostics::resolved_junctions`]: spline_airfoil_designer::bspline_varpro::diagnostics::resolved_junctions
     pub tangent_angle: Option<f64>,
     pub curvature_jump: Option<f64>,
     /// Each junction's continuity and measures, in chords, in order.
@@ -512,10 +516,7 @@ pub struct Facts {
 
 impl Facts {
     pub fn of(curves: &[BSpline]) -> Facts {
-        use spline_airfoil_designer::bspline_varpro::{airfoil, diagnostics};
-        let shape = airfoil::thickness_and_camber(curves).ok();
         let chord = ChordFrame::of_curves(curves);
-        let radius = chord.per_chord(airfoil::leading_edge_radius(curves));
         let junctions = diagnostics::resolved_junctions(curves);
         let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
         let mut continuity = core::continuity_of(curves);
@@ -533,46 +534,12 @@ impl Facts {
         }
         Facts {
             continuity,
-            thickness: shape.as_ref().map(|s| (s.max_thickness, s.max_thickness_x)),
-            camber: shape.as_ref().map(|s| (s.max_camber, s.max_camber_x)),
-            leading_edge_radius: Some(radius).filter(|r| r.is_finite()),
+            shape: Shape::of_curves(curves, &chord),
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
             curvature_jump: largest(|j| j.curvature_jump).map(|jump| jump * chord.curvature_factor(0)),
             joints,
         }
     }
-}
-
-/// The shape of `run`, whose curves as they lie are `placed`. The
-/// thickness and the camber are its report's where it has them (they are
-/// along the chord wherever the curves lie, and take the longest to
-/// measure), else measured.
-fn shape_of(run: &Run, placed: &[BSpline]) -> Shape {
-    use spline_airfoil_designer::{analysis::airfoil_shape, bspline_varpro::airfoil::leading_edge_radius};
-    let shape = run.result.report.as_ref().and_then(|r| r.shape).or_else(|| airfoil_shape(placed));
-    Shape {
-        thickness: shape.map(|s| (s.max_thickness, s.max_thickness_x)),
-        camber: shape.map(|s| (s.max_camber, s.max_camber_x)),
-        radius: Some(ChordFrame::of_curves(placed).per_chord(leading_edge_radius(placed))).filter(|r| r.is_finite()),
-    }
-}
-
-/// The shape of `run`, kept in `shapes` while it has the same curves; none
-/// where it is not measured yet and no time is `left` this frame.
-fn measured(shapes: &mut HashMap<u32, (Vec<BSpline>, Shape)>, run: &Run, placed: &[BSpline], left: &mut Duration) -> Option<Shape> {
-    if let Some((of, shape)) = shapes.get(&run.number) {
-        if of == placed {
-            return Some(*shape);
-        }
-    }
-    if left.is_zero() {
-        return None;
-    }
-    let start = Instant::now();
-    let shape = shape_of(run, placed);
-    *left = left.saturating_sub(start.elapsed());
-    shapes.insert(run.number, (placed.to_vec(), shape));
-    Some(shape)
 }
 
 /// Whether `run` is of an airfoil whose points lie off unit chord (the
@@ -930,22 +897,6 @@ impl App {
             self.mix.live = Some(Live { stamp, from, mix });
         }
         self.mix.live.as_ref().map(|l| l.mix.as_ref().map_err(String::as_str))
-    }
-
-    /// The shape of fit `k` of the current mix. It is
-    /// measured once, and only while the time `left` this frame is not
-    /// used up (a fit takes some 15 ms, so the fits of a large mix would
-    /// hold the window for seconds); none, not measured yet.
-    pub(crate) fn mixed_shape(&mut self, k: usize, left: &mut Duration) -> Option<Shape> {
-        let MixState { live, shapes, .. } = &mut self.mix;
-        let mix = live.as_ref()?.mix.as_ref().ok()?;
-        let (run, placed) = (mix.runs.get(k)?, mix.sources.get(k)?);
-        measured(shapes, run, placed, left)
-    }
-
-    /// The shape of `run`, a stored mix, as [`Self::mixed_shape`] measures.
-    pub(crate) fn run_shape(&mut self, run: &Run, left: &mut Duration) -> Option<Shape> {
-        measured(&mut self.mix.shapes, run, &core::as_it_lies(run), left)
     }
 
     /// Puts the current mix on its profile: the mix as its curve, the
@@ -2509,13 +2460,11 @@ impl App {
             return;
         };
         let mut rows: Vec<(String, String)> = Vec::new();
-        if let Some((t, x)) = facts.thickness {
-            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(t, x, ".1f")));
+        if let Some(m) = facts.shape.maxima {
+            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(m.max_thickness, m.max_thickness_x, ".1f")));
+            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(m.max_camber, m.max_camber_x, ".1f")));
         }
-        if let Some((c, x)) = facts.camber {
-            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(c, x, ".1f")));
-        }
-        if let Some(r) = facts.leading_edge_radius {
+        if let Some(r) = facts.shape.radius {
             rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
         }
         if !facts.continuity.is_empty() {

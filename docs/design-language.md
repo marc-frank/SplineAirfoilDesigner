@@ -1715,7 +1715,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   them the hide chevron. Number (the mix's run number) and Mix (the thumbnail and the name, 240 at
   most) are pinned, then the measures with their numbers at the right and
   last what it is mixed of (in the Columns view a line an airfoil, the
-  weights under each other). Blank for the few frames until it is measured;
+  weights under each other). The measures are the run's report's, blank while
+  the background measuring takes what an older project's report lacks;
   an en dash where a measure does not apply, "sharp" for no radius. A click,
   or a move with the keys, opens the mix; a right-click has Adjust mix (of
   the mix open already not available: "This mix is on the sheet"),
