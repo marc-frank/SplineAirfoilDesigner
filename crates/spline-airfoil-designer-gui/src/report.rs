@@ -1561,7 +1561,7 @@ impl App {
                 ui.set_min_height(size::CONTROL_HEIGHT);
                 let (r, _) = ui.allocate_exact_size(egui::vec2(label_width, size::CONTROL_HEIGHT), Sense::hover());
                 ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, font.clone(), p.pencil);
-                add(ui);
+                widgets::named_by(ui, label, |ui| add(ui));
             });
         };
         let (mut x, mut log) = (self.loss().x_axis, self.loss().log_mode);

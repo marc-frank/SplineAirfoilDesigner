@@ -228,12 +228,14 @@ fn popover(ui: &mut Ui, live: bool, chip: &egui::Response, content: impl FnOnce(
 /// it with G0 meanwhile.
 fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Joint, continuity: Junction) -> Option<Edit> {
     let mut edit = None;
-    widgets::caption(ui, p, &j.title(k + 1));
+    let title = j.title(k + 1);
+    widgets::caption(ui, p, &title);
     let chosen = (j.spec.order, j.spec.geometric);
     let tip = |order: usize, geometric: bool| crate::sidebar::continuity_tip(order, geometric);
     let width = 4.0 * (size::CONTROL_HEIGHT + 2.0 * size::LABEL_GAP);
     let matrix = ui.make_persistent_id(("junction_matrix", k));
-    if let Some((order, geometric)) = widgets::continuity_matrix(ui, p, matrix, chosen, [true, true], width, &tip) {
+    let picked = widgets::named_by(ui, &title, |ui| widgets::continuity_matrix(ui, p, matrix, chosen, [true, true], width, &tip));
+    if let Some((order, geometric)) = picked {
         edit = Some((k, Some(Junction { order, geometric })));
     }
     let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.to_string().into())]);

@@ -86,6 +86,7 @@ window-drop-mixed = Ablegen, um die Profile aus { $count ->
 window-open-tip = Profildatei oder Projekt öffnen (Strg+O)
 window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM („Optimierer“)
 window-sweep-to = bis
+window-sweep-end-name = { $name }, Endwert
 window-range = { $from } bis { $to }
 window-load-holds-run = Die Felder enthalten die Einstellungen von Lauf { $run }
 window-load-holds-search = Die Felder enthalten die Einstellungen von Suche { $search }
@@ -339,7 +340,7 @@ window-key-presets = 0 bis 3
 window-key-recent = 1 bis 5
 
 # Die Schrittpfeile eines Zahlenfelds, für Bildschirmleser.
-window-step-up = Einen Schritt höher
-window-step-down = Einen Schritt tiefer
+window-step-up = Erhöhen
+window-step-down = Verringern
 # Das Kreuz rechts in einem Textfeld, für Bildschirmleser.
-window-clear-field = Text leeren
+window-clear-field = Leeren

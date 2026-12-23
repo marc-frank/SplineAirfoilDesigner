@@ -274,11 +274,11 @@ impl App {
             let items = [0, 1, 2].map(|k| (Some(CHOICES[k]), labels[k], tip(CHOICES[k])));
             for (scope, label) in [(Scope::All, self.align_all_label()), (Scope::Selected, self.align_selected_label())] {
                 let why_not = self.align_why_not(scope);
-                ui.label(egui::RichText::new(label).color(if why_not.is_none() { p.ink } else { p.disabled }));
+                ui.label(egui::RichText::new(&label).color(if why_not.is_none() { p.ink } else { p.disabled }));
                 let mut value = self.alignment_of(scope);
                 ui.push_id(scope == Scope::All, |ui| {
                     ui.add_enabled_ui(why_not.is_none(), |ui| {
-                        if widgets::segmented_why(ui, p, &mut value, &items, width, why_not.unwrap_or_default()) {
+                        if widgets::named_by(ui, &label, |ui| widgets::segmented_why(ui, p, &mut value, &items, width, why_not.unwrap_or_default())) {
                             chosen = value.map(|to| (scope, to));
                         }
                     });
