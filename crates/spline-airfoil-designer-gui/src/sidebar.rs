@@ -327,12 +327,12 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let goal = i18n::label(if then.tolerance_goal { "Tolerance" } else { "Fixed count" });
     add("goal", "window-field-goal", now.varpro() && now.tolerance_goal != then.tolerance_goal, goal.into());
     let searching = now.tolerance_mode() && then.tolerance_mode();
-    add("target", "window-field-target", searching && now.tolerance_metric != then.tolerance_metric, i18n::label(then.tolerance_metric.name()).into());
-    let tolerance = match now.tolerance_metric {
+    let metric = |m: ToleranceMetric| match m {
         ToleranceMetric::MaxDeviation => "window-field-max-deviation",
         ToleranceMetric::RmsDeviation => "window-field-rms-deviation",
     };
-    add("tolerance", tolerance, searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
+    add("target", "window-field-target", searching && now.tolerance_metric != then.tolerance_metric, i18n::t(metric(then.tolerance_metric)));
+    add("tolerance", metric(now.tolerance_metric), searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
     let (degree, then_degree) = (now.degree.value.value, then.degree.value.value);
     add("degree", "window-field-degree", now.degree.active || degree != then_degree, then_degree.to_string());
     let count = if now.tolerance_mode() { "window-field-start-count" } else { "window-field-control-points" };

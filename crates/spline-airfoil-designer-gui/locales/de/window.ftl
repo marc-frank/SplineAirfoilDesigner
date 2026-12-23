@@ -150,7 +150,7 @@ window-place-lower = bei x { $x }, Unterseite
 # Die Einstellungen, wie Statuszeile, Markierungen und Rückgängig sie nennen.
 window-field-goal = Ziel
 window-field-target = Kriterium
-window-field-max-deviation = Maximale Abweichung
+window-field-max-deviation = maximale Abweichung
 window-field-rms-deviation = RMS-Abweichung
 window-field-degree = Grad
 window-field-start-count = Startanzahl

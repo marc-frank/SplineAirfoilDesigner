@@ -732,3 +732,29 @@ fn restored_runs_are_not_announced_as_new() {
     let _ = h.state_mut().table();
     assert_eq!(h.state().explorer.unseen.values().sum::<usize>(), 1);
 }
+
+/// A column's name inside a German sentence stands in quotes, as it keeps
+/// its capital; the limit's own name there has a small letter. Review
+/// finding 577.
+#[test]
+fn a_columns_name_in_a_german_sentence_is_quoted() {
+    use spline_airfoil_designer::models::ToleranceMetric;
+    let mut h = three_fits();
+    h.state_mut().set_language(Language::German);
+    let app = h.state_mut();
+    (app.explorer.x_axis, app.explorer.y_column) = (XAxis::Sorted, crate::runs::MAX_DEVIATION_COLUMN);
+    app.explorer.forget_points();
+    app.refresh_comparison();
+    assert_eq!(app.comparison.x_label, "Läufe sortiert nach „Maximale Abweichung“");
+    let point = crate::explorer::point_words("runlog-chart-point", 9, &[11, 11], crate::log::column_label(crate::runs::MAX_DEVIATION_COLUMN), "1.2e-05".into());
+    assert_eq!(point, "Lauf 9: 2 × 11 Kontrollpunkte, „Maximale Abweichung“ 1.2e-05");
+    let mut then = app.settings.clone();
+    then.tolerance_goal = true;
+    then.tolerance_metric = ToleranceMetric::MaxDeviation;
+    let mut now = then.clone();
+    now.tolerance = 2.0 * then.tolerance;
+    assert_eq!(crate::sidebar::differences(&now, &then).into_iter().map(|d| d.name).collect::<Vec<_>>(), ["maximale Abweichung"]);
+    now = then.clone();
+    now.tolerance_metric = ToleranceMetric::RmsDeviation;
+    assert_eq!(crate::sidebar::differences(&now, &then)[0].used, "maximale Abweichung");
+}
