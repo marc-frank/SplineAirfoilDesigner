@@ -174,10 +174,16 @@ pub fn groups(u: &[f64], num_sections: usize) -> Vec<(Vec<usize>, Vec<f64>)> {
     groups
 }
 
-/// The chain point (or its `order`-th derivative) at a chain parameter.
-pub fn evaluate_chain(curves: &[BSpline], u: f64, order: usize) -> Vec2 {
+/// The chain point at a chain parameter.
+pub fn evaluate_chain(curves: &[BSpline], u: f64) -> Vec2 {
     let (s, local) = locate(u, curves.len());
-    curves[s].derivative(local, order)
+    curves[s].point(local)
+}
+
+/// The squared distance of each point of a chain's `data` ([`chain_data`])
+/// to its curve point, the one at its chain parameter.
+pub fn squared_distances(data: &[Vec2], parameters: &[f64], curves: &[BSpline]) -> Vec<f64> {
+    data.iter().zip(parameters).map(|(d, &u)| (evaluate_chain(curves, u) - d).norm_squared()).collect()
 }
 
 #[cfg(test)]
@@ -245,6 +251,15 @@ mod tests {
         assert_eq!(u[2], 1.0);
         assert!(validate_chain_parameters(&Parameters::Chain(vec![0.0, 0.4, 0.9, 1.6, 2.0]), &s).is_err());
         assert!(validate_chain_parameters(&Parameters::Chain(vec![0.0, 1.2, 1.3, 1.6, 2.0]), &s).is_err());
+    }
+
+    /// A point is measured at its parameter, on its own section and at a
+    /// junction on either.
+    #[test]
+    fn squared_distances_are_to_the_curve_points() {
+        let curves = BSpline::chain(1, &vec![vec![0.0, 0.0, 1.0, 1.0]; 2], &[vec![Vec2::new(1.0, 0.0), Vec2::zeros()], vec![Vec2::zeros(), Vec2::new(0.0, 2.0)]]);
+        let data = [Vec2::new(1.0, 0.0), Vec2::new(0.5, 3.0), Vec2::new(0.0, -2.0), Vec2::new(1.0, 1.0)];
+        assert_eq!(squared_distances(&data, &[0.0, 0.5, 1.0, 1.5], &curves), [0.0, 9.0, 4.0, 1.0]);
     }
 
     #[test]

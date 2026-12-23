@@ -384,7 +384,7 @@ impl Default for OptimizationConfig {
         OptimizationConfig {
             optimizer: OptimizerType::VarPro,
             optimize_le_position: false,
-            smoothing_weight: 5e-12,
+            smoothing_weight: bspline_varpro::ChainOptions::default().smoothing,
             parameterization: Parameterization::Centripetal,
             tolerance: None,
             tolerance_metric: ToleranceMetric::MaxDeviation,
@@ -575,11 +575,7 @@ impl FitResult {
 
     /// One curve per section.
     pub fn curves(&self) -> Vec<BSpline> {
-        self.section_control_points
-            .iter()
-            .zip(&self.section_knots)
-            .map(|(p, k)| BSpline { degree: self.degree, knots: k.clone(), control_points: p.clone() })
-            .collect()
+        BSpline::chain(self.degree, &self.section_knots, &self.section_control_points)
     }
 
     /// The RMS orthogonal deviation of the report (runs without one: the

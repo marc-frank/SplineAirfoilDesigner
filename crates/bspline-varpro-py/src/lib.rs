@@ -272,7 +272,7 @@ impl Fit {
     /// Points of the chain at chain parameters `u` in `[0, sections]`.
     fn evaluate<'py>(&self, py: Python<'py>, u: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
         let curves = self.curves();
-        let points: Vec<Vec2> = u.iter().map(|&u| chain::evaluate_chain(&curves, u, 0)).collect();
+        let points: Vec<Vec2> = u.iter().map(|&u| chain::evaluate_chain(&curves, u)).collect();
         point_array(py, &points)
     }
 

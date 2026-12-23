@@ -150,11 +150,7 @@ impl FitResult {
 
     /// One curve per section.
     pub fn curves(&self) -> Vec<BSpline> {
-        self.knots
-            .iter()
-            .zip(&self.control_points)
-            .map(|(k, p)| BSpline { degree: self.degree, knots: k.clone(), control_points: p.clone() })
-            .collect()
+        BSpline::chain(self.degree, &self.knots, &self.control_points)
     }
 }
 
