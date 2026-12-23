@@ -1029,7 +1029,7 @@ Required, after `format_version` in any order (the writer's order is the example
 | `runs` | list of runs (15.4), may be `[]` |
 | `searches` | list of searches (15.5), may be `[]` |
 
-`name`, `file`, `decimals` and `points` come before `runs` and `searches`, so that a run can be checked against its outline as it is read: `Airfoil 1: 'points' must come before 'runs'.` An airfoil has no id and no cut of its own; two airfoils of equal content are allowed (the window adds an airfoil it holds already only once, 19.16). [Rust: the same points and names, 19.16. A file loaded with other Normalize or Align choices has other points and is another airfoil; so is a file opened now in its own frame that a project written by the Python version or an earlier build, which normalized every file, holds normalized (every such file not already at unit chord, as one in percent, one of another chord or one whose leading edge was off (0, 0)): the project gets a second airfoil of that name, beside the first with its runs. The format does not record the choice and stays 3.] In memory each airfoil gets a key for the session (1, 2, ... in file order), which runs and searches name.
+`name`, `file`, `decimals` and `points` come before `runs` and `searches`, so that a run can be checked against its outline as it is read: `Airfoil 1: 'points' must come before 'runs'.` An airfoil has no id and no cut of its own; two airfoils of equal content are allowed (the window adds an airfoil it holds already only once, 19.16). [Rust: the same points and names, 19.16.] In memory each airfoil gets a key for the session (1, 2, ... in file order), which runs and searches name.
 
 ### 15.4 Runs
 
