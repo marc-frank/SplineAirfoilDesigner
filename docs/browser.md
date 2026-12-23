@@ -57,9 +57,6 @@ In the browser:
   began, whatever the page shows by then.
 - The tab shows the window's title: the project's name, with an asterisk
   while it is not saved.
-- File > Export runs as Parquet is not in the browser version's menu: the
-  page leaves the Parquet writer out (it is desktop code, as is the Python
-  module's `runs_table`).
 - A file has one entry under Open recent, however often it is opened. An
   entry whose file is gone leaves the list; where the browser is not
   allowed to read it, the status line says so and it stays.

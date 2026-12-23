@@ -42,8 +42,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the run log filters, sorts
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
-  compare in one table, which File > Export runs as Parquet writes as a data
-  frame for pandas or polars (desktop and Python). Several projects can be
+  compare in one table. Several projects can be
   open at once, each a tab in the bar at the top (Ctrl+Tab switches).
 - **Sweeps** of degree, control points, sections and smoothing, and **Fit
   all airfoils** (or the selected ones) of a project, a sweep each where
@@ -70,20 +69,17 @@ What SplineAirfoilDesigner does, feature by feature. The
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. As soon as two airfoils mix, the mix
-  is in the project as an airfoil of its own, its run naming the runs it
+  is in the project as an airfoil of its own, naming the runs it
   was mixed of, and every change goes with it; the column says where it
-  is, and Show in project opens it there. The plus over the list adds
+  is. Stored mixes live in Mixing alone, not in Fitting's run log. The plus over the list adds
   another entry to it, and the one before stays. The list is the log's
   table: it sorts, filters, moves and hides its columns, is pivoted to a
   column a mix to compare them side by side (P), and takes the arrow keys, and several mixes are copied or deleted at once. A click on a mix in
-  the list, or Adjust mix (in the report of a stored mix, on its row in
-  the log or in Runs), opens it again with its weights and locks; the bin
+  the list opens it again with its weights and locks; the bin
   over the list, or Delete, deletes it, and Duplicate mix in its
   right-click menu copies it. Where a fit it was mixed of was made again
   or deleted since, the stored mix stays as it was until you click Update
-  mix. A mix of aligned airfoils need not have its own nose at (0, 0):
-  its report says where it lies (Curve: Nose, Chord length, Chord angle), and
-  Align moves it there. Runs > Mix selected airfoils starts a mix of the airfoils
+  mix. Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
   CAD write the mix, and Undo and Redo step through its changes, in the
   project too, deleted mixes included.

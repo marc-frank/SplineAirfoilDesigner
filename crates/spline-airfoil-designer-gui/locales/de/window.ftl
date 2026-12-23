@@ -82,14 +82,14 @@ window-drop-file = Ablegen, um die Datei zu öffnen
 window-drop-unnamed = Ablegen, um { $count ->
         [one] { $count } Datei
        *[other] { $count } Dateien
-    } zu öffnen: jedes Projekt in einem eigenen Tab, sonst jedes Profil (.dat)
+    } zu öffnen: jedes Projekt in einer eigenen Registerkarte, sonst jedes Profil (.dat)
 window-drop-name = Ablegen, um { $name } zu öffnen
 # $others: Mit den Projekten werden andere Dateien abgelegt, die nicht geöffnet werden.
 window-drop-projects = Ablegen, um { $count ->
         [one] { $count } Projekt
        *[other] { $count } Projekte
     } { $others ->
-        [yes] zu öffnen, nicht die anderen Dateien
+        [yes] zu öffnen; andere Dateien werden nicht geöffnet
        *[no] zu öffnen
     }
 window-drop-airfoils = Ablegen, um { $count ->

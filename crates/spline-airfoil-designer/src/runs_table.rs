@@ -126,19 +126,6 @@ pub struct Column {
     applies: fn(&Run) -> bool,
 }
 
-/// Solved by an optimizer: a mix was not, so the settings and the outcome
-/// of a solver say nothing of it.
-fn solved(r: &Run) -> bool {
-    !r.is_mix()
-}
-
-/// Fitted to its airfoil's points, so measured against them. A mix was not:
-/// its outline is points of its own curve, so its distances from them are
-/// rounding and say nothing.
-fn deviates(r: &Run) -> bool {
-    !r.is_mix()
-}
-
 /// A fit of VarPro LM.
 fn varpro(r: &Run) -> bool {
     r.options().is_some_and(|o| o.optimizer == OptimizerType::VarPro)
@@ -395,7 +382,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| Cell::Bool(r.spline_config.split_at_corners),
-        applies: solved,
+        applies: always,
     },
     Column {
         name: "Smoothing",
@@ -413,7 +400,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| setting(r, |o| Cell::Bool(o.optimize_le_position)),
-        applies: |r| solved(r) && junctions(r),
+        applies: junctions,
     },
     Column {
         name: "Max deviation",
@@ -422,7 +409,7 @@ Per junction of a run that had one says so",
         format: Format::Spec(".3e"),
         kind: Kind::Real,
         value: |r, _| measured(r, |x| Some(x.max_deviation), Cell::Float),
-        applies: deviates,
+        applies: always,
     },
     Column {
         name: "RMS deviation",
@@ -431,7 +418,7 @@ Per junction of a run that had one says so",
         format: Format::Spec(".3e"),
         kind: Kind::Real,
         value: |r, _| measured(r, |x| Some(x.rms_deviation), Cell::Float),
-        applies: deviates,
+        applies: always,
     },
     Column {
         name: "Evaluations",
@@ -440,7 +427,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::Integer,
         value: |r, _| Cell::Int(r.result.num_evaluations as i64),
-        applies: solved,
+        applies: always,
     },
     Column {
         name: "Time",
@@ -449,7 +436,7 @@ Per junction of a run that had one says so",
         format: Format::Duration,
         kind: Kind::Real,
         value: |r, _| Cell::Float(r.result.elapsed_seconds),
-        applies: solved,
+        applies: always,
     },
     Column {
         name: "Converged",
@@ -458,7 +445,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| Cell::Bool(r.result.converged),
-        applies: solved,
+        applies: always,
     },
     Column {
         name: "Date",
@@ -482,7 +469,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::Place,
         value: worst_place,
-        applies: deviates,
+        applies: always,
     },
     Column {
         name: "Curvature extrema",
@@ -581,7 +568,7 @@ Per junction of a run that had one says so",
         format: Format::OrZero(".2e"),
         kind: Kind::Real,
         value: |r, _| measured(r, |report| report.run_back, |back| Cell::Float(back.map_or(0.0, |(_, distance)| distance))),
-        applies: deviates,
+        applies: always,
     },
 ];
 
@@ -785,30 +772,6 @@ mod tests {
             run.spline_config.continuity = Junction { order: 3, geometric };
             run.spline_config.junction_continuity = listed.to_vec();
             assert_eq!(column.cell(&run, Of::airfoil(None)), Cell::Text(label.into()), "{optimizer:?} {geometric} {listed:?}");
-        }
-    }
-
-    /// Nothing solved a mix or fitted it to points: what an optimizer was
-    /// set to, how it went and what is measured against the points is not
-    /// used, as of a fit whose setting does not apply; what is measured of
-    /// its curve is there, and every cell of the same run as a fit.
-    #[test]
-    fn a_mix_has_no_solver_values_and_no_deviation() {
-        let project = crate::project::v3::project_of(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap();
-        let mix = project.runs.iter().find(|r| r.is_mix()).expect("a stored mix");
-        let origin = crate::project::Origin::Fit { options: crate::mixing::mix_options(&mix.result), history: vec![] };
-        let fit = Run { origin, ..(**mix).clone() };
-        let of = Of::airfoil(project.airfoil(mix.airfoil));
-        let solver = ["Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
-        let measured = ["Max deviation", "RMS deviation", "Worst point", "Runs back"];
-        for column in &COLUMNS {
-            let (of_mix, of_fit) = (column.cell(mix, of), column.cell(&fit, of));
-            if solver.contains(&column.name) || measured.contains(&column.name) {
-                assert_eq!((of_mix.clone(), column.text(&of_mix)), (Cell::Empty, String::new()), "{}", column.name);
-                assert!(!of_fit.is_none(), "{}", column.name);
-            } else if !["Optimizer", "Type"].contains(&column.name) {
-                assert_eq!(of_mix, of_fit, "{}", column.name);
-            }
         }
     }
 

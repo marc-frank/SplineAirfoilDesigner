@@ -122,23 +122,23 @@ core-mix-message = { $count ->
    *[other] Mixed from { $count } fits by weight.
 }
 # Why a stored mix cannot be updated in place (Update mix), a reason that
-# follows a colon, as those of undo below; $run is the
-# mix run's number, $airfoil the mix airfoil's name.
-core-mix-update-gone = run { $run } is no longer in the project
+# follows a colon, as those of undo below; $run is the mix's
+# number (a run's for core-mix-update-not-mix), $airfoil the mix airfoil's name.
+core-mix-update-gone = mix { $run } is no longer in the project
 core-mix-update-not-mix = run { $run } is not a mix
 core-mix-update-other-runs = { $airfoil } has runs besides its mix, fitted to the outline that updating the mix would replace
 core-mix-update-own-source = a mix cannot be one of its own sources
 # Why storing a mix cannot be undone or redone (undo in Mixing); $run is
-# the mix run's number, $airfoil an airfoil's name.
-core-mix-step-there = run { $run } is in the project already
-core-mix-step-changed = run { $run } was changed since
+# the mix's number, $airfoil an airfoil's name.
+core-mix-step-there = mix { $run } is in the project already
+core-mix-step-changed = mix { $run } was changed since
 core-mix-step-airfoil-there = { $airfoil } is in the project already
 core-mix-step-airfoil-gone = { $airfoil } is no longer in the project
 core-mix-step-airfoil-changed = { $airfoil } was changed since
 core-mix-step-other-runs = { $airfoil } has other runs now
 core-mix-step-name = another airfoil is called { $airfoil } now
 # $airfoil is the other mix's name.
-core-mix-step-source = run { $run } is a source of the mix { $airfoil }
+core-mix-step-source = mix { $run } is a source of the mix { $airfoil }
 
 ## Run log columns (runs_table.rs): names and tooltips as the window shows them
 

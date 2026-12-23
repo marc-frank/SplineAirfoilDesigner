@@ -480,7 +480,7 @@ impl App {
         (!self.mix.holds_shown(&self.projects, entry)).then(|| i18n::tf("mixing-export-update", &[("run", entry.run.into())]))
     }
 
-    /// "In the project as run 7, naca2412".
+    /// "In the project as mix 7, naca2412".
     fn in_project_words(&self, number: u32) -> String {
         let name = self.projects.run(number).map(|r| self.projects.airfoil_name(r.airfoil).to_string()).unwrap_or_default();
         i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])

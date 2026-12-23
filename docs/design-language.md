@@ -250,8 +250,7 @@ which stays, as a compared run is selected (2, as the focus border of a
 selected row is a 1-point line in ink),
 and the tooltip "Run 9410: 2 × 11 control points, max deviation
 8.244e-06. Click to show it.", and a click shows it (the selection stays,
-so the run shown before is compared now). A stored mix compared has no
-deviation, in the tooltip or in the trace's Deviation channel. The title row reads "run 9412,
+so the run shown before is compared now). The title row reads "run 9412,
 compared with run 9410 and run 9411" (past three "compared with 3 of 7
 selected runs", narrow ", 2 compared"; its tooltip names those drawn and
 the selected runs of other airfoils), with a Stop comparing x icon at
@@ -326,11 +325,6 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   View > Trace turns Deviation and Curvature on and off; with neither the
   log takes the rows the trace would have had (23 at 1500 x 950) and the
   strip has no chevron.
-  A stored mix has no deviation, as its points are points of its curve:
-  Curvature takes the room of both channels, so the trace's height, the
-  profile and the log stay as they are from a fit to a mix. With
-  Deviation alone on, the channel says "A mix was not fitted to points,
-  so it has no deviation."
 - **Deviation**: zero line in rule; a stem a data point, up outside the
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
@@ -549,7 +543,7 @@ of its own (`SECTION_END`, 10).
 | `CONTROL_GAP` | 4 | Controls in a row; parts of one composite control |
 | `CELL_PADDING` | 6 | Inside a cell, a field or a dropdown |
 | `LABEL_GAP` | 8 | A label column and its control; a caption and its content |
-| `STACKED_BUTTONS` | 8 | Stacked buttons (the invitations, the mix column's foot); a notice's are a row that wraps, `CONTROL_GAP` apart |
+| `STACKED_BUTTONS` | 8 | Stacked buttons (the invitations); a notice's are a row that wraps, `CONTROL_GAP` apart |
 | `INSET` | 12 | Content from its region's edge; between sections |
 | `WIDE_GAP` | 16 | Between tabs and between columns of facts |
 
@@ -635,8 +629,7 @@ Three rules of the owner's hold for the settings column:
    run (from its stored loss history), and live while fitting, as Live
    preview draws (closed, the group stays closed then too, its values in
    its head); the facts beside it are the running job's own. Without a
-   record it says so in its middle, in pencil, with no axes. Only a
-   stored mix, which nothing solved, has no Solver group.
+   record it says so in its middle, in pencil, with no axes.
 
 `every_settings_control_ends_on_one_right_edge` checks the first rule in
 the window, at 342 and at 420 with every kind of row showing, and
@@ -658,7 +651,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   says why, where the fields already hold those settings ("The fields
   hold the settings of run 9"), with none or several selected ("Select
   one run in the log to load its settings"), for an airfoil without a
-  run, for a stored mix, which has no settings, and while a fit runs.
+  run, and while a fit runs.
   Restore default settings sets every fit setting to the
   value the window starts with on a first run (`Settings::default`: Auto
   checked, every sweep off; not Live preview or the airfoil) as one undo
@@ -680,9 +673,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   another by the rule of a fit again (spec 19.16.4): Bézier only with a
   tolerance, the continuity as the junctions are fitted (G2 and G3 are
   the same at a sharp nose). A field that sweeps always differs
-  (the next fit is a sweep). A stored mix was not fitted, so nothing is
-  compared with it: "Run 5 is a mix and has no fit settings", no ticks,
-  and the same words say why Load settings is not available for it.
+  (the next fit is a sweep).
   Each row that differs has a 2 x 12 ink tick
   centred in the gap before its control, saying "Run 9 used 25" on
   hover. Load settings dims where the fields hold the selected row's
@@ -830,9 +821,7 @@ In the body:
   is a drop-down's: closed, it points the way its popover opens; open,
   back toward the arrow. The side is where egui
   places it this frame for the size it had when last shown (a popover
-  never shown yet is laid out once, unseen, so the arrow knows). Of a
-  stored mix Deviation, the last, is left out and the others stay as they
-  are. At its
+  never shown yet is laid out once, unseen, so the arrow knows). At its
   right end, while View > Trace has a channel on, the chevron that folds
   and unfolds the trace, 8 apart from the toggles as the log's own
   chevron is (its room kept before the names are measured). Under the legend strip, the trace (below). Where
@@ -1015,8 +1004,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   that midpoint on (1, 0)), and the status line says what was done
   ("Run 3 aligned to its fitted curve"). Points in
   their own units get none: the numbers would only say the outline is
-  not aligned. Nor does a stored mix, whose points are its own curve's:
-  its Curve group says its Nose, Chord length and Chord angle as facts.
+  not aligned.
 
   The report of an aligned run says in the same place "Aligned to its
   curve. The airfoil's
@@ -1123,9 +1111,7 @@ action, measured and drawn by `Menu::show`.
   `theme::size::MENU_*`.
 - **An item does what its shortcut does**: Fit > Load settings loads the
   run Enter in the log loads (the one selected;
-  `App::settings_to_load`). For a stored mix the item is not available, and
-  Enter says the same on the status line ("Run 5 is a mix and has no fit
-  settings"). Ctrl+S and Ctrl+Shift+S save also from a field
+  `App::settings_to_load`). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
   as for Ctrl+Enter, Ctrl+E, Ctrl+O, Ctrl+Shift+O, Ctrl+N and
   Ctrl+Shift+N, for files dropped on the window and for the window's
@@ -1133,7 +1119,7 @@ action, measured and drawn by `Menu::show`.
   Ctrl+1 and Ctrl+2 (the mode's) take off the screen, while one that
   stays keeps the focus. A button or an icon clicked beside a field (Fit
   spline, Restore default settings, Load settings, Equal weights, a mix
-  row's lock, Add to project, Update mix, Show in project) acts once the
+  row's lock, Add to project, Update mix) acts once the
   field has committed its text, so the field writes nothing back over
   what the button set, and what it stores has the text; a screen
   reader's click does as the mouse's. Enter or
@@ -1143,7 +1129,7 @@ action, measured and drawn by `Menu::show`.
   panels): Fit spline clicked, Fit all and Fit the selected airfoils
   chosen from the Fit menu or Fit spline's chevron, and a notice's Fit
   again, which loads no settings then; nor do, for a weight field of
-  the mix column, Add to project, Update mix, Show in project and the
+  the mix column, Add to project, Update mix and the
   File menu's saves and exports; nor does a dialog's default button
   clicked (a field of the dialog).
   Each command of the File and Edit menus (their submenus aside) and the
@@ -1180,11 +1166,7 @@ action, measured and drawn by `Menu::show`.
   the selected runs... (not available with "No runs yet: fit an airfoil
   first", "Select runs in the log first" or "The selected airfoils have no
   run yet", or in a browser without folder access; available while a fit
-  runs, as it writes the runs the project holds) and, on the desktop, Export runs as Parquet... (not available without runs:
-  "No runs yet: fit an airfoil first", nor while the last export still
-  writes: "The runs are still being exported"; the browser's File menu
-  leaves it out, as the page has no Parquet writer, rather than dimming
-  it); Exit. Ctrl+Shift+O, a project only, has no item of its own (the
+  runs, as it writes the runs the project holds); Exit. Ctrl+Shift+O, a project only, has no item of its own (the
   Keyboard shortcuts window lists it); Edit:
   Undo and Redo naming their step ("Undo control points 25 to 30", of a
   setting that is on or off its name alone, "Undo Bézier"),
@@ -1205,8 +1187,7 @@ action, measured and drawn by `Menu::show`.
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
   (F8, Shift+F8; disabled with "No run needs attention", or "The filters
-  hide 2 runs that need attention"), Adjust mix and
-  Mix selected airfoils (in Mixing New mix and Duplicate mix, the one mix
+  hide 2 runs that need attention"), Mix selected airfoils (in Mixing New mix and Duplicate mix, the one mix
   selected in the list, in their place), Rows, Columns
   and Chart (R, P, C; P pivots between Rows and Columns), Expand all
   airfoils and Expand all searches (Collapse all ... while one is open), Only
@@ -1349,10 +1330,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   each can be scrolled into view, a longer name cut with an ellipsis and
   whole on hover; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
-  "Not used by this run" on hover: of a stored mix, every setting and
-  outcome of a solver (Time, Converged) and all that is measured against
-  the data (Max and RMS deviation, Worst point, Runs back), as its points
-  are points of its own curve. The report's measures follow Time:
+  "Not used by this run" on hover. The report's measures follow Time:
   Worst point ("0.570, upper", x/c along the chord, sorted by it),
   Runs back (0 where the curve runs forward), Curvature extrema, Inflections, Max curvature, Roughness, the largest
   Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and
@@ -1415,8 +1393,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Rows and the Columns views (the Chart shows runs), a chevron, then
   "4 runs", "1 run" or "not fitted" in pencil (sorted as the count), its
   outline and name, and its best run's Max deviation and Control points
-  (the smallest max deviation, the latest of ties; a stored mix has none
-  and is the best only where no fit has one); every other cell
+  (the smallest max deviation, the latest of ties); every other cell
   blank and the lamp its best run's. Under a filter it sums up, and
   stands for, the runs that pass alone (of a search whose own row passes,
   the fit it ended on too): "2 of 6 runs", sorted as the 2, with the best
@@ -1709,24 +1686,22 @@ tool and spend no new tokens: the radar chart is its one bold element.
   (label pencil left, value ink right, tabular digits; the value a label
   of the toolkit's, selectable, as the report's facts). At its foot,
   pinned as the Fit area is, a line says where the mix is: in ink after a
-  check "In the project as run 7, naca2412", over Show in project, a
-  secondary button, its edges those of the controls above it. A mix is in
+  check "In the project as mix 7, naca2412". A mix is in
   the project as soon as there is one and every change of what it mixes
   with it (a new name or a lock written into it as stored, another spline
   group only looked at), so the view has no primary button. Of a draft the
   line says in pencil what it lacks, of fits that do not mix why, and of
   an empty mix nothing: the sheet's invitation is the one request. Only where the project, undo or
-  another spline group looked at made the mix another than its run a
-  secondary button comes first, Update mix or Add to project, over Show
-  in project, and the line says "This mix differs from run 7 as the
+  another spline group looked at made the mix another than its stored mix does a
+  secondary button stand under the line, Update mix or Add to project, and the line says "This mix differs from mix 7 as the
   project has it".
 - **The body** is Fitting's (`App::view_body`, `sheet_title` and
   `sheet_plots` in `sheet.rs`, one of each for both views): the sheet over
   the list of the mixes, the rule between them, its height, folding and
   Ctrl+Shift+E the log's. No report column.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
-  Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
-  fit whole ("Differs from run 7, 2 airfoils" where the project changed
+  Bold, what it mixes on hover, "Mix 7, 3 airfoils" in pencil where both
+  fit whole ("Differs from mix 7, 2 airfoils" where the project changed
   under it), and at the right the tabs Profile and Trace, where the trace
   does not fit, and Export (the title row's whole-sheet action,
   as Fitting's). The profile is the main plot a second time
@@ -1774,7 +1749,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   pencil, the view (Rows, Columns; a dropdown where it is narrow), then for
   the selected mixes New mix (`Plus`), Delete mix
   (`Delete`; not asked about, as undo takes it back) and Copy, apart from
-  them the hide chevron. Number (the mix's run number) and Mix (the thumbnail and the name, 240 at
+  them the hide chevron. Number (the mix's number) and Mix (the thumbnail and the name, 240 at
   most, less in a narrow table, as in the log) are pinned, then the measures with their numbers at the right and
   last what it is mixed of (in the Columns view a line an airfoil, the
   weights under each other). The measures are the run's report's, blank while
@@ -1782,7 +1757,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   an en dash where a measure does not apply, "sharp" for no radius. A click,
   or a move with the keys, opens the mix; a right-click has Adjust mix (of
   the mix open already not available: "This mix is on the sheet"),
-  Duplicate mix, Show in project (not while a fit runs), Copy and Delete mix. A new mix is a row at
+  Duplicate mix, Copy and Delete mix. A new mix is a row at
   once, over the others: Draft for its number, its name, what it is made of so
   far. Hidden, its keys act as the log's do: R, P, Ctrl+F and / show it,
   Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
@@ -1802,10 +1777,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   "Add airfoils to mix" (Display), what mixing does, and Add airfoil (a
   secondary button the invitation's width) opening the list under it. In
   a project whose list of mixes is hidden a second one under it, Adjust a stored mix,
-  opens a menu of them, newest first. The report of a stored mix says
-  what it mixes (its five heaviest airfoils with their weights) and has
-  Adjust mix, a secondary button, under it; it has no verdict and no
-  Deviation group, as it was fitted to no points.
+  opens a menu of them, newest first.
 
 ### The line grammar (`theme::Line`)
 
