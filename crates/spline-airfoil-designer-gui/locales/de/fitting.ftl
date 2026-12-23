@@ -25,6 +25,8 @@ fitting-cancel-search-question = Die Toleranzsuche hat { $count ->
         [one] { $count } Anpassung
        *[other] { $count } Anpassungen
     } vorgenommen. Abbrechen beendet die Suche; die bisherigen Anpassungen bleiben erhalten.
+# Dasselbe, bevor eine Anpassung vorliegt.
+fitting-cancel-search-none = Die Toleranzsuche hat noch keine Anpassung abgeschlossen. Abbrechen beendet die Suche.
 fitting-cancel-sweep-question = { $done } von { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufen
@@ -32,20 +34,32 @@ fitting-cancel-sweep-question = { $done } von { $count ->
         [one] ist
        *[other] sind
     } angepasst. Abbrechen beendet die Parametervariation; die bisher angepassten Läufe bleiben erhalten.
+fitting-cancel-sweep-none = { $count ->
+        [one] Der Lauf ist noch nicht angepasst.
+       *[other] Keiner der { $count } Läufe ist bisher angepasst.
+    } Abbrechen beendet die Parametervariation.
 fitting-cancel-airfoil-runs-question = { $done } von { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufen
     } { $done ->
         [one] ist
        *[other] sind
-    } angepasst. Abbrechen beendet die übrigen; die bisher angepassten Läufe bleiben erhalten.
+    } angepasst. Abbrechen beendet den Rest; die bisher angepassten Läufe bleiben erhalten.
+fitting-cancel-airfoil-runs-none = { $count ->
+        [one] Der Lauf ist noch nicht angepasst.
+       *[other] Keiner der { $count } Läufe ist bisher angepasst.
+    } Abbrechen beendet den Vorgang.
 fitting-cancel-airfoils-question = { $done } von { $count ->
         [one] { $count } Profil
        *[other] { $count } Profilen
     } { $done ->
         [one] ist
        *[other] sind
-    } angepasst. Abbrechen beendet die übrigen; die bisher angepassten Läufe bleiben erhalten.
+    } angepasst. Abbrechen beendet den Rest; die bisher angepassten Läufe bleiben erhalten.
+fitting-cancel-airfoils-none = { $count ->
+        [one] Das Profil ist noch nicht angepasst.
+       *[other] Keines der { $count } Profile ist bisher angepasst.
+    } Abbrechen beendet den Vorgang.
 
 # Ohne leere Varianten: jede endet mit der Rechenzeit.
 fitting-fitted = { $name } angepasst: { $counts } Kontrollpunkte{ $metric ->

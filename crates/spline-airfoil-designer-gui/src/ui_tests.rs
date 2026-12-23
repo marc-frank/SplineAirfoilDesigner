@@ -1031,7 +1031,9 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
     h.run_steps(2);
     assert!(asking(&h), "Esc asks before a sweep is cancelled");
     assert!(!cancelled(&h), "the sweep goes on while it asks");
-    assert!(h.query_by_label_contains("of 7 runs are fitted. Cancelling stops the sweep; the runs fitted so far are kept.").is_some());
+    let none = "None of the 7 runs is fitted yet. Cancelling stops the sweep.";
+    let some = "fitted. Cancelling stops the sweep; the runs fitted so far are kept.";
+    assert!([none, some].iter().any(|text| h.query_by_label_contains(text).is_some()));
     assert!(h.query_by_role_and_label(Role::Button, "Cancel sweep").is_some());
     shot(&mut h, "cancel_sweep_asked");
     // Esc on the question keeps fitting: a second Esc ends nothing.
@@ -1075,7 +1077,7 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
     h.state_mut().on_cancel();
     h.run_steps(2);
     assert!(asking(&h) && !cancelled(&h));
-    assert!(h.query_by_label_contains("The tolerance search has made ").is_some());
+    assert!(h.query_by_label_contains("The tolerance search has ").is_some());
     h.get_by_role_and_label(Role::Button, "Cancel search").click();
     h.run_steps(1);
     finish(&mut h);
@@ -1103,7 +1105,7 @@ fn the_cancel_questions_verb_is_of_the_finished_number() {
     use crate::i18n::{count, tf, with_locale, Locale};
     let said = |id: &'static str, done: usize| tf(id, &[("done", count(done)), ("count", count(36))]).split_once(". ").unwrap().0.to_string();
     let runs = |done| said("fitting-cancel-sweep-question", done);
-    assert_eq!([runs(0), runs(1), runs(2)], ["0 of 36 runs are fitted", "1 of 36 runs is fitted", "2 of 36 runs are fitted"]);
+    assert_eq!([runs(1), runs(2)], ["1 of 36 runs is fitted", "2 of 36 runs are fitted"]);
     assert_eq!(said("fitting-cancel-airfoil-runs-question", 1), "1 of 36 runs is fitted");
     assert_eq!(said("fitting-cancel-airfoils-question", 1), "1 of 36 airfoils is fitted");
     let german = with_locale(Locale::De, || [said("fitting-cancel-airfoils-question", 1), said("fitting-cancel-airfoils-question", 2)]);
@@ -1133,7 +1135,9 @@ fn fitting_several_airfoils_asks_before_it_is_cancelled() {
     assert!(matches!(h.state().dialog, Some(Dialog::CancelJob)), "Cancel asks");
     h.run_steps(2);
     if h.state().fitting() {
-        assert!(h.query_by_label_contains("of 3 airfoils are fitted. Cancelling stops the others; the runs fitted so far are kept.").is_some());
+        let none = "None of the 3 airfoils is fitted yet. Cancelling stops the job.";
+        let some = "fitted. Cancelling stops the rest; the runs fitted so far are kept.";
+        assert!([none, some].iter().any(|text| h.query_by_label_contains(text).is_some()));
         assert!(h.query_by_role_and_label(Role::Button, "Cancel fitting").is_some());
         shot(&mut h, "cancel_fitting_asked");
     }
@@ -1195,8 +1199,9 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
     h.run_steps(2);
     if h.state().fitting() {
         // One run is fitted, any other number are.
-        let asked = ["is", "are"].map(|verb| format!("of 36 runs {verb} fitted. Cancelling stops the others; the runs fitted so far are kept."));
-        assert!(asked.iter().any(|text| h.query_by_label_contains(text).is_some()));
+        let asked = ["is", "are"].map(|verb| format!("of 36 runs {verb} fitted. Cancelling stops the rest; the runs fitted so far are kept."));
+        let none = "None of the 36 runs is fitted yet. Cancelling stops the job.".to_string();
+        assert!(asked.iter().chain([&none]).any(|text| h.query_by_label_contains(text).is_some()));
         shot(&mut h, "fit_all_sweep_asked");
     }
     h.state_mut().dialog = None;
@@ -7950,7 +7955,7 @@ fn fitting_the_one_selected_airfoil_counts_it_in_the_singular() {
     assert_eq!(h.state().fit_selected_label(), "Fit the 1 &selected airfoil");
     h.state_mut().fit_airfoils(true);
     let question = h.state().running.as_ref().and_then(|r| r.cancel_question()).map(|(_, text)| text);
-    assert_eq!(question.as_deref(), Some("0 of 1 airfoil are fitted. Cancelling stops the others; the runs fitted so far are kept."));
+    assert_eq!(question.as_deref(), Some("The airfoil is not fitted yet. Cancelling stops the job."));
     finish(&mut h);
     // With a sweep it keeps running long enough to read the Fit area.
     {

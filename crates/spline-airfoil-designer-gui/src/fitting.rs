@@ -68,6 +68,8 @@ pub struct Airfoils {
     failed_here: bool,
     /// The steps finished, those that failed too.
     steps_done: usize,
+    /// The fits kept as runs or searches.
+    kept: usize,
     /// The airfoils whose every step was fitted, and those a step of which
     /// failed.
     fitted: usize,
@@ -200,31 +202,29 @@ impl Running {
     }
 
     /// The question before cancelling a job of several fits: its title
-    /// (the accept button's label too) and its sentence, how far the job
-    /// is and what cancelling keeps. None for a single fit, which Cancel
-    /// stops at once.
+    /// (the accept button's label too) and its sentence, how many of its
+    /// fits are kept, not those that failed, and that cancelling keeps
+    /// them. None for a single fit, which Cancel stops at once.
     pub fn cancel_question(&self) -> Option<(&'static str, String)> {
-        match self {
+        // With a sweep of several airfoils the runs are counted, else the
+        // airfoils.
+        let (title, some, none, done, total) = match self {
             Running::Fit(j) if j.options.tolerance.is_some() => {
-                let made = count(self.live().refits().len());
-                Some((i18n::s("fitting-cancel-search"), i18n::tf("fitting-cancel-search-question", &[("count", made)])))
+                let made = self.live().refits().len();
+                ("fitting-cancel-search", "fitting-cancel-search-question", "fitting-cancel-search-none", made, made)
             }
-            Running::Fit(_) => None,
+            Running::Fit(_) => return None,
             Running::Sweep(_, sweep) => {
-                let args = [("done", count(sweep.index)), ("count", count(sweep.combos.len()))];
-                Some((i18n::s("fitting-cancel-sweep"), i18n::tf("fitting-cancel-sweep-question", &args)))
+                ("fitting-cancel-sweep", "fitting-cancel-sweep-question", "fitting-cancel-sweep-none", sweep.results.len(), sweep.combos.len())
+            }
+            Running::Airfoils(_, all) if all.sweeping() => {
+                ("fitting-cancel-fitting", "fitting-cancel-airfoil-runs-question", "fitting-cancel-airfoil-runs-none", all.kept, all.steps())
             }
             Running::Airfoils(_, all) => {
-                // With a sweep the runs are counted, else the airfoils; "0
-                // of 1 airfoil is fitted" where the selection holds one.
-                let (id, done, total) = if all.sweeping() {
-                    ("fitting-cancel-airfoil-runs-question", all.steps_done, all.steps())
-                } else {
-                    ("fitting-cancel-airfoils-question", all.fitted, all.keys.len())
-                };
-                Some((i18n::s("fitting-cancel-fitting"), i18n::tf(id, &[("done", count(done)), ("count", count(total))])))
+                ("fitting-cancel-fitting", "fitting-cancel-airfoils-question", "fitting-cancel-airfoils-none", all.fitted, all.keys.len())
             }
-        }
+        };
+        Some((i18n::s(title), i18n::tf(if done == 0 { none } else { some }, &[("done", count(done)), ("count", count(total))])))
     }
 }
 
@@ -1491,6 +1491,7 @@ impl App {
             current: None,
             failed_here: false,
             steps_done: 0,
+            kept: 0,
             fitted: 0,
             failed: 0,
             shortfalls: Shortfalls::default(),
@@ -1617,6 +1618,7 @@ impl App {
                         }
                     }
                     Ok(kept) => {
+                        all.kept += 1;
                         all.last = Some(key);
                         all.shortfalls.add(&outcome, &job.options);
                         let chord = self.chord_while_fitting(Some(key));

@@ -24,6 +24,8 @@ fitting-cancel-search-question = The tolerance search has made { $count ->
         [one] { $count } fit
        *[other] { $count } fits
     }. Cancelling stops the search; the fits made so far are kept.
+# The same before a fit is kept.
+fitting-cancel-search-none = The tolerance search has not finished a fit yet. Cancelling stops the search.
 # $done: the runs fitted; $count: the runs of the sweep.
 fitting-cancel-sweep-question = { $done } of { $count ->
         [one] { $count } run
@@ -32,6 +34,10 @@ fitting-cancel-sweep-question = { $done } of { $count ->
         [one] is
        *[other] are
     } fitted. Cancelling stops the sweep; the runs fitted so far are kept.
+fitting-cancel-sweep-none = { $count ->
+        [one] The run is not fitted yet.
+       *[other] None of the { $count } runs is fitted yet.
+    } Cancelling stops the sweep.
 # Several airfoils with a sweep: the runs are counted.
 fitting-cancel-airfoil-runs-question = { $done } of { $count ->
         [one] { $count } run
@@ -39,14 +45,22 @@ fitting-cancel-airfoil-runs-question = { $done } of { $count ->
     } { $done ->
         [one] is
        *[other] are
-    } fitted. Cancelling stops the others; the runs fitted so far are kept.
+    } fitted. Cancelling stops the rest; the runs fitted so far are kept.
+fitting-cancel-airfoil-runs-none = { $count ->
+        [one] The run is not fitted yet.
+       *[other] None of the { $count } runs is fitted yet.
+    } Cancelling stops the job.
 fitting-cancel-airfoils-question = { $done } of { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils
     } { $done ->
         [one] is
        *[other] are
-    } fitted. Cancelling stops the others; the runs fitted so far are kept.
+    } fitted. Cancelling stops the rest; the runs fitted so far are kept.
+fitting-cancel-airfoils-none = { $count ->
+        [one] The airfoil is not fitted yet.
+       *[other] None of the { $count } airfoils is fitted yet.
+    } Cancelling stops the job.
 
 # How a fit ended. $counts: control points per section ("2 × 11");
 # $metric: rms, max, back (a search's fit that runs back on itself by more

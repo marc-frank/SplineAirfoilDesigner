@@ -823,3 +823,52 @@ fn the_font_license_is_joined_within_its_paragraphs() {
     let last: Vec<&str> = shown.lines().skip_while(|l| *l != "DISCLAIMER").filter(|l| !l.is_empty()).collect();
     assert_eq!(last.len(), 2, "{last:?}");
 }
+
+/// The question before a job is cancelled counts the fits that were kept,
+/// not those that failed; before the first it promises to keep none. In
+/// both languages. Review finding 583.
+#[test]
+fn the_cancel_question_counts_the_fits_kept() {
+    let question = |h: &Harness<'static, App>| h.state().running.as_ref().and_then(|r| r.cancel_question()).expect("a job of several fits").1;
+    let mut h = harness();
+    let first = add_lopsided(&mut h, "a");
+    add_lopsided(&mut h, "b");
+    h.state_mut().switch_airfoil(first);
+    // 5, 6 and 7 sections: no airfoil can be cut into 6.
+    let sweep = |h: &mut Harness<'static, App>| {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(5);
+        s.sections.toggle(true);
+        s.sections.end.set(7);
+        h.run_steps(2);
+    };
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = false;
+        s.degree.value.set(2);
+        s.continuity.order = 1;
+        s.control_points.value.set(3);
+    }
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    sweep(&mut h);
+    h.state_mut().on_fit();
+    assert_eq!(question(&h), "None of the 3 runs is fitted yet. Cancelling stops the sweep.");
+    while errors(&h).is_empty() {
+        h.step();
+    }
+    assert_eq!(question(&h), "1 of 3 runs is fitted. Cancelling stops the sweep; the runs fitted so far are kept.");
+    finish(&mut h);
+    // Of both airfoils: a's first is fitted, its second fails.
+    sweep(&mut h);
+    let failed = errors(&h).len();
+    h.state_mut().fit_airfoils(false);
+    assert_eq!(question(&h), "None of the 6 runs is fitted yet. Cancelling stops the job.");
+    h.state_mut().set_language(Language::German);
+    assert_eq!(question(&h), "Keiner der 6 Läufe ist bisher angepasst. Abbrechen beendet den Vorgang.");
+    h.state_mut().set_language(Language::English);
+    while errors(&h).len() == failed {
+        h.step();
+    }
+    assert_eq!(question(&h), "1 of 6 runs is fitted. Cancelling stops the rest; the runs fitted so far are kept.");
+    finish(&mut h);
+}
