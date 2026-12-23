@@ -1849,7 +1849,6 @@ fn the_mix_s_name_is_blended_until_typed() {
     h.run_steps(2);
     assert_eq!(h.state().mix.name, "", "opened again it goes on blending");
     h.state_mut().mix_undo();
-    h.state_mut().mix_undo();
     assert_eq!(h.state().projects.airfoil_name(run.airfoil), "Wing root", "{}", h.state().status);
     h.state_mut().adjust_mix(run.number);
     h.run_steps(2);
@@ -6535,6 +6534,51 @@ fn a_copy_of_a_copy_takes_the_next_number() {
             h.state_mut().duplicate_mix(copy);
         }
     }
+}
+
+/// Adjust mix of the mix that is on the sheet as the project holds it, or of
+/// one it would show the same, goes to it without a step, so Undo takes back
+/// the last change; where the sheet shows another group it is a step that
+/// brings back the mix's own (review finding 160).
+#[test]
+fn adjust_mix_of_the_mix_on_the_sheet_is_no_step() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    let (number, _) = stored(&mut h);
+    assert!(h.state_mut().set_mix_weight(0, 0.7));
+    h.state_mut().mix_undo();
+    h.run_steps(2);
+    for gone in [false, true] {
+        if gone {
+            deleted_in_fitting(&mut h, &[Row::Airfoil(keys[1])]);
+        }
+        h.get_by_role_and_label(Role::Button, "Show in project").click();
+        h.run_steps(3);
+        assert_eq!(h.state().mode, Mode::Fitting);
+        h.get_by_role_and_label(Role::Button, "Adjust mix").click();
+        h.run_steps(3);
+        assert_eq!((h.state().mode, h.state().mix_undo_text().as_str()), (Mode::Mixing, "&Undo weights"), "gone: {gone}");
+        assert!(h.state().mix_can_redo(), "gone: {gone}");
+        assert!(h.state().status.starts_with(&format!("Adjusting mix {number}, ")), "{}", h.state().status);
+    }
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    // Another group looked at: the mix's own again, one step.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(keys[1]);
+    h.state_mut().settings.sections.value.set(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let own = h.state().mix_group().unwrap();
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != own).expect("a second group");
+    h.state_mut().set_mix_group(other);
+    h.state_mut().adjust_mix(number);
+    assert_eq!((h.state().mix_group(), h.state().mix_undo_text()), (Some(own), format!("&Undo adjust mix {number}")));
+    h.state_mut().mix_undo();
+    assert_eq!(h.state().mix_group(), Some(other));
 }
 
 /// The notice that a source's fit is gone and its newest is mixed stands

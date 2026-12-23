@@ -1509,17 +1509,35 @@ impl App {
     /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
     /// place. One step of the mix's history, with the mixes opened just
     /// before it and not changed: looking through the list with the keys is
-    /// one step, which Undo takes back to where it began.
+    /// one step, which Undo takes back to where it began. The mix on the
+    /// sheet already is none, where the project holds it as it is or
+    /// opening it again changes nothing.
     pub fn adjust_mix(&mut self, number: u32) {
         if !self.projects.run(number).is_some_and(Run::is_mix) {
             return self.set_status(i18n::tf("mixing-not-a-mix", &[("run", number.into())]));
         }
         self.settle_mix();
-        let history = &self.mix.history.0;
-        let opened = history.undo_step(history.current()).is_some_and(|(to, from)| opens(from, to));
-        self.mix_step(|app| app.load_mix(number));
-        if opened {
-            self.mix.history.0.join_last();
+        self.refresh_mix();
+        let shown = self.mix.entry.filter(|e| e.run == number);
+        if shown.is_none_or(|e| !self.mix_unchanged(e)) {
+            let history = &self.mix.history.0;
+            let opened = history.undo_step(history.current()).is_some_and(|(to, from)| opens(from, to));
+            let recorded = history.current().clone();
+            let before = (self.mix.named, self.mix.duplicated);
+            self.mix_step(|app| {
+                app.load_mix(number);
+                let another = std::mem::replace(&mut app.mix.named, before.0);
+                let was = std::mem::replace(&mut app.mix.duplicated, before.1);
+                if shown.is_none() || app.mix_snapshot() != *app.mix.history.0.current() {
+                    (app.mix.named, app.mix.duplicated) = (another, was);
+                }
+            });
+            if self.mix.named == before.0 {
+                // No step: the last one stays as recorded, which names it.
+                self.mix.history.0.restored(recorded);
+            } else if opened {
+                self.mix.history.0.join_last();
+            }
         }
         self.set_mode(Mode::Mixing);
         let name = self.mix.entry.map(|e| self.projects.airfoil_name(e.airfoil).to_string()).unwrap_or_default();
