@@ -8,7 +8,7 @@
 mod direct_lsq;
 mod varpro;
 
-use bspline_varpro::chain::{chain_data, shared_junctions, squared_distances};
+use bspline_varpro::chain::{chain_data, section_points, squared_distances};
 use bspline_varpro::corners::smoothest_through;
 use bspline_varpro::minimum_control_points;
 
@@ -492,12 +492,11 @@ impl Chain {
         let sections: Vec<Vec<Vec2>> =
             joined.iter().enumerate().map(|(i, points)| if at_corner[i] { smoothest_through(points, need[i] + 1) } else { points.clone() }).collect();
         // The airfoil's points among them, in the chain's order.
-        let shared = shared_junctions(&sections);
         let mut own = Vec::new();
-        for (i, (fitted, points)) in sections.iter().zip(&airfoil.sections).enumerate() {
+        for ((fitted, points), at) in sections.iter().zip(&airfoil.sections).zip(section_points(&sections)) {
             let mut given = points.iter().peekable();
             let flags: Vec<bool> = fitted.iter().map(|p| given.next_if(|q| *q == p).is_some()).collect();
-            own.extend_from_slice(if i > 0 && shared[i - 1] { &flags[1..] } else { &flags });
+            own.extend_from_slice(&flags[own.len() - at.start..]);
         }
         Ok(Chain { sections, junctions, need, most, own, frame: airfoil.outline.chord_frame() })
     }

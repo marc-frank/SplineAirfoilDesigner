@@ -6,6 +6,8 @@
 //! (their junction) is one data point at the integer between them: the end
 //! of the one and the start of the other.
 
+use std::ops::Range;
+
 use crate::basis::{centripetal_parameters, CENTRIPETAL};
 use crate::curve::BSpline;
 use crate::reparam::Blocks;
@@ -16,6 +18,19 @@ use crate::{Error, Result, Vec2};
 pub fn shared_junctions(sections: &[Vec<Vec2>]) -> Vec<bool> {
     let extent = largest_extent(sections.iter().flatten());
     sections.windows(2).map(|w| one_point(w[0][w[0].len() - 1], w[1][0], extent)).collect()
+}
+
+/// The indices in the chain's data ([`chain_data`]) of the points of each
+/// section: a point two sections share (their junction) is in both.
+pub fn section_points(sections: &[Vec<Vec2>]) -> Vec<Range<usize>> {
+    let shared = shared_junctions(sections);
+    let mut first = 0;
+    let points = sections.iter().enumerate().map(|(s, section)| {
+        let points = first..first + section.len();
+        first = points.end - usize::from(shared.get(s) == Some(&true));
+        points
+    });
+    points.collect()
 }
 
 /// Whether two points of data of this extent ([`largest_extent`]) are one
@@ -43,10 +58,9 @@ pub fn largest_extent<'a>(points: impl IntoIterator<Item = &'a Vec2>) -> f64 {
 
 /// All points in order, a shared junction point once.
 pub fn chain_data(sections: &[Vec<Vec2>]) -> Vec<Vec2> {
-    let shared = shared_junctions(sections);
-    let mut data = sections[0].clone();
-    for (section, &skip) in sections[1..].iter().zip(&shared) {
-        data.extend_from_slice(if skip { &section[1..] } else { section });
+    let mut data = Vec::new();
+    for (section, points) in sections.iter().zip(section_points(sections)) {
+        data.extend_from_slice(&section[data.len() - points.start..]);
     }
     data
 }
@@ -200,6 +214,7 @@ mod tests {
         let s = sections();
         assert_eq!(shared_junctions(&s), vec![true]);
         assert_eq!(chain_data(&s).len(), 5);
+        assert_eq!(section_points(&s), [0..3, 2..5]);
         let u = initial_chain_parameters(&s);
         assert_eq!(u.len(), 5);
         assert_eq!((u[0], u[2], u[4]), (0.0, 1.0, 2.0));
@@ -215,6 +230,7 @@ mod tests {
         let u = initial_chain_parameters(&s);
         let local: Vec<Vec<f64>> = s.iter().map(|p| centripetal_parameters(p, 0.5)).collect();
         assert_eq!(u.len(), 6);
+        assert_eq!(section_points(&s), [0..3, 3..6]);
         assert_eq!(u[2], 0.5 * (local[0][1] + 1.0));
         assert_eq!(u[3], 1.0 + 0.5 * local[1][1]);
         // A middle section of two points that shares neither end.

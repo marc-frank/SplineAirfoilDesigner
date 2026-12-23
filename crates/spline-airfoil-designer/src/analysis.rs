@@ -11,7 +11,7 @@
 
 pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{leading_edge_radius, thickness_and_camber, Shape};
-use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
+use bspline_varpro::chain::{self, chain_data, largest_extent, shared_junctions};
 use bspline_varpro::curve::right_normal;
 use bspline_varpro::diagnostics::{curvature_inflections, junctions, project, resolved_junctions, CurvatureProfile, JunctionMeasure};
 use bspline_varpro::{interior_knots, BSpline};
@@ -267,17 +267,7 @@ pub fn fit_report_for(
 /// comes near (its deviation no number) to every curve.
 fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], deviation: &[f64]) -> Vec<Vec<usize>> {
     if sections.len() == count {
-        let shared = shared_junctions(sections);
-        let mut first = 0;
-        return sections
-            .iter()
-            .enumerate()
-            .map(|(s, points)| {
-                let held = (first..first + points.len()).collect();
-                first += points.len() - usize::from(s + 1 < sections.len() && shared[s]);
-                held
-            })
-            .collect();
+        return chain::section_points(sections).into_iter().map(Iterator::collect).collect();
     }
     (0..count).map(|s| (0..deviation.len()).filter(|&i| deviation[i].is_nan() || distances[s][i] == deviation[i]).collect()).collect()
 }
