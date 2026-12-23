@@ -848,6 +848,25 @@ mod tests {
         }
     }
 
+    /// Without `remove_knots` a search with free knots ends on the first fit
+    /// within the tolerance; with it, it goes on to fewer control points.
+    #[test]
+    fn knots_are_removed_only_when_asked() {
+        let sections = naca("2412", 41);
+        let ends = [false, true].map(|remove_knots| {
+            let options =
+                ToleranceOptions { knot_placement: KnotPlacement::Free, initial_control_points: Some(12), remove_knots, ..uniform(2) };
+            let mut refits = Refits::default();
+            let result = fit_to_tolerance(&sections, 1e-4, 5, &options, &mut refits).unwrap();
+            assert!(result.success, "{}", result.message);
+            assert_eq!(refits.seen[0].0, [12, 12]);
+            assert!(refits.seen[0].1 <= 1e-4);
+            (refits.seen.len(), result.num_control_points().iter().sum::<usize>())
+        });
+        assert_eq!(ends[0], (1, 24));
+        assert!(ends[1].0 > 1 && ends[1].1 < 24, "{ends:?}");
+    }
+
     /// A start count is held between the fewest control points the end
     /// conditions allow and the limit.
     #[test]
