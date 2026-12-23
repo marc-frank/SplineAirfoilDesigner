@@ -15888,7 +15888,13 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     h.run_steps(4);
     assert!(h.state().main_plot.drawn.worst_away.is_some(), "the triangle points to the worst point");
     shot(&mut h, "p9_z_away_1500");
-    // Again: both back.
+    // Z goes there, as the triangle does.
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(6);
+    let again = h.state().main_plot.view.shown.unwrap();
+    assert!((again.min()[0] - after.min()[0]).abs() < after.width() * 1e-3 && (again.width() - after.width()).abs() < after.width() * 1e-3, "{again:?} {after:?}");
+    assert!(h.state().main_plot.drawn.worst_away.is_none() && h.state().trace.zoomed(), "on the worst point again");
+    // Again, now that it is in view: both back.
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     h.run_steps(6);
     assert_eq!(h.state().main_plot.view.follow, followed, "the profile as before");
@@ -23032,6 +23038,25 @@ fn the_tabs_ctrl_r_and_z_bring_the_sheet_into_view() {
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     h.run_steps(3);
     assert_eq!((h.state().sheet_tab, h.state().trace.zoomed()), (TAB_TRACE, true));
+    // Moved off the worst point, the trace goes there again; with it in
+    // view the next Z puts both views back.
+    let worst = h.state_mut().worst_point().unwrap();
+    let in_view = |h: &Harness<'static, App>| {
+        let (lo, hi) = h.state().trace.view_back();
+        (lo..=hi).contains(&h.state().trace.station_of(worst, &h.state().main_plot).unwrap())
+    };
+    assert!(in_view(&h), "zoomed to it");
+    let (lo, hi) = h.state().trace.view_back();
+    let away = if hi + 2.0 * (hi - lo) < 1.0 { (lo + 2.0 * (hi - lo), hi + 2.0 * (hi - lo)) } else { (lo - 2.0 * (hi - lo), hi - 2.0 * (hi - lo)) };
+    h.state_mut().trace.put_back(away, 0);
+    h.run_steps(2);
+    assert!(!in_view(&h) && h.state().trace.zoomed(), "moved off it");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(in_view(&h) && h.state().trace.zoomed(), "on it again");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!h.state().trace.zoomed(), "whole again");
     // No worst point: the status line says so, the sheet stays folded.
     let mut h = harness();
     h.state_mut().new_naca_airfoil("0012", 41, true);
