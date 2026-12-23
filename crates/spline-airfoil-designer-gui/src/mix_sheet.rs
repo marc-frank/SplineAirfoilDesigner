@@ -365,14 +365,12 @@ impl App {
                 }
             }
             let height = size::CONTROL_HEIGHT * size::ADD_LIST_ROWS.min(found.len()) as f32;
-            egui::ScrollArea::vertical().id_salt("mix_add_rows").max_height(height).auto_shrink([false, true]).show_rows(ui, size::CONTROL_HEIGHT, found.len(), |ui, range| {
-                for k in range {
-                    let Some(airfoil) = self.projects.airfoils().get(found[k]).cloned() else { continue };
-                    if self.add_list_row(ui, &p, &airfoil) {
-                        chosen = Some(airfoil.key);
-                    }
+            let area = egui::ScrollArea::vertical().id_salt("mix_add_rows").max_height(height).auto_shrink([false, true]);
+            widgets::scrolled_controls(ui, area, size::CONTROL_HEIGHT, found.len(), |ui, k| {
+                let Some(airfoil) = self.projects.airfoils().get(found[k]).cloned() else { return };
+                if self.add_list_row(ui, &p, &airfoil) {
+                    chosen = Some(airfoil.key);
                 }
-                widgets::keys_into_view(ui);
             });
             if let Some(key) = chosen {
                 self.choose_airfoil(key);
@@ -454,7 +452,12 @@ impl App {
                 menu.item(i18n::tf("mixing-stored-item", &[("name", name.replace('&', "&&").into()), ("run", (*run).into())]), "", *run)
             });
             let list = egui::ScrollArea::vertical().id_salt("mix_stored").max_height(size::CONTROL_HEIGHT * size::ADD_LIST_ROWS as f32);
-            list.show(ui, |ui| menu.show(ui, &p)).inner
+            let shown = list.show(ui, |ui| {
+                let chosen = menu.show(ui, &p);
+                widgets::keys_into_view(ui);
+                chosen
+            });
+            shown.inner
         });
         if let Some(run) = chosen.and_then(|menu| menu.inner) {
             self.adjust_mix(run);
