@@ -37,7 +37,6 @@ actions-no-airfoils-in-folders = No airfoils in the { $count } folders: they hol
 actions-folder-unread = Cannot read the folder { $folder }: { $reason }
 actions-no-coordinates = No coordinates in { $name }: the file needs x y pairs, one point per line
 actions-not-found = Not found: { $path }. It may have been moved or renamed; open it from its new place (Ctrl+O).
-actions-fit-runs-open = Cancel the fit first (Esc) to open a file
 actions-opening-files = Opening { $count ->
         [one] { $count } file
        *[other] { $count } files
@@ -108,7 +107,6 @@ actions-saved-open = Saved { $name }; it is the project that is open
 
 ## Airfoils of the project
 
-actions-fit-runs-switch = Cancel the fit first (Esc) to show another airfoil
 actions-run-aligned = Run { $run } aligned to its fitted curve.
 actions-run-reverted = Run { $run } reverted to the airfoil's points as they are.
 
@@ -340,7 +338,6 @@ actions-drawn-others =
        *[other] { $count } selected runs are of other airfoils and are not drawn.
     }
 actions-stopped-comparing = Stopped comparing
-actions-fit-runs-show-run = Cancel the fit (Esc) to show another run
 actions-selected-runs = { $count ->
         [one] { $count } run
        *[other] { $count } runs

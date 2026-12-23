@@ -794,7 +794,7 @@ impl App {
     /// with, as one undo step with the rules after, as a run's settings
     /// are loaded. Live preview and the airfoil are not fit settings.
     pub fn restore_default_settings(&mut self) {
-        if self.refused_while_fitting(crate::i18n::s("window-cancel-to-restore-defaults")) {
+        if self.refused_while_fitting("defaults") {
             return;
         }
         self.as_one_step(|app| {
@@ -1271,7 +1271,7 @@ impl App {
     /// one the app opens, the status line says why.
     fn dropped_files(&mut self, ctx: &egui::Context) {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
-        if files.is_empty() || self.refused_while_fitting(crate::i18n::s("window-drop-busy-open-file")) {
+        if files.is_empty() || self.refused_while_fitting("open") {
             return;
         }
         // The browser hands a folder over as a file by its name; web/fs.js
@@ -1304,7 +1304,7 @@ impl App {
     /// drive, thousands of files).
     fn drop_line(&self, files: &[egui::HoveredFile]) -> (String, bool) {
         if self.fitting() {
-            return (crate::i18n::t("window-drop-busy"), false);
+            return (busy_to("open"), false);
         }
         use crate::i18n::{t, tf};
         let name = |p: &std::path::Path| crate::actions::file_name(p).to_string();
@@ -1826,6 +1826,13 @@ pub(crate) const NO_PROJECT: &str = "No project yet: open an airfoil first (Ctrl
 /// Why a menu item is not available while a fit runs.
 pub(crate) fn busy() -> &'static str {
     crate::i18n::s("window-busy")
+}
+
+/// The same for what no item names, saying what to cancel the fit for: a
+/// `purpose` of the message, "open" (a file), "airfoil" or "run" (to show
+/// another), "defaults" (to restore the settings).
+pub(crate) fn busy_to(purpose: &'static str) -> String {
+    crate::i18n::tf("window-busy-to", &[("purpose", purpose.into())])
 }
 
 /// What Restore default settings does.

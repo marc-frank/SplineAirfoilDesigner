@@ -134,8 +134,6 @@ runlog-deleted-search = { $runs ->
 
 ## Läufe laden und anzeigen
 
-runlog-cancel-to-show-airfoil = Die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
-runlog-cancel-to-show-run = Die Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
 runlog-loaded-search = Einstellungen von Suche { $search } geladen (Toleranz { $tolerance }, ab { $count ->
         [one] { $count } Kontrollpunkt
        *[other] { $count } Kontrollpunkten

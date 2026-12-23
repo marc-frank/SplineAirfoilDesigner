@@ -314,14 +314,15 @@ impl App {
         }
     }
 
-    /// Whether a fit runs: then the status line says `why` and the caller
-    /// does nothing, as the running fit holds what it would change (a file
-    /// dropped, read or opened, another airfoil shown, the default settings
+    /// Whether a fit runs: then the status line says to cancel it first for
+    /// `purpose` ([`super::busy_to`]) and the caller does nothing, as the
+    /// running fit holds what it would change (a file dropped, read or
+    /// opened, another airfoil or run shown, the default settings
     /// restored).
-    pub(crate) fn refused_while_fitting(&mut self, why: &str) -> bool {
+    pub(crate) fn refused_while_fitting(&mut self, purpose: &'static str) -> bool {
         let fitting = self.fitting();
         if fitting {
-            self.set_status(why);
+            self.set_status(super::busy_to(purpose));
         }
         fitting
     }

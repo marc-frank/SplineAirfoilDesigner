@@ -6,6 +6,13 @@
 ## Menus (app.rs): why an item is not available
 
 window-busy = Cancel the fit first (Esc)
+# The same where what was asked for names no control: what to cancel it for.
+window-busy-to = { window-busy } { $purpose ->
+        [open] to open a file
+        [airfoil] to show another airfoil
+        [run] to show another run
+       *[defaults] to restore the default settings
+    }
 window-at-defaults = These fields hold the default settings
 window-restore-defaults-tip = Set every fit setting to its default (Ctrl+Z takes it back)
 window-no-project = No project yet: open an airfoil first (Ctrl+O)
@@ -53,13 +60,10 @@ window-update-tip = { $app } { $version } is available: see what changed and dow
 
 # A rule adjusted a field: its name and the rule's note.
 window-adjusted = { $field }: { $note }
-window-cancel-to-restore-defaults = Cancel the fit (Esc) to restore the default settings
 window-restored-defaults = Restored the default settings.
-window-drop-busy-open-file = Cancel the fit first (Esc) to open a file
 
 ## The drop overlay (app.rs): what a drop of the files dragged over the window does
 
-window-drop-busy = Cancel the fit (Esc) to open files
 window-drop-file = Drop to open the file
 window-drop-unnamed = Drop to open { $count ->
         [one] { $count } file
