@@ -595,7 +595,7 @@ mod tests {
         // Through a file, and mixed again.
         let mut project = ProjectFile::default();
         let (_, number) = project.add_mix(outline, run).unwrap();
-        let back = crate::project::v3::open(crate::project::v3::project_bytes(&project).unwrap()).unwrap().finish().unwrap().project;
+        let back = crate::project::v3::project_of(crate::project::v3::project_bytes(&project).unwrap()).unwrap();
         assert_eq!(back.runs, project.runs);
         assert_eq!(mixed_corners(&[(project.run(number).unwrap(), 0.5), (&a, 0.5)]), [true]);
         // One without the corner: none, unless it weighs nothing.
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(name(&fitted), "x.deg5.n13.s2.G0.no-corners.varpro.knots-free.gap0.05.smooth5e-12.spline.dat");
         // Through a file and back.
         let bytes = crate::project::v3::project_bytes(&project).unwrap();
-        let back = crate::project::v3::open(bytes).unwrap().finish().unwrap().project;
+        let back = crate::project::v3::project_of(bytes).unwrap();
         assert_eq!(back.runs, project.runs);
         assert_eq!(back.run(number).unwrap().mix, Some(sources(&[0.6, 0.4])));
     }

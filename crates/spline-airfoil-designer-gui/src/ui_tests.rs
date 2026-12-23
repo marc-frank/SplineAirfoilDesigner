@@ -108,7 +108,7 @@ fn save_project(project: &ProjectFile, path: &std::path::Path) {
 
 /// The project a file holds, read as File > Open project reads it.
 fn read_project(path: &std::path::Path) -> ProjectFile {
-    spline_airfoil_designer::project::v3::open(std::fs::read(path).unwrap()).unwrap().finish().unwrap().project
+    spline_airfoil_designer::project::v3::project_of(std::fs::read(path).unwrap()).unwrap()
 }
 
 /// Saves a screenshot when `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
@@ -18759,7 +18759,7 @@ fn closing_while_exporting_waits_for_the_file() {
     assert!(close(&mut h), "the window stays for the question");
     assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
     assert_eq!(h.state().projects.runs().len(), runs, "the run is kept");
-    let file = spline_airfoil_designer::project::v3::open(std::fs::read(&saved).unwrap()).unwrap().finish().unwrap().project;
+    let file = spline_airfoil_designer::project::v3::project_of(std::fs::read(&saved).unwrap()).unwrap();
     assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
 }
 
@@ -19144,7 +19144,7 @@ fn a_search_the_browser_cancels_keeps_its_fits_and_is_saved() {
     step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
     h.run_steps(2);
     assert!(!h.state().projects.modified, "saved: {:?}", h.state().status);
-    let opened = spline_airfoil_designer::project::v3::open(std::fs::read(&path).unwrap()).unwrap().finish().unwrap().project;
+    let opened = spline_airfoil_designer::project::v3::project_of(std::fs::read(&path).unwrap()).unwrap();
     assert_eq!((opened.searches.len(), opened.runs.len()), (1, 2));
 }
 

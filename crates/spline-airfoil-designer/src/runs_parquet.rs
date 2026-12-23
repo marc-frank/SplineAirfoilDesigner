@@ -224,7 +224,7 @@ fn int(cell: &Cell) -> Option<i64> {
 /// rows. The Python module's `runs_table`.
 pub fn project_to_parquet(path: &Path, parquet: &Path) -> Result<usize> {
     let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{}: {}", path.display(), crate::said::io_error(e))))?;
-    let project = crate::project::v3::open(bytes)?.finish()?.project;
+    let project = crate::project::v3::project_of(bytes)?;
     save(&project, &default_order(), parquet)
 }
 
@@ -238,7 +238,7 @@ mod tests {
     const PYTHON: &[u8] = include_bytes!("../tests/fixtures/python.asfproj");
 
     fn project(bytes: &[u8]) -> ProjectFile {
-        crate::project::v3::open(bytes.to_vec()).unwrap().finish().unwrap().project
+        crate::project::v3::project_of(bytes.to_vec()).unwrap()
     }
 
     /// What the file holds of a cell: a field a file column.
@@ -411,7 +411,7 @@ mod tests {
     fn the_library_as_parquet() {
         let source = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY").expect("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file");
         let t = std::time::Instant::now();
-        let project = crate::project::v3::open(std::fs::read(&source).unwrap()).unwrap().finish().unwrap().project;
+        let project = crate::project::v3::project_of(std::fs::read(&source).unwrap()).unwrap();
         println!("Read {} runs in {:.2?}", project.runs.len(), t.elapsed());
         let temp = tempfile::tempdir().unwrap();
         let dir = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_PARQUET_OUT").map_or_else(|| temp.path().to_path_buf(), std::path::PathBuf::from);
