@@ -320,13 +320,11 @@ actions-crashed-unwritten = Ein Fehler hat die Anwendung beendet; nicht gespeich
 
 actions-compared-run = Lauf { $number }
 actions-compared-search = Suche { $number }
-actions-compared-airfoil = Profil
 actions-compared-cancelled = { $name }, abgebrochen
-# $kind: run, search oder airfoil; $deviation: die maximale Abweichung, oder none.
+# $kind: run oder search; $deviation: die maximale Abweichung, oder none.
 actions-compared-tip =
     { $kind ->
         [search] Suche { $number }
-        [airfoil] Profil
        *[run] Lauf { $number }
     }: { $counts } Kontrollpunkte{ $deviation ->
         [none] . Zum Anzeigen klicken.

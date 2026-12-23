@@ -295,12 +295,9 @@ runlog-attention-hidden = The filters hide { $count ->
        *[other] { $count } runs that need attention
     }
 runlog-search-missed = Search { $search } did not reach its tolerance
-runlog-search-attention = Search { $search } needs attention
 runlog-run-missed = Run { $run } missed its tolerance
 runlog-run-not-converged = Run { $run } did not converge
 runlog-run-failed = Run { $run } failed
-runlog-run-attention = Run { $run } needs attention
-runlog-airfoil-attention = The airfoil's best run needs attention
 # $what: one of the texts above; $number its place among them.
 runlog-attention-place = { $what }: { $number } of { $total ->
         [one] { $total } that needs attention

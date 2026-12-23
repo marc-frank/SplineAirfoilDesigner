@@ -301,12 +301,9 @@ runlog-attention-hidden = Die Filter blenden { $count ->
        *[other] { $count } auffällige Läufe
     } aus
 runlog-search-missed = Suche { $search } hat ihre Toleranz nicht erreicht
-runlog-search-attention = Suche { $search } ist auffällig
 runlog-run-missed = Lauf { $run } hat seine Toleranz verfehlt
 runlog-run-not-converged = Lauf { $run } ist nicht konvergiert
 runlog-run-failed = Lauf { $run } ist fehlgeschlagen
-runlog-run-attention = Lauf { $run } ist auffällig
-runlog-airfoil-attention = Der beste Lauf des Profils ist auffällig
 # $what: einer der Texte oben; $number seine Stelle unter ihnen.
 runlog-attention-place = { $what }: { $number } von { $total ->
         [one] { $total } auffälligen Eintrag
