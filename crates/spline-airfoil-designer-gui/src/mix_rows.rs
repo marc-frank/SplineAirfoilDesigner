@@ -12,6 +12,7 @@ use spline_airfoil_designer::mixing::is_cancelled;
 use crate::app::App;
 use crate::i18n;
 use crate::menu::{self, Menu};
+use crate::mixing::Smooth;
 use crate::report::{Notice, NoticeAction};
 use crate::sidebar::{place, wrapped};
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -243,11 +244,19 @@ impl App {
     }
 
     /// The airfoils of [`Self::rough_fits`] that have a fit of the group
-    /// whose continuity a mix keeps, each with the newest one.
+    /// whose continuity a mix keeps, each with the newest one. Looked for
+    /// once: the notice asks every frame, and each fit looked at has its
+    /// curves made.
     fn smooth_fits(&mut self) -> Vec<(usize, u32)> {
-        let (rough, _) = self.rough_fits();
-        let smooth = |n: &u32| self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
-        rough.into_iter().filter_map(|i| self.mix_fits_of(self.mix.chosen[i].airfoil).into_iter().find(smooth).map(|n| (i, n))).collect()
+        let rough = self.rough_fits().0.into_iter().map(|i| self.mix.chosen[i].airfoil).collect();
+        let of = (self.projects.stamp, self.mix_group(), rough);
+        if self.mix.smooth.as_ref().is_none_or(|s| s.of != of) {
+            let smooth = |n: &u32| self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
+            let fits = of.2.iter().filter_map(|&a| Some((a, self.mix_fits_of(a).into_iter().find(smooth)?))).collect();
+            self.mix.smooth = Some(Smooth { of, fits });
+        }
+        let found = self.mix.smooth.iter().flat_map(|s| &s.fits);
+        found.filter_map(|(a, n)| Some((self.mix.chosen.iter().position(|c| c.airfoil == *a)?, *n))).collect()
     }
 
     /// Mix the fits with ...: those fits in place of the ones mixed. One
@@ -275,27 +284,26 @@ impl App {
     }
 
     /// The fits of chosen airfoil `i` in the group, newest first, as its
-    /// chevron lists them: "Run 12, 2 × 7 control points", and of a fit
-    /// that counts as cancelled ([`is_cancelled`]) why it comes last:
-    /// "..., cancelled", "..., of a cancelled search".
+    /// chevron lists them ([`Self::fit_text`]).
     pub(crate) fn fit_items(&self, i: usize) -> Vec<(u32, String)> {
-        let (Some(c), Some(file)) = (self.mix.chosen.get(i), self.projects.file.as_ref()) else { return vec![] };
-        self.mix_fits_of(c.airfoil)
-            .into_iter()
-            .filter_map(|n| {
-                let run = self.projects.run(n)?;
-                let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
-                let total: usize = counts.iter().sum();
-                let points = crate::sidebar::count_text(&counts);
-                let item = i18n::tf("mixing-fit-item", &[("run", n.into()), ("points", points.into()), ("count", total.into())]);
-                let item = match (run.result.cancelled, is_cancelled(run, file)) {
-                    (true, _) => i18n::tf("mixing-fit-item-cancelled", &[("item", item.into())]),
-                    (false, true) => i18n::tf("mixing-fit-item-search-cancelled", &[("item", item.into())]),
-                    (false, false) => item,
-                };
-                Some((n, item))
-            })
-            .collect()
+        let Some(c) = self.mix.chosen.get(i) else { return vec![] };
+        self.mix_fits_of(c.airfoil).into_iter().filter_map(|n| Some((n, self.fit_text(n)?))).collect()
+    }
+
+    /// The fit of run `number` in words: "Run 12, 2 × 7 control points", and
+    /// where it counts as cancelled ([`is_cancelled`]) why its airfoil's
+    /// others come before it: "..., cancelled", "..., of a cancelled search".
+    pub(crate) fn fit_text(&self, number: u32) -> Option<String> {
+        let (run, file) = (self.projects.run(number)?, self.projects.file.as_ref()?);
+        let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
+        let total: usize = counts.iter().sum();
+        let points = crate::sidebar::count_text(&counts);
+        let item = i18n::tf("mixing-fit-item", &[("run", number.into()), ("points", points.into()), ("count", total.into())]);
+        Some(match (run.result.cancelled, is_cancelled(run, file)) {
+            (true, _) => i18n::tf("mixing-fit-item-cancelled", &[("item", item.into())]),
+            (false, true) => i18n::tf("mixing-fit-item-search-cancelled", &[("item", item.into())]),
+            (false, false) => item,
+        })
     }
 
     /// The name of a row in `room`, cut with an ellipsis, after the alert
@@ -320,7 +328,7 @@ impl App {
     /// What an airfoil's name says on hover: its whole name, the fit mixed
     /// and what it measures.
     fn row_tip(&mut self, i: usize, facts: &RowFacts) -> String {
-        let fit = self.fit_items(i).into_iter().find(|(n, _)| Some(*n) == facts.fit).map(|(_, t)| t).unwrap_or_default();
+        let fit = facts.fit.and_then(|n| self.fit_text(n)).unwrap_or_default();
         let mut lines = vec![self.mix.chosen[i].name.clone(), fit];
         if let Some(shape) = self.mixed_shape(facts.place, &mut Duration::from_secs(1)) {
             lines.extend(shape.lines());
@@ -356,9 +364,9 @@ impl App {
             None => i18n::t("mixing-why-no-fits"),
         });
         let marked = active && facts.off_chord;
-        let items = self.fit_items(i);
+        let fits = self.mix_fits_of(c.airfoil);
         let mut room = at.name;
-        if items.len() < 2 {
+        if fits.len() < 2 {
             // No chevron: its room is the name's.
             room.max.x = at.weight.left() - size::CONTROL_GAP;
         }
@@ -382,12 +390,12 @@ impl App {
         // or on, a step further, as a legend toggle that is on.
         let on_row = if lit { Palette { raised: p.selected, ..p.clone() } } else { p.clone() };
         // The fit, where there is one to choose.
-        if items.len() > 1 {
+        if fits.len() > 1 {
             let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
             let button = place(ui, at.fit, ("mix_fit", key), |ui| widgets::named_icon_button(ui, &on_row, Glyph::ChevronDown, true, &fit_name, i18n::s("mixing-fit-tip")));
-            let choice = || Menu::choice(items.iter().map(|(_, text)| text.clone()), items.iter().position(|(run, _)| Some(*run) == fit));
+            let choice = || Menu::choice(self.fit_items(i).into_iter().map(|(_, text)| text), fits.iter().position(|run| Some(*run) == fit));
             if let Some(k) = menu::popup(egui::Popup::menu(&button), &p, choice) {
-                self.set_mix_runs(&[(i, items[k].0)]);
+                self.set_mix_runs(&[(i, fits[k])]);
             }
         }
         // The weight.

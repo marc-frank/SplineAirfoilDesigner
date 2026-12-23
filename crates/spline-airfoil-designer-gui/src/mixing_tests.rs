@@ -51,6 +51,53 @@ fn frame_allocations(h: &mut Harness<'static, App>) -> usize {
     crate::perf::allocations(|| h.step())
 }
 
+/// A frame costs as much with hundreds of fits of an airfoil mixed as with
+/// a few: a row counts them, and writes the text of the one mixed alone,
+/// until its chevron lists them; and the fits that would replace the rough
+/// ones a notice speaks of are looked for once.
+#[test]
+fn a_frame_does_not_grow_with_the_fits_of_an_airfoil() {
+    let mut h = three_mixed();
+    // Rough fits: not joined as a mix keeps it.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.continuity.geometric = true;
+    h.run_steps(2);
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    for &key in &keys {
+        h.state_mut().switch_airfoil(key);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let rough: Vec<(usize, u32)> = (0..3).map(|i| (i, h.state().fit_items(i)[0].0)).collect();
+    // Only rough fits left, so all are looked at for a smooth one.
+    let app = h.state_mut();
+    app.set_mix_runs(&rough);
+    let file = app.projects.file.as_mut().unwrap();
+    file.runs.retain(|r| r.is_mix() || rough.iter().any(|(_, n)| *n == r.number));
+    app.projects.touch();
+    // Every row has a chevron from its second fit on.
+    let mut frame_with = |fits: usize| {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        while file.runs.iter().filter(|r| !r.is_mix()).count() < 3 * fits {
+            for (_, n) in &rough {
+                let (number, run) = (file.take_run_number().unwrap(), file.run(*n).unwrap());
+                let run = spline_airfoil_designer::project::Run { number, ..run.clone() };
+                file.runs.push(std::sync::Arc::new(run));
+            }
+        }
+        app.projects.touch();
+        let count = frame_allocations(&mut h);
+        assert!(h.query_by_label_contains("not joined with C3").is_some());
+        assert_eq!(h.state().fit_items(0).len(), fits);
+        count
+    };
+    let (few, many) = (frame_with(2), frame_with(202));
+    assert!(many < few + 200, "{many} allocations a frame with 202 fits of each airfoil, {few} with 2");
+}
+
 /// Export CAD open in Mixing makes the mix it writes once, as it opens, not
 /// on every frame for its chord: it adds no more to a frame, over the dialog
 /// of Save fitted airfoil, than it does in Fitting, where no mix is made.
