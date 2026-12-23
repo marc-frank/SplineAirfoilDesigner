@@ -1,7 +1,7 @@
 # The browser version
 
 The same app runs in the browser, built to WebAssembly and published on
-GitHub Pages with every release:
+GitHub Pages with every release that is no pre-release:
 <https://marc-frank.github.io/SplineAirfoilDesigner/>. Chrome and Edge
 give it the most (opening and saving files in place, folders); other
 browsers open files with the picker or by dropping them and save as
