@@ -1379,15 +1379,16 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   its runs and searches stand 12 in and a search's fits 12 more.
   All at once: the Run head has a chevron of its own, over the rows'
   (its name stands over theirs), that opens every airfoil of the project,
-  or closes them where one is open ("Open all airfoils", "Close all
+  or closes them where one is open ("Expand all airfoils", "Collapse all
   airfoils"; in the Columns view at the end of the corner). Ctrl with a
   row's chevron, or with Right and Left, does so for every row of its
   kind, airfoils or searches (Ctrl+Left on a run: those of the folder it
-  is in; with no search open, the airfoils); Runs > Open all airfoils and
-  Open all searches too, which read Close all ... while one is open. A
-  right-click on any of these chevrons has both ways in a menu: Open all
-  airfoils, Close all airfoils and, where the project has searches, a
-  rule, Open all searches, Close all searches (`App::folders_menu`).
+  is in; with no search open, the airfoils); Runs > Expand all airfoils and
+  Expand all searches too, which read Collapse all ... while one is open. A
+  right-click on any of these chevrons has both ways in a menu: Expand
+  all airfoils, Collapse all airfoils and, where the project has searches,
+  a rule, Expand all searches, Collapse all searches
+  (`App::folders_menu`).
   Searches opened, the airfoils that hold them open with them
   (`App::fold_all`). The row it is done on keeps its place on the screen,
   from the head or the menu the first row in view (`App::kept_offset`).
