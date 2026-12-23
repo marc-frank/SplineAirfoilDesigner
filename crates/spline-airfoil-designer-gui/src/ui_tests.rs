@@ -23736,3 +23736,30 @@ fn a_run_not_measured_yet_is_left_out_of_the_chart_until_it_is() {
     h.run_steps(3);
     assert_eq!(h.state().comparison.view.shown, Some(shown));
 }
+
+/// The chart's tooltip writes a value as the log's cell does: a time with
+/// its unit, a deviation with the log's digits, whatever its size (review
+/// finding 298).
+#[test]
+fn the_chart_s_tooltip_writes_the_value_as_the_log_does() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    changed_runs(&mut h, &[&|r| r.result.elapsed_seconds = 12.34, &|r| {
+        let report = r.result.report.as_mut().unwrap();
+        (report.rms_deviation, report.max_deviation) = (0.0123456, 2.0);
+    }]);
+    let mut said = |column: &str| -> Vec<String> {
+        let app = h.state_mut();
+        app.explorer.x_axis = crate::runs::XAxis::Column(crate::runs::RUN_COLUMN);
+        app.explorer.y_column = crate::runs::column_named(column).unwrap();
+        app.refresh_comparison();
+        app.comparison.labels.iter().collect()
+    };
+    assert!(said("Time")[0].ends_with(", time 12.34 s"), "{:?}", said("Time"));
+    assert!(said("RMS deviation")[1].ends_with(", RMS deviation 1.235e-02"), "{:?}", said("RMS deviation"));
+    assert!(said("Max deviation")[1].ends_with(", max deviation 2.000e+00"), "{:?}", said("Max deviation"));
+    // The sweep's chart too.
+    sweep_counts(&mut h, 9, 11);
+    let sweep: Vec<String> = h.state().comparison.labels.iter().collect();
+    assert!(h.state().comparison.plan.is_some());
+    assert!(sweep.iter().any(|l| l.ends_with(", RMS deviation 1.235e-02")), "{sweep:?}");
+}

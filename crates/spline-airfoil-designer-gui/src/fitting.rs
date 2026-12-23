@@ -1143,9 +1143,11 @@ impl App {
         c.airfoils = vec![profile; runs.len()];
         let named = crate::explorer::in_sentence(&c.y_label);
         let cancelled = if chart.opt.tolerance.is_some() { "runlog-chart-point-search-cancelled" } else { "runlog-chart-point-cancelled" };
+        // As the log's cell writes it.
+        let value = |rms: f64| crate::runs::COLUMNS[crate::runs::RMS_DEVIATION_COLUMN].text(&crate::runs::Cell::Float(rms));
         c.labels = crate::plots::Labels::new(runs.len(), move |i| {
             let r = &runs[i];
-            crate::explorer::point_words(if r.cancelled { cancelled } else { "runlog-chart-point" }, r.run, &r.counts, &named, spline_airfoil_designer::formatting::format_error(r.at[1]))
+            crate::explorer::point_words(if r.cancelled { cancelled } else { "runlog-chart-point" }, r.run, &r.counts, &named, value(r.at[1]))
         });
         c.marked.clear();
         self.explorer.forget_points();
