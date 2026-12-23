@@ -5918,3 +5918,37 @@ fn an_airfoil_off_unit_chord_is_aligned_from_its_row() {
     assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
     assert!(h.query_by_role_and_label(Role::Button, "Align naca0012").is_none(), "no mark any more");
 }
+
+/// Where the mix on the sheet is another than its run, the title says so,
+/// as the column's foot does; with fewer than two airfoils mixed the Mix
+/// group measures nothing (review finding 144).
+#[test]
+fn the_title_says_that_the_mix_differs_from_its_run() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    let none = "Add two airfoils with a fit of the group to measure their mix";
+    assert!(h.query_by_label(&format!("Run {number}, 3 airfoils")).is_some());
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[1])].into(), true);
+    h.run_steps(3);
+    assert!(h.query_by_label(&format!("Differs from run {number}, 2 airfoils")).is_some());
+    assert!(h.query_by_label(&format!("Run {number}, 2 airfoils")).is_none());
+    assert!(h.query_by_label("Max thickness").is_some() && !painted(&h, none));
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[2])].into(), true);
+    h.run_steps(3);
+    assert!(h.query_by_label(&format!("Differs from run {number}, 1 airfoil")).is_some());
+    let column = h.state().sidebar_rect;
+    assert!(!h.query_all_by_label("Max thickness").any(|n| column.contains_rect(n.rect())) && painted(&h, none), "no facts of one airfoil");
+    h.state_mut().restore_deleted_runs();
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert!(h.query_by_label(&format!("Run {number}, 3 airfoils")).is_some());
+    // While a handle is held the run follows at the drag's end.
+    hold_handle(&mut h, "naca2412");
+    assert!(h.query_by_label(&format!("Run {number}, 3 airfoils")).is_some());
+}
+
+/// Whether the mix column paints `text`, on one line or several.
+fn painted(h: &Harness<'static, App>, text: &str) -> bool {
+    texts_in(h, h.state().sidebar_rect).iter().any(|t| t.0.split_whitespace().eq(text.split_whitespace()))
+}

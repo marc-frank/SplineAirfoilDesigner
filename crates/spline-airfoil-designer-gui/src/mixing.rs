@@ -1128,6 +1128,14 @@ impl App {
         self.mix.dragging || if self.name_pending() { self.mix_unchanged_but_name(entry) } else { self.mix_unchanged(entry) }
     }
 
+    /// The entry of the mix on the sheet where its run is what the sheet
+    /// shows ([`Self::holds_mix_shown`]): what the title row and the
+    /// column's foot say of it. None for a draft, a mix that differs, and
+    /// one that cannot be made of what is left of it.
+    pub(crate) fn entry_shown(&mut self) -> Option<Entry> {
+        self.mix.entry.filter(|&e| self.no_mix_why().is_none() && self.holds_mix_shown(e))
+    }
+
     /// Whether the mix is its entry as the project has it: its sources,
     /// weights and locks, its name, and its curve (a source fitted again
     /// under its number, or aligned, mixes into another).
@@ -2394,12 +2402,13 @@ impl App {
         (height, equal)
     }
 
-    /// The Mix group: what is measured of the mix.
+    /// The Mix group: what is measured of the mix, which one airfoil alone
+    /// is not.
     fn mix_facts_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-mix"));
         let facts = match self.current_mix() {
-            Some(Ok(mix)) => Some(mix.facts.clone()),
+            Some(Ok(mix)) if mix.runs.len() >= 2 => Some(mix.facts.clone()),
             _ => None,
         };
         let Some(facts) = facts else {
@@ -2460,7 +2469,7 @@ impl App {
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
         let why = self.no_mix_why();
         let entry = self.mix.entry;
-        let held = entry.filter(|&e| why.is_none() && self.holds_mix_shown(e));
+        let held = self.entry_shown();
         if let Some(e) = held {
             let words = self.in_project_words(e.run);
             let indent = size::CHECK_BOX + size::CONTROL_GAP;
