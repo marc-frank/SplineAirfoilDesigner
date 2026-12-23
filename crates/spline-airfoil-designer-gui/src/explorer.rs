@@ -1243,10 +1243,10 @@ impl App {
             }
             let c = &search.spline_config;
             return self.set_status(i18n::tf(
-                "runlog-applied-search",
+                "runlog-loaded-search",
                 &[
                     ("search", search.number.into()),
-                    ("tolerance", number(search.tolerance(), ".2e").into()),
+                    ("tolerance", number(search.tolerance(), ".3g").into()),
                     ("count", c.num_control_points.into()),
                     ("degree", c.degree.into()),
                     ("sections", c.num_sections.into()),
@@ -1257,7 +1257,7 @@ impl App {
         self.apply_run_settings(&run);
         self.show_run(&run);
         self.set_status(i18n::tf(
-            "runlog-applied-run",
+            "runlog-loaded-run",
             &[
                 ("run", run.number.into()),
                 ("optimizer", run.method_name().into()),

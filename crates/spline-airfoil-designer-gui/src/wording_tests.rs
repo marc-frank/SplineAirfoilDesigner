@@ -437,6 +437,32 @@ fn a_columns_name_in_a_sentence_keeps_its_symbols() {
     }
 }
 
+/// Load settings says that it loaded, and the tolerance as the settings
+/// column writes it. Review finding 608.
+#[test]
+fn load_settings_says_that_it_loaded_them() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 2e-5);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = h.state().projects.searches()[0].number;
+    let run = h.state().projects.runs()[0].number;
+    for (language, of_search, of_run) in [
+        (Language::English, "Loaded the settings of search 1 (tolerance 2e-05, from ", "Loaded the settings of run 1 (VarPro LM, degree 5, "),
+        (Language::German, "Einstellungen von Suche 1 geladen (Toleranz 2e-05, ab ", "Einstellungen von Lauf 1 geladen (VarPro LM, Grad 5, "),
+    ] {
+        h.state_mut().set_language(language);
+        h.state_mut().load_settings(Row::Search(search));
+        assert!(h.state().status.starts_with(of_search), "{}", h.state().status);
+        h.state_mut().load_settings(Row::Run(run));
+        assert!(h.state().status.starts_with(of_run), "{}", h.state().status);
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

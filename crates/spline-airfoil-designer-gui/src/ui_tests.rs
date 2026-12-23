@@ -419,7 +419,7 @@ fn light_theme_and_dialogs() {
         // Its start count, the fewest, is the sidebar's again.
         let fewest = spline_airfoil_designer::models::SplineConfig::default().minimum_control_points();
         assert_eq!(s.control_points.value.value, fewest);
-        assert!(app.status.starts_with(&format!("Applied the settings of search 1 (tolerance 2.00e-06, from {fewest} control points")), "{}", app.status);
+        assert!(app.status.starts_with(&format!("Loaded the settings of search 1 (tolerance 2e-06, from {fewest} control points")), "{}", app.status);
     }
     h.run_steps(3);
     // The report shows in the report column, beside the profile.
@@ -3849,7 +3849,7 @@ fn the_head_icons_act_after_the_number_typed() {
     h.run_steps(2);
     type_over(&mut h, "Control points", "30");
     click_in_column(&mut h, "Load settings");
-    assert!(h.state().status.starts_with("Applied"), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Loaded"), "{}", h.state().status);
     let s = &h.state().settings;
     assert_eq!((s.degree.value.value, s.control_points.value.value), (run.spline_config.degree, run.spline_config.num_control_points));
     click_at(&mut h, sheet.x, sheet.y);
@@ -20201,7 +20201,7 @@ fn loading_a_runs_settings_turns_the_sweeps_off() {
         assert!(!s.sweeping(), "a run has one value of each setting");
         assert_eq!((s.degree.value.value, s.control_points.value.value), (5, 8));
     }
-    assert_eq!(h.state().status, "Applied the settings of run 1 (VarPro LM, degree 5, 8 control points, 2 sections)");
+    assert_eq!(h.state().status, "Loaded the settings of run 1 (VarPro LM, degree 5, 8 control points, 2 sections)");
     assert!(h.query_by_label("Same as run 1").is_some());
     // The next fit is run 1 fitted again, not a sweep.
     h.state_mut().on_fit();
