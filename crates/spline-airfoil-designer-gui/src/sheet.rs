@@ -614,7 +614,10 @@ impl App {
         }
         let at = area.min + egui::vec2(margin, margin);
         let mut action = None;
-        let area = egui::Area::new(egui::Id::unique("floating_notice")).order(egui::Order::Middle).fixed_pos(at).show(ui.ctx(), |ui| {
+        // A part of the sheet: over the plots, which are of the same order,
+        // and under every window inside the main one (the browser's
+        // Preferences and Keyboard shortcuts).
+        let area = egui::Area::new(egui::Id::unique("floating_notice")).order(egui::Order::Background).fixed_pos(at).show(ui.ctx(), |ui| {
             let frame = widgets::popover_frame(ui.style(), pad);
             frame.show(ui, |ui| {
                 ui.set_max_width(width);
