@@ -628,6 +628,10 @@ pub fn show_plot(
     if axes.equal_aspect {
         plot = plot.data_aspect(1.0);
     }
+    // The keys work the profile alone: a framed chart is no Tab stop.
+    if !axes.profile {
+        plot = plot.sense(egui::Sense::CLICK | egui::Sense::DRAG);
+    }
     // Shift-drag is a box select where the plot has one: no panning then,
     // and the drag is not the user's move of the view.
     let boxing = view.box_select && (view.boxing || ui.input(|i| i.modifiers.shift));
