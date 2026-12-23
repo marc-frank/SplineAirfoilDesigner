@@ -11,7 +11,7 @@ use crate::mixing_tests::tooltips_at;
 use crate::log::column_label;
 use crate::runs::{column_named, XAxis};
 use crate::theme::size;
-use crate::test_support::{painted_text_shapes, text_rect, wheel_event};
+use crate::test_support::{painted_text_shapes, start_held_fit, text_rect, wheel_event};
 use crate::ui_tests::{click_at, double_click_at, drag, finish, harness_of, key, naca_airfoils, rects_of, three_airfoils};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -474,10 +474,7 @@ fn painted(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Re
 fn a_setting_the_running_fit_does_not_use_stays_dim() {
     let (mut h, _) = naca_airfoils(&["2412"]);
     h.state_mut().settings.tolerance_goal = false;
-    crate::key_owner_tests::long_fit(&mut h);
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before it was looked at");
-    }
+    start_held_fit(&mut h);
     let p = h.state().palette.clone();
     let colours = |h: &Harness<'static, App>, label: &str| painted(h, control(h, label)).into_iter().map(|t| t.2).collect::<Vec<_>>();
     assert_eq!(colours(&h, "Degree"), [p.pencil], "the degree is what is fitted with");

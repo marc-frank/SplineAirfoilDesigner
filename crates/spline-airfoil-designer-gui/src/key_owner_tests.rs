@@ -12,7 +12,7 @@ use crate::app::{App, Command};
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
 use crate::mixing::Mode;
-use crate::test_support::right_click_at;
+use crate::test_support::{cancelled, right_click_at, start_held_fit};
 use crate::ui_tests::{answer, click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -52,20 +52,6 @@ pub(crate) fn three_fits() -> Harness<'static, App> {
         finish(&mut h);
     }
     h
-}
-
-/// Starts a fit that runs a while: 60 control points, followed in detail.
-pub(crate) fn long_fit(h: &mut Harness<'static, App>) {
-    h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(2);
-}
-
-/// Whether the running fit was cancelled.
-fn cancelled(h: &Harness<'static, App>) -> bool {
-    h.state().running.as_ref().is_some_and(|r| r.live().cancelled())
 }
 
 /// Compares runs 1, 2 and 3: all three selected.
@@ -148,10 +134,7 @@ fn stop_comparing_waits_for_the_fit() {
     compare_three(&mut h);
     let icon = "Stop comparing";
     assert!(shows(&h, icon));
-    long_fit(&mut h);
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before it was looked at");
-    }
+    start_held_fit(&mut h);
     assert!(h.state().comparing.any() && !shows(&h, icon), "three runs compared with the live curve");
     h.state_mut().cancel_now();
     finish(&mut h);
@@ -163,22 +146,16 @@ fn stop_comparing_waits_for_the_fit() {
 #[test]
 fn esc_closes_a_legend_popover_and_leaves_the_fit_running() {
     let (mut h, _) = naca_airfoils(&["2412"]);
-    long_fit(&mut h);
+    start_held_fit(&mut h);
     let arrow = rects_of(&h, "Curvature comb settings").into_iter().next().expect("the comb's arrow in the legend strip");
     click_at(&mut h, arrow.center().x, arrow.center().y);
     assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the comb's settings are open");
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before the Esc");
-    }
     key(&mut h, egui::Key::Escape, NONE);
     assert!(!crate::dialogs::settings_open(&h.ctx, "comb_settings"), "Esc closed the popover");
-    if !h.state().fitting() && !cancelled(&h) {
-        return eprintln!("the fit ended on its own");
-    }
-    assert!(!cancelled(&h), "the fit runs on: {}", h.state().status);
+    assert!(h.state().fitting() && !cancelled(&h), "the fit runs on: {}", h.state().status);
     key(&mut h, egui::Key::Escape, NONE);
-    assert!(cancelled(&h) || !h.state().fitting(), "the next Esc cancels the fit");
     finish(&mut h);
+    assert!(h.state().status.starts_with("Cancelled "), "the next Esc cancels the fit: {}", h.state().status);
 }
 
 /// A settings popover of the legend strip stays open while the window is
@@ -231,24 +208,18 @@ fn esc_in_the_filter_clears_it_and_the_comparison_stays() {
 #[test]
 fn esc_in_the_filter_leaves_the_running_fit() {
     let (mut h, _) = naca_airfoils(&["2412"]);
-    long_fit(&mut h);
+    start_held_fit(&mut h);
     key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
     type_text(&mut h, "var");
     assert_eq!(h.state().explorer.grid.filters.text, "var");
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before the Esc");
-    }
     key(&mut h, egui::Key::Escape, NONE);
     assert_eq!(h.state().explorer.grid.filters.text, "", "Esc cleared the filter");
     key(&mut h, egui::Key::Escape, NONE);
-    if !h.state().fitting() && !cancelled(&h) {
-        return eprintln!("the fit ended on its own");
-    }
-    assert!(!cancelled(&h), "the filter's Esc cancelled nothing: {}", h.state().status);
+    assert!(h.state().fitting() && !cancelled(&h), "the filter's Esc cancelled nothing: {}", h.state().status);
     assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the empty filter gave the log the keys");
     key(&mut h, egui::Key::Escape, NONE);
-    assert!(cancelled(&h) || !h.state().fitting(), "Esc from the log cancels the fit");
     finish(&mut h);
+    assert!(h.state().status.starts_with("Cancelled "), "Esc from the log cancels the fit: {}", h.state().status);
 }
 
 /// Esc in a settings field drops what was typed into it; the comparison
@@ -757,7 +728,7 @@ fn the_fits_of_the_fit_menu_are_fitting_s_alone() {
     assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "no fit started");
     key(&mut h, egui::Key::Escape, NONE);
     h.state_mut().set_mode(Mode::Fitting);
-    long_fit(&mut h);
+    start_held_fit(&mut h);
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(2);
     assert_eq!(whys(&mut h), [only(), only(), only()], "in Mixing while a fit runs");

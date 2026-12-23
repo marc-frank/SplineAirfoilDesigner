@@ -1218,22 +1218,18 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     }
     h.state_mut().new_naca_airfoil("2412", 81, true);
     s.steps(h, 2);
-    h.state_mut().on_fit();
-    s.steps(h, 3);
-    if h.state().fitting() {
-        s.at("a search running");
-        s.read(h, "while a search runs");
-        s.screen(h, "while a search runs", false);
-        if h.state().fitting() {
-            press(h, egui::Key::Escape, egui::Modifiers::NONE);
-            s.steps(h, 1);
-            s.read(h, "the question before cancelling a search");
-            h.state_mut().on_cancel();
-        }
-        s.finish(h);
-        s.read(h, "after cancelling a search");
-    }
+    crate::test_support::start_held_fit(h);
+    s.read(h, "while a search runs");
+    s.screen(h, "while a search runs", false);
+    press(h, egui::Key::Escape, egui::Modifiers::NONE);
+    s.steps(h, 1);
+    assert!(matches!(h.state().dialog, Some(Dialog::CancelJob)), "asked: {}", h.state().status);
+    s.read(h, "the question before cancelling a search");
     h.state_mut().dialog = None;
+    h.state_mut().cancel_now();
+    s.finish(h);
+    s.read(h, "after cancelling a search");
+    h.state_mut().set_live_mode(crate::job::LiveMode::Moderate);
     h.state_mut().settings.tolerance_goal = false;
     s.steps(h, 2);
 

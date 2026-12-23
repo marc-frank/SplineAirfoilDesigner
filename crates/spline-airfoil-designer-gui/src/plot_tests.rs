@@ -732,13 +732,13 @@ fn the_profile_marks_no_miss_while_a_fit_runs() {
     }
     h.run_steps(2);
     let beyond = |h: &Harness<'static, App>| h.state().main_plot.drawn.deviation.as_ref().map(|d| d.beyond.iter().map(Vec::len).sum::<usize>());
-    h.state_mut().on_fit();
-    assert!(crate::ui_tests::until_a_live_step(&mut h), "a step of the search");
+    crate::test_support::start_held_fit(&mut h);
+    crate::ui_tests::until_a_live_step(&mut h);
     assert!(h.state().main_plot.misses() > 0, "an early step misses");
     assert_eq!(beyond(&h), Some(0), "none in alert");
     assert!(!h.state().main_plot.tolerance_line.is_empty(), "the tolerance line stays");
     shot(&mut h, "live_whiskers");
-    finish(&mut h);
+    crate::test_support::finish_held(&mut h);
     h.run_steps(2);
     // The run judged by a tolerance it misses.
     h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-9);
