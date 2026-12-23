@@ -764,7 +764,8 @@ impl App {
     /// newest of the group. Where the sources of a stored mix are is then
     /// asked as when it is opened ([`core::resolve_sources`]): a fit that is
     /// back is mixed again, and a missing source whose airfoil is found is
-    /// back in its place. A stored mix that is gone leaves an empty draft.
+    /// back in its place. A stored mix that is gone leaves an empty draft,
+    /// as no step of the history.
     pub fn refresh_mix(&mut self) {
         let stamp = self.projects.stamp;
         if self.mix.index.as_ref().is_some_and(|i| i.stamp == stamp) {
@@ -772,7 +773,8 @@ impl App {
         }
         self.mix.index = Some(Index::of(&self.projects));
         if self.mix.entry.is_some_and(|e| !self.holds_mix(e)) {
-            return self.empty_mix();
+            self.empty_mix();
+            return self.mix_quietly();
         }
         let projects = &self.projects;
         let (chosen, missing) = (&mut self.mix.chosen, &mut self.mix.missing);
