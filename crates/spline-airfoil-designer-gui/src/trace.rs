@@ -26,7 +26,7 @@ use crate::overlays::{
 };
 use crate::menu::{self, Menu};
 use crate::plots::{pointed_at, MainPlot};
-use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
+use crate::theme::{nearest_on_segment, size, typeface, Line, Palette};
 
 // The trace's words, in English as the tests name them; the window shows
 // them in the active language (the functions below).
@@ -2057,11 +2057,8 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     let chosen = menu::popup(egui::Popup::menu(&response), p, || Menu::choice(Quantity::ALL.map(Quantity::name), Some(quantity.order())));
     // The chevron once the menu is placed: egui's menu place, below, above
     // where there is no room.
-    let popup_id = egui::Popup::default_response_id(&response);
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let place = crate::widgets::MenuPlace::below(crate::widgets::MenuPlace::menu_rows(Quantity::ALL.len()));
-    let glyph = Glyph::drop_down(crate::widgets::menu_above(popup_id, open, &response, place), open);
-    glyph.paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
+    crate::widgets::drop_down_glyph(&response, place).paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
     chosen.map(|k| Quantity::ALL[k])
 }
 

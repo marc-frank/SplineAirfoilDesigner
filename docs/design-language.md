@@ -1699,7 +1699,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   of 30 in the order of the spokes, the row under the pointer or lit from
   the profile or the chart `raised` (its icon buttons under the pointer, and
   a lock that is on, then `selected`). A row: the thumbnail (pencil, ink
-  when lit), the name (its fit and measures on hover), a `ChevronDown`
+  when lit), the name (its fit and measures on hover), a
+  drop-down's chevron (`widgets::menu_icon_button`)
   with the fits to choose from only where there are several, the weight
   field (70, named "Weight of {name}"), the lock toggle and remove
   (`Delete`, the bin a run is deleted with) at the slot's right edge. An
@@ -1834,7 +1835,7 @@ are filled.
   field's step chevrons, a submenu's and the log's sort and filter glyphs
   are their own. A **drop-down's chevron** (a control that opens a menu
   or list of its own: Fit spline's chevron part, a dropdown, the
-  curvature channel's title, a legend strip arrow) points by where its
+  curvature channel's title, a mixed airfoil's fits, a legend strip arrow) points by where its
   menu stands (`Glyph::drop_down`): closed, the way the menu will open,
   down for a menu below the control and up for one above; open, back
   toward the control, the way the menu folds away (up for a menu below,
