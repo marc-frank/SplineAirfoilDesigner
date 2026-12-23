@@ -14,7 +14,7 @@ use crate::report::ReportPanel;
 use crate::runs::Filters;
 use crate::explorer::{ExplorerState, Folders, Projects};
 use crate::fitting::Running;
-use crate::grid::{Grid, GridAct, RowKey};
+use crate::grid::{Grid, GridAct, RowKey, RowsDrawn};
 use crate::history::History;
 use crate::i18n::s;
 use crate::job::LiveMode;
@@ -1716,6 +1716,28 @@ impl Menu<Act> {
             app.set_explorer_visible(true);
             does(app, ctx);
         })
+    }
+}
+
+impl App {
+    /// The menus of a table's rows, of the log or the list of the mixes: a
+    /// right-click on a row of `drawn` (in `order`) opens the one `menu`
+    /// makes for it, off the rows none. `grid`: the table's.
+    pub(crate) fn row_menus<R: RowKey>(&mut self, drawn: &RowsDrawn<R>, order: &[R], grid: fn(&mut App) -> &mut Grid<R>, menu: fn(&mut App, R) -> Menu<Act>) {
+        let p = self.palette.clone();
+        for response in &drawn.responses {
+            let row = grid(self).menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
+            let popup = egui::Popup::context_menu(response).style(crate::menu::style()).show(|ui| match row {
+                Some(row) => menu(self, row).show(ui, &p),
+                None => {
+                    ui.close();
+                    None
+                }
+            });
+            if let Some(act) = popup.and_then(|popup| popup.inner) {
+                act(self, &response.ctx);
+            }
+        }
     }
 }
 

@@ -21,7 +21,7 @@ use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::grid::{
-    self, row_popup, Cells, Draw, HeadAsked, Held, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
+    self, Cells, Draw, HeadAsked, Held, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
 };
 use crate::runs::{
     alignment, run_attention, search_attention, Attention, Cell, CellRow, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
@@ -1754,21 +1754,12 @@ impl App {
         self.copied(ctx, text, i18n::tf("runlog-copied-rows", &[("rows", rows_words(&copied).into())]))
     }
 
-    /// The row menu, opened by a right-click on a row (`at` finds the row
-    /// under a point). On a selected row it acts on the selection; on
-    /// another it acts on that row and leaves the selection as it is, so
-    /// that "Compare with run 9412" (a run of the shown run's airfoil that
-    /// is not shown) can add it: "Load settings  Enter", "Compare with run
-    /// 9412", "Align", "Copy  Ctrl+C", then "Delete...  Delete".
-    fn row_context_menu(&mut self, response: &egui::Response, at: &dyn Fn(egui::Pos2) -> Option<Row>) {
-        let menu_row = self.explorer.grid.menu_row_of(response, at);
-        let p = self.palette.clone();
-        if let Some(act) = row_popup(response, &p, menu_row, |row| self.row_menu(row)) {
-            act(self, &response.ctx);
-        }
-    }
-
-    /// The row menu of `row`.
+    /// The menu of `row` ([`App::row_menus`]). On a selected row it acts on
+    /// the selection; on another it acts on that row and leaves the
+    /// selection as it is, so that "Compare with run 9412" (a run of the
+    /// shown run's airfoil that is not shown) can add it: "Load settings
+    /// Enter", "Compare with run 9412", "Align", "Copy  Ctrl+C", then
+    /// "Delete...  Delete".
     fn row_menu(&mut self, row: Row) -> Menu<Act> {
         let busy = self.fitting().then(crate::app::busy);
         let in_selection = self.projects.selected.contains(&row);
@@ -2135,10 +2126,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn table_asked(&mut self, ui: &mut Ui, p: &Palette, grid: egui::Id, drawn: &RowsDrawn<Row>, table: &Rc<Table>, menu: Option<Option<Row>>, all: bool) {
         let order = &table.order;
-        // A right-click on a row: the row menu.
-        for response in &drawn.responses {
-            self.row_context_menu(response, &|q| drawn.row_at(q).map(|i| order[i]));
-        }
+        self.row_menus(drawn, order, |app| &mut app.explorer.grid, Self::row_menu);
         self.folders_menu(ui, p, grid.with("folders_menu"), menu);
         LOG.hold_focus(ui, drawn.clicked.is_some() || drawn.toggle.is_some() || all);
         if let Some((row, open)) = drawn.toggle {
