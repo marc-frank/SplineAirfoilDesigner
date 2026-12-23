@@ -1702,9 +1702,10 @@ tool and spend no new tokens: the radar chart is its one bold element.
   secondary button comes first, Update mix or Add to project, over Show
   in project, and the line says "This mix differs from run 7 as the
   project has it".
-- **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
-  helper for both): the sheet over the list of the mixes, the rule between them, its
-  height, folding and Ctrl+Shift+E the log's. No report column.
+- **The body** is Fitting's (`App::view_body`, `sheet_title` and
+  `sheet_plots` in `sheet.rs`, one of each for both views): the sheet over
+  the list of the mixes, the rule between them, its height, folding and
+  Ctrl+Shift+E the log's. No report column.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
   fit whole ("Differs from run 7, 2 airfoils" where the project changed

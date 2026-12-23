@@ -12,9 +12,10 @@ use spline_airfoil_designer::models::ToleranceMetric;
 
 use crate::app::{App, Command, WorstZoom};
 use crate::menu::{self, Menu};
+use crate::mixing::Mode;
 use crate::plots::{MainPlot, ProfileFacts, Swatch, WorstPoint};
 use crate::runs::Attention;
-use crate::trace::{Channel, Corridor, Probe, State, Trace, TraceFacts};
+use crate::trace::{Channel, Corridor, Probe, ProbeSelection, State, Trace, TraceFacts};
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
@@ -77,9 +78,8 @@ fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
 }
 
 /// The profile, the legend strip under it and, where it has `channels`, the
-/// trace at the bottom of `below`, the sheet under its title row, of either
-/// view.
-pub(crate) fn profile_rects(below: Rect, channels: &[(Channel, f32)], regions: &mut Regions) -> (Rect, Rect, Option<Rect>) {
+/// trace at the bottom of `below`, the sheet under its title row.
+fn profile_rects(below: Rect, channels: &[(Channel, f32)], regions: &mut Regions) -> (Rect, Rect, Option<Rect>) {
     let strip = size::BAR_HEIGHT.min(below.height());
     let trace = crate::trace::height(channels);
     let profile = below.with_max_y(below.bottom() - strip - trace);
@@ -87,24 +87,6 @@ pub(crate) fn profile_rects(below: Rect, channels: &[(Channel, f32)], regions: &
     regions.profile = profile;
     regions.legend = legend;
     (profile, legend, (trace > 0.0).then(|| below.with_min_y(legend.bottom())))
-}
-
-/// A view's profile in `rect`, with its probe's ring: the pointer on a data
-/// point or the curve moves the probe, a click there pins it (in Fitting it
-/// also selects the point in the Points tab).
-pub(crate) fn show_profile(ui: &mut Ui, p: &Palette, rect: Rect, (plot, probe, trace): (&mut MainPlot, &mut Probe, &Trace), zoom_ms: u64, facts: &ProfileFacts) {
-    let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("profile").max_rect(rect).layout(Layout::top_down(Align::Min)));
-    inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let at = probe.shown().filter(|i| *i < plot.data_len());
-    plot.probe = at.map(|i| plot.point_of(i));
-    plot.probe_pinned = at.is_some() && at == probe.pinned();
-    plot.show(&mut inside, p, zoom_ms, facts);
-    if let Some(i) = plot.drawn.probe_hover {
-        probe.hovered(i);
-    }
-    if plot.drawn.probe_clicked {
-        probe.choose(plot.drawn.probe_hover.map(|i| (i, trace.station_of(i, plot))));
-    }
 }
 
 /// The width of an empty sheet's invitation in `rect`.
@@ -255,67 +237,93 @@ impl App {
     /// The body: the sheet over the log, or the sheet alone while the log
     /// is hidden (Ctrl+Shift+E).
     pub fn body(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
+        // Hidden, the log follows no run into view.
+        if !self.explorer_visible {
+            self.explorer.follow.frame_done(false);
+        }
+        let pinned = self.probe.pinned();
+        let log = |app: &mut Self, ui: &mut Ui, log: Rect| {
+            let _s = crate::perf::span("log");
+            app.log_band(ui, log);
+        };
+        let selection = self.view_body(ui, log, |app, ui, rect, regions| {
+            // A press outside the table gives up its clipboard shortcuts
+            // even if the Points tab is folded away.
+            if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !app.explorer.points_rect.contains(q))) {
+                app.explorer.points_have_keys = false;
+            }
+            app.explorer.points_rect = Rect::NOTHING;
+            app.sheet(ui, rect, regions);
+            if !app.main_plot.has_data() && app.explorer.point_selection.is_some() {
+                app.probe.choose(None);
+            }
+        });
+        match selection {
+            Some(ProbeSelection::Point(i)) => self.pick_point(i, self.regions.report.is_some()),
+            Some(ProbeSelection::Clear) => {
+                self.explorer.point_selection = None;
+                self.explorer.points_scroll_to = None;
+                self.explorer.points_have_keys = false;
+            }
+            None => {
+                // A remap selects the new row without taking the keys
+                // from the log or changing which tab is open.
+                if let Some(i) = self.probe.pinned().filter(|_| self.point_kind == 0) {
+                    if self.explorer.point_selection.is_none_or(|(_, (end, _))| Some(i) != pinned && end != i) {
+                        self.select_point_row(i);
+                    }
+                }
+            }
+        }
+        self.point_keys(ui);
+    }
+
+    /// The body of either view: the `sheet` over the `table`
+    /// ([`Self::split_body`]), then the probe of its plots. The point chosen
+    /// on them, for the view to select.
+    pub(crate) fn view_body(&mut self, ui: &mut Ui, table: impl FnOnce(&mut Self, &mut Ui, Rect), sheet: impl FnOnce(&mut Self, &mut Ui, Rect, &mut Regions)) -> Option<ProbeSelection> {
+        let frame = egui::Frame::new().fill(self.palette.frame);
+        let shown = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let body = ui.max_rect();
-            let window = ui.ctx().content_rect().width();
             let mut regions = Regions { body, ..Default::default() };
             self.convergence_seen = None;
             // The log says again which row is under the pointer.
             self.explorer.grid.hovered_row = None;
-            // Hidden, the log follows no run into view.
-            if !self.explorer_visible {
-                self.explorer.follow.frame_done(false);
-            }
-            let sheet = self.split_body(ui, body, &mut regions, |app, ui, log| {
-                let _s = crate::perf::span("log");
-                app.log_band(ui, log);
-            });
-            // A press outside the table gives up its clipboard shortcuts
-            // even if the Points tab is folded away.
-            if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !self.explorer.points_rect.contains(q))) {
-                self.explorer.points_have_keys = false;
-            }
-            self.explorer.points_rect = Rect::NOTHING;
-            let (pinned, hover) = (self.probe.pinned(), self.probe.hover);
+            let rect = self.split_body(ui, body, &mut regions, table);
+            let (_, _, probe) = self.on_sheet();
+            let probed = (probe.pinned(), probe.hover);
             {
                 let _s = crate::perf::span("sheet");
-                self.sheet(ui, sheet, window, &mut regions);
+                sheet(self, ui, rect, &mut regions);
             }
             self.regions = regions;
-            self.probe.settle();
+            let fitting = self.mode == Mode::Fitting && self.fitting();
+            let (trace, plot, probe) = self.on_sheet();
+            probe.settle();
             // Resolve a pin by station before checking its index. The
             // next outline may have fewer points, even with no trace open.
-            if self.probe.pinned().is_some() && regions.trace.is_none() && self.main_plot.has_data() {
-                let fitting = self.fitting();
-                self.trace.measure(ui, &mut self.main_plot, &mut self.probe, fitting, false);
+            if probe.pinned().is_some() && regions.trace.is_none() && plot.has_data() {
+                trace.measure(ui, plot, probe, fitting, false);
             }
-            if !self.main_plot.has_data() && (self.probe.pinned().is_some() || self.explorer.point_selection.is_some()) {
-                self.probe.choose(None);
+            if !plot.has_data() && probe.pinned().is_some() {
+                probe.choose(None);
             }
-            let selection = self.probe.take_selection();
-            if selection.is_some() || self.probe.hover != hover || self.probe.pinned() != pinned {
+            let selection = probe.take_selection();
+            if selection.is_some() || probed != (probe.pinned(), probe.hover) {
                 ui.ctx().request_repaint();
             }
-            match selection {
-                Some(crate::trace::ProbeSelection::Point(i)) => self.pick_point(i, regions.report.is_some()),
-                Some(crate::trace::ProbeSelection::Clear) => {
-                    self.explorer.point_selection = None;
-                    self.explorer.points_scroll_to = None;
-                    self.explorer.points_have_keys = false;
-                }
-                None => {
-                    // A remap selects the new row without taking the keys
-                    // from the log or changing which tab is open.
-                    if let Some(i) = self.probe.pinned().filter(|_| self.point_kind == 0) {
-                        if self.explorer.point_selection.is_none_or(|(_, (end, _))| Some(i) != pinned && end != i) {
-                            self.select_point_row(i);
-                        }
-                    }
-                }
-            }
-            self.point_keys(ui);
+            selection
         });
+        shown.inner
+    }
+
+    /// The trace, the profile and their probe on the sheet: the shown run's,
+    /// in Mixing the mix's.
+    fn on_sheet(&mut self) -> (&mut Trace, &mut MainPlot, &mut Probe) {
+        match self.mode {
+            Mode::Fitting => (&mut self.trace, &mut self.main_plot, &mut self.probe),
+            Mode::Mixing => (&mut self.mix_view.trace, &mut self.mix_view.plot, &mut self.mix_view.probe),
+        }
     }
 
     /// The body split as both views split it: the sheet over the table
@@ -325,7 +333,7 @@ impl App {
     /// folds to its title row; a double-click gives the default back). The
     /// sheet's room; the body's whole while the table is hidden
     /// (Ctrl+Shift+E).
-    pub(crate) fn split_body(&mut self, ui: &mut Ui, body: Rect, regions: &mut Regions, table: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Rect {
+    fn split_body(&mut self, ui: &mut Ui, body: Rect, regions: &mut Regions, table: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Rect {
         if !self.explorer_visible {
             return body;
         }
@@ -387,7 +395,7 @@ impl App {
     /// is kept, and its room is the profile's. In Mixing, whose mix has no
     /// deviation, only with the curvature on.
     pub(crate) fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
-        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        let mixing = self.mode == Mode::Mixing;
         let none = self.trace_folded || (mixing && !self.trace.is_on(Channel::Curvature));
         let wanted = if none { vec![] } else { self.trace.wanted() };
         let shown = mixing || self.airfoil().is_some() || self.main_plot.has_data();
@@ -405,7 +413,7 @@ impl App {
     /// so the trace and all around it stay where they are from run to run,
     /// and from Fitting to Mixing.
     pub(crate) fn drawn_channels(&self, channels: Vec<(Channel, f32)>) -> Vec<(Channel, f32)> {
-        let of_mix = self.mode == crate::mixing::Mode::Mixing || self.shows_mix();
+        let of_mix = self.mode == Mode::Mixing || self.shows_mix();
         if channels.is_empty() || !of_mix || !self.trace.is_on(Channel::Curvature) {
             return channels;
         }
@@ -442,7 +450,7 @@ impl App {
 
     /// The sheet in `rect`: the report column at its right when it leaves
     /// the profile 640, else its tabs in the title row.
-    fn sheet(&mut self, ui: &mut Ui, rect: Rect, window: f32, regions: &mut Regions) {
+    fn sheet(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions) {
         let p = self.palette.clone();
         regions.sheet = rect;
         // The runs compared with the shown one, drawn in ink while their
@@ -453,7 +461,8 @@ impl App {
         self.main_plot.of_mix = self.shows_mix();
         drop(compared_span);
         self.explorer.hovered_on_plot = None;
-        let fits = self.report_column_width(rect.width(), window);
+        self.main_plot.notice = None;
+        let fits = self.report_column_width(rect.width(), ui.ctx().content_rect().width());
         regions.column_fits = fits.is_some();
         let column = fits.filter(|_| self.report_column);
         let left = if let Some(width) = column {
@@ -469,35 +478,18 @@ impl App {
         } else {
             rect
         };
-        let title = Rect::from_min_size(left.min, egui::vec2(left.width(), size::BAR_HEIGHT.min(left.height())));
-        regions.title = title;
-        let (channels, sized) = self.sheet_trace(rect.height(), regions);
+        let channels = self.sheet_trace(rect.height(), regions);
         // A tab that is gone shows the profile.
-        if column.is_some() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
+        let report_tab = matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS);
+        if column.is_some() && report_tab {
             self.sheet_tab = TAB_PROFILE;
         }
-        let title_span = crate::perf::span("title_row");
-        self.title_row(ui, title, column.is_none(), fits.is_some(), regions.trace_tab);
-        drop(title_span);
-        ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-        let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
-        if below.height() < 1.0 {
-            // Nothing drawn that F6 could give the keys to.
-            self.main_plot.not_drawn();
-            self.trace.hide();
-            return;
-        }
+        let trace_tab = regions.trace_tab;
+        let Some(below) = self.sheet_title(ui, left, regions, |app, ui, title| app.title_row(ui, title, column.is_none(), fits.is_some(), trace_tab)) else { return };
         // Folded, the title row's tabs choose what the sheet shows.
-        if column.is_none() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
+        if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.trace.hide();
             self.report_tab_content(ui, below);
-            return;
-        }
-        if self.sheet_tab == TAB_TRACE {
-            let tolerance = self.profile_tolerance();
-            let facts = self.profile_facts(tolerance);
-            let facts = self.trace_facts(facts);
-            self.trace_tab(ui, below, facts, regions);
             return;
         }
         // Nothing loaded: the invitation in place of the profile and its
@@ -508,49 +500,114 @@ impl App {
             regions.drop_said = self.invitation(ui, below) && self.drop_said.is_some();
             return;
         }
-        let (profile, legend, trace) = profile_rects(below, &channels, regions);
         let facts_span = crate::perf::span("profile_facts");
         let tolerance = self.profile_tolerance();
+        self.main_plot.set_tolerance(tolerance);
         let facts = self.profile_facts(tolerance);
         drop(facts_span);
-        self.main_plot.notice = None;
-        if profile.height() > 1.0 {
-            self.main_plot.set_tolerance(tolerance);
-            ui.painter().rect_filled(profile, 0.0, p.sheet);
-            // The report column folded, its notice floats over the
-            // profile's top-left margin, never pushing the plot: the plot
-            // keeps its band clear above the airfoil.
-            if column.is_none() {
-                regions.notice = self.floating_notice(ui, profile);
-                self.main_plot.notice = regions.notice;
-            }
-            let profile_span = crate::perf::span("profile");
-            show_profile(ui, &p, profile, (&mut self.main_plot, &mut self.probe, &self.trace), self.zoom_ms, &facts);
-            drop(profile_span);
-            let drawn = &self.main_plot.drawn;
-            self.compared_under_pointer(drawn.compared_hover, drawn.compared_clicked);
-            // A click on the worst point's target, or on the triangle that
-            // points to it, goes there as Z does.
-            if self.main_plot.drawn.worst_clicked {
-                self.go_to_worst();
-            }
+        self.sheet_plots(ui, below, rect.height(), channels, facts, Self::trace_facts, regions);
+    }
+
+    /// The title row of the sheet in `rect`, of either view, as `title_row`
+    /// draws it, and the rule under it. The room below them; none where the
+    /// sheet is folded to its title row.
+    pub(crate) fn sheet_title(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions, title_row: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Option<Rect> {
+        let title = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
+        regions.title = title;
+        {
+            let _s = crate::perf::span("title_row");
+            title_row(self, ui, title);
         }
-        ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
-        let legend_span = crate::perf::span("legend");
-        let missed = facts.worst.as_ref().is_some_and(|w| w.beyond);
-        self.legend_strip(ui, legend, false, missed);
-        drop(legend_span);
+        ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, self.palette.rule));
+        let below = rect.with_min_y(title.bottom());
+        if below.height() < 1.0 {
+            // Nothing drawn that F6 could give the keys to.
+            let (trace, plot, _) = self.on_sheet();
+            plot.not_drawn();
+            trace.hide();
+            return None;
+        }
+        Some(below)
+    }
+
+    /// The plots of a sheet `sheet` tall, of either view, in `below` its
+    /// title row: the trace alone as its tab, else the profile over the
+    /// legend strip and, where it has `channels` ([`Self::sheet_trace`]),
+    /// the trace. `trace_facts`: what the trace shows, of the profile's
+    /// `facts`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sheet_plots(
+        &mut self,
+        ui: &mut Ui,
+        below: Rect,
+        sheet: f32,
+        (channels, sized): (Vec<(Channel, f32)>, usize),
+        facts: ProfileFacts,
+        trace_facts: impl FnOnce(&mut Self, ProfileFacts) -> TraceFacts,
+        regions: &mut Regions,
+    ) {
+        if self.sheet_tab == TAB_TRACE {
+            let facts = trace_facts(self, facts);
+            return self.trace_tab(ui, below, facts, regions);
+        }
+        let (profile, legend, trace) = profile_rects(below, &channels, regions);
+        if profile.height() > 1.0 {
+            self.show_profile(ui, profile, &facts, regions);
+        }
+        ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, self.palette.rule));
+        {
+            let _s = crate::perf::span("legend");
+            self.legend_strip(ui, legend, facts.worst.as_ref().is_some_and(|w| w.beyond));
+        }
         if let Some(trace) = trace {
-            let facts = self.trace_facts(facts);
-            self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
+            let facts = trace_facts(self, facts);
+            self.trace_under(ui, trace, (&channels, sized), facts, sheet, regions);
         } else {
-            self.trace.hide();
+            self.on_sheet().0.hide();
+        }
+    }
+
+    /// The profile of either view in `rect`, with its probe's ring: the
+    /// pointer on a data point or the curve moves the probe, a click there
+    /// pins it (in Fitting it also selects the point in the Points tab).
+    fn show_profile(&mut self, ui: &mut Ui, rect: Rect, facts: &ProfileFacts, regions: &mut Regions) {
+        let p = self.palette.clone();
+        ui.painter().rect_filled(rect, 0.0, p.sheet);
+        // The report column folded, its notice floats over the profile's
+        // top-left margin, never pushing the plot: the plot keeps its band
+        // clear above the airfoil.
+        if self.mode == Mode::Fitting && regions.report.is_none() {
+            regions.notice = self.floating_notice(ui, rect);
+            self.main_plot.notice = regions.notice;
+        }
+        let span = crate::perf::span("profile");
+        let zoom_ms = self.zoom_ms;
+        let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("profile").max_rect(rect).layout(Layout::top_down(Align::Min)));
+        inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let (trace, plot, probe) = self.on_sheet();
+        let at = probe.shown().filter(|i| *i < plot.data_len());
+        plot.probe = at.map(|i| plot.point_of(i));
+        plot.probe_pinned = at.is_some() && at == probe.pinned();
+        plot.show(&mut inside, &p, zoom_ms, facts);
+        if let Some(i) = plot.drawn.probe_hover {
+            probe.hovered(i);
+        }
+        if plot.drawn.probe_clicked {
+            probe.choose(plot.drawn.probe_hover.map(|i| (i, trace.station_of(i, plot))));
+        }
+        let (hover, clicked, worst) = (plot.drawn.compared_hover, plot.drawn.compared_clicked, plot.drawn.worst_clicked);
+        drop(span);
+        self.compared_under_pointer(hover, clicked);
+        // A click on the worst point's target, or on the triangle that
+        // points to it, goes there as Z does.
+        if worst {
+            self.go_to_worst();
         }
     }
 
     /// The trace's tab, in `below` the title row, of either view: its
     /// channels share all of its height down to the axis row.
-    pub(crate) fn trace_tab(&mut self, ui: &mut Ui, below: Rect, facts: TraceFacts, regions: &mut Regions) {
+    fn trace_tab(&mut self, ui: &mut Ui, below: Rect, facts: TraceFacts, regions: &mut Regions) {
         let p = self.palette.clone();
         let wanted = self.trace.wanted();
         let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).floor().max(0.0);
@@ -568,7 +625,7 @@ impl App {
     /// The trace in `rect` under the legend strip, of either view, in a
     /// sheet `sheet` tall: its `channels` as drawn, and the rule above it
     /// that sets the height of as many as there are room for.
-    pub(crate) fn trace_under(&mut self, ui: &mut Ui, rect: Rect, (channels, sized): (&[(Channel, f32)], usize), facts: TraceFacts, sheet: f32, regions: &mut Regions) {
+    fn trace_under(&mut self, ui: &mut Ui, rect: Rect, (channels, sized): (&[(Channel, f32)], usize), facts: TraceFacts, sheet: f32, regions: &mut Regions) {
         regions.trace = Some(rect);
         {
             let _s = crate::perf::span("trace");
@@ -630,11 +687,9 @@ impl App {
         facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.column_popup_open() || crate::dialogs::legend_popover_open(ui.ctx());
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let (trace, plot, probe) = match self.mode {
-            crate::mixing::Mode::Fitting => (&mut self.trace, &mut self.main_plot, &mut self.probe),
-            crate::mixing::Mode::Mixing => (&mut self.mix_view.trace, &mut self.mix_view.plot, &mut self.mix_view.probe),
-        };
-        let show_place = trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, self.zoom_ms);
+        let zoom_ms = self.zoom_ms;
+        let (trace, plot, probe) = self.on_sheet();
+        let show_place = trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, zoom_ms);
         let (hover, clicked) = (trace.drawn.compared_hover, trace.drawn.compared_clicked);
         self.compared_under_pointer(hover, clicked);
         show_place
@@ -643,11 +698,11 @@ impl App {
     /// A compared run's line under the pointer, on the profile or in the
     /// trace: its row in the log is outlined (in Mixing the source's row and
     /// spoke are lit); a click shows it.
-    pub(crate) fn compared_under_pointer(&mut self, hover: Option<usize>, clicked: Option<usize>) {
+    fn compared_under_pointer(&mut self, hover: Option<usize>, clicked: Option<usize>) {
         let Some(k) = hover else { return };
         match self.mode {
-            crate::mixing::Mode::Fitting => self.explorer.hovered_on_plot = self.comparing.rows.get(k).map(|(r, _)| *r),
-            crate::mixing::Mode::Mixing => self.mix_view.hover_now = self.mix_active().get(k).map(|&(i, _)| self.mix.chosen[i].airfoil),
+            Mode::Fitting => self.explorer.hovered_on_plot = self.comparing.rows.get(k).map(|(r, _)| *r),
+            Mode::Mixing => self.mix_view.hover_now = self.mix_active().get(k).map(|&(i, _)| self.mix.chosen[i].airfoil),
         }
         if let Some(k) = clicked {
             self.show_compared(k);
@@ -886,15 +941,16 @@ impl App {
     /// name; where the names do not all fit, every toggle shows its swatch
     /// alone, its name in its tooltip (never a mix, never a second row).
     /// At its right end, while View > Trace has a channel on, the chevron
-    /// that folds the trace under it and unfolds it again. `mixing`: the
-    /// Mixing view's strip, the same toggles on the mix's profile (their
+    /// that folds the trace under it and unfolds it again. In Mixing it has
+    /// the same toggles on the mix's profile (their
     /// choices shared with Fitting's) but Deviation, which a mix has no
     /// data points for, with one that shows the airfoils mixed in its
     /// place; its trace is there with the curvature on. Fitting's strip of
     /// a stored mix has no Deviation either, the others staying as they are.
     /// `missed`: the run shown misses its tolerance, which Deviation's
     /// swatch shows.
-    pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool, missed: bool) {
+    fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, missed: bool) {
+        let mixing = self.mode == Mode::Mixing;
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
