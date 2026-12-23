@@ -16401,6 +16401,45 @@ pub(crate) fn hover_at(h: &mut Harness<'static, App>, at: egui::Pos2) {
     h.run_steps(2);
 }
 
+/// A compared run is drawn on the points on screen however either run is
+/// aligned: of two runs of an airfoil in millimetres, one aligned to its
+/// curve and one as read, each compared with the other lies as far from the
+/// points as its own report says, in the chords of the run shown.
+#[test]
+fn a_compared_run_lies_on_the_points_however_either_is_aligned() {
+    use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::AlignTo;
+    let mut h = harness();
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().store.set_bool("load/align", false);
+    h.state_mut().paste_text(&drawn_naca(250.0, 12.0, (40.0, -15.0), 3));
+    load_offered(&mut h);
+    for count in [8, 12] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().align_shown_to_curve();
+    h.run_steps(3);
+    let aligned: Vec<_> = h.state().projects.runs().iter().map(|r| r.aligned_to()).collect();
+    assert_eq!(aligned, [None, Some(AlignTo::Curve)]);
+    let order = h.state_mut().table().order.clone();
+    for (shown, other, length) in [(1, 2, 250.0), (2, 1, 1.0)] {
+        h.state_mut().click_run(Row::Run(shown), &order, egui::Modifiers::NONE);
+        h.state_mut().click_run(Row::Run(other), &order, egui::Modifiers::COMMAND);
+        h.run_steps(4);
+        let app = h.state();
+        assert_eq!(app.shown_run(), Some(shown));
+        let [compared] = &app.main_plot.compared[..] else { panic!("one run is compared") };
+        let chord = Chord::of(app.main_plot.data()).unwrap().length();
+        assert!((chord / length - 1.0).abs() < 1e-3, "run {shown} is shown at a chord of {chord}");
+        let report = app.projects.run(other).unwrap().result.report.clone().unwrap();
+        let farthest = compared.deviation.iter().fold(0.0f64, |m, d| m.max(d.abs())) / chord;
+        assert!((farthest / report.max_deviation - 1.0).abs() < 1e-3, "run {other} under run {shown}: {farthest:e}, {:e}", report.max_deviation);
+    }
+}
+
 /// Phase 9: the selected runs of the shown run's airfoil are compared
 /// with it: phantom curves on the profile and lines in the trace (at most
 /// three, the nearest in the log), the title row and the report naming
