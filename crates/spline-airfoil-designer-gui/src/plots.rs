@@ -2891,15 +2891,23 @@ impl Swatch {
 }
 
 /// `text` in the middle of `rect`, wrapped `margin` inside it, every line
-/// centred.
-pub fn centred_hint(painter: &egui::Painter, rect: Rect, text: &str, color: Color32, margin: f32) {
+/// centred; cut at `clip`, and named for a screen reader (and the tests)
+/// where it is in view.
+pub fn centred_hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: Color32, margin: f32) {
+    let painter = ui.painter_at(clip);
     let font = egui::FontId::proportional(typeface::BASE);
     let mut job = egui::text::LayoutJob::simple(text.to_string(), font, color, (rect.width() - 2.0 * margin).max(60.0));
     job.halign = egui::Align::Center;
     let galley = painter.layout_job(job);
+    let at = Rect::from_center_size(rect.center(), galley.size());
     // With centred lines the galley's x origin is its middle.
-    let at = egui::pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
-    painter.galley(at, galley, color);
+    painter.galley(at.center_top(), galley, color);
+    let shown = at.intersect(painter.clip_rect());
+    if shown.is_positive() {
+        // By its place: two channels of the trace can say the same.
+        let id = ui.scope_id().with(("hint", at.top() as i32));
+        ui.interact(shown, id, egui::Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    }
 }
 
 /// The convergence plot.
@@ -2982,8 +2990,7 @@ impl LossPlot {
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, hint: &str) {
         if self.is_empty() {
             let response = ui.allocate_rect(ui.max_rect(), egui::Sense::hover());
-            centred_hint(ui.painter(), response.rect, hint, p.pencil, size::INSET);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));
+            centred_hint(ui, response.rect, response.rect, hint, p.pencil, size::INSET);
             return;
         }
         let axes = self.axes();

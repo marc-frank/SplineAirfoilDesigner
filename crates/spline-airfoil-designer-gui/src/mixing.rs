@@ -2540,8 +2540,9 @@ impl App {
             }
             let note = self.mix_failed().unwrap_or_else(|| i18n::t("mixing-facts-none"));
             let galley = crate::sidebar::wrapped(ui, &note, head.control.right() - head.label.left(), size::PLAN_LINES, p.pencil);
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
             ui.painter().galley(egui::pos2(head.label.left(), rect.top()), galley, p.pencil);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &note));
             ui.add_space(size::INSET);
             return;
         };

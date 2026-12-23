@@ -21,7 +21,7 @@ use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::grid::{
-    self, english_cells, hint, row_popup, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
+    self, english_cells, row_popup, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
 };
 use crate::runs::{
     alignment, run_attention, search_attention, Attention, Cell, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
@@ -1360,7 +1360,7 @@ impl App {
             self.log_chart(&mut inside, below, &table, empty);
         } else if self.projects.file.is_none() {
             ui.painter().rect_filled(below, 0.0, p.sheet);
-            hint(ui, below, below, &Empty::NoProject.text(), p.pencil);
+            crate::plots::centred_hint(ui, below, below, &Empty::NoProject.text(), p.pencil, size::INSET);
             LOG.hold_focus(&inside, false);
         } else {
             let cells = if self.explorer.grid.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };

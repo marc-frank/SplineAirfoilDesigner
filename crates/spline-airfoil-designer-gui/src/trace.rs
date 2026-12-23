@@ -1388,16 +1388,16 @@ impl Trace {
                     lines.push(TitleLine::new(at.right() + size::LABEL_GAP, x1));
                     let line = lines.last_mut().unwrap();
                     if failed {
-                        message(&painter, p, area, failed_line(), &mut drawn);
+                        message(ui, p, area, failed_line(), &mut drawn);
                         continue;
                     }
                     if measured.data_only && !fitting {
                         let line = if facts.has_runs { crate::i18n::s("plots-trace-no-run") } else { not_fitted() };
-                        message(&painter, p, area, line, &mut drawn);
+                        message(ui, p, area, line, &mut drawn);
                         continue;
                     }
                     if facts.of_mix {
-                        message(&painter, p, area, mix_line(), &mut drawn);
+                        message(ui, p, area, mix_line(), &mut drawn);
                         continue;
                     }
                     if junctions && chips == channel {
@@ -1432,7 +1432,7 @@ impl Trace {
                         drawn.compressed = Some(at);
                     }
                     if failed {
-                        message(&painter, p, area, failed_line(), &mut drawn);
+                        message(ui, p, area, failed_line(), &mut drawn);
                         continue;
                     }
                     let dots = measured.data_only || (self.data_curvature && quantity == 0);
@@ -2031,8 +2031,8 @@ fn paint_chips(
 }
 
 /// A channel's one line, in its middle.
-fn message(painter: &egui::Painter, p: &Palette, area: Rect, text: &str, drawn: &mut Drawn) {
-    crate::plots::centred_hint(painter, area, text, p.pencil, size::CONTROL_GAP);
+fn message(ui: &Ui, p: &Palette, area: Rect, text: &str, drawn: &mut Drawn) {
+    crate::plots::centred_hint(ui, area, area, text, p.pencil, size::CONTROL_GAP);
     drawn.messages.push(text.into());
 }
 

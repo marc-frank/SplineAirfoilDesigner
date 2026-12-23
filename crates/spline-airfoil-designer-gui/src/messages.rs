@@ -298,9 +298,8 @@ impl App {
                 let errors_only = self.messages.errors_only;
                 if self.messages.shown(errors_only).next().is_none() {
                     let hint = nothing_listed(errors_only);
-                    let (rect, response) = ui.allocate_exact_size(list.size(), Sense::hover());
-                    crate::plots::centred_hint(ui.painter(), rect, hint, p.pencil, size::INSET);
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));
+                    let (rect, _) = ui.allocate_exact_size(list.size(), Sense::hover());
+                    crate::plots::centred_hint(ui, rect, rect, hint, p.pencil, size::INSET);
                     return;
                 }
                 let time_width = crate::fonts::layout_width(ui, "00:00:00", &egui::FontId::proportional(typeface::BASE));

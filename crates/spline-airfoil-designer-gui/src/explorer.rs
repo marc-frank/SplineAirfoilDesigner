@@ -1879,7 +1879,7 @@ impl App {
         let radius = egui::CornerRadius::ZERO;
         ui.painter().rect_filled(rect, radius, p.sheet);
         if table.len() == 0 {
-            crate::plots::centred_hint(ui.painter(), rect, table.hint, p.pencil, size::INSET);
+            crate::plots::centred_hint(ui, rect, rect, table.hint, p.pencil, size::INSET);
         } else {
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
