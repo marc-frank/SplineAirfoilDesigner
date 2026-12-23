@@ -1,11 +1,12 @@
-//! What an evaluation of a curve allocates. The shape of an airfoil takes
-//! some 16,000 evaluations and a library's chords millions, so an
-//! allocation more in each is most of their time.
+//! What an evaluation of a curve allocates, and how many evaluations the
+//! measures take, counted by what they allocate: evaluating a curve with
+//! its derivatives allocates the list it returns.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use bspline_varpro::{BSpline, Vec2};
+use bspline_varpro::airfoil::{thickness_and_camber, Naca4};
+use bspline_varpro::{fit, BSpline, FitOptions, Silent, Vec2};
 
 /// The system's allocator, counting the allocations of each thread.
 struct Counting;
@@ -34,6 +35,12 @@ fn allocations<R>(f: impl FnOnce() -> R) -> usize {
     COUNT.get() - before
 }
 
+/// NACA 2412 with `per_side` points a side, cut at the nose.
+fn naca(per_side: usize) -> Vec<Vec<Vec2>> {
+    let points = Naca4::new("2412", true).unwrap().points(per_side);
+    vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()]
+}
+
 /// A point or one derivative of a curve allocates nothing, and the
 /// derivatives up to an order only the list they are returned in, at the
 /// degrees and orders an airfoil's curves are measured with.
@@ -51,4 +58,13 @@ fn an_evaluation_allocates_only_what_it_returns() {
             }
         }
     }
+}
+
+/// The shape is measured with some 1,300 evaluations. (It took 8,400, most
+/// of them for a table of the arc length only to space 8,000 points.)
+#[test]
+fn the_shape_takes_few_evaluations() {
+    let curves = fit(&naca(81), &[10, 10], 5, &FitOptions::default(), &mut Silent).unwrap().curves();
+    let taken = allocations(|| thickness_and_camber(&curves).unwrap());
+    assert!(taken < 3000, "{taken}");
 }

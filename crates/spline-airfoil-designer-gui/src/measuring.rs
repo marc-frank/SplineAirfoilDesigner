@@ -13,9 +13,9 @@
 //! measured once the project is open (from its third frame, so its first
 //! are drawn as fast as without), without holding the window: first the
 //! curvature measures of every run that lacks them or has older ones (a few
-//! milliseconds a run), then the shapes (some 15). Each pass's measures go
+//! milliseconds a run), then the shapes (some 0.5). Each pass's measures go
 //! into the project when the pass ends, and every few seconds during the
-//! long one, so the log is rebuilt a few times at most. They do not make
+//! second, so the log is rebuilt a few times at most. They do not make
 //! the project unsaved: a save keeps them, else the next opening measures
 //! them again. The report of a run shown meanwhile measures what it lacks
 //! itself (crate::report).
@@ -48,7 +48,7 @@ use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::{FitResult, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run};
 
-/// How often the long pass gives what it measured so far to the project.
+/// How often the second pass gives what it measured so far to the project.
 const DELIVER_EVERY: Duration = Duration::from_secs(5);
 
 /// How many frames the window draws before the measuring begins: the

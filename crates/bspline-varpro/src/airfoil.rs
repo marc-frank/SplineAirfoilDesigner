@@ -12,7 +12,7 @@ use crate::basis::linspace;
 use crate::chain::{largest_extent, locate};
 use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
-use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
+use crate::diagnostics::{span_grid, tangent_angle, TANGENT_CONTINUOUS};
 use crate::farthest::{climb, crossing, Outline, Spot};
 use crate::linalg::{median, CompleteOrthogonal};
 use crate::{bail, Result, Vec2};
@@ -960,10 +960,22 @@ pub struct Shape {
     pub max_camber_x: f64,
 }
 
+/// The largest `|y|`: its index, and the first and the last of the values
+/// beside it that are as large to within rounding ([`peak`]).
+fn top(y: &[f64]) -> (usize, usize, usize) {
+    let j = (0..y.len()).fold(0, |b, k| if y[k].abs() > y[b].abs() { k } else { b });
+    let level = |k: usize| y[k].abs() >= y[j].abs() - ROUNDING;
+    let (mut first, mut last) = (j, j);
+    while first > 0 && level(first - 1) {
+        first -= 1;
+    }
+    while last + 1 < y.len() && level(last + 1) {
+        last += 1;
+    }
+    (j, first, last)
+}
+
 /// `(x, y)` of the largest `|y|`, refined by a parabola through its neighbours.
-/// Of values read off straight lines between samples of a curve, the `x` have
-/// to be wider apart than the samples: three on two neighbouring lines have
-/// their parabola's top at the kink between the lines, not at the curve's.
 ///
 /// The parabola is written from the middle point, `y1 + B t + A t²` with
 /// `t = x - x1`: in the coefficients of `x` itself its value at the top is
@@ -978,15 +990,7 @@ pub struct Shape {
 /// level is the whole chord, so it is at the middle: the largest rounding
 /// noise placed it, and its sign, where it happened to be largest.
 fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
-    let j = (0..y.len()).fold(0, |b, k| if y[k].abs() > y[b].abs() { k } else { b });
-    let level = |k: usize| y[k].abs() >= y[j].abs() - ROUNDING;
-    let (mut first, mut last) = (j, j);
-    while first > 0 && level(first - 1) {
-        first -= 1;
-    }
-    while last + 1 < y.len() && level(last + 1) {
-        last += 1;
-    }
+    let (j, first, last) = top(y);
     if first < last {
         let value = if y[j].abs() <= ROUNDING { 0.0 } else { y[j] };
         return (0.5 * (x[first] + x[last]), value);
@@ -1009,73 +1013,126 @@ fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
 /// Thickness and camber along the chord line, as XFOIL measures them: the
 /// leading edge is [`leading_edge`], the point farthest from the
 /// trailing-edge midpoint, and the chord the line from it to that midpoint.
-/// The airfoil is moved, turned and scaled so the chord runs from (0, 0) to
-/// (1, 0), split into its two surfaces at the leading edge, and the surfaces,
-/// each as seen from the trailing edge, are compared at the same x. So the measures are those of the shape: the
-/// same however the airfoil is placed, turned or scaled, and whichever end
-/// its points are listed from.
+/// The airfoil is placed so the chord runs from (0, 0) to (1, 0)
+/// ([`Chord::place`]), split into its two surfaces at the leading edge, and
+/// the surfaces are compared at the same x. So the measures are those of
+/// the shape: the same however the airfoil is placed, turned or scaled, and
+/// whichever end its points are listed from.
+///
+/// A surface as a function of x is what is seen of it from the trailing
+/// edge: at each x its last crossing, from the leading edge on, of the
+/// station. Where a surface runs across the chord (a flat nose, whose points
+/// have x = 0 but for rounding) or back toward the leading edge (a nose that
+/// bulges on both sides of its middle), the stretch before is hidden. The
+/// crossing is told by 32 samples of every knot span, and found on the
+/// curve between the two samples beside it.
 pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
-    const SAMPLES: usize = 4000;
     const STATIONS: usize = 201;
-    // Of the peaks: about four samples apart ([`peak`]).
-    const PEAK_STATIONS: usize = SAMPLES / 4;
-    let Some(Chord { leading: le, trailing: te }) = Chord::of_curves(curves) else {
+    let farthest = (!curves.is_empty()).then(|| farthest(curves));
+    let Some((le, te, tie)) = farthest.and_then(|f| nose(curves, &f).map(|le| (le, f.te, f.tie))) else {
         bail!("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
     };
-    let chord = (te - le).norm();
-    // The chord's direction: x along it, y a quarter turn counterclockwise.
-    let along = (te - le) / chord;
-    // The leading edge is the resampled points' middle one, exactly.
-    let pts = resample(curves, SAMPLES)?;
-    let front = SAMPLES - 1;
-    let local: Vec<Vec2> = pts
-        .iter()
-        .map(|p| {
-            let d = p - le;
-            Vec2::new(d.dot(&along), cross(along, d)) / chord
-        })
-        .collect();
+    let chord = Chord { leading: le.point, trailing: te };
+    // What the leading edge's tops tie within: the corners of a flat nose
+    // are as far apart along the chord as rounding left them.
+    let level = tie / chord.length();
+    let curves: Vec<BSpline> =
+        curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c.clone() }).collect();
+    let nose = (le.section, le.parameter, Vec2::zeros());
+    let samples: Vec<(usize, f64, Vec2)> =
+        curves.iter().enumerate().flat_map(|(s, c)| span_grid(c, 32).into_iter().map(move |u| (s, u, c.point(u)))).collect();
     // The two surfaces, each from the leading edge to the trailing edge.
-    let (mut upper, mut lower): (Vec<Vec2>, Vec<Vec2>) = (local[..=front].iter().rev().copied().collect(), local[front..].to_vec());
-    if orientation(&local) < 0.0 {
-        std::mem::swap(&mut upper, &mut lower);
+    let (before, after) = samples.split_at(samples.partition_point(|&(s, u, _)| (s, u) < (nose.0, nose.1)));
+    let mut sides = [Side::new(&curves, level, [nose].into_iter().chain(before.iter().rev().copied())), Side::new(&curves, level, [nose].into_iter().chain(after.iter().copied()))];
+    if orientation(&samples.iter().map(|&(_, _, at)| at).collect::<Vec<_>>()) < 0.0 {
+        sides.swap(0, 1);
     }
-    // A surface as a function of x is what is seen of it from the trailing
-    // edge: a point counts only if every point after it is farther along
-    // the chord, by more than the rounding of x (a few units in the last
-    // place of the coordinates). Where a surface runs across the chord (a
-    // flat nose, whose points have x = 0 but for rounding) or back toward
-    // the leading edge (a nose that bulges on both sides of its middle),
-    // sorting the points by x mixed that stretch with the rest in the order
-    // of its rounding.
-    let level = 16.0 * f64::EPSILON * size(curves, te) / chord;
-    let seen = |side: Vec<Vec2>| {
-        let mut kept: Vec<Vec2> = Vec::with_capacity(side.len());
-        for p in side {
-            while kept.last().is_some_and(|q| q.x >= p.x - level) {
-                kept.pop();
-            }
-            kept.push(p);
-        }
-        (kept.iter().map(|p| p.x).collect::<Vec<_>>(), kept.iter().map(|p| p.y).collect::<Vec<_>>())
-    };
-    let (ux, uy) = seen(upper);
-    let (lx, ly) = seen(lower);
     let distributions = |xs: &[f64]| -> (Vec<f64>, Vec<f64>) {
         xs.iter()
             .map(|&x| {
-                let (yu, yl) = (interp(x, &ux, &uy), interp(x, &lx, &ly));
+                let (yu, yl) = (sides[0].at(x), sides[1].at(x));
                 (yu - yl, 0.5 * (yu + yl))
             })
             .unzip()
     };
-    let fine = cosine_spacing(PEAK_STATIONS);
-    let (fine_thickness, fine_camber) = distributions(&fine);
-    let (max_thickness_x, max_thickness) = peak(&fine, &fine_thickness);
-    let (max_camber_x, max_camber) = peak(&fine, &fine_camber);
     let stations = cosine_spacing(STATIONS);
     let (thickness, camber) = distributions(&stations);
-    Ok(Shape { stations, thickness, camber, chord, max_thickness, max_thickness_x, max_camber, max_camber_x })
+    // The peak of the stations, and twice again of 21 stations around it.
+    let largest = |of: &dyn Fn(&[f64]) -> Vec<f64>, values: &[f64]| {
+        let (mut x, mut y) = (stations.clone(), values.to_vec());
+        for _ in 0..2 {
+            let (_, first, last) = top(&y);
+            x = linspace(x[first.saturating_sub(1)], x[(last + 1).min(x.len() - 1)], 21);
+            y = of(&x);
+        }
+        peak(&x, &y)
+    };
+    let (max_thickness_x, max_thickness) = largest(&|x| distributions(x).0, &thickness);
+    let (max_camber_x, max_camber) = largest(&|x| distributions(x).1, &camber);
+    Ok(Shape { stations, thickness, camber, chord: chord.length(), max_thickness, max_thickness_x, max_camber, max_camber_x })
+}
+
+/// A surface of an airfoil whose chord runs from (0, 0) to (1, 0), as seen
+/// from the trailing edge ([`thickness_and_camber`]).
+struct Side<'a> {
+    curves: &'a [BSpline],
+    /// Samples from the leading edge to the trailing edge: the curve, the
+    /// parameter and the point.
+    samples: Vec<(usize, f64, Vec2)>,
+    /// The least x from each sample on.
+    least: Vec<f64>,
+    /// Places along the chord closer than this are the same.
+    level: f64,
+}
+
+impl<'a> Side<'a> {
+    fn new(curves: &'a [BSpline], level: f64, samples: impl Iterator<Item = (usize, f64, Vec2)>) -> Self {
+        let samples: Vec<_> = samples.collect();
+        let mut least: Vec<f64> = samples.iter().map(|(_, _, at)| at.x).collect();
+        for i in (1..least.len()).rev() {
+            least[i - 1] = least[i - 1].min(least[i]);
+        }
+        Side { curves, samples, least, level }
+    }
+
+    /// The surface's y at `x`, beyond its ends that of the end.
+    fn at(&self, x: f64) -> f64 {
+        // The last sample that is not past `x`: all after it are.
+        let i = self.least.partition_point(|&v| v <= x + self.level).saturating_sub(1);
+        let (s, a, from) = self.samples[i];
+        let Some(&(next, b, to)) = self.samples.get(i + 1) else { return from.y };
+        if x - from.x <= self.level {
+            return from.y;
+        }
+        let share = (x - from.x) / (to.x - from.x);
+        // From one curve to the next: they meet there, or are taken to by a
+        // straight line.
+        if next != s {
+            return from.y + share * (to.y - from.y);
+        }
+        // Newton's steps within the bracket, else its middle. `before` is on
+        // the leading edge's side of the crossing, `after` past it.
+        let (mut before, mut after, mut u) = (a, b, a + share * (b - a));
+        loop {
+            let d = self.curves[s].derivatives(u, 1);
+            if d[0].x <= x {
+                before = u;
+            } else {
+                after = u;
+            }
+            let newton = u + (x - d[0].x) / d[1].x;
+            let inside = before.min(after) < newton && newton < before.max(after);
+            let to = if inside { newton } else { 0.5 * (before + after) };
+            // Newton's error after a step is some square of the step: past
+            // this one it is rounding, in `y` along the tangent too.
+            let small = |to: f64| (to - u).abs() <= 1e-8 * (b - a).abs();
+            if small(newton) || small(to) {
+                let to = if small(newton) { newton } else { to };
+                return d[0].y + d[1].y * (to - u);
+            }
+            u = to;
+        }
+    }
 }
 
 /// Straight segment closing a blunt trailing edge (lower TE to upper TE),
@@ -1597,6 +1654,21 @@ mod tests {
         }
     }
 
+    /// A flat nose that rounding has tilted, as a fit of degree 1 leaves it,
+    /// is flat all the same: the station at the leading edge reads both of
+    /// its corners, so a symmetric outline has no camber there. (Read as
+    /// tilted, the corner past the leading edge was missed on its side.)
+    #[test]
+    fn a_nose_flat_to_within_rounding_is_flat() {
+        let corners = [(1.0, 0.0), (0.3, 0.08), (0.02 + 1e-14, 0.04), (0.02 - 1e-14, -0.04), (0.3, -0.08), (1.0, 0.0)];
+        let polyline = vec![BSpline::uniform(1, corners.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap()];
+        for chain in [polyline.clone(), reversed(&polyline)] {
+            let shape = thickness_and_camber(&chain).unwrap();
+            assert!((shape.thickness[0] - 0.08 / 0.98).abs() < 1e-10 && shape.camber[0].abs() < 1e-10, "{shape:?}");
+            assert!(shape.max_camber.abs() < 1e-10, "{shape:?}");
+        }
+    }
+
     /// Leaving out the stretches that cannot be the nose changes nothing:
     /// the tops are those of every sample, to the last bit, of chains of
     /// one to four sections of any degree, knots and shape, also with
@@ -1752,9 +1824,10 @@ mod tests {
     }
 
     /// The place of the largest thickness is where the curve has it: of a
-    /// symmetric fit, where the tangent of a side is along the chord. (With
-    /// stations closer than the surfaces' samples it fell on a kink between
-    /// two samples, up to 2e-4 chords off.)
+    /// symmetric fit, where the tangent of a side is along the chord. (Read
+    /// off straight lines between samples it was up to 3e-6 chords off, and
+    /// with stations closer than the samples, on a kink between two of
+    /// them, up to 2e-4.)
     #[test]
     fn the_largest_thickness_is_at_the_top_of_the_curve() {
         for n in [41, 61, 81] {
@@ -1770,8 +1843,8 @@ mod tests {
             }
             let top = Chord::of_curves(&curves).unwrap().place(curves[0].point(rising));
             let shape = thickness_and_camber(&curves).unwrap();
-            assert!((shape.max_thickness_x - top.x).abs() < 1e-5, "{n}: {} for {}", shape.max_thickness_x, top.x);
-            assert!((shape.max_thickness - 2.0 * top.y).abs() < 1e-7, "{n}: {} for {}", shape.max_thickness, 2.0 * top.y);
+            assert!((shape.max_thickness_x - top.x).abs() < 1e-7, "{n}: {} for {}", shape.max_thickness_x, top.x);
+            assert!((shape.max_thickness - 2.0 * top.y).abs() < 1e-12, "{n}: {} for {}", shape.max_thickness, 2.0 * top.y);
         }
     }
 
