@@ -1113,7 +1113,8 @@ action, measured and drawn by `Menu::show`.
   leaves it out, as the page has no Parquet writer, rather than dimming
   it); Exit. Ctrl+Shift+O, a project only, has no item of its own (the
   Keyboard shortcuts window lists it); Edit:
-  Undo and Redo naming their step ("Undo control points 25 to 30"),
+  Undo and Redo naming their step ("Undo control points 25 to 30", of a
+  setting that is on or off its name alone, "Undo Bézier"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
   runs"), Copy selected runs (Ctrl+C), Delete selected runs (Delete),
   Paste airfoil, Remove airfoil from project, and last Preferences...
