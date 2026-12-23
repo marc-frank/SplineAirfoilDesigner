@@ -1577,8 +1577,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   airfoils' names by weight; what is typed replaces it until the field is
   cleared) as label rows, their controls in the control column, as wide
   as every control of the column; Weights, its head in Base Bold with
-  Equal weights (`Equal`, a flat icon) in the slot, then the radar chart
-  from the label column's left to the slot's right, as tall as its disc
+  Equal weights (`Equal`, a flat icon) in the slot, then, `LABEL_GAP`
+  under the head, the radar chart from the label column's left to the slot's right, as tall as its disc
   and labels need at that width, found from the spokes' directions (so
   the column holds no empty space, also where no spoke points straight
   down), or as the column's height leaves beside its other groups, so
