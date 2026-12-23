@@ -2,10 +2,11 @@
 //! catalog? Two checks find texts that bypass Fluent and so would stay
 //! English in German.
 //!
-//! - [`the_window_says_everything_through_the_catalog`] walks the window as
-//!   a user would, in the pseudo-locale (every message, the window's and
-//!   the core's, reads as its English between ⟪ and ⟫). On every screen it
-//!   reads every text of the accessibility tree (names, values,
+//! - The tests of [`says_everything`] walk the window as a user would, in
+//!   the pseudo-locale (every message, the window's and the core's, reads
+//!   as its English between ⟪ and ⟫). Each reads one part of the [`WALK`]
+//!   in a window of its own, so that they run side by side. On every
+//!   screen it reads every text of the accessibility tree (names, values,
 //!   descriptions), every text painted, the window title and what is
 //!   copied, and it rests the pointer on every control to read its
 //!   tooltip. What is left outside the markers and is not data (numbers,
@@ -15,11 +16,11 @@
 //!   string literals handed to the calls that show text, for the texts the
 //!   walk cannot reach.
 //!
-//! Both print their leaks as "leak text | where", sorted, and fail while
+//! All print their leaks as "leak text | where", sorted, and fail while
 //! there are any. Run them with
 //! `cargo test -p spline-airfoil-designer-gui --bin SplineAirfoilDesigner language_sweep -- --nocapture`;
-//! with `SPLINE_AIRFOIL_DESIGNER_SWEEP_TEXTS` naming a file, the walk
-//! writes every text it read there, with where.
+//! with `SPLINE_AIRFOIL_DESIGNER_SWEEP_TEXTS` naming a folder, each part of
+//! the walk writes every text it read into a file there, with where.
 //!
 //! Threads the window starts read English unless their closure is wrapped
 //! in [`i18n::carry`]: a text one of them makes without it shows here as a
@@ -106,13 +107,17 @@ fn sweep_harness(size: egui::Vec2) -> Harness<'static, App> {
 struct Sweep {
     /// Every text read, and where it was first seen.
     seen: BTreeMap<String, String>,
-    /// The widgets the pointer has rested on (with whether they were
-    /// enabled: a disabled control says why).
+    /// The widgets the pointer has rested on, in this part of the walk or
+    /// one before it (with whether they were enabled: a disabled control
+    /// says why).
     hovered: HashSet<(egui::Id, bool)>,
     /// Names that are data: airfoils, files, folders.
     names: BTreeSet<String>,
     /// The screen being read.
     screen: String,
+    /// Whether the window is only brought through its states, its screens
+    /// not read.
+    unread: bool,
     /// Where screenshots go, when they are taken.
     shots: Option<Shots>,
     /// The texts cut short: elided, or painted past the side of their
@@ -192,6 +197,9 @@ impl Sweep {
     /// values and descriptions (tooltips), and every text painted. `how`,
     /// when given, says what showed what is new (a tooltip).
     fn collect(&mut self, h: &Harness<'static, App>, how: Option<&str>) {
+        if self.unread {
+            return;
+        }
         let mut found: Vec<(String, String)> = Vec::new();
         for node in h.root().children_recursive() {
             let n = node.accesskit_node();
@@ -271,9 +279,16 @@ impl Sweep {
         self.at(screen);
         self.steps(h, 2);
         self.learn_names(h);
+        let targets = targets_in(h, |layer| !popups_only || layer.order != egui::Order::Background);
+        if self.unread {
+            // The part that reads the screen hovers its controls.
+            if !popups_only {
+                self.hovered.extend(targets.iter().map(|t| (t.id, t.enabled)));
+            }
+            return;
+        }
         self.collect(h, None);
         self.shoot(h, "");
-        let targets = targets_in(h, |layer| !popups_only || layer.order != egui::Order::Background);
         // Menus and dialogs are hovered whole each time: what they say
         // differs with the state, and their submenus open under the pointer.
         let kept = popups_only.then(|| std::mem::take(&mut self.hovered));
@@ -605,10 +620,18 @@ fn naca_file(per_side: usize) -> String {
     text
 }
 
-/// The window walked in the pseudo-locale: every text it shows must come
-/// from the catalog.
-#[test]
-fn the_window_says_everything_through_the_catalog() {
+/// A part of the walk: its screens and states, one after the other, in the
+/// window as the part before left it, a folder for its files and the
+/// window's size.
+type Part = fn(&mut Harness<'static, App>, &mut Sweep, &std::path::Path, egui::Vec2);
+
+/// The walk, each part under the name of its file of texts.
+const WALK: [(&str, Part); 4] = [("empty", the_empty_window), ("fits", the_fits), ("mixing", the_mixing_view), ("project", the_project_and_its_files)];
+
+/// The part `name` of the walk in the pseudo-locale: every text it shows
+/// must come from the catalog. The parts before it are gone through without
+/// reading their screens, for the project it starts from.
+fn says_everything(name: &str) {
     let started = std::time::Instant::now();
     let _pseudo = i18n::ThreadLocale::pseudo();
     let mut h = sweep_harness(PSEUDO_SIZE);
@@ -616,7 +639,11 @@ fn the_window_says_everything_through_the_catalog() {
     h.run_steps(3);
     tooltips_at_once(&mut h);
     let dir = tempfile::tempdir().unwrap();
-    walk(&mut h, &mut s, dir.path(), PSEUDO_SIZE);
+    let last = WALK.iter().position(|(n, _)| *n == name).expect("a part of the walk");
+    for (k, (_, part)) in WALK[..=last].iter().enumerate() {
+        s.unread = k < last;
+        part(&mut h, &mut s, dir.path(), PSEUDO_SIZE);
+    }
     // Data: the airfoils and files of the walk.
     s.learn_names(&h);
     for name in [env!("CARGO_PKG_LICENSE"), "qqqq", "9x", "99999"] {
@@ -625,15 +652,35 @@ fn the_window_says_everything_through_the_catalog() {
     s.names.insert(dir.path().to_string_lossy().into_owned());
     s.names.insert(dir.path().to_string_lossy().replace('\\', "/"));
     let leaks = s.leaks();
-    if let Some(path) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SWEEP_TEXTS") {
+    if let Some(folder) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SWEEP_TEXTS") {
         let all: String = s.seen.iter().map(|(text, place)| format!("{} | {place}\n", short(text))).collect();
-        std::fs::write(path, all).unwrap();
+        std::fs::write(std::path::Path::new(&folder).join(format!("{name}.txt")), all).unwrap();
     }
-    println!("{} texts read, {} controls hovered, in {:.0?}; {} leaks:", s.seen.len(), s.hovered.len(), started.elapsed(), leaks.len());
+    println!("{name}: {} texts read in {:.0?}; {} leaks:", s.seen.len(), started.elapsed(), leaks.len());
     for (text, place) in &leaks {
         println!("{text} | {place}");
     }
     assert!(leaks.is_empty(), "{} texts bypass the catalog (listed above)", leaks.len());
+}
+
+#[test]
+fn the_empty_window_says_everything_through_the_catalog() {
+    says_everything("empty");
+}
+
+#[test]
+fn the_window_with_fits_says_everything_through_the_catalog() {
+    says_everything("fits");
+}
+
+#[test]
+fn the_mixing_view_says_everything_through_the_catalog() {
+    says_everything("mixing");
+}
+
+#[test]
+fn the_project_and_its_files_say_everything_through_the_catalog() {
+    says_everything("project");
 }
 
 /// Tooltips at once, wherever the pointer stops.
@@ -664,7 +711,9 @@ fn look(language: i18n::Language, name: &str, sizes: &[[f32; 2]], then: impl Fn(
         }
         let mut s = Sweep { shots: folder.clone().map(|dir| Shots { dir, count: 0 }), ..Sweep::default() };
         let dir = tempfile::tempdir().unwrap();
-        walk(&mut h, &mut s, dir.path(), size);
+        for (_, part) in WALK {
+            part(&mut h, &mut s, dir.path(), size);
+        }
         // The whole report, every group open, in a window tall enough.
         h.state_mut().on_report();
         h.state_mut().set_report_tab(0);
@@ -808,12 +857,11 @@ fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) 
     s.read(h, &format!("{screen}, at its end"));
 }
 
-/// The window's screens and states, one after the other.
-fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, size: egui::Vec2) {
+/// The window with nothing open, its windows and dialogs, and the load
+/// window.
+fn the_empty_window(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, _: egui::Vec2) {
     use crate::dialogs::Dialog;
-    use crate::explorer::Row;
 
-    // Nothing open yet.
     s.screen(h, "the empty window", false);
     s.combos(h);
     menus(h, s, "the empty window");
@@ -890,9 +938,16 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     until(h, s, |app| matches!(app.dialog, Some(Dialog::LoadMany(_))));
     s.screen(h, "the load window of several files", true);
     escape(h, s);
+}
+
+/// An airfoil loaded and fitted: the report, the plot's settings, the run
+/// log, a tolerance search, a sweep, and fits that miss or fail.
+fn the_fits(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, _: egui::Vec2) {
+    use crate::dialogs::Dialog;
+    use crate::explorer::Row;
 
     // A fixture airfoil loaded and fitted with the defaults.
-    h.state_mut().open_path(&fixture);
+    h.state_mut().open_path(&dir.join("fixture.dat"));
     until(h, s, |app| matches!(app.dialog, Some(Dialog::ReadReport(_))));
     s.screen(h, "the load window of a clean file", true);
     press(h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1100,6 +1155,11 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
         app.settings.tolerance_goal = false;
     }
     s.steps(h, 2);
+}
+
+/// The Mixing view, from nothing chosen to a mix deleted and restored.
+fn the_mixing_view(h: &mut Harness<'static, App>, s: &mut Sweep, _: &std::path::Path, _: egui::Vec2) {
+    use crate::explorer::Row;
 
     // The Mixing view: nothing chosen, the Add airfoil list, airfoils
     // chosen, one without a fit of the group and its notice, Add to
@@ -1163,6 +1223,14 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     h.state_mut().projects.selected.clear();
     h.state_mut().set_mode(crate::mixing::Mode::Fitting);
     s.steps(h, 2);
+}
+
+/// What is asked before something is lost, the exports, the question before
+/// a search is cancelled, files written and read, an update offered, files
+/// dragged, a narrow window and an older project.
+fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, size: egui::Vec2) {
+    use crate::dialogs::Dialog;
+    use crate::explorer::Row;
 
     // The questions: delete, remove, unsaved changes, cancel a job.
     let run = h.state().projects.runs()[0].number;
@@ -1286,11 +1354,12 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     }
 
     // Files dragged over the window.
+    let fixture = dir.join("fixture.dat");
     h.input_mut().hovered_files = vec![egui::HoveredFile { path: Some(fixture.clone()), mime: String::new() }];
     s.steps(h, 2);
     s.read(h, "dragging a file over the window");
     h.input_mut().hovered_files = vec![
-        egui::HoveredFile { path: Some(fixture.clone()), mime: String::new() },
+        egui::HoveredFile { path: Some(fixture), mime: String::new() },
         egui::HoveredFile { path: Some(dir.join("second.dat")), mime: String::new() },
     ];
     s.steps(h, 2);
