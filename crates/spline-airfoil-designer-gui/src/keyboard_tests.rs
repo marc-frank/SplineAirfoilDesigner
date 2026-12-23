@@ -369,6 +369,19 @@ fn the_sentence_of_an_empty_view_is_read() {
     }
 }
 
+/// A fact of the report has its label for a screen reader, not its value
+/// alone. Review finding 409.
+#[test]
+fn a_fact_of_the_report_is_read_with_its_label() {
+    let mut h = small_project(1500.0, 950.0);
+    let facts = h.state_mut().report_facts("Deviation").expect("the group");
+    let report = h.state().regions.report.expect("the report column");
+    assert!(!facts.is_empty());
+    for (label, _) in facts {
+        assert!(read_where_painted(&h, report, &label), "{label}");
+    }
+}
+
 /// Tab goes through a list that scrolls to its last control and Shift+Tab
 /// back to its first, each in view: the control's place and name.
 fn through(h: &mut Harness<'static, App>, modifiers: egui::Modifiers, last: impl Fn(&str) -> bool) -> Vec<String> {
