@@ -318,8 +318,7 @@ impl<R: RowKey> Grid<R> {
                 }
             }
             if let Some(lamp) = look.lamp(i) {
-                let color = if lamp.alert() { p.alert } else { p.pencil };
-                lamp.glyph().paint(&painter, egui::pos2(rect.left() + size::RUN_COLUMN_GAP / 2.0 + size::LAMP / 2.0, rect.center().y), size::LAMP, color);
+                lamp.glyph().paint_lamp(&painter, p, egui::pos2(rect.left() + size::RUN_COLUMN_GAP / 2.0 + size::LAMP / 2.0, rect.center().y));
             }
             name_cell(ui, spec, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }

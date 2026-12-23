@@ -159,8 +159,7 @@ impl Messages {
 /// in alert (a cancelled run's square in pencil).
 pub fn paint_glyph(ui: &Ui, p: &Palette, kind: Kind, at: egui::Pos2) {
     let Some(glyph) = kind.glyph() else { return };
-    let color = if glyph == Glyph::LampCancelled { p.pencil } else { p.alert };
-    glyph.paint(ui.painter(), at, size::LAMP, color);
+    glyph.paint_lamp(ui.painter(), p, at);
 }
 
 impl App {

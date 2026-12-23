@@ -843,8 +843,7 @@ impl<R: RowKey> Grid<R> {
                 painter.rect_filled(Rect::from_min_size(line.min, egui::vec2(size::SHOWN_BAR, ROW)), 0.0, p.ink);
             }
             if let Some(lamp) = look.lamp(i) {
-                let color = if lamp.alert() { p.alert } else { p.pencil };
-                lamp.glyph().paint(&painter, egui::pos2(line.left() + size::GUTTER - size::LAMP / 2.0, line.center().y), size::LAMP, color);
+                lamp.glyph().paint_lamp(&painter, p, egui::pos2(line.left() + size::GUTTER - size::LAMP / 2.0, line.center().y));
             }
             // The shown run's own row in bold; a row it stands inside wears
             // the bar only (an airfoil's run count is in pencil).

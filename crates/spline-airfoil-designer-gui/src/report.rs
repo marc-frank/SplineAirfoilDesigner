@@ -1631,8 +1631,7 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
             ui.spacing_mut().item_spacing.x = size::CELL_PADDING;
             if let Some(lamp) = v.lamp {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(size::LAMP, typeface::READING_LINE), Sense::hover());
-                let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
-                lamp.paint(ui.painter(), egui::pos2(rect.center().x, rect.top() + typeface::READING_LINE / 2.0), size::LAMP, color);
+                lamp.paint_lamp(ui.painter(), p, rect.center());
             }
             ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
         });
@@ -1756,7 +1755,7 @@ fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f
     if !*open && !summary.is_empty() {
         let mut left = name_at.x + name_width + size::LABEL_GAP;
         if let Some(caution) = &group.caution {
-            Glyph::LampNotConverged.paint(ui.painter(), egui::pos2(left + size::LAMP / 2.0, rect.center().y), size::LAMP, p.alert);
+            Glyph::LampNotConverged.paint_lamp(ui.painter(), p, egui::pos2(left + size::LAMP / 2.0, rect.center().y));
             left += size::LAMP + size::CONTROL_GAP;
             response = response.on_hover_text(caution.as_str());
         }
@@ -1793,7 +1792,7 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 let (r, lamp) = ui.allocate_exact_size(egui::vec2(size::LAMP, typeface::BASE_LINE), Sense::hover());
-                Glyph::LampNotConverged.paint(ui.painter(), r.center(), size::LAMP, p.alert);
+                Glyph::LampNotConverged.paint_lamp(ui.painter(), p, r.center());
                 lamp.on_hover_text(caution);
                 ui.add(egui::Label::new(RichText::new(&f.label).color(p.ink)).wrap()).on_hover_text(caution);
             });

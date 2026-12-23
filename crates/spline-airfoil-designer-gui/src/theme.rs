@@ -1242,6 +1242,12 @@ impl Glyph {
         }
     }
 
+    /// Paints the glyph as a lamp centred at `center`: what needs the user
+    /// in alert, a cancelled run, the user's own doing, in pencil.
+    pub fn paint_lamp(self, painter: &egui::Painter, p: &Palette, center: Pos2) {
+        self.paint(painter, center, size::LAMP, if self == Glyph::LampCancelled { p.pencil } else { p.alert });
+    }
+
     /// Paints the glyph centred at `center`, its grid `side` points wide
     /// and begun on the nearest whole pixel, so an upright line is as sharp
     /// wherever the glyph stands.
@@ -1283,6 +1289,29 @@ mod tests {
         assert_eq!(Glyph::drop_down(false, true), Glyph::ChevronUp, "below, open");
         assert_eq!(Glyph::drop_down(true, false), Glyph::ChevronUp, "above, closed");
         assert_eq!(Glyph::drop_down(true, true), Glyph::ChevronDown, "above, open");
+    }
+
+    /// Every lamp is as large as every other and in alert, but a cancelled
+    /// run's in pencil (review finding 547).
+    #[test]
+    fn a_lamp_is_in_alert_but_a_cancelled_runs() {
+        let p = Palette::new(false, 0);
+        let painted = |glyph: Glyph| {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(Default::default(), |ui| glyph.paint_lamp(ui.painter(), &p, egui::pos2(50.0, 50.0)));
+            out.textures_delta.clear();
+            out.shapes
+        };
+        let by_hand = |glyph: Glyph, color: Color32| {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(Default::default(), |ui| glyph.paint(ui.painter(), egui::pos2(50.0, 50.0), size::LAMP, color));
+            out.textures_delta.clear();
+            out.shapes
+        };
+        for glyph in [Glyph::LampMissed, Glyph::LampNotConverged, Glyph::Cross] {
+            assert_eq!(painted(glyph), by_hand(glyph, p.alert), "{glyph:?}");
+        }
+        assert_eq!(painted(Glyph::LampCancelled), by_hand(Glyph::LampCancelled, p.pencil));
     }
 
     /// The Mixing view's glyphs keep their 1.5 strokes inside the 16 grid
