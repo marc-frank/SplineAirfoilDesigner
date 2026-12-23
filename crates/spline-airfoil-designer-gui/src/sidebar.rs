@@ -665,22 +665,30 @@ impl App {
     /// `row`, those that do not make the next fit another than the row's, by
     /// the rule by which a fit takes an earlier one's place
     /// ([`same_fit_settings`](spline_airfoil_designer::models::same_fit_settings)):
-    /// Bézier without a tolerance, and the continuity where the row's cut is
-    /// the next fit's and its junctions are fitted the same (G3 and G2 at a
-    /// sharp nose, both G0). With the sections swept the continuity stays,
-    /// as each step has a cut of its own.
+    /// Bézier without a tolerance, the knots and their spacing where no
+    /// section has an interior knot, and where the row's cut is the next
+    /// fit's, whether corners are joined with G0, and the continuity where
+    /// its junctions are fitted the same (G3 and G2 at a sharp nose, both
+    /// G0). What a swept setting has a say in stays, as each step has a
+    /// count or a cut of its own.
     fn drop_what_fits_alike(&self, found: &mut Vec<Difference>, row: Row) {
         let s = &self.settings;
         if !s.tolerance_mode() {
             found.retain(|d| d.key != "bezier");
+        }
+        let Some((c, o)) = self.row_settings(row) else { return };
+        let (Ok(config), Ok(options)) = (s.spline_config(), s.optimization_config()) else { return };
+        let (now, then) = (options.as_used(&config), o.as_used(c));
+        if !s.sweeping() && (now.knot_placement, now.min_knot_gap) == (then.knot_placement, then.min_knot_gap) {
+            found.retain(|d| !matches!(d.key, "knots" | "knot_gap"));
         }
         let cut = match row {
             Row::Search(n) => self.projects.search(n).and_then(|search| search.cut.as_ref()),
             row => self.run_of_row(row).and_then(|run| run.cut.as_ref()),
         };
         let next = self.next_cut().and_then(|next| Some(next.airfoil.as_ref()?.cut.clone()));
-        let (Some(cut), Some((c, o))) = (cut.filter(|cut| next.as_ref() == Some(cut) && !s.sections.active), self.row_settings(row)) else { return };
-        let (Ok(config), Ok(options)) = (s.spline_config(), s.optimization_config()) else { return };
+        let Some(cut) = cut.filter(|cut| next.as_ref() == Some(cut) && !s.sections.active) else { return };
+        found.retain(|d| d.key != "corners");
         if fitted_junctions(&config, &options, &cut.seams) == fitted_junctions(c, o, &cut.seams) {
             found.retain(|d| !matches!(d.key, "continuity" | "per_junction"));
         }

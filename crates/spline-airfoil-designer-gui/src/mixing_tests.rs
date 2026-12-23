@@ -4934,10 +4934,11 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
     h.state_mut().select_run(Row::Run(fit));
     h.run_steps(3);
     assert!(says(&h, &format!("Same as run {fit}")));
-    h.state_mut().settings.corners = false;
+    let smoothing = h.state().settings.smoothing.value;
+    h.state_mut().settings.smoothing.value = 1e-10;
     h.run_steps(2);
-    assert!(says(&h, &format!("Differs from run {fit} in corners")));
-    assert_eq!(h.state().ticked(), ["corners"]);
+    assert!(says(&h, &format!("Differs from run {fit} in smoothing")));
+    assert_eq!(h.state().ticked(), ["smoothing"]);
     assert_eq!(loads(&h), [true, true]);
     // So is a fit of the mix's outline.
     h.state_mut().select_run(Row::Run(number));
@@ -4946,11 +4947,11 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
     let own = h.state().shown().unwrap().clone();
     assert!(own.airfoil == key && !own.is_mix());
     assert!(says(&h, &format!("Same as run {}", own.number)));
-    h.state_mut().settings.corners = true;
+    h.state_mut().settings.smoothing.value = smoothing;
     h.run_steps(2);
-    assert_eq!(h.state().ticked(), ["corners"]);
+    assert_eq!(h.state().ticked(), ["smoothing"]);
     h.state_mut().load_settings(Row::Run(own.number));
-    assert!(!h.state().settings.corners);
+    assert_eq!(h.state().settings.smoothing.value, 1e-10);
 }
 
 /// A mix is no point of a sweep over settings its stored ones happen to

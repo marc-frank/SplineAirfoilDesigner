@@ -24396,6 +24396,68 @@ fn the_state_line_and_a_fit_again_agree_on_the_same_run() {
     }
 }
 
+/// A fit again takes the run's place, and the state line says so, where the
+/// setting changed has no say: G0 at corners on an airfoil without a corner
+/// at a junction, Knots and their spacing where no section has an interior
+/// knot. Such a run is a point of a sweep with the setting either way; one
+/// whose corner was left alone is none of a sweep that joins it with G0.
+/// Review findings 863 and 864.
+#[test]
+fn settings_without_a_say_add_no_run() {
+    use crate::settings::Axis;
+    use spline_airfoil_designer::bspline_varpro::KnotPlacement;
+    use egui_kittest::kittest::Queryable;
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(5);
+        s.control_points.value.set(6);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    type Change = fn(&mut crate::settings::Settings);
+    let changes: [(Change, &[&str]); 5] = [
+        (|s| s.corners = false, &[]),
+        (|s| s.knot_placement = KnotPlacement::Free, &[]),
+        (|s| s.knot_gap = 0.2, &[]),
+        (|s| s.control_points.value.set(8), &["count"]),
+        (|s| s.knot_gap = 0.1, &["knot_gap"]),
+    ];
+    let mut runs = 1;
+    for (k, (change, ticked)) in changes.into_iter().enumerate() {
+        let shown = h.state().shown_run().expect("a run");
+        let before = h.state().settings.clone();
+        change(&mut h.state_mut().settings);
+        h.state_mut().settings.settle(&before);
+        h.run_steps(3);
+        assert_eq!(h.state().ticked(), ticked, "change {k}");
+        assert_eq!(h.query_by_label(&format!("Same as run {shown}")).is_some(), ticked.is_empty(), "change {k}");
+        h.state_mut().on_fit();
+        finish(&mut h);
+        runs += usize::from(!ticked.is_empty());
+        assert_eq!(h.state().projects.runs().len(), runs, "change {k}: {}", h.state().status);
+    }
+
+    let points = |h: &Harness<'static, App>, corners: bool| {
+        let mut s = h.state().settings.clone();
+        s.corners = corners;
+        let (base, opt) = (s.spline_config().unwrap(), s.optimization_config().unwrap());
+        h.state().sweep_series(&base, &opt, &[Axis::Degree], Axis::Degree).len()
+    };
+    assert_eq!([points(&h, false), points(&h, true)], [1, 1]);
+    let mut h = harness();
+    h.state_mut().paste_text("wedge\n1 0\n0.8 0.04\n0.6 0.08\n0.5 0.1\n0.4 0.08\n0.3 0.06\n0.2 0.04\n0.1 0.02\n0 0\n0.1 -0.02\n0.2 -0.04\n0.3 -0.06\n0.4 -0.08\n0.5 -0.1\n0.6 -0.08\n0.8 -0.04\n1 0");
+    load_offered(&mut h);
+    h.state_mut().settings.corners = false;
+    h.state_mut().settings.control_points.value.set(6);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 1, "{}", h.state().status);
+    assert_eq!([points(&h, false), points(&h, true)], [1, 0], "the corner at the nose");
+}
+
 /// Where Fit spline refuses the settings, the plan line says why, as the
 /// status line then does, and promises no fits: a sweep of the control
 /// points, and of the sections down from 2 to 1, leaves degree 2 with C3.

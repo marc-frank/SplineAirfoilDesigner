@@ -1065,6 +1065,8 @@ pub(crate) mod tests {
         assert!(same(&|b| options(b).min_knot_gap = 0.3));
         assert!(same(&|b| options(b).tolerance_metric = ToleranceMetric::RmsDeviation));
         assert!(same(&|b| b.spline_config.bezier = true));
+        // Nor does G0 at corners where the cut is the same.
+        assert!(same(&|b| b.spline_config.split_at_corners ^= true));
         // At a corner, G3 and G2 are both G0.
         let mut corner = a.clone();
         corner.cut.as_mut().unwrap().seams[0].corner = true;

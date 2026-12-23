@@ -211,6 +211,16 @@ impl SplineConfig {
         minimum_control_points(&three.junction_orders(), self.degree)
     }
 
+    /// Whether a section of a fit can have an interior knot: not with one
+    /// more control point than the degree, the count of every fit of a
+    /// search (`searching`) for Bézier sections.
+    pub fn has_interior_knots(&self, searching: bool) -> bool {
+        if searching {
+            return !self.bezier;
+        }
+        self.num_control_points.max(self.minimum_control_points()) > self.degree + 1
+    }
+
     /// The continuity set, as its label: `G3`, or `C3` where it is
     /// parametric; of junctions set one by one, which take nothing from it,
     /// theirs: `C2` where all have it, else each its own (`C3, C0, C3`).
@@ -374,21 +384,22 @@ impl OptimizationConfig {
         Ok(self)
     }
 
-    /// These settings as a fit reads them: each that its optimizer never
-    /// reads, or that has no say beside the others, at its default. VarPro
+    /// These settings as a fit of `config` reads them: each that its
+    /// optimizer never reads, or that has no say beside the others, at its default. VarPro
     /// LM fits the parameters of the points itself, so it reads no
     /// parameterization; Direct LSQ solves once on uniform knots with a
     /// fairing weight of its own, so it reads no smoothing weight
     /// ([`OptimizerType::reads_smoothing`]), and its knots are uniform
-    /// whatever Knots says. The knot spacing has a say only with free
-    /// knots, the tolerance's metric only with a tolerance. Whether the
+    /// whatever Knots says. So has a curve without an interior knot
+    /// ([`SplineConfig::has_interior_knots`]). The knot spacing has a say
+    /// only with free knots, the tolerance's metric only with a tolerance. Whether the
     /// junction positions are fitted has a say only where the cut has a
     /// junction, which these settings do not tell: it stays as set, and
     /// [`same_fit_settings`] compares it only there. Fits are told
     /// apart ([`same_fit_settings`]) and their files named
     /// ([`crate::naming::output_name`]) by these; a run stores its settings
     /// as they were set.
-    pub fn as_used(&self) -> OptimizationConfig {
+    pub fn as_used(&self, config: &SplineConfig) -> OptimizationConfig {
         let default = OptimizationConfig::default();
         let mut used = self.clone();
         if !self.optimizer.reads_smoothing() {
@@ -397,6 +408,9 @@ impl OptimizationConfig {
         match self.optimizer {
             OptimizerType::VarPro => used.parameterization = default.parameterization,
             OptimizerType::DirectLsq => used.knot_placement = KnotPlacement::Uniform,
+        }
+        if !config.has_interior_knots(self.tolerance.is_some()) {
+            used.knot_placement = KnotPlacement::Uniform;
         }
         if used.knot_placement != KnotPlacement::Free {
             used.min_knot_gap = default.min_knot_gap;
@@ -429,7 +443,9 @@ impl OptimizerType {
 /// junction, unless an earlier version cut it at a corner, so for it
 /// neither counts. Bézier only with a tolerance, since a fixed
 /// count of one more than the degree is the same fit with it or without.
-/// The rule by which a fit takes an earlier one's place
+/// Whether junctions on corners are joined with G0 changes the cut alone,
+/// so it is not compared: who compares fits compares their cuts too. The
+/// rule by which a fit takes an earlier one's place
 /// ([`crate::project::Run::same_fit`]) and a run is a point of a sweep.
 pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig), seams: Option<&[Seam]>) -> bool {
     let ((c, o), (d, p)) = (a, b);
@@ -441,13 +457,12 @@ pub fn same_fit_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineCon
             &layout
         }
     };
-    let used = |o: &OptimizationConfig| OptimizationConfig { optimize_le_position: o.optimize_le_position && !seams.is_empty(), ..o.as_used() };
-    let (o, p) = (used(o), used(p));
+    let used = |c: &SplineConfig, o: &OptimizationConfig| OptimizationConfig { optimize_le_position: o.optimize_le_position && !seams.is_empty(), ..o.as_used(c) };
+    let (o, p) = (used(c, o), used(d, p));
     let junctions = |config: &SplineConfig, options: &OptimizationConfig| crate::optimize::fitted_junctions(config, options, seams);
     c.degree == d.degree
         && c.num_control_points == d.num_control_points
         && c.num_sections == d.num_sections
-        && c.split_at_corners == d.split_at_corners
         && (o.tolerance.is_none() || c.bezier == d.bezier)
         && junctions(c, &o) == junctions(d, &p)
         && o == p
@@ -664,8 +679,20 @@ mod tests {
             OptimizationConfig { knot_placement: KnotPlacement::Free, min_knot_gap: 0.3, ..lsq.clone() },
         ] {
             assert!(same((&set, &lsq), (&set, &unread), None), "{unread:?}");
-            assert_eq!(unread.as_used(), lsq);
+            assert_eq!(unread.as_used(&set), lsq);
         }
+        // Knots and their spacing only where a section has an interior
+        // knot: not with one more control point than the degree, nor in a
+        // search for Bézier sections.
+        let single = SplineConfig { num_control_points: set.degree + 1, num_sections: 1, ..set.clone() };
+        let more = SplineConfig { num_control_points: set.degree + 2, ..single.clone() };
+        let free_tol = OptimizationConfig { tolerance: Some(1e-4), ..free.clone() };
+        assert!(same((&single, &varpro), (&single, &free), None));
+        assert!(!same((&more, &varpro), (&more, &free), None));
+        assert!(!same((&single, &tol), (&single, &free_tol), None), "a search raises the count");
+        assert!(same((&bezier, &tol), (&bezier, &free_tol), None));
+        // Whether corners are joined with G0 is the cut's to tell.
+        assert!(same((&set, &varpro), (&SplineConfig { split_at_corners: false, ..set.clone() }, &varpro), Some(&[layout(0)])));
         let c3 = SplineConfig { continuity: Junction::C3, ..set.clone() };
         assert!(same((&set, &lsq), (&c3, &lsq), None));
         assert!(!same((&set, &varpro), (&c3, &varpro), None));
