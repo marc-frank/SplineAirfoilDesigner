@@ -669,15 +669,15 @@ fn an_icon_not_available_says_why() {
     finish(&mut h);
     h.state_mut().projects.selected.clear();
     h.run_steps(3);
-    for name in ["Copy", "Delete"] {
+    for (name, why) in [("Copy", "Select runs in the log first"), ("Delete", "Select runs or airfoils in the log first")] {
         let at = bar_icon(&h, name).center();
-        assert_eq!(tip_at(&mut h, at), "Select runs in the log first", "{name} with nothing selected");
+        assert_eq!(tip_at(&mut h, at), why, "{name} with nothing selected");
     }
     let run = h.state().projects.runs()[0].number;
     h.state_mut().select_run(crate::explorer::Row::Run(run));
     h.run_steps(3);
     let at = bar_icon(&h, "Delete").center();
-    assert!(tip_at(&mut h, at).starts_with("Delete selected runs"), "available");
+    assert!(tip_at(&mut h, at).starts_with("Delete selected (Delete). Edit > Restore undoes this."), "available");
     h.state_mut().set_mode(crate::mixing::Mode::Mixing);
     h.run_steps(3);
     h.state_mut().mix_view.selected.clear();

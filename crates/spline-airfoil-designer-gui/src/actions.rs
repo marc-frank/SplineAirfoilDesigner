@@ -2581,13 +2581,16 @@ impl App {
         rows.iter().all(|&row| self.run_of_row(row).is_none()).then(|| i18n::s("window-selected-no-runs"))
     }
 
-    /// Why the selected runs cannot be deleted now (Edit > Delete selected
-    /// runs, Delete in the log): a fit runs, or nothing is selected.
+    /// Why the selected rows, runs, searches or airfoils, cannot be deleted
+    /// now (Edit > Delete selected, Delete in the log): a fit runs, the
+    /// project has no airfoil, or nothing is selected.
     pub(crate) fn delete_runs_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
             Some(crate::app::busy())
+        } else if self.projects.airfoils().is_empty() {
+            Some(crate::app::no_project())
         } else if self.projects.selected.is_empty() {
-            Some(self.select_runs_first())
+            Some(i18n::s("fitting-select-first"))
         } else {
             None
         }
