@@ -149,13 +149,36 @@ pub fn basis_derivatives(knots: &[f64], degree: usize, span: usize, u: f64, orde
 /// `p + 1`): with [`Dual`](crate::dual::Dual) knots, the exact derivatives
 /// of the basis with respect to a knot. Reads `knots[span - p + 1..=span + p]`.
 pub(crate) fn derivatives_of<T: Real>(knots: &[T], degree: usize, span: usize, u: T, order: usize) -> Vec<T> {
+    with_derivatives(knots, degree, span, u, order, <[T]>::to_vec)
+}
+
+/// Calls `f` with [`derivatives_of`]. They and what they are worked out in
+/// are on the stack where they fit (at degree 7 up to order 3), as
+/// allocating them takes about as long as working them out.
+pub(crate) fn with_derivatives<T: Real, R>(knots: &[T], degree: usize, span: usize, u: T, order: usize, f: impl FnOnce(&[T]) -> R) -> R {
+    let (few, many) = (&mut [T::from(0.0); 128], &mut vec![]);
+    let room = (order + degree + 6) * (degree + 1);
+    let zeros = if room <= few.len() {
+        &mut few[..room]
+    } else {
+        many.resize(room, T::from(0.0));
+        &mut many[..]
+    };
+    let (ders, work) = zeros.split_at_mut((order + 1) * (degree + 1));
+    write_derivatives(knots, degree, span, u, order, ders, work);
+    f(ders)
+}
+
+/// Writes [`derivatives_of`] into `ders`, zeros before; `work` is
+/// `(p + 5)(p + 1)` zeros.
+fn write_derivatives<T: Real>(knots: &[T], degree: usize, span: usize, u: T, order: usize, ders: &mut [T], work: &mut [T]) {
     let p = degree;
     let w = p + 1;
     let zero = T::from(0.0);
     // ndu[j][r] at j * w + r: basis values (upper triangle) and knot differences.
-    let mut ndu = vec![zero; w * w];
-    let mut left = vec![zero; w];
-    let mut right = vec![zero; w];
+    let (ndu, work) = work.split_at_mut(w * w);
+    let (left, work) = work.split_at_mut(w);
+    let (right, a) = work.split_at_mut(w);
     ndu[0] = T::from(1.0);
     for j in 1..=p {
         left[j] = u - knots[span + 1 - j];
@@ -169,12 +192,10 @@ pub(crate) fn derivatives_of<T: Real>(knots: &[T], degree: usize, span: usize, u
         }
         ndu[j * w + j] = saved;
     }
-    let mut ders = vec![zero; (order + 1) * w];
     for j in 0..=p {
         ders[j] = ndu[j * w + p];
     }
     let top = order.min(p);
-    let mut a = vec![zero; 2 * w];
     for r in 0..=p {
         let (mut s1, mut s2) = (0usize, w);
         a[0] = T::from(1.0);
@@ -206,7 +227,6 @@ pub(crate) fn derivatives_of<T: Real>(knots: &[T], degree: usize, span: usize, u
         ders[k * w..(k + 1) * w].iter_mut().for_each(|v| *v = *v * T::from(factor));
         factor *= (p - k) as f64;
     }
-    ders
 }
 
 /// Dense matrix of the `order`-th derivatives: `N[i, j] = B_j^(order)(clip(u_i, 0, 1))`.

@@ -1,6 +1,6 @@
 //! Planar clamped B-spline curves.
 
-use crate::basis::{basis_derivatives, find_span, num_control_points};
+use crate::basis::{find_span, num_control_points, with_derivatives};
 use crate::{Result, Vec2};
 
 /// A planar B-spline `C(u) = Σ B_j(u) P_j` of degree `degree` on its knots.
@@ -56,7 +56,8 @@ impl BSpline {
 
     /// The `order`-th derivative `C^(order)(u)` (zero above the degree).
     pub fn derivative(&self, u: f64, order: usize) -> Vec2 {
-        self.derivatives(u, order)[order]
+        let (p, span) = (self.degree, find_span(&self.knots, self.degree, u));
+        with_derivatives(&self.knots, p, span, u, order, |basis| self.combined(span, &basis[order * (p + 1)..]))
     }
 
     /// `[C(u), C'(u), ..., C^(order)(u)]`.
@@ -84,9 +85,13 @@ impl BSpline {
     }
 
     fn derivatives_on(&self, span: usize, u: f64, order: usize) -> Vec<Vec2> {
-        let p = self.degree;
-        let ders = basis_derivatives(&self.knots, p, span, u, order);
-        (0..=order).map(|k| ders[k].iter().enumerate().map(|(j, &b)| self.control_points[span - p + j] * b).sum()).collect()
+        with_derivatives(&self.knots, self.degree, span, u, order, |basis| basis.chunks_exact(self.degree + 1).map(|b| self.combined(span, b)).collect())
+    }
+
+    /// The control points of knot span `span` by the values of its basis
+    /// functions, or of one derivative of theirs.
+    fn combined(&self, span: usize, basis: &[f64]) -> Vec2 {
+        basis.iter().zip(&self.control_points[span - self.degree..=span]).map(|(&b, c)| c * b).sum()
     }
 
     pub fn points(&self, u: &[f64]) -> Vec<Vec2> {
