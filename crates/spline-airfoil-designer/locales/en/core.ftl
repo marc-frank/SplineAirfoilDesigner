@@ -211,7 +211,7 @@ core-column-junction-slope-jump = Junction Δ dκ/ds
 core-column-junction-slope-jump-tip = The largest jump of the curvature's slope at a junction
 core-column-alignment = Alignment
 core-column-alignment-tip =
-    What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0) by the chord of its airfoil's points (Data) or of its own curve (Curve)
+    What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0) by the chord of its airfoil's points (Data) or of its own curve (Curve)
 core-column-junction-caution = Junction caution
 core-column-junction-caution-tip =
     Whether a junction's curvature, or its slope, jumps where the junction's continuity rules that out:

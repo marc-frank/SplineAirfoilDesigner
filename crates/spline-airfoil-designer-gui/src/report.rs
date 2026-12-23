@@ -1908,7 +1908,7 @@ mod tests {
         );
         assert_eq!(
             aligned_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
-            "Run 7 aligned to its fitted curve (nose 0.00432 from (0, 0), chord 0.246 degrees off level and 1.00047 long before)."
+            "Run 7 aligned to its fitted curve (nose 0.00432 from (0,\u{a0}0), chord 0.246 degrees off level and 1.00047 long before)."
         );
     }
 
@@ -1983,7 +1983,7 @@ mod tests {
         );
         assert_eq!(
             aligned_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
-            "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt und 250 lang)."
+            "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0,\u{a0}0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt und 250 lang)."
         );
         assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
     }

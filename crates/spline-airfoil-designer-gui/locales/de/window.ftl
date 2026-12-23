@@ -129,7 +129,7 @@ window-corner-at = { $count ->
     }
 window-corner-at-tip = Ein Übergang liegt auf einem Punkt, an dem die Punktfolge scharf abknickt, weit stärker als an den Nachbarpunkten.
 window-corner-sparse = Unklar, dünn verteilte Punkte
-window-corner-sparse-tip = Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als 1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
+window-corner-sparse-tip = Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als 1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
 window-corner-none = Kein Übergang auf einer Ecke
 window-corner-none-tip = { $count ->
         [one] Die Punktfolge hat eine Ecke { $places }, an der die Einstellung „Abschnitte“ keinen Übergang vorsieht: Die Kurve wird dort wie der Rest ihrer Seite angepasst.

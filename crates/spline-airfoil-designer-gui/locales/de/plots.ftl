@@ -180,7 +180,7 @@ plots-chord-off =
        *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length }. An Kurve ausrichten transformiert nur diesen Lauf.
     }
 # Das Meldungsprotokoll nach „An Kurve ausrichten“.
-plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt und { $length } lang).
+plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt und { $length } lang).
 
 # Was eine Toleranzsuche beendet hat, aus ihrer gespeicherten (englischen) Meldung.
 plots-search-stopped-after-fits =
@@ -422,8 +422,8 @@ plots-curve-summary-optimizer = { $optimizer }, Grad { $degree }, { $counts }
 plots-fact-max-thickness = Maximale Dicke
 plots-fact-max-camber = Maximale Wölbung
 plots-fact-leading-edge-radius = Nasenradius
-plots-at-chord = { $value } % bei { $x } % der Profiltiefe
-plots-shape-summary = { $thickness } % Dicke bei { $x } %, { $camber } % Wölbung
+plots-at-chord = { $value } % bei { $x } % der Profiltiefe
+plots-shape-summary = { $thickness } % Dicke bei { $x } %, { $camber } % Wölbung
 
 plots-fact-fits = Anpassungen
 plots-fact-converged = Konvergiert

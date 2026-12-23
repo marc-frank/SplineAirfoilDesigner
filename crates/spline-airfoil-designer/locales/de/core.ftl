@@ -215,7 +215,7 @@ core-column-junction-slope-jump = Δ dκ/ds am Übergang
 core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderung an einem Übergang
 core-column-alignment = Ausrichtung
 core-column-alignment-tip =
-    Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0) nach der Sehne der Profilpunkte (Daten) oder seiner eigenen Kurve (Kurve)
+    Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0) nach der Sehne der Profilpunkte (Daten) oder seiner eigenen Kurve (Kurve)
 core-column-junction-caution = Warnung am Übergang
 core-column-junction-caution-tip =
     Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, obwohl die Stetigkeit des Übergangs das ausschließt:
@@ -543,7 +543,7 @@ core-lib-count-above-degree = Die Anzahl der Kontrollpunkte ({ $count }) muss gr
 core-lib-knots-finite = Der Knotenvektor braucht mindestens { $count } endliche Werte.
 core-lib-knots-nondecreasing = Der Knotenvektor muss monoton steigend sein.
 core-lib-knots-clamped = Der Knotenvektor muss auf [0, 1] eingespannt sein (Grad + 1 Nullen und Einsen).
-core-lib-interior-knots-inside = Innere Knoten müssen echt innerhalb von (0, 1) liegen.
+core-lib-interior-knots-inside = Innere Knoten müssen echt innerhalb von (0, 1) liegen.
 core-lib-interior-knot-multiplicity = Die Vielfachheit eines inneren Knotens darf den Grad nicht übersteigen.
 core-lib-knots-length = Die Länge des Knotenvektors muss Anzahl der Kontrollpunkte + Grad + 1 sein.
 core-lib-section-parameters = Die Parameter müssen zu jedem Abschnitt passen und von 0 bis 1 steigen.
