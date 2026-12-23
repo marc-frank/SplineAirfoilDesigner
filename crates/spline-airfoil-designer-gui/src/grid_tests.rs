@@ -2,14 +2,14 @@
 //! the mixes share (`grid.rs`), in the real window.
 
 use eframe::egui;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
-use crate::test_support::{menu_item, right_click_at};
-use crate::ui_tests::{append_runs, click_at, drag, fills, key, rects_of, run_cell};
+use crate::test_support::{leaves, menu_item, painted_text_shapes, right_click_at, text_rect};
+use crate::ui_tests::{append_runs, click_at, drag, fills, key, naca_airfoils, rects_of, run_cell, small_project, strokes};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -448,4 +448,30 @@ fn the_lamp_stands_clear_of_the_shown_runs_bar() {
     let origin = lamp - egui::vec2(1.5, 1.5);
     assert_eq!(origin, egui::pos2(origin.x.round(), origin.y.round()), "on whole pixels");
     assert!(origin.x >= bar.right() + 2.0, "{origin:?} after {bar:?}");
+}
+
+/// The token the first filters fold into does nothing, so it is no button:
+/// it takes no keys and keeps its fill under the pointer. Review finding
+/// 351.
+#[test]
+fn the_folded_token_is_no_button() {
+    let mut h = small_project(880.0, 420.0);
+    for name in ["Control points", "Degree", "Sections"] {
+        let column = crate::runs::column_named(name).unwrap();
+        h.state_mut().explorer.grid.filters.excluded.insert(column, ["99".to_string()].into());
+    }
+    h.state_mut().filters_changed();
+    h.run_steps(4);
+    let folded = h.query_all_by_label_contains(" more").next().expect("the filters folded into one");
+    assert_eq!(folded.accesskit_node().role(), egui::accesskit::Role::Label);
+    let at = folded.rect().center();
+    folded.focus();
+    h.run_steps(3);
+    let border = |(r, _, _): &(egui::Rect, f32, egui::Color32)| r.contains(at) && r.height() <= crate::theme::size::CONTROL_HEIGHT;
+    assert!(!strokes(&h).iter().any(border), "it takes no keys");
+    let ground = |h: &Harness<'static, App>| fills(h).into_iter().filter(|(r, _)| r.contains(at) && r.height() == crate::theme::size::CONTROL_HEIGHT).map(|f| f.1).last();
+    let raised = h.state().palette.raised;
+    assert_eq!(ground(&h), Some(raised));
+    crate::ui_tests::hover_at(&mut h, at);
+    assert_eq!(ground(&h), Some(raised), "under the pointer");
 }
