@@ -40,7 +40,7 @@ pub const MIX: &str = "A mix was not fitted to points, so it has no deviation.";
 pub const FAILED: &str = "The fit failed, so there is nothing to measure.";
 /// The option of the Curvature points popover; shown as
 /// [`data_curvature_label`].
-#[allow(dead_code)] // Named by the popover until it shows the label.
+#[cfg(test)]
 pub const DATA_CURVATURE: &str = "Also show each point's own curvature in the trace";
 /// The context menu's entry.
 #[cfg(test)]
@@ -70,7 +70,6 @@ fn failed_line() -> &'static str {
 
 /// [`DATA_CURVATURE`] in the active language: the option of the
 /// Curvature points popover.
-#[allow(dead_code)] // For the popover (dialogs.rs).
 pub fn data_curvature_label() -> &'static str {
     crate::i18n::s("plots-trace-data-curvature")
 }
@@ -2241,9 +2240,6 @@ mod tests {
         assert!((nose - 0.5).abs() < 1e-6, "{nose}");
     }
 
-    /// An outline from the upper trailing edge round the nose to the lower
-    /// one: ticks where it passes each x/c, the nose at the leading edge,
-    /// and the three stretches meeting where x/c is 0.05.
     #[test]
     fn a_name_stands_at_its_anchor_as_near_as_its_room_holds() {
         assert_eq!(name_centre(500.0, 400.0, 700.0, 60.0), 500.0);
@@ -2280,6 +2276,9 @@ mod tests {
         }
     }
 
+    /// An outline from the upper trailing edge round the nose to the lower
+    /// one: ticks where it passes each x/c, the nose at the leading edge,
+    /// and the three stretches meeting where x/c is 0.05.
     #[test]
     fn the_axis_names_the_sides_of_an_airfoil() {
         let n = 201;
