@@ -1447,8 +1447,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   9-point pencil ring, the shown run an 11-point ink ring (the run shown
   now, however it came to be), the point under the pointer a 9-point ink
   ring with its tooltip. Lines (1.5 pencil) join only the runs that differ
-  in the setting along x alone (a sweep's series) or the fits of one
-  search; along a result nothing is joined, and Sorted is one line (a
+  in the setting along x alone (a sweep's series, of one airfoil; a
+  setting that does not apply to a run is alike with any value of it) or
+  the fits of one search; along a result nothing is joined, and Sorted is one line (a
   distribution). Empty: "Each run is a point here. Fit the airfoil to plot
   the first."; without a project, the no-project sentence of the other
   views. Shift-drag draws a box (a 1-point pencil dashed border, 4 on 3,

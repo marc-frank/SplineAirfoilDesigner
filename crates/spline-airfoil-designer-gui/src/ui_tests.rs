@@ -23693,6 +23693,12 @@ fn changed_runs(h: &mut Harness<'static, App>, changes: &[&dyn Fn(&mut spline_ai
     app.explorer.forget_points();
 }
 
+/// The runs joined by the chart's lines, by their numbers.
+fn joined_runs(app: &App) -> Vec<Vec<u32>> {
+    let points = app.explorer.points.as_ref().unwrap();
+    app.comparison.series.iter().map(|s| s.iter().map(|&i| points[i].0).collect()).collect()
+}
+
 /// A run whose curvature is not measured yet is left out of a chart of it,
 /// whose other runs stand at their values on its log axis; measured, it is a
 /// point too, without a click (review finding 281).
@@ -23762,4 +23768,71 @@ fn the_chart_s_tooltip_writes_the_value_as_the_log_does() {
     let sweep: Vec<String> = h.state().comparison.labels.iter().collect();
     assert!(h.state().comparison.plan.is_some());
     assert!(sweep.iter().any(|l| l.ends_with(", RMS deviation 1.235e-02")), "{sweep:?}");
+}
+
+/// The chart joins the runs of one airfoil that differ only in the setting
+/// along x: along Sections and Continuity too, where the continuity at each
+/// junction follows from the setting, a run of one section belonging to the
+/// runs of every continuity; two airfoils of one name are two lines
+/// (review finding 299).
+#[test]
+fn the_chart_joins_the_runs_that_differ_only_along_x() {
+    use crate::runs::{column_named, XAxis};
+    use spline_airfoil_designer::project::Run;
+    let sections = |n: usize, order: usize| {
+        move |r: &mut Run| {
+            r.spline_config.num_sections = n;
+            r.spline_config.continuity.order = order;
+            let ends = r.result.section_control_points[0].clone();
+            r.result.section_control_points = vec![ends; n];
+            let knots = r.result.section_knots[0].clone();
+            r.result.section_knots = vec![knots; n];
+            r.cut = None;
+        }
+    };
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    changed_runs(&mut h, &[&sections(1, 3), &sections(2, 3), &sections(3, 3), &sections(4, 3)]);
+    let along = |h: &mut Harness<'static, App>, x: &str| {
+        plot_rms_along(h, XAxis::Column(column_named(x).unwrap()));
+        joined_runs(h.state())
+    };
+    assert_eq!(along(&mut h, "Sections"), [[1, 2, 3, 4]]);
+    assert!(along(&mut h, "Per junction").is_empty(), "what the curve has is a result, not a setting");
+
+    // Another continuity at 2 and 3 sections: a line for each, the run of
+    // one section, which has none, in both.
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    changed_runs(&mut h, &[&sections(1, 3), &sections(2, 3), &sections(3, 3), &sections(2, 2), &sections(3, 2)]);
+    let mut lines = along(&mut h, "Sections");
+    lines.sort();
+    assert_eq!(lines, [[1, 2, 3], [1, 4, 5]]);
+    let mut lines = along(&mut h, "Continuity");
+    lines.sort();
+    assert_eq!(lines, [[4, 2], [5, 3]]);
+
+    // The optimizers have settings of their own, so they are not alike.
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    let direct = |r: &mut Run| r.optimization_config.optimizer = spline_airfoil_designer::models::OptimizerType::DirectLsq;
+    changed_runs(&mut h, &[&|_| {}, &direct]);
+    assert!(along(&mut h, "Optimizer").is_empty());
+
+    // Two airfoils of one name.
+    let (mut h, _) = naca_airfoils(&["2412", "0012"]);
+    let airfoils = h.state().projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>();
+    let count = |k: usize, n: usize| {
+        let airfoil = airfoils[k];
+        move |r: &mut Run| {
+            r.airfoil = airfoil;
+            let sections = &mut r.result.section_control_points;
+            sections.iter_mut().for_each(|s| s.resize(n, spline_airfoil_designer::Vec2::zeros()));
+            r.result.section_knots = spline_airfoil_designer::models::open_uniform_sections(r.result.degree, sections).unwrap();
+        }
+    };
+    changed_runs(&mut h, &[&count(0, 8), &count(1, 9), &count(0, 10), &count(1, 11)]);
+    let file = h.state_mut().projects.file.as_mut().unwrap();
+    for airfoil in &mut file.airfoils {
+        std::sync::Arc::make_mut(airfoil).outline.name = "wing".into();
+    }
+    h.state_mut().projects.touch();
+    assert_eq!(along(&mut h, "Control points"), [[1, 3], [2, 4]]);
 }
