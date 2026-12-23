@@ -450,6 +450,69 @@ fn the_lamp_stands_clear_of_the_shown_runs_bar() {
     assert!(origin.x >= bar.right() + 2.0, "{origin:?} after {bar:?}");
 }
 
+/// The round button of the new runs covers no cell: while it shows, the
+/// rows (and the Columns view's columns) end before it. Once it is gone they
+/// take its room again. Review finding 353.
+#[test]
+fn the_round_button_covers_no_cell() {
+    use crate::theme::size;
+    for (w, height) in [(880.0, 420.0), (1500.0, 950.0)] {
+        for columns in [false, true] {
+            let mut h = small_project(w, height);
+            h.state_mut().set_log_view(usize::from(columns));
+            h.state_mut().explorer.grid.scroll_to = [Some(0.0); 2];
+            h.run_steps(4);
+            append_runs(&mut h, 40);
+            h.run_steps(4);
+            let explorer = &h.state().explorer;
+            let tip = crate::log::new_runs_text(&explorer.unseen, columns);
+            let button = rects_of(&h, &tip).into_iter().next().expect("the round button");
+            let table = explorer.grid.table_rect;
+            let body = egui::Rect::from_min_max(table.min + egui::vec2(0.0, crate::grid::HEAD), table.max);
+            assert!(body.contains_rect(button) && button.right() <= table.right() - if columns { 0.0 } else { size::SCROLL_BAR }, "{button:?} in {table:?}");
+            for (shape, clip) in leaves(&h.output().shapes) {
+                if let egui::Shape::Text(t) = shape {
+                    let seen = text_rect(t).intersect(clip);
+                    assert!(!(seen.is_positive() && seen.intersects(button)), "{w} columns {columns}: {:?} at {seen:?} under {button:?}", t.galley.text());
+                }
+            }
+            crate::ui_tests::shot(&mut h, &format!("round_button_{w}_{columns}"));
+            // The wheel scrolls the rows there as over them.
+            if !columns {
+                crate::ui_tests::hover_at(&mut h, button.center());
+                let before = h.state().explorer.unseen.len();
+                h.input_mut().events.push(crate::test_support::wheel_event(egui::vec2(0.0, -3.0)));
+                h.run_steps(20);
+                assert!(h.state().explorer.unseen.len() < before, "{w}: the wheel over the strip scrolls");
+            }
+            key(&mut h, egui::Key::End, egui::Modifiers::COMMAND);
+            h.run_steps(6);
+            assert!(h.state().explorer.unseen.is_empty() && rects_of(&h, &tip).is_empty(), "shown");
+        }
+    }
+}
+
+/// The room kept for the round button does not come and go: in the
+/// lowest log, where that room is what makes the columns scroll
+/// sideways, the bar under them leaves the button its height. Review finding
+/// 353.
+#[test]
+fn the_round_buttons_room_does_not_flicker() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().explorer.grid.scroll_to = [Some(0.0); 2];
+    append_runs(&mut h, 40);
+    let mut kept = 0;
+    for width in (3400..3800).step_by(10) {
+        h.set_size(egui::vec2(width as f32, 950.0));
+        h.state_mut().log_height = Some(crate::theme::size::LOG_FIXED + crate::theme::size::ROW_HEIGHT);
+        h.run_steps(3);
+        let strips: Vec<f32> = (0..4).map(|_| { h.step(); h.state().explorer.grid.strip }).collect();
+        assert!(strips.iter().all(|s| *s == strips[0]), "{width}: {strips:?}, {:?}", h.state().explorer.grid.table_rect);
+        kept += usize::from(strips[0] > 0.0);
+    }
+    assert_eq!(kept, 40, "the button shows in the lowest log too");
+}
+
 /// The token the first filters fold into does nothing, so it is no button:
 /// it takes no keys and keeps its fill under the pointer. Review finding
 /// 351.

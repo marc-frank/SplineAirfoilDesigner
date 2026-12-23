@@ -1604,11 +1604,12 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   itself leaves, and does not take the view along. At the very start of
   the rows there is nothing to scroll back to: what moves away there
   brings the next up. The round button (`widgets::round_icon_button`, 26,
-  on the frame in a rule border) shows: at the middle of the rows' foot, 12 up from it
-  (in the Columns view at the middle of the right edge of the runs'
-  columns, 12 in from it; in a box too short for that inset, as near
-  its edge as the box leaves room, and none in one shorter than the
-  button). It is the log's one control for runs out of
+  on the frame in a rule border) shows right of the cells, over none: while
+  it does, the rows (the Columns view's columns) leave a strip 34 wide free
+  for it, before the ruler (`Grid::strip`). It stands there at the table's
+  foot, 12 up from it (in the Columns view in the middle; in a box too short
+  for that inset, as near its foot as the box leaves room, and none in one
+  shorter than the button). It is the log's one control for runs out of
   view (`log::new_runs_button`): it shows while new runs are past the
   view's end (as above) or a batch's newest run is out of view, and its
   arrow points the way to them: to the newest run where that is away
@@ -1900,7 +1901,7 @@ that takes the `Palette`; none sets colours of its own.
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled`. Each control draws this look itself, once and at full strength, egui's own buttons too (the log's Hide this column on Run's head, its text in `disabled`): egui fades nothing (section 2, contrast) |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available; a control its own rule had switched off stays as not available, since the fit does not use it (`widgets::available_ui`); the junction chain's lines in rule, its numbers and places in `disabled` |
 | Icon button | One look (`widgets::icon_button`, which the ones here and the icon toggle call): 26 square, the glyph in ink, raised under the pointer, `selected` pressed and while the popover or menu it opens is open; not available, the glyph in `disabled` and no fill. Always with a tooltip, and named for a screen reader. `flat_icon_button` is named by its tooltip; `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and says in its tooltip why it is not available; `popover_icon_button` is the message log's, with room for its count, and Mixing's Add airfoil |
-| Round button | `widgets::round_icon_button`: a 26 circle that floats over a list (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
+| Round button | `widgets::round_icon_button`: a 26 circle that floats beside a list's cells (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
 | Tool of a block | `widgets::copy_button`: an icon button at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy the clipboard took; not available, its tooltip says why |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab, hanging below the line of the row's other texts |
 | Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide; under the convergence chart as wide as the two labels, so its choices fit their cells in the narrowest column) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it; a fact with a caution (Runs back) is such a value and says the caution on hover of its label and value. A block head (a junction's: "Junction at the nose, fitted G3", of a stored mix "Junction at the nose, C3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover; of its four values the jump that contradicts its continuity (in curvature, or in curvature slope) is such a value, the others in ink. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |

@@ -47,6 +47,8 @@ pub(crate) struct LaidColumns {
     /// Whether it scrolls sideways, and down.
     bars: [bool; 2],
     pub viewport: Rect,
+    /// [`Grid::strip`], beside the columns and the bar under them.
+    pub strip: Rect,
 }
 
 impl<R: RowKey> Grid<R> {
@@ -93,13 +95,14 @@ impl<R: RowKey> Grid<R> {
         self.names = egui::vec2(names, 0.0);
         let mut bars = [false; 2];
         for _ in 0..2 {
-            bars[0] = content.x > body.width() - names - if bars[1] { size::SCROLL_BAR } else { 0.0 };
+            bars[0] = content.x > body.width() - names - self.strip - if bars[1] { size::SCROLL_BAR } else { 0.0 };
             bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
         }
-        let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
+        let right = (body.right() - self.strip - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
         let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
         let viewport = Rect::from_min_max(egui::pos2((body.left() + names).min(right), body.top()), egui::pos2(right, bottom));
-        LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport }
+        let strip = Rect::from_min_max(viewport.right_top(), egui::pos2(right + self.strip, body.bottom()));
+        LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport, strip }
     }
 
     /// Where each run's column begins: as wide as its widest cell (the
@@ -143,7 +146,7 @@ impl<R: RowKey> Grid<R> {
     /// The Columns view, as `laid`. Only the runs' columns in view are
     /// drawn.
     pub fn show_columns(&mut self, ui: &mut Ui, p: &Palette, store: &mut Store, laid: &LaidColumns, draw: Draw<R>, look: &mut impl Look<R>) -> RowsDrawn<R> {
-        let LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport } = laid;
+        let LaidColumns { settings, agree, tops, lefts, profiles, names, area, head, body, content, bars, viewport, strip } = laid;
         let (profiles, names, area, head, body, content, bars, viewport) = (*profiles, *names, *area, *head, *body, *content, *bars, *viewport);
         let Draw { list, selected, shown, linked, reveal, scroll } = draw;
         let spec = self.spec;
@@ -185,7 +188,7 @@ impl<R: RowKey> Grid<R> {
         let run_at = |x: f32, offset: f32| column_at(lefts, x - viewport.left() + offset);
         let fill_of = |i: usize, hovered: Option<usize>| (selected.contains(&list.rows[i].0) && linked != Some(i), menu.or(hovered) == Some(i) || linked == Some(i));
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
-            scroll_pinned(ui, area, viewport);
+            scroll_pinned(ui, area, viewport, strip.right());
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
             // Under the cells, so that theirs are the tooltips.
@@ -359,7 +362,7 @@ impl<R: RowKey> Grid<R> {
         let tracks = [
             // Along the whole box, under the row names too (as in the rows).
             Rect::from_min_max(egui::pos2(body.left(), viewport.bottom()), egui::pos2(viewport.right(), body.bottom())),
-            Rect::from_min_max(egui::pos2(viewport.right(), body.top()), egui::pos2(body.right(), viewport.bottom())),
+            Rect::from_min_max(egui::pos2(body.right() - size::SCROLL_BAR, body.top()), egui::pos2(body.right(), viewport.bottom())),
         ];
         for (axis, sideways) in [(0, true), (1, false)] {
             if !bars[axis] {
