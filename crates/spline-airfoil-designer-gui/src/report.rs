@@ -500,13 +500,12 @@ impl Content {
 const MIX_NAMED: usize = 5;
 
 /// What a stored mix is made of: "A mix of 3 airfoils, 2 × 7 control
-/// points: naca2412 0.50, naca0012 0.30, naca4415 0.20." The heaviest
+/// points: naca2412 0.500, naca0012 0.300, naca4415 0.200." The heaviest
 /// first, [`MIX_NAMED`] of them, then how many more.
 fn mix_words(counts: &str, sources: &[spline_airfoil_designer::project::MixSource]) -> String {
     let mut heaviest: Vec<_> = sources.iter().collect();
     heaviest.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-    let part = |m: &&spline_airfoil_designer::project::MixSource| tf("mixing-composition-part", &[("name", m.name.as_str().into()), ("weight", number(m.weight, ".2f").into())]);
-    let parts = heaviest.iter().take(MIX_NAMED).map(part).collect::<Vec<_>>().join(", ");
+    let parts = crate::mixing::made_of(heaviest.iter().take(MIX_NAMED).map(|m| (m.name.as_str(), m.weight))).join(", ");
     let more = sources.len().saturating_sub(MIX_NAMED);
     tf("plots-what-mix", &[("airfoils", sources.len().into()), ("counts", counts.into()), ("parts", parts.into()), ("more", more.into())])
 }

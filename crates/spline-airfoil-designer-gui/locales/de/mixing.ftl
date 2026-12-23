@@ -74,7 +74,7 @@ mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 mixing-label-name = Name
 mixing-name-tip = Der Name der Mischung: aus den Namen ihrer Profile nach Gewicht gemischt, bis Sie einen eingeben; leeren Sie das Feld, um ihn wieder zu mischen
 mixing-title-empty = Neue Mischung
-# Woraus die Mischung besteht, der Tooltip des Titels: ihre Teile durch Kommas getrennt („NACA 2412 0,60, NACA 0012 0,40“).
+# Woraus die Mischung besteht, der Tooltip des Titels: ihre Teile durch Kommas getrennt („NACA 2412 0,600, NACA 0012 0,400“).
 mixing-composition-part = { $name } { $weight }
 # Die Worte nach dem Titel.
 mixing-title-count =

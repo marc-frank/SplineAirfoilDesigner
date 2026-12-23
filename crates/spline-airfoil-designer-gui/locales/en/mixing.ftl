@@ -73,7 +73,7 @@ mixing-status-failed = The mix was not added: { $error }
 mixing-label-name = Name
 mixing-name-tip = The mix's name: blended from its airfoils' names by weight until you type one; clear the field to blend it again
 mixing-title-empty = New mix
-# What the mix is made of, the title's tooltip: its parts joined by commas ("NACA 2412 0.60, NACA 0012 0.40").
+# What the mix is made of, the title's tooltip: its parts joined by commas ("NACA 2412 0.600, NACA 0012 0.400").
 mixing-composition-part = { $name } { $weight }
 # The words after the title.
 mixing-title-count =

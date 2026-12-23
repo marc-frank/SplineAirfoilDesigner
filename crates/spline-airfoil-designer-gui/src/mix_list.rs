@@ -15,7 +15,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use eframe::egui::{self, Align, Key, Layout, Rect, Ui, Vec2};
-use spline_airfoil_designer::formatting::{decimal_point, number as format_number};
+use spline_airfoil_designer::formatting::decimal_point;
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
 use crate::app::{App, Command};
@@ -177,11 +177,9 @@ fn cells_of(run: (Cell, String), name: &str, shape: Option<&Shape>, made: &str) 
     cells
 }
 
-/// What a mix is made of, an airfoil with its weight each: "naca2412 0.60",
-/// "naca0012 0.40".
+/// What a stored mix is made of ([`crate::mixing::made_of`]).
 fn composition(sources: &[MixSource]) -> Vec<String> {
-    let part = |s: &MixSource| i18n::tf("mixing-composition-part", &[("name", s.name.as_str().into()), ("weight", format_number(s.weight, ".2f").into())]);
-    sources.iter().map(part).collect()
+    crate::mixing::made_of(sources.iter().map(|s| (s.name.as_str(), s.weight)))
 }
 
 /// What the list is asked to do with its mixes.
