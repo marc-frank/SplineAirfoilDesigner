@@ -1417,7 +1417,9 @@ impl App {
         }
         if let Some(r) = run {
             if let Some(junctions) = r.curve_continuity().filter(|j| !j.is_empty()) {
-                curve.push(fact(t("plots-fact-continuity"), junctions_text(&junctions, ", ")));
+                // As the log's column of it: the log's Continuity is what the
+                // run was set to.
+                curve.push(Fact { tip: s("core-column-per-junction-tip"), ..fact(t("core-column-per-junction"), junctions_text(&junctions, ", ")) });
             }
             if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
                 curve.extend(chord_facts(&chord));

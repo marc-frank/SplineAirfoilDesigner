@@ -834,31 +834,35 @@ impl App {
             ui.add_space(size::INSET);
             return;
         };
-        let mut rows: Vec<(String, String)> = Vec::new();
+        // Each a label, its value, and what the label says on hover.
+        let mut rows: Vec<(String, String, &str)> = Vec::new();
         if let Some(m) = facts.shape.maxima {
-            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(m.max_thickness, m.max_thickness_x, 1)));
-            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(m.max_camber, m.max_camber_x, 1)));
+            rows.push((i18n::t("plots-fact-max-thickness"), share_at_chord(m.max_thickness, m.max_thickness_x, 1), ""));
+            rows.push((i18n::t("plots-fact-max-camber"), share_at_chord(m.max_camber, m.max_camber_x, 1), ""));
         }
         if let Some(r) = facts.shape.radius {
-            rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
+            rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g"), ""));
         }
         if !facts.continuity.is_empty() {
-            rows.push((i18n::t("plots-fact-continuity"), junctions_text(&facts.continuity, ", ")));
+            rows.push((i18n::t("core-column-per-junction"), junctions_text(&facts.continuity, ", "), i18n::s("core-column-per-junction-tip")));
         }
         if let Some(a) = facts.tangent_angle {
-            rows.push((i18n::t("mixing-fact-tangent-angle"), jump_text(a, ".2e") + "°"));
+            rows.push((i18n::t("mixing-fact-tangent-angle"), jump_text(a, ".2e") + "°", ""));
         }
         if let Some(j) = facts.curvature_jump {
-            rows.push((i18n::t("mixing-fact-curvature-jump"), jump_text(j, ".2e")));
+            rows.push((i18n::t("mixing-fact-curvature-jump"), jump_text(j, ".2e"), ""));
         }
         let base = egui::FontId::proportional(typeface::BASE);
-        for (label, value) in rows {
+        for (label, value, tip) in rows {
             let (rect, mut response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::ROW_HEIGHT), Sense::hover());
             let left = head.label.left();
             let right = head.control.right();
             let value_width = crate::fonts::layout_width(ui, &value, &base);
             if widgets::line_in(ui.painter(), rect.with_min_x(left).left_center(), right - left - value_width - size::LABEL_GAP, &label, base.clone(), p.pencil).elided {
                 response = response.on_hover_text(&label);
+            }
+            if !tip.is_empty() {
+                response = response.on_hover_text(tip);
             }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
             // The value: a label of the toolkit's, so it can be selected

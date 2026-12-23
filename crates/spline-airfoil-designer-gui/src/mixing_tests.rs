@@ -3994,7 +3994,7 @@ fn the_column_says_the_mix_s_continuity() {
     let mut h = three_mixed();
     let continuity = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().facts.continuity.clone();
     assert_eq!(continuity(&mut h), [Junction::C3]);
-    assert!(says(&h, "Continuity") && says(&h, "C3"));
+    assert!(says(&h, "Per junction") && says(&h, "C3"));
     assert!(h.query_by_label_contains("not joined with C3").is_none());
     let jumps = |h: &mut Harness<'static, App>| {
         let mix = h.state_mut().current_mix().unwrap().unwrap();
