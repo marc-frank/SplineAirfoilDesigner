@@ -237,13 +237,13 @@ fn perf_no_fit() {
     settle(&mut h, 30);
     out += &summary("zoom the profile", &paced(&mut h, 96, zoom_profile, |_| false));
     settle(&mut h, 30);
-    // A new row each: settings no run has.
+    // A new row each: settings no run has. Of a fit: a mix has none.
     let mut text = String::from("\n=== a new run (a single fit's end): add_run, then the next frame\n");
     let mut totals = Vec::new();
     for k in 0..5 {
         let (airfoil, mut config, opt, cut, fit, history) = {
             let app = h.state();
-            let run = app.shown().or_else(|| app.projects.runs().last().map(|r| &**r)).unwrap();
+            let run = app.shown().into_iter().chain(app.projects.runs().iter().rev().map(|r| &**r)).find(|r| r.options().is_some()).unwrap();
             (run.airfoil, run.spline_config.clone(), run.options().unwrap().clone(), run.cut.clone(), run.result.clone(), run.history().to_vec())
         };
         config.num_control_points += 1000 + k;
