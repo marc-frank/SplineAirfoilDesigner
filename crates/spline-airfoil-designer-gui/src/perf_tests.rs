@@ -298,6 +298,41 @@ fn perf_no_fit() {
     report(&out);
 }
 
+/// The Airfoil column's drop-down open while its list is scrolled, and the
+/// log scrolled and the profile zoomed while a condition on Max deviation
+/// rules out thousands of values.
+#[test]
+#[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
+fn perf_column_filters() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness();
+    let mut out = open_library(&mut h, &dir);
+    let open = |h: &mut Harness<'static, App>, column: usize| {
+        let head = egui::Rect::from_min_size(h.state().explorer.grid.table_rect.min, egui::vec2(100.0, 25.0));
+        h.state_mut().explorer.grid.open_popup(column, head);
+        settle(h, 6);
+    };
+    open(&mut h, crate::runs::AIRFOIL_COLUMN);
+    let scroll = |h: &mut Harness<'static, App>, i: usize| {
+        let list = h.ctx.memory(|m| m.area_rect(egui::Id::unique("column_popup"))).expect("the drop-down");
+        wheel(h, list.center_bottom() - egui::vec2(0.0, 40.0), if (i / 30) % 2 == 0 { -1.0 } else { 1.0 });
+    };
+    out += &summary("scroll the Airfoil drop-down", &paced(&mut h, 60, scroll, |_| false));
+    h.state_mut().explorer.grid.close_popup();
+    open(&mut h, crate::runs::MAX_DEVIATION_COLUMN);
+    h.input_mut().events.push(egui::Event::Text("<2e-06".into()));
+    settle(&mut h, 2);
+    crate::ui_tests::key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.state_mut().explorer.grid.close_popup();
+    settle(&mut h, 30);
+    let ruled_out = h.state().explorer.grid.filters.excluded.get(&crate::runs::MAX_DEVIATION_COLUMN).map_or(0, |e| e.len());
+    assert!(ruled_out > 1000, "the condition rules out {ruled_out} values");
+    out += &summary(&format!("scroll the log, {ruled_out} values ruled out"), &paced(&mut h, 60, scroll_log, |_| false));
+    settle(&mut h, 30);
+    out += &summary("zoom the profile, the same", &paced(&mut h, 48, zoom_profile, |_| false));
+    report(&out);
+}
+
 /// Sets the sidebar to a sweep of the control points 10 to 40 (VarPro,
 /// fixed count) at `mode`.
 fn sweep_settings(app: &mut App, mode: LiveMode) {

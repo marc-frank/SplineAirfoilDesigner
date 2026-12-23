@@ -1342,7 +1342,6 @@ impl<R: RowKey> Grid<R> {
         let anchor = popup.anchor;
         let x = if anchor.left() + width > screen.right() { anchor.right().min(screen.right()) - width } else { anchor.left() };
         let position = egui::pos2(x.max(screen.left()), anchor.bottom());
-        let outlines: Vec<Option<Outline>> = values.iter().map(|v| airfoil(v.airfoil.filter(|_| column == AIRFOIL_COLUMN)?)).collect();
         let left_for = popup.left_for;
         let mut close = left_for.is_some();
         let mut sort = None;
@@ -1466,7 +1465,7 @@ impl<R: RowKey> Grid<R> {
                     // the name has the room these leave.
                     let count = crate::fonts::layout_width(ui, &grouped(v.count), &FontId::proportional(typeface::BASE));
                     let mut end = row.right() - size::CELL_PADDING - count - size::LABEL_GAP;
-                    let profile = outlines[k].as_ref().map(|outline| {
+                    let profile = v.airfoil.filter(|_| column == AIRFOIL_COLUMN).and_then(&mut airfoil).map(|outline| {
                         let [pw, ph] = size::PROFILE;
                         let at = Rect::from_min_size(egui::pos2(end - pw, row.center().y - ph / 2.0), egui::vec2(pw, ph));
                         end = at.left() - size::LABEL_GAP;
@@ -1484,7 +1483,7 @@ impl<R: RowKey> Grid<R> {
                     }
                     count_at(ui, row, v.count);
                     if let Some((outline, at)) = profile {
-                        crate::profiles::paint(ui.painter(), at, outline, p.pencil);
+                        crate::profiles::paint(ui.painter(), at, &outline, p.pencil);
                     }
                 });
             });
