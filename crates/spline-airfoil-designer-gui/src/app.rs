@@ -1990,7 +1990,7 @@ impl App {
     pub(crate) fn tick_measuring(&mut self, ctx: &egui::Context) {
         let Some(measuring) = self.measuring.as_mut() else { return };
         let measured = measuring.poll();
-        let (finished, begun) = (measuring.finished(), measuring.begun());
+        let (finished, needs_frames) = (measuring.finished(), measuring.needs_frames());
         let mut curvature = false;
         if !measured.is_empty() {
             let projects = &mut self.projects;
@@ -2019,9 +2019,7 @@ impl App {
         }
         if finished {
             self.measuring = None;
-        } else if cfg!(target_arch = "wasm32") || !begun {
-            // It measures a share of each frame, or waits for frames to
-            // begin.
+        } else if needs_frames {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));

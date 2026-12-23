@@ -4,7 +4,8 @@
 //! `crash.txt` in the settings folder (beside `settings.json`) with its
 //! thread and backtrace; the panics of a fit, of the airfoil reader, of
 //! Save splines of the selected runs and of the export are caught where
-//! they run and said in the window. Any other on the window's thread,
+//! they run and said in the window, and those of the background measuring
+//! are caught and said nowhere else. Any other on the window's thread,
 //! also one before the window opens, ends the app: `main` catches it once
 //! the window is gone and says so in a message box of the system, which
 //! names the file where it was written.
