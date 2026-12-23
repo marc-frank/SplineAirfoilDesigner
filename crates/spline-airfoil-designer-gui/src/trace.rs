@@ -529,7 +529,7 @@ struct Measured {
     /// curve's ([`data_curvature`]), and that chord. Of the data, not the
     /// shape: measured anew for new data where the shape is kept.
     data_kappa: Vec<(usize, f64)>,
-    chord: f64,
+    chord: ChordFrame,
     /// The curvature points: (section, station, κ on a unit chord) of each
     /// extremum, (section, station) of each inflection.
     extrema: Vec<(usize, f64, f64)>,
@@ -557,7 +557,7 @@ impl Measured {
             unit: 1.0,
             reference: 1.0,
             data_kappa: vec![],
-            chord: 1.0,
+            chord: ChordFrame::UNIT,
             extrema: vec![],
             inflections: vec![],
             junctions: vec![],
@@ -591,7 +591,7 @@ impl Measured {
         // The data's own curvature is the data's: a kept shape (a held key
         // steps to another airfoil, a fit runs) takes the new data's.
         if !fresh && key.3 {
-            m.data_kappa = data_curvature(&data, chain_orientation(&m.curves)).into_iter().map(|(i, k)| (i, k * m.chord)).collect();
+            m.data_kappa = data_curvature(&data, chain_orientation(&m.curves), &m.chord);
         }
         m.key = key;
         m.x = x;
@@ -650,9 +650,9 @@ impl Measured {
             m.inflections = profile.inflections().into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
         }
         if curvature {
-            m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord.length)).collect();
+            m.data_kappa = data_curvature(data, turning, &chord);
         }
-        m.chord = chord.length;
+        m.chord = chord;
         m.stations = Some(stations);
         m.curves = curves;
         m.data_only = false;
@@ -663,14 +663,13 @@ impl Measured {
     /// own curvature on a unit chord (of `frame`, the data's), its median
     /// the reference.
     fn of_data(data: &[Vec2], key: Key, x: Vec<f64>, frame: ChordFrame) -> Self {
-        let chord = frame.length;
         let mut m = Self::empty(key, x);
         m.frame = frame;
-        m.chord = chord;
+        m.chord = frame;
         m.station = polyline_stations(data);
         let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
         m.axis = axis_of(&samples, leading_on_data(data, &m.station));
-        m.data_kappa = data_curvature(data, orientation(data)).into_iter().map(|(i, k)| (i, k * chord)).collect();
+        m.data_kappa = data_curvature(data, orientation(data), &frame);
         let mut sizes: Vec<f64> = m.data_kappa.iter().map(|(_, k)| k.abs()).collect();
         sizes.sort_by(f64::total_cmp);
         m.reference = sizes.get(sizes.len() / 2).copied().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);

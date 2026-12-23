@@ -7073,7 +7073,7 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
         let run = h.state().shown().cloned();
         let facts = h.state().junction_facts(&fit, run.as_ref());
         let m = fit.report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0];
-        let size = spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), 1.0)[0];
+        let size = spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), &spline_airfoil_designer::geometry::ChordFrame::UNIT)[0];
         // The log's Junction caution column says the same, from the
         // measures the run stores.
         let mut stored = run.unwrap();

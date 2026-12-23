@@ -770,11 +770,11 @@ impl App {
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
         // The outline's chord, whatever cut is on screen: it is of the
         // outline. The report gives the jumps in it.
-        let chord = self.airfoil().map_or(1.0, |a| a.chord_frame().length);
+        let chord = self.airfoil().map_or(ChordFrame::UNIT, |a| a.chord_frame());
         let airfoil = self.airfoil().filter(|a| a.num_sections() == sections);
         // What the jumps are measured against, κ and dκ/ds where they are,
         // as the report keeps them; measured here only where it lacks them.
-        let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), chord) } else { Vec::new() };
+        let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_airfoil_designer::analysis::junction_sizes(&fit.curves(), &chord) } else { Vec::new() };
         (0..sections.saturating_sub(1))
             .map(|k| {
                 let fitted = fitted.get(k).copied();

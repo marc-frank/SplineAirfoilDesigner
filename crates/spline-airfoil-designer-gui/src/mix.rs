@@ -416,18 +416,10 @@ pub struct Facts {
 impl Facts {
     pub fn of(curves: &[BSpline]) -> Facts {
         let chord = ChordFrame::of_curves(curves);
-        let junctions = diagnostics::resolved_junctions(curves);
-        let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
+        let junctions: Vec<JunctionMeasure> = diagnostics::resolved_junctions(curves).iter().map(|j| chord.junction(j)).collect();
+        let largest = |f: fn(&JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
         let mut continuity = core::continuity_of(curves);
-        let in_chords = |j: &JunctionMeasure| JunctionMeasure {
-            gap: chord.per_chord(j.gap),
-            curvature_jump: j.curvature_jump * chord.curvature_factor(0),
-            curvature_slope_jump: j.curvature_slope_jump * chord.curvature_factor(1),
-            curvature: j.curvature * chord.curvature_factor(0),
-            curvature_slope: j.curvature_slope * chord.curvature_factor(1),
-            ..*j
-        };
-        let joints = continuity.iter().copied().zip(junctions.iter().map(in_chords)).collect();
+        let joints = continuity.iter().copied().zip(junctions.iter().copied()).collect();
         if continuity.iter().all(|c| *c == continuity[0]) {
             continuity.truncate(1);
         }
@@ -435,7 +427,7 @@ impl Facts {
             continuity,
             shape: Shape::of_curves(curves, &chord),
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
-            curvature_jump: largest(|j| j.curvature_jump).map(|jump| jump * chord.curvature_factor(0)),
+            curvature_jump: largest(|j| j.curvature_jump),
             joints,
         }
     }

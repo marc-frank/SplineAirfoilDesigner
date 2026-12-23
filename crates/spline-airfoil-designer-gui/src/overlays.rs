@@ -357,16 +357,16 @@ pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
 
 /// The data's own curvature: for each point with a neighbour on either
 /// side, the Menger curvature of the three (the circle through them),
-/// signed as the curve's κ is shown on an outline of `orientation`
-/// ([`shown_sign`]: positive where it is convex). The first and last point
-/// have none.
-pub fn data_curvature(points: &[Vec2], orientation: f64) -> Vec<(usize, f64)> {
-    let sign = shown_sign(orientation, Quantity::Curvature);
+/// scaled from `chord` to a unit chord and signed as the curve's κ
+/// is shown on an outline of `orientation` ([`shown_sign`]: positive where
+/// it is convex). The first and last point have none.
+pub fn data_curvature(points: &[Vec2], orientation: f64, chord: &ChordFrame) -> Vec<(usize, f64)> {
+    let unit = shown_sign(orientation, Quantity::Curvature) * chord.curvature_factor(0);
     (1..points.len().saturating_sub(1))
         .filter_map(|i| {
             let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
             let lengths = (b - a).norm() * (c - b).norm() * (c - a).norm();
-            let k = sign * 2.0 * cross(b - a, c - b) / lengths;
+            let k = unit * 2.0 * cross(b - a, c - b) / lengths;
             (lengths > 0.0 && k.is_finite()).then_some((i, k))
         })
         .collect()
@@ -593,7 +593,7 @@ mod tests {
             })
             .collect();
         for points in [circle.clone(), circle.iter().rev().copied().collect()] {
-            let kappa = data_curvature(&points, orientation(&points));
+            let kappa = data_curvature(&points, orientation(&points), &ChordFrame::UNIT);
             assert_eq!(kappa.len(), 34);
             assert!(kappa.iter().all(|(_, k)| (k - 1.0).abs() < 1e-2), "{kappa:?}");
         }
@@ -607,7 +607,7 @@ mod tests {
         use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
         let points = Naca4::new("6412", true).unwrap().points(41);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
-        let (forward, reversed) = (data_curvature(&points, orientation(&points)), data_curvature(&back, orientation(&back)));
+        let (forward, reversed) = (data_curvature(&points, orientation(&points), &ChordFrame::UNIT), data_curvature(&back, orientation(&back), &ChordFrame::UNIT));
         assert_eq!(orientation(&points), -orientation(&back));
         assert_eq!(forward.len(), reversed.len());
         let n = points.len();
