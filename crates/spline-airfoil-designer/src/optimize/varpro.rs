@@ -1,5 +1,5 @@
 //! Variable projection fits through `bspline-varpro`: a fixed number of
-//! control points per section, or the fewest within a tolerance.
+//! control points per section, or a search for a number that keeps a tolerance.
 //!
 //! A tolerance search is a series of fixed-count fits, each exactly the fit
 //! a single run with that count makes (fresh, from the same start), so any
@@ -195,7 +195,7 @@ fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationCon
     Ok(Fitted { fit, worst, back_at, stopped })
 }
 
-/// The fewest control points (the same count for every section; a section
+/// A number of control points (the same count for every section; a section
 /// at a corner takes of it what its points determine) whose fixed-count fit
 /// keeps every point within `tolerance` (in chords) and runs back on itself
 /// by no more than it between two neighbouring points, at the settings'
@@ -232,9 +232,9 @@ fn search(
     })
 }
 
-/// The tolerance search for Bezier sections: the fewest control points, and
-/// with them the lowest degree, whose Bezier fit keeps every point within
-/// the tolerance. A fit of `count` control points a section has the degree
+/// The tolerance search for Bezier sections: a number of control points, and
+/// with it a degree, whose Bezier fit keeps every point within the
+/// tolerance. A fit of `count` control points a section has the degree
 /// `count - 1`, and its own chain: what the end conditions need and what a
 /// section's points determine are of the degree. The counts it can try are
 /// those from the fewest on for which every section takes exactly the
