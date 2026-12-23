@@ -473,6 +473,25 @@ fn painted(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Re
     out
 }
 
+/// While a fit runs, a setting it uses keeps its value in pencil, and one
+/// its own rule had switched off before stays in the disabled grey: the
+/// knot spacing of a fit with uniform knots. Review finding 374.
+#[test]
+fn a_setting_the_running_fit_does_not_use_stays_dim() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.tolerance_goal = false;
+    crate::key_owner_tests::long_fit(&mut h);
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before it was looked at");
+    }
+    let p = h.state().palette.clone();
+    let colours = |h: &Harness<'static, App>, label: &str| painted(h, control(h, label)).into_iter().map(|t| t.2).collect::<Vec<_>>();
+    assert_eq!(colours(&h, "Degree"), [p.pencil], "the degree is what is fitted with");
+    assert_eq!(colours(&h, "Knot spacing"), [p.disabled], "the knot spacing is not");
+    h.state_mut().cancel_now();
+    finish(&mut h);
+}
+
 /// The items of an ordinary dropdown's list and of a searchable one's are
 /// 26 tall with nothing between them, their texts as far in, a check
 /// before the current one and no fill. Review finding 377.

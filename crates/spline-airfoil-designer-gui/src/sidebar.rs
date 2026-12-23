@@ -812,7 +812,7 @@ impl App {
         let why = if varpro { "" } else { i18n::s(NEEDS_VARPRO) };
         let row = form.row(ui, "Goal", "goal", varpro, why, size::CONTROL_HEIGHT);
         place(ui, row.control, "goal", |ui| {
-            ui.add_enabled_ui(varpro, |ui| {
+            widgets::available_ui(ui, varpro, |ui| {
                 // With Direct LSQ the goal in effect: a fixed count.
                 let mut shown = s.tolerance_goal && varpro;
                 let goal = if varpro { &mut s.tolerance_goal } else { &mut shown };
@@ -834,7 +834,7 @@ impl App {
         let target_why = if !varpro { crate::i18n::s("sidebar-tolerance-needs-varpro") } else if view.tolerance_mode { "" } else { crate::i18n::s("sidebar-tolerance-only") };
         let row = form.row(ui, "Target", "target", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "target", |ui| {
-            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, view.tolerance_mode, |ui| {
                 choice(
                     ui,
                     &p,
@@ -859,7 +859,7 @@ impl App {
         });
         let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "tolerance", |ui| {
-            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, view.tolerance_mode, |ui| {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
@@ -875,7 +875,7 @@ impl App {
         let row = form.row(ui, "", "auto", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
-            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, view.tolerance_mode, |ui| {
                 widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).tip(widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-tip")));
             });
         });
@@ -988,10 +988,9 @@ impl App {
         };
         let chosen = (s.continuity.order, s.continuity_spec().geometric);
         let picked = place(ui, row.control, "continuity", |ui| {
-            ui.add_enabled_ui(view.has_junctions, |ui| {
+            widgets::available_ui(ui, view.has_junctions, |ui| {
                 widgets::continuity_matrix(ui, &p, ui.make_persistent_id("continuity_matrix"), chosen, [varpro, true], row.control.width(), &cell_tip)
             })
-            .inner
         });
         if let Some((order, geometric)) = picked {
             s.continuity.order = order;
@@ -1077,7 +1076,7 @@ impl App {
             let tip = if view.free_knots { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
             let row = form.row(ui, "Knot spacing", "knot_gap", view.free_knots, tip, size::CONTROL_HEIGHT);
             place(ui, row.control, "knot_gap", |ui| {
-                ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
+                widgets::available_ui(ui, view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
             let default = OptimizationConfig::default().smoothing_weight;
@@ -1110,7 +1109,7 @@ impl App {
         let tip = if view.has_junctions { "" } else { crate::i18n::s("sidebar-one-section-no-junctions") };
         let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
-            ui.add_enabled_ui(view.has_junctions, |ui| {
+            widgets::available_ui(ui, view.has_junctions, |ui| {
                 widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).tip(widgets::why_or(tip, crate::i18n::s("sidebar-optimize-junctions-tip")));
             });
         });
