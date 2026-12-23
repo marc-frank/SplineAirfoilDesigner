@@ -1778,12 +1778,10 @@ impl App {
         if self.refused(Command::ExportCad) {
             return;
         }
-        if self.mode == crate::mixing::Mode::Mixing {
-            if let Err(why) = self.mix_export() {
-                return self.set_status(why);
-            }
+        match self.exported() {
+            Ok((_, airfoil, _)) => self.dialog = Some(Dialog::cad(&self.store, airfoil.chord_frame().length)),
+            Err(why) => self.set_status(why),
         }
-        self.dialog = Some(Dialog::cad(&self.store));
     }
 
     pub fn export_cad(&mut self, choice: CadChoice) {

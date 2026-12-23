@@ -605,7 +605,7 @@ fn no_menu_opens_or_stays_open_behind_a_dialog() {
     h.state_mut().on_fit();
     finish(&mut h);
     let runs = h.state().projects.runs().len();
-    let cad = |h: &Harness<'static, App>| matches!(h.state().dialog, Some(Dialog::Cad(_)));
+    let cad = |h: &Harness<'static, App>| matches!(h.state().dialog, Some(Dialog::Cad(..)));
     // The Fit menu is open as Ctrl+E opens Export CAD.
     alt(&mut h, egui::Key::I);
     h.run_steps(2);
