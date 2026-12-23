@@ -341,8 +341,9 @@ impl Palette {
     }
 }
 
-/// Sizes in points (section 4.3 of the design language). The spacing
-/// scale is 2, 4, 6, 8, 12, 16, 24 and 32: nothing uses an off-scale gap.
+/// Sizes in points (section 4 of the design language). The spacing scale
+/// is 2, 4, 6, 8, 12 and 16; a gap beside it gets a constant here, with a
+/// name of its own.
 pub mod size {
     /// Between controls in a row, and between the rows of a form (a pitch
     /// of 30).
@@ -749,8 +750,6 @@ fn text_styles() -> std::collections::BTreeMap<TextStyle, FontId> {
         (TextStyle::Button, regular(typeface::BASE)),
         (TextStyle::Monospace, regular(typeface::BASE)),
         (TextStyle::Heading, crate::fonts::bold_id(typeface::TITLE)),
-        (TextStyle::Name("reading".into()), regular(typeface::READING)),
-        (TextStyle::Name("display".into()), regular(typeface::DISPLAY)),
     ]
     .into()
 }
@@ -934,8 +933,7 @@ pub struct GridRow {
 
 /// The line grammar of technical drawing: the weight says what a line is,
 /// and a dash always means "not the product". Grids and axes are never
-/// dashed. The whole grammar is here, though not every line is drawn yet.
-#[allow(dead_code)]
+/// dashed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
     /// The fitted curve; misses; the current tab.

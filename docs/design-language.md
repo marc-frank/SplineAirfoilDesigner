@@ -515,7 +515,8 @@ against 1e-08.
 ## 4. Space, lines and shape (`theme::size`, `theme::Line`)
 
 **The spacing scale**: 2, 4, 6, 8, 12, 16. Use the named gaps, not
-numbers.
+numbers; a gap beside the scale is a constant of `theme::size` with a name
+of its own (`SECTION_END`, 10).
 
 | Token | Points | Between |
 |---|---|---|

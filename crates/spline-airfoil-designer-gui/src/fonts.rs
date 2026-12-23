@@ -82,10 +82,10 @@ mod tests {
         out.textures_delta.clear();
     }
 
-    /// egui lays text out without OpenType features, so `tnum` cannot be
-    /// switched on: the ten digits must already share one advance, in
-    /// every size of the type scale and both weights, for numbers to line
-    /// up in columns. B612's do (0.65 em).
+    /// egui shapes text with the font's default OpenType features and takes
+    /// no others, so `tnum` cannot be switched on: the ten digits must
+    /// already share one advance, in every size of the type scale and both
+    /// weights, for numbers to line up in columns. B612's do (0.65 em).
     #[test]
     fn digits_are_tabular() {
         with_fonts(definitions(true), |ui| {
