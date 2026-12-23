@@ -1065,6 +1065,8 @@ pub struct Canvas {
 pub enum Marker {
     Circle,
     Square,
+    /// Two strokes from corner to corner of a square.
+    Cross,
 }
 
 impl Canvas {
@@ -1114,6 +1116,10 @@ impl Canvas {
                 Marker::Circle => {
                     // egui strokes outside the radius; pyqtgraph centers the pen on it.
                     self.painter.circle(c, (r - stroke.width / 2.0).max(0.5), fill, stroke);
+                }
+                Marker::Cross => {
+                    self.painter.line_segment([c - EVec2::splat(r), c + EVec2::splat(r)], stroke);
+                    self.painter.line_segment([c + EVec2::new(-r, r), c + EVec2::new(r, -r)], stroke);
                 }
                 Marker::Square => {
                     self.painter.rect(Rect::from_center_size(c, EVec2::splat(side)), 0.0, fill, stroke, egui::StrokeKind::Middle);

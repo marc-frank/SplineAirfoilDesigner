@@ -2336,12 +2336,13 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
         use crate::plots::Marker;
-        // Drawing order: the outline that is loaded, the data, then the rings.
+        // Drawing order: the outline that is loaded, the data, then the
+        // marks: a cross on a point left out, a ring on a mistake left in.
         c.polyline(line.iter().copied(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge), crate::theme::Line::Thin);
         c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_RING, p.edge, egui::Stroke::NONE);
         let ring = |stroke: egui::Color32, width: f32| egui::Stroke::new(width, stroke);
         c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.pencil, 1.5));
-        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
+        c.markers(removed.iter().map(xy), Marker::Cross, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
         c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
     });
     ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);

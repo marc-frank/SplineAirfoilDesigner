@@ -31,6 +31,8 @@ mod column_tests;
 #[cfg(test)]
 mod control_tests;
 #[cfg(test)]
+mod keyboard_tests;
+#[cfg(test)]
 mod key_owner_tests;
 #[cfg(test)]
 mod plot_tests;
