@@ -527,7 +527,9 @@ against 1e-08.
   `format!`. The one exception is a number of things in a sentence
   ("1,600 points", "12,407 runs"), which has thousands separators:
   `i18n::count` in a message, `formatting::grouped` beside one. A name
-  ("run 1600") and the value of a setting have none. A number field reads a point and a comma alike as the
+  ("run 1600") and the value of a setting have none. A message holds no
+  number with a decimal sign or a separator itself: it goes in as an
+  argument (a test of `i18n.rs` checks the catalogs). A number field reads a point and a comma alike as the
   decimal sign. Small or large values are written in e-notation
   (`1.23e-05`).
   A junction's gap, angle and jumps that cannot be told from zero in double

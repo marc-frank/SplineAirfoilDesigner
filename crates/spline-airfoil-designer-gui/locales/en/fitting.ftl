@@ -84,7 +84,7 @@ fitting-fit-cancelled-after = Cancelled { $name } after { $count ->
 # Why the settings cannot be fitted, in the settings column's words.
 fitting-settings-sections = Sections must be 1 or more
 fitting-settings-tolerance = The tolerance must be above 0. Type a value such as 1e-5, or check Auto.
-fitting-settings-knot-spacing = Knot spacing must be between 0 and 0.5 of a section
+fitting-settings-knot-spacing = Knot spacing must be between 0 and { $most } of a section
 # $spec: G3 or C3; $lower: the continuity a step lower (G2).
 fitting-settings-degree = { $spec } needs degree { $least } or more. Raise the degree, or choose { $lower } or lower.
 fitting-settings-bezier = A Bézier section of degree { $degree } has { $points } control points, not { $count }
@@ -203,7 +203,7 @@ fitting-plan-left-out = { $setting } { $value }: left out, { $why ->
        *[either] too few control points or too low a degree for the continuity
     }
 fitting-sweep-failed = { $count } failed.
-fitting-sweep-too-many = The sweep has more than 10,000 combinations: narrow its range
+fitting-sweep-too-many = The sweep has more than { $most } combinations: narrow its range
 fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions, or too low a degree for its continuity
 
 # Fit all airfoils, Fit the selected airfoils.

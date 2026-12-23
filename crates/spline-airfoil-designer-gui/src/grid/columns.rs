@@ -240,7 +240,7 @@ impl<R: RowKey> Grid<R> {
                                 let profile = Rect::from_min_size(egui::pos2(left, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
                                 let own = shown == Some(i) && !look.sums_up(i);
                                 crate::profiles::paint(ui.painter(), profile, &outline, if own { p.ink } else { p.pencil });
-                                ui.interact(profile, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
+                                ui.interact(profile, grid.with(("profile", id)), Sense::hover()).on_hover_text(crate::profiles::tip());
                             }
                         }
                         let name = if spec.name_max.is_finite() { widgets::elided(ui, text, &font, rect.width() - size::RUN_COLUMN_GAP + 1.0) } else { text.to_string() };

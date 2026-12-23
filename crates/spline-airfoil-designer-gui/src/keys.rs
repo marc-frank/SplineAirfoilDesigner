@@ -210,6 +210,17 @@ pub fn key_text(key: &'static str) -> &'static str {
     }
 }
 
+/// What a key of [`GROUPS`] does, in the active language; the keys of the
+/// weights with the step they change one by.
+fn action_text(id: &'static str) -> &'static str {
+    let step = match id {
+        "keys-weights-step" => 0.01,
+        "keys-weights-page" => 0.1,
+        _ => return i18n::s(id),
+    };
+    i18n::sf(id, &[("step", spline_airfoil_designer::formatting::number(step, "g").into())])
+}
+
 /// Whether this copy of the app has the key: the browser leaves out the
 /// keys it keeps for itself.
 pub fn available(key: &str) -> bool {
@@ -237,9 +248,9 @@ pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static 
                 .keys
                 .iter()
                 .filter(|&&(id, key)| {
-                    available(key) && crate::widgets::words_match(filter, &format!("{} {} {key}", i18n::s(id), key_text(key)))
+                    available(key) && crate::widgets::words_match(filter, &format!("{} {} {key}", action_text(id), key_text(key)))
                 })
-                .map(|&(id, key)| (i18n::s(id), key_text(key)))
+                .map(|&(id, key)| (action_text(id), key_text(key)))
                 .collect::<Vec<_>>();
             (i18n::s(g.name), keys)
         })
@@ -332,7 +343,9 @@ mod tests {
             let missing: Vec<_> = keys.iter().filter(|k| !found.contains(k)).collect();
             assert!(missing.is_empty(), "{group} leaves out {missing:?}");
         }
-        assert!(matching("weight").iter().any(|(group, _)| *group == "Weights chart"));
+        let weights = matching("weight").into_iter().find(|(group, _)| *group == "Weights chart").expect("the group").1;
+        assert_eq!(weights[0], ("Change the focused weight, or move the center handle, by 0.01", "Arrows"));
+        assert_eq!(weights[1], ("Change the focused weight, or move the center handle, by 0.1", "Page Up, Page Down"));
     }
 
     /// The function keys the window lists that a browser acts on by itself

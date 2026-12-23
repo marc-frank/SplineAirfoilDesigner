@@ -828,7 +828,7 @@ impl Settings {
             Axis::Sections => self.sections.count(),
             Axis::Smoothing => self.smoothing.count(),
         });
-        (combinations.fold(1, usize::saturating_mul) > MOST_COMBINATIONS).then(|| crate::i18n::s("fitting-sweep-too-many"))
+        (combinations.fold(1, usize::saturating_mul) > MOST_COMBINATIONS).then(|| crate::i18n::sf("fitting-sweep-too-many", &[("most", crate::i18n::count(MOST_COMBINATIONS))]))
     }
 
     /// Whether any setting sweeps.

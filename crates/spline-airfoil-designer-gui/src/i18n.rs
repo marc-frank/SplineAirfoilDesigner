@@ -167,6 +167,12 @@ pub fn s(id: &'static str) -> &'static str {
     core::intern(id, || t(id))
 }
 
+/// A message whose arguments are the same for the life of the process (a
+/// limit, a step), kept as [`s`] keeps one without.
+pub fn sf(id: &'static str, args: &[(&str, FluentValue)]) -> &'static str {
+    core::intern(id, || tf(id, args))
+}
+
 /// The message of a menu's item without its access key's mark, for the
 /// button, icon or context menu that does what the item does: one message
 /// names both.
@@ -386,6 +392,26 @@ mod tests {
                 assert!(problems.is_empty(), "locales/{}/{}: {problems:#?}", locale.tag(), file.name);
             }
         }
+    }
+
+    /// No message writes a decimal sign or a thousands separator itself: they
+    /// are the system's, not the language's, so such a number is an argument
+    /// ([`number`], [`count`]). Versions are names. Review finding 901.
+    ///
+    /// [`number`]: spline_airfoil_designer::formatting::number
+    #[test]
+    fn no_message_writes_a_number_with_a_separator_of_its_own() {
+        const VERSIONS: [&str; 2] = ["actions-convert-question", "dialogs-fonts-b612"];
+        let separated = |line: &str| {
+            let c: Vec<char> = line.chars().collect();
+            c.windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], '.' | ',') && w[2].is_ascii_digit())
+        };
+        let written: Vec<&str> = all_files()
+            .iter()
+            .flat_map(|f| f.en.lines().chain(f.de.lines()))
+            .filter(|l| !l.starts_with('#') && separated(l) && !VERSIONS.iter().any(|id| l.starts_with(id)))
+            .collect();
+        assert_eq!(written, Vec::<&str>::new());
     }
 
     /// The German reasons that are whole sentences begin with a capital,

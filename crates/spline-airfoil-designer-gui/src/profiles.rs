@@ -73,6 +73,12 @@ pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
     fitted(coordinates, room, size::PROFILE_STRETCH).into_iter().map(|q| q + egui::vec2(inset, inset)).collect()
 }
 
+/// What the log's profiles are, their tooltip.
+pub fn tip() -> &'static str {
+    let stretch = spline_airfoil_designer::formatting::number(f64::from(size::PROFILE_STRETCH), "g");
+    crate::i18n::sf("log-profiles-tip", &[("stretch", stretch.into())])
+}
+
 /// An outline transformed so its chord ([`Chord`]) runs from the leading
 /// edge to the trailing edge left to right (one without a chord, an arc,
 /// as it lies), up stretched by `stretch`, and scaled as large as

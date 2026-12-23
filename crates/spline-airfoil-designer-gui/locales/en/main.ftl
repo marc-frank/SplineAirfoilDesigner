@@ -261,7 +261,7 @@ log-sort-asc-tip = Sort ascending (smallest first)
 log-condition-tip =
     Uncheck values that do not match. Enter applies; Shift+Enter adds matches instead.
     Every word must match. Comparisons filter numeric values (>1e-5, <=12, =5, !=3); =free matches an exact cell.
-log-profiles-tip = Miniature airfoil outline scaled to fit its cell (1.5 × vertical stretch)
+log-profiles-tip = Miniature airfoil outline scaled to fit its cell ({ $stretch } × vertical stretch)
 
 ## Junction chain
 
@@ -364,8 +364,8 @@ keys-mixes-pivot = Pivot between Rows and Columns view
 keys-mixes-filter = Focus the filter of the mixes
 
 keys-group-weights = Weights chart
-keys-weights-step = Change the focused weight, or move the center handle, by 0.01
-keys-weights-page = Change the focused weight, or move the center handle, by 0.1
+keys-weights-step = Change the focused weight, or move the center handle, by { $step }
+keys-weights-page = Change the focused weight, or move the center handle, by { $step }
 keys-weights-ends = Lowest or highest value of the focused weight (Home on the center handle: equal weights)
 
 keys-group-column-menus = Column filter menus

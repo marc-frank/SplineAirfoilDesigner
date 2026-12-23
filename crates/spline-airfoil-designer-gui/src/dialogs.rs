@@ -2187,7 +2187,7 @@ impl App {
             group_gap(ui);
             group_head(ui, &p, crate::i18n::s("prefs-runs"));
             row(ui, &p, i18n::s("dialogs-prefs-profiles"), |ui| {
-                widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("log-profiles-tip"));
+                widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(crate::profiles::tip());
             });
         }, |ui| {
             buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)

@@ -106,7 +106,7 @@ core-settings-parameterization = parameterization muss „centripetal“ oder �
 core-settings-knot-placement = knot_placement muss „uniform“ oder „free“ sein, nicht { $value }
 core-settings-tolerance-metric = tolerance_metric muss „max_deviation“ oder „rms_deviation“ sein, nicht { $value }
 core-settings-tolerance-positive = tolerance muss positiv sein, nicht { $value }
-core-settings-knot-gap = min_knot_gap muss zwischen 0 und 0,5 liegen, nicht { $value }
+core-settings-knot-gap = min_knot_gap muss zwischen 0 und { $most } liegen, nicht { $value }
 # Die Fehler einer angepassten Kurve (nach „...curve: “).
 core-curve-no-control-points = Sie hat keine Kontrollpunkte
 core-curve-knot-vectors = Sie hat { $sections } Abschnitte aus Kontrollpunkten, aber nicht ebenso viele Knotenvektoren
@@ -538,7 +538,7 @@ core-lib-export-non-finite = Nicht endliche Koordinaten oder Knoten können nich
 core-lib-dxf-layer = Ungültiger Name { $name } für eine DXF-Ebene: Er darf weder leer sein noch Steuerzeichen oder eines der Zeichen < > / \ { $quote } : ; ? * | = ` enthalten.
 core-lib-no-sections-to-merge = Es gibt keine Abschnitte zum Zusammenfassen.
 core-lib-merge-same-degree = Zum Zusammenfassen müssen alle Abschnitte denselben Grad haben.
-core-lib-knot-gap = min_knot_gap muss zwischen 0 und 0,5 liegen.
+core-lib-knot-gap = min_knot_gap muss zwischen 0 und { $most } liegen.
 core-lib-section-points = Jeder Abschnitt braucht mindestens zwei endliche Punkte der Form (n, dim).
 core-lib-count-per-section = Für jeden Abschnitt wird eine Anzahl von Kontrollpunkten benötigt.
 core-lib-count-at-least = Die Anzahl der Kontrollpunkte muss mindestens Grad + 1 sein.

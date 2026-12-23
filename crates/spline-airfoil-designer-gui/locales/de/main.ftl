@@ -262,7 +262,7 @@ log-sort-asc-tip = Aufsteigend sortieren (kleinste zuerst)
 log-condition-tip =
     Nicht passende Werte abwählen. Eingabe übernimmt; Umschalt+Eingabe fügt stattdessen passende Werte hinzu.
     Jedes Wort muss passen. Vergleiche filtern Zahlenwerte (>1e-5, <=12, =5, !=3); =frei findet nur Zellen mit genau diesem Inhalt.
-log-profiles-tip = Profilskizze, auf die Größe ihrer Zelle skaliert (senkrecht 1,5-fach gestreckt)
+log-profiles-tip = Profilskizze, auf die Größe ihrer Zelle skaliert (senkrecht { $stretch }-fach gestreckt)
 
 ## Übergangskette
 
@@ -365,8 +365,8 @@ keys-mixes-pivot = Zwischen Zeilen- und Spaltenansicht wechseln
 keys-mixes-filter = Fokus auf das Filterfeld der Mischungen setzen
 
 keys-group-weights = Diagramm der Gewichte
-keys-weights-step = Fokussiertes Gewicht um 0,01 ändern oder den mittleren Griff um 0,01 verschieben
-keys-weights-page = Fokussiertes Gewicht um 0,1 ändern oder den mittleren Griff um 0,1 verschieben
+keys-weights-step = Fokussiertes Gewicht um { $step } ändern oder den mittleren Griff um { $step } verschieben
+keys-weights-page = Fokussiertes Gewicht um { $step } ändern oder den mittleren Griff um { $step } verschieben
 keys-weights-ends = Kleinster oder größter Wert des fokussierten Gewichts (Pos1 auf dem mittleren Griff: gleiche Gewichte)
 
 keys-group-column-menus = Spaltenfiltermenüs
