@@ -63,7 +63,8 @@ impl<A> Menu<A> {
         self.with(text.into(), "", Does::Submenu(menu))
     }
 
-    /// A row that names the items under it, in pencil.
+    /// A row that names the items under it, in pencil; dimmed where they are
+    /// not available ([`Self::why_not`]).
     pub(crate) fn heading(self, text: impl Into<Text>) -> Self {
         self.with(text.into(), "", Does::Heading)
     }
@@ -233,8 +234,8 @@ impl Columns {
             Does::Heading => {
                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, Self::ROW), egui::Sense::hover());
                 let at = egui::pos2(rect.left() + Self::TEXT_X, rect.center().y);
-                ui.painter().text(at, egui::Align2::LEFT_CENTER, &text, egui::FontId::proportional(typeface::BASE), p.pencil);
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+                ui.painter().text(at, egui::Align2::LEFT_CENTER, &text, egui::FontId::proportional(typeface::BASE), if enabled { p.pencil } else { p.disabled });
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, enabled, &text));
                 None
             }
             Does::Submenu(menu) if enabled => {

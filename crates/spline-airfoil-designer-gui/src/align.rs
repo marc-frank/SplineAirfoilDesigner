@@ -312,7 +312,8 @@ impl App {
         let all = ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"];
         let selected = ["actions-align-menu-selected-original", "actions-align-menu-selected-data", "actions-align-menu-selected-curve"];
         let menu = self.align_items(Menu::new().heading(self.align_all_label()), Scope::All, all).rule();
-        self.align_items(menu.heading(self.align_selected_label()), Scope::Selected, selected)
+        let menu = menu.heading(self.align_selected_label()).why_not(self.align_why_not(Scope::Selected));
+        self.align_items(menu, Scope::Selected, selected)
     }
 
     /// Align in the menu of the log's row `row`.
