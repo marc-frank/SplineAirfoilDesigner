@@ -1253,7 +1253,8 @@ fn row<R>(ui: &mut Ui, p: &Palette, label: &str, control: impl FnOnce(&mut Ui) -
 /// column.
 fn note(ui: &mut Ui, p: &Palette, text: &str) {
     ui.add_space(2.0 - ui.spacing().item_spacing.y);
-    ui.horizontal(|ui| {
+    // As tall as its lines, not as a control (`Ui::horizontal`).
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), Layout::left_to_right(Align::Min), |ui| {
         ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
         ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).line_height(Some(typeface::MICRO_LINE)).color(p.pencil)).wrap());
     });

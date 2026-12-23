@@ -5912,6 +5912,23 @@ fn the_load_windows_tables_take_the_same_keys() {
     assert_eq!(bars(&h), before);
 }
 
+/// A note in a dialog is as tall as its lines and stands 2 under its
+/// control, nearer to it than to the next one (review finding 342).
+#[test]
+fn a_dialog_s_note_stands_under_its_control() {
+    use crate::theme::{size, typeface};
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::cad(&h.state().store, 1.0));
+    h.run_steps(4);
+    shot(&mut h, "note_cad");
+    let at = |label: &str| rects_of(&h, label)[0];
+    let (format, note, units) = (at("STEP"), at("STEP AP214, written as .step"), at("mm"));
+    assert!((note.height() - typeface::MICRO_LINE).abs() < 1.0, "{note:?}");
+    assert!((note.top() - format.bottom() - 2.0).abs() < 1.0, "{note:?} under {format:?}");
+    assert!((units.top() - note.bottom() - size::CONTROL_GAP).abs() < 1.0, "{units:?} under {note:?}");
+}
+
 /// An airfoil with too few points for the Sections value in the settings
 /// column loads all the same, among several files, alone and pasted: it
 /// shows in one section, and the fit says why it cannot cut it. Points
