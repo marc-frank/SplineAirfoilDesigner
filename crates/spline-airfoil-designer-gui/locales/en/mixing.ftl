@@ -131,6 +131,7 @@ mixing-delete-several-tip = Delete the selected mixes from the project (Delete).
 mixing-discard-tip = Let this draft go
 mixing-delete-none = No mix to delete
 mixing-select-mixes-first = Select mixes in the list first
+mixing-none-yet = No mixes in the project yet
 mixing-copy-tip = Copy the selected mixes with column headers as tab-separated text (Ctrl+C)
 mixing-status-copied =
     Copied { $count ->

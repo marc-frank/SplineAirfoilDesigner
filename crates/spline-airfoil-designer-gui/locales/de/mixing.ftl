@@ -135,6 +135,7 @@ mixing-delete-several-tip = Die ausgewählten Mischungen aus dem Projekt lösche
 mixing-discard-tip = Diesen Entwurf verwerfen
 mixing-delete-none = Keine Mischung zum Löschen
 mixing-select-mixes-first = Zuerst Mischungen in der Liste auswählen
+mixing-none-yet = Noch keine Mischungen im Projekt
 mixing-copy-tip = Ausgewählte Mischungen mit Spaltenköpfen als tabulatorgetrennten Text kopieren (Strg+C)
 mixing-status-copied =
     { $count ->

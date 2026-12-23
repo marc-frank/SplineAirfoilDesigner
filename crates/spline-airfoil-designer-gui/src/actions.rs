@@ -1576,9 +1576,6 @@ impl App {
             return;
         }
         let plan = self.spline_plan();
-        if plan.files.is_empty() {
-            return self.set_status(i18n::s("actions-select-runs-first"));
-        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             match self.picker(Picker::SaveSplines, i18n::s("actions-dialog-save-splines")).pick_folder() {
@@ -2628,13 +2625,35 @@ impl App {
         });
     }
 
+    /// What is missing where nothing is selected in the log for a command
+    /// on the selected runs: a run in the project, else the selection.
+    pub(crate) fn select_runs_first(&self) -> &'static str {
+        i18n::s(if self.projects.runs().is_empty() { "window-no-runs-yet" } else { "window-select-runs-first" })
+    }
+
+    /// Why File > Save splines of the selected runs has no file to write: no
+    /// run in the project (in Mixing no stored mix), none selected, or
+    /// airfoils selected that were not fitted.
+    pub(crate) fn save_splines_why_not(&mut self) -> Option<&'static str> {
+        self.refresh_on_screen();
+        let rows = self.selected_on_screen();
+        if self.mode == crate::mixing::Mode::Mixing {
+            let id = if self.stored_mixes().is_empty() { "mixing-none-yet" } else { "mixing-select-mixes-first" };
+            return rows.is_empty().then(|| i18n::s(id));
+        }
+        if rows.is_empty() || self.projects.runs().is_empty() {
+            return Some(self.select_runs_first());
+        }
+        rows.iter().all(|&row| self.run_of_row(row).is_none()).then(|| i18n::s("window-selected-no-runs"))
+    }
+
     /// Why the selected runs cannot be deleted now (Edit > Delete selected
-    /// runs, Delete in the log): a fit runs, or none is selected.
+    /// runs, Delete in the log): a fit runs, or nothing is selected.
     pub(crate) fn delete_runs_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
             Some(crate::app::busy())
         } else if self.projects.selected.is_empty() {
-            Some(i18n::s("window-select-runs-first"))
+            Some(self.select_runs_first())
         } else {
             None
         }

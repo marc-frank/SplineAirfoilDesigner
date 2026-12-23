@@ -14425,7 +14425,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     copy.hover();
     // Past the tooltip's delay.
     h.run_steps(40);
-    assert!(h.query_by_label_contains("Select runs in the log first").is_some(), "the tooltip says why");
+    assert!(h.query_by_label_contains("No runs yet: fit an airfoil first").is_some(), "the tooltip says why");
     shot(&mut h, "m_edit_menu_why");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -17136,7 +17136,7 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
     assert_eq!(said(&mut h, Key::N, shift), "Project is already empty");
     assert_eq!(said(&mut h, Key::Z, ctrl), "Nothing to undo");
     assert_eq!(said(&mut h, Key::Y, ctrl), "Nothing to redo");
-    assert_eq!(said(&mut h, Key::Delete, none), "Select runs in the log first");
+    assert_eq!(said(&mut h, Key::Delete, none), "No runs yet: fit an airfoil first");
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
     assert_eq!(said(&mut h, Key::E, ctrl), "Fit a spline first (Ctrl+Enter)");
@@ -18874,7 +18874,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     assert!(h.get_by_label(item).accesskit_node().is_disabled(), "nothing selected");
     h.get_by_label(item).hover();
     h.run_steps(40);
-    assert!(h.query_by_label("Select runs in the log first").is_some(), "the reason in its tooltip");
+    assert!(h.query_by_label("No runs yet: fit an airfoil first").is_some(), "the reason in its tooltip");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
 

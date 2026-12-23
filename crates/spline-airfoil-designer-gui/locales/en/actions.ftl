@@ -233,7 +233,6 @@ actions-settings-not-read = Could not read the settings: { $reason }
 actions-settings-not-written = Could not save the settings: { $reason }
 actions-settings-put-aside = The settings were damaged and are put aside as { $name }
 actions-no-fit-to-save = No fitted spline to save
-actions-select-runs-first = Select runs in the log first
 actions-save-splines-title = Save splines
 actions-skip-existing = Skip existing
 actions-spline-there = { $name } is already in { $folder }. Replace it?

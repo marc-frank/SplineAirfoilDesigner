@@ -170,8 +170,11 @@ impl Command {
             Command::SaveAirfoil | Command::SaveSpline | Command::ExportCad if mixing => app.mix_why_not(),
             Command::SaveAirfoil | Command::SaveSpline | Command::ExportCad => busy.or(unless(app.fit().is_some(), s("window-no-fit"))),
             Command::SaveSplines => {
-                let select_first = s(if mixing { "mixing-select-mixes-first" } else { "window-select-runs-first" });
-                unless(super::keeps_files(), no_files()).or(unless(!app.selected_on_screen().is_empty(), select_first))
+                if super::keeps_files() {
+                    app.save_splines_why_not().map(str::to_string)
+                } else {
+                    Some(no_files().to_string())
+                }
             }
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => unless(!app.projects.runs().is_empty(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
@@ -180,7 +183,7 @@ impl Command {
             Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix_can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),
             Command::RestoreDeleted => busy.or(unless(!app.projects.deleted.is_empty(), s("window-no-deleted-runs"))),
             Command::Copy if mixing => unless(!app.picked_mixes().is_empty(), s("mixing-select-mixes-first")),
-            Command::Copy => unless(!app.projects.selected.is_empty(), s("window-select-runs-first")),
+            Command::Copy => unless(!app.projects.selected.is_empty(), app.select_runs_first()),
             Command::Delete if mixing => {
                 let mixes = app.picked_mixes();
                 app.delete_mixes_why_not(&mixes)
