@@ -1535,9 +1535,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   in the setting along x alone (a sweep's series, of one airfoil; a
   setting that does not apply to a run is alike with any value of it) or
   the fits of one search; along a result nothing is joined, and Sorted is one line (a
-  distribution). Empty: "Each run is a point here. Fit the airfoil to plot
-  the first."; without a project, the no-project sentence of the other
-  views. Shift-drag draws a box (a 1-point pencil dashed border, 4 on 3,
+  distribution). Where all plotted runs have one tolerance and y is the
+  deviation it is for, the tolerance is a phantom pencil line across the
+  plot area, which an automatic range keeps in view. Empty: "Each run is
+  a point here. Fit the airfoil to plot the first."; without a project,
+  the no-project sentence of the other views. Shift-drag draws a box (a 1-point pencil dashed border, 4 on 3,
   over `box_fill`) in place of panning; on release it selects the runs
   inside it (a closed search's fits by its row), Ctrl+Shift adding to the
   selection, and the status line says "Selected 14 runs" ("Selected 2 runs
