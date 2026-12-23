@@ -563,6 +563,10 @@ pub mod size {
     pub const LOG_SHARE: f32 = 0.48;
     /// The grab area of a draggable rule, centred on the 1-point rule.
     pub const GRAB: f32 = 6.0;
+    /// The ink outline of the row of a table whose line on the profile is
+    /// under the pointer: thicker than a focus border, which on a selected
+    /// row is in ink too.
+    pub const LINKED_BORDER: f32 = 2.0;
     pub const SLIDER_WIDTH: f32 = 220.0;
 
     /// Dialogs (Logbook section 7.7): the label column of their forms, the

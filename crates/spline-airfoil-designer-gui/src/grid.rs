@@ -771,9 +771,7 @@ impl<R: RowKey> Grid<R> {
         let mut drawn = egui::Vec2::ZERO;
         let numeric = self.spec.numbers;
         let row_of = |y: f32, offset: f32| row_at(y - body.top() + offset, rows);
-        let fill_of = |i: usize, hovered: Option<usize>| {
-            row_fill(p, i, selected.contains(&list.rows[i].0) && linked != Some(i), menu.or(hovered) == Some(i) || linked == Some(i))
-        };
+        let fill_of = |i: usize, hovered: Option<usize>| row_fill(p, i, selected.contains(&list.rows[i].0), menu.or(hovered) == Some(i));
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let spec = self.spec;
@@ -906,11 +904,18 @@ impl<R: RowKey> Grid<R> {
                 }
             }
         }
-        // The focus row: its focus border, while the table has the keys.
-        if let Some(i) = current.filter(|_| focused) {
+        // The focus row: its focus border, while the table has the keys. The
+        // linked row: its outline over that.
+        let line = |i: usize| {
             let y = body.top() + i as f32 * ROW - drawn.y;
-            let line = Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW));
-            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, line, egui::CornerRadius::ZERO, fill_of(i, hovered).unwrap_or(p.sheet)));
+            Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW))
+        };
+        let over = ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect()));
+        if let Some(i) = current.filter(|_| focused) {
+            over.add(widgets::focus_border(p, line(i), egui::CornerRadius::ZERO, fill_of(i, hovered).unwrap_or(p.sheet)));
+        }
+        if let Some(i) = linked {
+            over.add(linked_border(p, line(i)));
         }
         // The heads: the gutter's and the pinned ones, then the others as
         // far as they are scrolled sideways.
@@ -1804,7 +1809,7 @@ pub(crate) struct Draw<'a, R> {
     pub selected: &'a BTreeSet<R>,
     /// The row shown on the sheet: its bar, its number in bold.
     pub shown: Option<usize>,
-    /// The row lit from elsewhere: its line on the profile is under the
+    /// The row outlined from elsewhere: its line on the profile is under the
     /// pointer.
     pub linked: Option<usize>,
     /// The row to bring into view.
@@ -2148,6 +2153,13 @@ pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool)
     } else {
         None
     }
+}
+
+/// The outline of the row (or the Columns view's column) whose line on the
+/// profile is under the pointer. It is a compared run's, so selected: its
+/// fill stays.
+fn linked_border(p: &Palette, rect: Rect) -> egui::Shape {
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, 0.0, egui::Stroke::new(size::LINKED_BORDER, p.ink), egui::StrokeKind::Inside))
 }
 
 /// Where a run's cell draws, and how.

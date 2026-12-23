@@ -2035,7 +2035,7 @@ impl App {
         }
         let shown = self.shown_place(table);
         // A compared run's line under the pointer on the profile: its row
-        // has the hover fill, as if the pointer were on it.
+        // is outlined.
         let linked = self.explorer.hovered_on_plot.and_then(|r| table.places.get(&r).copied());
         let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll };
         let mut look = LogLook { table, file: self.projects.file.as_ref().filter(|_| profiles), outlines: &mut self.explorer.outlines };

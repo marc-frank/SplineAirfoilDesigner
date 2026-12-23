@@ -655,8 +655,8 @@ impl App {
     }
 
     /// A compared run's line under the pointer, on the profile or in the
-    /// trace: its row in the log has the hover fill (a mix's source its row
-    /// and its spoke); a click shows it.
+    /// trace: its row in the log is outlined (in Mixing the source's row and
+    /// spoke are lit); a click shows it.
     pub(crate) fn compared_under_pointer(&mut self, hover: Option<usize>, clicked: Option<usize>) {
         let Some(k) = hover else { return };
         match self.mode {

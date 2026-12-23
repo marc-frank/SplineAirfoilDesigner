@@ -677,3 +677,38 @@ fn the_lamp_stands_beside_the_runs_number() {
     }
     assert!(beside >= 2, "{lamps:?} {numbers:?}");
 }
+
+/// The row of a compared run whose line on the profile is under the pointer
+/// keeps the selected fill and wears an ink outline, in the rows as in the
+/// Columns view. Review finding 350.
+#[test]
+fn the_row_of_the_line_under_the_pointer_stays_selected() {
+    let mut h = small_project(1500.0, 950.0);
+    for columns in [false, true] {
+        h.state_mut().set_log_view(usize::from(columns));
+        h.state_mut().select_run(Row::Run(1));
+        h.run_steps(3);
+        let order = h.state_mut().table().order.clone();
+        for n in [2, 3] {
+            h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+        }
+        h.run_steps(4);
+        let spot = h.state().main_plot.drawn.compared_labels[0].0.center();
+        crate::ui_tests::hover_at(&mut h, spot);
+        h.run_steps(2);
+        let Some(Row::Run(number)) = h.state().explorer.hovered_on_plot else { panic!("a compared line under the pointer") };
+        let p = h.state().palette.clone();
+        let table = h.state().explorer.grid.table_rect;
+        let at = if columns {
+            rects_of(&h, &number.to_string()).into_iter().find(|r| table.contains(r.center()) && r.top() < table.top() + crate::grid::HEAD).expect("its head").center()
+        } else {
+            run_cell(&h, &number.to_string()).expect("its row").center()
+        };
+        let ground = fills(&h).into_iter().filter(|(r, _)| r.contains(at) && table.contains_rect(r.shrink(1.0)) && r.area() < 0.5 * table.area()).map(|f| f.1).last();
+        assert_eq!(ground, Some(p.selected), "columns: {columns}");
+        let outlined: Vec<_> = strokes(&h).into_iter().filter(|(r, width, color)| *width == crate::theme::size::LINKED_BORDER && *color == p.ink && r.contains(at) && table.expand(1.0).contains(r.center_top())).collect();
+        assert_eq!(outlined.len(), 1, "columns: {columns}: {outlined:?}");
+        crate::ui_tests::shot(&mut h, &format!("linked_row_{columns}"));
+        crate::ui_tests::hover_at(&mut h, egui::pos2(5.0, 5.0));
+    }
+}

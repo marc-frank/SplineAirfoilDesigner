@@ -242,7 +242,10 @@ of the channel and back), under the channel's own marks and without a
 label, which would stand on the lines. The log's
 row under the pointer draws its run in ink; a compared
 line under the pointer (within 6 points), on the profile or in the trace,
-gives its row the hover fill
+gives its row (its column in the Columns view) an ink outline of 2
+(`size::LINKED_BORDER`, `grid::linked_border`) over the selected fill,
+which stays, as a compared run is selected (2, as the focus border of a
+selected row is a 1-point line in ink),
 and the tooltip "Run 9410: 2 × 11 control points, max deviation
 8.244e-06. Click to show it.", and a click shows it (the selection stays,
 so the run shown before is compared now). A stored mix compared has no
