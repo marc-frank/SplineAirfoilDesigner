@@ -559,6 +559,34 @@ mod tests {
         assert!(keeps_continuity(&run(fitted("2412", 2, true, KnotPlacement::Uniform), true)));
     }
 
+    /// A stored mix says how it is joined: with one continuity at every
+    /// junction by that alone, with others by a list, and of one section,
+    /// which has no junction, by G0 and an empty list. Its settings are
+    /// valid ones, and a project file keeps them.
+    #[test]
+    fn a_stored_mix_says_its_continuity_junction_by_junction() {
+        let fitted = |code: &str, junctions: &[Junction]| {
+            let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(81);
+            let config = SplineConfig { num_sections: junctions.len() + 1, junction_continuity: junctions.to_vec(), ..SplineConfig::default() };
+            let data = AirfoilData::new(points, config.split(), "", code, 16).unwrap();
+            run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0)
+        };
+        let mixed = [Junction::C3, Junction::G0, Junction::C3];
+        for (joined, one, each) in [(&mixed[..], Junction::G0, &mixed[..]), (&[], Junction::G0, &[]), (&[Junction::C3], Junction::C3, &[])] {
+            let (a, b) = (fitted("2412", joined), fitted("6418", joined));
+            let fit = mix(&[(&a, 0.35), (&b, 0.65)]).unwrap();
+            let config = mix_config(&fit);
+            assert_eq!((config.num_sections, config.continuity, &config.junction_continuity[..]), (joined.len() + 1, one, each));
+            let (outline, run) = stored_mix(&fit, sources(&[0.35, 0.65]), "M", 61, &[]).unwrap();
+            assert_eq!((&run.spline_config, run.fitted_continuity()), (&config, joined.to_vec()));
+            assert!(config.validated().is_ok());
+            let mut project = ProjectFile::default();
+            project.add_mix(outline, run).unwrap();
+            let back = crate::project::v3::project_of(crate::project::v3::project_bytes(&project).unwrap()).unwrap();
+            assert_eq!(back.runs, project.runs);
+        }
+    }
+
     /// Where every airfoil mixed has a corner at a junction, the mix has one
     /// there: the stored mix marks it, so that its G0 counts as the corner's
     /// and not as a fit joined roughly. A corner of one airfoil alone is
