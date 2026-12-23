@@ -2245,7 +2245,7 @@ impl MainPlot {
         let font = egui::FontId::proportional(typeface::MICRO);
         let mut labels: Vec<(f32, f32, String, Color32)> = vec![];
         for (k, run) in self.compared.iter().enumerate() {
-            let lit = self.compared_ink == Some(k) || drawn.compared_hover == Some(k);
+            let lit = self.compared_ink == Some(k);
             let color = match (lit, self.compared_as_sources) {
                 (true, _) => p.ink,
                 (false, false) => p.pencil,
@@ -2416,7 +2416,7 @@ impl MainPlot {
         for (rect, text, _, caution) in chips {
             let galley = c.painter.layout_no_wrap(text.clone(), egui::FontId::proportional(typeface::MICRO), p.ink);
             c.painter.rect_filled(*rect, radius, p.sheet);
-            c.painter.rect_stroke(*rect, radius, Stroke::new(thin_width(), if *caution { p.alert } else { p.rule }), egui::StrokeKind::Inside);
+            c.painter.rect_stroke(*rect, radius, Stroke::new(Line::Thin.width(), if *caution { p.alert } else { p.rule }), egui::StrokeKind::Inside);
             c.painter.galley(rect.center() - galley.size() / 2.0, galley, p.ink);
         }
     }
@@ -2658,11 +2658,6 @@ fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32
     let base = tip - d * side;
     painter.add(egui::Shape::convex_polygon(vec![tip, base + across, base - across], color, Stroke::NONE));
     Rect::from_center_size(tip - d * (side / 2.0), EVec2::splat(side + 4.0))
-}
-
-/// A thin line's width.
-fn thin_width() -> f32 {
-    Line::Thin.width()
 }
 
 /// The point `distance` along a polyline from its start (its end where
@@ -3096,7 +3091,7 @@ pub struct ComparisonPlot {
     pub airfoils: Vec<Option<std::sync::Arc<spline_airfoil_designer::project::ProjectAirfoil>>>,
     /// The profiles the tooltips drew.
     profiles: crate::profiles::Profiles,
-    /// The tolerance the plotted runs share, drawn as a dashed line when
+    /// The tolerance the plotted runs share, drawn as a phantom line when
     /// the y axis is their deviation.
     pub tolerance: Option<f64>,
     /// A tooltip for each point (the run it stands for); none for the
