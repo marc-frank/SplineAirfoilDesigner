@@ -1258,8 +1258,9 @@ impl App {
         rows.extend(form.rows);
     }
 
-    /// What Fit spline will do, in a sentence, or what the running fit is
-    /// doing.
+    /// What Fit spline will do, in a sentence, why no fit can have the
+    /// settings (C3 with degree 2), in the words Fit spline refuses them in,
+    /// or what the running fit is doing.
     pub(crate) fn plan_line(&self) -> String {
         if let Some(running) = &self.running {
             return running.doing();
@@ -1271,11 +1272,15 @@ impl App {
             return i18n::t("window-open-airfoil-to-fit");
         }
         let s = &self.settings;
+        if let Some(why) = s.sweep_too_many() {
+            return why.to_string();
+        }
+        let (config, options) = match s.spline_config().and_then(|c| Ok((c, s.optimization_config()?))) {
+            Ok(configs) => configs,
+            Err(e) => return crate::fitting::settings_error_words(s, &e.0),
+        };
         if s.sweeping() {
-            if let Some(why) = s.sweep_too_many() {
-                return why.to_string();
-            }
-            let (fits, left_out) = self.sweep_counts();
+            let (fits, left_out) = self.sweep_counts(&config, &options);
             return sweep_plan(s, fits, left_out, &self.next_counts(), self.next_continuity());
         }
         if s.tolerance_mode() {
@@ -1291,23 +1296,17 @@ impl App {
         i18n::tf(if counts.len() > 1 { "window-plan-fit-joined" } else { "window-plan-fit" }, &args)
     }
 
-    /// How many fits the sweep in the settings makes and how many
-    /// combinations it leaves out, by its own rule: counted once for the
-    /// settings.
-    fn sweep_counts(&self) -> (usize, usize) {
+    /// How many fits the sweep in the settings, whose configurations are
+    /// `config` and `options`, makes and how many combinations it leaves
+    /// out, by its own rule: counted once for the settings.
+    fn sweep_counts(&self, config: &SplineConfig, options: &OptimizationConfig) -> (usize, usize) {
         let s = &self.settings;
         let mut counted = self.sweep_counted.borrow_mut();
         if let Some((_, counts)) = counted.as_ref().filter(|(of, _)| of == s) {
             return *counts;
         }
-        let axes = crate::settings::sweep_axes(s);
-        let counts = match (s.spline_config(), s.optimization_config()) {
-            (Ok(c), Ok(o)) => {
-                let (fits, left_out) = crate::settings::sweep_fits(&c, &o, &axes);
-                (fits.len(), left_out.len())
-            }
-            _ => (crate::settings::combinations(&axes).len(), 0),
-        };
+        let (fits, left_out) = crate::settings::sweep_fits(config, options, &crate::settings::sweep_axes(s));
+        let counts = (fits.len(), left_out.len());
         *counted = Some((s.clone(), counts));
         counts
     }
