@@ -356,9 +356,9 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
 }
 
 /// A step of the settings in words, as Edit > Undo and Redo name it:
-/// "control points 25 to 30" for one field, "degree and control points"
-/// for two or three, "4 settings" for more; empty when nothing a fit uses
-/// changed.
+/// "control points 25 to 30" for one field (its name alone, "Bézier", for
+/// one that is on or off), "degree and control points" for two or three,
+/// "4 settings" for more; empty when nothing a fit uses changed.
 pub fn step_words(from: &Settings, to: &Settings) -> String {
     // The fields as values, without their sweeps: `differences` names a
     // field that sweeps whatever changed (it compares a next fit with a
@@ -407,6 +407,8 @@ pub fn step_words(from: &Settings, to: &Settings) -> String {
     let name = |key| of(&after, key).or_else(|| of(&before, key)).or_else(|| of(&named, key)).map(|d| d.name);
     match keys[..] {
         [] => String::new(),
+        // On or off: the values would repeat the name.
+        [key @ ("bezier" | "corners" | "junctions")] => name(key).unwrap_or_default(),
         [key] => match (of(&before, key), of(&after, key)) {
             (Some(a), Some(b)) if a.used != b.used => {
                 i18n::tf("window-step-change", &[("name", b.name.into()), ("from", a.used.into()), ("to", b.used.into())])
@@ -1498,9 +1500,45 @@ mod tests {
         from.sections.toggle(true);
         let mut to = from.clone();
         to.optimize_junctions = true;
-        assert_eq!(step_words(&from, &to), "junctions");
+        assert_eq!(step_words(&from, &to), "junction positions");
         to.continuity.order = 2;
-        assert_eq!(step_words(&from, &to), "continuity and junctions");
+        assert_eq!(step_words(&from, &to), "continuity and junction positions");
+    }
+
+    /// A setting that is on or off is named alone in a step: its values
+    /// repeat its name. A run's tick still says the value it used. Review
+    /// finding 653.
+    #[test]
+    fn a_step_of_a_setting_on_or_off_is_its_name() {
+        let from = Settings::default();
+        let changes: [(&str, fn(&mut Settings)); 3] =
+            [("Bézier", |s| s.bezier = !s.bezier), ("corners", |s| s.corners = !s.corners), ("junction positions", |s| s.optimize_junctions = !s.optimize_junctions)];
+        for (name, change) in changes {
+            let mut to = from.clone();
+            change(&mut to);
+            assert_eq!((step_words(&from, &to).as_str(), step_words(&to, &from).as_str()), (name, name));
+            assert_ne!(differences(&to, &from)[0].used, differences(&from, &to)[0].used, "{name}");
+        }
+    }
+
+    /// RMS keeps its capitals inside a sentence (review finding 598), and
+    /// several corners are said in the plural (652).
+    #[test]
+    fn sentences_of_the_column_are_spelled_right() {
+        let mut s = Settings::default();
+        (s.tolerance_goal, s.tolerance, s.tolerance_metric) = (true, 1e-5, ToleranceMetric::RmsDeviation);
+        assert_eq!(goal_values(&s).full, "Tolerance 1e-05, RMS deviation");
+        let mut then = s.clone();
+        then.tolerance = 2e-5;
+        assert_eq!(differences(&s, &then)[0].name, "RMS deviation");
+        let doing = i18n::tf("window-doing-search-last-rms", &[("fit", 2.into()), ("counts", "2 × 11".into()), ("error", "2.1e-05".into())]);
+        assert_eq!(doing, "Tolerance search: fit 2; the last fitted 2 × 11 control points with an RMS deviation of 2.1e-05.");
+        let tip = |places: &str, count: usize| i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", count.into())]);
+        assert_eq!(tip("x 0.400", 1), "The points have a corner at x 0.400, where the Sections setting places no junction: it is fitted like the rest of its side.");
+        assert_eq!(
+            tip("x 0.400 and x 0.570", 2),
+            "The points have corners at x 0.400 and x 0.570, where the Sections setting places no junction: each is fitted like the rest of its side."
+        );
     }
 
     /// Control points as one readout: one section's count, "2 × 10" for

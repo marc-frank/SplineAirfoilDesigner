@@ -159,14 +159,14 @@ window-field-control-points = control points
 window-field-bezier = Bézier
 window-field-sections = sections
 window-field-continuity = continuity
-window-field-per-junction = per junction
+window-field-per-junction = continuity per junction
 window-field-corners = corners
 window-field-optimizer = optimizer
 window-field-knots = knots
 window-field-parameterization = parameterization
 window-field-knot-spacing = knot spacing
 window-field-smoothing = smoothing
-window-field-junctions = junctions
+window-field-junctions = junction positions
 # Values a run used.
 window-used-single-spans = single spans
 window-used-several-spans = several spans
