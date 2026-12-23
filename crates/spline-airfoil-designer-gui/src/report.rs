@@ -315,11 +315,11 @@ fn search_reason(message: &str) -> Option<String> {
         return Some(tf("plots-search-reason-limit", &[("limit", limit.into())]));
     }
     if let Some(spacing) = rest.strip_prefix("the worst knot spans are as narrow as the knot spacing ").and_then(|r| r.strip_suffix(" allows")) {
-        return Some(tf("plots-search-reason-knot-spacing", &[("spacing", spacing.into())]));
+        return SearchEnd::KnotSpacing { spacing: spacing.into() }.reason();
     }
     match rest {
-        "no knot span can be refined further" => return Some(t("plots-search-reason-no-refinement")),
-        "within max_iterations" => return Some(t("plots-search-reason-max-iterations")),
+        "no knot span can be refined further" => return SearchEnd::NoRefinement.reason(),
+        "within max_iterations" => return SearchEnd::Rounds.reason(),
         _ => {}
     }
     let mut chars = rest.chars();

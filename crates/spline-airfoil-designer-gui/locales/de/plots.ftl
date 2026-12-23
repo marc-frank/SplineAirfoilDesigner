@@ -194,9 +194,6 @@ plots-search-reason-section-limit =
        *[other] Mehr als { $count } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
     }
 plots-search-reason-limit = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $limit }).
-plots-search-reason-knot-spacing = Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
-plots-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.
-plots-search-reason-max-iterations = Toleranz innerhalb von max_iterations nicht erreicht.
 
 # Hinweise zum angezeigten Lauf und ihre Aktionen.
 plots-fit-again = Erneut anpassen
