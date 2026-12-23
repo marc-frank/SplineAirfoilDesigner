@@ -278,6 +278,7 @@ impl Sweep {
     fn screen(&mut self, h: &mut Harness<'static, App>, screen: &str, popups_only: bool) {
         self.at(screen);
         self.steps(h, 2);
+        assert!(!popups_only || !popup_layers(h).is_empty(), "{screen} did not open");
         self.learn_names(h);
         let targets = targets_in(h, |layer| !popups_only || layer.order != egui::Order::Background);
         if self.unread {
@@ -588,12 +589,16 @@ fn is_data(word: &str) -> bool {
 }
 
 /// Clicks the control named `label` (in the pseudo-locale: the message's
-/// English between the markers), the last one of that name.
+/// English between the markers), the last one of that name; in a small
+/// window it may have to be scrolled into view first.
 fn click(h: &mut Harness<'static, App>, label: &str) {
-    match h.query_all_by_label(label).last() {
-        Some(node) => node.click(),
+    let node = |h: &Harness<'static, App>, act: fn(&egui_kittest::Node)| match h.query_all_by_label(label).last() {
+        Some(node) => act(&node),
         None => panic!("no control {label:?}"),
-    }
+    };
+    node(h, |n| n.scroll_to_me());
+    h.run_steps(3);
+    node(h, |n| n.click());
 }
 
 fn press(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifiers) {
@@ -970,14 +975,16 @@ fn the_fits(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path,
     s.screen(h, "the report with every group open", false);
     s.combos(h);
     for kind in 0..2 {
-        h.state_mut().set_report_tab(1);
+        h.state_mut().set_sheet_tab(crate::sheet::TAB_POINTS);
         h.state_mut().set_point_kind(kind);
         s.screen(h, &format!("the Points tab, table {kind}"), false);
     }
-    h.state_mut().set_report_tab(0);
+    h.state_mut().set_sheet_tab(crate::sheet::TAB_REPORT);
     s.steps(h, 2);
 
-    // The legend's popovers, the Export menu.
+    // The profile again where the report is a tab of the sheet; the
+    // legend's popovers, the Export menu.
+    h.state_mut().set_sheet_tab(crate::sheet::TAB_PROFILE);
     for id in ["curve_settings", "comb_settings", "deviation_settings", "extrema_settings"] {
         h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique(id), true));
         s.screen(h, &format!("the legend popover {id}"), true);
@@ -1371,9 +1378,10 @@ fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: 
     h.set_size(size.min(egui::vec2(1000.0, 800.0)));
     s.steps(h, 3);
     for tab in 0..4 {
-        h.state_mut().sheet_tab = tab;
+        h.state_mut().set_sheet_tab(tab);
         s.screen(h, &format!("a narrow window, sheet tab {tab}"), false);
     }
+    h.state_mut().set_sheet_tab(crate::sheet::TAB_PROFILE);
     h.set_size(size);
     s.steps(h, 3);
 
