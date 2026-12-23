@@ -88,6 +88,22 @@ pub fn run_output_name(stem: &str, run: &Run) -> String {
     output_name(stem, &run.spline_config, &run.optimization_config, false, frame)
 }
 
+/// The title line of a file written of `run` (None of a fit the project
+/// does not hold): the airfoil's name, else its file's. A mix's says that
+/// it is one, of which airfoils and by which weights
+/// (`naca4412: mix of naca2412 0.600, naca4415 0.400`), the same in every
+/// locale.
+pub fn title_line(name: &str, filename: &str, run: Option<&Run>) -> String {
+    let name = if name.is_empty() { filename } else { name };
+    match run.and_then(|r| r.mix.as_ref()) {
+        Some(sources) => {
+            let parts: Vec<String> = sources.iter().map(|s| format!("{} {:.3}", s.name, s.weight)).collect();
+            format!("{name}: mix of {}", parts.join(", "))
+        }
+        None => name.to_string(),
+    }
+}
+
 /// The first parts of a name, what the curve is: its degree, control
 /// points a section, sections and continuity.
 fn curve_parts(stem: &str, config: &SplineConfig) -> Vec<String> {
@@ -190,6 +206,19 @@ mod tests {
         for (v, text) in cases {
             assert_eq!(num(v), text);
         }
+    }
+
+    /// A file's title line is the airfoil's name, else its file's; of a mix
+    /// the airfoils mixed follow, in order, each with its weight.
+    #[test]
+    fn a_title_line_says_what_was_mixed() {
+        use crate::project::model::{tests as model, AirfoilKey, MixSource};
+        let mut run = model::run(1, AirfoilKey(1));
+        assert_eq!(title_line("NACA 2412", "naca2412", Some(&run)), "NACA 2412");
+        assert_eq!(title_line("", "naca2412", None), "naca2412");
+        let source = |name: &str, weight| MixSource { run: None, name: name.into(), weight, locked: false };
+        run.mix = Some(vec![source("naca2412", 0.6), source("e387", 0.0), source("naca4415", 0.4)]);
+        assert_eq!(title_line("naea4412", "", Some(&run)), "naea4412: mix of naca2412 0.600, e387 0.000, naca4415 0.400");
     }
 
     #[test]

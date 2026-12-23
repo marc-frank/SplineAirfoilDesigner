@@ -17,7 +17,7 @@ use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
 use spline_airfoil_designer::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use spline_airfoil_designer::models::{FitResult, Junction};
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
-use spline_airfoil_designer::naming::{numbered, output_name, run_output_name};
+use spline_airfoil_designer::naming::{numbered, output_name, run_output_name, title_line};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
 use spline_airfoil_designer::said::{io_error, library_error};
 use spline_airfoil_designer::Result;
@@ -177,7 +177,7 @@ impl PlannedSpline {
     /// its curve as shown, mapped by its transform where it has one.
     fn text(&self) -> Result<String> {
         let outline = &self.airfoil.outline;
-        let name = if outline.name.is_empty() { outline.file_base().to_string() } else { outline.name.clone() };
+        let name = title_line(&outline.name, outline.file_base(), Some(&self.run));
         spline_text(&self.run.shown_result(), name, self.run.curve_continuity())
     }
 }
@@ -1513,8 +1513,10 @@ impl App {
     }
 
     pub fn save_airfoil(&mut self, per_side: usize) {
-        let Ok((fit, airfoil, _)) = self.exported() else { return };
-        let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
+        let Ok((fit, airfoil, run)) = self.exported() else { return };
+        let made = if run.as_ref().is_some_and(Run::is_mix) { "mix" } else { "fitted" };
+        let default = format!("{}_{made}.dat", file_stem(airfoil.file_base(), "airfoil"));
+        let title = title_line(&airfoil.name, &airfoil.filename, run.as_ref());
         let ask = SaveAs {
             picker: Picker::SaveAirfoil,
             title: i18n::s("actions-dialog-save-airfoil"),
@@ -1523,7 +1525,7 @@ impl App {
             also: &[],
             words: Words::Save,
         };
-        self.save_text_as(ask, move |_| fitted_airfoil_text(&fit, &airfoil, per_side));
+        self.save_text_as(ask, move |_| fitted_airfoil_text(&fit, &airfoil, &title, per_side));
     }
 
     /// File > Save spline: of the fit on screen, in Mixing of the mix.
@@ -1555,7 +1557,7 @@ impl App {
             },
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
-        let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
+        let name = title_line(&airfoil.name, airfoil.file_base(), run.as_ref());
         let ask = SaveAs {
             picker: Picker::SaveSpline,
             title: i18n::s("actions-dialog-save-spline"),
@@ -1785,14 +1787,15 @@ impl App {
     }
 
     pub fn export_cad(&mut self, choice: CadChoice) {
-        let Ok((fit, airfoil, _)) = self.exported() else { return };
+        let Ok((fit, airfoil, run)) = self.exported() else { return };
         self.store.set_int("cad_format", choice.format as i64);
         self.store.set_string("cad_units", choice.units);
         self.store.set_float("cad_scale", choice.scale);
         self.store.set_bool("cad_merge", choice.merge);
         self.store.set_bool("cad_close_te", choice.close_te);
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
-        let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
+        let made = if run.as_ref().is_some_and(Run::is_mix) { "_mix" } else { "" };
+        let default = format!("{}{made}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
         let ask = SaveAs {
             picker: Picker::ExportCad,
             title: i18n::s("actions-dialog-export-cad"),
@@ -2727,13 +2730,12 @@ fn end_saving(sink: ProjectSink) -> Result<Option<u64>> {
 /// curve, where the airfoil was loaded, in its units: with its decimals,
 /// at least those that resolve a millionth of the chord (6 at unit chord,
 /// 4 for a chord of 250 mm), and as many more, up to 16, as it takes that
-/// no point is written as the one before it.
-pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, per_side: usize) -> Result<String> {
-    let name = if airfoil.name.is_empty() { &airfoil.filename } else { &airfoil.name };
+/// no point is written as the one before it. `title` is its title line.
+pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, title: &str, per_side: usize) -> Result<String> {
     let points = resample(&fit.curves(), per_side)?;
     let mut decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
     loop {
-        let text = airfoil_data_text(&points, Some(name), Some(decimals))?;
+        let text = airfoil_data_text(&points, Some(title), Some(decimals))?;
         if decimals >= 16 || text.lines().zip(text.lines().skip(1)).all(|(line, next)| line != next) {
             return Ok(text);
         }

@@ -12303,7 +12303,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     }
     // Save fitted airfoil: millimetres where the airfoil was loaded, to 4
     // decimals, those that resolve a millionth of the chord.
-    let text = crate::actions::fitted_airfoil_text(&fit, &airfoil, 41).unwrap();
+    let text = crate::actions::fitted_airfoil_text(&fit, &airfoil, &airfoil.name, 41).unwrap();
     for row in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
         assert!(row.split_whitespace().all(|v| v.split('.').nth(1).map(str::len) == Some(4)), "{row}");
     }

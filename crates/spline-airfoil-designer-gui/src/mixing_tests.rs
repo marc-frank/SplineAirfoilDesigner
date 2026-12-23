@@ -3198,19 +3198,23 @@ fn mixing_many_selected_airfoils() {
 }
 
 /// In Mixing, Save fitted airfoil, Save spline and Export CAD write the
-/// mix, named by it; without a mix they say why, as Add to project does.
+/// mix, named by it. What leaves the program says that it is a mix: the
+/// proposed names have "mix" in them, and a title line names the airfoils
+/// mixed with their weights (review finding 170). Without a mix they say
+/// why, as Add to project does.
 #[test]
 fn the_mix_is_exported() {
     let dir = tempfile::tempdir().unwrap();
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
     let mut h = three_mixed();
     let name = h.state().mix_name();
+    let title = format!("{name}: mix of naca2412 0.333, naca0012 0.333, naca4415 0.333");
     let stem = spline_airfoil_designer::formatting::file_stem(&name, "mix");
     h.state_mut().save_airfoil(41);
-    let dat = dir.path().join(format!("{stem}_fitted.dat"));
+    let dat = dir.path().join(format!("{stem}_mix.dat"));
     assert_eq!(h.state().status, format!("Saved {}", dat.display()));
     let parsed = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&dat).unwrap(), None).unwrap();
-    assert_eq!(parsed.name.as_deref(), Some(name.as_str()));
+    assert_eq!(parsed.name.as_deref(), Some(title.as_str()));
     assert_eq!(parsed.read_points.len(), 81);
     h.state_mut().on_save_spline();
     let degree = h.state_mut().current_mix().unwrap().unwrap().fit.degree;
@@ -3219,11 +3223,11 @@ fn the_mix_is_exported() {
     let (n, s) = (run.spline_config.num_control_points, run.spline_config.num_sections);
     let spline = dir.path().join(format!("{stem}.deg{degree}.n{n}.s{s}.C3.mix.spline.dat"));
     let read = spline_airfoil_designer::io::parse_spline_data(&spline).unwrap_or_else(|e| panic!("{e:?}: {}", h.state().status));
-    assert_eq!((read.name.as_str(), read.degree), (name.as_str(), Some(degree)));
+    assert_eq!((read.name.as_str(), read.degree), (title.as_str(), Some(degree)));
     assert_eq!(read.continuity, Some(vec!["C3".to_string()]), "the mix of C3 fits is C3");
     let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 100.0, merge: false, close_te: false };
     h.state_mut().export_cad(choice);
-    let dxf = std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "dxf")).expect("a DXF file");
+    let dxf = dir.path().join(format!("{stem}_mix.dxf"));
     assert!(std::fs::read_to_string(&dxf).unwrap().contains("SPLINE"));
     // Ctrl+E asks how to export the mix.
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
@@ -3336,7 +3340,8 @@ fn an_export_takes_the_name_typed_first() {
     let status = h.state().status.clone();
     let path = status.strip_prefix("Saved ").unwrap_or_else(|| panic!("{status}"));
     let read = spline_airfoil_designer::io::parse_spline_data(std::path::Path::new(path)).unwrap();
-    assert_eq!((read.name.as_str(), name_of(&h, number).as_str()), ("Wing root", "Wing root"));
+    assert_eq!(name_of(&h, number), "Wing root");
+    assert!(read.name.starts_with("Wing root: mix of naca2412 0."), "{}", read.name);
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
