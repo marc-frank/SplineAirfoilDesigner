@@ -77,13 +77,15 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
         ui.add_space(-room);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 2.0 * room, size::CONTROL_HEIGHT), Sense::click());
         ui.add_space(-room);
-        let word = egui::Rect::from_center_size(rect.center(), Vec2::new(galley.size().x, typeface::BASE_LINE + 4.0));
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let chosen = i == *current;
         let color = if chosen || response.hovered() { p.ink } else { p.pencil };
-        ui.painter().galley(word.min, galley, color);
+        // The word on the line of the row's other texts, its underline
+        // hanging below it.
+        let word = egui::Rect::from_center_size(rect.center(), Vec2::new(galley.size().x, typeface::BASE_LINE));
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
         if chosen {
-            let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom() - 2.0), egui::pos2(word.right() + 4.0, word.bottom()));
+            let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom()), egui::pos2(word.right() + 4.0, word.bottom() + 2.0));
             ui.painter().rect_filled(under, 0.0, p.ink);
         }
         if response.has_focus() {
@@ -1018,7 +1020,7 @@ pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Re
 
 /// What an icon button is called for a screen reader: its tooltip without
 /// the shortcut in brackets at its end.
-fn spoken(tooltip: &str) -> &str {
+pub fn spoken(tooltip: &str) -> &str {
     match tooltip.rfind(" (") {
         Some(k) if tooltip.ends_with(')') => &tooltip[..k],
         _ => tooltip,

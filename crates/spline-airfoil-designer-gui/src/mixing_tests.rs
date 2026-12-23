@@ -32,7 +32,7 @@ fn rect_of(h: &Harness<'static, App>, label: &str) -> egui::Rect {
 }
 
 /// [`three_airfoils`] with 4415 fitted too, in Mixing, all three chosen.
-fn three_mixed() -> Harness<'static, App> {
+pub(crate) fn three_mixed() -> Harness<'static, App> {
     let (mut h, keys) = three_airfoils();
     h.state_mut().on_fit();
     finish(&mut h);

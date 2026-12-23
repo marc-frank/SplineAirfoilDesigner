@@ -178,14 +178,15 @@ impl App {
     }
 
     /// The title row: the mix's name in Title Bold (what it is made of on
-    /// hover), its run and how many airfoils it mixes in pencil, the tabs
-    /// Profile and Trace where the trace does not fit (`trace_tab`); at
-    /// the right Export (the mix, as File's exports in Mixing).
+    /// hover), its run and how many airfoils it mixes in pencil; at the
+    /// right the tabs Profile and Trace where the trace does not fit
+    /// (`trace_tab`) and Export (the mix, as File's exports in Mixing).
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect, trace_tab: bool) {
         let p = self.palette.clone();
-        let (mut left, room) = crate::sheet::title_frame(ui, &p, rect, |ui| self.export_menu(ui, i18n::s("mixing-export-tip")));
-        let tabs = crate::sheet::sheet_tabs(trace_tab, false);
-        let room = (room - crate::sheet::sheet_tabs_width(&left, &tabs)).max(0.0);
+        let (mut left, room) = crate::sheet::title_frame(ui, &p, rect, |ui| {
+            self.export_menu(ui, i18n::s("mixing-export-tip"));
+            self.title_tabs(ui, &crate::sheet::sheet_tabs(trace_tab, false));
+        });
         let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
         let words = match self.mix.entry {
             Some(e) => i18n::tf("mixing-title-run", &[("run", e.run.into()), ("airfoils", count.into())]),
@@ -204,7 +205,6 @@ impl App {
         if !words.is_empty() {
             left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate());
         }
-        self.show_sheet_tabs(&mut left, &tabs);
     }
 
     /// The profile of the mix: the Fitting view's profile, the mix as its

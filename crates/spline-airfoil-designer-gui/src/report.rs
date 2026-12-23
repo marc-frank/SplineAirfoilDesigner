@@ -85,11 +85,14 @@ fn group_label(name: &'static str) -> &'static str {
 }
 
 /// The verdict of the shown run: a lamp when it needs attention, its short
-/// form for the sheet's title row, and the sentence the report heads with.
+/// form for the sheet's title row, the shortest where that is too narrow
+/// (none without a lamp: it needs nothing of the user, and goes), and the
+/// sentence the report heads with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
     pub lamp: Option<Glyph>,
     pub short: String,
+    pub shortest: Option<String>,
     pub full: String,
 }
 
@@ -1025,7 +1028,8 @@ impl App {
         }
         if let Some(e) = self.fit_failed() {
             let full = tf("plots-verdict-failed-full", &[("reason", e.trim_end_matches('.').into())]);
-            return Some(Verdict { lamp: Some(Glyph::Cross), short: t("plots-verdict-failed"), full });
+            let failed = t("plots-verdict-failed");
+            return Some(Verdict { lamp: Some(Glyph::Cross), short: failed.clone(), shortest: Some(failed), full });
         }
         let fit = self.fit()?;
         let report = fit.report.as_ref()?;
@@ -1033,17 +1037,29 @@ impl App {
         if run.as_ref().is_some_and(Run::is_mix) {
             return None;
         }
-        let lamp = self.attention().map(Attention::glyph);
+        let attention = self.attention();
+        let lamp = attention.map(Attention::glyph);
         // Also of a search's row, whose lamp is the search's.
         if !report.max_deviation.is_finite() {
-            return Some(Verdict { lamp, short: t("plots-verdict-failed"), full: t("plots-verdict-no-deviation") });
+            let failed = t("plots-verdict-failed");
+            return Some(Verdict { lamp, short: failed.clone(), shortest: lamp.map(|_| failed), full: t("plots-verdict-no-deviation") });
         }
+        // What the lamp is for.
+        let shortest = attention.map(|a| {
+            t(match a {
+                Attention::Missed => "plots-verdict-missed-shortest",
+                Attention::NotConverged => "plots-verdict-not-converged",
+                Attention::Failed => "plots-verdict-failed",
+                Attention::Cancelled => "plots-verdict-cancelled",
+            })
+        });
         let md = number(report.max_deviation, ".2e");
         let at = self.worst_place(report);
         if fit.cancelled {
             return Some(Verdict {
                 lamp,
                 short: t("plots-verdict-cancelled"),
+                shortest,
                 full: tf("plots-verdict-cancelled-full", &[("count", crate::i18n::count(fit.num_evaluations))]),
             });
         }
@@ -1067,12 +1083,13 @@ impl App {
                 brief = tf("plots-verdict-and-not-converged", &[("verdict", brief.into())]);
                 full = format!("{full} {}", t("plots-verdict-and-not-converged-full"));
             }
-            return Some(Verdict { lamp, short: brief, full });
+            return Some(Verdict { lamp, short: brief, shortest, full });
         }
         if !fit.converged {
             return Some(Verdict {
                 lamp,
                 short: t("plots-verdict-not-converged"),
+                shortest,
                 full: tf("plots-verdict-not-converged-full", &[("deviation", md.as_str().into())]),
             });
         }
@@ -1089,7 +1106,7 @@ impl App {
             ("place", at.unwrap_or_default().into()),
             ("rounding", rounding.unwrap_or_default().into()),
         ];
-        Some(Verdict { lamp, short: tf("plots-verdict-max", &[("deviation", md.as_str().into())]), full: tf("plots-verdict-max-full", &args) })
+        Some(Verdict { lamp, short: tf("plots-verdict-max", &[("deviation", md.as_str().into())]), shortest, full: tf("plots-verdict-max-full", &args) })
     }
 
     /// The Report tab's "what this run is" line.

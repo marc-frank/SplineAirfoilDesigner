@@ -361,6 +361,9 @@ pub mod size {
     /// Every input and button: fields, dropdowns, segmented choices,
     /// checkbox rows, icon buttons (square), menu items.
     pub const CONTROL_HEIGHT: f32 = 26.0;
+    /// Words cut short with an ellipsis are left out below this width,
+    /// where only a few letters of them would remain.
+    pub const LEAST_WORDS: f32 = 32.0;
     /// A bar row: a control and 2 above and below.
     pub const BAR_HEIGHT: f32 = 30.0;
     pub const MENU_BAR_HEIGHT: f32 = 28.0;

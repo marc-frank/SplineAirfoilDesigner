@@ -238,6 +238,8 @@ plots-verdict-within-full =
        *[rms] Within RMS tolerance { $tolerance }: RMS deviation { $deviation }.
     }
 plots-verdict-missed = Missed { $tolerance }: { $deviation }
+# The title row's word where { plots-verdict-missed } does not fit.
+plots-verdict-missed-shortest = Missed
 plots-verdict-missed-full =
     { $metric ->
         [max-at] Missed tolerance { $tolerance }: max deviation { $deviation } { $place }.
