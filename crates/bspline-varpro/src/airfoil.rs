@@ -1902,4 +1902,25 @@ mod tests {
         let straight = BSpline::uniform(2, vec![Vec2::zeros(), Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]).unwrap();
         assert_eq!(radius_at(&[straight], &top), f64::INFINITY);
     }
+
+    /// A blunt trailing edge is closed by a straight curve of the sections'
+    /// degree from the last section's end to the first one's start; a sharp
+    /// one by none.
+    #[test]
+    fn a_blunt_trailing_edge_is_closed_with_a_line() {
+        let chain = |gap: f64| {
+            [
+                bezier([(1.0, gap), (0.6, 0.1), (0.0, 0.1), (0.0, 0.0)]),
+                bezier([(0.0, 0.0), (0.0, -0.1), (0.6, -0.1), (1.0, -gap)]),
+            ]
+        };
+        let curves = chain(0.01);
+        let segment = trailing_edge_segment(&curves).unwrap();
+        assert_eq!((segment.degree, segment.knots.len()), (3, 8));
+        assert_eq!((segment.start(), segment.end()), (curves[1].end(), curves[0].start()));
+        for u in [0.25, 0.5, 0.75] {
+            assert!((segment.point(u) - Vec2::new(1.0, 0.01 * (2.0 * u - 1.0))).norm() < 1e-14);
+        }
+        assert!(trailing_edge_segment(&chain(0.0)).is_none());
+    }
 }
