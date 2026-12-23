@@ -1551,8 +1551,26 @@ impl App {
             self.next_attention(true);
         }
         if asked.filtered {
-            self.filters_changed();
+            self.filter_edited();
         }
+        // The field left: what its filter hides is out of the selection.
+        if self.explorer.grid.filter_id.is_none_or(|id| !ui.memory(|m| m.has_focus(id))) {
+            self.explorer.typed_over = None;
+        }
+    }
+
+    /// The filters changed in the top row. As a filter is typed, a text half
+    /// way (`<`, `>1` of `>1e-9`) can hide rows that the finished one lists:
+    /// so until the field is left the rows selected are, at each change,
+    /// those listed of the selection the typing found, unless something
+    /// else has changed the selection since.
+    fn filter_edited(&mut self) {
+        let left = self.projects.selected.clone();
+        let found = self.explorer.typed_over.take().filter(|(_, after)| *after == left).map_or(left, |(found, _)| found);
+        self.projects.selected = found.clone();
+        self.filters_changed();
+        self.chart_follows_selection();
+        self.explorer.typed_over = Some((found, self.projects.selected.clone()));
     }
 
     /// Chooses the log's view: rows, columns or chart; kept between

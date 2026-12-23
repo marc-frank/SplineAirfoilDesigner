@@ -719,6 +719,10 @@ pub struct ExplorerState {
     pub expanded: BTreeSet<u32>,
     /// The airfoils shown open, their runs and searches after them.
     pub open_airfoils: BTreeSet<AirfoilKey>,
+    /// While the filter field has the keys: the selection as the typing
+    /// found it, and what the text typed so far left of it
+    /// ([`App::filter_edited`]).
+    pub(crate) typed_over: Option<(BTreeSet<Row>, BTreeSet<Row>)>,
     /// Each row's cells, made once (`log::RowCells`).
     pub(crate) row_cells: std::cell::RefCell<crate::log::RowCells>,
     /// The log's rows, as last made.
@@ -765,6 +769,7 @@ impl ExplorerState {
             menu_folder: None,
             expanded: BTreeSet::new(),
             open_airfoils: BTreeSet::new(),
+            typed_over: None,
             table: None,
             row_cells: Default::default(),
             unseen: Default::default(),
