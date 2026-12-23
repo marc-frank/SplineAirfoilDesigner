@@ -413,7 +413,6 @@ plots-fact-degree = Degree
 plots-fact-control-points = Control points
 plots-in-the-chain = { $count } in the chain
 plots-fact-interior-knots = Interior knots
-plots-fact-continuity = Continuity
 # Where the curve of a stored mix lies: its nose, and the length and angle of its chord.
 plots-fact-nose = Nose
 plots-nose-at = x { $x }, y { $y }
