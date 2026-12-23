@@ -25,7 +25,7 @@ Contents:
 | 2 | B-spline mathematics |
 | 3-4 | Reading airfoil files; airfoil data and the section split |
 | 5 | Configuration and result models |
-| 7-9 | Library: junction constraints, the VarPro core, free knots, growth, tolerance search |
+| 7-9 | Library: junction constraints, the VarPro core, free knots, tolerance search |
 | 10-11 | Direct LSQ; optimizer dispatch and adapters |
 | 12-13 | Measuring a fit; airfoil geometry of a fit [Rust: mixing airfoils, 13.7] |
 | 14-17 | File formats: `.dat`, `.spline.dat`, STEP, IGES, DXF, `.asfproj` [Rust: `.splineairfoil`], spline file names, CSV logs |
@@ -57,7 +57,7 @@ Conventions:
 1. Parsing airfoil coordinate text and files (`.dat`, Selig and Lednicer, many number formats) into normalized Selig-order coordinates. [Rust: into Selig-order coordinates where the file has them, in its units; normalized to a unit chord, or aligned with the x axis, only when asked (3.7).]
 2. Splitting an airfoil into `S` sections.
 3. Fitting a chain of clamped B-spline sections by two methods:
-   - **VarPro LM**: Levenberg-Marquardt variable projection with free data parameters, optional free knots, knot growth, a tolerance-driven search and geometric G1-G3 or parametric C0-C3 junction continuity (library `bspline-varpro`);
+   - **VarPro LM**: Levenberg-Marquardt variable projection with free data parameters, optional free knots, a tolerance-driven search and geometric G1-G3 or parametric C0-C3 junction continuity (library `bspline-varpro`);
    - **Direct LSQ**: one constrained linear least-squares solve on data parameters taken from the point spacing.
 4. Measuring a fit: orthogonal deviation, curvature fairness, junction continuity, leading-edge radius, thickness and camber.
 5. Writing `.spline.dat`, resampled `.dat`, STEP AP214, IGES 5.3, DXF R2000 and CSV optimizer logs.
