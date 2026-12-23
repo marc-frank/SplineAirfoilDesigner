@@ -388,11 +388,10 @@ actions-plots-others = { $count ->
 ## Der Browser (web.rs, web/fs.js)
 
 actions-web-cannot = der Browser kann { $name } nicht ausführen
-actions-web-open-failed = Öffnen fehlgeschlagen: { $reason }
-actions-web-open-folder-failed = Öffnen des Ordners fehlgeschlagen: { $reason }
-actions-web-choose-folder-failed = Auswahl des Ordners fehlgeschlagen: { $reason }
+actions-web-open-failed = Die Datei konnte nicht geöffnet werden: { $reason }
+actions-web-open-folder-failed = Der Ordner konnte nicht geöffnet werden: { $reason }
+actions-web-choose-folder-failed = Der Ordner konnte nicht ausgewählt werden: { $reason }
 actions-web-file-not-found = Datei nicht gefunden: { $name }
-actions-web-save-failed = Speichern fehlgeschlagen: { $reason }
 actions-web-cannot-save = der Browser kann keine Dateien speichern
 actions-web-file-not-taken = der Browser hat die Datei nicht angenommen
 actions-web-download-refused = der Browser hat das Herunterladen verweigert

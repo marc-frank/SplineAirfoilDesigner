@@ -2317,7 +2317,7 @@ At the column's foot, above its bottom edge, a line says where the mix is. Where
 | Situation | Behaviour |
 |---|---|
 | Open: unsupported extension | status `Unsupported file type: {ext}`; nothing changes |
-| Open: missing file (recent, drop) | status `File not found: {path}`; removed from recent files; error chime. [Rust: in the browser a recent file it is not allowed to read, or cannot, stays among them: `Open failed: {why}`] |
+| Open: missing file (recent, drop) | status `File not found: {path}`; removed from recent files; error chime. [Rust: in the browser a recent file it is not allowed to read, or cannot, stays among them: `Could not open the file: {why}`] |
 | Open while fitting | status `Cancel the fit first (Esc) to open a file` |
 | Airfoil unparseable / empty | status `Failed to load: {e}` or `No coordinates found in the file`; error chime; nothing changes |
 | Clipboard without an airfoil | status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`; error chime |
