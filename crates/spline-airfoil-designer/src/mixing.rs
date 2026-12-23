@@ -331,9 +331,10 @@ pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side
 ///
 /// The draws follow from the names alone (not their order), so the same
 /// airfoils give the same draws: a weight that changes a little changes
-/// the name only where it crosses a draw, and the name stays the same from
-/// one session to the next. Names without weight (or empty) take no part;
-/// with none left the name is empty.
+/// the name only where it crosses a draw or where the name's length changes
+/// (then every character may come from another place), and the name stays
+/// the same from one session to the next. Names without weight (or empty)
+/// take no part; with none left the name is empty.
 pub fn blend_name(names: &[&str], weights: &[f64]) -> String {
     let mut taken: Vec<(Vec<char>, f64)> = names
         .iter()
@@ -411,6 +412,9 @@ mod tests {
         let after: Vec<char> = blend_name(&[&x, &y], &[0.51, 0.49]).chars().collect();
         let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
         assert!(changed <= 12, "{changed} of {}", before.len());
+        // Unless the name's length changes: here from 7 to 8 places.
+        let dae = |w: f64| blend_name(&["NACA 0012", "DAE-21"], &[w, 1.0 - w]);
+        assert_eq!((dae(0.4995).as_str(), dae(0.5).as_str()), ("DAA -21", "DACA-221"));
         // Spaces: never two in a row, none at the ends.
         let spaced = blend_name(&["NACA 2412", "Clark Y"], &[0.5, 0.5]);
         assert!(!spaced.contains("  ") && spaced.trim() == spaced, "{spaced:?}");
