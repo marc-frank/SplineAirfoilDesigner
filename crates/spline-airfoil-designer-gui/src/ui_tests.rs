@@ -14676,7 +14676,8 @@ fn a_notice_says_what_to_do_next() {
     finish(&mut h);
     let notices = h.state().notices();
     let texts: Vec<&str> = notices.iter().map(|n| n.text.as_str()).collect();
-    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 1e-09. The fit it ended on, ")).unwrap_or_else(|| panic!("{texts:?}"));
+    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 1e-09. The closest of its fits, ")).unwrap_or_else(|| panic!("{texts:?}"));
+    assert_eq!(h.state_mut().report_what().as_deref(), Some("The closest fit of tolerance search 1, which did not reach 1e-09."));
     let labels: Vec<&str> = missed.actions.iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(labels[0], "Show the point", "{labels:?}");
     let use_label = labels.iter().find(|l| l.starts_with("Use ") && l.ends_with(" as the tolerance")).unwrap_or_else(|| panic!("{labels:?}")).to_string();

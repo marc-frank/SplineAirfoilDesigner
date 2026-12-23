@@ -201,7 +201,7 @@ plots-use-auto-tolerance = Use Auto tolerance, { $tolerance }
 # $off is max-near (with $place), max or rms; of a search also back (with
 # $place): its fit runs back on itself by $deviation.
 plots-notice-search-missed =
-    Search { $search } did not reach { $tolerance }. The fit it ended on, { $counts } control points, { $off ->
+    Search { $search } did not reach { $tolerance }. The closest of its fits, { $counts } control points, { $off ->
         [back] runs back on itself by { $deviation } { $place }
         [max-near] is { $deviation } off { $place }
         [max] is { $deviation } off
@@ -282,7 +282,7 @@ plots-what-search-ended =
 plots-what-search-cancelled = Tolerance search { $search } was cancelled on this fit.
 plots-what-search-cancelled-fewest = Tolerance search { $search } was cancelled. Of the fits it finished, this one has the fewest control points within { $tolerance }.
 plots-what-search-cancelled-closest = Tolerance search { $search } was cancelled. Of the fits it finished, this one comes closest to { $tolerance }.
-plots-what-search-not-reached = Tolerance search { $search } ended on this fit without reaching { $tolerance }.
+plots-what-search-not-reached = The closest fit of tolerance search { $search }, which did not reach { $tolerance }.
 plots-what-search-one-of = One of the fits of tolerance search { $search }: { $counts } control points.
 plots-what-tolerance-fit =
     { $metric ->
