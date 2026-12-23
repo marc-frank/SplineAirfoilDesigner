@@ -980,7 +980,7 @@ mod tests {
         let own = vec![MixSource { run: Some(4), name: "Mix".into(), weight: 1.0, locked: false }];
         assert_eq!(project.mix_update_refusal(4, &outline, &own).as_deref(), Some("a mix cannot be one of its own sources"));
         assert_eq!(project.mix_update_refusal(2, &outline, &sources).as_deref(), Some("run 2 is not a mix"));
-        assert_eq!(project.mix_update_refusal(9, &outline, &sources).as_deref(), Some("run 9 is no longer in the project"));
+        assert_eq!(project.mix_update_refusal(9, &outline, &sources).as_deref(), Some("mix 9 is no longer in the project"));
         project.runs.push(Arc::new(fitted(5, key, &a, "2026-12-07T13:00:00.000000+01:00")));
         project.next_run = 6;
         let reason = "Mix of naca2412 and naca0012 has runs besides its mix, fitted to the outline that updating the mix would replace";
@@ -1005,14 +1005,14 @@ mod tests {
         let added = project.clone();
         add.take(&mut project, true).unwrap();
         assert_eq!(project, ProjectFile { next_run: 4, next_key: added.next_key, ..before.clone() }, "the numbers stay given");
-        assert_eq!(add.refusal(&project, true).as_deref(), Some("run 3 is no longer in the project"));
+        assert_eq!(add.refusal(&project, true).as_deref(), Some("mix 3 is no longer in the project"));
         // An airfoil added meanwhile takes another key; the mix comes back
         // to its place.
         let other = project.add_airfoil(named("naca4415"));
         assert_ne!(other, key);
         add.take(&mut project, false).unwrap();
         assert_eq!((&project.runs, &project.airfoils[..3]), (&added.runs, &added.airfoils[..]));
-        assert_eq!(add.refusal(&project, false).as_deref(), Some("run 3 is in the project already"));
+        assert_eq!(add.refusal(&project, false).as_deref(), Some("mix 3 is in the project already"));
 
         // Updated, then aligned: the update taken back keeps the alignment.
         let (outline, run) = store([0.3, 0.7], "Other");
@@ -1020,7 +1020,7 @@ mod tests {
         assert_eq!((update.place(), update.name()), ((key, number), "Other"));
         let updated = project.clone();
         // The step before it does not take the update away.
-        assert_eq!(add.refusal(&project, true).as_deref(), Some("run 3 was changed since"));
+        assert_eq!(add.refusal(&project, true).as_deref(), Some("mix 3 was changed since"));
         update.take(&mut project, true).unwrap();
         assert_eq!((&project.runs, &project.airfoils[..3]), (&added.runs, &added.airfoils[..]));
         update.take(&mut project, false).unwrap();
@@ -1081,11 +1081,11 @@ mod tests {
         let (of_it, mut mix_of_it) = store([0.2, 0.8], "Mix of the mix");
         mix_of_it.sources_mut().unwrap()[0].run = Some(number);
         project.add_mix(of_it, mix_of_it).unwrap();
-        refused(&mut add, &mut project, true, "run 3 is a source of the mix Mix of the mix");
+        refused(&mut add, &mut project, true, "mix 3 is a source of the mix Mix of the mix");
         // Its run deleted, its airfoil kept; then both.
         project = added.clone();
         project.runs.retain(|r| r.number != number);
-        refused(&mut add, &mut project, true, "run 3 is no longer in the project");
+        refused(&mut add, &mut project, true, "mix 3 is no longer in the project");
         refused(&mut add, &mut project, false, "Mix is in the project already");
         // The mix added once more goes to the airfoil that stayed: taken
         // back, the run alone goes, the airfoil's own fits or not.

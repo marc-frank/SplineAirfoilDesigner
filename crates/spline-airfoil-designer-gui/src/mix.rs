@@ -2005,7 +2005,7 @@ mod tests {
         assert_eq!(work.said.last(), Some(&Ok("Undone: weights".to_string())));
         let said = work.said.len();
         mix.take_step(&mut work, true);
-        assert!(work.said.last().unwrap().as_ref().unwrap().starts_with("Took run "), "{:?}", work.said);
+        assert!(work.said.last().unwrap().as_ref().unwrap().starts_with("Took mix "), "{:?}", work.said);
         mix.take_step(&mut work, false);
         assert!(work.said.last().unwrap().as_ref().unwrap().starts_with("Added "), "{:?}", work.said);
         mix.take_step(&mut work, false);

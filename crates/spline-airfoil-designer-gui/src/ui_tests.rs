@@ -18064,8 +18064,8 @@ fn a_drop_says_what_it_does() {
     h.run_steps(2);
     assert!(h.state().drop_said.is_none(), "nothing dragged");
     assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Drop to open e387.dat"));
-    assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 1 project, not the other files"));
-    assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 1 project, not the other files"));
+    assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 1 project, skipping the other files"));
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 1 project, skipping the other files"));
     assert_eq!(hover(&mut h, &["C:/a/c.asfproj", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 2 projects"));
     assert_eq!(hover(&mut h, &["C:/a/b.splineairfoil"]).as_deref(), Some("Drop to open b.splineairfoil"));
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/naca0012.dat", "C:/a/notes.txt"]).as_deref(), Some("Drop to open 2 airfoils"));

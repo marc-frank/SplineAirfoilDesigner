@@ -82,14 +82,14 @@ window-drop-file = Drop to open the file
 window-drop-unnamed = Drop to open { $count ->
         [one] { $count } file
        *[other] { $count } files
-    }: every project in a tab of its own, else every airfoil (.dat)
+    }: each project in its own tab, otherwise every airfoil (.dat)
 window-drop-name = Drop to open { $name }
 # $others: other files are dropped with the projects, which do not open.
 window-drop-projects = Drop to open { $count ->
         [one] { $count } project
        *[other] { $count } projects
     }{ $others ->
-        [yes] , not the other files
+        [yes] , skipping the other files
        *[no] {""}
     }
 window-drop-airfoils = Drop to open { $count ->

@@ -56,13 +56,13 @@ mixing-fact-tangent-angle = Größter Tangentenwinkel
 mixing-fact-curvature-jump = Größtes Δκ
 mixing-facts-none = Zwei Profile mit einer Anpassung der Gruppe hinzufügen, um ihre Mischung zu messen
 mixing-add-to-project = Zum Projekt hinzufügen
-mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern, mit dem gemischten Spline als Lauf
+mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern
 # Die Zeile am Fuß der Spalte für eine Mischung, die Rückgängig aus dem Projekt nahm oder die sich nicht speichern ließ.
 mixing-plan = Diese Mischung ist nicht im Projekt
 # Für eine gespeicherte Mischung, der weniger als zwei Profile zum Mischen bleiben.
-mixing-plan-kept = Lauf { $run } bleibt, wie er war: Eine Mischung braucht zwei Profile
+mixing-plan-kept = Mischung { $run } bleibt, wie sie war: Eine Mischung braucht zwei Profile
 # Die Mischung ist so im Projekt: die Zeile am Fuß der Spalte, nach einem Haken.
-mixing-in-project = Im Projekt als Lauf { $run }, { $name }
+mixing-in-project = Im Projekt als Mischung { $run }, { $name }
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # „Anpassung“ ist die Ansicht: Nur dort wird angepasst.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in der Ansicht „Anpassung“ anpassen
@@ -72,9 +72,9 @@ mixing-why-fewer =
        *[other] { $sections } Abschnitten und { mixing-group-joined }
     } wählen: Die Mischung ist sofort im Projekt
 mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
-mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
-# Eine Änderung einer gespeicherten Mischung, die sich nicht an Ort und Stelle aktualisieren lässt, ergab eine neue ($old: der Lauf, der bleibt; $error: warum).
-mixing-status-added-instead = { $name } als Lauf { $run } zum Projekt hinzugefügt. Lauf { $old } bleibt, wie er war: { $error }.
+mixing-status-added = { $name } als Mischung { $run } zum Projekt hinzugefügt
+# Eine Änderung einer gespeicherten Mischung, die sich nicht an Ort und Stelle aktualisieren lässt, ergab eine neue ($old: die Mischung, die bleibt; $error: warum).
+mixing-status-added-instead = { $name } als Mischung { $run } zum Projekt hinzugefügt. Mischung { $old } bleibt, wie sie war: { $error }.
 mixing-being-fitted = { $name } wird gerade angepasst
 mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 
@@ -92,16 +92,16 @@ mixing-title-count =
        *[other] { $airfoils } Profile
     }
 # Dasselbe für eine Mischung im Projekt ($airfoils: mixing-title-count).
-mixing-title-run = Lauf { $run }, { $airfoils }
-# Dasselbe, wo die Mischung auf dem Blatt anders ist als ihr Lauf.
-mixing-title-differs = Weicht von Lauf { $run } ab, { $airfoils }
+mixing-title-run = Mischung { $run }, { $airfoils }
+# Dasselbe, wo die Mischung auf dem Blatt anders ist als ihre gespeicherte Mischung.
+mixing-title-differs = Weicht von Mischung { $run } ab, { $airfoils }
 # Der Tooltip des Plus in der Leiste der Liste, und warum es nicht verfügbar ist.
 mixing-new-tip = Eine weitere Mischung beginnen: Diese bleibt in der Liste
 mixing-new-why = Die Mischung auf dem Blatt ist schon eine neue: Profile hinzufügen
 mixing-status-new = Neue Mischung
 mixing-export-tip = Die Mischung exportieren
-# Warum die Exporte warten: Die Mischung auf dem Blatt ist eine andere als ihr Lauf.
-mixing-export-update = Zuerst „Mischung aktualisieren“: Die Exporte schreiben Lauf { $run }, wie das Projekt ihn enthält
+# Warum die Exporte warten: Die Mischung auf dem Blatt ist eine andere als ihre gespeicherte Mischung.
+mixing-export-update = Zuerst „Mischung aktualisieren“: Die Exporte schreiben Mischung { $run }, wie das Projekt sie enthält
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
@@ -180,7 +180,7 @@ mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
 mixing-head-mix = Mischung
 mixing-head-number = Nummer
-mixing-head-number-tip = Die Nummer, die die Mischung als Lauf im Projekt hat
+mixing-head-number-tip = Die Nummer der Mischung im Projekt
 mixing-head-thickness = Maximale Dicke
 mixing-head-thickness-at = Dickenrücklage
 mixing-head-camber = Maximale Wölbung
@@ -269,7 +269,7 @@ mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und glei
 # Der Knopf darunter in einem Projekt mit gespeicherten Mischungen und ein Eintrag seiner Liste.
 mixing-open-stored = Gespeicherte Mischung bearbeiten
 mixing-open-stored-tip = Eine Mischung dieses Projekts mit ihren Profilen, Gewichten und Sperren wieder öffnen
-mixing-stored-item = { $name }, Lauf { $run }
+mixing-stored-item = { $name }, Mischung { $run }
 
 ## Die Liste „Profil hinzufügen“
 
@@ -297,9 +297,9 @@ mixing-name-numbered = { $name } ({ $count })
 mixing-status-updated = Mischung { $run }, { $name }, aktualisiert
 mixing-status-not-updated = Die Mischung wurde nicht aktualisiert: { $error }
 mixing-update = Mischung aktualisieren
-mixing-update-tip = Die Mischung über Lauf { $run } und sein Profil speichern, ihre Nummern bleiben
-# Die Zeile am Fuß der Spalte, wenn die Mischung eine andere ist als ihr Lauf, was sich auch geändert hat (eine Anpassung, ein Gewicht, die betrachtete Gruppe): wofür „Mischung aktualisieren“ da ist.
-mixing-plan-update = Diese Mischung weicht von Lauf { $run } ab, wie ihn das Projekt enthält
+mixing-update-tip = Mischung { $run } an Ort und Stelle ersetzen; Nummer und Profil bleiben
+# Die Zeile am Fuß der Spalte, wenn die Mischung eine andere ist als ihre gespeicherte Mischung, was sich auch geändert hat (eine Anpassung, ein Gewicht, die betrachtete Gruppe): wofür „Mischung aktualisieren“ da ist.
+mixing-plan-update = Diese Mischung weicht von Mischung { $run } ab, wie sie das Projekt enthält
 mixing-status-adjusting = Mischung { $run } in Bearbeitung, { $name }
 mixing-status-deleted = Mischung { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-status-deleted-several = { $count } Mischungen gelöscht. Rückgängig (Strg+Z) holt sie zurück
@@ -313,13 +313,13 @@ mixing-not-a-mix = Lauf { $run } ist keine Mischung
 # Der Hinweis auf Anpassungen, die eine gespeicherte Mischung nannte und die fehlen ($names: ihre Profile).
 mixing-gone =
     { $n ->
-        [one] Die Anpassung von { $names }, die Lauf { $run } mischte, ist nicht mehr im Projekt: Stattdessen wird die neueste Anpassung des Profils in dieser Gruppe gemischt
-       *[other] Die Anpassungen von { $names }, die Lauf { $run } mischte, sind nicht mehr im Projekt: Stattdessen werden die neuesten Anpassungen der Profile in dieser Gruppe gemischt
+        [one] Die Anpassung von { $names }, die Mischung { $run } mischte, ist nicht mehr im Projekt: Stattdessen wird die neueste Anpassung des Profils in dieser Gruppe gemischt
+       *[other] Die Anpassungen von { $names }, die Mischung { $run } mischte, sind nicht mehr im Projekt: Stattdessen werden die neuesten Anpassungen der Profile in dieser Gruppe gemischt
     }
 # Eine Quelle der gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält.
 mixing-missing-row = Nicht mehr im Projekt: nicht in der Mischung
 
-## Die Brücken aus der Anpassung: Läufe > Mischung bearbeiten und Ausgewählte Profile mischen, das Zeilenmenü der Liste
+## Die Brücke aus der Anpassung: Läufe > Ausgewählte Profile mischen
 
 mixing-menu-adjust = Mischung &bearbeiten
 mixing-menu-mix-selected = Ausgewählte Profile &mischen
@@ -369,7 +369,7 @@ mixing-step-weights = Gewichte
 mixing-step-store = { $name } zum Projekt hinzufügen
 mixing-step-update = Mischung { $run } aktualisieren
 # Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Grund, der dem Doppelpunkt folgt).
-mixing-status-add-undone = Lauf { $run }, { $name }, aus dem Projekt genommen
+mixing-status-add-undone = Mischung { $run }, { $name }, aus dem Projekt genommen
 mixing-status-delete-undone = Mischung { $run }, { $name }, wiederhergestellt
 mixing-status-delete-several-undone = { $count } Mischungen wiederhergestellt
 mixing-status-not-undone = Nicht rückgängig gemacht: { $error }

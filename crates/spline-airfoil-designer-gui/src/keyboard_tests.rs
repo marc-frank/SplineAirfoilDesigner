@@ -604,7 +604,7 @@ fn the_keys_walk_the_whole_list_of_stored_mixes() {
     let stored = h.state().stored_mixes();
     h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
     h.run_steps(3);
-    let of = |(run, name): &(u32, String)| format!("{name}, run {run}");
+    let of = |(run, name): &(u32, String)| format!("{name}, mix {run}");
     let (first, last) = (of(&stored[0]), of(stored.last().unwrap()));
     let down = through(&mut h, NONE, |name| *name == last);
     assert!(down.ends_with(&stored.iter().map(of).collect::<Vec<_>>()), "{down:?}");

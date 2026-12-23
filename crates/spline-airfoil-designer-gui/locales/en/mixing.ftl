@@ -55,13 +55,13 @@ mixing-fact-tangent-angle = Largest tangent angle
 mixing-fact-curvature-jump = Largest Δκ
 mixing-facts-none = Add two airfoils with a fit of the group to measure their mix
 mixing-add-to-project = Add to project
-mixing-add-to-project-tip = Store the mix as an airfoil of the project, with the mixed spline as its run
+mixing-add-to-project-tip = Store the mix as an airfoil of the project
 # The line at the column's foot of a mix that undo took out of the project, or that could not be stored.
 mixing-plan = This mix is not in the project
 # Of a stored mix with fewer than two airfoils left to mix.
-mixing-plan-kept = Run { $run } stays as it was: a mix needs two airfoils
+mixing-plan-kept = Mix { $run } stays as it was: a mix needs two airfoils
 # The mix is in the project as it is: the line at the column's foot, after a check.
-mixing-in-project = In the project as run { $run }, { $name }
+mixing-in-project = In the project as mix { $run }, { $name }
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
 # Fitting is the view: only there are fits started.
 mixing-why-no-fits = No fits to mix yet: fit the airfoils in Fitting first
@@ -71,9 +71,9 @@ mixing-why-fewer =
        *[other] { $sections } sections joined with { mixing-group-joined }
     }: their mix is in the project at once
 mixing-why-failed = These fits do not mix: { $error }
-mixing-status-added = Added { $name } to the project as run { $run }
-# A change of a stored mix that cannot be updated in place made a new one ($old: the run that stays; $error: why).
-mixing-status-added-instead = Added { $name } to the project as run { $run }. Run { $old } stays as it was: { $error }.
+mixing-status-added = Added { $name } to the project as mix { $run }
+# A change of a stored mix that cannot be updated in place made a new one ($old: the mix that stays; $error: why).
+mixing-status-added-instead = Added { $name } to the project as mix { $run }. Mix { $old } stays as it was: { $error }.
 mixing-being-fitted = { $name } is being fitted
 mixing-status-failed = The mix was not added: { $error }
 
@@ -91,16 +91,16 @@ mixing-title-count =
        *[other] { $airfoils } airfoils
     }
 # The same of a mix in the project ($airfoils: mixing-title-count).
-mixing-title-run = Run { $run }, { $airfoils }
-# The same where the mix on the sheet is another than its run.
-mixing-title-differs = Differs from run { $run }, { $airfoils }
+mixing-title-run = Mix { $run }, { $airfoils }
+# The same where the mix on the sheet is another than its stored mix.
+mixing-title-differs = Differs from mix { $run }, { $airfoils }
 # The tooltip of the plus in the list's bar, and why it is not available.
 mixing-new-tip = Start another mix: this one stays in the list
 mixing-new-why = The mix on the sheet is a new one already: add airfoils to it
 mixing-status-new = New mix
 mixing-export-tip = Export the mix
-# Why the exports wait: the mix on the sheet is another than its run.
-mixing-export-update = Update mix first: the exports write run { $run } as the project holds it
+# Why the exports wait: the mix on the sheet is another than its stored mix.
+mixing-export-update = Update mix first: the exports write mix { $run } as the project holds it
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
@@ -176,7 +176,7 @@ mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.
 mixing-head-mix = Mix
 mixing-head-number = Number
-mixing-head-number-tip = The number the mix has as a run of the project
+mixing-head-number-tip = The mix's number in the project
 mixing-head-thickness = Max thickness
 mixing-head-thickness-at = Thickness position
 mixing-head-camber = Max camber
@@ -265,7 +265,7 @@ mixing-invitation-text = Mix the fits of airfoils that share a degree and a numb
 # The button under it in a project with stored mixes, and an item of its list.
 mixing-open-stored = Adjust a stored mix
 mixing-open-stored-tip = Open a mix of this project again with its airfoils, weights and locks
-mixing-stored-item = { $name }, run { $run }
+mixing-stored-item = { $name }, mix { $run }
 
 ## The Add airfoil list
 
@@ -293,9 +293,9 @@ mixing-name-numbered = { $name } ({ $count })
 mixing-status-updated = Updated mix { $run }, { $name }
 mixing-status-not-updated = The mix was not updated: { $error }
 mixing-update = Update mix
-mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping their numbers
-# The line at the column's foot where the mix is another than its run, whatever changed (a fit, a weight, the group looked at): what Update mix is for.
-mixing-plan-update = This mix differs from run { $run } as the project has it
+mixing-update-tip = Replace mix { $run } in place, keeping its number and airfoil
+# The line at the column's foot where the mix is another than its stored mix, whatever changed (a fit, a weight, the group looked at): what Update mix is for.
+mixing-plan-update = This mix differs from mix { $run } as the project has it
 mixing-status-adjusting = Adjusting mix { $run }, { $name }
 mixing-status-deleted = Deleted mix { $run }, { $name }. Undo (Ctrl+Z) brings it back
 mixing-status-deleted-several = Deleted { $count } mixes. Undo (Ctrl+Z) brings them back
@@ -309,13 +309,13 @@ mixing-not-a-mix = Run { $run } is not a mix
 # The notice of the fits a stored mix named that are gone ($names: their airfoils).
 mixing-gone =
     { $n ->
-        [one] The fit of { $names } that run { $run } mixed is no longer in the project: its newest fit of the group is mixed in its place
-       *[other] The fits of { $names } that run { $run } mixed are no longer in the project: their newest fits of the group are mixed in their place
+        [one] The fit of { $names } that mix { $run } mixed is no longer in the project: its newest fit of the group is mixed in its place
+       *[other] The fits of { $names } that mix { $run } mixed are no longer in the project: their newest fits of the group are mixed in their place
     }
 # A source of the stored mix whose airfoil the project no longer holds.
 mixing-missing-row = No longer in the project: left out of the mix
 
-## The bridges from Fitting: Runs > Adjust mix and Mix selected airfoils, the log's row menu
+## The bridge from Fitting: Runs > Mix selected airfoils
 
 mixing-menu-adjust = &Adjust mix
 mixing-menu-mix-selected = &Mix selected airfoils
@@ -365,7 +365,7 @@ mixing-step-weights = weights
 mixing-step-store = add { $name } to project
 mixing-step-update = update mix { $run }
 # What undoing them did, and why it (or doing them again) did not ($error: a reason that follows the colon).
-mixing-status-add-undone = Took run { $run }, { $name }, out of the project
+mixing-status-add-undone = Took mix { $run }, { $name }, out of the project
 mixing-status-delete-undone = Restored mix { $run }, { $name }
 mixing-status-delete-several-undone = Restored { $count } mixes
 mixing-status-not-undone = Not undone: { $error }
