@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use bspline_varpro::airfoil::{thickness_and_camber, Naca4};
 use bspline_varpro::diagnostics::project;
-use bspline_varpro::{fit, BSpline, FitOptions, Silent, Vec2};
+use bspline_varpro::{clamped_knots, fit, BSpline, ChainOptions, FitOptions, Silent, Vec2};
 
 /// The system's allocator, counting the allocations of each thread.
 struct Counting;
@@ -81,4 +81,21 @@ fn the_nearest_point_takes_few_evaluations() {
         let taken = allocations(|| project(points, curve)) - allocations(|| project(&[], curve));
         assert!(taken < 4 * points.len(), "{taken} for {} points", points.len());
     }
+}
+
+/// The derivatives in the knots keep one copy of the knots a knot, not one
+/// a point: a point more allocates its row of each knot near it, the
+/// `2 p` at most, and no more.
+#[test]
+fn a_point_of_a_free_knot_fit_copies_no_knots() {
+    let taken = |per_side: usize| {
+        let sections = naca(per_side);
+        let knots = vec![clamped_knots(5, &[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]); 2];
+        let problem = ChainOptions::default().problem(&sections, knots, 5).unwrap();
+        let u = problem.initial_parameters();
+        problem.residual(&u, &problem.theta);
+        allocations(|| problem.knot_jacobian(&u, &problem.theta, &[true, true]))
+    };
+    let (few, many) = (taken(41), taken(141));
+    assert!(many - few < 200 * 11, "{} for 200 points more", many - few);
 }
