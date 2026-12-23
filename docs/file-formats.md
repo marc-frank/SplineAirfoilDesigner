@@ -26,7 +26,7 @@ The coordinate lines hold the control points of all sections in order, each
 shared junction point once, so tools that only read coordinates still work.
 Older files without the header load as one section on uniform knots.
 
-The full rules: [spec section 14.2](spec.md#142-spline-splinedat-ioexport_spline_data).
+The full rules: [spec section 14.2](spec.md#142-spline-splinedat-iospline_data_text).
 
 ## Project files (`.splineairfoil`)
 
