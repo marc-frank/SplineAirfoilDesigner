@@ -269,7 +269,7 @@ pub const COLUMNS: [Column; 37] = [
     },
     Column {
         name: "Tolerance",
-        tooltip: "The tolerance the search had to meet, of its target",
+        tooltip: "The tolerance the search had to meet, for the deviation its Target names",
         log: true,
         format: Format::Spec(".3g"),
         kind: Kind::Real,

@@ -1,5 +1,5 @@
-//! The core's texts in every language: English exactly as before the
-//! catalog, German different where it says something, and every text a
+//! The core's texts in every language: English as it is said here,
+//! German different where it says something, and every text a
 //! report, a column or a search shows made by the catalog (the
 //! pseudo-locale marks what is).
 
@@ -57,15 +57,14 @@ fn ends() -> Vec<SearchEnd> {
     ]
 }
 
-/// The English the core showed before its texts came from the catalog, each
-/// sentence of a tooltip on one line.
+/// The core's English texts, each sentence of a tooltip on one line.
 #[test]
-fn english_is_as_it_was() {
+fn the_english_texts() {
     assert_eq!(
         OptimizerType::VarPro.tooltip(),
         "Levenberg-Marquardt Variable Projection (bspline-varpro).\n\
-         Tolerance mode: fewest control points within a maximum \
-         orthogonal deviation, non-uniform knots.\n\
+         Tolerance mode: fewest control points within a tolerance, with \
+         the knots as set.\n\
          Geometric (G) or parametric (C) continuity per junction.\n\
          Recommended for CAD-quality results."
     );
