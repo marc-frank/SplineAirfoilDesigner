@@ -60,16 +60,17 @@ impl Format {
 /// Writes curves in the format of the path's suffix; STEP and IGES name the
 /// product after the file stem.
 pub fn write(path: &Path, curves: &[BSpline], scale: f64, units: Units) -> Result<PathBuf> {
-    std::fs::write(path, text(path, curves, scale, units)?).map_err(|e| Error::NotWritten(e.to_string()))?;
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    std::fs::write(path, text(path, curves, &name, scale, units)?).map_err(|e| Error::NotWritten(e.to_string()))?;
     Ok(path.to_path_buf())
 }
 
-/// The text [`write`] writes to `path` (which is not touched).
-pub fn text(path: &Path, curves: &[BSpline], scale: f64, units: Units) -> Result<String> {
-    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+/// Curves in the format of the path's suffix (the file is not touched);
+/// STEP and IGES name the product `name`, DXF has no name for it.
+pub fn text(path: &Path, curves: &[BSpline], name: &str, scale: f64, units: Units) -> Result<String> {
     match Format::of(path)? {
-        Format::Step => to_step(curves, &name, scale, units),
-        Format::Iges => to_iges(curves, &name, scale, units),
+        Format::Step => to_step(curves, name, scale, units),
+        Format::Iges => to_iges(curves, name, scale, units),
         Format::Dxf => to_dxf(curves, scale, "0", units),
     }
 }

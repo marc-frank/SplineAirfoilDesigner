@@ -2457,6 +2457,27 @@ fn each_file_picker_starts_where_it_was_last_used() {
     assert_eq!(starts(&h, Picker::SaveSpline), airfoils, "the folder is gone");
 }
 
+/// STEP and IGES name the part after the airfoil, whatever the file is
+/// called: by its name, else its file's, else "airfoil" (review finding 680).
+#[test]
+fn a_cad_file_names_its_part_after_the_airfoil() {
+    let mut h = harness();
+    fit_new_naca(&mut h, "2412", 41);
+    let dir = tempfile::tempdir().unwrap();
+    for (k, (name, filename, part)) in [("NACA 2412", "naca2412", "NACA 2412"), ("", "naca2412", "naca2412"), ("", "", "airfoil")].into_iter().enumerate() {
+        let outline = &mut h.state_mut().airfoil_mut().unwrap().outline;
+        (outline.name, outline.filename) = (name.into(), filename.into());
+        for (format, file, says) in [(0, format!("wing-root {k}.step"), format!("PRODUCT('{part}','{part}',")), (1, format!("wing-root {k}.igs"), format!(",{}H{part},", part.len()))] {
+            let path = dir.path().join(file);
+            crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(path.clone()));
+            h.state_mut().export_cad(crate::dialogs::CadChoice { format, units: "mm", scale: 1.0, merge: false, close_te: false });
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(&says) && !text.contains("wing-root"), "{says}: {}", &text[..text.len().min(1500)]);
+        }
+    }
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// A name typed without its extension, which the pickers of Linux give as it
 /// was typed, gets the one of the kind of file chosen, whatever is saved;
 /// where that names a file there already, the app asks before it replaces
@@ -12477,7 +12498,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
             c
         })
         .collect();
-    assert_eq!(crate::actions::cad_text(&fit, &airfoil, &choice, path).unwrap(), export::text(path, &shrunk, 1.0, Units::Millimetre).unwrap());
+    assert_eq!(crate::actions::cad_text(&fit, &airfoil, &choice, path).unwrap(), export::text(path, &shrunk, "", 1.0, Units::Millimetre).unwrap());
     h.state_mut().on_export_cad();
     h.run_steps(3);
     assert_eq!(number(1.0 / chord, ".4g"), "0.004");
