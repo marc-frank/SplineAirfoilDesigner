@@ -977,6 +977,50 @@ fn a_value_left_out_stays_left_out_in_another_language() {
     assert!(!h.state().explorer.grid.filters.excluded.contains_key(&converged));
 }
 
+/// The report's Deviation group writes each deviation that misses the
+/// tolerance under it with the figures that show it above, four at least
+/// (three a section and in the closed head), and the tolerance with those
+/// that show it below; the deviation the tolerance does not limit has its
+/// four. Review finding 899.
+#[test]
+fn the_deviation_group_shows_a_narrow_miss() {
+    use spline_airfoil_designer::models::ToleranceMetric;
+    let mut h = small_project(1500.0, 950.0);
+    let number = h.state().projects.runs().iter().find(|r| r.options().is_some_and(|o| o.tolerance == Some(1e-9))).unwrap().number;
+    let mut said = |metric: ToleranceMetric, tolerance: f64, max: f64, rms: f64| {
+        {
+            let projects = &mut h.state_mut().projects;
+            let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+            let run = std::sync::Arc::make_mut(run);
+            let options = run.options_mut().unwrap();
+            (options.tolerance, options.tolerance_metric) = (Some(tolerance), metric);
+            let report = run.result.report.as_mut().unwrap();
+            (report.tolerance, report.tolerance_metric) = (Some(tolerance), metric);
+            (report.max_deviation, report.rms_deviation) = (max, rms);
+            report.section_max_deviation = vec![max, max / 2.0];
+            projects.touch();
+        }
+        h.state_mut().select_run(Row::Run(number));
+        h.run_steps(3);
+        let facts = h.state_mut().report_facts("Deviation").unwrap();
+        let of = |label: &str| facts.iter().find(|f| f.0.contains(label)).unwrap_or_else(|| panic!("{label} in {facts:?}")).1.clone();
+        let copied = crate::ui_tests::copied_report(&mut h);
+        assert!(copied.contains(&of("Max deviation")) && copied.contains(&of("RMS deviation")), "{copied}");
+        h.state_mut().store.set_bool("report/open/Deviation", false);
+        h.run_steps(3);
+        let heads = crate::ui_tests::painted_texts(&h).into_iter().filter(|t| t.starts_with("max ")).collect::<Vec<_>>();
+        [of("Max deviation"), of("RMS deviation"), of("Max per section"), of("olerance"), heads.join("; ")]
+    };
+    let max = ToleranceMetric::MaxDeviation;
+    assert_eq!(said(max, 1e-6, 1.0004e-6, 1.0004e-6), ["1.0004e-06", "1.000e-06", "1.0004e-06, 5.00e-07", "1e-06, not met", "max 1.0004e-06"]);
+    assert_eq!(said(max, 1e-6, 1.004e-6, 5e-7), ["1.004e-06", "5.000e-07", "1.004e-06, 5.02e-07", "1e-06, not met", "max 1.004e-06"]);
+    // A tolerance of more figures than three is not rounded up to the miss.
+    assert_eq!(said(max, 3.0478e-5, 3.0485e-5, 1e-5), ["3.049e-05", "1.000e-05", "3.05e-05, 1.52e-05", "3.048e-05, not met", "max 3.05e-05"]);
+    // Met: as many as ever.
+    assert_eq!(said(max, 1e-6, 9.9996e-7, 5e-7), ["1.000e-06", "5.000e-07", "1.00e-06, 5.00e-07", "1e-06, met", "max 1.00e-06"]);
+    assert_eq!(said(ToleranceMetric::RmsDeviation, 1e-6, 1.0004e-6, 1.0004e-6), ["1.000e-06", "1.0004e-06", "1.00e-06, 5.00e-07", "1e-06, not met", "max 1.00e-06"]);
+}
+
 /// The report of a run that missed its own tolerance by less than three
 /// figures show: the verdict's deviation reads above the tolerance, and the
 /// line under the title does not say that the fit keeps to it. Its measures

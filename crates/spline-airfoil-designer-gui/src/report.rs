@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{deviation_text, tolerance_text, fit_report_for, precision_floor_in_chords, Jump, Report};
+use spline_airfoil_designer::analysis::{deviation_text, deviation_text_from, tolerance_text, fit_report_for, precision_floor_in_chords, Jump, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{fixed, format_duration, grouped, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -1227,20 +1227,23 @@ impl App {
             ];
             c.groups.push(Group { name: "Search", summary: result, facts, chart: Chart::None, lead: None, caution: None });
         }
-        // Deviation; none of a mix, which was fitted to no points.
+        // Deviation; none of a mix, which was fitted to no points. The one
+        // the tolerance limits with the figures that show a miss of it.
+        let limit = |of: ToleranceMetric| tolerance.filter(|(_, metric)| *metric == of).map(|(t, _)| t);
+        let (max_limit, rms_limit) = (limit(ToleranceMetric::MaxDeviation), limit(ToleranceMetric::RmsDeviation));
         let mut deviation = vec![Fact {
             note: self.worst_place(&report),
             tip: s("report-max-dev-tip"),
-            ..fact(t("plots-fact-max-deviation"), number(report.max_deviation, ".3e"))
+            ..fact(t("plots-fact-max-deviation"), deviation_text_from(3, report.max_deviation, max_limit))
         }];
         deviation.push(Fact {
             tip: s("report-rms-dev-tip"),
-            ..fact(t("plots-fact-rms-deviation"), number(report.rms_deviation, ".3e"))
+            ..fact(t("plots-fact-rms-deviation"), deviation_text_from(3, report.rms_deviation, rms_limit))
         });
         if report.section_max_deviation.len() > 1 {
             deviation.push(fact(
                 t("plots-fact-max-per-section"),
-                report.section_max_deviation.iter().map(|d| number(*d, ".2e")).collect::<Vec<_>>().join(", "),
+                report.section_max_deviation.iter().map(|d| deviation_text(*d, max_limit)).collect::<Vec<_>>().join(", "),
             ));
         }
         if let Some((tol, metric)) = tolerance {
@@ -1249,7 +1252,8 @@ impl App {
             let met = report.meets(tol, metric);
             let missed = self.attention() == Some(Attention::Missed);
             let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
-            let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
+            let reached = if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation };
+            let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", tolerance_text(tol, reached).into())]);
             deviation.push(Fact { alert: !met && missed, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
@@ -1271,14 +1275,14 @@ impl App {
                 note: Some(tf("plots-runs-back-after", &[("place", spot.at().into())])),
                 alert: true,
                 caution: Some(caution.clone()),
-                ..fact(t("plots-fact-runs-back"), number(distance, ".3e"))
+                ..fact(t("plots-fact-runs-back"), deviation_text_from(3, distance, tolerance.map(|(t, _)| t)))
             });
             caution
         });
         if !run.is_some_and(Run::is_mix) {
             c.groups.push(Group {
                 name: "Deviation",
-                summary: tf("plots-deviation-summary", &[("deviation", number(report.max_deviation, ".2e").into())]),
+                summary: tf("plots-deviation-summary", &[("deviation", deviation_text(report.max_deviation, max_limit).into())]),
                 facts: deviation,
                 chart: Chart::None,
                 lead: None,
