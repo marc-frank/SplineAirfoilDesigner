@@ -1855,6 +1855,14 @@ pub fn parse_scientific(text: &str) -> Option<f64> {
     t.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// Rung `i` of the ladder ..., 0.5, 1, 2, 5, 10, 20, ...: 1 is rung 0, and
+/// there are 3 a decade. Each is the number its text reads as (`5e-6`),
+/// which a digit times a power of ten computed is not always; past the
+/// largest number the ladder is infinite.
+pub(crate) fn ladder(i: i32) -> f64 {
+    format!("{}e{}", [1, 2, 5][i.rem_euclid(3) as usize], i.div_euclid(3)).parse().expect("a number")
+}
+
 /// `k` steps along 1, 2, 5, 10, 20, ... from `v`; from between two of them
 /// the first step goes to the nearer one on that side. Up from 0 it starts
 /// at `first`, and down from 0 it stays.
@@ -1865,10 +1873,7 @@ pub fn ladder_step(v: f64, k: i32, first: f64) -> f64 {
     if !(v.is_finite() && v > 0.0) || k == 0 {
         return v;
     }
-    // Index on the 1-2-5 ladder: 3 per decade.
-    let ladder = |i: i32| [1.0, 2.0, 5.0][i.rem_euclid(3) as usize] * 10f64.powi(i.div_euclid(3));
     let mut i = 3 * v.log10().floor() as i32;
-    // (Past the largest number the ladder is infinite, which is no rung.)
     while ladder(i + 1) * (1.0 - 1e-9) <= v {
         i += 1;
     }
@@ -2998,7 +3003,6 @@ mod tests {
     /// side, and from 0 up it goes to the field's first step.
     #[test]
     fn a_scale_steps_along_1_2_5() {
-        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b;
         for (v, k, want) in [
             (1.0, 1, 2.0),
             (2.0, 1, 5.0),
@@ -3019,7 +3023,29 @@ mod tests {
             (f64::MAX, -1, 1e308),
         ] {
             let got = ladder_step(v, k, 0.01);
-            assert!(close(got, want), "{v} {k}: {got}");
+            assert_eq!(got, want, "{v} {k}");
+        }
+    }
+
+    /// Every step is the number it is written as, so a tolerance stepped to
+    /// 5e-06 and one typed so are one setting; and the next step at or above
+    /// a value is the least such (review finding 271).
+    #[test]
+    fn a_step_is_the_number_it_reads_as() {
+        for (v, want) in [(3.1e-6, 5e-6), (8.24e-6, 1e-5), (1.2e-6, 2e-6), (5e-6, 5e-6), (1e-5, 1e-5), (0.3, 0.5), (1.0, 1.0), (2.1, 5.0), (7.0, 10.0)] {
+            assert_eq!(crate::report::next_125(v), want, "{v}");
+        }
+        for v in [0.0, -1.0, f64::INFINITY] {
+            assert_eq!(crate::report::next_125(v), v);
+        }
+        let read = |v: f64| number(v, ".6g").parse::<f64>().unwrap();
+        let mut v = 1e-12;
+        while v < 1e6 {
+            let next = ladder_step(v, 1, 1.0);
+            assert_eq!(next, read(next));
+            assert_eq!(ladder_step(next, -1, 1.0), v);
+            assert_eq!((crate::report::next_125(next), crate::report::next_125(1.01 * v)), (next, next));
+            v = next;
         }
     }
 

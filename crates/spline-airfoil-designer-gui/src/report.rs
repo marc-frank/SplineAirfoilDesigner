@@ -179,8 +179,8 @@ pub fn next_125(v: f64) -> f64 {
     if !(v.is_finite() && v > 0.0) {
         return v;
     }
-    let decade = 10f64.powf(v.log10().floor());
-    [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * decade).find(|c| *c >= v * (1.0 - 1e-12)).unwrap_or(10.0 * decade)
+    let decade = 3 * v.log10().floor() as i32;
+    (decade..).map(crate::widgets::ladder).find(|c| *c >= v * (1.0 - 1e-12)).unwrap_or(v)
 }
 
 /// Which fit a report panel is of: its control points and its error.
