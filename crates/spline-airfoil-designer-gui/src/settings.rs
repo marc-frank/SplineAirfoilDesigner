@@ -206,9 +206,10 @@ pub enum Change {
     Other,
 }
 
-/// Every setting of the sidebar.
+/// The settings that have no limits and no sweep: kept by [`Settings`],
+/// whose fields they read as, and copied whole into [`Values`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct Settings {
+pub struct Choices {
     pub optimizer: OptimizerType,
     /// Tolerance goal (else a fixed count).
     pub tolerance_goal: bool,
@@ -218,8 +219,6 @@ pub struct Settings {
     pub tolerance_metric: ToleranceMetric,
     pub knot_placement: KnotPlacement,
     pub parameterization: Parameterization,
-    pub sections: IntSweep,
-    pub degree: IntSweep,
     /// Every section is one Bezier curve: the control points are one more
     /// than the degree, and either sets the other.
     pub bezier: bool,
@@ -228,20 +227,42 @@ pub struct Settings {
     pub continuity: Junction,
     /// Join with G0 a junction that sits on a corner of the data.
     pub corners: bool,
-    pub control_points: IntSweep,
     /// Each junction's own continuity, or None where it follows Continuity.
     pub per_junction: Vec<Option<Junction>>,
     /// Smallest spacing of free knots, as a fraction of a section.
     pub knot_gap: f64,
-    pub smoothing: FloatSweep,
     pub optimize_junctions: bool,
+}
+
+/// Every setting of the sidebar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    choices: Choices,
+    pub sections: IntSweep,
+    pub degree: IntSweep,
+    pub control_points: IntSweep,
+    pub smoothing: FloatSweep,
+}
+
+impl std::ops::Deref for Settings {
+    type Target = Choices;
+
+    fn deref(&self) -> &Choices {
+        &self.choices
+    }
+}
+
+impl std::ops::DerefMut for Settings {
+    fn deref_mut(&mut self) -> &mut Choices {
+        &mut self.choices
+    }
 }
 
 impl Default for Settings {
     /// The defaults of the models (one set of defaults).
     fn default() -> Self {
         let (c, o) = (SplineConfig::default(), OptimizationConfig::default());
-        let mut s = Settings {
+        let choices = Choices {
             optimizer: o.optimizer,
             tolerance_goal: o.tolerance.is_some(),
             auto_tolerance: true,
@@ -249,16 +270,19 @@ impl Default for Settings {
             tolerance_metric: o.tolerance_metric,
             knot_placement: o.knot_placement,
             parameterization: o.parameterization,
-            sections: IntSweep::new(c.num_sections, 1, UNLIMITED),
-            degree: IntSweep::new(c.degree, 1, UNLIMITED),
             bezier: c.bezier,
             continuity: c.continuity,
             corners: c.split_at_corners,
-            control_points: IntSweep::new(c.num_control_points, 2, UNLIMITED),
             per_junction: c.junction_continuity.into_iter().map(Some).collect(),
             knot_gap: o.min_knot_gap,
-            smoothing: FloatSweep::new(o.smoothing_weight, o.smoothing_weight),
             optimize_junctions: o.optimize_le_position,
+        };
+        let mut s = Settings {
+            choices,
+            sections: IntSweep::new(c.num_sections, 1, UNLIMITED),
+            degree: IntSweep::new(c.degree, 1, UNLIMITED),
+            control_points: IntSweep::new(c.num_control_points, 2, UNLIMITED),
+            smoothing: FloatSweep::new(o.smoothing_weight, o.smoothing_weight),
         };
         s.optimizer_changed();
         s
@@ -268,23 +292,11 @@ impl Default for Settings {
 /// The values of the settings, without their limits: what undo restores.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values {
-    optimizer: OptimizerType,
-    tolerance_goal: bool,
-    auto_tolerance: bool,
-    tolerance: f64,
-    tolerance_metric: ToleranceMetric,
-    knot_placement: KnotPlacement,
-    parameterization: Parameterization,
+    choices: Choices,
     sections: usize,
     degree: usize,
-    bezier: bool,
-    continuity: Junction,
-    corners: bool,
     control_points: usize,
-    per_junction: Vec<Option<Junction>>,
-    knot_gap: f64,
     smoothing: f64,
-    optimize_junctions: bool,
     degree_sweep: (bool, usize),
     count_sweep: (bool, usize),
     sections_sweep: (bool, usize),
@@ -295,34 +307,51 @@ impl Values {
     /// The values as kept between sessions (without the sweeps, which
     /// start off).
     pub fn to_json(&self) -> serde_json::Value {
+        // Every field by name: without a new one here this does not compile.
+        let Values { choices, sections, degree, control_points, smoothing, degree_sweep: _, count_sweep: _, sections_sweep: _, smoothing_sweep: _ } = self;
+        let Choices {
+            optimizer,
+            tolerance_goal,
+            auto_tolerance,
+            tolerance,
+            tolerance_metric,
+            knot_placement,
+            parameterization,
+            bezier,
+            continuity,
+            corners,
+            per_junction,
+            knot_gap,
+            optimize_junctions,
+        } = choices;
         serde_json::json!({
-            "optimizer": self.optimizer.value(),
-            "tolerance_goal": self.tolerance_goal,
-            "auto_tolerance": self.auto_tolerance,
-            "tolerance": self.tolerance,
-            "tolerance_metric": self.tolerance_metric.value(),
-            "knot_placement": placement_value(self.knot_placement),
-            "parameterization": self.parameterization.value(),
-            "sections": self.sections,
-            "degree": self.degree,
-            "bezier": self.bezier,
-            "continuity": self.continuity.order,
-            "geometric": self.continuity.geometric,
-            "corners": self.corners,
-            "control_points": self.control_points,
-            "per_junction": self.per_junction.iter().map(|own| own.map(|j| j.to_string())).collect::<Vec<_>>(),
-            "knot_gap": self.knot_gap,
+            "optimizer": optimizer.value(),
+            "tolerance_goal": tolerance_goal,
+            "auto_tolerance": auto_tolerance,
+            "tolerance": tolerance,
+            "tolerance_metric": tolerance_metric.value(),
+            "knot_placement": placement_value(*knot_placement),
+            "parameterization": parameterization.value(),
+            "sections": sections,
+            "degree": degree,
+            "bezier": bezier,
+            "continuity": continuity.order,
+            "geometric": continuity.geometric,
+            "corners": corners,
+            "control_points": control_points,
+            "per_junction": per_junction.iter().map(|own| own.map(|j| j.to_string())).collect::<Vec<_>>(),
+            "knot_gap": knot_gap,
             // Not "smoothing", the key of the weight scaled by the knots
             // (1e-3 of that is about 5e-12 of this): an old value is not read.
-            "bending_weight": self.smoothing,
-            "optimize_junctions": self.optimize_junctions,
+            "bending_weight": smoothing,
+            "optimize_junctions": optimize_junctions,
         })
     }
 
     /// Values read back from [`Values::to_json`]: a missing or unreadable
     /// entry keeps its value in `defaults`, and every sweep is off.
     pub fn from_json(json: &serde_json::Value, defaults: &Values) -> Values {
-        let d = defaults;
+        let d = &defaults.choices;
         let get = |key: &str| json.get(key);
         let flag = |key: &str, default: bool| get(key).and_then(serde_json::Value::as_bool).unwrap_or(default);
         let count = |key: &str, default: usize| get(key).and_then(serde_json::Value::as_u64).map_or(default, |v| v.min(UNLIMITED as u64) as usize);
@@ -337,7 +366,7 @@ impl Values {
             }
             _ => d.per_junction.clone(),
         };
-        Values {
+        let choices = Choices {
             optimizer: text("optimizer").map_or(d.optimizer, |t| OptimizerType::from_value(t).0),
             tolerance_goal: flag("tolerance_goal", d.tolerance_goal),
             auto_tolerance: flag("auto_tolerance", d.auto_tolerance),
@@ -345,20 +374,23 @@ impl Values {
             tolerance_metric: text("tolerance_metric").and_then(|t| ToleranceMetric::from_value(t).ok()).unwrap_or(d.tolerance_metric),
             knot_placement: text("knot_placement").and_then(|t| placement_from_value(t).ok()).unwrap_or(d.knot_placement),
             parameterization: text("parameterization").and_then(|t| Parameterization::from_value(t).ok()).unwrap_or(d.parameterization),
-            sections: count("sections", d.sections),
-            degree: count("degree", d.degree),
             bezier: flag("bezier", d.bezier),
             continuity,
             corners: flag("corners", d.corners),
-            control_points: count("control_points", d.control_points),
             per_junction,
             knot_gap: float("knot_gap", d.knot_gap, |v| v.is_finite() && v >= 0.0),
-            smoothing: float("bending_weight", d.smoothing, |v| v.is_finite() && v >= 0.0),
             optimize_junctions: flag("optimize_junctions", d.optimize_junctions),
-            degree_sweep: (false, d.degree_sweep.1),
-            count_sweep: (false, d.count_sweep.1),
-            sections_sweep: (false, d.sections_sweep.1),
-            smoothing_sweep: (false, d.smoothing_sweep.1, d.smoothing_sweep.2),
+        };
+        Values {
+            choices,
+            sections: count("sections", defaults.sections),
+            degree: count("degree", defaults.degree),
+            control_points: count("control_points", defaults.control_points),
+            smoothing: float("bending_weight", defaults.smoothing, |v| v.is_finite() && v >= 0.0),
+            degree_sweep: (false, defaults.degree_sweep.1),
+            count_sweep: (false, defaults.count_sweep.1),
+            sections_sweep: (false, defaults.sections_sweep.1),
+            smoothing_sweep: (false, defaults.smoothing_sweep.1, defaults.smoothing_sweep.2),
         }
     }
 }
@@ -535,7 +567,8 @@ impl Settings {
     /// Keeps degree, control points, sections and continuity fittable (19.7).
     pub fn keep_curve_valid(&mut self, changed: Change) {
         // An entry for each junction: a new one follows Continuity.
-        self.per_junction.resize(self.junctions(), None);
+        let junctions = self.junctions();
+        self.per_junction.resize(junctions, None);
         if self.bezier {
             self.keep_bezier_valid(changed);
         }
@@ -737,23 +770,11 @@ impl Settings {
 
     pub fn values(&self) -> Values {
         Values {
-            optimizer: self.optimizer,
-            tolerance_goal: self.tolerance_goal,
-            auto_tolerance: self.auto_tolerance,
-            tolerance: self.tolerance,
-            tolerance_metric: self.tolerance_metric,
-            knot_placement: self.knot_placement,
-            parameterization: self.parameterization,
+            choices: self.choices.clone(),
             sections: self.sections.value.value,
             degree: self.degree.value.value,
-            bezier: self.bezier,
-            continuity: self.continuity,
-            corners: self.corners,
             control_points: self.control_points.value.value,
-            per_junction: self.per_junction.clone(),
-            knot_gap: self.knot_gap,
             smoothing: self.smoothing.value,
-            optimize_junctions: self.optimize_junctions,
             degree_sweep: (self.degree.active, self.degree.end.value),
             count_sweep: (self.control_points.active, self.control_points.end.value),
             sections_sweep: (self.sections.active, self.sections.end.value),
@@ -775,23 +796,11 @@ impl Settings {
     /// Sets every value, then runs the rules, which may adjust them.
     pub fn restore(&mut self, v: &Values) {
         self.release_limits();
-        self.optimizer = v.optimizer;
-        self.tolerance_goal = v.tolerance_goal;
-        self.auto_tolerance = v.auto_tolerance;
-        self.tolerance = v.tolerance;
-        self.tolerance_metric = v.tolerance_metric;
-        self.knot_placement = v.knot_placement;
-        self.parameterization = v.parameterization;
+        self.choices = v.choices.clone();
         self.sections.value.set(v.sections);
-        self.bezier = v.bezier;
         self.degree.value.set(v.degree);
-        self.continuity = v.continuity;
-        self.corners = v.corners;
         self.control_points.value.set(v.control_points);
-        self.per_junction = v.per_junction.clone();
-        self.knot_gap = v.knot_gap;
         self.smoothing.value = v.smoothing;
-        self.optimize_junctions = v.optimize_junctions;
         let int = |w: &mut IntSweep, (active, end): (bool, usize)| {
             if active && !w.allowed {
                 w.allowed = true;
@@ -1140,7 +1149,8 @@ mod tests {
     /// of the change that caused it; the user's own change is not.
     #[test]
     fn adjustments_are_noted_with_their_cause() {
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         let before = s.clone();
         s.degree.value.set(2);
         assert_eq!(s.settle_noting(&before), [("continuity", "Lowered to G2 for degree 2".to_string())]);
@@ -1213,10 +1223,41 @@ mod tests {
         assert!(!s.control_points.active && !s.control_points.allowed);
     }
 
+    /// Every setting without limits, each other than its default, is kept
+    /// between sessions and comes back by an undo (review finding 509).
+    #[test]
+    fn every_choice_is_kept_and_restored() {
+        let defaults = Settings::default();
+        let choices = Choices {
+            optimizer: OptimizerType::DirectLsq,
+            tolerance_goal: !defaults.tolerance_goal,
+            auto_tolerance: !defaults.auto_tolerance,
+            tolerance: 3e-5,
+            tolerance_metric: ToleranceMetric::RmsDeviation,
+            knot_placement: KnotPlacement::Free,
+            parameterization: Parameterization::ArcLength,
+            bezier: !defaults.bezier,
+            continuity: Junction::G2,
+            corners: !defaults.corners,
+            per_junction: vec![Some(Junction::G1)],
+            knot_gap: 0.125,
+            optimize_junctions: !defaults.optimize_junctions,
+        };
+        let values = Values { choices: choices.clone(), ..defaults.values() };
+        assert_eq!(Values::from_json(&values.to_json(), &defaults.values()), values);
+        // A choice the rules leave as it is: the fit uses it all.
+        let choices = Choices { optimizer: OptimizerType::VarPro, bezier: defaults.bezier, ..choices };
+        let mut s = defaults.clone();
+        s.restore(&Values { choices: choices.clone(), ..defaults.values() });
+        assert_eq!(s.choices, choices);
+    }
+
     #[test]
     fn values_are_kept_without_their_sweeps() {
         let defaults = Settings::default().values();
-        let mut s = Settings { tolerance_goal: true, tolerance: 2e-6, ..Default::default() };
+        let mut s = Settings::default();
+        s.tolerance_goal = true;
+        s.tolerance = 2e-6;
         s.smoothing.value = 1e-7;
         s.control_points.value.set(6);
         s.set_junction(0, Some(Junction::G2));
@@ -1324,7 +1365,8 @@ mod tests {
     /// continuity of its own.
     #[test]
     fn the_junction_chain_keeps_one_entry_a_junction() {
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         let change = |s: &mut Settings, f: &dyn Fn(&mut Settings)| {
             let before = s.clone();
             f(s);
@@ -1371,13 +1413,15 @@ mod tests {
             s.settle(&before);
         };
         // A run of 3 sections, G3, with junction 2 at G2 ...
-        let mut run = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut run = Settings::default();
+        run.continuity = Junction::G3;
         change(&mut run, &|s| s.sections.value.set(3));
         change(&mut run, &|s| s.set_junction(1, Some(Junction::G2)));
         let (c, o) = (run.spline_config().unwrap(), run.optimization_config().unwrap());
         assert_eq!(c.junction_continuity, [Junction::G3, Junction::G2]);
         // ... loaded into fields of 2 sections at G2.
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         change(&mut s, &|s| s.continuity.order = 2);
         assert_eq!((s.sections.value.value, s.continuity_spec()), (2, Junction::G2));
         change(&mut s, &|s| s.apply_configs(&c, &o));
@@ -1386,7 +1430,8 @@ mod tests {
         assert_eq!(s.spline_config().unwrap(), c);
 
         // Direct LSQ and back: a C3 junction stays C3.
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         change(&mut s, &|s| s.sections.value.set(3));
         change(&mut s, &|s| s.set_junction(1, Some(Junction::C3)));
         change(&mut s, &|s| s.optimizer = OptimizerType::DirectLsq);
@@ -1416,7 +1461,8 @@ mod tests {
     #[test]
     fn a_sections_sweep_from_one_optimizes_the_junctions_of_its_steps() {
         for (start, end) in [(1, 3), (3, 1)] {
-            let mut s = Settings { optimize_junctions: true, ..Settings::default() };
+            let mut s = Settings::default();
+            s.optimize_junctions = true;
             s.sections.value.set(start);
             assert_eq!(s.has_junctions(), start > 1);
             s.sections.toggle(true);
@@ -1435,13 +1481,15 @@ mod tests {
     /// more, and a run of degree 2 still loads as one (review finding 62).
     #[test]
     fn a_runs_settings_are_not_cut_by_the_limits_before_them() {
-        let mut run = Settings { continuity: Junction::C1, ..Settings::default() };
+        let mut run = Settings::default();
+        run.continuity = Junction::C1;
         run.degree.value.set(2);
         run.control_points.value.set(4);
         run.optimizer_changed();
         let (c, o) = (run.spline_config().unwrap(), run.optimization_config().unwrap());
         assert_eq!((c.degree, c.num_control_points), (2, 4));
-        let mut s = Settings { continuity: Junction::C1, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::C1;
         s.set_junction(0, Some(Junction::C3));
         s.optimizer_changed();
         assert_eq!((s.degree.value.min, s.control_points.value.min), (3, 5));
@@ -1499,7 +1547,8 @@ mod tests {
     #[test]
     fn adjustments_are_noted_in_german() {
         let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         let before = s.clone();
         s.degree.value.set(2);
         assert_eq!(s.settle_noting(&before), [("continuity", "Für Grad 2 auf G2 gesenkt".to_string())]);
@@ -1667,7 +1716,7 @@ mod bezier_tests {
         // A file from before the setting: off.
         let mut old = values.to_json();
         old.as_object_mut().unwrap().remove("bezier");
-        assert!(!Values::from_json(&old, &Settings::default().values()).bezier);
+        assert!(!Values::from_json(&old, &Settings::default().values()).choices.bezier);
         let mut plain = Settings::default();
         plain.restore(&Settings::default().values());
         assert_eq!((plain.bezier, pair(&plain)), (false, (5, 10)));
