@@ -395,23 +395,6 @@ impl Values {
     }
 }
 
-/// Which controls show and which are enabled (19.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct View {
-    pub varpro: bool,
-    pub tolerance_mode: bool,
-    pub has_junctions: bool,
-    pub editable: bool,
-    pub tolerance_enabled: bool,
-    pub auto_enabled: bool,
-    pub junction_controls_enabled: bool,
-    pub smoothing_enabled: bool,
-    /// The Knot spacing label: VarPro with free knots.
-    pub free_knots: bool,
-    /// The Knot spacing field: also editable.
-    pub knot_gap_enabled: bool,
-}
-
 impl Settings {
     pub fn varpro(&self) -> bool {
         self.optimizer == OptimizerType::VarPro
@@ -426,23 +409,9 @@ impl Settings {
         self.sections.ends().into_iter().any(|sections| sections > 1)
     }
 
-    pub fn view(&self, fitting: bool) -> View {
-        let editable = !fitting;
-        let tolerance_mode = self.tolerance_mode();
-        let has_junctions = self.has_junctions();
-        let free_knots = self.varpro() && self.knot_placement == KnotPlacement::Free;
-        View {
-            varpro: self.varpro(),
-            tolerance_mode,
-            has_junctions,
-            editable,
-            tolerance_enabled: editable && tolerance_mode && !self.auto_tolerance,
-            auto_enabled: editable && tolerance_mode,
-            junction_controls_enabled: editable && has_junctions,
-            smoothing_enabled: true,
-            free_knots,
-            knot_gap_enabled: editable && free_knots,
-        }
+    /// Whether the fit places the knots itself, which Knot spacing is for.
+    pub fn free_knots(&self) -> bool {
+        self.varpro() && self.knot_placement == KnotPlacement::Free
     }
 
     /// Runs after the optimizer, goal, Auto, Bezier or section count
@@ -1286,7 +1255,6 @@ mod tests {
         s.settle(&before);
         assert!(s.tolerance_mode());
         assert!(s.smoothing.active);
-        assert!(s.view(false).smoothing_enabled);
         s.smoothing.value = 1e-7;
         assert_eq!(s.optimization_config().unwrap().smoothing_weight, 1e-7);
     }
@@ -1467,7 +1435,7 @@ mod tests {
             assert_eq!(s.has_junctions(), start > 1);
             s.sections.toggle(true);
             s.sections.end.set(end);
-            assert!(s.has_junctions() && s.view(false).junction_controls_enabled, "{start} to {end}");
+            assert!(s.has_junctions(), "{start} to {end}");
             let (base, opt) = (s.spline_config().unwrap(), s.optimization_config().unwrap());
             for combo in combinations(&sweep_axes(&s)) {
                 let (c, o) = combination_configs(&base, &opt, &combo);

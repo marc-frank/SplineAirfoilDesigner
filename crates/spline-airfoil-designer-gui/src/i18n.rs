@@ -206,24 +206,19 @@ pub fn label(canonical: &'static str) -> &'static str {
         "Start count" => "label-start-count",
         "Step" => "label-step",
         "Bézier" => "label-bezier",
-        "Single span" => "label-single-span",
         "Sections" => "label-sections",
         "Continuity" => "label-continuity",
         "Per junction" => "label-per-junction",
         "Corners" => "label-corners",
-        "Join with G0" => "label-join-g0",
         "Optimizer" => "label-optimizer",
         "Knots" => "label-knots",
         "Parameterization" => "label-parameterization",
         "Knot spacing" => "label-knot-spacing",
         "Smoothing" => "label-smoothing",
         "Junctions" => "label-junctions",
-        "Optimize positions" => "label-optimize-positions",
         "Live preview" => "label-live-preview",
         "Curve" => "label-curve",
         "Solver" => "label-solver",
-        "Auto" => "label-auto",
-        "Fit spline" => "label-fit-spline",
         "Fixed count" => "choice-fixed-count",
         "Tolerance" => "choice-tolerance",
         "Uniform" => "choice-uniform",
@@ -411,7 +406,7 @@ mod tests {
         set_language(Language::German);
         assert_eq!(active(), Locale::De);
         assert_eq!(s("label-control-points"), "Kontrollpunkte");
-        assert_eq!(label("Fit spline"), "Spline anpassen");
+        assert_eq!(label("Control points"), "Kontrollpunkte");
         assert_eq!(std::thread::spawn(|| s("label-control-points")).join().unwrap(), "Control points");
         assert_eq!(std::thread::spawn(carry(|| s("label-control-points"))).join().unwrap(), "Kontrollpunkte");
         set_language(Language::English);
@@ -426,7 +421,7 @@ mod tests {
         let _pseudo = ThreadLocale::pseudo();
         assert_eq!(t("label-control-points"), "⟪Control points⟫");
         assert_eq!(s("menu-file"), "⟪&File⟫");
-        assert_eq!(label("Fit spline"), "⟪Fit spline⟫");
+        assert_eq!(label("Control points"), "⟪Control points⟫");
         assert_eq!(and_list(&["a", "b"]), "⟪a and b⟫");
         set_language(Language::German);
         assert_eq!(active(), Locale::Pseudo);
