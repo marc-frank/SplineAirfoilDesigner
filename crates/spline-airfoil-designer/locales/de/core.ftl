@@ -253,7 +253,7 @@ core-search-reason-fits =
         [one] Die Suche endete nach { $fits } Anpassung.
        *[other] Die Suche endete nach { $fits } Anpassungen.
     }
-core-search-reason-limit = Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
+core-search-reason-limit = Die Punkte eines Abschnitts lassen höchstens { $limit } Kontrollpunkte zu.
 # Was die eigene Toleranzsuche der Anpassungsbibliothek beendete (Projekte
 # der Python-Anwendung enthalten sie). $sections nennt jeden
 # zurückgehaltenen Abschnitt, wie core-search-section-held ihn nennt, durch
