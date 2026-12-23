@@ -1,10 +1,9 @@
 //! Plot axes as the Python version drew them (pyqtgraph 0.13): where the
-//! ticks go, which of them get labels, how the labels read and how strong
-//! each level of the grid is.
+//! ticks go, which of them get labels and how the labels read.
 //!
-//! An axis has up to three tick levels: major, minor and extra. Every level
-//! draws a grid line, fainter for lower levels and denser ticks; labels are
-//! drawn level by level while they fill little enough of the axis.
+//! An axis has up to three tick levels: major, minor and extra. The grid has
+//! a line at each major tick alone; labels are drawn level by level while
+//! they fill little enough of the axis.
 
 /// One level of ticks: its spacing (`None` for the minor ticks of a log
 /// axis) and values.

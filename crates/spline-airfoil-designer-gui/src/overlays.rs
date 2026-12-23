@@ -13,12 +13,13 @@ const COMB_FINE_SAMPLES: usize = 4000;
 /// Share of the turning angle in the tooth spacing.
 const COMB_TURNING_SHARE: f64 = 0.5;
 
-/// Segments and polylines of one colour parity (even or odd section).
+/// The whiskers and envelopes of the points on one side of the curve,
+/// inside or outside.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Strokes {
-    /// Teeth or whiskers, base to tip.
+    /// The whiskers, foot to tip.
     pub teeth: Vec<[Vec2; 2]>,
-    /// Envelopes through the tips, one polyline per section or run.
+    /// Envelopes through the tips, one polyline per run of points.
     pub envelopes: Vec<Vec<Vec2>>,
 }
 
@@ -106,7 +107,7 @@ pub enum CombLaw {
     /// to the quantity where it is small and growing as its logarithm where
     /// it is large, so the nose stays in view.
     Compressed,
-    /// In proportion to the quantity: today's comb.
+    /// In proportion to the quantity.
     Linear,
 }
 
@@ -465,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn comb_teeth_point_inward_on_a_counterclockwise_arc() {
+    fn comb_teeth_point_outward_on_a_counterclockwise_arc() {
         let c = arc();
         let comb = comb_teeth(&[c], Quantity::Curvature, 20);
         assert_eq!((comb.sections.len(), comb.sections[0].len()), (1, 20));
