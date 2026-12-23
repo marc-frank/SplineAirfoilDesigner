@@ -663,15 +663,11 @@ impl App {
         self.settle_settings();
         self.history.commit(&self.settings.values());
         change(self);
-        // The sidebar's rules run for what changed, as for any change.
-        let before = self.before.clone();
-        let notes = self.settings.settle_noting(&before);
-        self.note_adjustments(notes);
-        let values = self.settings.values();
-        let quiet = self.quiet || self.fitting();
-        self.history.on_change(values.clone(), quiet, Instant::now());
-        self.history.commit(&values);
-        self.before = self.settings.clone();
+        // The sidebar's rules run for what changed, as for any change; the
+        // notes of an edit before it go though it changed nothing.
+        self.adjusted.clear();
+        self.settle_settings();
+        self.history.commit(&self.settings.values());
     }
 
     /// Takes the settings as they are as settled, without rules or a step.
