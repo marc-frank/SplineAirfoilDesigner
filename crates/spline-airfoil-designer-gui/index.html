@@ -22,6 +22,21 @@
   <!-- The frame colour of Logbook's light and dark modes (theme.rs). -->
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ECECEC">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#272727">
+  <script>
+    // The app takes the loading text away once it has started. Where a script
+    // or the WebAssembly cannot be fetched or run, the app is not there to
+    // say so (a picture or the manifest that is missing does not stop it).
+    {
+      const failed = (event) => {
+        const loading = document.getElementById("loading");
+        if (loading && (event.target === window || event.target.tagName === "SCRIPT")) {
+          loading.textContent = "SplineAirfoilDesigner could not be loaded. Check the connection and reload the page.";
+        }
+      };
+      addEventListener("error", failed, true);
+      addEventListener("unhandledrejection", failed);
+    }
+  </script>
   <script src="fs.js"></script>
   <style>
     /* Frame and pencil of Logbook's light and dark modes, until the app paints. */
