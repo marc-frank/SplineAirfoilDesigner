@@ -23,7 +23,7 @@ pub enum Incoming {
     /// The clipboard's text.
     Text(String),
     /// How the writing of a file went that the browser asked the place of
-    /// ([`save_as`]), in the words of the action that wrote it; also that
+    /// ([`save_text`]), in the words of the action that wrote it; also that
     /// the picker of the folder for the splines was cancelled.
     FileWritten { words: Words, written: Written },
     /// How the save `save` of the project went ([`SaveSink::number`]),
@@ -134,7 +134,7 @@ fn extensions(list: &[&str]) -> JsValue {
     list.iter().map(|e| JsValue::from_str(e)).collect::<js_sys::Array>().into()
 }
 
-/// A picked file `{ id, name, bytes }` as it arrives.
+/// A recent file `{ id, name, bytes }` as it arrives.
 fn deliver_file(value: &JsValue) {
     let (id, name) = (text_field(value, "id"), text_field(value, "name"));
     let path = Some(fsa_path(&id, &name));
@@ -207,35 +207,13 @@ pub fn take() -> Vec<Incoming> {
     INBOX.with(|i| std::mem::take(&mut *i.borrow_mut()))
 }
 
-/// Asks the browser's file picker for a file with one of `exts`.
-pub fn pick_file(title: &str, filter: &str, exts: &[&str]) {
+/// Asks the browser's file picker for a file with one of `exts`, or for
+/// `several`; they arrive together as `Files`.
+pub fn pick_files(title: &str, filter: &str, exts: &[&str], several: bool) {
     if files_supported() {
-        let args = vec![JsValue::from_str(filter), extensions(exts)];
+        let args = vec![JsValue::from_str(filter), extensions(exts), JsValue::from_bool(several)];
         wasm_bindgen_futures::spawn_local(async move {
             match call("open", args).await {
-                Ok(v) if v.is_object() => deliver_file(&v),
-                Ok(_) => {}
-                Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
-            }
-        });
-        return;
-    }
-    let dialog = rfd::AsyncFileDialog::new().set_title(title).add_filter(filter, exts);
-    wasm_bindgen_futures::spawn_local(async move {
-        if let Some(file) = dialog.pick_file().await {
-            let bytes = file.read().await;
-            deliver(Incoming::File { name: file.file_name(), bytes, path: None });
-        }
-    });
-}
-
-/// Asks the browser's file picker for one file or several with one of
-/// `exts`; they arrive together as `Files`.
-pub fn pick_files(title: &str, filter: &str, exts: &[&str]) {
-    if files_supported() {
-        let args = vec![JsValue::from_str(filter), extensions(exts)];
-        wasm_bindgen_futures::spawn_local(async move {
-            match call("openMany", args).await {
                 Ok(v) if js_sys::Array::is_array(&v) => {
                     let mut files: Vec<ReadFile> = js_sys::Array::from(&v)
                         .iter()
@@ -256,7 +234,8 @@ pub fn pick_files(title: &str, filter: &str, exts: &[&str]) {
     }
     let dialog = rfd::AsyncFileDialog::new().set_title(title).add_filter(filter, exts);
     wasm_bindgen_futures::spawn_local(async move {
-        let Some(handles) = dialog.pick_files().await else { return };
+        let handles = if several { dialog.pick_files().await } else { dialog.pick_file().await.map(|file| vec![file]) };
+        let Some(handles) = handles else { return };
         let mut files = Vec::new();
         for file in handles {
             files.push(ReadFile { name: file.file_name(), bytes: Ok(file.read().await), path: None, folder: false });
@@ -375,38 +354,46 @@ pub fn name_of(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-/// How a save goes.
-pub enum Saving {
-    /// The browser asks where; the answer arrives later.
-    Asked,
-    /// Handed over as a download.
-    Downloaded,
-}
-
-/// Saves `text` (a file other than a project): asks for the place where
-/// the browser can (the answer arrives as `FileWritten`, with `words`),
-/// else downloads `name`.
-pub fn save_as(words: Words, name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Saving, String> {
-    if !files_supported() {
-        return download(name, text).map(|()| Saving::Downloaded);
+/// Saves `text` (a file other than a project) as a project is saved
+/// ([`SaveSink`]): None where the browser asks for the place, whose answer
+/// arrives as `FileWritten` with `words`, else how the download went.
+pub fn save_text(words: Words, name: &str, filter: &str, exts: &[&str], text: &str) -> Option<Written> {
+    use spline_airfoil_designer::project::v3::Sink;
+    let failed = |why| Some(Written::Failed { name: name.to_string(), why });
+    let mut sink = match SaveSink::begin(name, filter, exts, true) {
+        Ok(sink) => sink,
+        Err(why) => return failed(why),
+    };
+    if let Err(e) = sink.write(text.as_bytes()) {
+        return failed(e.0);
     }
-    let args = vec![JsValue::from_str(name), JsValue::from_str(filter), extensions(exts), JsValue::from_str(text)];
+    let promise = sink.finish();
+    if sink.download {
+        return match promise {
+            Some(_) => Some(Written::Downloaded(name.to_string())),
+            None => failed(crate::i18n::t("actions-web-download-refused")),
+        };
+    }
     let name = name.to_string();
     wasm_bindgen_futures::spawn_local(async move {
-        let written = match call("saveAs", args).await {
-            Ok(v) if v.is_object() => match (text_field(&v, "name"), text_field(&v, "why")) {
-                (name, why) if why.is_empty() => Written::To(name),
-                (name, why) => Written::Failed { name, why },
-            },
+        let written = match answered(promise).await {
+            Ok(v) if v.is_object() => Written::To(text_field(&v, "name")),
             Ok(_) => Written::Cancelled,
-            Err(why) => Written::Failed { name, why },
+            // The file chosen, once there is one, else the name proposed.
+            Err(e) => Written::Failed { name: Some(text_field(&e, "emptied")).filter(|n| !n.is_empty()).unwrap_or(name), why: why(&e) },
         };
         deliver(Incoming::FileWritten { words, written });
     });
-    Ok(Saving::Asked)
+    None
 }
 
-/// The project's file being saved in the browser, a chunk at a time
+/// What web/fs.js answers once a save has ended.
+async fn answered(promise: Option<JsValue>) -> Result<JsValue, JsValue> {
+    let promise = promise.ok_or_else(|| JsValue::from_str(&crate::i18n::t("actions-web-cannot-save")))?;
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await
+}
+
+/// A file being saved in the browser, a chunk at a time
 /// (web/fs.js beginSave, writeChunk, endSave, abortSave). In Chrome and Edge
 /// the chunks go to the file's writable stream, which takes the file's
 /// place only when it is closed at the end; elsewhere they are gathered as
@@ -415,8 +402,8 @@ pub fn save_as(words: Words, name: &str, filter: &str, exts: &[&str], text: &str
 /// bytes wait for the file. Dropped before its end (Cancel, a failure), the
 /// save is aborted: a file saved over stays as it was, but a file chosen
 /// in the picker was emptied by the browser when it was chosen and stays
-/// empty. Every save but a download is answered later, by its number
-/// (`Incoming::ProjectSave`): how it ended, or that it was given up.
+/// empty. Every save of a project but a download is answered later, by its
+/// number (`Incoming::ProjectSave`): how it ended, or that it was given up.
 pub struct SaveSink {
     /// The save's token with web/fs.js.
     token: JsValue,
@@ -479,28 +466,34 @@ impl SaveSink {
         waiting > Self::HELD
     }
 
-    /// Ends the save: true when it is done now (a download), false when
+    /// Tells web/fs.js that the bytes are whole: its promise of how the
+    /// save ended, or None where it could not be told or the download could
+    /// not be made.
+    fn finish(&mut self) -> Option<JsValue> {
+        self.ended = true;
+        call_sync("endSave", std::slice::from_ref(&self.token))
+    }
+
+    /// Ends the save of a project: true when it is done now (a download), false when
     /// the browser writes the file in its own time and then answers the
     /// save's number with [`SaveAnswer::Written`], `Changed`, `Cancelled`
     /// or `Failed`; an error where the download could not be made.
     pub fn end(mut self) -> Result<bool, String> {
-        self.ended = true;
-        let promise = call_sync("endSave", std::slice::from_ref(&self.token));
+        let promise = self.finish();
         let Some(save) = self.number() else {
             return promise.map(|_| true).ok_or_else(|| crate::i18n::t("actions-web-download-refused"));
         };
         let path = std::mem::take(&mut self.path);
         wasm_bindgen_futures::spawn_local(async move {
-            let failed = |why: String, emptied: bool| SaveAnswer::Failed { why: tf("actions-web-save-failed", &[("reason", why.into())]), emptied };
-            let answer = match promise {
-                Some(p) => match wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p)).await {
-                    Ok(v) if field(&v, "changed").as_bool() == Some(true) => SaveAnswer::Changed(path.into()),
-                    Ok(v) if v.is_object() => SaveAnswer::Written(fsa_path(&text_field(&v, "id"), &text_field(&v, "name")).into()),
-                    Ok(_) => SaveAnswer::Cancelled,
-                    // A file the picker chose is left empty (`{ why, emptied }`).
-                    Err(e) => failed(why(&e), e.is_object() && !text_field(&e, "emptied").is_empty()),
+            let answer = match answered(promise).await {
+                Ok(v) if field(&v, "changed").as_bool() == Some(true) => SaveAnswer::Changed(path.into()),
+                Ok(v) if v.is_object() => SaveAnswer::Written(fsa_path(&text_field(&v, "id"), &text_field(&v, "name")).into()),
+                Ok(_) => SaveAnswer::Cancelled,
+                // A file the picker chose is left empty (`{ why, emptied }`).
+                Err(e) => SaveAnswer::Failed {
+                    why: tf("actions-web-save-failed", &[("reason", why(&e).into())]),
+                    emptied: !text_field(&e, "emptied").is_empty(),
                 },
-                None => failed(crate::i18n::t("actions-web-cannot-save"), false),
             };
             deliver(Incoming::ProjectSave { save, answer });
         });
@@ -611,30 +604,6 @@ pub fn read_clipboard() {
             Err(_) => Incoming::Failed(crate::i18n::t("actions-web-clipboard-unread")),
         });
     });
-}
-
-/// Hands `text` to the browser as the download `name`.
-pub fn download(name: &str, text: &str) -> Result<(), String> {
-    let error = |e: wasm_bindgen::JsValue| e.as_string().unwrap_or_else(|| crate::i18n::t("actions-web-download-refused"));
-    let window = web_sys::window().ok_or_else(|| crate::i18n::t("actions-web-no-window"))?;
-    let document = window.document().ok_or_else(|| crate::i18n::t("actions-web-no-document"))?;
-    let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(text));
-    let options = web_sys::BlobPropertyBag::new();
-    options.set_type("application/octet-stream");
-    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options).map_err(error)?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(error)?;
-    let anchor: web_sys::HtmlAnchorElement = document.create_element("a").map_err(error)?.unchecked_into();
-    anchor.set_href(&url);
-    anchor.set_download(name);
-    anchor.click();
-    // The download may not have started yet: Safari, and Firefox at times,
-    // fail one whose address is revoked at once. A minute later, as
-    // web/fs.js does.
-    let revoke = wasm_bindgen::closure::Closure::once_into_js(move || {
-        let _ = web_sys::Url::revoke_object_url(&url);
-    });
-    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(revoke.unchecked_ref(), 60_000);
-    Ok(())
 }
 
 /// The browser's stored settings (the page's local storage).

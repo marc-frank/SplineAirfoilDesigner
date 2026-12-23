@@ -117,7 +117,8 @@
     return [{ description, accept: { "application/octet-stream": extensions.map((e) => "." + e) } }];
   }
 
-  // Each project's file the page opened or wrote, by id, as it was then: its
+  // Each project's file the page opened and each file it saved, by id, as it
+  // was then: its
   // handle, the time it last changed and its size. A save over a file that
   // something else wrote since (another tab, another program) leaves it as it
   // is unless it replaces it (beginSave, endSave). `found`: each file as it
@@ -238,7 +239,7 @@
     { capture: true },
   );
 
-  // The project's file being saved a chunk at a time, by token (beginSave,
+  // The files being saved a chunk at a time, by token (beginSave,
   // writeChunk, saveWaiting, endSave, abortSave). A save to a file chains
   // its writes on the promise of the file's writable stream, so the chunks
   // may come while the picker is still open; `waiting` counts the bytes not
@@ -407,17 +408,10 @@
         .then(() => leftEmpty(save) || null);
     },
 
-    // { id, name, bytes } or null.
-    open: (description, extensions) =>
+    // One file, or `several`: [{ id, name, bytes or why not }, ...] or null.
+    open: (description, extensions, several) =>
       window
-        .showOpenFilePicker({ id: "airfoils", types: types(description, extensions) })
-        .then(async ([h]) => read(await keep(h), h))
-        .catch(quiet),
-
-    // Several files: [{ id, name, bytes or why not }, ...] or null.
-    openMany: (description, extensions) =>
-      window
-        .showOpenFilePicker({ id: "airfoils", multiple: true, types: types(description, extensions) })
+        .showOpenFilePicker({ id: "airfoils", multiple: several, types: types(description, extensions) })
         .then(async (handles) => {
           const files = [];
           for (const h of handles) {
@@ -509,20 +503,5 @@
       }
       return failed;
     },
-
-    // Asks for a place and writes there: { name } of the file chosen, with
-    // `why` where it could not be written, or null.
-    saveAs: (suggestedName, description, extensions, text) =>
-      window
-        .showSaveFilePicker({ id: "airfoils", suggestedName, types: types(description, extensions) })
-        .then(async (h) => {
-          try {
-            await write(h, text);
-          } catch (e) {
-            return { name: h.name, why: String((e && e.message) || e) };
-          }
-          return { name: h.name };
-        })
-        .catch(quiet),
   };
 })();

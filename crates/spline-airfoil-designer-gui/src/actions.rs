@@ -844,7 +844,7 @@ impl App {
             self.open_airfoil_paths(&paths);
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_files(i18n::s("actions-dialog-open"), i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE);
+        crate::web::pick_files(i18n::s("actions-dialog-open"), i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE, true);
     }
 
     /// File > Open folder of airfoils: every airfoil file of a folder (not
@@ -1457,12 +1457,13 @@ impl App {
         {
             // Chrome and Edge ask where (the answer arrives later); others download.
             let name = ask.default;
-            let written = match make(Path::new(&name)).map_err(|e| e.0).and_then(|text| crate::web::save_as(words, &name, ask.filter.0, ask.filter.1, &text)) {
-                Ok(crate::web::Saving::Asked) => return,
-                Ok(crate::web::Saving::Downloaded) => Written::Downloaded(name),
-                Err(why) => Written::Failed { name, why },
+            let written = match make(Path::new(&name)) {
+                Ok(text) => crate::web::save_text(words, &name, ask.filter.0, ask.filter.1, &text),
+                Err(e) => Some(Written::Failed { name, why: e.0 }),
             };
-            self.file_written(words, written);
+            if let Some(written) = written {
+                self.file_written(words, written);
+            }
         }
     }
 
@@ -2081,7 +2082,7 @@ impl App {
             self.open_project(&path);
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_file(i18n::s("actions-dialog-open-project"), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS);
+        crate::web::pick_files(i18n::s("actions-dialog-open-project"), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS, false);
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
