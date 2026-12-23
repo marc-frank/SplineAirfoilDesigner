@@ -329,7 +329,7 @@ actions-compared-with-some = , compared with { $drawn } of { $total } selected r
 actions-compared-with = , compared with { $names }
 actions-compared-count = , { $count } compared
 actions-drawn-nearest-run = Drawn beside it: { $names }, the { $count } nearest run { $run } in the log.
-actions-drawn-nearest-shown = Drawn beside it: { $names }, the { $count } nearest the shown run in the log.
+actions-drawn-first = Drawn beside it: { $names }, the first { $count } in the log.
 actions-drawn-beside = Drawn beside it: { $names }.
 actions-drawn-others =
     { $count ->
@@ -352,12 +352,20 @@ actions-selected-airfoils = { $count ->
     }
 actions-selected = { $items } selected
 # The clauses of the report's selection line, after what is selected;
-# $own: fit, run or unselected (run $run); $nearest: nearest or none.
+# $own: fit, run or unselected (run $run); $nearest: nearest, first or none.
 actions-plots-show-none = the plots show none of them
+actions-plots-show-none-of-others = the plots show none of them, as they are of other airfoils
+# The airfoil on the sheet, selected, with no run shown.
+actions-plots-show-points =
+    the plots show { $name }{ $fitted ->
+        [no] , not fitted yet
+       *[yes] {""}
+    }
 actions-plots-show = the plots show { $names }
 actions-plots-compare =
     the plots compare { $names }{ $nearest ->
         [nearest] , the nearest { $drawn } of { $total } in the log
+        [first] , the first { $drawn } of { $total } in the log
        *[none] {""}
     }
 actions-plots-show-own-alone =
@@ -373,6 +381,7 @@ actions-plots-compare-own =
        *[run] run { $run }
     } with { $names }{ $nearest ->
         [nearest] , the nearest { $drawn } of { $total } in the log
+        [first] , the first { $drawn } of { $total } in the log
        *[none] {""}
     }
 actions-plots-others = { $count ->
