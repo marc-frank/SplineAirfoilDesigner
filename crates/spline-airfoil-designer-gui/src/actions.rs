@@ -2890,7 +2890,7 @@ mod i18n_tests {
         }
         for a in [1usize, 2, 5] {
             assert_eq!(tf("actions-remove-airfoils-title", &[("count", count(a))]), if a == 1 { "Remove airfoil" } else { "Remove airfoils" });
-            assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", count(a))]), if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" });
+            assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", count(a))]), if a == 1 { "Delete runs or remove airfoil" } else { "Delete runs or remove airfoils" });
         }
         for k in [1usize, 2, 1600] {
             let its = if k == 1 { "its run".to_string() } else { format!("its {} runs", grouped(k)) };

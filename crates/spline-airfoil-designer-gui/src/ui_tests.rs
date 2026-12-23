@@ -7410,7 +7410,7 @@ fn removing_airfoils_says_what_else_goes() {
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-    assert_eq!(c.title, "Delete runs or airfoil");
+    assert_eq!(c.title, "Delete runs or remove airfoil");
     assert_eq!(
         c.message,
         "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore undoes this."
@@ -7426,7 +7426,7 @@ fn removing_airfoils_says_what_else_goes() {
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-    assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 2 airfoils")));
+    assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or remove airfoils", "Delete 3 runs", Some("Remove 2 airfoils")));
     assert_eq!(
         c.message,
         "Delete the 3 runs of the 2 airfoils and keep the airfoils, or remove the 2 airfoils from the project with their runs? Edit > Restore undoes this."
@@ -7618,7 +7618,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     ask(&mut h);
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!(c.title, "Delete runs or airfoil");
+        assert_eq!(c.title, "Delete runs or remove airfoil");
         assert_eq!(
             c.message,
             "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? Edit > Restore undoes this."
@@ -7676,7 +7676,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     ask(&mut h);
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
+        assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or remove airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
     }
     answer(&mut h, "Delete 3 runs");
     assert_eq!(h.state().status, "Deleted 3 runs. Edit > Restore undoes this.");
