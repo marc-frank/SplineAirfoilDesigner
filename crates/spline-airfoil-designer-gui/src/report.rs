@@ -1680,26 +1680,40 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
     chosen
 }
 
-/// How tall [`notice_block`] draws `notice` at most `width` wide (its
-/// text cut at `rows` lines), measured as it lays it out: what a floating
-/// notice needs to stand whole inside the profile.
-pub fn notice_height(ui: &Ui, notice: &Notice, width: f32, rows: Option<usize>) -> f32 {
-    let width = width - size::NOTICE_BAR - size::LABEL_GAP;
-    let mut job = egui::text::LayoutJob::single_section(notice.text.clone(), egui::TextFormat::simple(egui::FontId::proportional(typeface::READING), egui::Color32::PLACEHOLDER));
-    job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
-    let text = ui.painter().layout_job(job).size().y;
-    let mut button_rows = 0;
+/// What [`notice_block`] draws of `notice` at most `width` wide, and what
+/// [`notice_height`] measures: its text in Reading, cut at `rows` lines
+/// (`None` without one), and its buttons in rows, as many to a row as fit,
+/// whole.
+#[allow(clippy::type_complexity)]
+fn notice_parts<'a>(ui: &Ui, notice: &'a Notice, width: f32, rows: Option<usize>, ink: egui::Color32) -> (Option<std::sync::Arc<egui::Galley>>, Vec<Vec<&'a (String, NoticeAction)>>) {
+    let text = (!notice.text.is_empty()).then(|| {
+        let format = egui::TextFormat::simple(egui::FontId::proportional(typeface::READING), ink);
+        let mut job = egui::text::LayoutJob::single_section(notice.text.clone(), format);
+        job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
+        ui.painter().layout_job(job)
+    });
+    let mut buttons: Vec<Vec<&(String, NoticeAction)>> = Vec::new();
     let mut used = f32::INFINITY;
-    for (label, _) in &notice.actions {
-        let w = widgets::push_button_width(ui, label);
+    for item in &notice.actions {
+        let w = widgets::push_button_width(ui, &item.0);
         if used + size::CONTROL_GAP + w > width {
-            button_rows += 1;
+            buttons.push(Vec::new());
             used = w;
         } else {
             used += size::CONTROL_GAP + w;
         }
+        buttons.last_mut().unwrap().push(item);
     }
-    text + button_rows as f32 * (size::CONTROL_GAP + size::CONTROL_HEIGHT)
+    (text, buttons)
+}
+
+/// How tall [`notice_block`] draws `notice` at most `width` wide (its
+/// text cut at `rows` lines): what a floating notice needs to stand whole
+/// inside the profile.
+pub fn notice_height(ui: &Ui, notice: &Notice, width: f32, rows: Option<usize>) -> f32 {
+    let (text, buttons) = notice_parts(ui, notice, width - size::NOTICE_BAR - size::LABEL_GAP, rows, egui::Color32::PLACEHOLDER);
+    let gaps = (usize::from(text.is_some()) + buttons.len()).saturating_sub(1);
+    text.map_or(0.0, |t| t.size().y) + buttons.len() as f32 * size::CONTROL_HEIGHT + gaps as f32 * size::CONTROL_GAP
 }
 
 /// A notice: a 3-point alert bar at its left, its text in Reading ink
@@ -1713,50 +1727,29 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
         ui.add_space(bar + size::LABEL_GAP);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let width = ui.available_width();
-            let mut job = egui::text::LayoutJob::single_section(
-                notice.text.clone(),
-                egui::TextFormat::simple(egui::FontId::proportional(typeface::READING), p.ink),
-            );
-            job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
-            let galley = ui.painter().layout_job(job);
+            let (text, buttons) = notice_parts(ui, notice, ui.available_width(), rows, p.ink);
+            let mut first = text.is_none();
             // (Cut short, the label says the whole text on hover.)
-            if !notice.text.is_empty() {
-                ui.add(egui::Label::new(galley).selectable(rows.is_none()));
+            if let Some(text) = text {
+                ui.add(egui::Label::new(text).selectable(rows.is_none()));
             }
-            if !notice.actions.is_empty() {
-                // Rows of whole buttons, as many to a row as fit: laid out
-                // here, so a measuring pass gets the same rows.
-                let mut rows: Vec<Vec<&(String, NoticeAction)>> = Vec::new();
-                let mut used = f32::INFINITY;
-                for item in &notice.actions {
-                    let w = widgets::push_button_width(ui, &item.0);
-                    if used + size::CONTROL_GAP + w > width {
-                        rows.push(Vec::new());
-                        used = w;
-                    } else {
-                        used += size::CONTROL_GAP + w;
-                    }
-                    rows.last_mut().unwrap().push(item);
+            for row in buttons {
+                if !std::mem::take(&mut first) {
+                    ui.add_space(size::CONTROL_GAP);
                 }
-                for (k, row) in rows.into_iter().enumerate() {
-                    if k > 0 || !notice.text.is_empty() {
-                        ui.add_space(size::CONTROL_GAP);
-                    }
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        for (label, action) in row {
-                            let mut button = widgets::push_button(ui, p, true, label);
-                            if let Some(tip) = action.tooltip() {
-                                button = button.on_hover_text(tip);
-                            }
-                            if button.clicked() {
-                                chosen = Some(*action);
-                            }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    for (label, action) in row {
+                        let mut button = widgets::push_button(ui, p, true, label);
+                        if let Some(tip) = action.tooltip() {
+                            button = button.on_hover_text(tip);
                         }
-                    });
-                }
+                        if button.clicked() {
+                            chosen = Some(*action);
+                        }
+                    }
+                });
             }
         });
     });
@@ -1858,6 +1851,35 @@ mod tests {
             h.get_by_label("Curve").hover();
             h.run_steps(60);
             assert_eq!(h.query_by_label(summary).is_some(), cut, "{width}");
+        }
+    }
+
+    /// A notice is as tall as it is said to be, with and without a text,
+    /// its text whole and cut, its buttons in one row and in several.
+    #[test]
+    fn a_notice_is_as_tall_as_it_is_measured() {
+        let action = |label: &str| (label.to_string(), NoticeAction::Revert);
+        let actions = [vec![], vec![action("Show the point")], vec![action("Show the point"), action("Use 5e-05 as the tolerance"), action("Fit again")]];
+        let texts = ["", "Short.", "The fit missed its tolerance, and this sentence goes on for as long as it takes to need more than three lines where there is little room beside it."];
+        for (text, actions) in texts.iter().flat_map(|t| actions.iter().map(move |a| (t, a))).filter(|(t, a)| !(t.is_empty() && a.is_empty())) {
+            for (width, rows) in [(220.0, None), (220.0, Some(3)), (500.0, Some(3))] {
+                let notice = Notice::new(text.to_string(), actions.clone());
+                let (mut fonts, heights) = (false, std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0))));
+                let seen = heights.clone();
+                let mut h = egui_kittest::Harness::new_ui(move |ui| {
+                    // (The fonts are there from the next frame on.)
+                    if !std::mem::replace(&mut fonts, true) {
+                        return ui.ctx().set_fonts(crate::fonts::definitions(true));
+                    }
+                    let p = Palette::new(true, 0);
+                    ui.set_max_width(width);
+                    let drawn = ui.scope(|ui| notice_block(ui, &p, &notice, rows)).response.rect.height();
+                    seen.set((drawn, notice_height(ui, &notice, width, rows)));
+                });
+                h.run_steps(3);
+                let (drawn, measured) = heights.get();
+                assert!((drawn - measured).abs() < 0.6, "{text:?}, {} buttons, {width} wide: {drawn} drawn, {measured} measured", actions.len());
+            }
         }
     }
 
