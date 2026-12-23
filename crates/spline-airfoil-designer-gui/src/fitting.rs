@@ -653,7 +653,7 @@ impl App {
         let job = running.job();
         let tolerance = job.options.tolerance;
         let metric = job.options.tolerance_metric;
-        let preview = job.tick(mode);
+        let preview = job.tick(ctx, mode);
         let history = {
             let _s = crate::perf::span("tick_job.history");
             job.live.history()
