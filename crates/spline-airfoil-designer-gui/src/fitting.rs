@@ -1214,7 +1214,9 @@ impl App {
     /// follows the degree), are the run's by the rule by which a fit takes
     /// an earlier one's place ([`same_fit_settings`]: as the optimizer reads
     /// them; on the run's own cut, the junction positions only where it has
-    /// a junction, the continuity as fitted). A tolerance sweep compares
+    /// a junction, the continuity as fitted). Where G0 at corners is another
+    /// for the run than for the step, the step's cut must be the run's too:
+    /// it is where no junction is on a corner. A tolerance sweep compares
     /// searches (each as its settings and the fit it ended on), so a search
     /// within another tolerance or metric is none of its points. A mix was
     /// not fitted with any settings, so it is no point of a sweep.
@@ -1241,7 +1243,11 @@ impl App {
             let combo: Combination = swept.iter().map(|&a| (a, setting(run, options, a))).collect();
             let (step, step_opt) = combination_configs(base, opt, &combo);
             let seams = run.cut.as_ref().map(|cut| cut.seams.as_slice());
-            if !same_fit_settings((&step, &step_opt), (&run.spline_config, options), seams) {
+            let same_cut = || {
+                step.split_at_corners == run.spline_config.split_at_corners
+                    || self.stored_outline().and_then(|o| o.cut(step.split()).ok()).is_some_and(|a| Some(&a.cut) == run.cut.as_ref())
+            };
+            if !same_fit_settings((&step, &step_opt), (&run.spline_config, options), seams) || !same_cut() {
                 continue;
             }
             let at = [setting(run, options, axis).as_f64(), run.result.rms_deviation()];

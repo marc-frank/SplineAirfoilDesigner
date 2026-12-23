@@ -39,7 +39,7 @@ pub fn num(v: f64) -> String {
 /// Direct LSQ fits on uniform knots and reads no smoothing weight, whatever
 /// was set for VarPro LM). The tolerance is in chords.
 pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool, frame: LoadFrame) -> String {
-    let opt = &opt.as_used();
+    let opt = &opt.as_used(config);
     let mut parts = curve_parts(stem, config);
     // A search for Bezier sections is another search; a fixed-count fit is
     // already defined by its degree and count (n = deg + 1).
