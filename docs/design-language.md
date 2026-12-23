@@ -1621,7 +1621,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   tolerance search on its own adds its fits to the log at its end, at
   once, as one closed row: it is no batch.
 
-### The Mixing view (`mixing.rs`, `mix_sheet.rs`)
+### The Mixing view (`mixing.rs`, `mix_sheet.rs`, `mix_rows.rs`, `mix_list.rs`)
 
 The window's second mode (View > Mixing, Ctrl+2; the tabs in the left
 column's head row: caption tabs as the sheet's, the chosen one ink and

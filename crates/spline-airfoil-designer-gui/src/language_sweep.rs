@@ -1132,7 +1132,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     h.state_mut().choose_airfoil(unfitted);
     s.screen(h, "the Mixing view with an airfoil without a fit", false);
     menus(h, s, "the Mixing view with a mix in the project");
-    act(h, s, "Remove them", App::remove_unfitted);
+    act(h, s, "Remove them", |app: &mut App| app.change_mix(crate::mix::Mix::remove_unfitted));
     // The mix in the project: a name typed, undo and redo, duplicated and
     // deleted; a fit and an airfoil gone, and Update mix.
     let entry = h.state().mix.entry.expect("a mix in the project");

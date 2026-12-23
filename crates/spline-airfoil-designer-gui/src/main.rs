@@ -48,6 +48,7 @@ mod macos;
 mod measuring;
 mod menu;
 mod messages;
+mod mix;
 mod mix_list;
 mod mix_rows;
 mod mix_sheet;
