@@ -751,14 +751,15 @@ mod tests {
         }
     }
 
-    /// The knot of a junction joined with C3 keeps the multiplicity that
-    /// continuity needs, degree - 3, at a high degree too. (Two Bezier
-    /// sections of degree 26 kept it at 26, which some CAD programs split
+    /// The knot of a junction joined with C1, C2 or C3, or at a corner, keeps
+    /// the multiplicity that continuity needs, degree - 3 with C3 and the
+    /// degree at a corner, at a high degree too. (Two Bezier sections of
+    /// degree 26 joined with C3 kept it at 26, which some CAD programs split
     /// the curve at: the pseudo-inverse times the right-hand side lost more
     /// digits than the test of a removed knot allows.)
     #[test]
     fn a_merged_junction_keeps_the_multiplicity_its_continuity_needs() {
-        for degree in [5, 26, 30] {
+        for (degree, order) in [5, 26, 30].into_iter().flat_map(|degree| (0..=3).map(move |order| (degree, order))) {
             // One curve cut in two by knots inserted to the degree.
             let points = (0..=degree).map(|i| i as f64 / degree as f64).map(|x| Vec2::new(x, 0.3 * (3.0 * x).sin())).collect();
             let mut whole = BSpline::uniform(degree, points).unwrap();
@@ -768,15 +769,35 @@ mod tests {
             let half = |knots: Vec<f64>, points: &[Vec2]| BSpline::new(degree, knots, points.to_vec()).unwrap();
             let ends = |a: f64, b: f64| [vec![a; degree + 1], vec![b; degree + 1]].concat();
             let (a, mut b) = (half(ends(0.0, 0.5), &whole.control_points[..=degree]), half(ends(0.5, 1.0), &whole.control_points[degree..]));
-            // The fourth derivative jumps, the first three agree.
-            b.control_points[4].y += 0.01;
+            // The derivatives up to `order` agree, the next jumps.
+            b.control_points[order + 1].y += 0.01;
             let merged = merge_curves(&[a.clone(), b.clone()]).unwrap();
             let inside = merged.knots[degree + 1..merged.knots.len() - degree - 1].len();
-            assert_eq!(inside, degree - 3, "degree {degree}");
+            assert_eq!(inside, degree - order, "degree {degree}, C{order}");
             for v in linspace(0.0, 0.5, 11) {
                 let feet = crate::diagnostics::project(&[a.point(v), b.point(0.5 + v)], &merged);
-                assert!(feet.iter().all(|(_, d)| *d < 1e-9), "degree {degree}: {feet:?}");
+                assert!(feet.iter().all(|(_, d)| *d < 1e-9), "degree {degree}, C{order}: {feet:?}");
             }
+        }
+    }
+
+    /// STEP and IGES say whether a curve is closed: an outline of one curve
+    /// with a sharp trailing edge is, one with a blunt trailing edge is not,
+    /// nor is the segment that closes that.
+    #[test]
+    fn a_curve_that_ends_where_it_starts_is_written_as_closed() {
+        let outline = |lower_end: f64| {
+            let points = [(1.0, 0.0), (0.5, 0.2), (0.0, 0.1), (0.0, -0.1), (0.5, -0.1), (1.0, lower_end)];
+            BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap()
+        };
+        let blunt = outline(-0.01);
+        let segment = crate::airfoil::trailing_edge_segment(std::slice::from_ref(&blunt)).unwrap();
+        for (curve, step, iges) in [(outline(0.0), ".T.", "1"), (blunt, ".F.", "0"), (segment, ".F.", "0")] {
+            let text = to_step(std::slice::from_ref(&curve), "a", 1.0, Units::Millimetre).unwrap();
+            assert!(text.contains(&format!(".UNSPECIFIED.,{step},.F.")), "{text}");
+            // After the type, the last index, the degree and "planar".
+            let text = to_iges(&[curve], "a", 1.0, Units::Millimetre).unwrap();
+            assert!(text.lines().any(|l| l.starts_with(&format!("126,5,5,1,{iges},1,0,"))), "{text}");
         }
     }
 }

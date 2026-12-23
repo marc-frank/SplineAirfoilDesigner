@@ -18356,6 +18356,30 @@ fn a_display_choice_is_written_once() {
     assert_eq!(h.state().store.writes - before, 1, "the log's view, once");
 }
 
+/// Export CAD writes a curve a section, or one for all merged, and with
+/// "Close a blunt trailing edge with a line" one more for a blunt trailing
+/// edge and none for a sharp one.
+#[test]
+fn export_cad_closes_a_blunt_trailing_edge() {
+    use crate::dialogs::CadChoice;
+    for sharp in [false, true] {
+        let mut h = harness();
+        h.state_mut().new_naca_airfoil("2412", 41, sharp);
+        h.state_mut().settings.control_points.value.set(10);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        let (fit, airfoil) = (h.state().fit().unwrap(), h.state().airfoil().unwrap());
+        assert_eq!(fit.section_counts().len(), 2);
+        for (merge, close_te) in [(false, false), (false, true), (true, false), (true, true)] {
+            let choice = CadChoice { format: 0, units: "mm", scale: 100.0, merge, close_te };
+            let text = crate::actions::cad_text(fit, airfoil, &choice, std::path::Path::new("a.step")).unwrap();
+            let curves = if merge { 1 } else { 2 } + usize::from(close_te && !sharp);
+            assert_eq!(text.matches("B_SPLINE_CURVE_WITH_KNOTS(").count(), curves, "sharp {sharp}, merge {merge}, close {close_te}");
+        }
+    }
+}
+
 /// The choices of the export for CAD and of the dialog for a NACA airfoil
 /// are kept with one write of the settings file, not one each.
 #[test]
