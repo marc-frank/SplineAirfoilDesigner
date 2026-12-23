@@ -784,12 +784,13 @@ impl ExplorerState {
         self.points = None;
     }
 
-    /// Closes every search and airfoil shown open: they are named by
-    /// numbers and keys of one project, which another project gives to
-    /// others.
+    /// Closes every search and airfoil shown open, and forgets the rows
+    /// selected as a filter was typed: they are named by numbers and keys of
+    /// one project, which another project gives to others.
     pub fn forget_open_rows(&mut self) {
         self.expanded.clear();
         self.open_airfoils.clear();
+        self.typed_over = None;
     }
 
     /// Whether the rows are grouped by airfoil, each airfoil a folder of

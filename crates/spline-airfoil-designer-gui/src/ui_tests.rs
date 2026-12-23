@@ -24438,6 +24438,27 @@ fn a_filter_typed_half_way_costs_no_selection() {
     h.run_steps(2);
     assert!(!h.state().explorer.grid.filters.is_set());
     assert_eq!(h.state().projects.selected, std::collections::BTreeSet::from([Row::Run(5)]), "left before");
+    // Another project opened as the filter is typed: its airfoil has the key
+    // of the one selected in the project before, and is not selected.
+    let airfoil = Row::Airfoil(h.state().projects.airfoils().first().unwrap().key);
+    h.state_mut().projects.selected = std::collections::BTreeSet::from([airfoil]);
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.splineairfoil");
+    save_project(h.state().projects.file.as_ref().unwrap(), &other);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("zzz".into()));
+    h.run_steps(2);
+    assert!(h.state().projects.selected.is_empty());
+    h.state_mut().projects.modified = false;
+    assert!(h.state_mut().open_project(&other));
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && h.state().explorer.grid.filters.text == "zzz");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(!h.state().explorer.grid.filters.is_set());
+    assert!(h.state_mut().table().places.contains_key(&airfoil));
+    assert_eq!(h.state().projects.selected, std::collections::BTreeSet::new(), "another project");
 }
 
 /// The runs picked in the Chart are selected and listed in the Rows and the
