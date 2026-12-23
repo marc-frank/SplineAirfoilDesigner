@@ -162,7 +162,6 @@ prefs-ms-suffix =  milliseconds
 
 ## Sidebar — Fit settings
 
-sidebar-tolerance-needs-varpro = A tolerance search needs VarPro LM (Optimizer)
 sidebar-tolerance-only = Available only when Goal is set to Tolerance
 sidebar-sweep-end-tip = End value of the parameter sweep
 sidebar-sweep-step-tip = Step size between swept values

@@ -347,7 +347,7 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let lsq = !now.varpro() && !then.varpro();
     let parameterization = i18n::label(parameterization_name(then.parameterization));
     add("parameterization", "window-field-parameterization", lsq && now.parameterization != then.parameterization, parameterization.into());
-    let free = |s: &Settings| s.view(false).free_knots;
+    let free = |s: &Settings| s.free_knots();
     add("knot_gap", "window-field-knot-spacing", free(now) && free(then) && !close(now.knot_gap, then.knot_gap), number(then.knot_gap, ".3f"));
     add("smoothing", "window-field-smoothing", varpro && (now.smoothing.active || !close(now.smoothing.value, then.smoothing.value)), g(then.smoothing.value));
     let positions = said(if then.optimize_junctions { "window-used-optimized-positions" } else { "window-used-fixed-positions" });
@@ -809,8 +809,7 @@ impl App {
         let p = form.p.clone();
         let has_airfoil = self.stored_outline().is_some();
         let s = &mut self.settings;
-        let varpro = s.varpro();
-        let view = s.view(false);
+        let (varpro, searching) = (s.varpro(), s.tolerance_mode());
         let why = if varpro { "" } else { i18n::s(NEEDS_VARPRO) };
         let row = form.row(ui, "Goal", "goal", varpro, why, size::CONTROL_HEIGHT);
         place(ui, row.control, "goal", |ui| {
@@ -833,10 +832,10 @@ impl App {
         });
         // Target is a tolerance search's: with Direct LSQ where to change
         // that, else that a fixed count has none.
-        let target_why = if !varpro { crate::i18n::s("sidebar-tolerance-needs-varpro") } else if view.tolerance_mode { "" } else { crate::i18n::s("sidebar-tolerance-only") };
-        let row = form.row(ui, "Target", "target", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
+        let target_why = if !varpro { i18n::s(NEEDS_VARPRO) } else if searching { "" } else { crate::i18n::s("sidebar-tolerance-only") };
+        let row = form.row(ui, "Target", "target", searching, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "target", |ui| {
-            widgets::available_ui(ui, view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, searching, |ui| {
                 choice(
                     ui,
                     &p,
@@ -859,9 +858,9 @@ impl App {
             ToleranceMetric::MaxDeviation => "sidebar-tol-max-tip",
             ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
         });
-        let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
+        let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", searching && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "tolerance", |ui| {
-            widgets::available_ui(ui, view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, searching, |ui| {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
@@ -874,10 +873,10 @@ impl App {
         });
         // Auto has a row of its own under the field it sets; its label
         // column stays empty.
-        let row = form.row(ui, "", "auto", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
+        let row = form.row(ui, "", "auto", searching, target_why, size::CONTROL_HEIGHT);
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
-            widgets::available_ui(ui, view.tolerance_mode, |ui| {
+            widgets::available_ui(ui, searching, |ui| {
                 widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).tip(widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-tip")));
             });
         });
@@ -891,7 +890,7 @@ impl App {
                 ToleranceSource::Noise => "window-tol-noise",
                 ToleranceSource::Size => "window-tol-size",
             });
-            form.note(ui, note, view.tolerance_mode);
+            form.note(ui, note, searching);
         }
     }
 
@@ -952,7 +951,7 @@ impl App {
         let cut = self.next_cut();
         let on_corner = |i: usize| cut.as_ref().and_then(|c| c.airfoil.as_ref()?.seams.get(i)).is_some_and(|s| s.corner);
         let s = &mut self.settings;
-        let view = s.view(false);
+        let (searching, has_junctions) = (s.tolerance_mode(), s.has_junctions());
         let sweep_row = |form: &mut Form, ui: &mut Ui, label: &'static str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
             let row = form.row(ui, label, key, true, "", size::CONTROL_HEIGHT);
             place(ui, row.control, key, |ui| int_sweep(ui, &p, key, sweep, row.control.width(), tooltip));
@@ -966,7 +965,7 @@ impl App {
         };
         let degree_why = crate::i18n::s("sidebar-bezier-degree-locked");
         sweep_row(form, ui, "Degree", "degree", &mut s.degree, degree_why, crate::i18n::s("sidebar-degree-tip"));
-        let count_label = if view.tolerance_mode { "Start count" } else { "Control points" };
+        let count_label = if searching { "Start count" } else { "Control points" };
         let count_why = crate::i18n::s("sidebar-count-locked");
         sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, crate::i18n::s("sidebar-count-tip"));
         let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
@@ -976,11 +975,11 @@ impl App {
         sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", crate::i18n::s("sidebar-sections-tip"));
         // The continuity matrix: a cell sets the order and the kind.
         let none = crate::i18n::s("sidebar-one-section-no-junctions");
-        let tip = if view.has_junctions { "" } else { none };
-        let row = form.row(ui, "Continuity", "continuity", view.has_junctions, tip, 2.0 * size::CONTROL_HEIGHT);
+        let tip = if has_junctions { "" } else { none };
+        let row = form.row(ui, "Continuity", "continuity", has_junctions, tip, 2.0 * size::CONTROL_HEIGHT);
         let varpro = s.varpro();
         let cell_tip = |order: usize, geometric: bool| {
-            if !view.has_junctions {
+            if !has_junctions {
                 none.to_string()
             } else if geometric && !varpro {
                 crate::i18n::t("sidebar-direct-lsq-parametric")
@@ -990,7 +989,7 @@ impl App {
         };
         let chosen = (s.continuity.order, s.continuity_spec().geometric);
         let picked = place(ui, row.control, "continuity", |ui| {
-            widgets::available_ui(ui, view.has_junctions, |ui| {
+            widgets::available_ui(ui, has_junctions, |ui| {
                 widgets::continuity_matrix(ui, &p, ui.make_persistent_id("continuity_matrix"), chosen, [varpro, true], row.control.width(), &cell_tip)
             })
         });
@@ -1058,8 +1057,8 @@ impl App {
                 "",
             );
         });
-        let view = s.view(false);
-        if view.varpro {
+        let has_junctions = s.has_junctions();
+        if s.varpro() {
             let row = form.row(ui, "Knots", "knots", true, "", size::CONTROL_HEIGHT);
             place(ui, row.control, "knots", |ui| {
                 choice(
@@ -1074,11 +1073,11 @@ impl App {
                     "",
                 );
             });
-            let view = s.view(false);
-            let tip = if view.free_knots { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
-            let row = form.row(ui, "Knot spacing", "knot_gap", view.free_knots, tip, size::CONTROL_HEIGHT);
+            let free = s.free_knots();
+            let tip = if free { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
+            let row = form.row(ui, "Knot spacing", "knot_gap", free, tip, size::CONTROL_HEIGHT);
             place(ui, row.control, "knot_gap", |ui| {
-                widgets::available_ui(ui, view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
+                widgets::available_ui(ui, free, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
             let default = OptimizationConfig::default().smoothing_weight;
@@ -1108,10 +1107,10 @@ impl App {
                 ], row.control.width(), "");
             });
         }
-        let tip = if view.has_junctions { "" } else { crate::i18n::s("sidebar-one-section-no-junctions") };
-        let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
+        let tip = if has_junctions { "" } else { crate::i18n::s("sidebar-one-section-no-junctions") };
+        let row = form.row(ui, "Junctions", "junctions", has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
-            widgets::available_ui(ui, view.has_junctions, |ui| {
+            widgets::available_ui(ui, has_junctions, |ui| {
                 widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).tip(widgets::why_or(tip, crate::i18n::s("sidebar-optimize-junctions-tip")));
             });
         });
@@ -1365,12 +1364,12 @@ const FIT_MORE_PLACE: widgets::MenuPlace = widgets::MenuPlace {
     estimate: widgets::MenuPlace::menu_rows(2),
 };
 
-/// The tooltip of Fit spline's chevron, and its name for assistive tools,
-/// in English as the tests name it ([`fit_more`] in the active language).
+/// The name of Fit spline's chevron for assistive tools, in English as the
+/// tests name it ([`fit_more`] in the active language).
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const FIT_MORE: &str = "Fit all the airfoils or the selected ones";
 
-/// The tooltip of Fit spline's chevron, and its name for assistive tools.
+/// The name of Fit spline's chevron for assistive tools.
 fn fit_more() -> &'static str {
     i18n::s("window-fit-more")
 }

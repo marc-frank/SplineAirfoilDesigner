@@ -163,7 +163,6 @@ prefs-ms-suffix =  Millisekunden
 
 ## Seitenleiste — Anpassungseinstellungen
 
-sidebar-tolerance-needs-varpro = Eine Toleranzsuche erfordert VarPro LM („Optimierer“)
 sidebar-tolerance-only = Nur verfügbar, wenn „Ziel“ auf „Toleranz“ steht
 sidebar-sweep-end-tip = Endwert der Parametervariation
 sidebar-sweep-step-tip = Schrittweite zwischen den variierten Werten
