@@ -38,7 +38,6 @@ actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: Sie en
 actions-folder-unread = Der Ordner { $folder } kann nicht gelesen werden: { $reason }
 actions-no-coordinates = Keine Koordinaten in { $name }: Die Datei muss je Zeile einen Punkt als x-y-Paar enthalten
 actions-not-found = { $path } nicht gefunden. Verschoben oder umbenannt? Am neuen Ort öffnen (Strg+O).
-actions-fit-runs-open = Zuerst die Anpassung abbrechen (Esc), um eine Datei zu öffnen
 actions-opening-files = { $count ->
         [one] { $count } Datei wird geöffnet
        *[other] { $count } Dateien werden geöffnet
@@ -107,7 +106,6 @@ actions-saved-open = { $name } gespeichert; es ist das geöffnete Projekt
 
 ## Profile des Projekts
 
-actions-fit-runs-switch = Zuerst die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
 actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet.
 actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
 
@@ -335,7 +333,6 @@ actions-drawn-others =
        *[other] { $count } ausgewählte Läufe gehören zu anderen Profilen und werden nicht dargestellt.
     }
 actions-stopped-comparing = Vergleich beendet
-actions-fit-runs-show-run = Die Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
 actions-selected-runs = { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufe

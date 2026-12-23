@@ -901,8 +901,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   a fit runs or when a drop would open nothing) and one Base ink line
   centred on the sheet on a level-1 box: "Drop to open e387.dat", "Drop
   to open 12 airfoils", "Drop to open the airfoils in uiuc", "Drop to
-  open 3 files: the project, library.splineairfoil, opens alone", "Cancel the fit (Esc) to
-  open files", or the type refused ("Cannot open .txt files. ..."). A
+  open 3 files: the project, library.splineairfoil, opens alone", "Cancel the fit first (Esc) to
+  open a file", or the type refused ("Cannot open .txt files. ..."). A
   drop is never ignored silently: refused, the status line says why.
 - **Progress has one home, the Fit area.** The status line announces a job
   and says how it ended, in the action's own words: "Fitting e387: 2 × 11
@@ -1429,7 +1429,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   and searches are the project's: another
   project starts with them closed. Copying says the rows copied ("Copied
   2 airfoils", `rows_words`); while a fit runs a click on an airfoil's
-  row says "Cancel the fit (Esc) to show another airfoil". The shown
+  row says "Cancel the fit first (Esc) to show another airfoil". The shown
   run's bar stands on the nearest row listed that holds it, not bold. Runs appended below the rows in view
   (a batch's the user scrolled away from, see While fitting, or a single
   fit's; in the Columns view, to the right of the columns in view) bring
@@ -1573,8 +1573,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   where the filters hide every run "No run matches these filters." and
   Clear all filters.
 - **While fitting** the log stays usable, but picking a run says "Cancel
-  the fit (Esc) to show another run" rather than showing it, and loading
-  one's settings "Cancel the fit (Esc) to load a run's settings".
+  the fit first (Esc) to show another run" rather than showing it, and
+  loading one's settings "Cancel the fit first (Esc)".
 - **Following a batch** (`log::Follow`): while a sweep or Fit all adds
   runs one after another, the log follows them as a chat follows an
   answer being written. Each new run's row (the nearest row listed that

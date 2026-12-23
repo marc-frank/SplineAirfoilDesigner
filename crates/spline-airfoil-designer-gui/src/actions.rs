@@ -761,11 +761,6 @@ fn pasted_path(text: &str) -> Option<PathBuf> {
     ((extension(&path) == ".dat" || is_project(&path)) && (on_a_drive || !cfg!(windows))).then_some(path)
 }
 
-/// Why a file is not opened while a fit runs.
-fn fit_runs_open() -> &'static str {
-    i18n::s("actions-fit-runs-open")
-}
-
 pub(crate) fn extension(path: &Path) -> String {
     path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default()
 }
@@ -860,7 +855,7 @@ impl App {
     /// open nothing.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return;
         }
         if let Some(project) = paths.iter().find(|p| !p.is_dir() && is_project(p)) {
@@ -899,7 +894,7 @@ impl App {
     /// the folders chosen or dropped, which say so when they hold none.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_read_files(&mut self, mut files: Vec<ReadFile>, folders: &[String]) {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return;
         }
         if let Some(k) = files.iter().position(|f| is_project(Path::new(&f.name))) {
@@ -1038,7 +1033,7 @@ impl App {
     /// Opens a file the browser read: an airfoil or a project.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<&str>) {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return;
         }
         let ext = extension(Path::new(name));
@@ -1058,7 +1053,7 @@ impl App {
     /// is no airfoil by its name is opened as a project, by its content, as
     /// Open project opened it: a recent project may have any name.
     pub fn open_path(&mut self, path: &Path) {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return;
         }
         // The browser reopens a file it was allowed to keep; it answers later.
@@ -1198,7 +1193,7 @@ impl App {
     /// Puts another airfoil of the project on screen, with its latest fit
     /// (the one that takes the place of a removed airfoil, a restored one).
     pub fn switch_airfoil(&mut self, key: AirfoilKey) {
-        if self.refused_while_fitting(i18n::s("actions-fit-runs-switch")) {
+        if self.refused_while_fitting("airfoil") {
             return;
         }
         if !self.show_airfoil(key) {
@@ -2086,7 +2081,7 @@ impl App {
     /// second, else in a dialog that shows how far the reading is and can
     /// cancel it. False when the project was not opened and will not be.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return false;
         }
         let (bytes, path, recent, seen) = match source {
@@ -2141,7 +2136,7 @@ impl App {
     /// was read before the question, and is read again. Not while a fit
     /// runs: its run belongs to the project that is open, which stays.
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool, seen: Option<project::FileMark>) -> bool {
-        if self.refused_while_fitting(fit_runs_open()) {
+        if self.refused_while_fitting("open") {
             return false;
         }
         let held = Rc::new(RefCell::new(Some((loaded, path, recent, seen))));

@@ -134,8 +134,6 @@ runlog-deleted-search = Deleted { $runs ->
 
 ## Loading and showing runs
 
-runlog-cancel-to-show-airfoil = Cancel the fit (Esc) to show another airfoil
-runlog-cancel-to-show-run = Cancel the fit (Esc) to show another run
 runlog-loaded-search = Loaded the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections ->
         [one] { $sections } section
        *[other] { $sections } sections

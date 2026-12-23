@@ -7,6 +7,13 @@
 ## Menüs (app.rs): warum ein Eintrag nicht verfügbar ist
 
 window-busy = Zuerst die Anpassung abbrechen (Esc)
+# Dasselbe, wo kein Bedienelement das Gewünschte nennt: wofür sie abzubrechen ist.
+window-busy-to = { window-busy }, um { $purpose ->
+        [open] eine Datei zu öffnen
+        [airfoil] ein anderes Profil anzuzeigen
+        [run] einen anderen Lauf anzuzeigen
+       *[defaults] die Standardeinstellungen wiederherzustellen
+    }
 window-at-defaults = Diese Felder enthalten bereits die Standardeinstellungen
 window-restore-defaults-tip = Alle Anpassungseinstellungen auf ihre Standardwerte setzen (Strg+Z macht das rückgängig)
 window-no-project = Noch kein Projekt: zuerst ein Profil öffnen (Strg+O)
@@ -53,13 +60,10 @@ window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen un
 ## Statuszeile (app.rs)
 
 window-adjusted = { $field }: { $note }
-window-cancel-to-restore-defaults = Die Anpassung abbrechen (Esc), um die Standardeinstellungen wiederherzustellen
 window-restored-defaults = Standardeinstellungen wiederhergestellt.
-window-drop-busy-open-file = Zuerst die Anpassung abbrechen (Esc), um eine Datei zu öffnen
 
 ## Ablegen über dem Fenster (app.rs)
 
-window-drop-busy = Die Anpassung abbrechen (Esc), um Dateien zu öffnen
 window-drop-file = Ablegen, um die Datei zu öffnen
 window-drop-unnamed = Ablegen, um { $count ->
         [one] { $count } Datei

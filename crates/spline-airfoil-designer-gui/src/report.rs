@@ -640,7 +640,11 @@ impl App {
     /// Copies the shown report to the clipboard as text ([`Content::text`]).
     /// True when it is copied.
     pub fn copy_report(&mut self, ctx: &egui::Context) -> bool {
-        if self.fitting() || !self.ensure_report_panel() {
+        if self.fitting() {
+            self.set_status(crate::app::busy());
+            return false;
+        }
+        if !self.ensure_report_panel() {
             return false;
         }
         let text = self.report_content().text();

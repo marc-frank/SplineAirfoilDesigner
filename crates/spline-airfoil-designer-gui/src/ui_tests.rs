@@ -7814,7 +7814,10 @@ fn airfoil_rows_are_said_as_airfoils() {
     h.run_steps(2);
     h.state_mut().on_fit();
     h.state_mut().select_run(Row::Airfoil(ids[0]));
-    assert_eq!(h.state().status, "Cancel the fit (Esc) to show another airfoil");
+    assert_eq!(h.state().status, "Cancel the fit first (Esc) to show another airfoil");
+    // The report is of the fit before, not the one on screen.
+    assert!(!h.state_mut().copy_report(&ctx));
+    assert_eq!(h.state().status, "Cancel the fit first (Esc)");
     finish(&mut h);
     // The row menu on 4415, not fitted.
     let cell = run_cell(&h, "not fitted").expect("4415's row");
@@ -17717,7 +17720,7 @@ fn a_drop_says_what_it_does() {
     h.state_mut().on_fit();
     h.step();
     assert!(h.state().fitting());
-    assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Cancel the fit (Esc) to open files"));
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Cancel the fit first (Esc) to open a file"));
     shot(&mut h, "drop_overlay_fitting");
     h.input_mut().hovered_files.clear();
     let other = dir.path().join("other.dat");

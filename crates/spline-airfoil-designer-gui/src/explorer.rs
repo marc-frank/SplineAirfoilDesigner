@@ -1762,17 +1762,13 @@ impl App {
             let run = self.run_of_row(row).cloned();
             match (run, row) {
                 // An airfoil's row stands for the airfoil.
-                (Some(_), Row::Airfoil(_)) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-airfoil")),
-                (Some(_), _) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-run")),
-                (Some(run), _) => self.show_run(&run),
-                // An airfoil without runs: its points, not fitted yet.
-                (None, Row::Airfoil(key)) if !self.projects.of_current(key) || self.shown_run().is_some() => {
-                    if self.fitting() {
-                        self.set_status(i18n::t("runlog-cancel-to-show-airfoil"));
-                    } else {
-                        self.switch_airfoil(key);
+                (Some(run), _) => {
+                    if !self.refused_while_fitting(if matches!(row, Row::Airfoil(_)) { "airfoil" } else { "run" }) {
+                        self.show_run(&run);
                     }
                 }
+                // An airfoil without runs: its points, not fitted yet.
+                (None, Row::Airfoil(key)) if !self.projects.of_current(key) || self.shown_run().is_some() => self.switch_airfoil(key),
                 (None, _) => {}
             }
         }

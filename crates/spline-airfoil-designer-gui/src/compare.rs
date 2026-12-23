@@ -248,8 +248,7 @@ impl App {
     /// now.
     pub(crate) fn show_compared(&mut self, k: usize) {
         let Some(&(row, _)) = self.comparing.rows.get(k) else { return };
-        if self.fitting() {
-            self.set_status(i18n::s("actions-fit-runs-show-run"));
+        if self.refused_while_fitting("run") {
             return;
         }
         let Some(run) = self.run_of_row(row).cloned() else { return };
