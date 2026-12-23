@@ -8,8 +8,9 @@
 
 use eframe::egui::{self, Key, Rect, Ui};
 
+use crate::grid::{band, row_fill, state_fill};
 use crate::theme::{size, typeface, Palette};
-use crate::widgets;
+use crate::widgets::{self, row_blocks};
 
 /// The height of the head.
 pub const HEAD: f32 = size::CONTROL_HEIGHT;
@@ -31,10 +32,10 @@ pub fn numbers_width<'a>(ui: &Ui, head: &str, texts: impl Iterator<Item = &'a st
     text.max(crate::fonts::layout_width(ui, head, &font)) + size::INSET
 }
 
-/// The band of a table's head, on the frame.
+/// The band of a table's head, over a rule.
 pub fn head_band(ui: &mut Ui, p: &Palette) -> Rect {
     let (band, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEAD), egui::Sense::hover());
-    ui.painter().rect_filled(band, 0.0, p.frame);
+    ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
     band
 }
 
@@ -109,13 +110,13 @@ impl PlainTable<'_> {
         // The rows end where the scroll bar begins, and the head's texts
         // with them.
         let bar = if rows as f32 * ROW > view { ui.spacing().scroll.allocated_width() } else { 0.0 };
-        let rest = (width - bar - boxes - columns.iter().filter_map(|c| c.width).sum::<f32>()).max(0.0);
+        let rest = (width - 2.0 * size::ROW_INSET - bar - boxes - columns.iter().filter_map(|c| c.width).sum::<f32>()).max(0.0);
         let room = (rest - 2.0 * size::CELL_PADDING).max(0.0);
         let font = egui::FontId::proportional(typeface::BASE);
         // The text cut short, where one was.
         let paint = |ui: &Ui, rect: Rect, cells: &[(String, egui::Color32)]| {
             let mut cut = None;
-            let mut x = rect.left() + boxes;
+            let mut x = rect.left() + size::ROW_INSET + boxes;
             for (column, (text, color)) in columns.iter().zip(cells) {
                 match column.width {
                     Some(width) => {
@@ -134,7 +135,7 @@ impl PlainTable<'_> {
             cut
         };
         let box_rect = |r: Rect| {
-            let at = egui::pos2(r.left() + (boxes - size::CHECK_BOX) / 2.0, r.center().y - size::CHECK_BOX / 2.0);
+            let at = egui::pos2(r.left() + size::ROW_INSET + (boxes - size::CHECK_BOX) / 2.0, r.center().y - size::CHECK_BOX / 2.0);
             Rect::from_min_size(at, egui::Vec2::splat(size::CHECK_BOX))
         };
 
@@ -174,17 +175,18 @@ impl PlainTable<'_> {
             let rect_of = |i: usize| Rect::from_min_size(egui::pos2(drawn.left(), top + i as f32 * ROW), egui::vec2(drawn.width(), ROW));
             // Out of view, the current row is there for the keys alone.
             let hidden = (rows > 0 && !range.contains(&current)).then_some(current);
+            row_blocks(ui.painter(), range.clone(), rows, |i| widgets::row_ground(rect_of(i)), |i| band(p, i));
             for i in range.chain(hidden) {
                 let rect = rect_of(i);
                 let sense = if i == current { egui::Sense::click() } else { egui::Sense::CLICK };
                 let mut response = ui.interact(rect, row_id(i), sense);
                 let is_selected = selected && i == current;
-                let fill = crate::grid::row_fill(p, i, is_selected, response.hovered());
-                if let Some(fill) = fill {
-                    ui.painter().rect_filled(rect, 0.0, fill);
+                let state = (is_selected, response.hovered());
+                if let Some(fill) = state_fill(p, state) {
+                    ui.painter().rect_filled(widgets::row_ground(rect), widgets::control_radius(), fill);
                 }
                 if response.has_focus() {
-                    focused = Some((rect, fill.unwrap_or(p.sheet)));
+                    focused = Some((widgets::row_ground(rect), row_fill(p, i, state).unwrap_or(p.sheet)));
                 }
                 let Row { cells, name, tip } = row(ui, i, room);
                 if let Some(whole) = paint(ui, rect, &cells) {
@@ -206,10 +208,10 @@ impl PlainTable<'_> {
         if let Some(i) = clicked {
             ui.memory_mut(|m| m.request_focus(row_id(i)));
         }
-        ui.painter().rect_stroke(outline, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(outline, widgets::menu_radius(), egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         // With the keys, the row's focus border, whole over the rule round the table.
         if let Some((rect, ground)) = focused {
-            ui.painter().with_clip_rect(shown.inner_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
+            ui.painter().with_clip_rect(shown.inner_rect.intersect(ui.clip_rect())).add(widgets::focus_border(p, rect, widgets::control_radius(), ground));
         }
         ui.spacing_mut().item_spacing.y = gap;
         clicked.or(moved.filter(|&to| to != self.current || !self.selected))

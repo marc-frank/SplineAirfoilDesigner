@@ -41,9 +41,6 @@ const OPEN_TIP: &str = "window-open-tip";
 /// The trailing slot of the settings grid: a gap and one icon button.
 const SLOT: f32 = size::CONTROL_GAP + size::CONTROL_HEIGHT;
 
-/// How long a section takes to open or close.
-const SECTION_MOTION: f32 = 0.12;
-
 /// Where Goal's rows point to while Direct LSQ is chosen.
 const NEEDS_VARPRO: &str = "window-needs-varpro";
 
@@ -598,11 +595,8 @@ impl App {
             let ticks = if app.fitting() { Vec::new() } else { ticks };
             let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: size::INSET, ticks, adjusted: app.adjusted.clone(), rows: Vec::new(), label: "" };
             app.airfoil_block(ui, &form);
-            widgets::rule(ui, &p);
             app.settings_section(ui, &mut form, "Goal", goal_values(&app.settings), Self::goal_rows);
-            widgets::rule(ui, &p);
             app.settings_section(ui, &mut form, "Curve", curve_values(&app.settings, app.next_continuity()), Self::curve_rows);
-            widgets::rule(ui, &p);
             app.settings_section(ui, &mut form, "Solver", solver_values(&app.settings), Self::solver_rows);
             form.rows
         });
@@ -815,29 +809,11 @@ impl App {
             self.store.set_bool(&key, open);
         }
         let id = ui.make_persistent_id(("section_body", title));
-        // At once where the browser asks for reduced motion.
-        let motion = if self.reduced_motion { 0.0 } else { SECTION_MOTION };
-        let t = ui.ctx().animate_bool_with_time(id, open, motion);
-        if t <= 0.0 {
-            return;
-        }
-        let shown = egui::emath::easing::cubic_out(t);
-        let width = ui.available_width();
-        let top = ui.cursor().min;
-        let full_id = id.with("height");
-        let known = ui.ctx().data(|d| d.get_temp::<f32>(full_id));
-        let room = Rect::from_min_size(top, Vec2::new(width, f32::INFINITY));
-        let mut body = ui.new_child(UiBuilder::new().id_salt(("section", title)).max_rect(room).layout(Layout::top_down(Align::Min)));
-        body.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-        if t < 1.0 {
-            let clip = Rect::from_min_size(top, Vec2::new(width, known.unwrap_or(0.0) * shown));
-            body.set_clip_rect(clip.intersect(ui.clip_rect()));
-        }
-        let fitting = self.fitting();
-        widgets::lock_form(&mut body, fitting, |ui| rows(self, form, ui));
-        let full = body.min_rect().height() + size::SECTION_END;
-        ui.ctx().data_mut(|d| d.insert_temp(full_id, full));
-        ui.allocate_exact_size(Vec2::new(width, full * shown), Sense::hover());
+        widgets::folded(ui, id, open, size::SECTION_END, |ui| {
+            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+            let fitting = self.fitting();
+            widgets::lock_form(ui, fitting, |ui| rows(self, form, ui));
+        });
     }
 
     /// Goal: the fixed count or the tolerance search, and the tolerance.

@@ -249,6 +249,7 @@ dialogs-prefs-warm-by = Warm { $amount }
 dialogs-prefs-motion = Animation
 dialogs-prefs-scroll-ms-tip = Dauer des weichen Scrollens in Listen, Tabellen und Bereichen; bei „Aus“ springt die Ansicht sofort
 dialogs-prefs-zoom-ms-tip = Dauer des weichen Zoomens in Diagrammen; bei „Aus“ springt die Ansicht sofort
+dialogs-prefs-transition-ms-tip = Dauer der Übergänge für Menüs, Bereiche, Auswahlen und Kurven; bei „Aus“ erfolgen Änderungen sofort
 dialogs-prefs-profiles = Profilskizzen
 dialogs-prefs-profiles-show = Profilskizzen im Laufprotokoll einblenden
 

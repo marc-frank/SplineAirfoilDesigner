@@ -401,7 +401,7 @@ fn the_marks_of_a_sweeps_plan_say_what_they_are() {
 /// Preferences sets (review finding 309).
 #[test]
 fn the_shape_chart_glides_as_it_is_zoomed() {
-    let mut h = harness_of(1500.0, 1400.0);
+    let mut h = harness_of(1500.0, 1500.0);
     fitted(&mut h, "2412", 8);
     h.state_mut().store.set_bool("report/open/Shape", true);
     h.run_steps(4);
@@ -1004,11 +1004,10 @@ fn the_plots_mark_a_miss_only_where_the_report_does() {
     check(Row::Search(search), Some(Attention::Cancelled), "a cancelled search");
 }
 
-/// The trace on its own tab has no line of its own under the title row's:
-/// one rule parts them, as on every tab, in both views. Review finding
-/// 388.
+/// No rule parts the title row from what the sheet shows, on the trace's tab
+/// as on every other, in both views. Review finding 388.
 #[test]
-fn one_rule_parts_the_trace_tab_from_the_title_row() {
+fn no_rule_parts_the_trace_tab_from_the_title_row() {
     let mut h = harness_of(911.0, 512.0);
     fitted(&mut h, "2412", 8);
     let mut mixed = crate::mixing_tests::three_mixed();
@@ -1023,7 +1022,7 @@ fn one_rule_parts_the_trace_tab_from_the_title_row() {
             .filter(|[a, b]| a.y == b.y && (a.y - title.bottom()).abs() < 2.0 && (b.x - a.x).abs() > 0.9 * title.width())
             .map(|l| l[0].y)
             .collect();
-        assert_eq!(rules.len(), 1, "{rules:?} about {}", title.bottom());
+        assert!(rules.is_empty(), "{rules:?} about {}", title.bottom());
     }
 }
 

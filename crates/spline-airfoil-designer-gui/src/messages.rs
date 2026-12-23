@@ -180,8 +180,6 @@ impl App {
         let mut show_log = false;
         let margin = egui::Margin { left: size::LABEL_GAP as i8, right: size::LABEL_GAP as i8, top: 0, bottom: 0 };
         let grip = !cfg!(target_arch = "wasm32") && !ui.input(|i| i.viewport().maximized.unwrap_or(false));
-        // The rule over the line is its own top pixel (painted last), so
-        // the message log icon is as tall as every control.
         let panel = egui::Panel::bottom("status")
             .exact_size(size::STATUS_HEIGHT)
             .show_separator_line(false)
@@ -208,8 +206,6 @@ impl App {
                 let corner = ui.max_rect().right_bottom() + egui::vec2(margin.right as f32, margin.bottom as f32);
                 widgets::size_grip(ui, p, corner);
             }
-            let line = ui.max_rect().expand2(egui::vec2(margin.left as f32, 0.0));
-            ui.painter().hline(line.x_range(), line.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         });
         if show_log {
             self.set_explorer_visible(true);

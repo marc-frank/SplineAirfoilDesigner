@@ -1777,10 +1777,10 @@ fn the_weights_group_keeps_its_height() {
         let (chart, drawn) = h.state().mix_view.chart_rects.expect("the chart");
         assert!(chart.contains_rect(drawn), "{n}: {drawn:?} in {chart:?}");
         places.push((chart, rect_of(&h, "Add airfoil").top()));
-        // The rules of the column: with nothing at its foot, none over it.
+        // No rule parts the column's foot from its rows.
         let foot = h.state().sidebar_rect.bottom() - 60.0;
         let ruled = leaves(&h.output().shapes).into_iter().any(|(s, _)| matches!(s, egui::Shape::LineSegment { points, .. } if points[0].y > foot && points[0].y == points[1].y && h.state().sidebar_rect.contains(points[0])));
-        assert_eq!(ruled, n == 1, "{n}");
+        assert!(!ruled, "{n}");
         if n < 2 {
             let from = if n == 0 { chart.center() } else { rect_of(&h, "Weight of naca2412 on the chart").center() };
             let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -5042,7 +5042,7 @@ fn every_display_choice_is_read_back_and_mixings_profile_takes_it() {
 fn the_trace_shows_the_mix() {
     use crate::trace::Channel;
     let mut h = three_mixed();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(3);
     let trace = h.state().regions.trace.expect("under the legend strip");
     assert!(trace.top() >= h.state().regions.legend.bottom() - 0.5);
@@ -5182,7 +5182,7 @@ fn the_trace_sets_the_sources_beside_the_places_mixed() {
 #[test]
 fn a_short_sheet_has_the_trace_as_a_tab() {
     let mut h = three_mixed();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.set_size(egui::vec2(1200.0, 520.0));
     h.run_steps(4);
     assert!(h.state().regions.trace_tab && h.state().regions.trace.is_none());

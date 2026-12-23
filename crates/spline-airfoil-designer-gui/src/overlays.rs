@@ -133,6 +133,17 @@ pub struct Tooth {
     pub value: f64,
 }
 
+impl Tooth {
+    /// The tooth `t` of the way from this one to `to`.
+    fn towards(&self, to: &Tooth, t: f64) -> Tooth {
+        Tooth { base: towards(&self.base, &to.base, t), normal: towards(&self.normal, &to.normal, t), value: self.value + (to.value - self.value) * t }
+    }
+}
+
+fn towards(a: &Vec2, b: &Vec2, t: f64) -> Vec2 {
+    *a + (*b - *a) * t
+}
+
 /// The comb of a chain of curves before it is scaled: the teeth of each
 /// section, the chord, and the reference: the median size of the quantity
 /// over points spread evenly along the whole outline.
@@ -231,6 +242,64 @@ pub fn comb_teeth(curves: &[BSpline], quantity: Quantity, density: usize) -> Com
         })
         .collect();
     CombTeeth { sections, chord, reference }
+}
+
+/// A curve as it is drawn: its points and the comb's teeth, by section.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Outline {
+    pub points: Vec<Vec<Vec2>>,
+    pub teeth: Vec<Vec<Tooth>>,
+}
+
+impl Outline {
+    /// This curve drawn as `to` is: as many points and teeth, each at the
+    /// same share of the way round, whatever sections either has. Without
+    /// teeth, `to`'s of no length.
+    pub fn drawn_as(&self, to: &Outline) -> Outline {
+        let teeth = if self.teeth.is_empty() {
+            to.teeth.iter().map(|s| s.iter().map(|t| Tooth { value: 0.0, ..*t }).collect()).collect()
+        } else {
+            along(&self.teeth, &to.teeth, |t| t.base, Tooth::towards)
+        };
+        Outline { points: along(&self.points, &to.points, |q| *q, towards), teeth }
+    }
+
+    /// The outline `t` of the way from this one to `to`, which it is drawn
+    /// as.
+    pub fn towards(&self, to: &Outline, t: f64) -> Outline {
+        fn between<T: Copy>(a: &[Vec<T>], b: &[Vec<T>], each: impl Fn(&T, &T) -> T) -> Vec<Vec<T>> {
+            a.iter().zip(b).map(|(a, b)| a.iter().zip(b).map(|(a, b)| each(a, b)).collect()).collect()
+        }
+        Outline { points: between(&self.points, &to.points, |a, b| towards(a, b, t)), teeth: between(&self.teeth, &to.teeth, |a, b| a.towards(b, t)) }
+    }
+}
+
+/// The items of the chain `from`, each `at` a place, where those of `to`
+/// are: at the same share of the chain's length, the other way round where
+/// the two are listed so.
+fn along<T: Copy>(from: &[Vec<T>], to: &[Vec<T>], at: impl Fn(&T) -> Vec2, between: impl Fn(&T, &T, f64) -> T) -> Vec<Vec<T>> {
+    let places = |chain: &[Vec<T>]| -> Vec<Vec2> { chain.iter().flatten().map(&at).collect() };
+    let shares = |places: &[Vec2]| -> Vec<f64> {
+        let mut length = 0.0;
+        let so_far: Vec<f64> = (0..places.len()).map(|i| {
+            length += if i > 0 { (places[i] - places[i - 1]).norm() } else { 0.0 };
+            length
+        }).collect();
+        so_far.into_iter().map(|l| if length > 0.0 { l / length } else { 0.0 }).collect()
+    };
+    let (old, new) = (places(from), places(to));
+    if old.len() < 2 {
+        return to.to_vec();
+    }
+    let back = orientation(&old) * orientation(&new) < 0.0;
+    let items: Vec<T> = from.iter().flatten().copied().collect();
+    let (old, mut new) = (shares(&old), shares(&new).into_iter());
+    let item = |share: f64| {
+        let k = old.partition_point(|s| *s < share).clamp(1, old.len() - 1);
+        let span = old[k] - old[k - 1];
+        between(&items[k - 1], &items[k], if span > 0.0 { ((share - old[k - 1]) / span).clamp(0.0, 1.0) } else { 1.0 })
+    };
+    to.iter().map(|section| section.iter().zip(&mut new).map(|(_, share)| item(if back { 1.0 - share } else { share })).collect()).collect()
 }
 
 /// Samples of a section's grid of the trace's stations.
@@ -833,5 +902,36 @@ mod tests {
         }
         // The nose of a symmetric outline is in the middle.
         assert!((polyline_stations(&naca)[40] - 0.5).abs() < 1e-12);
+    }
+
+    /// A curve drawn as another has its points and teeth and is the same
+    /// curve: also of other sections, and listed from the other end.
+    /// Without a comb the other's grows from none.
+    #[test]
+    fn an_outline_is_drawn_as_another() {
+        let arc = |n: usize, back: bool| -> Vec<Vec2> {
+            let at = |i: usize| std::f64::consts::PI * i as f64 / (n - 1) as f64;
+            let points = (0..n).map(|i| Vec2::new(at(i).cos(), at(i).sin()));
+            if back { points.rev().collect() } else { points.collect() }
+        };
+        let tooth = |q: &Vec2| Tooth { base: *q, normal: *q, value: 2.0 };
+        let of = |points: Vec<Vec2>, sections: &[usize]| {
+            let mut left = points.into_iter();
+            let points: Vec<Vec<Vec2>> = sections.iter().map(|n| left.by_ref().take(*n).collect()).collect();
+            Outline { teeth: points.iter().map(|s| s.iter().map(tooth).collect()).collect(), points }
+        };
+        let from = of(arc(400, false), &[400]);
+        for back in [false, true] {
+            let to = of(arc(90, back), &[30, 60]);
+            let drawn = from.drawn_as(&to);
+            assert_eq!(drawn.points.iter().map(Vec::len).collect::<Vec<_>>(), [30, 60]);
+            for (a, b) in drawn.points.iter().flatten().zip(to.points.iter().flatten()) {
+                assert!((*a - *b).norm() < 1e-3, "{a:?} {b:?} {back}");
+            }
+            assert!(drawn.teeth.iter().flatten().all(|t| (t.value - 2.0).abs() < 1e-12));
+            assert_eq!(drawn.towards(&to, 1.0).points.concat().len(), 90);
+            let bare = Outline { teeth: vec![], ..from.clone() }.drawn_as(&to);
+            assert!(bare.teeth.iter().flatten().zip(to.teeth.iter().flatten()).all(|(a, b)| a.value == 0.0 && a.base == b.base));
+        }
     }
 }

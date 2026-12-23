@@ -278,8 +278,9 @@ fn the_report_s_heads_are_raised_as_the_settings_are() {
         crate::ui_tests::hover_at(&mut h, head.center());
         let fill = crate::ui_tests::fills(&h).into_iter().find(|(r, c)| *c == raised && r.contains(head.center()));
         let (fill, _) = fill.unwrap_or_else(|| panic!("{name} at {head:?} is raised"));
-        // (The column's edge line is a point of it.)
-        assert!(fill.width() >= column.width() - 1.5 && column.expand(0.5).contains_rect(fill), "{name}: {fill:?} in {column:?}");
+        // A row's fill, in from both sides of the column.
+        let across = column.x_range().shrink(crate::theme::size::ROW_INSET);
+        assert_eq!(fill.x_range(), across, "{name}: {fill:?} in {column:?}");
         assert_eq!(fill.height(), crate::theme::size::CONTROL_HEIGHT, "{name}");
     }
 }

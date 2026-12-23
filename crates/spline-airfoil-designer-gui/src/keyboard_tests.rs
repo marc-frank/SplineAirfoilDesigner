@@ -274,7 +274,7 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
     tab_into_points(&mut h);
     key(&mut h, egui::Key::Space, NONE);
     h.run_steps(2);
-    let (_, row, _) = focused(&h).unwrap();
+    let row = crate::widgets::row_ground(focused(&h).unwrap().1);
     let (ink, selected) = (h.state().palette.ink, h.state().palette.selected);
     let shapes = leaves(&h.output().shapes);
     let border = shapes.iter().position(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.stroke.color == ink && r.stroke.width == 1.0 && r.rect == row)).expect("the border");

@@ -144,7 +144,7 @@ pub(crate) fn menu_item<'a>(h: &'a Harness<'static, App>, label: &'a str) -> Opt
 }
 
 /// How tall the control `name` of the window's bar is: a menu's title, the
-/// version and the window's buttons fill it down to its rule; Save, Undo,
+/// version and the window's buttons fill it; Save, Undo,
 /// Redo and New project are icon buttons as everywhere, and the cross of a
 /// project's tab ("Close" and its name) is a glyph.
 pub(crate) fn bar_control_height(name: &str) -> f32 {
@@ -153,7 +153,7 @@ pub(crate) fn bar_control_height(name: &str) -> f32 {
         return size::GLYPH;
     }
     let icon = ["Save project", "Undo", "Redo", "New project"].iter().any(|icon| name.starts_with(icon));
-    if icon { size::CONTROL_HEIGHT } else { size::BAR_HEIGHT - 1.0 }
+    if icon { size::CONTROL_HEIGHT } else { size::BAR_HEIGHT }
 }
 
 /// A new NACA airfoil of `points` points a side, fitted with the settings

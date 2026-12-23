@@ -345,6 +345,7 @@ fn the_update_window_says_where_no_file_is_for_this_computer() {
 fn the_reset_icons_of_preferences_say_why_they_are_dimmed() {
     let mut h = harness();
     h.state_mut().set_theme(None, Some(0));
+    h.state_mut().set_motion([crate::app::DEFAULT_SCROLL_MS, crate::app::DEFAULT_ZOOM_MS, crate::app::DEFAULT_TRANSITION_MS]);
     h.state_mut().open_preferences();
     h.run_steps(4);
     let icon = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| r.width() == r.height()).unwrap().center();
@@ -353,11 +354,11 @@ fn the_reset_icons_of_preferences_say_why_they_are_dimmed() {
     assert_eq!(tooltips_at(&mut h, default), ["These are the default times"]);
     h.state_mut().preferences = None;
     h.state_mut().set_theme(None, Some(25));
-    h.state_mut().set_motion(100, 100);
+    h.state_mut().set_motion([100, 100, 0]);
     h.state_mut().open_preferences();
     h.run_steps(3);
     assert_eq!(tooltips_at(&mut h, neutral), ["Reset to neutral grays"]);
-    assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming"]);
+    assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 170 milliseconds transitions"]);
 }
 
 /// Restoring says what comes back in the words the removal said it in.

@@ -31,10 +31,13 @@ function that draws it.
    colour anywhere.
 3. **One control height.** Every input and button is 26 tall, and every
    bar row is 30.
-4. **Tone and rules, not boxes.** The window is one plane without shadows.
-   Regions are told apart by tone (sheet against frame) and 1-point rules.
+4. **Sheets on the frame.** The window is one plane without shadows.
+   Reading surfaces are rounded sheets standing on the grey frame,
+   parted by 8-point gaps; the settings column stands directly on the
+   frame.
 5. **The layout never jumps on its own.** Region sizes change only with the
-   window or by the user's hand; the status line never wraps.
+   window or by the user's hand, sliding smoothly when opened or folded;
+   the status line never wraps.
 6. **One theme, owned by the app.** The look does not depend on the OS:
    only light or dark follows it, and only while the user leaves it so.
 
@@ -65,9 +68,9 @@ applied live.
 
 | Name | Role | Light | Dark |
 |---|---|---|---|
-| **Sheet** | Reading surfaces: plots, tables, the report | `#FAFAFA` | `#1E1E1E` |
-| **Frame** | Chrome: the sidebar, menu bar, status line, toolbars | `#ECECEC` | `#272727` |
-| **Ink** | Text, the fitted curve, the primary button, the chosen segment; the focus of a control whose border is the edge grey already, and on a fill the edge grey does not stand out on (`selected`) | `#1E1E1E` | `#EBEBEB` |
+| **Sheet** | Reading surfaces: plots, tables, the report, and their title rows and bars | `#FAFAFA` | `#1E1E1E` |
+| **Frame** | Chrome: the sidebar, menu bar, status line, and the gaps around the sheets | `#ECECEC` | `#272727` |
+| **Ink** | Text, the fitted curve, the primary button, the chosen segment; the focus of a control whose border is the edge grey already, of a choice's track, and on a fill the edge grey does not stand out on (`selected`) | `#1E1E1E` | `#EBEBEB` |
 | **Sky** | Odd sections (the upper side): comb, deviation, swatches | `#2370BD` | `#4B95E5` |
 | **Earth** | Even sections (the lower side), the same uses | `#926502` | `#BD871C` |
 | **Alert** | A missed tolerance, a failed fit, an error, a destructive action. Nothing else | `#9B1207` | `#FE8674` |
@@ -87,11 +90,11 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `hover` | `#EEEEEE` | `#2A2A2A` | A row or item under the pointer, on the sheet |
 | `frame` | `#ECECEC` | `#272727` | Chrome |
 | `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid: one level, at the major ticks |
-| `raised` | `#E1E1E1` | `#313131` | A control or row under the pointer on the frame; a toggle that is on |
+| `raised` | `#E1E1E1` | `#313131` | A control or row under the pointer on the frame; a toggle that is on; the track of a choice |
 | `selected` | `#D7D7D7` | `#3C3C3C` | Selected rows and items; the pressed state |
 | `rule` | `#D1D1D1` | `#464646` | 1-point separators, axes, field side borders |
 | `disabled` | `#9E9E9E` | `#636363` | Labels and glyphs of disabled controls: dim but visible |
-| `edge` | `#868686` | `#808080` | Edges that must reach 3:1 (field bottoms, checkboxes, segmented outlines); the focus (a control's border with the keys, as a field's); data rings; polygon dashes |
+| `edge` | `#868686` | `#808080` | Edges that must reach 3:1 (field bottoms, checkboxes); the line in a dragged gap; the focus (a control's border with the keys, as a field's); data rings; polygon dashes |
 | `pencil` | `#585858` | `#B1B1B1` | Secondary text, tick labels, knots, control points, the tolerance line |
 | `ink` | `#1E1E1E` | `#EBEBEB` | See above |
 | `ink_hover`, `ink_pressed` | `#353535`, `#0D0D0D` | `#D1D1D1`, `#FCFCFC` | The primary button and chosen segment under the pointer and pressed |
@@ -143,7 +146,7 @@ where egui's half would leave 1.5:1).
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom; fixed, a tooth is 0.05 chord for each unit of the quantity, the compressed law's r fixed at 1, so one value draws one length in every run. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
 | Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip, but only of a run whose lamp in the report is for a tolerance missed (`App::attention`): all in pencil, as the trace's stems ("The trace"), while a fit runs, as a step needs nothing of the user, of the step a cancelled fit stopped at, of the fit a cancelled search ended on and of an earlier fit of a search. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. Every deviation uses the same scale, including misses, without a separate length cap in either mode |
 | Tolerance | thin phantom line in pencil, the reference length out from the data; shown only with Deviation |
-| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher (C2 and C3 too, which hold all that G2 and G3 do) measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution of their size (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE` times the larger κ, or dκ/ds, of the two sides there, `junction_sizes`, and times 1 where that is smaller; the chord from the trailing edge to the point farthest from it, whatever cut is on screen), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 4.20e-01 here.", the jump in the readout's `.2e`, as the measures under it (of a stored mix, which was not fitted: "Joined with C3, but ...") |
+| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 6-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher (C2 and C3 too, which hold all that G2 and G3 do) measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution of their size (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE` times the larger κ, or dκ/ds, of the two sides there, `junction_sizes`, and times 1 where that is smaller; the chord from the trailing edge to the point farthest from it, whatever cut is on screen), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 4.20e-01 here.", the jump in the readout's `.2e`, as the measures under it (of a stored mix, which was not fitted: "Joined with C3, but ...") |
 | Curvature extrema, inflections | 5-point dots (as wide as they show) in a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
 | Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss (only of a run whose whiskers can be misses, the row Deviation) shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", two figures below 10, more where they would read 1; Micro ink on a sheet halo, a 1-point leader, beside it or over or under it as far as the frame has room, at its right, its left or its middle: the nearest place with the least of the curve and the data under it, clear of the chips, the compared runs' labels and a floating notice, `Drawn::clearest`); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
@@ -301,11 +304,11 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   times a second: between, the points are placed on the stations last
   measured, and the run shown gets its own once the key is let go.
 - **Heights**: each channel (a 16 title line in Micro pencil over its
-  plot area) is 64 in a sheet of at least 450, 52 from 370, 48 from 330;
+  plot area) is 64 in a sheet of at least 450, 52 from 360, 48 from 330;
   below, the one last chosen in View > Trace at 48 while the sheet is at
   least 280; the axis row is 30 (`TRACE_CHANNELS`, `TRACE_ONE_CHANNEL`).
-  The steps decide how many channels show; the rule above the trace
-  (`widgets::drag_rule`, the 1-point rule that was its top line) sets
+  The steps decide how many channels show; the top edge of the trace
+  (`widgets::drag_rule`, a 6-point grab along its top) sets
   their height: dragged, the channels share the room down to the axis row
   equally, the profile giving or taking it and the log keeping its
   height, from 48 to what leaves the sheet its 140
@@ -316,9 +319,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   again the sheet, in Mixing too, is back on the profile), after
   Profile (Profile | Trace | Report | Points), and takes all of the sheet
   there, its channels sharing the height down to the axis row (with no
-  rule).
-  The flat chevron at the legend strip's right end folds it, down, "Hide
-  the trace", and unfolds it, up, "Show the trace": folded, it is
+  draggable edge).
+  The flat chevron at the legend strip's right end slides it shut, down,
+  "Hide the trace", and open, up, "Show the trace": folded, it is
   neither drawn nor a tab, its room is the profile's, the log keeps its height, F6 and Z skip it, and View > Trace
   keeps its channels; remembered (`panels/trace_folded`). A channel turned
   on in View > Trace unfolds it.
@@ -692,11 +695,12 @@ the window, at 342 and at 420 with every kind of row showing, and
   not fit, the head says them in short
   ("VarPro LM, uniform, smoothing 5e-12", "Degree 5, 2 × 10, G3"), every
   value kept; only then is anything cut with an ellipsis, and they are
-  whole on hover. The whole head opens and closes it, in 120 ms (cubic
-  ease-out; at once where the browser asks for reduced motion), also
-  while a fit runs; with the keys it shows the focus border. Each is remembered
+  whole on hover. The whole head folds and unfolds it, in the
+  Preferences Transitions time (cubic ease-out; at once when Off or
+  where the browser asks for reduced motion), also while a fit runs;
+  with the keys it shows the focus border. Each is remembered
   (`settings/open/<name>`), open by default. Rows are 26 tall, 4 apart;
-  10 under the last row; a rule between sections.
+  10 under the last row, with no rules between sections.
   - Goal: Goal, Target, the tolerance field named by its metric, Auto,
     and Auto's note. With Direct LSQ, Goal and Target dim and say "A
     tolerance search needs VarPro LM (Optimizer)" over the label and the
@@ -709,12 +713,13 @@ the window, at 342 and at 420 with every kind of row showing, and
     while swept) and Junctions, or with Direct LSQ Parameterization and
     Junctions.
 - **The continuity matrix** (`widgets::continuity_matrix`): G0 to G3 over
-  C0 to C3 across the control column, 2 x 26; a cell sets the order and
-  the kind. With Direct LSQ the G row dims ("Direct LSQ joins sections
-  parametrically"); with one section the whole matrix ("One section has
-  no junctions"). It is one Tab stop: with the keys its outline turns
-  ink (it is the edge grey already), Left and Right move the order and Up
-  and Down the kind. A
+  C0 to C3 across the control column, 2 x 26, on a raised track with a
+  sliding ink marker 2 in from the track (`widgets::choice_cells`); a
+  cell sets the order and the kind. With Direct LSQ the G row dims
+  ("Direct LSQ joins sections parametrically"); with one section the
+  whole matrix ("One section has no junctions"), taking a rule outline
+  without a track. It is one Tab stop: with the keys the track gets an
+  ink outline, Left and Right move the order and Up and Down the kind. A
   segmented choice is one stop too, with Left and Right.
 - **The junction chain** (`chain.rs`): a line for each section, in its
   side's colour (sky, earth, as the plots), its number in a gap at its
@@ -741,7 +746,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   ("A tolerance search sets the count itself"). Turned off and on again,
   or after a sweep ended, a sweep takes its last end (and step) back
   (`IntSweep::last_end`, `FloatSweep::last_range`, for the session).
-- **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
+- **The Fit area**: 9 above, the plan line (Micro pencil, at most three
   lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8. It
   takes its content's height on the frame the content changes (the frame
   is laid out again), so a plan line grown to two lines never covers Live
@@ -780,28 +785,36 @@ the window, at 342 and at 420 with every kind of row showing, and
 
 ### The frame (`sheet.rs`, `report.rs`)
 
-From top to bottom: the bar (30); the body; the status line (26).
-In the body:
+From top to bottom: the bar (30, frame, no rule under it); the body on
+the grey frame; the status line (26, frame, no rule over it). In the
+body, the profile with its trace, the report column and the log are
+rounded sheets (12-point corners, `widgets::sheet`) standing on the grey
+frame with 8-point gaps (`SHEET_GAP`) between them and at the window's
+right edge:
 
-- **The settings column** at the left, 342 by default and at least (more
-  in a language whose labels need it), up to 420 (`SIDEBAR_MAX_WIDTH`),
-  dragged by the rule at its right edge and remembered once it was, a
-  double-click resets it; Ctrl+B folds it to a 28 rail. Mixing's column
-  is the same frame (`App::left_column` in `column.rs`): the width, the
-  head, the pinned area (ruled above only while it holds something) and
-  the scrolling rows, which Tab brings into view
-  and which stay scrolled where they were in each mode.
+- **The settings column** stands directly on the frame (no card, no
+  rules at its head, at its foot or between sections), at the left, 342
+  by default and at least (more in a language whose labels need it), up
+  to 420 (`SIDEBAR_MAX_WIDTH`), dragged by its right edge
+  (`widgets::drag_rule`) and remembered once it was, a double-click
+  resets it; Ctrl+B slides it to a 28 rail. Mixing's column is the same
+  frame (`App::left_column` in `column.rs`): the width, the head, the
+  pinned area (with no rule over it) and the scrolling rows, which Tab
+  brings into view and which stay scrolled where they were in each mode.
   Its head row (30) holds the mode's tabs, Fitting and Mixing, with Restore default settings,
   Load settings and the hide chevron at its right; the Fit area (plan line, Live preview, Fit
   spline) is pinned under the scrolling form. The form's scroll bar, here and in Mixing,
   floats in the column's right inset, so the form keeps its width
   whether it scrolls or not and its controls end on the Fit area's
-  right edge either way.
-- **The sheet** across the top of the rest: a title row (30, frame) with
+  right edge either way; content scrolled past the head or the pinned
+  area fades out over 12 points (`widgets::scroll_in_the_inset`).
+- **The sheet** across the top of the rest, a rounded sheet on the
+  frame: a title row (30, sheet, no frame fill and no rule under it) with
   the airfoil and the run, and the Export icon (a tray with an arrow out)
   whose menu holds the three exports; the profile; the legend strip (30,
-  frame): the toggles are the legend. Each is its 16 x 12 swatch and its
-  name; on, raised with an ink label and the swatch in colour (under the
+  sheet, no frame fill and no rule over it): the toggles are the legend.
+  Each is its 16 x 12 swatch and its name, with 6 at each end when names
+  show and 8 when swatches only; on, raised with an ink label and the swatch in colour (under the
   pointer, `selected`, a step further); off, no fill (raised under the
   pointer), a pencil label and the swatch in the edge grey; disabled while no curve is shown or fitting
   (nothing to draw on), the label and the swatch's outline in `disabled`,
@@ -835,14 +848,18 @@ In the body:
   the left at a separator, `widgets::cut_path`), which the
   keys 1 to 5 open (never behind a dialog or an open menu). The report column beside it
   only says what it is for: the invitation is the one action offered.
-- **The report column** at the sheet's right where it leaves the profile
-  at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and
-  more, dragged from 240 to 480 and remembered; the 1-point rule at its
-  left is its own, so it shows from a window of 1262 (342 + 280 + 640).
+- **The report column**, a rounded sheet at the profile sheet's right
+  where it leaves the profile at least 640 (`PROFILE_MIN_WIDTH`): 280
+  wide, 320 in windows of 1440 and more, dragged by the 8-point gap at
+  its left (`widgets::drag_rule`) from 240 to 480 and remembered; with
+  that gap and the 8-point gap at the window's right edge, it shows from
+  a window of 1278 (342 + 640 + 8 + 280 + 8).
   It folds only where the smaller of the user's width and the default
   does not leave the profile 640; a column dragged wide narrows first
-  (`App::report_column_width`). View > Report column hides it. Its tab
-  row has Report and Points, the copy icon and the hide chevron. Where it
+  (`App::report_column_width`). View > Report column slides it out past
+  the window's right edge and back in. Its tab row (sheet tone, no frame
+  fill and no rule under it) has Report and Points, the copy icon and
+  the hide chevron. Where it
   does not fit, Report and Points are tabs of the title row (Profile |
   Trace | Report | Points, Trace where the trace does not fit under the
   profile), and the short verdict stands beside the run. The tabs stand
@@ -878,20 +895,20 @@ In the body:
   ending at its right edge, so it never covers the curves (their maxima
   5-point dots in the line's grey with a sheet halo, `MAXIMUM_DOT`); where one row
   does not fit, the band grows a line for each row more.
-- **The log** across the full width under the sheet, past a draggable
-  1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
+- **The log**, a rounded sheet across the full width under the sheet,
+  past an 8-point gap (`widgets::drag_rule`): about 48 % of the
   body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
   resets it; dragged above the sheet's minimum (140) the sheet folds to its
-  title row. It is sized in whole rows of 22 under its top row (30), its
-  heads (34) and the sideways bar (8): `LOG_FIXED`. What it holds is
-  below, under "The log".
+  title row; hidden, it slides past the body's bottom. It is sized in
+  whole rows of 22 under its top row (30), its heads (34) and the
+  sideways bar (8): `LOG_FIXED`. What it holds is below, under "The log".
 
 Every size is worked out on every frame from the window and the drags,
 never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
 ### The status line and the message log (`messages.rs`)
 
-- **The status line** (26, frame, a rule as its top pixel) is one line
+- **The status line** (26, frame) is one line
   that never wraps: a long message ends in an ellipsis and shows whole on
   hover. Three kinds of message (`messages::Kind`): ordinary, in pencil;
   a problem (a tolerance missed, a solver that did not converge), its
@@ -903,7 +920,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   beside it; the size grip in the corner when the window is not
   maximized (none in the browser); the chevron that shows a hidden log.
 - **The drop overlay** (`App::drop_overlay`): while files are dragged
-  over the window, a 2-point ink inset frame round the body (pencil while
+  over the window, a 2-point ink inset frame with 12-point corners round
+  the body (pencil while
   a fit runs or when a drop would open nothing) and one Base ink line
   centred on the profile, else on the sheet, on a level-1 box; the empty
   window's invitation says the line itself, in ink in place of its own
@@ -1027,7 +1045,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   and [Use Auto tolerance] set the shown run's settings (its search's,
   for a fit of a search) with that tolerance, as one undo step, so that
   the next fit is that run again. With the report column folded the
-  first notice that offers something floats over the profile, inside its axes at the top left
+  first notice that offers something floats over the profile, 8 points
+  inside its axes at the top left
   (level 1, at most 520 wide with its frame, `NOTICE_MAX_WIDTH`, its text
   cut at three lines and whole on hover; not shown where it would leave
   its text less than `NOTICE_MIN_WIDTH`, nor where it is too tall, whole
@@ -1090,12 +1109,13 @@ action, measured and drawn by `Menu::show`.
   them up to what holds them by default (the log; in Mixing the list of
   the mixes). While a menu or a popover is open, the window's own letters
   (Z, the log's R, P and C) and F8 are not the window's, nor with Alt.
-- **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
-  the level-1 shadow), 4 above and below its items. Items are 26 tall:
-  a check column of 16 at the left, the text in Base ink, the shortcut
-  right-aligned at one shared edge at least 32 from the longest text, in
-  Base pencil; a submenu's chevron in the shortcut column. One
-  item at a time is raised, the one with the keys, which Enter chooses:
+- **A menu** is the level-1 surface (sheet, a rule outline, 10-point
+  corners, the level-1 shadow), 4 above and below its items. Items are
+  26 tall: a check column of 16 at the left, the text in Base ink, the
+  shortcut right-aligned at one shared edge at least 32 from the longest
+  text, in Base pencil; a submenu's chevron in the shortcut column. One
+  item at a time is raised (in a block 4 in from the sides, `ROW_INSET`,
+  with 6-point corners), the one with the keys, which Enter chooses:
   the pointer moved over an available item gives it the keys, and the
   arrows go on from there. An entry whose submenu is open is raised too.
   A pressed item has the selected fill.
@@ -1214,7 +1234,7 @@ track's height change. The chart's tooltips are written when hovered
 the window one frame of about 20 ms with the library open, where it
 cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
 
-- **Top row** (30, frame): "Run log" in Base Bold, the project's name and
+- **Top row** (30, sheet): "Run log" in Base Bold, the project's name and
   what it holds in its tooltip; the tokens, then the filter field, then the
   "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
   "Invert": raised while on, and a "Not" token leads the row); the count
@@ -1292,7 +1312,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   attention". A row revealed
   within a page of the view scrolls just into it with a row's margin;
   farther (F8, a chart click) it comes a third of the way down.
-- **Heads** (34, frame): Base ink, on one line each where the table has the
+- **Heads** (34, sheet, over a 1-point rule): Base ink, on one line each where the table has the
   room for all its columns so, else on up to two lines broken where the head
   is narrowest, left over text and right over numbers (a property of the
   column, `Spec::numbers`, whatever is listed), ending where the
@@ -1303,9 +1323,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   after its name (over numbers, before it, on the last line); the funnel
   (`Glyph::Filter`) in an 18 box at the right under the pointer (the box
   `selected` under it), filled (`Glyph::FilterFilled`) and always shown
-  while the column is filtered. Hover fills `raised` (heads stand on the
-  frame; the Columns view's row names on the sheet take `hover`), pressed
-  `selected`. With the keys a head has the focus border, Enter or
+  while the column is filtered. Hover fills `hover` (pressed `selected`)
+  in a rounded block (6-point corners, 2 in from the cell's edges; 4 in
+  at the left for the Columns view's row names). With the keys a head
+  has the focus border round that block, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders: dropped on
   another head, to either side, it takes that one's place (Run and Airfoil
   stay pinned), and Esc ends the drag with the order as it was; a click on
@@ -1324,7 +1345,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Alignment, ..., Date; Control points reads as the count where the sections have it
   alike, "12" beside Sections, else each section's, "13, 12", and sorts by
   the total of the sections); a saved order wins, a column it lacks
-  following the one before it in the first order. The gutter (14), Run and
+  following the one before it in the first order. The gutter (18), Run and
   Airfoil are pinned. A column is as wide as its widest cell or its head
   with the triangle and funnel's room; the Airfoil column gives way to
   the widest head of the columns that scroll (`Grid::lay`), so that
@@ -1367,13 +1388,20 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   selected, the choice all of a group have checked.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band.
+  Row fills (bands of three, hover, selection) are blocks 4 in from the
+  sides (`ROW_INSET`) with 6-point corners (`CONTROL_RADIUS`),
+  neighbouring rows of one colour drawn as one block
+  (`widgets::row_blocks`, `row_ground`).
   While a row's menu is open that row has the hover fill, not the one
   under the pointer. The
-  gutter has the shown run's 2-point ink bar at its left edge
-  (`SHOWN_BAR`) and, 2 after it, a 10-point lamp (`runs::Attention`): a filled
+  gutter has the shown run's 2-point ink bar at the left edge of its
+  row's ground (`SHOWN_BAR`, short of the corners) and, 2 after it, a
+  10-point lamp (`runs::Attention`): a filled
   triangle for a tolerance missed (a run's own, or a search's), a hollow
   one for not converged, a cross for failed, all in alert; a hollow
-  pencil square for cancelled. A fit of a search is not judged by the
+  pencil square for cancelled. The shown run's bar and, when it alone is
+  selected, its selection ground slide from the run shown before
+  (`grid::Mark`); a new run's row unfolds as it arrives. A fit of a search is not judged by the
   search's tolerance. The report's verdict takes its lamp from here
   (`App::attention`): the search's where it reports a search's row, else
   the run's; reported as itself, the fit a search ended on without
@@ -1386,7 +1414,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   row (in Columns, the focus column: the current one, the row clicked or
   moved to last, or where that is not listed the shown run's) has the
   focus border: a 1-point
-  outline inside it, in the edge grey, in ink where it is selected. Search rows read "Search 3"
+  outline inside its ground (6-point corners), in the edge grey, in ink where it is selected. Search rows read "Search 3"
   after a 12 chevron (`ROW_CHEVRON`); their runs stand 12 in
   (`SEARCH_INDENT`). An airfoil is a folder too, always (the project
   holds airfoil > runs and searches, search > fits, and these are its
@@ -1514,7 +1542,12 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   a right-click on the corner opens their menu, "Sort by run" (in the list
   of the mixes "Sort by number") over the items of a head's.
   The shown run's column has the ink bar
-  along its top and its number in bold; a lamp sits in the run's head just before its number
+  along the top of its ground (short of the corners, sliding with its
+  selection ground when selected alone, `grid::Mark`) and its number in
+  bold; run columns' fills (selection, hover) are blocks 4 in from the
+  top and bottom with 6-point corners, neighbouring columns of one
+  colour drawn as one block, and row bands across names and runs are
+  4-in rounded blocks; a lamp sits in the run's head just before its number
   (or a folder's chevron), 6 from it as in the gutter.
   Folders are columns: an airfoil's ("2 runs" in pencil) and a search's
   have the 12 chevron before their name in the head ("Show the runs of
@@ -1670,8 +1703,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
 
 - **The mix column** in the settings column's place, its width and its
   hide chevron: the head row (30) with the tabs, a state line under them
-  in pencil ("3 airfoils, degree 5, 2 sections, C3"). Four groups, a rule
-  between them, in the settings grid: Spline group (its dropdown) and Name (a
+  in pencil ("3 airfoils, degree 5, 2 sections, C3"). Four groups in the
+  settings grid, with no rules between them: Spline group (its dropdown) and Name (a
   text field whose hint, in pencil, is the name blended from the
   airfoils' names by weight; what is typed replaces it until the field is
   cleared) as label rows, their controls in the control column, as wide
@@ -1685,8 +1718,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   the mix's facts as label rows of 22
   (label pencil left, value ink right, tabular digits; the value a label
   of the toolkit's, selectable, as the report's facts). At its foot,
-  pinned as the Fit area is, nothing stands while the project holds the
-  mix as it is or the mix is empty, and there is no rule over it. A mix
+  pinned as the Fit area is (with no rule over it), nothing stands while
+  the project holds the mix as it is or the mix is empty. A mix
   is in the project as soon as there is one and every change of what it
   mixes with it (a new name or a lock written into it as stored, another
   spline group only looked at), so the view has no primary button. Of a
@@ -1697,10 +1730,12 @@ tool and spend no new tokens: the radar chart is its one bold element.
   Update mix or Add to project, and the line says "This mix differs from
   mix 7 as the project has it" (or "This mix is not in the project").
 - **The body** is Fitting's (`App::view_body`, `sheet_title` and
-  `sheet_plots` in `sheet.rs`, one of each for both views): the sheet over
-  the list of the mixes, the rule between them, its height, folding and
+  `sheet_plots` in `sheet.rs`, one of each for both views): the profile
+  sheet over the Mixes table, both rounded sheets on the frame with an
+  8-point gap between them, its height, folding and
   Ctrl+Shift+E the log's. No report column.
-- **The sheet**: a title row (30, frame) with the mix's name in Title
+- **The sheet**: a title row (30, sheet, no frame fill and no rule under
+  it) with the mix's name in Title
   Bold, what it mixes on hover, "Mix 7, 3 airfoils" in pencil where both
   fit whole ("Differs from mix 7, 2 airfoils" where the project changed
   under it), and at the right the tabs Profile and Trace, where the trace
@@ -1722,7 +1757,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
 - **The airfoils mixed**, a group of the column between Weights and Mix:
   its head in Base Bold with Add airfoil (`Plus`) in the slot, then rows
   of 30 in the order of the spokes, the row under the pointer or lit from
-  the profile or the chart `raised` (its icon buttons under the pointer, and
+  the profile or the chart `raised` in a block 4 in from the sides with
+  6-point corners (its icon buttons under the pointer, and
   a lock that is on, then `selected`). A row: the thumbnail (pencil, ink
   when lit), the name (its fit and measures on hover), a
   dropdown (`widgets::listed_combo`) showing the fit's continuity
@@ -1750,7 +1786,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   are one component, so a change to one is a change to both, the Columns
   view (`grid/columns.rs`) and the bar (`grid/bar.rs`: what gives way as
   it narrows, the count's words and tooltip) with them. A bar row (30,
-  frame) in the log's
+  sheet) in the log's
   order: Mixes in Base Bold, the filter with its tokens, the count in
   pencil, the view (Rows, Columns; a dropdown where it is narrow), then for
   the selected mixes New mix (`Plus`), Delete mix
@@ -1808,12 +1844,16 @@ Grids and axes are never dashed; patterns appear only on plots.
 
 ### Radii and elevation
 
+Corners are rounded rectangles, never capsules; every radius comes from
+`theme::size`:
+
 | Radius | For |
 |---|---|
-| 0 | Things you read: plots, tables and their rows, the report, bars, progress tracks |
-| 2 (`CONTROL_RADIUS`) | Things you press or type into: buttons, fields, dropdowns, segmented choices, checkboxes |
-| 4 (`MENU_RADIUS`) | Things that come and go: menus, dropdown lists, popups, tooltips |
-| 6 (`DIALOG_RADIUS`) | Dialogs drawn inside the browser window (and under test) |
+| 4 (`INNER_RADIUS`) | What stands inside a control: the marker of a choice, the box of a checkbox, a number field's step chevrons (and hovered value rows inside a column popup) |
+| 6 (`CONTROL_RADIUS`) | Things you press or type into, and row fills: buttons, fields, dropdowns, segmented choices, the continuity matrix, chips (including plot chips), tokens, scroll bar thumbs, progress tracks, tab underlines, and the fills of rows and columns in tables, lists and menus |
+| 10 (`MENU_RADIUS`) | Things that come and go, and framed panels inside a surface: menus, dropdown lists, popovers, tooltips, and lists, tables, documents and charts framed inside a panel or dialog |
+| 12 (`SHEET_RADIUS`) | Rounded sheets standing on the frame: the profile sheet, the report column, the run log and the Mixes table (and the drop overlay's inset frame) |
+| 14 (`DIALOG_RADIUS`) | Dialogs drawn inside the browser window (and under test) |
 
 Level 0 is the window, without shadows. Level 1 (menus, popups, tooltips)
 has a 1-point rule border and one tight shadow (`popup_shadow`, offset 2,
@@ -1823,9 +1863,16 @@ blur 24) over the scrim.
 
 ### Motion (Edit > Preferences)
 
+Preferences > Motion holds three times, each from 0 (Off) to 1000 ms in
+steps of 25, saved (`motion/scroll_ms`, `motion/zoom_ms`,
+`motion/transition_ms`), with Default resetting all three: **Scrolling**
+(350 ms), **Zooming** (650 ms), and **Transitions** (170 ms,
+`DEFAULT_TRANSITION_MS`). Where the browser asks for reduced motion, all
+three are 0 while the user's own stay stored.
+
 The wheel glides with smooth momentum rather than jumping: 350 ms for
 scrolling and horizontal panning, 650 ms for zooming a plot about the
-cursor, each from 0 (off) to 1000, saved. Consecutive turns carry velocity
+cursor. Consecutive turns carry velocity
 and coast smoothly to rest, focused or not, on every mouse. A glide starts
 with the wheel event and excludes earlier idle time. Two fingers on a
 touchpad scroll without a glide where the system tells a touchpad from a
@@ -1842,10 +1889,38 @@ On Windows, high-resolution HID++ wheel reports are observed automatically
 over the window in either focus state without changing mouse settings,
 matching Windows' scroll direction. A number field steps after a full
 physical notch of the main wheel.
-The settings sections open and close with a 120 ms cubic ease-out, or at
-once where the browser asks for reduced motion. Nothing else animates:
-menus, lists, tooltips and popovers are there at once (`theme::install`
-sets egui's `animation_time`, over which it would fade them in, to 0).
+
+All transitions (`motion.rs`) use cubic ease-out (`theme::install` sets
+egui's own `animation_time` to 0 so only `motion.rs` drives them; a
+theme change settles them at once):
+
+- **Control fills** fade in half the Transitions time (85 ms at default):
+  buttons, icon buttons, legend strip toggles and arrows, section heads,
+  checkboxes, choice cells under the pointer and the edge-grey line in a
+  dragged gap.
+- **Markers slide** in the Transitions time: the chosen option of a
+  segmented choice and of the continuity matrix (labels blending across
+  the marker), the active tab's underline, and the shown run's bar and
+  (when selected alone) its selection ground in the log and Mixes table.
+- **Things open from where they belong**: menus, popovers, tooltips and
+  in-window dialogs fade in over the Transitions time, and one opened by
+  a click grows from 0.92 of its size (`ENTRANCE_SCALE`) out of the
+  click while what is under the pointer takes clicks at its final place;
+  all close at once. The left column, report column, log or Mixes table,
+  and trace slide open and shut; settings sections and report groups
+  fold (`widgets::folded`); the row of a new run unfolds in the log.
+- **Movements on a plot** take one and a half times the Transitions time
+  (255 ms at default): choosing another run of similar overlapping size
+  morphs the curve and its comb from those shown to the new ones;
+  switching the comb on grows its teeth out of the curve (changing its
+  quantity or density morphs it); autoscale, "Show this place on the
+  profile", zooming to and returning from the worst point, and jumping
+  to a mistake in the load window glide smoothly.
+- **Never animated**: numbers and texts change at once; anything dragged
+  follows the pointer directly (including a mix whose weights are
+  dragged); live fit steps and cancelled runs are drawn as they come;
+  window and frame resizing snaps at once; nothing moves by itself or
+  bounces.
 
 ---
 
@@ -1903,37 +1978,37 @@ that takes the `Palette`; none sets colours of its own.
 
 | Component | How |
 |---|---|
-| Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is that of a settings section and of a group of the report: a control 26 tall as wide as the column, raised under the pointer, with the chevron, the title and, closed, its values (in the settings from the control column's left edge, in the report after the title; cut short, whole on hover), after the hollow-triangle lamp in alert where something inside needs caution |
+| Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is that of a settings section and of a group of the report: a control 26 tall as wide as the column, raised under the pointer (in a block 4 in from the sides with 6-point corners, fill fading), with the chevron, the title and, closed, its values (in the settings from the control column's left edge, in the report after the title; cut short, whole on hover), after the hollow-triangle lamp in alert where something inside needs caution |
 | Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::labelled_row` (its label column given: a dialog's is 112); the settings column's `Form::row` and `Form::note` ("The settings grid" above) |
-| Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
+| Continuity matrix | `widgets::continuity_matrix`: two rows of four cells on a raised track with a sliding ink marker 2 in from the track (`widgets::choice_cells`), one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Sentence of an empty view | `plots::centred_hint`: Base text in the middle of what is shown of the view, and a label for a screen reader; left out where its lines do not all fit the height, as is a button under it (Clear all filters) that does not |
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill, a label that is selected and copied, named by its row for a screen reader |
 | Primary button | `widgets::split_primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; at its right a chevron part 26 wide, ink too, that opens a menu of more ways to take the action, divided from it by a 1-point line in the labels' colour (`sheet`), 4 short of each edge; each part with its own hover, press, Tab stop and focus border over the ink; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil; the chevron without a project). **One per view** at most: Fit spline; Mixing, where a mix and every change of what it mixes are in the project at once, has none. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track (`selected` under the pointer, `rule` pressed, as a token), the progress at its right in pencil, an ink fill for the share of a sweep or of several airfoils done (the label drawn twice, sheet over the ink; the focus border over both, on each in the colour that shows there), "Cancelling..." dimmed once cancelled |
-| Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer, `selected` pressed; with the keys the focus border alone, as a field's (not drawn as pressed) |
+| Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer (fill fading), `selected` pressed; with the keys the focus border alone, as a field's (not drawn as pressed) |
 | Icon toggle | `widgets::named_icon_toggle`: an icon button that is a state (a sweep toggle, the filter's Invert, a weight's lock), raised while on, named by its action ("Invert") with its state |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters. The one that folds several has no × and does nothing: a label, its fill the same under the pointer |
 | Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field, which stays while the rows under it scroll, and its items under Base Bold group captions, a check at the current one; Enter with nothing typed closes the list and keeps the item; closed it is a dropdown (one function draws both, `Dropdown::show`): not available, it looks as one and says why on hover |
-| Searched list | The body of the searchable dropdown and of the Add airfoil list: a clearable search field (`widgets::list_search`), empty and with the keys whenever the list opens; the rows that hold every word of the search, in any order and case (`widgets::words_match`, also Keyboard shortcuts' rule); Enter in the field takes the first that can be taken and leaves the field the keys while the list stays open; rows 26 tall (`widgets::list_row`), raised under the pointer, reached by Tab, the edge border with the keys; where nothing matches, one line in pencil that says so (`widgets::list_none`) |
-| Scroll bar | One look everywhere, shown whenever there is more than the view, with or without the pointer: no track, a thumb 6 wide (`size::SCROLL_BAR`, 8, less a margin of 1 either side), at least 24 long, the control radius, in `scroll_thumb`, the edge grey under the pointer. egui's own (`ScrollArea`, a dropdown's list) take it from the installed style (`Palette::visuals`, `theme::install`), so a new one needs nothing; the log's are `widgets::scroll_bar`. In a left column it stands in the right inset (`widgets::scroll_in_the_inset`). `every_scroll_bar_looks_the_same_and_shows_without_the_pointer` opens each |
+| Searched list | The body of the searchable dropdown and of the Add airfoil list: a clearable search field (`widgets::list_search`), empty and with the keys whenever the list opens; the rows that hold every word of the search, in any order and case (`widgets::words_match`, also Keyboard shortcuts' rule); Enter in the field takes the first that can be taken and leaves the field the keys while the list stays open; rows 26 tall (`widgets::list_row`), raised under the pointer (6-point corners), reached by Tab, the edge border with the keys; where nothing matches, one line in pencil that says so (`widgets::list_none`) |
+| Scroll bar | One look everywhere, shown whenever there is more than the view, with or without the pointer: no track, a thumb 6 wide (`size::SCROLL_BAR`, 8, less a margin of 1 either side), at least 24 long, the control radius (6), in `scroll_thumb`, the edge grey under the pointer. egui's own (`ScrollArea`, a dropdown's list) take it from the installed style (`Palette::visuals`, `theme::install`), so a new one needs nothing; the log's are `widgets::scroll_bar`. In a left column it stands in the right inset and content scrolled past the head or pinned foot fades out over 12 points (`widgets::scroll_in_the_inset`). `every_scroll_bar_looks_the_same_and_shows_without_the_pointer` opens each |
 | Overview ruler | `widgets::overview_ruler`: a scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
-| Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells (where a word is wider than its share, cells with the same room around each word) in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
-| Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`, `clearable_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus. A chevron is a Tab stop of its own: with the keys, Enter or Space steps it, and a dialog's default button leaves that Enter to it. With the keys, the edge all round and the caret, no focus ring, so nothing beside a field is covered (a note under it, as the example under the column popup's Condition). A text field's text or hint longer than the field is whole on hover, over the field's own tooltip, as a dropdown's value; the hint is cut with an ellipsis, the text scrolls with the cursor. The × of a clearable field is part of the field: with the pointer on it the field has its border under the pointer, and a click on it empties the text and gives the field the keys. For a screen reader a field has the label of its row; one of a list, or a row's second, is named by `Field::with_name` ("Weight of naca2412", "Smoothing, end value"), so they are told apart. Esc in a number field drops what was typed. Enter, Tab or a click elsewhere on a text a number field cannot read ("250 mm", or "1,000", a thousand or one) keeps the text, and the keys where no other control took them (a menu's items have them only while it is open), draws the border in alert all round and says what the field reads in a tooltip under it ("Type a number, such as 1000, 1e-5 or 0.5", "A thousand or one? Write 1000 or 1"), in the place of the field's own, until the text is edited or dropped: what needs the user. Without the keys the field says it on hover. Not available or locked, a number field shows its value and keeps nothing typed, so it holds no text in alert. A tooltip, not a Micro note under the field as a dialog's form has (section "Dialogs"), so a field says it alike wherever it stands and nothing under it moves |
+| Segmented choice (2 to 4 options) | `widgets::segmented` (`widgets::choice_cells`): equal cells (where a word is wider than its share, cells with the same room around each word) on a soft raised track (6-point corners), no outline and no dividers; the chosen option has an ink marker 2 in from the track (`TRACK_INSET`, 4-point corners `INNER_RADIUS`) with its label in the sheet colour, sliding to the next choice as labels blend across it; another cell under the pointer fades to `selected` (pressed `rule`). Locked or not available: no track fill, a 1-point rule outline, labels in `disabled`, the chosen marker in `edge` with a sheet label, at full strength |
+| Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`, `clearable_field`: field fill, 6-point corners, rule sides and an edge bottom running round the lower corners to their midpoints, step chevrons only under the pointer or with focus (their pressed fill and focus border with 4-point corners, `INNER_RADIUS`). A chevron is a Tab stop of its own: with the keys, Enter or Space steps it, and a dialog's default button leaves that Enter to it. With the keys, the edge all round and the caret, no focus ring, so nothing beside a field is covered (a note under it, as the example under the column popup's Condition). A text field's text or hint longer than the field is whole on hover, over the field's own tooltip, as a dropdown's value; the hint is cut with an ellipsis, the text scrolls with the cursor. The × of a clearable field is part of the field: with the pointer on it the field has its border under the pointer, and a click on it empties the text and gives the field the keys. For a screen reader a field has the label of its row; one of a list, or a row's second, is named by `Field::with_name` ("Weight of naca2412", "Smoothing, end value"), so they are told apart. Esc in a number field drops what was typed. Enter, Tab or a click elsewhere on a text a number field cannot read ("250 mm", or "1,000", a thousand or one) keeps the text, and the keys where no other control took them (a menu's items have them only while it is open), draws the border in alert all round and says what the field reads in a tooltip under it ("Type a number, such as 1000, 1e-5 or 0.5", "A thousand or one? Write 1000 or 1"), in the place of the field's own, until the text is edited or dropped: what needs the user. Without the keys the field says it on hover. Not available or locked, a number field shows its value and keeps nothing typed, so it holds no text in alert. A tooltip, not a Micro note under the field as a dialog's form has (section "Dialogs"), so a field says it alike wherever it stands and nothing under it moves |
 | Dropdown | `widgets::named_combo`: drawn as a field with a drop-down's chevron (down closed, up open; up closed, down open where egui places the list above for want of room below), named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title). A value longer than its room beside the chevron is cut with an ellipsis (`widgets::elided`), whole on hover and for a screen reader. Its list's items are those of the searchable one (one function draws both, `widgets::list_item`): rows 26 tall with nothing between them, a check before the item chosen. A list opens with the item chosen in view, wherever it was scrolled to before, and brings the item that Tab reaches into view, the searchable one too. What one chooses an item by but need not read once it is chosen stands in the list only, at the items' right edge in pencil (`widgets::listed_combo` builds items and notes only while the list is open, for a row's fit dropdown; `widgets::noted_combo` is built on it, as for the Mixing view's Spline group, "Degree 5, 2 sections, C3" with "3 airfoils") |
-| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the box's own border shows it: ink round an empty box (as under the pointer), the edge grey round a checked one. A click or Space checks and clears it, never Enter, which a dialog's default button takes. Named, with its state, for a screen reader; one that shows a bar as partly checked |
-| Focus | Shown as a field shows it, and nothing else: with the keys a control's own border, whole, 1 point (`Line::Thin`), in the edge grey, on the control's edge and inside it, so it covers nothing in the control or beside it; never a ring. On a fill where the edge grey is under 3:1 (a selected row, a pressed button, in light a raised one) it is ink, and where ink is too (the ink button under the pointer in dark) the sheet colour (`Palette::focus`, which takes the ground). `widgets::focus_border` draws it for a control without a border of its own (the primary and busy buttons, over their ink too; icon buttons, the legend strip's toggles and split arrow, tokens and their ×, a number field's chevron and a clearable field's ×, section heads, the log's heads, the log's focus row and column, rows of the Points table, of the recent files and of the read report, links and disclosures, the message log's button, the radar chart's handles (their square); the report's and the sheet's caption tabs, each a control's height round its word with room either side; a log row's disclosure chevron; the count's runs that need attention ("2 need attention") and the trace's curvature title, their words with room). The trace's side names and Whole outline, words of its axis under the tick labels, have no room for a border round them: with the keys a 1-point line in the edge grey runs under the word, the border's foot. A control with a border of its own draws that one so: a secondary button, a key button, a chip, a dropdown (as a field: the field fill and the edge all round), the plots' autoscale button, the log's round button. Where the border is the edge grey already it turns ink (a check box's empty box, a segmented choice's and the continuity matrix's outline); where it is ink already the control is raised instead (a chip set apart). A dialog's focused button is its default and shows it by the default's 1.5 border. The temperature slider's handle takes the edge grey for its border. The profile and the trace show none (their keys are their own); the edge of the left column, the settings' or the mix's (egui's grab), shows them by its edge line in the edge grey. What the keys cannot work is not a Tab stop: the framed charts (the report's, the runs chart, the load window's preview), the scroll bars and the ruler, the rules between regions, the size grip, the log's click areas under its rows and columns. A control Tab reaches in a scrolled column (the settings, the report, a junction popover, the stored mixes) is scrolled into view by as little as shows it (`widgets::keys_into_view`); a long list of controls makes only its rows in view and one on either side of them, so Tab goes through all of it (`widgets::scrolled_controls`). Every Tab stop has a role and a name for a screen reader: a head of the log says its sort and filter, a field, a choice of several cells and a derived value are named by their row's label (`widgets::named_by`, which `labelled_row` and the settings' form use), a choice says the one chosen as its value, and in no row a choice is named by its cells and a text field by its hint or its tooltip, a plot says what it shows, a menu item with a check whether it is checked; menu items are raised, as under the pointer; egui's own buttons left in the menu bar and the context menus show the keys as pressed |
+| Checkbox | `widgets::checkbox`: a 14 box with 4-point corners (`INNER_RADIUS`) and an edge border; checked it is ink with a check in the sheet colour (fill fading between states); with the keys, the box's own border shows it: ink round an empty box (as under the pointer), the edge grey round a checked one. A click or Space checks and clears it, never Enter, which a dialog's default button takes. Named, with its state, for a screen reader; one that shows a bar as partly checked |
+| Focus | Shown as a field shows it, and nothing else: with the keys a control's own border, whole, 1 point (`Line::Thin`), in the edge grey, on the control's edge and inside it, so it covers nothing in the control or beside it; never a ring. On a fill where the edge grey is under 3:1 (a selected row, a pressed button, in light a raised one) it is ink, and where ink is too (the ink button under the pointer in dark) the sheet colour (`Palette::focus`, which takes the ground). `widgets::focus_border` draws it for a control without a border of its own (the primary and busy buttons, over their ink too; icon buttons, the legend strip's toggles and split arrow, tokens and their ×, a number field's chevron and a clearable field's ×, section heads, the log's heads, the log's focus row and column, rows of the Points table, of the recent files and of the read report, links and disclosures, the message log's button, the radar chart's handles (their square); the report's and the sheet's caption tabs, each a control's height round its word with room either side; a log row's disclosure chevron; the count's runs that need attention ("2 need attention") and the trace's curvature title, their words with room). The trace's side names and Whole outline, words of its axis under the tick labels, have no room for a border round them: with the keys a 1-point line in the edge grey runs under the word, the border's foot. A control with a border of its own draws that one so: a secondary button, a key button, a chip, a dropdown (as a field: the field fill and the edge all round), the plots' autoscale button, the log's round button. Where the border is the edge grey already it turns ink (a check box's empty box), and a segmented choice's or continuity matrix's track gets a 1-point ink outline; where it is ink already the control is raised instead (a chip set apart). A dialog's focused button is its default and shows it by the default's 1.5 border. The temperature slider's handle takes the edge grey for its border. The profile and the trace show none (their keys are their own). What the keys cannot work is not a Tab stop: the framed charts (the report's, the runs chart, the load window's preview), the scroll bars and the ruler, the draggable gaps and edges between regions, the size grip, the log's click areas under its rows and columns. A control Tab reaches in a scrolled column (the settings, the report, a junction popover, the stored mixes) is scrolled into view by as little as shows it (`widgets::keys_into_view`); a long list of controls makes only its rows in view and one on either side of them, so Tab goes through all of it (`widgets::scrolled_controls`). Every Tab stop has a role and a name for a screen reader: a head of the log says its sort and filter, a field, a choice of several cells and a derived value are named by their row's label (`widgets::named_by`, which `labelled_row` and the settings' form use), a choice says the one chosen as its value, and in no row a choice is named by its cells and a text field by its hint or its tooltip, a plot says what it shows, a menu item with a check whether it is checked; menu items are raised, as under the pointer; egui's own buttons left in the menu bar and the context menus show the keys as pressed |
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled`. Each control draws this look itself, once and at full strength, egui's own buttons too (the log's Hide this column on Run's head, its text in `disabled`): egui fades nothing ("Colour", contrast) |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available; a control its own rule had switched off stays as not available, since the fit does not use it (`widgets::available_ui`); the junction chain's lines in rule, its numbers and places in `disabled` |
 | Icon button | One look (`widgets::icon_button`, which the ones here and the icon toggle call): 26 square, the glyph in ink, raised under the pointer, `selected` pressed and while the popover or menu it opens is open; not available, the glyph in `disabled` and no fill. Always with a tooltip, and named for a screen reader. `flat_icon_button` is named by its tooltip; `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and says in its tooltip why it is not available; `popover_icon_button` is the message log's, with room for its count, and Mixing's Add airfoil |
 | Round button | `widgets::round_icon_button`: a 26 circle that floats beside a list's cells (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
 | Tool of a block | `widgets::copy_button`: an icon button at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy the clipboard took; not available, its tooltip says why |
-| Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab, hanging below the line of the row's other texts |
-| Report facts | `report.rs`: a group's section head, then label (Base pencil, 112 wide; under the convergence chart as wide as the two labels, so its choices fit their cells in the narrowest column) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it; a fact with a caution (Runs back) is such a value and says the caution on hover of its label and value. A block head (a junction's: "Junction at the nose, fitted G3", of a stored mix "Junction at the nose, C3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover; of its four values the jump that contradicts its continuity (in curvature, or in curvature slope) is such a value, the others in ink. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |
-| Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer; dragged by the primary button alone. Right of the left column, left of the report column, between the sheet and the log and above the trace, each drawn after what it borders so its grab wins |
-| Progress | `widgets::progress_bar`: a raised track filled in ink, read by a screen reader with the percentage beside it. Align, which cannot be cancelled, has none: the frame of the choice shows the busy pointer and the next one aligns |
+| Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline with rounded ends under the current tab, hanging below the line of the row's other texts and sliding from the tab chosen before |
+| Report facts | `report.rs`: a group's section head (folding and unfolding in the Transitions time, `widgets::folded`), then label (Base pencil, 112 wide; under the convergence chart as wide as the two labels, so its choices fit their cells in the narrowest column) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it; a fact with a caution (Runs back) is such a value and says the caution on hover of its label and value. A block head (a junction's: "Junction at the nose, fitted G3", of a stored mix "Junction at the nose, C3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover; of its four values the jump that contradicts its continuity (in curvature, or in curvature slope) is such a value, the others in ink. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |
+| Draggable gap | `widgets::drag_rule`: the 8-point gap between sheets (left of the report column, between the sheet and the log or Mixes table), or a 6-point grab along a bordering edge (right of the left column, above the trace), with the resize cursor; invisible at rest, a 2-point line in the edge grey fading in at its middle (short of the sheets' corners) only under the pointer or while dragged by the primary button alone, each drawn after what it borders so its grab wins |
+| Progress | `widgets::progress_bar`: a rounded raised track filled in ink (`CONTROL_RADIUS`), read by a screen reader with the percentage beside it. Align, which cannot be cancelled, has none: the frame of the choice shows the busy pointer and the next one aligns |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
 | Radar chart | `radar::RadarChart`, the Mixing view's weights: a spoke an airfoil (as many as the mix holds; a label that would meet one placed before it is left out, the one under the pointer or lit from its row placed first, then that of the handle with the keys, then the heaviest first; a name over or under the disc has 72 at least, so none is only an ellipsis), spoke 0 at the top and the others clockwise, the disc and its labels centred as a whole in the chart's rect (with an odd number of spokes none points down, so the disc stands lower than the rect's middle), warped radially (`r = w^p`, `p = ln 2 / ln n`, so the equal share stands at half the radius; two spokes are not warped, `p = 1`). On the frame (the mix column), back to front: the weight polygon's tone in `sheet`, opaque (the sheet's tone shows on the frame in light and dark, where `band` was nearly lost in dark) (its edges straight in the weights and drawn warped); inside the polygon its mesh in `grid`, thin: the polygon shrunk towards the centre handle to 0.25, 0.5 and 0.75 and the lines from the handle to the corners, each straight in the weights and drawn warped, cut to the polygon (`radar::mesh`); the rings at 0.05, 0.25, 0.5 and 1, warped as the edges are (for two spokes circles at 0.25, 0.5, 0.75 and 1), and the spokes, all thin in `rule` and never dashed: they are the chart's scale, so they are stronger than the mesh, which stands for no value; the outline in ink, `Line::Medium`; the rings' values in Micro pencil, each centred on its own ring, along the top spoke, on a halo in the colour of its ground (the outer ring, the tips, none; a value that would meet another ring, the value outside it or the middle, or come nearer the weight polygon's outline or a handle than the spokes' labels come to one another, left out; where that leaves none, they stand along the next direction with room for one: the other spokes clockwise, then halfway between two; in a small disc where no direction has room, the outermost value stands alone, off the handles, its halo covering as few lines as it can); at each spoke's end, beyond it by the label gap, its name in Base ink (cut with an ellipsis to its room, whole on hover) over its weight in Base pencil, three decimals. A weight's handle is an ink dot with a sheet rim (`size::RADAR_HANDLE`, 10), dragged along its spoke, the unlocked others giving way in the proportions they had when it began to move (so back where it began, after the rim too, it gives them back); a locked weight's is 0.6 of it in pencil and not taken (why, on hover, in the caller's words). The centre handle is the weights' centroid `(1/n) sum w_i d_i`, the average of the corners, warped (so all the weight on one spoke puts it at half the radius): a ring (`RADAR_CENTRE`, 12; sheet fill, ink 1.5), dragged to move the mix, which takes the weights whose centroid is there, within what the locked leave, nearest one rest (a place out of reach, the nearest it reaches): the weights last set otherwise, or equal ones where they lead to the same. So its place alone says the weights, whatever way it came, and back in its old place it gives the old weights back (`radar::move_centre`). Only the primary button takes a handle. A press on a spoke's track, off its handle, takes the handle there, also a tap that is over within a frame; handles lying on one another (weights at 0 all stand in the middle) are told apart by the way the pointer first moves. Under the pointer (or the caller's `highlight`, its row's) or with the keys a handle is `ink_hover` and its spoke `edge`, the centre raised; a locked weight's spoke is lit too, and its row with it. The cursor is grab, grabbing while held, move on the centre, and the arrow where nothing moves. A handle's tooltip opens beside the handle and is its description for a screen reader; a track's and a cut name's open at the pointer. Each handle is a Tab stop and a slider for a screen reader, its square (`RADAR_HIT`, 20) taking the pointer and showing the keys by `widgets::focus_border` (a press on a handle or its track gives them to it, and the window's keys still work, as from the profile): arrows 0.01, Page Up and Down 0.1, Home and End to the ends; the centre's arrows move it a hundredth of the radius on the screen, Page Up and Down a tenth up and down, Home gives equal weights. The handles are no buttons, so not 26 tall. The weight math is pure functions in `radar.rs`: every weight at or above 0, their sum 1 to rounding, and the lock rule leaves at least two weights unlocked. With fewer than two spokes it draws the scale of two (its rings, their values and a line up and down) with one grey point that does not move: with none in the middle, with one at the top spoke's tip under its name and 1.000. Every text is the caller's (`RadarTexts`) |
-| Table | no grid lines; rows 22 (the log's) banded in threes (the Points tab counts them from the first row of each of its tables); the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case. The small tables of the load window (`plain_table.rs`: the files, the mistakes) have a head of 26 on the frame in Base ink, which the Points tab's tables share, and a rule round them. Up, Down, Page Up, Page Down, Home and End select a row, and the row with the keys is the table's one Tab stop (its check boxes are their own). In the Points tab's table they keep the columns selected, Left and Right go by cells, Shift extends the selection and Space or Enter takes the whole row; its row with the keys shows the border over the fill |
+| Table | no grid lines; rows 22 (the log's) banded in threes (the Points tab counts them from the first row of each of its tables); row fills (bands, `hover`, `selected`) are blocks 4 in from the sides (`ROW_INSET`) with 6-point corners, neighbouring rows of one colour drawn as one block (`widgets::row_blocks`, `row_ground`); numbers right-aligned; captions in sentence case. The small tables of the load window (`plain_table.rs`: the files, the mistakes) have a head of 26 on the sheet over a 1-point rule in Base ink, which the Points tab's tables share, and a 1-point rule border with 10-point corners (`MENU_RADIUS`). Up, Down, Page Up, Page Down, Home and End select a row, and the row with the keys is the table's one Tab stop (its check boxes are their own). In the Points tab's table they keep the columns selected, Left and Right go by cells, Shift extends the selection and Space or Enter takes the whole row; its row with the keys shows the focus border round its ground |
 | Dialog | `dialogs.rs`, one kit (section "Dialogs" below): a sentence, a form with 112-wide labels, the buttons right-aligned, default first |
 
 **Values are labels of the toolkit's**, never painted text, so they can be
@@ -1958,9 +2033,9 @@ Every dialog is built from one kit:
   (Save project as); only that to Cancel fitting's question acts at
   once, as it opens nothing. Until then the main window takes no input and lies
   under the scrim. In the browser, and under test, a dialog is an
-  `egui::Modal` over the scrim: the sheet, a rule border, radius 6, the
-  level-2 shadow, its title as the first line (Title Bold, left), 8 above
-  the body. A click on the scrim does nothing.
+  `egui::Modal` over the scrim: the sheet, a rule border, radius 14
+  (`DIALOG_RADIUS`), the level-2 shadow, its title as the first line
+  (Title Bold, left), 8 above the body. A click on the scrim does nothing.
 - **Placed once.** A dialog is centred as it opens; from then on its top
   stays where it is, or where the user dragged it, and it grows or shrinks
   downward as its content changes, so nothing moves under the caret or the
@@ -2032,13 +2107,13 @@ Every dialog is built from one kit:
 | New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the profile in the log's thin ink line, true to scale and as large as fits in 280 x 60, with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
 | Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Chord (of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | the curve written with its run, as Export CAD names it, Points per side with its total, then the file dialog (Choose file...) |
-| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral, Language), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); a reset icon with nothing to reset says so ("The grays are neutral", "These are the default times"); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0; the pointer within 4 of the middle gives neutral |
+| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral, Language), Motion (Scrolling, Zooming, Transitions, the reset icon Default), Runs (Profiles); a reset icon with nothing to reset says so ("The grays are neutral", "These are the default times"); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0; the pointer within 4 of the middle gives neutral |
 | Questions | 380, or as wide as the row of buttons needs (also the two below) | the sentence and destructive buttons that name their object |
 | Save splines | 380 | asked once where spline files of the selected runs are in the folder already: "2 of the 12 spline files are already in C:\splines. Replace them, or skip them and save the others?"; Replace 2 files (destructive), Skip existing (the default, which Enter presses), Cancel; where all the files are there Replace and Cancel only, Cancel the default |
 | Cancel fitting, Cancel sweep, Cancel search | 380 | Cancel (the busy button, Esc, Fit > Cancel) of a job of several fits: how far it is and what cancelling keeps ("12 of 1,600 airfoils are fitted. Cancelling stops the rest; the runs fitted so far are kept.", with a sweep on its runs: "40 of 36,000 runs ..."; before the first is kept "None of the 1,600 airfoils is fitted yet. Cancelling stops the job."), its count following the job; the title's action (not destructive: what was fitted stays), then Keep fitting, the default, which Enter and Esc press, so a second Esc does not end the job. The job goes on behind it; its end closes it. A single fit is not asked about |
 | Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read alone (opened, dropped, pasted) waits here, several read together in Open airfoils below: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves: at least what its axis labels, its title and three ticks need, `plots::chart_height`, and at most 280; the table of mistakes gives up rows for it first, down to three; x/c and y/c only at unit chord and level), Points with the one checkbox "Align to data" (the user's last choice, off at first) and a note on the chord that shows ("The chord is 250 long and level."); Load, Cancel. The checkbox takes the keys first; Enter on a checkbox loads |
-| Open airfoils (the load window for several files) | 876 | several files opened together (Open, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the frame in Base ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview, the note on its chord), or why it was not read ("No coordinates in c.dat: ... This file is not loaded."); under both, Micro in pencil, how many files have mistakes and how many were not read ("3 files have mistakes, 1 was not read"), where any, then Points with one checkbox for all files, "Align all airfoils to data"; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
-| Mistakes in the airfoil | 640 | the load window where the reader found mistakes: the file (or the pasted airfoil) as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base ink, a rule round it; its keys are those of the list of files, and Space checks and clears the row's box) above the preview, which crosses out the points the checked corrections remove (crosses in alert) and rings the mistakes left in (in grey); Load corrected, Load as read, Cancel |
+| Open airfoils (the load window for several files) | 876 | several files opened together (Open, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the sheet over a rule in Base ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule border with 10-point corners round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview, the note on its chord), or why it was not read ("No coordinates in c.dat: ... This file is not loaded."); under both, Micro in pencil, how many files have mistakes and how many were not read ("3 files have mistakes, 1 was not read"), where any, then Points with one checkbox for all files, "Align all airfoils to data"; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
+| Mistakes in the airfoil | 640 | the load window where the reader found mistakes: the file (or the pasted airfoil) as subject, the table (x and y right-aligned with the file's decimals, the head on the sheet over a rule in Base ink, a rule border with 10-point corners round it; its keys are those of the list of files, and Space checks and clears the row's box) above the preview (framed with 10-point corners), which crosses out the points the checked corrections remove (crosses in alert) and rings the mistakes left in (in grey); Load corrected, Load as read, Cancel |
 | Open and save (Open project, Save project, Opening airfoils, Save splines) | 380 | work on files that takes over a second, one dialog (`Dialog::Working`) for all of it (`actions::FileWork`, begun with `App::begin_work`): shown where its first 100 ms neither finished it nor did a tenth of it (else what is left is done at once). What it is doing, a long file name cut in the middle and a folder's path from the left ("Long text" above) ("Reading library.splineairfoil", "Writing library.splineairfoil", "Reading 12,407 files", "Writing 12,407 spline files to C:\splines"), a bar with its percentage (99% at most until done), what Cancel leaves ("Cancel leaves library.splineairfoil as it was.", "Cancel leaves the project as it was.", "Cancel keeps the files written so far."), Cancel (Esc). The window is drawn meanwhile and the bar moves ten times a second: airfoil files are read and spline files written by threads on the desktop, the rest a slice of 100 ms a frame. Behind it the main window takes no input, as behind any modal dialog, so nothing starts twice; the status line says what goes on ("Opening library.splineairfoil", "Opening 12,407 files", "Saving 12,407 splines to C:\splines") and then how it ended. Airfoil files, read, go on to Open airfoils, which opens anew in their place; Cancel there loads none ("Cancelled: the airfoils were not loaded") |
 | Update (the desktop) | 560 | what changed, "This release has no file for this computer." where it has none, the download with its bar; a failure inside it with Try again and Open the release page |
 | About | 440 | the version (copied by the icon at the right, centred on the version line; its tooltip says what it copies), the one line, the licence, the source, the fonts and their licence |
@@ -2100,7 +2175,7 @@ sources.
 2. Check it in light and dark, cool and warm (Edit > Preferences), and that it
    follows a switch while the window is open.
 3. A new widget look is a function in `widgets.rs` drawn from the palette,
-   26 tall.
+   26 tall, using the theme's radii and `motion.rs` for any transition.
 4. Drawing in a plot? Decide what the item is (product, construction,
    data, reference, limit) and give it its line from the grammar and its
    token.
@@ -2121,7 +2196,8 @@ sources.
    once (the settings column while a fit runs,
    `the_settings_column_stays_readable_while_a_fit_runs`; a submenu's
    entries; egui's own dropdowns and buttons) and a dim button in a live
-   one's place, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
+   one's place, the tabular digits, the settings grid, and the
+   transitions (`motion_tests.rs`). They can save screenshots of each step (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
 
 The licence of B612 travels with every copy: beside the app in the
 packages, and in the app itself (Help > About, Show the license), so a

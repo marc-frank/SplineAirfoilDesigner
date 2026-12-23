@@ -31,6 +31,8 @@ pub(crate) fn window(builder: egui_kittest::HarnessBuilder<App>) -> Harness<'sta
     builder.renderer(renderer()).build_eframe(|cc| {
         let mut app = App::new(cc);
         app.file_slice = FILE_WORK;
+        // What a test asks for is there in the next frame.
+        app.transition_ms = 0;
         app
     })
 }
@@ -625,7 +627,7 @@ fn a_header_s_filter_glyph_shades_under_the_pointer() {
     let (shaded, button) = hover(&mut h, section.right() - 9.0).expect("over the glyph");
     assert_eq!(shaded, column);
     // The box is the part of the section a click opens the drop-down from.
-    assert!(section.contains_rect(button) && (button.right() - section.right()).abs() < 0.5 && (button.width() - 18.0).abs() < 0.5, "{button:?} in {section:?}");
+    assert!(section.contains_rect(button) && (section.right() - button.right() - crate::theme::size::TRACK_INSET).abs() < 0.5 && (button.width() - 18.0).abs() < 0.5, "{button:?} in {section:?}");
     shot(&mut h, "x_header_glyph_hover");
     assert_eq!(hover(&mut h, section.right() - 30.0), None, "back over the name");
     // Open, the box stays while the pointer is elsewhere.
@@ -7333,7 +7335,7 @@ fn airfoil_rows_and_junctions_on_screen() {
             let mut h = harness_of(w, ht);
             let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
             h.state_mut().set_theme(Some(mode), Some(0));
-            h.state_mut().set_motion(0, 0);
+            h.state_mut().set_motion([0, 0, 0]);
             h.run_steps(2);
             h
         };
@@ -10259,7 +10261,7 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
 
 /// The frame follows the window (design language, The frame): the report column
 /// stands beside the profile where it leaves the profile 640 wide (a window of
-/// 1262 and more: 342 + 280 + 640, its 1-point rule its own), 320 wide from
+/// 1278 and more: 342 + 640 + 280 and a gap of 8 beside each), 320 wide from
 /// 1440 and 280 below; narrower, its tabs fold into the sheet's title row. The
 /// log takes about 48 % of the body in whole rows of 22. Down to the minimum
 /// window every region has room.
@@ -10267,12 +10269,12 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
 fn the_frame_follows_the_window() {
     // (window, report column width or folded, log height, sheet height)
     let cases: [([f32; 2], Option<f32>, f32, f32); 6] = [
-        ([1500.0, 950.0], Some(320.0), 424.0, 469.0),
-        ([1366.0, 768.0], Some(280.0), 336.0, 375.0),
-        ([1262.0, 768.0], Some(280.0), 336.0, 375.0),
-        ([1261.0, 768.0], None, 336.0, 375.0),
-        ([911.0, 512.0], None, 204.0, 251.0),
-        ([880.0, 420.0], None, 160.0, 203.0),
+        ([1500.0, 950.0], Some(320.0), 424.0, 462.0),
+        ([1366.0, 768.0], Some(280.0), 336.0, 368.0),
+        ([1278.0, 768.0], Some(280.0), 336.0, 368.0),
+        ([1277.0, 768.0], None, 336.0, 368.0),
+        ([911.0, 512.0], None, 204.0, 244.0),
+        ([880.0, 420.0], None, 160.0, 196.0),
     ];
     for ([w, ht], column, log, sheet) in cases {
         let mut h = harness_of(w, ht);
@@ -10285,9 +10287,9 @@ fn the_frame_follows_the_window() {
         assert_eq!(r.title.height(), 30.0);
         assert_eq!(r.legend.height(), 30.0);
         assert!(r.profile.height() > 100.0 && r.profile.width() >= if column.is_some() { 640.0 } else { 500.0 }, "{:?} at {w}", r.profile);
-        // The profile and the column share the sheet's width, the rule in the column.
+        // The profile and the column share the width, a gap between them.
         if let Some(c) = r.report {
-            assert_eq!(r.profile.width() + c.width(), r.sheet.width(), "at {w}");
+            assert_eq!(r.profile.width() + crate::theme::size::SHEET_GAP + c.width(), r.sheet.width(), "at {w}");
         }
         // Folded, Report and Points are tabs of the title row.
         let tabs = rects_of(&h, "Report").into_iter().filter(|t| r.title.contains(t.center())).count();
@@ -11406,7 +11408,7 @@ fn only_the_primary_button_drags() {
     }
 }
 
-/// The rule between the sheet and the log is dragged: the log follows the
+/// The gap between the sheet and the log is dragged: the log follows the
 /// pointer and keeps its height for the next session; a double-click puts
 /// the default back. Hidden, the log gives the sheet the whole body and the
 /// status line has the button that shows it again.
@@ -11418,7 +11420,7 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     h.run_steps(3);
     let rule = h.state().regions.rule.unwrap();
     let log = h.state().regions.log.unwrap().height();
-    assert_eq!((rule.height(), log), (1.0, 424.0));
+    assert_eq!((rule.height(), log), (crate::theme::size::SHEET_GAP, 424.0));
     let x = rule.center().x;
     drag(&mut h, egui::pos2(x, rule.center().y), egui::pos2(x, rule.center().y - 100.0));
     h.run_steps(2);
@@ -11458,7 +11460,7 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     assert_eq!(h.state().regions.log.unwrap().height(), log);
 }
 
-/// The report column's left edge is dragged: the column follows the
+/// The gap beside the report column is dragged: the column follows the
 /// pointer, the profile gives or takes the room, and the width is kept for
 /// the next session. It stays within 240 and 480 and leaves the profile
 /// 640; a double-click puts the default back.
@@ -11469,7 +11471,7 @@ fn the_report_columns_edge_is_dragged() {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
     let report = |h: &Harness<'static, App>| h.state().regions.report.expect("the report column");
-    let edge = |h: &Harness<'static, App>| egui::pos2(report(h).left() + 0.5, report(h).center().y);
+    let edge = |h: &Harness<'static, App>| egui::pos2(report(h).left() - size::SHEET_GAP / 2.0, report(h).center().y);
     let kept = |h: &Harness<'static, App>| h.state().store.float("panels/report_width", 0.0) as f32;
     let drag_to = |h: &mut Harness<'static, App>, x: f32| {
         let from = edge(h);
@@ -11479,9 +11481,9 @@ fn the_report_columns_edge_is_dragged() {
     assert_eq!(report(&h).width(), size::REPORT_WIDE);
     let (right, profile) = (report(&h).right(), h.state().regions.profile.width());
     for wider in [60.0, -20.0] {
-        let x = right - size::REPORT_WIDE - wider;
+        let x = right - size::REPORT_WIDE - wider - size::SHEET_GAP / 2.0;
         drag_to(&mut h, x);
-        assert_eq!((report(&h).left(), report(&h).right()), (x, right), "the edge is under the pointer");
+        assert_eq!((edge(&h).x, report(&h).right()), (x, right), "the middle of the gap is under the pointer");
         assert_eq!(h.state().regions.profile.width(), profile - wider, "the profile gives the room");
         assert_eq!(kept(&h), size::REPORT_WIDE + wider);
     }
@@ -11500,7 +11502,7 @@ fn the_report_columns_edge_is_dragged() {
     h.set_size(egui::vec2(1366.0, 768.0));
     h.run_steps(3);
     drag_to(&mut h, 0.0);
-    let room = h.state().regions.sheet.width() - size::PROFILE_MIN_WIDTH;
+    let room = h.state().regions.sheet.width() - size::PROFILE_MIN_WIDTH - size::SHEET_GAP;
     assert!(room < size::REPORT_MAX);
     assert_eq!((report(&h).width(), kept(&h), h.state().regions.profile.width()), (room, room, size::PROFILE_MIN_WIDTH));
 }
@@ -11514,14 +11516,14 @@ fn a_wide_report_column_narrows_before_it_folds() {
     h.state_mut().report_width = Some(480.0);
     h.run_steps(3);
     assert_eq!(h.state().regions.report.map(|c| c.width()), Some(480.0));
-    // 1366: a sheet of 1024 leaves 384 beside a profile of 640.
+    // 1366: a body of 1016 leaves 368 beside a profile of 640 and the gap.
     h.set_size(egui::vec2(1366.0, 768.0));
     h.run_steps(3);
     let r = h.state().regions;
-    assert_eq!(r.report.map(|c| c.width()), Some(r.sheet.width() - 640.0));
+    assert_eq!(r.report.map(|c| c.width()), Some(r.sheet.width() - 640.0 - crate::theme::size::SHEET_GAP));
     assert_eq!(r.profile.width(), 640.0);
-    // Below 1262 it folds, as the default would.
-    h.set_size(egui::vec2(1261.0, 768.0));
+    // Below 1278 it folds, as the default would.
+    h.set_size(egui::vec2(1277.0, 768.0));
     h.run_steps(3);
     assert!(h.state().regions.report.is_none());
     // A column narrowed to 240 shows where 240 leaves the profile 640.
@@ -12707,13 +12709,12 @@ pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) {
 
 /// The trace (design language, The trace) stands under the legend strip,
 /// exactly as wide as the profile, its plot areas on the profile's gutters (44
-/// and 8): two channels of 64 at 1500 x 950 with a profile of 253, of 52 at
-/// 1366 x 768 with 183, of 48 in a maximized 1366 x 768 window (a sheet of
-/// 342). At 911 x 512 one channel and its axis row do not fit under the
+/// and 8): two channels of 64 at 1500 x 950 with a profile of 244, of 52 at
+/// 1366 x 768 with 174, of 48 in a maximized 1366 x 768 window. At 911 x 512 one channel and its axis row do not fit under the
 /// profile, so it is a tab of the title row.
 #[test]
 fn the_trace_sits_under_the_profile() {
-    for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 251.0), (1366.0, 768.0, 52.0, 181.0), (1366.0, 689.0, 48.0, 154.0)] {
+    for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 244.0), (1366.0, 768.0, 52.0, 174.0), (1366.0, 689.0, 48.0, 147.0)] {
         let mut h = harness_of(w, ht);
         h.state_mut().new_naca_airfoil("2412", 61, true);
         h.run_steps(3);
@@ -12823,7 +12824,7 @@ fn the_trace_draws_a_fit() {
 #[test]
 fn the_trace_follows_the_pointer() {
     let mut h = traced(1500.0, 950.0, false, 61);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(2);
     let d = h.state().trace.drawn.clone();
     let (_, _, area) = d.channels[0];
@@ -13066,7 +13067,7 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
         shot(&mut h, &format!("side_names_{code}_fitted"));
         // Zoomed into the upper side's first stretch, its x/c 0.5 out of
         // view to the right: the name as far right as Whole outline leaves.
-        h.state_mut().set_motion(0, 0);
+        h.state_mut().set_motion([0, 0, 0]);
         let (_, _, area) = h.state().trace.drawn.channels[0];
         let at = egui::pos2(area.left() + 4.0, area.center().y);
         for _ in 0..3 {
@@ -13131,7 +13132,7 @@ fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zoo
     assert!((centre("Nose") - zero).abs() < 1.0, "Nose at {}, 0 at {zero}", centre("Nose"));
     shot(&mut h, "side_names_4424_cw");
     // Zoomed in and out about several places of the axis.
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     let (_, _, area) = h.state().trace.drawn.channels[0];
     let mut zoomed_names = 0;
     for share in [0.02, 0.3, 0.5, 0.55, 0.8, 0.98] {
@@ -13417,7 +13418,7 @@ fn view_trace_chooses_the_channels() {
     h.state_mut().trace.set(Channel::Deviation, true);
     h.state_mut().trace.set(Channel::Curvature, true);
     let body = h.state().regions.body;
-    h.state_mut().log_height = Some(body.height() - 300.0 - 1.0);
+    h.state_mut().log_height = Some(body.height() - 300.0 - crate::theme::size::SHEET_GAP);
     h.run_steps(3);
     assert_eq!(h.state().regions.sheet.height(), 300.0);
     assert_eq!(h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature]);
@@ -15797,9 +15798,10 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
 }
 
 /// The rectangles the last frame stroked: where, how thick, in what colour.
+/// Without the frame round a sheet, a stroke that covers its corners.
 pub(crate) fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
     let stroke = |(shape, _)| match shape {
-        &egui::Shape::Rect(ref r) if r.stroke.width > 0.0 => Some((r.rect, r.stroke.width, r.stroke.color)),
+        &egui::Shape::Rect(ref r) if r.stroke.width > 0.0 && r.stroke.color != h.state().palette.frame => Some((r.rect, r.stroke.width, r.stroke.color)),
         _ => None,
     };
     leaves(&h.output().shapes).into_iter().filter_map(stroke).collect()
@@ -16971,7 +16973,7 @@ fn the_chart_shows_the_sweep_plan() {
 #[test]
 fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     let mut h = traced(1500.0, 950.0, false, 61);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().set_report_tab(1);
     h.state_mut().set_point_kind(0);
     h.run_steps(3);
@@ -17155,7 +17157,7 @@ fn a_tap_selects_a_point_without_hover() {
 #[test]
 fn point_selection_goes_between_all_three_views() {
     let mut h = traced(1500.0, 950.0, false, 41);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().set_report_tab(1);
     h.state_mut().set_point_kind(0);
     h.run_steps(3);
@@ -17458,7 +17460,7 @@ fn a_click_on_the_worst_point_zooms_to_it() {
     h.run_steps(2);
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     assert_eq!(h.state().status, "There is no worst point: open an airfoil (Ctrl+O) and fit it");
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
@@ -17635,7 +17637,7 @@ fn the_fit_area_grows_with_its_plan_line_at_once() {
 fn attention_and_comparison_in_a_library() {
     shots_folder();
     let (mut h, _dir) = library_harness();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(2);
     key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
     h.run_steps(4);
@@ -17678,7 +17680,7 @@ fn attention_and_comparison_in_a_library() {
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn the_airfoil_rows_of_a_library() {
     let (mut h, _dir) = library_harness();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     let t = std::time::Instant::now();
     let built = h.state().build_rows();
     println!("Rows of {} airfoils built in {:.1} ms", built.rows.len(), t.elapsed().as_secs_f64() * 1000.0);
@@ -17716,7 +17718,7 @@ fn fitted(count: usize) -> Harness<'static, App> {
 #[test]
 fn a_narrow_trace_keeps_its_worst_point_tag() {
     let mut h = fitted(12);
-    for (w, ht, zoom) in [(540.0, 1400.0, 1.0), (400.0, 2000.0, 1.0), (1100.0, 1800.0, 2.0), (1500.0, 950.0, 3.0)] {
+    for (w, ht, zoom) in [(548.0, 1400.0, 1.0), (408.0, 2000.0, 1.0), (1116.0, 1800.0, 2.0), (1524.0, 950.0, 3.0)] {
         // The frame that takes a new zoom sets the window's size itself.
         h.ctx.set_zoom_factor(zoom);
         h.run_steps(1);
@@ -17727,10 +17729,10 @@ fn a_narrow_trace_keeps_its_worst_point_tag() {
         let drawn = &h.state().trace.drawn;
         let (tag, text) = (drawn.worst_tag.expect("the tag"), drawn.worst.clone().unwrap());
         assert!(painted_texts(&h).contains(&text), "{text:?} at {w} x {ht}, zoom {zoom}");
-        // At 400 the trace has less room than the tag is wide.
-        assert_eq!(trace.width() < tag.width(), w == 400.0, "{tag:?} {trace:?}");
+        // At 408 the trace has less room than the tag is wide.
+        assert_eq!(trace.width() < tag.width(), w == 408.0, "{tag:?} {trace:?}");
         assert!(tag.top() >= trace.top() && tag.bottom() <= trace.bottom() && tag.right() <= trace.right(), "{tag:?} in {trace:?}");
-        assert!(tag.left() >= trace.left() || w == 400.0, "{tag:?} in {trace:?}");
+        assert!(tag.left() >= trace.left() || w == 408.0, "{tag:?} in {trace:?}");
     }
 }
 
@@ -18587,7 +18589,7 @@ fn a_dialogs_choices_are_written_once() {
 fn the_window_with_a_library() {
     shots_folder();
     let (mut h, _dir) = library_harness();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     for (mode, name) in [(crate::theme::ThemeMode::Light, "light"), (crate::theme::ThemeMode::Dark, "dark")] {
         h.set_size(egui::vec2(1500.0, 950.0));
         h.state_mut().set_theme(Some(mode), Some(0));
@@ -18955,7 +18957,7 @@ fn every_tab_stop_of_the_window_shows_the_keys() {
             assert!(at.bottom() <= report.bottom() + 0.5 && at.top() >= report.top(), "{id:?} at {at:?} out of view in the report column {report:?}");
         }
         let near = at.expand2(egui::vec2(crate::theme::size::CELL_PADDING + 0.5, crate::theme::size::CONTROL_HEIGHT / 2.0));
-        let shown: Vec<_> = now.iter().filter(|m| !before.contains(m) || (Some(m.0) == last && m.0 == at)).collect();
+        let shown: Vec<_> = now.iter().filter(|m| !before.contains(m) || (last == Some(at) && at.contains_rect(m.0))).collect();
         assert!(
             shown.iter().any(|(r, width, color)| *width == 1.0 && (*color == edge || *color == ink) && near.intersects(*r)),
             "the stop {id:?} at {at:?} shows no border of its own with the keys: {shown:?}"
@@ -19726,7 +19728,7 @@ fn readme_media() {
         let mut h = harness_of(1500.0, 950.0);
         let app = h.state_mut();
         app.set_theme(Some(mode), Some(0));
-        app.set_motion(0, 0);
+        app.set_motion([0, 0, 0]);
         app.report_width = Some(320.0);
         app.log_height = Some(size::LOG_FIXED + 4.0 * size::ROW_HEIGHT);
         app.set_trace_folded(false);
@@ -19925,7 +19927,7 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         let name = |what: &str| format!("{what} {tag}");
         let (mut h, ids) = library_of_60();
         h.state_mut().set_theme(Some(mode), Some(0));
-        h.state_mut().set_motion(0, 0);
+        h.state_mut().set_motion([0, 0, 0]);
         h.set_size(egui::vec2(1500.0, 560.0));
         let run = h.state().projects.runs()[0].number;
         h.state_mut().select_run(Row::Run(run));
@@ -21151,7 +21153,8 @@ fn the_points_table_is_banded_as_the_others() {
             // (The first point of a section may read as another's: the same place in both.)
             for rect in rects_of(&h, &row.join(" ")).into_iter().filter(|r| shown.contains_rect(*r)) {
                 assert!((rect.height() - crate::theme::size::ROW_HEIGHT).abs() < 0.5, "{rect:?}");
-                let banded = fills.iter().any(|(r, c)| *c == band && (r.center() - rect.center()).length() < 0.5);
+                // Three rows are one block, in from the sides.
+                let banded = fills.iter().any(|(r, c)| *c == band && r.contains(rect.center()));
                 assert_eq!(banded, (k / 3) % 2 == 1, "row {k} of its table");
                 seen += 1;
             }
@@ -21367,7 +21370,7 @@ fn the_invitation_of_an_empty_mix_keeps_nothing_of_the_mix_before() {
 #[test]
 fn the_zoomed_trace_follows_a_point_stepped_with_the_keys() {
     let mut h = traced(1500.0, 950.0, false, 61);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(2);
     let id = h.state().trace.drawn.id.unwrap();
     h.ctx.memory_mut(|m| m.request_focus(id));
@@ -21999,7 +22002,7 @@ fn a_search_missed_by_its_run_back_names_it() {
 #[test]
 fn a_zoom_under_a_notice_is_as_wide_as_without_it() {
     let mut h = harness();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().new_naca_airfoil("2412", 41, true);
     {
         let app = h.state_mut();
@@ -22927,7 +22930,7 @@ fn compared_dashes(h: &Harness<'static, App>, k: usize) -> Vec<[egui::Pos2; 2]> 
 #[test]
 fn a_compared_run_leaves_the_deviation_channel_where_it_leaves_the_scale() {
     let mut h = harness();
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().new_naca_airfoil("2412", 61, true);
     h.run_steps(2);
     for count in [6, 16] {
@@ -22969,7 +22972,7 @@ fn z_zooms_the_trace_to_a_worst_point_near_a_thin_trailing_edge() {
         let whole = points[k];
         points[k].y += if lower { -0.002 } else { 0.002 };
         let mut h = harness();
-        h.state_mut().set_motion(0, 0);
+        h.state_mut().set_motion([0, 0, 0]);
         assert!(h.state_mut().set_airfoil(outline(points.clone(), "", "thin", 6), "", Loading::plain(Origin::Loaded)));
         h.run_steps(2);
         h.state_mut().on_fit();
@@ -23037,7 +23040,7 @@ fn the_traces_axis_rule_leaves_the_curvature_scale_clear() {
 #[test]
 fn no_label_of_the_traces_axis_is_left_out_that_has_room() {
     let mut h = harness_of(1500.0, 950.0);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     fit_new_naca(&mut h, "2412", 61);
     let gap = crate::theme::size::TRACE_LABEL_GAP;
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (1200.0, 900.0)] {
@@ -23074,7 +23077,7 @@ fn no_label_of_the_traces_axis_is_left_out_that_has_room() {
 #[test]
 fn a_zoomed_trace_keeps_numbers_on_its_axes() {
     let mut h = harness_of(1500.0, 950.0);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().new_naca_airfoil("4424", 61, true);
     h.run_steps(2);
     let listed = ["0", "0.002", "0.01", "0.02", "0.05", "0.1", "0.2", "0.4", "0.6", "0.8", "1"];
@@ -23157,7 +23160,7 @@ fn title_lines_are_clear(h: &Harness<'static, App>, when: &str) {
 #[test]
 fn a_junctions_chip_leaves_the_title_line_readable() {
     let mut h = traced(1500.0, 950.0, false, 61);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.state_mut().probe.pin = Some((61, None));
     h.run_steps(3);
     // The junction, at the nose: in the whole outline, at the left end of
@@ -23194,7 +23197,7 @@ fn a_junctions_chip_leaves_the_title_line_readable() {
 #[test]
 fn the_probes_readout_covers_no_stem() {
     let mut h = traced(1500.0, 950.0, false, 41);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(2);
     for i in (0..81).step_by(8) {
         h.state_mut().probe.pin = Some((i, None));
@@ -23387,7 +23390,7 @@ fn the_tabs_ctrl_r_and_z_bring_the_sheet_into_view() {
         assert!(!h.state().store.bool("panels/sheet_folded", true), "{what}: kept");
     };
     let mut h = traced(1500.0, 950.0, false, 61);
-    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_motion([0, 0, 0]);
     h.run_steps(2);
     // Ctrl+R, the report column beside the profile.
     fold(&mut h);

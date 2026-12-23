@@ -260,6 +260,7 @@ dialogs-prefs-warm-by = Warm { $amount }
 dialogs-prefs-motion = Motion
 dialogs-prefs-scroll-ms-tip = Smooth-scroll glide duration in lists, tables, and panels; Off jumps immediately
 dialogs-prefs-zoom-ms-tip = Smooth-zoom glide duration on plots; Off jumps immediately
+dialogs-prefs-transition-ms-tip = Transition duration for menus, panels, selections, and curves; Off applies changes immediately
 dialogs-prefs-profiles = Profiles
 dialogs-prefs-profiles-show = Show each airfoil's outline in the log
 

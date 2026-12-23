@@ -16,7 +16,7 @@ use crate::grid::Grid;
 use crate::i18n;
 use crate::runs::{compare, row, Cell, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Palette};
-use crate::widgets::{self};
+use crate::widgets;
 
 /// The project of the window.
 #[derive(Default)]
@@ -779,6 +779,8 @@ pub struct ExplorerState {
     /// (a closed row holds several): the round button at the foot counts
     /// them.
     pub(crate) unseen: std::collections::BTreeMap<Row, usize>,
+    /// The run that came last while its project was in the log.
+    pub(crate) arrived: Option<Row>,
     /// Following the runs a job of several fits adds (`log::Follow`).
     pub(crate) follow: crate::log::Follow,
 }
@@ -820,6 +822,7 @@ impl ExplorerState {
             table: None,
             row_cells: Default::default(),
             unseen: Default::default(),
+            arrived: None,
             follow: Default::default(),
         }
     }
@@ -960,13 +963,29 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         let current = points.get(at).copied();
         // Out of view, the current row is there for the keys alone.
         let hidden = current.filter(|i| !range.contains(i));
+        let row_rect = |i: usize| egui::Rect::from_min_size(egui::pos2(drawn.left(), top + i as f32 * size::ROW_HEIGHT), egui::vec2(drawn.width(), size::ROW_HEIGHT));
+        let place_of = |i: usize| if let Line::Point(place, _) = lines[i] { Some(place) } else { None };
+        widgets::row_blocks(ui.painter(), range.clone(), lines.len(), |i| widgets::row_ground(row_rect(i)), |i| crate::grid::band(p, place_of(i)?));
+        // The selected cells: a block of rows from one column to another.
+        let chosen = *selection;
+        let is_selected = |i: usize| chosen.is_some_and(|((a, _), (c, _))| (a.min(c)..=a.max(c)).contains(&i)) && place_of(i).is_some();
+        let selected_ground = |i: usize| {
+            let (from, to) = chosen.map_or((0, 0), |((_, b), (_, d))| (b.min(d), b.max(d).min(last_column)));
+            let left = if from == 0 { 0.0 } else { rights[from - 1] + size::CELL_PADDING };
+            let cells = egui::Rangef::new(drawn.left() + left, drawn.left() + rights[to] + size::CELL_PADDING);
+            egui::Rect::from_x_y_ranges(cells, row_rect(i).y_range()).intersect(widgets::row_ground(row_rect(i)))
+        };
+        // Under it the fills of the probe's point and the one pointed at.
+        let under = ui.painter().add(egui::Shape::Noop);
+        let mut fills = vec![];
+        widgets::row_blocks(ui.painter(), range.clone(), lines.len(), selected_ground, |i| is_selected(i).then_some(p.selected));
         for index in range.chain(hidden) {
-            let rect = egui::Rect::from_min_size(egui::pos2(drawn.left(), top + index as f32 * size::ROW_HEIGHT), egui::vec2(drawn.width(), size::ROW_HEIGHT));
+            let rect = row_rect(index);
             // The current row holds the table's keys: its one Tab stop.
             let (id, sense) = if current == Some(index) { (focus, Sense::click()) } else { (scope.with(index), Sense::CLICK) };
             let response = ui.interact(rect, id, sense);
-            let (place, row) = match lines[index] {
-                Line::Point(place, row) => (place, row),
+            let row = match lines[index] {
+                Line::Point(_, row) => row,
                 Line::Title(title) => {
                     // A caption in sentence case, at the foot of its line:
                     // it belongs to the rows under it.
@@ -980,8 +999,8 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if response.hovered() {
                 hovered = Some(index);
             }
-            if let Some(fill) = crate::grid::row_fill(p, place, false, response.hovered() || probe == Some(index)) {
-                ui.painter().rect_filled(rect, 0.0, fill);
+            if response.hovered() || probe == Some(index) {
+                fills.push(egui::Shape::rect_filled(widgets::row_ground(rect), widgets::control_radius(), p.hover));
             }
             // The column under the pointer; beside them all, the whole row.
             let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::CELL_PADDING);
@@ -998,24 +1017,13 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
                 };
                 picked = true;
             }
-            let mut ground = p.sheet;
-            if let Some(((a, b), (c, d))) = *selection {
-                if (a.min(c)..=a.max(c)).contains(&index) {
-                    ground = p.selected;
-                    for k in b.min(d)..=b.max(d).min(row.len() - 1) {
-                        let left = if k == 0 { 0.0 } else { rights[k - 1] + size::CELL_PADDING };
-                        let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::CELL_PADDING, rect.bottom()));
-                        ui.painter().rect_filled(cell, 0.0, p.selected);
-                    }
-                }
-            }
             for (cell, right) in row.iter().zip(&rights) {
                 ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, font.clone(), p.ink);
             }
             // With the keys, the row's focus border, over the fill of its
             // selected cells.
             if response.has_focus() {
-                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO, ground));
+                ui.painter().add(widgets::focus_border(p, widgets::row_ground(rect), widgets::control_radius(), if is_selected(index) { p.selected } else { p.sheet }));
             }
             reached |= response.gained_focus();
             if response.has_focus() && (moved || response.gained_focus()) {
@@ -1024,6 +1032,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             // Painted: the row's text for a screen reader.
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
         }
+        ui.painter().set(under, egui::Shape::Vec(fills));
     });
     // Once every row is drawn: the row that had the keys lets go of them
     // for a click on another.
@@ -1899,7 +1908,7 @@ impl App {
         let height = ui.available_height().max(80.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
         self.explorer.points_rect = rect;
-        let radius = egui::CornerRadius::ZERO;
+        let radius = widgets::menu_radius();
         ui.painter().rect_filled(rect, radius, p.sheet);
         if table.len() == 0 {
             crate::plots::centred_hint(ui, rect, rect, table.hint, p.pencil, size::INSET);

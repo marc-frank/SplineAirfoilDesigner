@@ -308,7 +308,7 @@ impl Columns {
                 None
             };
             if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, 0.0, fill);
+                ui.painter().rect_filled(crate::widgets::row_ground(rect), crate::widgets::control_radius(), fill);
             }
         }
         let (ink, pencil) = if enabled { (p.ink, p.pencil) } else { (p.disabled, p.disabled) };

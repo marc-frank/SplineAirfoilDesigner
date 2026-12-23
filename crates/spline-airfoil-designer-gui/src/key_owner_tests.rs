@@ -694,15 +694,15 @@ fn the_floating_notice_comes_up_under_the_windows() {
 #[test]
 fn a_duration_changed_leaves_the_other_stored_as_it_was() {
     let mut h = harness();
-    h.state_mut().set_motion(200, 300);
+    h.state_mut().set_motion([200, 300, 0]);
     // As a page that is opened with reduced motion begins.
     (h.state_mut().scroll_ms, h.state_mut().zoom_ms) = (0, 0);
     let stored = |h: &Harness<'static, App>| (h.state().store.int("motion/scroll_ms", -1), h.state().store.int("motion/zoom_ms", -1));
-    h.state_mut().set_motion(100, 0);
+    h.state_mut().set_motion([100, 0, 0]);
     assert_eq!((h.state().scroll_ms, h.state().zoom_ms), (100, 0));
     assert_eq!(stored(&h), (100, 300));
     // The Default button sets both, and stores both.
-    h.state_mut().set_motion(crate::app::DEFAULT_SCROLL_MS, crate::app::DEFAULT_ZOOM_MS);
+    h.state_mut().set_motion([crate::app::DEFAULT_SCROLL_MS, crate::app::DEFAULT_ZOOM_MS, 0]);
     assert_eq!(stored(&h), (crate::app::DEFAULT_SCROLL_MS as i64, crate::app::DEFAULT_ZOOM_MS as i64));
 }
 

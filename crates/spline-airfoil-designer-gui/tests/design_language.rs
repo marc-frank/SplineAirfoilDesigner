@@ -349,7 +349,6 @@ fn sizes_come_from_the_theme() {
         ("plots.rs", "LABEL_GAP"),
         ("axes.rs", "FILL_LIMITS"),
         ("actions.rs", "AT_ONCE"),
-        ("sidebar.rs", "SECTION_MOTION"),
         ("profiles.rs", "TOLERANCE"),
         ("widgets.rs", "BROWSER_NOTCH_PIXELS"),
         ("widgets.rs", "BROWSER_NOTCH_LINES"),

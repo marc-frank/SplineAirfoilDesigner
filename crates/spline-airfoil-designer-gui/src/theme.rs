@@ -122,6 +122,11 @@ pub fn temperature_groove(t: f32) -> Color32 {
     grey(0.62, -4.0 + 8.0 * t as f64)
 }
 
+/// `color` where only `share` of it is there yet: what comes in, fading.
+pub fn faint(color: Color32, share: f32) -> Color32 {
+    color.gamma_multiply(share)
+}
+
 /// `fg` laid over `bg` at `share` (0 to 1), in sRGB as egui blends.
 fn mix(fg: Color32, bg: Color32, share: f32) -> Color32 {
     let m = |f: u8, b: u8| (share * f as f32 + (1.0 - share) * b as f32).round() as u8;
@@ -429,11 +434,23 @@ pub mod size {
     /// An icon's grid, centred in a square button of the control height.
     pub const GLYPH: f32 = 16.0;
 
-    /// Corners say what a surface is: things you read have none, things
-    /// you press or type into 2, things that come and go 4, dialogs 6.
-    pub const CONTROL_RADIUS: u8 = 2;
-    pub const MENU_RADIUS: u8 = 4;
-    pub const DIALOG_RADIUS: u8 = 6;
+    /// Corners say what a surface is: things you press or type into have 6
+    /// (and so do the fills of rows), things that come and go 10, the sheets
+    /// you read 12, dialogs 14. What stands inside a control, the marker of
+    /// a choice or the box of a check, has 4: the control's less the inset.
+    pub const CONTROL_RADIUS: u8 = 6;
+    pub const MENU_RADIUS: u8 = 10;
+    pub const SHEET_RADIUS: u8 = 12;
+    pub const DIALOG_RADIUS: u8 = 14;
+    pub const INNER_RADIUS: u8 = 4;
+    /// The marker of a choice, in from its track.
+    pub const TRACK_INSET: f32 = 2.0;
+    /// The frame between two sheets, and between them and the window's edge.
+    pub const SHEET_GAP: f32 = 8.0;
+    /// How small a menu begins, as a share of its size: it grows from there.
+    pub const ENTRANCE_SCALE: f32 = 0.92;
+    /// The fill of a row, in from the sides of its table or column.
+    pub const ROW_INSET: f32 = 4.0;
 
     /// The gap of a sweep pair, "[start] to [end]", that holds the "to".
     pub const SWEEP_TO: f32 = 20.0;
@@ -499,7 +516,7 @@ pub mod size {
     pub const HEAD_HEIGHT: f32 = 34.0;
     /// The log's gutter before the Run column: the shown run's bar, 2 of
     /// room and the lamps.
-    pub const GUTTER: f32 = SHOWN_BAR + 2.0 + LAMP;
+    pub const GUTTER: f32 = ROW_INSET + SHOWN_BAR + 2.0 + LAMP;
     /// The shown run's bar at the gutter's left edge, and along the top of
     /// its column in the Columns view.
     pub const SHOWN_BAR: f32 = 2.0;
@@ -720,7 +737,7 @@ pub mod size {
     /// at least so tall, tallest first; below the last, one channel of the last
     /// height in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below
     /// that.
-    pub const TRACE_CHANNELS: [(f32, f32); 3] = [(450.0, 64.0), (370.0, 52.0), (330.0, 48.0)];
+    pub const TRACE_CHANNELS: [(f32, f32); 3] = [(450.0, 64.0), (360.0, 52.0), (330.0, 48.0)];
     pub const TRACE_ONE_CHANNEL: f32 = 280.0;
     /// A channel's title line, over its plot area; a chip in it, a point
     /// lower, so its border keeps off the plot area; the station axis row.
@@ -825,8 +842,8 @@ pub fn install(ctx: &egui::Context, temperature: i32) {
             ..egui::style::ScrollStyle::solid()
         };
         style.interaction.tooltip_delay = 0.4;
-        // Menus, lists, tooltips and popovers are there at once: egui
-        // fades every floating area in over this time.
+        // Off: what moves, `motion` moves, in the time of the Preferences
+        // (egui would move the room of its scroll bars too).
         style.animation_time = 0.0;
         style.text_styles = text_styles();
     });

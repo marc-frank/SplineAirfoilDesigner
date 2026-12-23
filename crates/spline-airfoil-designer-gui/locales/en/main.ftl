@@ -155,6 +155,7 @@ prefs-language-system = System
 prefs-language-system-tip = Follow the operating system's language
 prefs-scrolling = Scrolling
 prefs-zooming = Zooming
+prefs-transitions = Transitions
 prefs-default = Default
 prefs-runs = Runs
 prefs-off = Off
@@ -278,7 +279,7 @@ dialog-cad-scale-tip = Exported airfoil chord length in the chosen units
 prefs-temperature-tip = Tint interface grays cool (blue) or warm (sand); centered is neutral
 prefs-neutral-tip = Reset to neutral grays
 prefs-neutral-why = The grays are neutral
-prefs-motion-default-tip = Reset to 350 milliseconds scrolling, 650 milliseconds zooming
+prefs-motion-default-tip = Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 170 milliseconds transitions
 prefs-motion-default-why = These are the default times
 
 ## Messages popover

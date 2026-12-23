@@ -19,7 +19,7 @@ use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
 use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::axes;
-use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Quantity, Strokes, INSIDE, OUTSIDE};
+use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Outline, Quantity, Strokes, Tooth, INSIDE, OUTSIDE};
 pub use crate::overlays::CombLaw;
 use spline_airfoil_designer::formatting::{fixed, number};
 use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
@@ -45,6 +45,29 @@ impl Glide {
     }
 }
 
+/// A way from one range to another.
+struct Way {
+    from: PlotBounds,
+    to: PlotBounds,
+    start: Option<f64>,
+}
+
+impl Way {
+    /// The range `t` of the way: its width grows or shrinks at an even rate,
+    /// about the point that both ranges show in one place.
+    fn at(&self, t: f32) -> PlotBounds {
+        let t = f64::from(t);
+        let ends = [0, 1].map(|k| {
+            let [(a0, a1), (b0, b1)] = [&self.from, &self.to].map(|b| (b.min()[k], b.max()[k]));
+            let (a, b) = (a1 - a0, b1 - b0);
+            let ratio = b / a;
+            let t = if ratio.is_finite() && ratio > 0.0 && (ratio - 1.0).abs() > 1e-6 { (ratio.powf(t) - 1.0) / (ratio - 1.0) } else { t };
+            (a0 + (b0 - a0) * t, a1 + (b1 - a1) * t)
+        });
+        PlotBounds::from_min_max([ends[0].0, ends[1].0], [ends[0].1, ends[1].1])
+    }
+}
+
 /// View state of one plot: the zoom glide, a pending range, whether it
 /// follows its data and the space its axes keep for tick labels.
 pub struct View {
@@ -54,6 +77,10 @@ pub struct View {
     /// Bounds to show on the next frame as they are (a view put back, or
     /// zoomed to a place).
     exact: Option<PlotBounds>,
+    /// The next range is one asked for: the view moves there from where it
+    /// is, `way`, until it arrives or the user zooms or pans.
+    asked: bool,
+    way: Option<Way>,
     /// Fit the range to the data when it changes, until the user zooms or pans.
     pub follow: bool,
     /// The data bounds last fitted: what autoscale shows again.
@@ -76,6 +103,8 @@ pub struct View {
     /// The profile: an automatic range keeps the data below this screen
     /// height (a notice floating over the frame's top).
     pub clear_below: Option<f32>,
+    /// The size of the plot on the last frame drawn, its axes with it.
+    outer: EVec2,
     /// The size of the frame on the last frame drawn, and the points at its
     /// top kept clear for the notice.
     frame: EVec2,
@@ -127,6 +156,8 @@ impl Default for View {
             glide: None,
             pending: None,
             exact: None,
+            asked: false,
+            way: None,
             follow: true,
             home: None,
             #[cfg(test)]
@@ -138,6 +169,7 @@ impl Default for View {
             gutter_left: size::PROFILE_GUTTER[0],
             in_page: false,
             clear_below: None,
+            outer: EVec2::ZERO,
             frame: EVec2::ZERO,
             clear_top: 0.0,
             comb: None,
@@ -201,6 +233,7 @@ impl View {
     pub fn show_part(&mut self, part: PlotBounds, all: Option<PlotBounds>) {
         self.hold(all);
         self.pending = Some(part);
+        self.asked = true;
         self.moved = true;
     }
 
@@ -273,9 +306,16 @@ impl View {
         self.moved = false;
         self.exact = None;
         self.glide = None;
+        self.asked = true;
         if let Some(b) = self.home {
             self.pending = Some(b);
         }
+    }
+
+    /// The range it shows, `shown` when last drawn: where it goes, while it
+    /// is on its way.
+    fn arrives_at(&self, shown: Option<PlotBounds>) -> Option<PlotBounds> {
+        self.way.as_ref().map(|w| w.to).or(shown)
     }
 }
 
@@ -601,7 +641,7 @@ pub fn show_plot(
     paint: impl FnOnce(&Canvas),
 ) -> Response {
     let outer = ui.available_rect_before_wrap();
-    let radius = egui::CornerRadius::ZERO;
+    let radius = crate::widgets::menu_radius();
     ui.painter().rect_filled(outer, radius, p.sheet);
     let item = outer.shrink(FRAME_INSET);
     // The key's rows, in the band above the plot area.
@@ -656,6 +696,9 @@ pub fn show_plot(
     // data again when the band or the frame's size changes; a view the user
     // moved is theirs, and its autoscale keeps the band clear.
     let clear_top = if profile { view.clear_below.map_or(0.0, |y| (y - frame.top()).max(0.0).round()) } else { 0.0 };
+    // A plot of another size shows its range at once: it is being dragged.
+    // (Its frame alone changes with the axis labels, also on the way.)
+    let resized = std::mem::replace(&mut view.outer, outer.size()) != outer.size();
     if (frame.size(), clear_top) != (view.frame, view.clear_top) {
         (view.frame, view.clear_top) = (frame.size(), clear_top);
         if !view.moved && view.home.is_some() {
@@ -670,6 +713,7 @@ pub fn show_plot(
     let grown = view.comb_room.iter().zip(view.comb_kept.1).any(|(need, kept)| *need >= kept + 1.0);
     if view.follow && (view.comb != view.comb_kept.0 || grown) {
         view.pending = view.pending.or(view.home);
+        view.asked = true;
     }
     if view.pending.is_some() {
         view.comb_kept = (view.comb, view.comb_room);
@@ -678,14 +722,25 @@ pub fn show_plot(
     let pending = view.pending.take().map(|b| view.automatic(&b, axes, frame.size()));
     let pending = exact.or(pending);
     let in_page = view.in_page;
-    let glide = &mut view.glide;
+    let (glide, way) = (&mut view.glide, &mut view.way);
+    let asked = std::mem::take(&mut view.asked);
     let mut user_moved = false;
     let mut autoscale_key = false;
     let response = ui
         .scope_builder(egui::UiBuilder::new().max_rect(frame), |ui| {
             plot.show(ui, |plot_ui| {
-                if let Some(b) = pending {
-                    plot_ui.set_plot_bounds(b);
+                match (pending, way.as_mut()) {
+                    (Some(to), _) if asked && !resized => *way = Some(Way { from: plot_ui.plot_bounds(), to, start: None }),
+                    (Some(to), Some(w)) => w.to = to,
+                    (Some(b), None) => plot_ui.set_plot_bounds(b),
+                    (None, _) => {}
+                }
+                if let Some(w) = way {
+                    let t = if resized { 1.0 } else { crate::motion::on_plot(plot_ui.ctx(), &mut w.start) };
+                    plot_ui.set_plot_bounds(if t < 1.0 { w.at(t) } else { w.to });
+                    if t >= 1.0 {
+                        *way = None;
+                    }
                 }
                 let response = plot_ui.response().clone();
                 let bounds = plot_ui.plot_bounds();
@@ -804,6 +859,7 @@ pub fn show_plot(
     if user_moved {
         view.follow = false;
         view.moved = true;
+        view.way = None;
     }
     if response.response.double_clicked() || autoscale_key {
         view.autoscale();
@@ -1506,6 +1562,23 @@ pub struct MainPlot {
     pub notice: Option<Rect>,
     /// What the last frame drew.
     pub drawn: Drawn,
+    /// The curve cleared since the last frame: one shown before the next
+    /// takes its place.
+    before: Option<(Outline, Option<Law>)>,
+    morph: Option<Morph>,
+}
+
+/// What a comb's teeth are measured against ([`comb_scale`]): the chord and
+/// the reference.
+type Law = (f64, f64);
+
+/// The curve and its comb on their way from the ones shown before, drawn as
+/// they are now ([`Outline::drawn_as`]).
+struct Morph {
+    from: Outline,
+    start: Option<f64>,
+    /// How far they have come, as last drawn.
+    at: f32,
 }
 
 impl Default for MainPlot {
@@ -1549,6 +1622,8 @@ impl Default for MainPlot {
             probe_pinned: false,
             data_stamp: 0,
             drawn: Drawn::default(),
+            before: None,
+            morph: None,
         }
     }
 }
@@ -1609,13 +1684,52 @@ impl MainPlot {
     /// The view for other data within `bounds`: held if it `may` be and it
     /// stays for them ([`View::stays_for`]), else fitted to them.
     fn hold_or_fit(&mut self, may: bool, bounds: Option<PlotBounds>) {
-        let shown = self.drawn.transform.map(|t| *t.bounds());
+        let shown = self.view.arrives_at(self.drawn.transform.map(|t| *t.bounds()));
         if may && bounds.is_some_and(|b| self.view.stays_for(shown, &b)) {
             self.view.hold(bounds);
-        } else {
-            self.view.fit(bounds);
-            self.view.follow = true;
+            return;
         }
+        // To data of about the size of those before the view moves, and the
+        // curve with it; any others are another picture, shown at once.
+        let moves = self.view.home.zip(bounds).is_some_and(|(home, b)| alike(&home, &b) && overlap(&home, &b));
+        self.view.fit(bounds);
+        self.view.follow = true;
+        self.view.asked = moves;
+        if !moves {
+            (self.view.way, self.before, self.morph) = (None, None, None);
+        }
+    }
+
+    /// The curve as it is drawn and what its teeth are measured against, to
+    /// go on from: none of a running fit's step or a cancelled run, which
+    /// follow each other at once.
+    fn leave(&mut self) {
+        if !self.provisional && !self.curves.is_empty() {
+            self.before = Some((self.moving().unwrap_or_else(|| self.outline()), self.comb_teeth.as_ref().map(|t| (t.chord.length, t.reference))));
+        }
+        self.morph = None;
+    }
+
+    fn outline(&self) -> Outline {
+        Outline { points: self.sampled.clone(), teeth: self.comb_teeth.as_ref().map_or(vec![], |t| t.sections.clone()) }
+    }
+
+    /// The curve on its way, where it is.
+    fn moving(&self) -> Option<Outline> {
+        self.morph.as_ref().map(|m| m.from.towards(&self.outline(), f64::from(m.at)))
+    }
+
+    /// The curve and its comb go from the ones before to those measured now.
+    fn arrive(&mut self) {
+        let Some((mut from, law)) = self.before.take().filter(|_| !self.provisional) else { return };
+        // The old teeth in the terms of the new comb: as long as they were.
+        if let (Some((chord, reference)), Some(teeth)) = (law, &self.comb_teeth) {
+            let factor = if self.comb.auto { teeth.reference / reference } else { chord / teeth.chord.length };
+            from.teeth.iter_mut().flatten().for_each(|t| t.value *= if factor.is_finite() { factor } else { 0.0 });
+        }
+        let to = self.outline();
+        let from = from.drawn_as(&to);
+        self.morph = (from != to).then_some(Morph { from, start: None, at: 0.0 });
     }
 
     /// Shows `curves` fitted to no points (the Mixing view's profile),
@@ -1730,6 +1844,7 @@ impl MainPlot {
 
     /// Removes the curve, polygon, knots and overlays (not the data).
     pub fn clear_items(&mut self) {
+        self.leave();
         self.generation += 1;
         self.probe = None;
         self.curves.clear();
@@ -1753,6 +1868,7 @@ impl MainPlot {
     }
 
     fn show_curves_of(&mut self, curves: Vec<BSpline>, provisional: bool) {
+        self.leave();
         self.generation += 1;
         self.provisional = provisional;
         self.feet = None;
@@ -1760,8 +1876,9 @@ impl MainPlot {
         self.refresh_curve();
         self.refresh_knots();
         self.refresh_extrema();
-        self.refresh_comb();
+        self.measure_comb();
         self.refresh_deviation();
+        self.arrive();
     }
 
     /// Whether the curve on screen is drawn long-dashed: a step of a
@@ -1779,6 +1896,7 @@ impl MainPlot {
 
     /// The points the curve is drawn through, when it is shown.
     pub fn refresh_curve(&mut self) {
+        self.morph = None;
         let density = self.curve_density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1);
         self.sampled = if self.show_curve { self.curves.iter().map(|c| c.points(&linspace(0.0, 1.0, density))).collect() } else { vec![] };
     }
@@ -1819,7 +1937,14 @@ impl MainPlot {
 
     /// The comb's teeth, measured again when the curve, the quantity or
     /// the density changes (the law and the scale apply as it is drawn).
+    /// It goes from the comb before, or grows out of the curve.
     pub fn refresh_comb(&mut self) {
+        self.leave();
+        self.measure_comb();
+        self.arrive();
+    }
+
+    fn measure_comb(&mut self) {
         self.comb_teeth = (self.comb_on && !self.curves.is_empty()).then(|| comb_teeth(&self.curves, self.comb.quantity, self.comb.density));
     }
 
@@ -1910,6 +2035,7 @@ impl MainPlot {
     /// back.
     pub fn not_drawn(&mut self) {
         self.drawn = Drawn { transform: self.drawn.transform, ..Drawn::default() };
+        (self.before, self.morph) = (None, None);
     }
 
     /// The view as it is, to put back: none while it follows the data.
@@ -1917,7 +2043,7 @@ impl MainPlot {
         if self.view.follow {
             return None;
         }
-        self.drawn.transform.map(|t| *t.bounds())
+        self.view.arrives_at(self.drawn.transform.map(|t| *t.bounds()))
     }
 
     /// Shows the view `back` ([`Self::view_back`] took it) as it is; none,
@@ -1927,6 +2053,7 @@ impl MainPlot {
             None => self.view.autoscale(),
             Some(b) => {
                 self.view.exact = Some(b);
+                self.view.asked = true;
                 self.view.follow = false;
                 self.view.moved = true;
                 self.view.glide = None;
@@ -2071,6 +2198,13 @@ impl MainPlot {
     /// Draws the profile and records the pointer's target in `drawn`.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) {
         let axes = self.axes();
+        self.before = None;
+        if let Some(morph) = &mut self.morph {
+            // What is dragged (a mix's weights) the curve follows at once.
+            let dragged = morph.start.is_none() && ui.input(|i| i.pointer.any_down());
+            morph.at = if dragged { 1.0 } else { crate::motion::on_plot(ui.ctx(), &mut morph.start) };
+        }
+        self.morph = self.morph.take().filter(|m| m.at < 1.0);
         let mut view = std::mem::take(&mut self.view);
         view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
         let frame = profile_frame(ui.available_rect_before_wrap(), view.gutter_left);
@@ -2099,7 +2233,9 @@ impl MainPlot {
         // A mix's outline stands in for data it does not have.
         let data: &[Vec2] = if self.compared_as_sources { &[] } else { &self.data };
         drawn.data = data.iter().map(|q| c.screen(xy(q)).unwrap_or(Pos2::new(f32::NAN, f32::NAN))).collect();
-        drawn.curve = self.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
+        let moving = self.moving();
+        let outline = moving.as_ref().map_or(&self.sampled, |m| &m.points);
+        drawn.curve = outline.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
         let thin = Line::Thin.width();
         // 1. The chord: a reference, never a toggle.
         let chord = if facts.on_curve_chord { Chord::of_curves(&self.curves) } else { self.frame.chord() };
@@ -2110,7 +2246,8 @@ impl MainPlot {
         // 2. The comb: teeth in the section's tooth colour, the envelope in
         // the section's colour.
         if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on) {
-            drawn.clipped_teeth = paint_comb(c, p, teeth, &self.comb, scale);
+            let sections = moving.as_ref().map_or(&teeth.sections, |m| &m.teeth);
+            drawn.clipped_teeth = paint_comb(c, p, sections, tooth_length(teeth, &self.comb, scale), scale);
             drawn.layers.push("comb");
         }
         // 3. Deviation: whiskers in pencil, and in alert, thicker with a
@@ -2167,7 +2304,7 @@ impl MainPlot {
         // 8. The curve; long-dashed while it is a step of a running fit,
         // or the last step of a cancelled one.
         let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
-        for section in &self.sampled {
+        for section in outline {
             c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), curve);
         }
         if !self.sampled.is_empty() {
@@ -2696,12 +2833,11 @@ fn tooth_length(teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> impl 
 /// linear law at the automatic scale a tooth longer than the clip ends
 /// open, a gap before a short cap, and the envelope breaks there. The
 /// number of teeth cut.
-fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> usize {
-    let length_of = tooth_length(teeth, settings, scale);
+fn paint_comb(c: &Canvas, p: &Palette, sections: &[Vec<Tooth>], length_of: impl Fn(f64) -> (f64, bool), scale: f64) -> usize {
     let gap = f64::from(size::COMB_CLIP_GAP) / scale;
     let cap = f64::from(size::COMB_CAP) / scale / 2.0;
     let mut cut = 0;
-    for (s, section) in teeth.sections.iter().enumerate() {
+    for (s, section) in sections.iter().enumerate() {
         let mut lines: Vec<[Vec2; 2]> = Vec::with_capacity(section.len());
         let mut caps: Vec<[Vec2; 2]> = Vec::new();
         let mut envelopes: Vec<Vec<[f64; 2]>> = vec![vec![]];

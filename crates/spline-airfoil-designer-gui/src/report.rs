@@ -439,10 +439,8 @@ impl App {
     pub fn report_side(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         let tabs = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT));
-        ui.painter().rect_filled(tabs, 0.0, p.frame);
-        ui.painter().hline(tabs.x_range(), tabs.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let mut row = ui.new_child(
-            egui::UiBuilder::new().max_rect(tabs.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)),
+            egui::UiBuilder::new().max_rect(crate::sheet::bar_row(tabs)).layout(Layout::left_to_right(Align::Center)),
         );
         let mut tab = self.report_tab;
         if widgets::caption_tabs(&mut row, &p, &mut tab, &report_tabs()) {
@@ -466,7 +464,6 @@ impl App {
             return;
         }
         let p = self.palette.clone();
-        ui.painter().rect_filled(rect, 0.0, p.sheet);
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         if self.report_tab == 0 {
@@ -1384,41 +1381,41 @@ impl App {
             if widgets::section_head(ui, &p, rect.expand2(egui::vec2(size::INSET, 0.0)), group_label(group.name), &mut open, values).clicked() {
                 self.set_group_open(group.name, open);
             }
-            if !open {
-                continue;
-            }
-            ui.add_space(size::CONTROL_GAP);
-            if group.chart == Chart::Convergence {
-                self.convergence_chart(ui, width);
-            }
-            if let Some(lead) = &group.lead {
+            let id = ui.make_persistent_id(("group_body", group.name));
+            widgets::folded(ui, id, open, 0.0, |ui| {
                 ui.add_space(size::CONTROL_GAP);
-                ui.add(egui::Label::new(RichText::new(lead).color(p.ink)).wrap());
-                ui.add_space(size::CONTROL_GAP);
-            }
-            for f in &group.facts {
-                fact_row(ui, &p, f, width);
-            }
-            if group.chart == Chart::Shape {
-                ui.add_space(size::CONTROL_GAP);
-                // As tall as its y title, three major ticks and its key need.
-                let height = self.report_panel.as_ref().map_or(0.0, |panel| crate::plots::shape_height(ui, &p, &panel.view, width));
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
-                // Measured the first time it is drawn.
-                if self.report_panel.as_ref().is_some_and(|panel| panel.shape.is_none()) {
-                    let shape = self.fit().and_then(|f| spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
+                if group.chart == Chart::Convergence {
+                    self.convergence_chart(ui, width);
+                }
+                if let Some(lead) = &group.lead {
+                    ui.add_space(size::CONTROL_GAP);
+                    ui.add(egui::Label::new(RichText::new(lead).color(p.ink)).wrap());
+                    ui.add_space(size::CONTROL_GAP);
+                }
+                for f in &group.facts {
+                    fact_row(ui, &p, f, width);
+                }
+                if group.chart == Chart::Shape {
+                    ui.add_space(size::CONTROL_GAP);
+                    // As tall as its y title, three major ticks and its key need.
+                    let height = self.report_panel.as_ref().map_or(0.0, |panel| crate::plots::shape_height(ui, &p, &panel.view, width));
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
+                    // Measured the first time it is drawn.
+                    if self.report_panel.as_ref().is_some_and(|panel| panel.shape.is_none()) {
+                        let shape = self.fit().and_then(|f| spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
+                        if let Some(panel) = self.report_panel.as_mut() {
+                            panel.shape = Some(shape);
+                        }
+                    }
                     if let Some(panel) = self.report_panel.as_mut() {
-                        panel.shape = Some(shape);
+                        panel.view.in_page = true;
+                        if let Some(shape) = panel.shape.as_ref().and_then(Option::as_ref) {
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            shape_plot(&mut child, &p, shape, &mut panel.view, self.zoom_ms);
+                        }
                     }
                 }
-                if let Some(panel) = self.report_panel.as_mut() {
-                    panel.view.in_page = true;
-                    if let Some(shape) = panel.shape.as_ref().and_then(Option::as_ref) {
-                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                        shape_plot(&mut child, &p, shape, &mut panel.view, self.zoom_ms);
-                    }
-                }
-            }
+            });
         }
     }
 
