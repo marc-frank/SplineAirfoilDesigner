@@ -2103,17 +2103,22 @@ fn mix_toward(from: egui::Color32, to: egui::Color32) -> egui::Color32 {
 
 /// A derived value across `width`: the value in pencil with no fill, so
 /// it reads as set by a rule, not typed; the edge grey all round under the
-/// pointer. Locked or not available, the value dims as a field's does.
-pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: &str) -> Response {
+/// pointer. Locked or not available, the value dims as a field's does. It
+/// is selected and copied as every label; for a screen reader it is the
+/// value of `name`, its row's.
+pub fn derived_value(ui: &mut Ui, p: &Palette, name: &str, text: &str, width: f32, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     let state = state(ui);
-    if state == State::Live && response.hovered() {
+    if state == State::Live && response.contains_pointer() {
         ui.painter().rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, p.edge), egui::StrokeKind::Inside);
     }
     let color = if state == State::Off { p.disabled } else { p.pencil };
-    let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
-    ui.painter().text(at, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), color);
+    let room = rect.shrink2(Vec2::new(size::CELL_PADDING, 0.0));
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let value = row.add(egui::Label::new(RichText::new(text).color(color)).truncate());
+    ui.ctx().accesskit_node_builder(value.id, |node| node.set_label(name));
     // Not available, the caller's tooltip says why.
+    value.tip(tooltip);
     response.tip(tooltip)
 }
 

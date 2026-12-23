@@ -864,7 +864,7 @@ impl App {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
                     let tip = widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-derived-tip"));
-                    widgets::derived_value(ui, &p, &text, row.control.width(), tip);
+                    widgets::derived_value(ui, &p, i18n::label(metric_label(s.tolerance_metric)), &text, row.control.width(), tip);
                 } else {
                     widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), widgets::why_or(target_why, tolerance_tip)));
                 }

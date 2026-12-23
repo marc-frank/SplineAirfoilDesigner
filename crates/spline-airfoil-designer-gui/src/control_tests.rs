@@ -492,6 +492,40 @@ fn a_setting_the_running_fit_does_not_use_stays_dim() {
     finish(&mut h);
 }
 
+/// The tolerance Auto sets is a value a screen reader says with its row's
+/// name, and that is selected with the pointer and copied; it stands in
+/// pencil where a field's value stands. Review finding 376.
+#[test]
+fn the_automatic_tolerance_is_selected_and_copied() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance) = (true, true);
+    }
+    h.run_steps(3);
+    let value = spline_airfoil_designer::formatting::number(h.state().settings.tolerance, ".3g");
+    let row = control(&h, "Max deviation");
+    let (text, at, colour) = painted(&h, row).pop().expect("the value");
+    assert_eq!((text.as_str(), colour, at.left().round()), (value.as_str(), h.state().palette.pencil, (row.left() + size::CELL_PADDING).round()));
+    let named = h.query_all_by_label(&value).any(|n| n.accesskit_node().data().label() == Some("Max deviation"));
+    assert!(named, "the value by its row's name");
+    // One tooltip, on the value as beside it, also while it is not available.
+    for goal in [true, false] {
+        h.state_mut().settings.tolerance_goal = goal;
+        h.run_steps(3);
+        let (on, beside) = (tooltips_at(&mut h, at.center()), tooltips_at(&mut h, egui::pos2(row.right() - 10.0, row.center().y)));
+        assert_eq!((on.len(), &on), (1, &beside), "goal {goal}");
+    }
+    h.state_mut().settings.tolerance_goal = true;
+    h.run_steps(3);
+    let middle = at.center().y;
+    drag(&mut h, egui::pos2(at.left() + 0.5, middle), egui::pos2(at.right() + 4.0, middle));
+    h.input_mut().events.push(egui::Event::Copy);
+    h.step();
+    let copied = h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if *t == value));
+    assert!(copied, "{:?}", h.output().platform_output.commands);
+}
+
 /// The items of an ordinary dropdown's list and of a searchable one's are
 /// 26 tall with nothing between them, their texts as far in, a check
 /// before the current one and no fill. Review finding 377.
