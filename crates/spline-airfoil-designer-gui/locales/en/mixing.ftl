@@ -54,8 +54,8 @@ mixing-in-project = In the project as run { $run }, { $name }
 mixing-show-in-project = Show in project
 mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the run log
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
-# Fit > Fit all airfoils works in Mixing too; Ctrl+Enter (Fit spline) is a key of Fitting only.
-mixing-why-no-fits = No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)
+# Fitting is the view: only there are fits started.
+mixing-why-no-fits = No fits to mix yet: fit the airfoils in Fitting first
 mixing-why-fewer =
     Choose two airfoils or more with a fit of degree { $degree } and { $sections ->
         [one] { $sections } section

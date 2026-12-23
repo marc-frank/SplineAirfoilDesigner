@@ -5401,7 +5401,7 @@ fn a_dimmed_airfoil_says_that_no_fit_is_left() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen.len(), 1);
     assert_eq!(h.state().mix_group(), None);
-    let why = "No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)";
+    let why = "No fits to mix yet: fit the airfoils in Fitting first";
     let column = h.state().sidebar_rect;
     for label in ["naca2412", "Lock the weight of naca2412"] {
         let at = rects_of(&h, label).into_iter().find(|r| column.contains(r.center())).unwrap_or_else(|| panic!("no {label:?}"));
