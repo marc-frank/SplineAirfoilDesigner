@@ -1918,6 +1918,9 @@ The design's section 7.7. Every dialog is built from one kit:
   top. What changes above a field keeps its room: New NACA airfoil's sentence keeps two lines, and
   the line of a disabled default's reason is kept while the default is
   available.
+- **In a low page.** Where the main window is too low for a dialog inside
+  it (the browser's), its body scrolls between its title and its buttons,
+  which stay in view.
 - **Body.** A sentence that says what happens or is asked (Reading, ink,
   at most 440 wide, about 64 characters a line), then a form (labels 112
   wide in Base ink, then the control column; a note under a control in

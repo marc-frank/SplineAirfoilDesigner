@@ -726,9 +726,9 @@ fn room(ui: &Ui) -> f32 {
     ui.ctx().data(|d| d.get_temp(room_id())).unwrap_or(f32::INFINITY)
 }
 
-/// A dialog as its spec says; the content returns the answer. Closing the
-/// window or Escape rejects.
-fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+/// A dialog as its spec says: its `content`, then its `foot`, the row of
+/// buttons, which returns the answer. Closing the window or Escape rejects.
+fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui), foot: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let main_height = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height())).unwrap_or_else(|| ctx.content_rect().height());
     let inset = size::INSET;
     let title = spec.key.to_string();
@@ -758,10 +758,10 @@ fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnc
         let title = typeface::TITLE_LINE + size::LABEL_GAP;
         let room = ctx.content_rect().height() - size::DIALOG_CLEARANCE - 2.0 * inset - title;
         ctx.data_mut(|d| d.insert_temp(room_id(), room));
-        embedded(ctx, p, spec, content)
+        embedded(ctx, p, spec, content, foot)
     } else {
         ctx.data_mut(|d| d.insert_temp(room_id(), main_height - size::DIALOG_CLEARANCE - 2.0 * inset));
-        in_window(ctx, p, spec, content)
+        in_window(ctx, p, spec, content, foot)
     };
     ctx.data_mut(|d| d.insert_temp(enter_ours_id(), true));
     if !matches!(answer, Answer::Open) {
@@ -782,28 +782,43 @@ fn dialog_frame(ctx: &egui::Context, p: &Palette) -> egui::Frame {
         .inner_margin(egui::Margin::same(size::INSET as i8))
 }
 
-/// The body of a dialog, `width` wide: its spacing, and the focus for its
-/// first control.
-fn body(ui: &mut Ui, spec: &Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+/// The body of a dialog, `width` wide: its spacing, the focus for its
+/// first control, its content and, a group's gap under it, its foot.
+fn body(ui: &mut Ui, spec: &Spec, content: impl FnOnce(&mut Ui), foot: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     ui.set_width(spec.width - 2.0 * size::INSET);
     ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
     if spec.focus_first {
         focus_here(ui, spec.key);
     }
-    content(ui)
+    content(ui);
+    group_gap(ui);
+    foot(ui)
 }
 
 /// A dialog inside the main window (the browser; under test): a modal over
-/// the scrim, or a window that leaves the main window live.
-fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+/// the scrim, or a window that leaves the main window live. Its content
+/// scrolls where the main window is too low for it; its foot stays under it.
+fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui), foot: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let id = egui::Id::unique(("dialog", spec.key));
     let frame = dialog_frame(ctx, p);
-    let titled = |ui: &mut Ui, content: Box<dyn FnOnce(&mut Ui) -> Answer + '_>| {
+    let titled = |ui: &mut Ui| {
         // The title, Title Bold at the left, then the body 8 below it.
         let title = RichText::new(spec.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink);
         ui.add(egui::Label::new(title).selectable(false));
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
-        body(ui, &spec, content)
+        // The foot as tall as it was drawn last: some hold a reason too.
+        let foot_id = id.with("foot");
+        let under = size::INSET + ui.data(|d| d.get_temp(foot_id)).unwrap_or(size::CONTROL_HEIGHT);
+        let most = (room(ui) - under).max(0.0);
+        let area = egui::ScrollArea::vertical().id_salt("dialog_body").max_height(most).min_scrolled_height(most).auto_shrink([false, true]);
+        let foot = |ui: &mut Ui| {
+            let top = ui.cursor().top();
+            let answer = foot(ui);
+            let tall = ui.min_rect().bottom() - top;
+            ui.data_mut(|d| d.insert_temp(foot_id, tall));
+            answer
+        };
+        body(ui, &spec, |ui| { area.show(ui, content); }, foot)
     };
     // Placed once: centred as it opens (the first frame only measures it),
     // then its top stays where it is and it grows or shrinks downward, so
@@ -821,7 +836,7 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
             };
             let shown = egui::Modal::new(id).area(area).backdrop_color(p.scrim).frame(frame).show(ctx, |ui| {
                 sizing = ui.is_sizing_pass();
-                titled(ui, Box::new(content))
+                titled(ui)
             });
             (shown.inner, Some(shown.response.rect))
         }
@@ -848,7 +863,7 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
                 // (a field that takes Enter gives them up as it does).
                 let enter = had || widget_has_keys(ui);
                 ui.ctx().data_mut(|d| d.insert_temp(enter_ours_id(), enter));
-                let answer = titled(ui, Box::new(content));
+                let answer = titled(ui);
                 let ours = widget_has_keys(ui);
                 ui.ctx().data_mut(|d| d.insert_temp(had_keys, ours));
                 if escape { Answer::Reject } else { answer }
@@ -894,7 +909,7 @@ pub(crate) fn layer_with_keys(ctx: &egui::Context) -> Option<egui::LayerId> {
 /// one stays in front of the main window (which takes no input behind it,
 /// so a click there brings the dialog back to the front); one asked for
 /// again comes to the front.
-fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui), foot: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let width = spec.width;
     let placed_id = placed_id(spec.key);
     let placed: Option<Placed> = ctx.data(|d| d.get_temp(placed_id));
@@ -931,7 +946,7 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         None => builder.with_inner_size([width, (main_height - size::DIALOG_CLEARANCE).max(size::DIALOG_TEXT_MIN)]).with_visible(false),
     };
     let (title, modal, raise) = (spec.key, spec.host == Host::Modal, spec.raise);
-    let mut content = Some(content);
+    let mut parts = Some((content, foot));
     let sheet = p.sheet;
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, _class| {
         // Closed by its window's X, it closes as by its Close or Cancel
@@ -950,8 +965,8 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         let frame = egui::Frame::new().fill(sheet).inner_margin(egui::Margin::same(size::INSET as i8));
         let used = frame
             .show(ui, |ui| {
-                if let Some(content) = content.take() {
-                    answer = body(ui, &spec, content);
+                if let Some((content, foot)) = parts.take() {
+                    answer = body(ui, &spec, content, foot);
                 }
                 ui.min_rect().height()
             })
@@ -1365,7 +1380,7 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, 
         let base = egui::FontId::proportional(typeface::BASE);
         let line = cut_name(ui, leaves.0, leaves.1, leaves.2, &base, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
-        group_gap(ui);
+    }, |ui| {
         buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), Some(title))
     })
 }
@@ -1575,7 +1590,7 @@ impl App {
                 let width = question_width(ctx, row.iter().map(|b| b.label));
                 let answer = open_dialog(ctx, &p, Spec::modal(&c.title, width).focus_later(), |ui| {
                     sentence(ui, &p, &c.message);
-                    group_gap(ui);
+                }, |ui| {
                     let default = match c.default {
                         Choice::Accept => 0,
                         Choice::Other if c.other.is_some() => 1,
@@ -1606,7 +1621,7 @@ impl App {
                 let keep = i18n::s("dialogs-keep-fitting");
                 let answer = open_dialog(ctx, &p, Spec::modal(title, question_width(ctx, [title, keep])).focus_later(), |ui| {
                     sentence(ui, &p, &message);
-                    group_gap(ui);
+                }, |ui| {
                     // Keep fitting is the default, and Esc's: a second Esc
                     // does not end the job.
                     buttons(ui, &p, &[Button::new(title), Button::new(keep)], Some(1), Some(title))
@@ -1624,12 +1639,13 @@ impl App {
                 // The first control takes the focus: the table's head, else
                 // Align to data (after the preview, which is no control).
                 let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
-                let spec = if report.has_mistakes() { spec } else { spec.focus_later() };
+                let mistakes = report.has_mistakes();
+                let spec = if mistakes { spec } else { spec.focus_later() };
                 let answer = open_dialog(ctx, &p, spec, |ui| {
                     read_report_content(self, ui, &p, report, true);
-                    group_gap(ui);
+                }, |ui| {
                     let cancel = Button::new(i18n::s("dialogs-cancel"));
-                    let row: &[Button] = if report.has_mistakes() {
+                    let row: &[Button] = if mistakes {
                         &[Button::new(i18n::s("dialogs-load-corrected")), Button::new(i18n::s("dialogs-load-as-read")), cancel]
                     } else {
                         &[Button::new(i18n::s("dialogs-load")), cancel]
@@ -1661,7 +1677,7 @@ impl App {
                 let title = i18n::tf("dialogs-about-title", &[("app", spline_airfoil_designer::APP_NAME.into())]);
                 let answer = open_dialog(ctx, &p, Spec::modal(&title, size::DIALOG_WIDE).focus_later(), |ui| {
                     about_content(self, ui, &p, licence);
-                    group_gap(ui);
+                }, |ui| {
                     buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), Some(&title))
                 });
                 !matches!(answer, Answer::Reject)
@@ -1676,7 +1692,7 @@ impl App {
                         widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
                     });
                     note(ui, &p, &points_note(*value));
-                    group_gap(ui);
+                }, |ui| {
                     buttons(ui, &p, &[Button::new(i18n::s("dialogs-choose-file")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
                 });
                 match answer {
@@ -1806,7 +1822,7 @@ impl App {
         let (load, readable) = (many.load_label(), many.readable());
         let answer = open_dialog(ctx, p, Spec::modal(load_many_title(), size::DIALOG_LOAD_MANY).focus_later(), |ui| {
             load_many_content(self, ui, p, many);
-            group_gap(ui);
+        }, |ui| {
             if readable == 0 {
                 reason(ui, p, Some(none_read));
             }
@@ -1860,7 +1876,7 @@ impl App {
                 ];
                 widgets::segmented_by_labels(ui, p, &mut naca.closed, &items);
             });
-            group_gap(ui);
+        }, |ui| {
             let why = i18n::s("dialogs-naca-why");
             reason(ui, p, (!valid).then_some(why));
             let widest = button_width(ui, &create_code("0000")).max(button_width(ui, i18n::s("dialogs-naca-create-airfoil")));
@@ -1926,7 +1942,7 @@ impl App {
             row(ui, p, i18n::s("dialogs-trailing-edge"), |ui| {
                 widgets::checkbox(ui, p, &mut choice.close_te, i18n::s("dialogs-cad-close-te"));
             });
-            group_gap(ui);
+        }, |ui| {
             buttons(ui, p, &[Button::new(i18n::s("dialogs-cad-export")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
         });
         match answer {
@@ -1991,30 +2007,27 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(failed.text()).size(typeface::READING).color(p.ink)).wrap().selectable(true));
                 });
             }
-            match &update.download {
-                Some(download) if downloading => {
-                    group_gap(ui);
-                    let base = egui::FontId::proportional(typeface::BASE);
-                    let (before, after) = around_name("dialogs-downloading", &[("name", NAME_SLOT.into())]);
-                    let line = cut_name(ui, &before, download.name(), &after, &base, ui.available_width());
-                    ui.add(egui::Label::new(RichText::new(line).color(p.ink)).truncate());
-                    progress_row(ui, p, download.progress());
-                    group_gap(ui);
-                    stop = buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), None) == Answer::Reject;
-                    Answer::Open
-                }
-                _ => {
-                    group_gap(ui);
-                    let (again, page_label, later) = (i18n::s("dialogs-try-again"), i18n::s("dialogs-open-release-page"), i18n::s("dialogs-later"));
-                    let label = update.release.file.as_ref().map_or(page_label, |file| file.kind.button());
-                    let row: Vec<Button> = match &update.failed {
-                        Some(Failure::Download(_)) => vec![Button::new(again), Button::new(page_label), Button::new(later)],
-                        Some(Failure::Page(_)) => vec![Button::new(again), Button::new(later)],
-                        None => vec![Button::new(label), Button::new(later)],
-                    };
-                    buttons(ui, p, &row, Some(0), Some(title))
-                }
+            if let Some(download) = update.download.as_ref().filter(|_| downloading) {
+                group_gap(ui);
+                let base = egui::FontId::proportional(typeface::BASE);
+                let (before, after) = around_name("dialogs-downloading", &[("name", NAME_SLOT.into())]);
+                let line = cut_name(ui, &before, download.name(), &after, &base, ui.available_width());
+                ui.add(egui::Label::new(RichText::new(line).color(p.ink)).truncate());
+                progress_row(ui, p, download.progress());
             }
+        }, |ui| {
+            if downloading {
+                stop = buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), None) == Answer::Reject;
+                return Answer::Open;
+            }
+            let (again, page_label, later) = (i18n::s("dialogs-try-again"), i18n::s("dialogs-open-release-page"), i18n::s("dialogs-later"));
+            let label = update.release.file.as_ref().map_or(page_label, |file| file.kind.button());
+            let row: Vec<Button> = match &update.failed {
+                Some(Failure::Download(_)) => vec![Button::new(again), Button::new(page_label), Button::new(later)],
+                Some(Failure::Page(_)) => vec![Button::new(again), Button::new(later)],
+                None => vec![Button::new(label), Button::new(later)],
+            };
+            buttons(ui, p, &row, Some(0), Some(title))
         });
         match (answer, ended) {
             // Closed: a download that runs is given up with it.
@@ -2126,7 +2139,7 @@ impl App {
             row(ui, &p, i18n::s("dialogs-prefs-profiles"), |ui| {
                 widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("dialogs-prefs-profiles-tip"));
             });
-            group_gap(ui);
+        }, |ui| {
             buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)
         });
         if mode != self.theme_mode {
@@ -2202,7 +2215,7 @@ impl App {
                     }
                 }
             });
-            group_gap(ui);
+        }, |ui| {
             buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)
         });
         if !(toggled || matches!(answer, Answer::Reject)) && self.shortcuts.is_none() {
