@@ -308,13 +308,8 @@ impl ReadReport {
         }
     }
 
-    /// Zooms the preview to finding `i`: its points and the neighbours
-    /// within a tenth of the airfoil, at least 2 % of the airfoil across;
-    /// where no other point is that near, with the points beside it in the
-    /// file; a tenth of that more on each side, so that a mistake at the
-    /// edge of what is framed (a point that sticks out of the outline) stays
-    /// clear of the frame and what stands on it. For the selected one, back
-    /// to the whole airfoil. The points are where they load.
+    /// Selects finding `i` and zooms the preview to it; of the selected one,
+    /// lets it go and shows the whole airfoil.
     pub fn toggle_selected(&mut self, i: usize) {
         self.place();
         self.selected = if self.selected == Some(i) { None } else { Some(i) };
@@ -325,6 +320,13 @@ impl ReadReport {
         }
     }
 
+    /// Zooms the preview to finding `i`: its points and the neighbours
+    /// within a tenth of the airfoil, at least 2 % of the airfoil across;
+    /// where no other point is that near, with the points beside it in the
+    /// file; a tenth of that more on each side, so that a mistake at the
+    /// edge of what is framed (a point that sticks out of the outline) stays
+    /// clear of the frame and what stands on it. The points are where they
+    /// load.
     fn zoom_to(&mut self, i: usize) {
         let points = &self.placed.points;
         let xy = |k: usize| [points[k].x, points[k].y];
@@ -1477,7 +1479,7 @@ pub fn decode(code: &str) -> String {
 }
 
 /// The points a side a fitted or NACA airfoil is made with, said under the
-/// field: the total (the trailing edge is shared) and the spacing.
+/// field: the total (the two sides share the leading edge) and the spacing.
 fn points_note(per_side: usize) -> String {
     i18n::tf("dialogs-points-note", &[("count", i18n::count((2 * per_side).saturating_sub(1)))])
 }
