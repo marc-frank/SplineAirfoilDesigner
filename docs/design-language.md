@@ -906,7 +906,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 - **The drop overlay** (`App::drop_overlay`): while files are dragged
   over the window, a 2-point ink inset frame round the body (pencil while
   a fit runs or when a drop would open nothing) and one Base ink line
-  centred on the sheet on a level-1 box: "Drop to open e387.dat", "Drop
+  centred on the profile, else on the sheet, on a level-1 box; the empty
+  window's invitation says the line itself, in ink in place of its own
+  "Or drop .dat files ..." (where that is in view), so no button is
+  covered: "Drop to open e387.dat", "Drop
   to open 12 airfoils", "Drop to open the airfoils in uiuc", "Drop to
   open 3 files: the project, library.splineairfoil, opens alone", "Cancel the fit first (Esc) to
   open a file", or the type refused ("Cannot open .txt files. ..."). A

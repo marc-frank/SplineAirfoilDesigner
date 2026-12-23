@@ -177,6 +177,9 @@ pub struct Regions {
     /// The notice floating over the profile while the report column is
     /// folded.
     pub notice: Option<Rect>,
+    /// The empty window's invitation says what a drop of the files dragged
+    /// over the window does ([`App::drop_overlay`]).
+    pub drop_said: bool,
 }
 
 impl Default for Regions {
@@ -196,6 +199,7 @@ impl Default for Regions {
             log: None,
             rule: None,
             notice: None,
+            drop_said: false,
         }
     }
 }
@@ -519,7 +523,7 @@ impl App {
         if self.airfoil().is_none() && !self.main_plot.has_data() {
             regions.profile = below;
             self.trace.hide();
-            self.invitation(ui, below);
+            regions.drop_said = self.invitation(ui, below) && self.drop_said.is_some();
             return;
         }
         let (profile, legend, trace) = profile_rects(below, &channels, regions);
@@ -1200,8 +1204,10 @@ impl App {
     /// The empty window's invitation, centred on the sheet: "Start with an
     /// airfoil", the three ways to start with their keys, the drop line and
     /// up to five recent files, which the keys 1 to 5 open while no field
-    /// has the keys and no menu is open ([`Self::window_key`]).
-    fn invitation(&mut self, ui: &mut Ui, rect: Rect) {
+    /// has the keys and no menu is open ([`Self::window_key`]). While files
+    /// are dragged over the window the drop line says what a drop does.
+    /// Whether that line is in view.
+    fn invitation(&mut self, ui: &mut Ui, rect: Rect) -> bool {
         let p = self.palette.clone();
         let mut recent: Vec<String> = self.store.recent_files().into_iter().take(RECENT_SHOWN).collect();
         let width = invitation_width(rect);
@@ -1224,11 +1230,19 @@ impl App {
         }
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         ui.add_space(size::INSET - size::STACKED_BUTTONS);
-        ui.label(RichText::new(i18n::s("window-start-drop")).color(p.pencil));
+        let invited = i18n::s("window-start-drop");
+        let (line, color) = self.drop_said.as_ref().map_or((invited, p.pencil), |said| (said.line.as_str(), p.ink));
+        let room = ui.available_width();
+        let tall = |line: &str| ui.painter().layout(line.to_string(), egui::FontId::proportional(typeface::BASE), color, room).size().y;
+        let more = tall(line) - tall(invited);
+        let drop = ui.label(RichText::new(line).color(color)).rect;
+        let in_view = ui.clip_rect().contains_rect(drop);
         if recent.is_empty() {
-            return;
+            return in_view;
         }
-        ui.add_space(size::WIDE_GAP - size::CONTROL_GAP);
+        // What the line dragged files get takes more, the gap under it gives:
+        // the recent files stay where they are.
+        ui.add_space((size::WIDE_GAP - size::CONTROL_GAP - more).max(0.0));
         widgets::caption(&mut ui, &p, i18n::s("window-recent-files"));
         let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5];
         // Not behind a dialog, which in the browser is drawn inside this
@@ -1265,8 +1279,9 @@ impl App {
             let pressed = free && self.window_key(ui.ctx(), egui::Modifiers::NONE, keys[k]);
             if response.clicked() || pressed {
                 self.open_path(std::path::Path::new(file));
-                return;
+                break;
             }
         }
+        in_view
     }
 }
