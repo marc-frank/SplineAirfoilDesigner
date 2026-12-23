@@ -507,17 +507,26 @@ pub struct FitResult {
     pub message: String,
 }
 
-/// Open uniform knot vectors for sections of `degree` with these control
-/// points: the knots of a fit that gave none of its own. Fails for a section
-/// with no more control points than its degree.
-pub fn open_uniform_sections(degree: usize, control_points: &[Vec<Vec2>]) -> Result<Vec<Vec<f64>>> {
-    control_points.iter().map(|points| bspline_varpro::open_uniform_knots(degree, points.len())).collect()
+/// The knots of a stored curve whose file leaves them out: open uniform. A
+/// section with no more control points than its degree has none and gets an
+/// empty list, which [`FitResult::check`] refuses when the project is opened.
+pub(crate) fn knots_left_out(degree: usize, control_points: &[Vec<Vec2>]) -> Vec<Vec<f64>> {
+    control_points.iter().map(|points| bspline_varpro::open_uniform_knots(degree, points.len()).unwrap_or_default()).collect()
 }
 
 impl FitResult {
     /// Knot vector of section `i`.
     pub fn knots(&self, i: usize) -> &[f64] {
         &self.section_knots[i]
+    }
+
+    /// Whether every section's knots are, bit for bit, the open uniform ones
+    /// of its count: then a file leaves them out ([`knots_left_out`]) and
+    /// reads them back exactly.
+    pub fn has_open_uniform_knots(&self) -> bool {
+        let same = |a: &[f64], b: &[f64]| a.iter().map(|x| x.to_bits()).eq(b.iter().map(|x| x.to_bits()));
+        bspline_varpro::open_uniform_sections(self.degree, self.section_counts())
+            .is_ok_and(|uniform| uniform.len() == self.section_knots.len() && uniform.iter().zip(&self.section_knots).all(|(u, k)| same(u, k)))
     }
 
     /// Whether its control points and knots are curves of its degree, on
@@ -612,6 +621,43 @@ pub struct IterationRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Knots are the open uniform ones bit for bit or they are knots of
+    /// their own: a file leaves out only what it reads back exactly, and a
+    /// mix says of its knots what its file does.
+    #[test]
+    fn open_uniform_knots_are_so_bit_for_bit() {
+        let points: Vec<Vec<Vec2>> = [5, 7].map(|n| (0..n).map(|i| Vec2::new(i as f64, 0.0)).collect()).into();
+        let fit = FitResult {
+            section_knots: bspline_varpro::open_uniform_sections(3, [5, 7]).unwrap(),
+            section_control_points: points,
+            degree: 3,
+            final_error: 0.0,
+            num_evaluations: 0,
+            elapsed_seconds: 0.0,
+            converged: true,
+            cancelled: false,
+            report: None,
+            rms_error: 0.0,
+            message: String::new(),
+        };
+        let uniform = |fit: &FitResult| {
+            let placement = crate::mixing::mix_options(fit).knot_placement;
+            assert_eq!(placement == KnotPlacement::Uniform, fit.has_open_uniform_knots());
+            fit.has_open_uniform_knots()
+        };
+        assert!(uniform(&fit));
+        let knot = |s: usize, i: usize, v: f64| {
+            let mut other = fit.clone();
+            other.section_knots[s][i] = v;
+            other
+        };
+        assert!(!uniform(&knot(1, 4, f64::from_bits(0.25f64.to_bits() + 1))));
+        assert!(!uniform(&knot(0, 0, -0.0)), "written as -0.0, read back as 0.0");
+        assert!(!uniform(&FitResult { section_knots: fit.section_knots[..1].to_vec(), ..fit.clone() }));
+        // A section with too few control points has none.
+        assert_eq!(knots_left_out(3, &[vec![Vec2::zeros(); 3], vec![Vec2::zeros(); 4]]), [vec![], vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]]);
+    }
 
     /// The settings a run saves have the continuity of its curve: G0 at
     /// a junction on a corner.

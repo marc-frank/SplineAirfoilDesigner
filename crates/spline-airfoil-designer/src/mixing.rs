@@ -283,13 +283,8 @@ pub fn mix_config(fit: &FitResult) -> SplineConfig {
 /// tolerance, its knots uniform where every section's are the open
 /// uniform knots of its count, else free.
 pub fn mix_options(fit: &FitResult) -> OptimizationConfig {
-    let uniform = fit
-        .section_control_points
-        .iter()
-        .zip(&fit.section_knots)
-        .all(|(points, knots)| bspline_varpro::open_uniform_knots(fit.degree, points.len()).is_ok_and(|u| &u == knots));
     OptimizationConfig {
-        knot_placement: if uniform { KnotPlacement::Uniform } else { KnotPlacement::Free },
+        knot_placement: if fit.has_open_uniform_knots() { KnotPlacement::Uniform } else { KnotPlacement::Free },
         ..OptimizationConfig::default()
     }
 }

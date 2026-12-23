@@ -7,7 +7,6 @@ use serde::ser::SerializeMap;
 use super::*;
 use crate::formatting::one_line;
 use crate::analysis::fit_report_for;
-use crate::models::open_uniform_sections;
 use crate::project::model::tests::{curve, project, run};
 
 /// The example of the design, of format 4.
@@ -76,7 +75,7 @@ fn history(error: &[f64], seconds: &[f64]) -> Vec<IterationRecord> {
 /// outcome (error, evaluations, seconds).
 fn fitted(sections: Vec<Vec<Vec2>>, knots: Option<Vec<Vec<f64>>>, (error, evaluations, seconds): (f64, usize, f64), message: &str) -> FitResult {
     FitResult {
-        section_knots: knots.unwrap_or_else(|| open_uniform_sections(3, &sections).unwrap()),
+        section_knots: knots.unwrap_or_else(|| bspline_varpro::open_uniform_sections(3, sections.iter().map(Vec::len)).unwrap()),
         section_control_points: sections,
         degree: 3,
         final_error: error,
@@ -2192,7 +2191,7 @@ fn what_goes_without_saying_is_filled_as_fitting_fills_it() {
     // Knots left out are open uniform, bit for bit; one bit off and they
     // are written.
     let fit = p.run(4).unwrap();
-    assert!(same_bits(&fit.result.section_knots[0], &bspline_varpro::open_uniform_knots(3, 4).unwrap()));
+    assert!(fit.result.has_open_uniform_knots());
     let mut q = p.clone();
     let knot = &mut Arc::make_mut(&mut q.runs[0]).result.section_knots[0][4];
     *knot = f64::from_bits(knot.to_bits() - 1);

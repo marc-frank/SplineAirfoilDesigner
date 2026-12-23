@@ -757,10 +757,7 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
 fn decode_fit_result(json: &Json, place: &str, control_points: Vec<Vec<Vec2>>, degree: usize) -> Result<FitResult> {
     let part = Part { json, place };
     let section_knots = match part.optional("section_knots") {
-        // A section with no more control points than its degree has no open
-        // uniform knots; it gets none, and `FitResult::check` refuses it
-        // when the project is opened, naming the run by its number.
-        None => control_points.iter().map(|p| bspline_varpro::open_uniform_knots(degree, p.len()).unwrap_or_default()).collect(),
+        None => crate::models::knots_left_out(degree, &control_points),
         Some(v) => part.list_of("section_knots", v)?.iter().map(|k| part.floats_of("section_knots", k)).collect::<Result<_>>()?,
     };
     let final_error = part.float("final_error")?;

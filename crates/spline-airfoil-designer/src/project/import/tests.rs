@@ -347,7 +347,7 @@ fn imported_runs_keep_the_continuity_that_was_set() {
         let degree = settings.degree;
         let points: Vec<Vec2> = (0..=degree).map(|i| Vec2::new(1.0 - i as f64 / degree as f64, 0.06)).collect();
         result.section_control_points = vec![points; *sections];
-        result.section_knots = crate::models::open_uniform_sections(degree, &result.section_control_points).unwrap();
+        result.section_knots = bspline_varpro::open_uniform_sections(degree, result.section_counts()).unwrap();
         (result.degree, result.report) = (degree, None);
         old.runs.push(OptimizationRun::new(&id, settings.clone(), OptimizationConfig::default(), result, vec![]));
     }
@@ -398,7 +398,7 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     let result = &mut old.runs[0].result;
     let section = vec![Vec2::new(1.0, 0.0), Vec2::new(0.6, 0.1), Vec2::new(0.2, 0.08), Vec2::new(0.0, 0.0)];
     result.section_control_points = vec![section; 3];
-    result.section_knots = crate::models::open_uniform_sections(3, &result.section_control_points).unwrap();
+    result.section_knots = bspline_varpro::open_uniform_sections(3, result.section_counts()).unwrap();
     result.report = Some(fit_report(&fitted_on.sections, result, Some(5), None));
     let measured = result.report.clone().unwrap();
     assert_eq!(measured.section_max_deviation.len(), 3);
@@ -427,7 +427,7 @@ fn a_run_cut_on_import_is_cut_as_it_was_fitted() {
     let result = &mut old.runs[0].result;
     let section = vec![Vec2::new(1.0, 0.0), Vec2::new(0.6, 0.1), Vec2::new(0.2, 0.08), Vec2::new(0.0, 0.0)];
     result.section_control_points = vec![section; 2];
-    result.section_knots = crate::models::open_uniform_sections(3, &result.section_control_points).unwrap();
+    result.section_knots = bspline_varpro::open_uniform_sections(3, result.section_counts()).unwrap();
     assert_eq!(old.runs[0].spline_config.num_sections, 2);
     let (loaded, paths) = imported(project_text(&old).as_bytes());
     assert_eq!(paths, [0, 1, 0]);
@@ -572,7 +572,7 @@ fn a_run_of_another_degree_than_its_settings_has_that_of_its_curve() {
         let mut run = old.runs[0].clone();
         let points: Vec<Vec2> = (0..=degree).map(|i| Vec2::new(1.0 - i as f64 / degree as f64, 0.06)).collect();
         run.result.section_control_points = vec![points; 2];
-        run.result.section_knots = crate::models::open_uniform_sections(degree, &run.result.section_control_points).unwrap();
+        run.result.section_knots = bspline_varpro::open_uniform_sections(degree, run.result.section_counts()).unwrap();
         run.result.cancelled = true;
         run.spline_config = SplineConfig { degree: 5, num_control_points: 6, bezier: true, ..run.spline_config };
         run.optimization_config.tolerance = Some(1e-4);

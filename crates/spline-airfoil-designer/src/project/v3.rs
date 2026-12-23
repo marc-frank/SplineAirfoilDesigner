@@ -1325,7 +1325,7 @@ fn result_of(curve: CurveDto, outcome: OutcomeDto) -> FitResult {
     let section_control_points: Vec<Vec<Vec2>> = curve.points.0.into_iter().map(|Flat(points)| points).collect();
     let section_knots = match curve.knots {
         Some(List(knots)) => knots.into_iter().map(|List(k)| k.into_iter().map(|x| x.0).collect()).collect(),
-        None => section_control_points.iter().map(|p| bspline_varpro::open_uniform_knots(degree, p.len()).unwrap_or_default()).collect(),
+        None => crate::models::knots_left_out(degree, &section_control_points),
     };
     FitResult {
         section_control_points,
@@ -2678,27 +2678,11 @@ fn same_float(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
 }
 
-/// Whether two lists of floats are the same as the file holds them.
-fn same_bits(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| same_float(x, y))
-}
-
-/// Whether every section has open uniform knots, bit for bit: then they go
-/// without saying.
-fn open_uniform(result: &FitResult) -> bool {
-    result.section_knots.len() == result.section_control_points.len()
-        && result
-            .section_control_points
-            .iter()
-            .zip(&result.section_knots)
-            .all(|(points, knots)| bspline_varpro::open_uniform_knots(result.degree, points.len()).is_ok_and(|u| same_bits(&u, knots)))
-}
-
 fn curve_view(result: &FitResult) -> Said<CurveView<'_>> {
     Ok(CurveView {
         degree: whole("degree", result.degree)?,
         points: SectionPoints(&result.section_control_points),
-        knots: (!open_uniform(result)).then_some(SectionKnots(&result.section_knots)),
+        knots: (!result.has_open_uniform_knots()).then_some(SectionKnots(&result.section_knots)),
     })
 }
 

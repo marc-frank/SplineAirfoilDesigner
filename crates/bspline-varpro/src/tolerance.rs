@@ -27,7 +27,7 @@
 //! the first-listed surface and 1.22e-6 on the other, and the search ends at
 //! 7 and 9, the 9 on whichever surface was listed second.
 
-use crate::basis::{clamped_knots, distinct, interior_knots, num_control_points, open_uniform_knots};
+use crate::basis::{clamped_knots, distinct, interior_knots, num_control_points, open_uniform_knots, open_uniform_sections};
 use crate::chain::{chain_data, groups, Parameters};
 use crate::constraints::minimum_control_points;
 use crate::diagnostics::distance_to_curves;
@@ -366,11 +366,8 @@ pub fn fit_to_tolerance(
         }
         bail!("Section {} needs {n} control points for its end conditions, more than the limit of {limit}.", s + 1);
     }
-    let mut knots: Vec<Vec<f64>> = need
-        .iter()
-        .zip(&limits)
-        .map(|(&n, &limit)| open_uniform_knots(degree, options.initial_control_points.map_or(n, |c| c.clamp(n, limit))))
-        .collect::<Result<_>>()?;
+    let start_counts = need.iter().zip(&limits).map(|(&n, &limit)| options.initial_control_points.map_or(n, |c| c.clamp(n, limit)));
+    let mut knots = open_uniform_sections(degree, start_counts)?;
     let mut u = start_parameters(options.initial_parameters.as_ref(), sections)?;
     let start_u = u.clone();
     let data = chain_data(sections);

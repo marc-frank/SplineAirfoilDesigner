@@ -20,7 +20,7 @@ use std::path::Path;
 
 use bspline_varpro::curve::cross;
 use bspline_varpro::numfmt::{fixed, shortest};
-use bspline_varpro::open_uniform_knots;
+use bspline_varpro::open_uniform_sections;
 
 use crate::formatting::one_line;
 use crate::geometry::Chord;
@@ -1156,7 +1156,7 @@ pub fn spline_data_text(spline: &SplineFile, precision: Option<i32>) -> Result<S
     let Some(degree) = spline.degree else { bail!("{}", i18n::t("core-export-no-degree")) };
     let knots = match &spline.knots {
         Some(k) => k.clone(),
-        None => sections.iter().map(|c| open_uniform_knots(degree, c.len())).collect::<Result<_>>()?,
+        None => open_uniform_sections(degree, sections.iter().map(Vec::len))?,
     };
     if knots.len() != sections.len() {
         bail!("{}", i18n::t("core-export-knot-vectors"));
@@ -2136,7 +2136,7 @@ mod tests {
                     name: name.into(),
                     degree: Some(3),
                     control_points: vec![vec![p(chord, 0.0), p(0.0, 0.1), p(0.0, -0.1), p(chord, 0.0)]],
-                    knots: Some(vec![open_uniform_knots(3, 4).unwrap()]),
+                    knots: Some(vec![bspline_varpro::open_uniform_knots(3, 4).unwrap()]),
                     continuity: None,
                 };
                 std::fs::write(&path, spline_data_text(&spline, Some(6)).unwrap()).unwrap();
@@ -2166,7 +2166,7 @@ mod tests {
     fn spline_file_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.deg5.spline.dat");
-        let knots = vec![bspline_varpro::clamped_knots(3, &[0.3]), open_uniform_knots(3, 4).unwrap()];
+        let knots = vec![bspline_varpro::clamped_knots(3, &[0.3]), bspline_varpro::open_uniform_knots(3, 4).unwrap()];
         let spline = SplineFile {
             name: "0012 64".into(),
             degree: Some(3),
