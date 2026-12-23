@@ -843,3 +843,17 @@ fn a_dot_is_as_wide_as_its_size_says() {
     let shape = h.state().report_panel.as_ref().unwrap().view.drawn.frame.unwrap();
     assert_eq!(dots(shape), [size::MAXIMUM_DOT; 2], "the maxima");
 }
+
+/// Runs of one airfoil within a decade are read on the log chart's axis: it
+/// has a line at the power of ten in view alone, and numbers beside it
+/// (review finding 280).
+#[test]
+fn the_runs_chart_has_numbers_within_a_decade() {
+    let mut h = harness();
+    fitted(&mut h, "2412", 10);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let c = &h.state().comparison;
+    assert!(c.log_y && c.points.len() == 1, "{:?}", c.points);
+    assert!(c.view.drawn.y_labels.len() >= 3, "{:?}", c.view.drawn.y_labels);
+}
