@@ -32,7 +32,6 @@ pub const GROUPS: [(&str, &[&str]); 6] = [
 ];
 
 /// A group's caption of [`GROUPS`] in the active language.
-#[allow(dead_code)] // For the runs chart's axis lists (log.rs).
 pub fn caption(group: &str) -> &'static str {
     crate::i18n::s(match group {
         "Results" => "fitting-group-results",
@@ -137,7 +136,6 @@ pub enum XAxis {
 pub const SORTED: &str = "Sorted";
 
 /// [`SORTED`] in the active language.
-#[allow(dead_code)] // For the runs chart's axis lists (log.rs).
 pub fn sorted_label() -> &'static str {
     crate::i18n::s("fitting-sorted")
 }
