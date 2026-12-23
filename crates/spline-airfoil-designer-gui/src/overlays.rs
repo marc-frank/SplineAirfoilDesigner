@@ -524,15 +524,7 @@ mod tests {
 
     /// The same chain listed from the other end.
     fn reversed(chain: &[BSpline]) -> Vec<BSpline> {
-        chain
-            .iter()
-            .rev()
-            .map(|c| BSpline {
-                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
-                control_points: c.control_points.iter().rev().copied().collect(),
-                ..c.clone()
-            })
-            .collect()
+        chain.iter().rev().map(BSpline::reversed).collect()
     }
 
     /// Every comb, κ to d³κ/ds³, is the same when the points are listed
@@ -633,7 +625,7 @@ mod tests {
         ];
         for points in shapes {
             let s = BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
-            let back = BSpline { knots: s.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: s.control_points.iter().rev().copied().collect(), ..s.clone() };
+            let back = s.reversed();
             assert_eq!(orientation(&chain_samples(std::slice::from_ref(&s))), -orientation(&chain_samples(std::slice::from_ref(&back))), "{points:?}");
             for quantity in Quantity::ALL {
                 let forward = teeth_drawn(&comb_teeth(std::slice::from_ref(&s), quantity, 40));

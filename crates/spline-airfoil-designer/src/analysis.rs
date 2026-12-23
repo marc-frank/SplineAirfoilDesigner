@@ -1038,15 +1038,7 @@ mod tests {
             (fit_report(&airfoil.sections, &fit, Some(6), None).fairness.unwrap(), fit.curves())
         };
         let ((f, curves), (b, _)) = (fitted(points), fitted(back));
-        let reversed: Vec<BSpline> = curves
-            .iter()
-            .rev()
-            .map(|c| BSpline {
-                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
-                control_points: c.control_points.iter().rev().copied().collect(),
-                ..c.clone()
-            })
-            .collect();
+        let reversed: Vec<BSpline> = curves.iter().rev().map(BSpline::reversed).collect();
         let (same, other) = (fairness_report(&curves, degree, &ChordFrame::UNIT).unwrap(), fairness_report(&reversed, degree, &ChordFrame::UNIT).unwrap());
         for (a, b, exact) in [(&same, &other, true), (&f, &b, false)] {
             // The curves listed the other way measure to within rounding;

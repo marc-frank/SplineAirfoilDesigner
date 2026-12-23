@@ -1403,7 +1403,7 @@ mod tests {
             assert!(curve.curvature(u).abs() < 1e-8 * curve.curvature(0.25).abs().max(1.0), "{}", curve.curvature(u));
             assert!(curve.curvature(u - 0.05) * curve.curvature(u + 0.05) < 0.0);
             // Reversed, the same point.
-            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let reversed = curve.reversed();
             let back = curvature_inflections(&[reversed.clone()]);
             assert_eq!(back.len(), 1);
             assert!((reversed.point(back[0].1) - curve.point(u)).norm() < 1e-9);
@@ -1444,7 +1444,7 @@ mod tests {
                     .map(|&(t, h)| t * along + h * across)
                     .collect();
             let curve = BSpline::uniform(3, points).unwrap();
-            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let reversed = curve.reversed();
             let at = |c: &BSpline| -> Vec<Vec2> { curvature_inflections(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
             let (forward, backward) = (at(&curve), at(&reversed));
             assert_eq!((forward.len(), backward.len()), (1, 1), "tilt {tilt}: {forward:?} {backward:?}");
@@ -1525,7 +1525,7 @@ mod tests {
                     .map(|&(t, h)| t * along + h * across)
                     .collect();
             let curve = BSpline::uniform(3, points).unwrap();
-            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let reversed = curve.reversed();
             let at = |c: &BSpline| -> Vec<Vec2> { curvature_extrema(&[c.clone()]).iter().map(|&(_, u, _)| c.point(u)).collect() };
             let (forward, mut backward) = (at(&curve), at(&reversed));
             backward.reverse();
@@ -1546,8 +1546,6 @@ mod tests {
     /// own side.
     #[test]
     fn a_curvature_jump_at_a_knot_is_seen_from_both_sides() {
-        let reversed =
-            |c: &BSpline| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() };
         // A quadratic spiral: legs shrinking by 0.7 and turning by 0.4. The
         // curvature rises to each knot and drops there.
         let mut spiral = vec![Vec2::zeros()];
@@ -1576,7 +1574,7 @@ mod tests {
             .collect();
         for degree in 2..=5 {
             let curve = BSpline::uniform(degree, arch.clone()).unwrap();
-            let back = reversed(&curve);
+            let back = curve.reversed();
             let forward: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u, _)| curve.point(u)).collect();
             let mut backward: Vec<Vec2> = curvature_extrema(&[back.clone()]).iter().map(|&(_, u, _)| back.point(u)).collect();
             backward.reverse();
@@ -1625,11 +1623,7 @@ mod tests {
         let (s, u, _) = found[0];
         assert!((halves[s].point(u) - top).norm() < 1e-15, "{found:?}");
         // Listed the other way round: the same.
-        let back: Vec<BSpline> = halves
-            .iter()
-            .rev()
-            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
-            .collect();
+        let back: Vec<BSpline> = halves.iter().rev().map(BSpline::reversed).collect();
         assert_eq!(fairness(&back).curvature_extrema, 1);
         let (s, u, _) = curvature_extrema(&back)[0];
         assert!((back[s].point(u) - top).norm() < 1e-15);
@@ -2007,8 +2001,7 @@ mod tests {
     fn a_jump_of_the_curvature_slope_at_a_knot_is_seen_from_both_sides() {
         let points = [0.5, 1.5, 1.8, 0.4, 0.6, 1.2].iter().enumerate().map(|(i, &y)| Vec2::new(i as f64, y)).collect();
         let curve = BSpline::uniform(3, points).unwrap();
-        let back =
-            BSpline { knots: curve.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+        let back = curve.reversed();
         let limit = |u: f64| {
             let d = curve.left_derivatives(u, 3);
             curvature_and_slope(d[1], d[2], d[3]).1.abs()
