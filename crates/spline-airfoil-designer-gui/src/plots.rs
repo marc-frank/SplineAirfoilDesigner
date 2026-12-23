@@ -3135,9 +3135,10 @@ pub enum ChartPick {
 
 impl ComparisonPlot {
     /// The points with a sweep's plan (or none): the view takes in both.
-    /// `hold`: a running job adds the points one after another, so a view
-    /// the user zoomed or panned stays where they put it while the axes
-    /// stay, and autoscale shows every point again and follows them.
+    /// `hold`: a running job or the background measuring adds the points one
+    /// after another, so a view the user zoomed or panned stays where they
+    /// put it while the axes stay, and autoscale shows every point again and
+    /// follows them.
     pub fn set(&mut self, points: Vec<[f64; 2]>, plan: Option<SweepPlan>, hold: bool) {
         self.points = points;
         self.plan = plan;

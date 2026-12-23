@@ -2050,7 +2050,8 @@ impl App {
     pub(crate) fn tick_measuring(&mut self, ctx: &egui::Context) {
         let Some(measuring) = self.measuring.as_mut() else { return };
         let measured = measuring.poll();
-        let finished = measuring.finished();
+        let (finished, begun) = (measuring.finished(), measuring.begun());
+        let mut curvature = false;
         if !measured.is_empty() {
             let projects = &mut self.projects;
             if let Some(file) = projects.file.as_mut() {
@@ -2060,15 +2061,22 @@ impl App {
                 // not among its columns, and a run that took only its shape
                 // keeps its row's cells.
                 let mut moved = Vec::new();
-                if measuring.adopt(measured, &mut file.runs, aside, &mut moved).curvature {
+                curvature = measuring.adopt(measured, &mut file.runs, aside, &mut moved).curvature;
+                if curvature {
                     projects.touch();
                 }
                 self.explorer.row_cells.borrow_mut().moved(&moved);
             }
         }
+        // The runs measured are points of a chart of their measures now. (A
+        // fit's end draws the chart, which is the fit's own while it runs.)
+        if curvature && !self.fitting() {
+            self.explorer.forget_points();
+            self.refresh_comparison();
+        }
         if finished {
             self.measuring = None;
-        } else if cfg!(target_arch = "wasm32") || !measuring.begun() {
+        } else if cfg!(target_arch = "wasm32") || !begun {
             // It measures a share of each frame, or waits for frames to
             // begin.
             ctx.request_repaint();

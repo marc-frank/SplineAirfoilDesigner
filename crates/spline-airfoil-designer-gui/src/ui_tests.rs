@@ -23668,3 +23668,71 @@ fn a_running_fit_s_report_counts_as_the_job_does() {
     h.run_steps(3);
     assert!(!h.state().loss().is_empty() && rects_of(&h, hint).is_empty(), "drawn as it ended");
 }
+
+/// A project of one airfoil with a run for each `change` of its only fit,
+/// numbered from 1, the chart in front.
+fn changed_runs(h: &mut Harness<'static, App>, changes: &[&dyn Fn(&mut spline_airfoil_designer::project::Run)]) {
+    h.state_mut().set_log_view(2);
+    h.state_mut().on_fit();
+    finish(h);
+    let app = h.state_mut();
+    let file = app.projects.file.as_mut().unwrap();
+    let first = (*file.runs[0]).clone();
+    file.runs = changes
+        .iter()
+        .enumerate()
+        .map(|(i, change)| {
+            let mut run = first.clone();
+            run.number = i as u32 + 1;
+            change(&mut run);
+            std::sync::Arc::new(run)
+        })
+        .collect();
+    file.next_run = changes.len() as u32 + 1;
+    app.projects.touch();
+    app.explorer.forget_points();
+}
+
+/// A run whose curvature is not measured yet is left out of a chart of it,
+/// whose other runs stand at their values on its log axis; measured, it is a
+/// point too, without a click (review finding 281).
+#[test]
+fn a_run_not_measured_yet_is_left_out_of_the_chart_until_it_is() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    let lacks = |r: &mut spline_airfoil_designer::project::Run| r.result.report.as_mut().unwrap().fairness = None;
+    changed_runs(&mut h, &[&|_| {}, &|_| {}, &lacks]);
+    let app = h.state_mut();
+    app.explorer.x_axis = crate::runs::XAxis::Column(crate::runs::CONTROL_POINTS_COLUMN);
+    app.explorer.y_column = crate::runs::column_named("Max curvature").unwrap();
+    app.refresh_comparison();
+    h.run_steps(3);
+    let largest = |h: &Harness<'static, App>| h.state().projects.run(1).unwrap().result.report.as_ref().unwrap().fairness.as_ref().unwrap().max_curvature;
+    let c = &h.state().comparison;
+    assert_eq!(c.points, [[10.0, largest(&h)]; 2]);
+    assert!(c.log_y && c.y_ticks.is_none());
+    // Its blank x leaves it out too.
+    let app = h.state_mut();
+    app.explorer.y_column = crate::runs::RUN_COLUMN;
+    app.explorer.x_axis = crate::runs::XAxis::Column(crate::runs::column_named("Max curvature").unwrap());
+    app.refresh_comparison();
+    assert_eq!(h.state().comparison.points.len(), 2);
+    assert!(h.state().comparison.log_x && h.state().comparison.ticks.is_none());
+    // A view the user zoomed is not fitted anew by the points that come.
+    let part = egui_plot::PlotBounds::from_min_max([1.0, 0.0], [2.0, 10.0]);
+    h.state_mut().comparison.view.show_part(part, None);
+    h.run_steps(4);
+    let shown = h.state().comparison.view.shown.unwrap();
+    h.state_mut().start_measuring();
+    assert!(h.state().measuring.is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while h.state().measuring.is_some() {
+        assert!(std::time::Instant::now() < deadline, "measured in time");
+        std::thread::sleep(Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    let points = &h.state().comparison.points;
+    assert_eq!(points.len(), 3);
+    assert!(points.iter().all(|p| (p[0] - largest(&h)).abs() <= 1e-9 * p[0]), "{points:?}");
+    h.run_steps(3);
+    assert_eq!(h.state().comparison.view.shown, Some(shown));
+}
