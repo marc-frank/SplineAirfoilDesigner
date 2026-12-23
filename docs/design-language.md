@@ -1772,6 +1772,8 @@ phase along a line so it does not crawl as the view pans.
 | `Chain` | 12, 3, 2, 3 | 1 | Reference: the chord line |
 | `Phantom` | 12, 3, 2, 3, 2, 3 | 1 | Limits and alternatives: the tolerance |
 
+A curve in a chart or in the trace keeps 1.5 whatever its pattern; a
+compared run's is 1.25 there as on the profile.
 Grids and axes are never dashed; patterns appear only on plots.
 
 ### Radii and elevation
