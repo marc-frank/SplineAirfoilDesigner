@@ -235,7 +235,7 @@ impl Opening {
 
     /// The file's name.
     pub fn name(&self) -> String {
-        self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        file_name(&self.path)
     }
 }
 
@@ -298,7 +298,7 @@ impl Saving {
 
     /// The file's name.
     pub fn name(&self) -> String {
-        self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        file_name(&self.path)
     }
 
     /// The user gave the save up outside the app: in the browser, the
@@ -423,6 +423,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// A file name as messages say it: "library.splineairfoil".
 pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// A file's name without its extension: an airfoil's from its file.
+fn stem(path: &Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// An airfoil's points as messages say them: "161 points in 2 sections of
@@ -556,7 +561,7 @@ impl ToRead {
                 if extension(&path) != ".dat" {
                     return Err(Unread { reason: not_an_airfoil(&source), source });
                 }
-                let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let stem = stem(&path);
                 let parsed = spline_airfoil_designer::io::read_text(&path).and_then(|text| read_airfoil_text(&text, Some(&stem)));
                 (source, stem, parsed, path.to_string_lossy().into_owned())
             }
@@ -568,7 +573,7 @@ impl ToRead {
                     Ok(_) if extension(Path::new(&f.name)) != ".dat" => return Err(Unread { reason: not_an_airfoil(&source), source }),
                     Ok(bytes) => bytes,
                 };
-                let stem = Path::new(&f.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let stem = stem(Path::new(&f.name));
                 (source, stem.clone(), read_airfoil_text(&decode(bytes), Some(&stem)), f.path.clone().unwrap_or_default())
             }
         };
@@ -639,11 +644,6 @@ impl SplineTask {
 }
 
 /// Why File > Export runs as Parquet waits: an export is still writing.
-/// The English of [`exporting`], for code that needs a constant.
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) const EXPORTING: &str = "The runs are still being exported";
-
-/// Why File > Export runs as Parquet waits, in the active language.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn exporting() -> &'static str {
     i18n::s("actions-exporting")
@@ -758,7 +758,7 @@ fn saved(path: &Path) -> String {
 fn pasted_path(text: &str) -> Option<PathBuf> {
     let path = PathBuf::from(text.trim().trim_matches('"'));
     let on_a_drive = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)));
-    ((extension(&path) == ".dat" || is_project(&path)) && (on_a_drive || !cfg!(windows))).then_some(path)
+    (openable(&path) && (on_a_drive || !cfg!(windows))).then_some(path)
 }
 
 pub(crate) fn extension(path: &Path) -> String {
@@ -1013,10 +1013,7 @@ impl App {
             store.add_recents(paths.iter().filter(|p| !p.is_empty()).map(Path::new));
         });
         if let Some(key) = first {
-            self.show_airfoil(key);
-            if let Some(run) = self.projects.last_run_of(key).cloned() {
-                self.show_run(&run);
-            }
+            self.show_latest(key);
         }
         let mut status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", if align { "aligned" } else { "none" }.into())]);
         if !corrected.is_empty() {
@@ -1040,7 +1037,7 @@ impl App {
         if is_project(Path::new(name)) {
             self.open_project_from(ProjectSource::Bytes { name: name.to_string(), bytes: bytes.to_vec(), path: path.map(String::from) });
         } else if ext == ".dat" {
-            let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let stem = stem(Path::new(name));
             let parsed = read_airfoil_text(&decode(bytes), Some(&stem));
             self.set_parsed_airfoil(parsed, &stem, path.unwrap_or(""));
         } else {
@@ -1076,7 +1073,7 @@ impl App {
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn load_airfoil(&mut self, path: &Path) {
-        let filename = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let filename = stem(path);
         let parsed = spline_airfoil_designer::io::read_text(path).and_then(|text| read_airfoil_text(&text, Some(&filename)));
         self.set_parsed_airfoil(parsed, &filename, &path.to_string_lossy());
     }
@@ -1104,23 +1101,22 @@ impl App {
     /// data where `how` says so (a file's `path` goes to the recent files);
     /// false when the coordinates are no airfoil.
     pub fn set_airfoil(&mut self, outline: Outline, path: &str, how: Loading) -> bool {
-        let key = match self.add_outline(outline, path) {
-            Ok(key) => key,
-            Err(e) => {
-                self.fail(e);
-                return false;
-            }
-        };
+        // Asked before anything changes, so a failure leaves the window as
+        // it was. An outline that makes an airfoil in one section is added
+        // though the settings cannot cut it: the fit says why it cannot,
+        // and the settings can change until then.
+        if let Err(e) = outline.cut(1) {
+            self.fail(cannot_cut(&outline, &e.0));
+            return false;
+        }
+        let key = self.add_outlines(vec![outline], &[path.to_string()])[0];
         if !path.is_empty() {
             self.store.add_recent(Path::new(path));
         }
         if how.aligned {
             self.align_loaded(&[key]);
         }
-        self.show_airfoil(key);
-        if let Some(run) = self.projects.last_run_of(key).cloned() {
-            self.show_run(&run);
-        }
+        self.show_latest(key);
         if let Some(a) = self.airfoil() {
             let status = airfoil_status(how, a.display_name(), &points_words(a));
             self.set_status(status);
@@ -1128,36 +1124,11 @@ impl App {
         true
     }
 
-    /// Adds an outline to the project, or finds the one it holds already
-    /// (a file's `path` is kept as its source), and opens its folder in the
-    /// log, so its first fit shows there; why not, where the coordinates
-    /// make no airfoil even in one section. That is asked before anything
-    /// changes, so a failure leaves the window as it was. One the settings
-    /// cannot cut is added: the fit says why it cannot, and the settings
-    /// can change until then.
-    fn add_outline(&mut self, outline: Outline, path: &str) -> std::result::Result<AirfoilKey, String> {
-        if let Err(e) = outline.cut(1) {
-            return Err(cannot_cut(&outline, &e.0));
-        }
-        let project = self.projects.file.get_or_insert_with(ProjectFile::default);
-        let airfoils = project.airfoils.len();
-        let key = project.add_airfoil(outline);
-        // An airfoil new to the project is a change to it, to be saved.
-        if project.airfoils.len() != airfoils {
-            self.projects.changed();
-        } else {
-            self.projects.touch();
-        }
-        if !path.is_empty() {
-            self.projects.sources.insert(key, path.to_string());
-        }
-        self.toggle_airfoil(key, true);
-        Ok(key)
-    }
-
-    /// Adds outlines that can be cut to the project as [`Self::add_outline`]
-    /// adds one, each with its file's path (empty for none), looked up at
-    /// once among those it holds; their keys.
+    /// Adds outlines that make an airfoil, at least in one section, to the
+    /// project, or finds those it holds already, looked up at once; their
+    /// keys. The path of each one's file (empty for none) is kept as its
+    /// source, and its folder opens in the log, so its first fit shows
+    /// there.
     fn add_outlines(&mut self, outlines: Vec<Outline>, paths: &[String]) -> Vec<AirfoilKey> {
         if outlines.is_empty() {
             return Vec::new();
@@ -1165,6 +1136,7 @@ impl App {
         let project = self.projects.file.get_or_insert_with(ProjectFile::default);
         let airfoils = project.airfoils.len();
         let keys = project.add_airfoils(outlines);
+        // An airfoil new to the project is a change to it, to be saved.
         if project.airfoils.len() != airfoils {
             self.projects.changed();
         } else {
@@ -1196,11 +1168,15 @@ impl App {
         if self.refused_while_fitting("airfoil") {
             return;
         }
-        if !self.show_airfoil(key) {
-            return;
-        }
-        if let Some(run) = self.projects.last_run_of(key).cloned() {
-            self.show_run(&run);
+        self.show_latest(key);
+    }
+
+    /// Shows an airfoil of the project, with its latest run where it has one.
+    fn show_latest(&mut self, key: AirfoilKey) {
+        if self.show_airfoil(key) {
+            if let Some(run) = self.projects.last_run_of(key).cloned() {
+                self.show_run(&run);
+            }
         }
     }
 
@@ -1803,7 +1779,7 @@ impl App {
         }
         // Named after the project's file, else as Save project as names it.
         let base = match (&self.projects.path, self.projects.airfoils()) {
-            (Some(path), _) => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            (Some(path), _) => stem(path),
             (None, [only]) => only.outline.file_base().to_string(),
             (None, _) => String::new(),
         };
@@ -1933,14 +1909,7 @@ impl App {
         if std::mem::take(&mut self.discard_confirmed) || !self.has_unsaved() {
             return true;
         }
-        let name = self
-            .projects
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .filter(|n| !n.is_empty());
-        let (message, accept) = match name {
+        let (message, accept) = match self.projects.path.as_deref().map(file_name) {
             Some(name) => (tf("actions-save-changes-to", &[("name", name.as_str().into())]), Reply::naming(&name, "actions-save-named", "actions-save-project")),
             // A project without a file: the button says "Save the project".
             None => (
@@ -2970,7 +2939,6 @@ mod i18n_tests {
         );
         #[cfg(not(target_arch = "wasm32"))]
         {
-            assert_eq!(exporting(), EXPORTING);
             assert_eq!(closing_after_export(), CLOSING_AFTER_EXPORT);
         }
     }

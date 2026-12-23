@@ -1724,8 +1724,7 @@ impl App {
             return Menu::new().act(s("window-no-recent-files"), "", |_, _| {}).why_not(Some(s("menu-recent-files-hint")));
         }
         let menu = files.into_iter().enumerate().fold(Menu::new(), |menu, (i, file)| {
-            let name = std::path::Path::new(&file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let name = name.replace('&', "&&");
+            let name = crate::actions::file_name(std::path::Path::new(&file)).replace('&', "&&");
             // The first nine are numbered, the number their access key.
             let text = if i < 9 { format!("&{} {name}", i + 1) } else { name };
             let shown = crate::store::shown_path(&file).to_string();

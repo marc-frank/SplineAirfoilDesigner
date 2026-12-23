@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::actions::{ReadFile, SaveAnswer, Words, Written};
+use crate::i18n::tf;
 
 /// What arrived for the window.
 pub enum Incoming {
@@ -72,11 +73,6 @@ fn call_sync(name: &str, args: &[JsValue]) -> Option<JsValue> {
 async fn call(name: &str, args: Vec<JsValue>) -> Result<JsValue, String> {
     let promise = call_sync(name, &args).ok_or_else(|| tf("actions-web-cannot", &[("name", name.into())]))?;
     wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.map_err(|e| why(&e))
-}
-
-/// A message of `id` with its arguments, in the active language.
-fn tf(id: &str, args: &[(&str, crate::i18n::FluentValue<'_>)]) -> String {
-    crate::i18n::tf(id, args)
 }
 
 /// Why web/fs.js or the browser failed, as the app says it: the browser's
