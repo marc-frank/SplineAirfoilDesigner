@@ -243,32 +243,16 @@ core-chain-continuity-entries = Expected { $expected ->
 core-search-tolerance-positive = Tolerance must be positive.
 core-search-section-too-short = Section { $section } has { $points } points, too few for its end conditions: they need { $count } control points, so at least { $least } points.
 core-search-bezier-too-few = The sections have too few points for Bézier curves that meet their end conditions.
-# How a tolerance search ended. Stored in English in project files; the
-# window shows it in its language. $counts is the control points per
-# section ("13, 12"), $x the x/c where the closest fit is farthest off,
-# or, in the -back messages, where it runs back on itself by $back of the
-# chord, more than the tolerance and its deviation.
-core-search-stopped = Stopped by callback.
-core-search-within = Within tolerance { $tolerance }.
-core-search-not-reached-fits = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, is farthest near x { $x }.
-core-search-not-reached-limit = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, is farthest near x { $x }.
-core-search-not-reached-fits-back = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
-core-search-not-reached-limit-back = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, runs back on itself by { $back } near x { $x }.
 # What stopped a search that did not reach its tolerance, as a sentence.
 core-search-reason-fits = The search stopped after { $fits ->
     [one] { $fits } fit
    *[other] { $fits } fits
 }.
 core-search-reason-limit = { $limit } control points are as many as the points of a section allow.
-# How the fitting library's own tolerance search ended (projects of the
-# Python application hold it), stored and read back as above. $sections
-# lists each section held back, as core-search-section-held says it,
-# joined by "; ".
-core-search-not-reached-refinement = Tolerance not reached: the next refinement takes more control points than the limit allows ({ $sections }).
+# What stopped the fitting library's own tolerance search (projects of the
+# Python application hold it). $sections lists each section held back, as
+# core-search-section-held says it, joined by "; ".
 core-search-section-held = section { $section }: { $count } of at most { $limit }
-core-search-not-reached-knot-spacing = Tolerance not reached: the worst knot spans are as narrow as the knot spacing { $spacing } allows.
-core-search-not-reached-no-refinement = Tolerance not reached: no knot span can be refined further.
-core-search-not-reached-rounds = Tolerance not reached within max_iterations.
 core-search-reason-refinement = The next refinement takes more control points than the limit allows ({ $sections }).
 core-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
 core-search-reason-no-refinement = No knot span can be refined further.

@@ -247,18 +247,6 @@ core-chain-continuity-entries = { $expected ->
 core-search-tolerance-positive = Die Toleranz muss positiv sein.
 core-search-section-too-short = Abschnitt { $section } hat { $points } Punkte, zu wenige für seine Endbedingungen: Diese benötigen { $count } Kontrollpunkte und damit mindestens { $least } Punkte.
 core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-Kurven, die ihre Endbedingungen erfüllen.
-# Wie eine Toleranzsuche endete. In Projektdateien englisch gespeichert;
-# das Fenster zeigt sie in seiner Sprache. $counts sind die Kontrollpunkte
-# je Abschnitt („13, 12“), $x das x/c, wo die genaueste Anpassung am
-# weitesten abweicht, oder, in den -back-Meldungen, wo sie um $back der
-# Profiltiefe auf sich selbst zurückläuft, mehr als die Toleranz und ihre
-# Abweichung.
-core-search-stopped = Abgebrochen.
-core-search-within = Innerhalb der Toleranz { $tolerance }.
-core-search-not-reached-fits = Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-core-search-not-reached-limit = Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-core-search-not-reached-fits-back = Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
-core-search-not-reached-limit-back = Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
 # Was eine Suche beendete, die ihre Toleranz nicht erreichte, als Satz.
 core-search-reason-fits =
     { $fits ->
@@ -266,15 +254,11 @@ core-search-reason-fits =
        *[other] Die Suche endete nach { $fits } Anpassungen.
     }
 core-search-reason-limit = Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
-# Wie die eigene Toleranzsuche der Anpassungsbibliothek endete (Projekte der
-# Python-Anwendung enthalten sie), gespeichert und zurückgelesen wie oben.
-# $sections nennt jeden zurückgehaltenen Abschnitt, wie
-# core-search-section-held ihn nennt, durch „; “ getrennt.
-core-search-not-reached-refinement = Toleranz nicht erreicht: Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $sections }).
+# Was die eigene Toleranzsuche der Anpassungsbibliothek beendete (Projekte
+# der Python-Anwendung enthalten sie). $sections nennt jeden
+# zurückgehaltenen Abschnitt, wie core-search-section-held ihn nennt, durch
+# „; “ getrennt.
 core-search-section-held = Abschnitt { $section }: { $count } von höchstens { $limit }
-core-search-not-reached-knot-spacing = Toleranz nicht erreicht: Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
-core-search-not-reached-no-refinement = Toleranz nicht erreicht: Kein Segment lässt sich weiter verfeinern.
-core-search-not-reached-rounds = Toleranz innerhalb von max_iterations nicht erreicht.
 core-search-reason-refinement = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $sections }).
 core-search-reason-knot-spacing = Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
 core-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.

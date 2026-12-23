@@ -218,7 +218,7 @@ pub struct SearchOutcome {
     /// Whether that fit meets the tolerance ([`SearchFit::meets`]).
     pub met: bool,
     /// Why it ended, in English as a project file stores it
-    /// ([`SearchEnd::stored`]; shown with [`search_message`]).
+    /// ([`SearchEnd::stored`]).
     pub message: String,
     /// Fixed-count fits it ran (the result among them).
     pub fits: usize,
@@ -229,8 +229,9 @@ pub struct SearchOutcome {
 
 /// Why a tolerance search ended: what its message ([`SearchOutcome::message`])
 /// says. The message is stored in English ([`SearchEnd::stored`]), as a
-/// project file keeps it; the window shows it in its language by reading it
-/// back ([`SearchEnd::parse`], [`search_message`]).
+/// project file keeps it; the window reads it back ([`SearchEnd::parse`])
+/// and says what stopped the search in its language
+/// ([`SearchEnd::reason`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchEnd {
     /// Cancelled ([`bspline_varpro::STOPPED`]).
@@ -261,42 +262,8 @@ pub enum SearchEnd {
 }
 
 impl SearchEnd {
-    /// The message in the active language.
-    pub fn message(&self) -> String {
-        match self {
-            SearchEnd::Stopped => crate::i18n::t("core-search-stopped"),
-            SearchEnd::Within { tolerance } => crate::i18n::tf("core-search-within", &[("tolerance", tolerance.as_str().into())]),
-            SearchEnd::FitsUsed { fits, counts, x, back } => crate::i18n::tf(
-                if back.is_some() { "core-search-not-reached-fits-back" } else { "core-search-not-reached-fits" },
-                &[
-                    ("fits", (*fits).into()),
-                    ("counts", counts.as_str().into()),
-                    ("x", x.as_str().into()),
-                    ("back", back.as_deref().unwrap_or_default().into()),
-                ],
-            ),
-            SearchEnd::AtLimit { limit, counts, x, back } => crate::i18n::tf(
-                if back.is_some() { "core-search-not-reached-limit-back" } else { "core-search-not-reached-limit" },
-                &[
-                    ("limit", (*limit).into()),
-                    ("counts", counts.as_str().into()),
-                    ("x", x.as_str().into()),
-                    ("back", back.as_deref().unwrap_or_default().into()),
-                ],
-            ),
-            SearchEnd::Refinement { sections } => {
-                crate::i18n::tf("core-search-not-reached-refinement", &[("sections", Self::held(sections).into())])
-            }
-            SearchEnd::KnotSpacing { spacing } => {
-                crate::i18n::tf("core-search-not-reached-knot-spacing", &[("spacing", spacing.as_str().into())])
-            }
-            SearchEnd::NoRefinement => crate::i18n::t("core-search-not-reached-no-refinement"),
-            SearchEnd::Rounds => crate::i18n::t("core-search-not-reached-rounds"),
-        }
-    }
-
-    /// The sections a refinement is held back in: "section 1: 12 of at
-    /// most 10; section 2: 11 of at most 10".
+    /// The sections a refinement is held back in, in the active language:
+    /// "section 1: 12 of at most 10; section 2: 11 of at most 10".
     fn held(sections: &[(usize, usize, usize)]) -> String {
         let whole = |n: usize| crate::formatting::whole(n as u64);
         let held = sections.iter().map(|&(section, count, limit)| {
@@ -305,11 +272,29 @@ impl SearchEnd {
         held.collect::<Vec<_>>().join("; ")
     }
 
-    /// The message as a project file stores it: in English.
+    /// The message as a project file stores it: in English, whatever the
+    /// language, as [`Self::parse`] reads it.
     pub fn stored(&self) -> String {
+        let closest = |counts: &str, x: &str, back: &Option<String>| match back {
+            None => format!("the closest fit, {counts} control points, is farthest near x {x}."),
+            Some(back) => format!("the closest fit, {counts} control points, runs back on itself by {back} near x {x}."),
+        };
         match self {
             SearchEnd::Stopped => bspline_varpro::STOPPED.to_string(),
-            _ => crate::i18n::english(|| self.message()),
+            SearchEnd::Within { tolerance } => format!("Within tolerance {tolerance}."),
+            SearchEnd::FitsUsed { fits, counts, x, back } => format!("Tolerance not reached in {fits} fits; {}", closest(counts, x, back)),
+            SearchEnd::AtLimit { limit, counts, x, back } => {
+                format!("Tolerance not reached: {limit} control points are as many as the points of a section allow; {}", closest(counts, x, back))
+            }
+            SearchEnd::Refinement { sections } => {
+                let held: Vec<String> = sections.iter().map(|(section, count, limit)| format!("section {section}: {count} of at most {limit}")).collect();
+                format!("Tolerance not reached: the next refinement takes more control points than the limit allows ({}).", held.join("; "))
+            }
+            SearchEnd::KnotSpacing { spacing } => {
+                format!("Tolerance not reached: the worst knot spans are as narrow as the knot spacing {spacing} allows.")
+            }
+            SearchEnd::NoRefinement => "Tolerance not reached: no knot span can be refined further.".into(),
+            SearchEnd::Rounds => "Tolerance not reached within max_iterations.".into(),
         }
     }
 
@@ -407,12 +392,6 @@ impl SearchEnd {
             SearchEnd::Stopped | SearchEnd::Within { .. } => return None,
         })
     }
-}
-
-/// A search's stored message ([`SearchOutcome::message`]) in the active
-/// language; one it cannot read, as it is.
-pub fn search_message(stored: &str) -> String {
-    SearchEnd::parse(stored).map_or_else(|| stored.to_string(), |end| end.message())
 }
 
 /// An airfoil's sections as an optimizer fits them: the continuity of
@@ -1457,8 +1436,8 @@ pub(crate) mod tests {
 
     /// What the fitting library's own search wrote (projects of the Python
     /// application hold it) is read back and stored again as it was, and
-    /// its message and reason are said in the window's language: in
-    /// English the report's sentences of before.
+    /// its reason is said in the window's language: in English the report's
+    /// sentences of before.
     #[test]
     fn the_librarys_search_ends_are_read_in_every_language() {
         use crate::i18n::{outside_markers, with_locale, Locale};
@@ -1479,12 +1458,12 @@ pub(crate) mod tests {
         for (stored, end, reason) in ends {
             assert_eq!(SearchEnd::parse(stored), Some(end.clone()), "{stored}");
             assert_eq!(with_locale(Locale::De, || end.stored()), stored);
-            assert_eq!((end.message(), end.reason().as_deref()), (stored.to_string(), Some(reason)));
-            let (message, german) = with_locale(Locale::De, || (search_message(stored), end.reason().unwrap()));
-            assert!(message.starts_with("Toleranz ") && german != reason, "{message} {german}");
+            assert_eq!(end.reason().as_deref(), Some(reason));
+            let german = with_locale(Locale::De, || end.reason().unwrap());
+            assert_ne!(german, reason);
             with_locale(Locale::Pseudo, || {
                 let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic()).collect::<String>();
-                assert_eq!((letters(&end.message()), letters(&end.reason().unwrap())), (String::new(), String::new()), "{end:?}");
+                assert_eq!(letters(&end.reason().unwrap()), "", "{end:?}");
             });
         }
         let german = |end: SearchEnd| with_locale(Locale::De, || end.reason().unwrap());

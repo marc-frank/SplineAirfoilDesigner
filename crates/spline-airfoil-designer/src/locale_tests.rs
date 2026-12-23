@@ -6,7 +6,7 @@
 use crate::i18n::{outside_markers, with_locale, Locale};
 use crate::io::{Finding, Mistake};
 use crate::models::{Junction, OptimizerType, SplineConfig, ToleranceMetric};
-use crate::optimize::{search_message, SearchEnd};
+use crate::optimize::SearchEnd;
 use crate::runs_table::COLUMNS;
 use crate::Vec2;
 
@@ -52,11 +52,6 @@ fn the_english_texts() {
     assert_eq!(finding(Mistake::Repeated { times: 2 }).description(), "Written 3 times in a row");
     assert_eq!(finding(Mistake::RepeatedOutline { points: 1 }).description(), "The whole outline again, 1 more point");
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
-    assert_eq!(
-        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None }.stored(),
-        "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570."
-    );
-    assert_eq!(SearchEnd::Stopped.stored(), bspline_varpro::STOPPED);
 }
 
 /// A message with a number in it has the number's form of its words and
@@ -82,18 +77,23 @@ fn a_number_has_its_words_form() {
 }
 
 /// A search's message is stored in English and read back from it, in any
-/// language; the window shows it in its own.
+/// language; what stopped the search is said in the window's.
 #[test]
 fn search_messages_are_stored_in_english_and_read_back() {
-    for end in ends() {
-        let stored = with_locale(Locale::De, || end.stored());
-        assert_eq!(stored, end.stored());
-        assert_eq!(SearchEnd::parse(&stored), Some(end.clone()), "{stored}");
-        assert_eq!(search_message(&stored), stored);
-        let german = with_locale(Locale::De, || search_message(&stored));
-        assert_ne!(german, stored);
+    let messages = [
+        "Stopped by callback.",
+        "Within tolerance 0.0001.",
+        "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570.",
+        "Tolerance not reached: 14 control points are as many as the points of a section allow; the closest fit, 14 control points, is farthest near x 0.012.",
+        "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, runs back on itself by 4.47e-02 near x 0.570.",
+        "Tolerance not reached: 14 control points are as many as the points of a section allow; the closest fit, 14 control points, runs back on itself by 2.40e-05 near x 0.833.",
+    ];
+    assert_eq!(ends().len(), messages.len());
+    for (end, message) in ends().into_iter().zip(messages) {
+        assert_eq!(with_locale(Locale::De, || end.stored()), message);
+        assert_eq!(SearchEnd::parse(message), Some(end));
     }
-    assert_eq!(search_message("Something an older version said."), "Something an older version said.");
+    assert_eq!(SearchEnd::parse("Something an older version said."), None);
     assert_eq!(ends()[3].reason().as_deref(), Some("14 control points are as many as the points of a section allow."));
     assert_eq!(ends()[2].reason().as_deref(), Some("The search stopped after 200 fits."));
 }
@@ -110,7 +110,7 @@ fn the_texts_come_from_the_catalog() {
             assert!(outside_markers(column.help()).is_empty(), "{}", column.name);
         }
         for end in ends() {
-            assert_eq!(letters(&end.message()), "", "{end:?}");
+            assert_eq!(letters(&end.reason().unwrap_or_default()), "", "{end:?}");
         }
         assert!(outside_markers(OptimizerType::VarPro.tooltip()).is_empty());
     });
