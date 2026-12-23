@@ -21,10 +21,10 @@ use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::grid::{
-    self, english_cells, row_popup, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
+    self, row_popup, Cells, Draw, HeadAsked, Held, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
 };
 use crate::runs::{
-    alignment, run_attention, search_attention, Attention, Cell, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
+    alignment, run_attention, search_attention, Attention, Cell, CellRow, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
     MAX_DEVIATION_COLUMN, NOT_FITTED_COLUMNS, RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -745,11 +745,11 @@ impl App {
         let mut hidden_attention = 0;
         // The runs their airfoils' rows sum up (`App::summed_up`).
         let mut summed_up: HashSet<u32> = HashSet::new();
-        // Every text of each filtered column, for its token.
-        let mut values: BTreeMap<usize, BTreeSet<String>> = filters.excluded.keys().map(|c| (*c, BTreeSet::new())).collect();
-        let mut note = |cells: &[(Cell, String)]| {
+        // Every value of each filtered column, for its token.
+        let mut values: BTreeMap<usize, Held> = filters.excluded.keys().map(|c| (*c, Held::new())).collect();
+        let mut note = |cells: &Cells| {
             for (c, all) in values.iter_mut() {
-                all.insert(cells[*c].1.clone());
+                all.insert(cells.key(*c).to_string(), cells[*c].1.clone());
             }
         };
         // Each row's cells are made once (`RowCells`): a filter typed, a
@@ -760,7 +760,7 @@ impl App {
         for r in self.projects.runs() {
             let cells = self.run_row_cells(&mut made, r);
             note(&cells);
-            let shows = matcher.shows(&made.filtered(Row::Run(r.number), &cells));
+            let shows = matcher.shows(&cells);
             passed += usize::from(shows);
             let lamp = run_attention(r);
             if shows {
@@ -779,7 +779,7 @@ impl App {
             let Some(cells) = self.search_row_cells(&mut made, s) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
-            let shows = matcher.shows(&made.filtered(Row::Search(s.number), &cells));
+            let shows = matcher.shows(&cells);
             if shows {
                 summed_up.extend(self.projects.search_result(s).map(|r| r.number));
             }
@@ -874,10 +874,10 @@ impl App {
                 } else {
                     for c in NOT_FITTED_COLUMNS {
                         if let Some(all) = values.get_mut(&c) {
-                            all.insert(cells[c].1.clone());
+                            all.insert(cells.key(c).to_string(), cells[c].1.clone());
                         }
                     }
-                    matcher.shows_not_fitted(&made.filtered(Row::Airfoil(a.key), &cells))
+                    matcher.shows_not_fitted(&cells)
                 };
                 if shows {
                     airfoils.push(((Row::Airfoil(a.key), cells, a.key, best.and_then(run_attention)), inside, runs > 0));
@@ -2176,38 +2176,22 @@ impl App {
         // The rows' cells as the log has them (`RowCells`).
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_as_written();
-        // Each with what the filter matches of it.
-        let runs: Vec<(Cells, Cells, AirfoilKey)> = self
-            .projects
-            .runs()
-            .iter()
-            .map(|r| {
-                let cells = self.run_row_cells(&mut made, r);
-                (made.filtered(Row::Run(r.number), &cells), cells, r.airfoil)
-            })
-            .collect();
-        let searches: Vec<(Cells, Cells, AirfoilKey)> = self
-            .projects
-            .searches()
-            .iter()
-            .filter_map(|s| {
-                let cells = self.search_row_cells(&mut made, s)?;
-                Some((made.filtered(Row::Search(s.number), &cells), cells, s.airfoil))
-            })
-            .collect();
-        drop(made);
-        for (filtered, cells, airfoil) in runs.into_iter().chain(searches) {
-            values.offer(&cells, airfoil, others.matches(&filtered));
+        for r in self.projects.runs() {
+            let cells = self.run_row_cells(&mut made, r);
+            values.offer(&cells, r.airfoil, others.matches(&cells));
+        }
+        for s in self.projects.searches() {
+            if let Some(cells) = self.search_row_cells(&mut made, s) {
+                values.offer(&cells, s.airfoil, others.matches(&cells));
+            }
         }
         // An airfoil not fitted is a row of its name and alignment (not in
         // the Chart), which those columns filter (and no others do).
         if NOT_FITTED_COLUMNS.contains(&column) && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let make = || airfoil_cells([0, 0], a.outline.display_name(), a.align, None);
-                let cells = Rc::new(make());
-                let filtered = english_cells(&cells, || Some(make())).unwrap_or_else(|| cells.clone());
-                values.offer(&cells, a.key, others.matches_not_fitted(&filtered));
+                let cells = CellRow::made(|| Some(airfoil_cells([0, 0], a.outline.display_name(), a.align, None))).expect("made");
+                values.offer(&cells, a.key, others.matches_not_fitted(&cells));
             }
         }
         values.sorted()
@@ -2236,7 +2220,7 @@ impl App {
 #[cfg(test)]
 mod i18n_tests {
     use super::*;
-    use crate::grid::{filtered_cells, head_lines, more_text, token_text};
+    use crate::grid::{head_lines, more_text, token_text};
     use crate::i18n::{Locale, ThreadLocale};
 
     fn rows(runs: u32, searches: u32, airfoils: u32) -> BTreeSet<Row> {
@@ -2291,17 +2275,22 @@ mod i18n_tests {
 
     #[test]
     fn tokens_say_their_filter_in_the_language() {
-        let all: BTreeSet<String> = ["3", "4", "5", "6", ""].map(String::from).into();
+        let all: Held = ["3", "4", "5", "6", ""].map(|v| (v.to_string(), v.to_string())).into();
         let out: BTreeSet<String> = ["6", ""].map(String::from).into();
+        let every: BTreeSet<String> = all.keys().cloned().collect();
         let degree = crate::runs::column_named("Degree").unwrap();
         {
             let _en = ThreadLocale::new(Locale::En);
             assert_eq!(token_text(&LOG, degree, None, &out, &all), "Degree: not Not used, 6");
-            assert_eq!(token_text(&LOG, degree, None, &all, &all), "Degree: none");
+            assert_eq!(token_text(&LOG, degree, None, &every, &all), "Degree: none");
         }
         let _de = ThreadLocale::new(Locale::De);
         assert!(token_text(&LOG, degree, None, &out, &all).ends_with(": nicht Nicht verwendet, 6"));
-        assert!(token_text(&LOG, degree, None, &all, &all).ends_with(": keine"));
+        assert!(token_text(&LOG, degree, None, &every, &all).ends_with(": keine"));
+        // A value left out by its English text, in the words shown.
+        let knots = crate::runs::column_named("Knots").unwrap();
+        let all: Held = [("Free", "Frei"), ("Uniform", "Gleichmäßig")].map(|(key, text)| (key.to_string(), text.to_string())).into();
+        assert!(token_text(&LOG, knots, None, &["Uniform".to_string()].into(), &all).ends_with(": Frei"));
     }
 
     #[test]
@@ -2322,37 +2311,6 @@ mod i18n_tests {
         for line in head_lines(column_label(MAX_DEVIATION_COLUMN), &|t: &str| t.len() as f32).0 {
             assert!(!i18n::outside_markers(&line).chars().any(char::is_alphabetic), "{line}");
         }
-    }
-
-    #[test]
-    fn a_filter_finds_a_row_by_its_english_words_too() {
-        let converged = crate::runs::column_named("Converged").unwrap();
-        let knots = crate::runs::column_named("Knots").unwrap();
-        let make = |b: bool, knots_text: &str| {
-            let mut cells = vec![(Cell::Empty, String::new()); COLUMNS.len()];
-            cells[converged] = (Cell::Bool(b), i18n::t(if b { "core-cell-yes" } else { "core-cell-no" }));
-            cells[knots] = (Cell::Text(knots_text.into()), knots_text.into());
-            cells
-        };
-        let english = i18n::english(|| make(true, "Free"));
-        let _de = ThreadLocale::new(Locale::De);
-        let shown: Cells = Rc::new(make(true, "Frei"));
-        let filtered = filtered_cells(&shown, english).expect("texts differ");
-        assert_eq!(&filtered[..COLUMNS.len()], &shown[..], "the cells shown keep their places");
-        let shows = |text: &str| crate::runs::Filters { text: text.into(), ..Default::default() }.matcher(None).shows(&filtered);
-        for word in ["ja", "yes", "frei", "free", "=Free", "=frei"] {
-            assert!(shows(word), "{word}");
-        }
-        for word in ["nein", "no", "!=free", "!=frei", "fixed"] {
-            assert!(!shows(word), "{word}");
-        }
-        // A column's filter keeps to the texts shown.
-        let mut filters = crate::runs::Filters::default();
-        filters.excluded.insert(knots, ["Frei".to_string()].into());
-        assert!(!filters.matcher(None).shows(&filtered));
-        let english = i18n::english(|| make(true, "Free"));
-        let _en = ThreadLocale::new(Locale::En);
-        assert!(filtered_cells(&Rc::new(english.clone()), english).is_none(), "nothing differs in English");
     }
 
     #[test]

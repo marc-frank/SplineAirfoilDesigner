@@ -1047,12 +1047,12 @@ impl App {
         made.keep_as_written();
         let ended_on: HashSet<u32> = (self.projects.searches().iter())
             .filter(|s| s.airfoil == airfoil)
-            .filter(|s| self.search_row_cells(&mut made, s).is_some_and(|cells| matcher.shows(&made.filtered(Row::Search(s.number), &cells))))
+            .filter(|s| self.search_row_cells(&mut made, s).is_some_and(|cells| matcher.shows(&cells)))
             .filter_map(|s| self.projects.search_result(s).map(|r| r.number))
             .collect();
         runs.filter(|r| {
             let cells = self.run_row_cells(&mut made, r);
-            ended_on.contains(&r.number) || matcher.shows(&made.filtered(Row::Run(r.number), &cells))
+            ended_on.contains(&r.number) || matcher.shows(&cells)
         })
         .map(|r| &**r)
         .collect()
@@ -1067,7 +1067,7 @@ impl App {
         let mut rows: Vec<_> = Vec::new();
         for r in self.projects.runs() {
             let cells = self.run_row_cells(&mut made, r);
-            if filters.shows(&made.filtered(Row::Run(r.number), &cells)) {
+            if filters.shows(&cells) {
                 rows.push((r.number, cells));
             }
         }

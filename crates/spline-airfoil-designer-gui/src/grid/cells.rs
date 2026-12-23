@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::{english_cells, Cells, RowKey};
+use super::{Cells, RowKey};
 use crate::i18n;
-use crate::runs::Cell;
+use crate::runs::{Cell, CellRow};
 
 /// What a row's cells are made of as the project holds it now, to be told
 /// from the `S` that was kept of what they were made of.
@@ -23,16 +23,6 @@ pub(crate) struct Kept<S> {
     pub source: S,
     /// None of a row that has none (a search without a fit).
     pub cells: Option<Cells>,
-    /// In a language other than English what the filter's words match,
-    /// where that is more ([`super::filtered_cells`]).
-    english: Option<Cells>,
-}
-
-impl<S> Kept<S> {
-    /// The cells, and what the filter matches of them.
-    pub fn both(&self) -> Option<(&Cells, &Cells)> {
-        self.cells.as_ref().map(|cells| (cells, self.english.as_ref().unwrap_or(cells)))
-    }
 }
 
 /// Each row's cells, made once for what the row is made of: a row added or
@@ -65,28 +55,19 @@ impl<R: RowKey, S> RowCells<R, S> {
     }
 
     /// The cells of `row` where it has some, made of `made` by `make` where
-    /// they were not yet (in another language than English, made in
-    /// English too, for the filter: [`Self::filtered`]).
+    /// they were not yet.
     pub fn of_some(&mut self, row: R, made: impl MadeOf<S>, make: impl Fn() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
         if let Some(kept) = self.get(row).filter(|kept| made.is(&kept.source)) {
             return kept.cells.clone();
         }
-        let cells = make().map(Rc::new);
-        let english = cells.as_ref().and_then(|shown| english_cells(shown, &make));
-        self.rows.insert(row, Kept { source: made.source(), cells: cells.clone(), english });
+        let cells = CellRow::made(make).map(Rc::new);
+        self.rows.insert(row, Kept { source: made.source(), cells: cells.clone() });
         cells
     }
 
     /// What is kept of `row`.
     pub fn get(&self, row: R) -> Option<&Kept<S>> {
         self.rows.get(&row)
-    }
-
-    /// What the filter matches of `row`, whose cells (made here) are
-    /// `shown`: those, and in another language than English the English
-    /// texts that differ ([`super::filtered_cells`]).
-    pub fn filtered(&self, row: R, shown: &Cells) -> Cells {
-        self.get(row).and_then(Kept::both).filter(|(cells, _)| Rc::ptr_eq(cells, shown)).map_or(shown, |(_, filtered)| filtered).clone()
     }
 
     /// Keeps the rows `keep` says to.
