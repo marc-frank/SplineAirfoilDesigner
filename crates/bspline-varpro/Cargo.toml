@@ -12,6 +12,10 @@ thiserror.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 unicode-normalization = "0.1"
 
+[dev-dependencies]
+regex = "1"
+serde_json.workspace = true
+
 # The browser: the local time comes from JavaScript.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }

@@ -508,6 +508,8 @@ version = "5.0.0"
 dependencies = [
  "chrono",
  "nalgebra",
+ "regex",
+ "serde_json",
  "thiserror 2.0.21",
  "unicode-normalization",
 ]
