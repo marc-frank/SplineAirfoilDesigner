@@ -288,5 +288,6 @@ fitting-update-page-opened = Opened the release's page in the browser
 fitting-update-page-failed = The release page did not open: { $reason }. Its address is { $address }.
 fitting-update-open-failed = Downloaded { $path }, which did not open: { $reason }
 fitting-update-installing = Installing { $name } { $version }: the app closes for it
+fitting-update-not-installed = Update not installed: the installer is at { $path }
 fitting-update-opened = Opened { $path }
 fitting-update-downloaded = Downloaded { $path }

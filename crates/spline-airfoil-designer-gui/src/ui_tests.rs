@@ -823,6 +823,88 @@ fn a_newer_release_is_offered_in_the_menu_bar() {
     assert!(h.state().store.bool("updates/on_start", false));
 }
 
+/// An installer downloaded runs only once nothing unsaved is left to ask
+/// about, and the window closes with it. Cancel in the question runs none,
+/// keeps the window and says where the installer is. Review finding 791.
+#[test]
+fn an_update_asks_about_unsaved_changes_before_its_installer_runs() {
+    use crate::dialogs::Dialog;
+    use crate::update::{opened, Download, Kind, Release, ReleaseFile, UpdateDialog};
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.bin");
+    std::fs::write(&source, [7u8; 64]).unwrap();
+    let url = format!("file:///{}", source.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+    let installer = dir.path().join("app-9.9.9.msi");
+    let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes");
+    // The window as the download ends, and whether it was told to close.
+    let download = |h: &mut Harness<'static, App>, kind: Kind| {
+        let file = ReleaseFile { name: "app-9.9.9.msi".into(), url: url.clone(), size: 64, kind };
+        let download = Some(Download::into(&file, dir.path()).unwrap());
+        let release = Release { version: "9.9.9".into(), notes: String::new(), file: Some(file) };
+        h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release, download, failed: None }));
+        step_until(h, "the download", |h| !matches!(h.state().dialog, Some(Dialog::Update(_))));
+    };
+    // Whether the window is told to close within some frames.
+    let told = |h: &mut Harness<'static, App>| {
+        (0..6).any(|_| {
+            let told = h.output().viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::Close);
+            h.step();
+            told
+        })
+    };
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert!(h.state().has_unsaved());
+
+    download(&mut h, Kind::Msi);
+    assert!(asked(&h), "the changes are asked about: {}", h.state().status);
+    assert_eq!(opened(), Vec::<std::path::PathBuf>::new(), "no installer beside the question");
+    h.run_steps(2);
+    h.get_by_label("Cancel").click();
+    h.run_steps(1);
+    assert!(!told(&mut h) && h.state().dialog.is_none(), "the window stays");
+    assert_eq!(opened(), Vec::<std::path::PathBuf>::new());
+    assert_eq!(h.state().status, format!("Update not installed: the installer is at {}", installer.display()));
+    assert!(installer.is_file());
+
+    // Saved: then the installer runs and the window closes.
+    h.state_mut().projects.path = Some(dir.path().join("w.splineairfoil"));
+    download(&mut h, Kind::Msi);
+    assert!(asked(&h));
+    h.run_steps(2);
+    h.get_by_label("Save w.splineairfoil").click();
+    step_until(&mut h, "the save", |h| h.state().close_accepted.is_some());
+    assert!(told(&mut h) && !h.state().has_unsaved());
+    assert_eq!(opened(), [installer.clone()]);
+    assert_eq!(h.state().status, "Installing SplineAirfoilDesigner 9.9.9: the app closes for it");
+
+    // Nothing unsaved: at once.
+    h.state_mut().close_accepted = None;
+    download(&mut h, Kind::Msi);
+    assert!(!asked(&h) && told(&mut h));
+    assert_eq!(opened(), [installer.clone()]);
+
+    // Don't save.
+    h.state_mut().close_accepted = None;
+    h.state_mut().projects.modified = true;
+    download(&mut h, Kind::Msi);
+    h.run_steps(2);
+    h.get_by_label("Don't save").click();
+    step_until(&mut h, "the answer", |h| h.state().close_accepted.is_some());
+    assert!(told(&mut h));
+    assert_eq!(opened(), [installer.clone()]);
+
+    // A program that runs as it is closes nothing, so it asks nothing.
+    h.state_mut().close_accepted = None;
+    h.state_mut().projects.modified = true;
+    download(&mut h, Kind::Exe);
+    assert!(!asked(&h) && !told(&mut h));
+    assert_eq!(opened(), [installer]);
+}
+
 /// A project file whose run does not hold curves of its degree (a damaged
 /// or edited file) fails to load and says which run; shown, such a run
 /// would end the app. Any run counts, not the last alone.

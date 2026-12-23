@@ -394,8 +394,30 @@ impl Drop for Download {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The downloaded files opened on this thread, a window test's.
+    static OPENED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Under test no installer runs and no window of the system opens: the file
+/// is kept for the test to read ([`opened`]).
+#[cfg(test)]
+fn open(path: &Path, _: Kind) -> Result<(), String> {
+    OPENED.with(|opened| opened.borrow_mut().push(path.to_path_buf()));
+    Ok(())
+}
+
+/// The downloaded files the window of this thread opened since this was
+/// last called, in order.
+#[cfg(test)]
+pub fn opened() -> Vec<PathBuf> {
+    OPENED.with(|opened| std::mem::take(&mut *opened.borrow_mut()))
+}
+
 /// Runs a downloaded installer, opens a disk image or a package, and shows
 /// a program that runs as it is in its folder.
+#[cfg(not(test))]
 fn open(path: &Path, kind: Kind) -> Result<(), String> {
     let started = match kind {
         Kind::Msi => quiet("msiexec").arg("/i").arg(path).spawn(),
@@ -561,17 +583,24 @@ impl App {
 
     /// The file is there: an installer runs and the app closes for it, a
     /// disk image or a package opens, a program is shown in its folder.
-    pub fn finish_update(&mut self, ctx: &egui::Context, release: &Release, path: &Path) {
+    /// Before an installer runs, unsaved changes are asked about: the app
+    /// that Cancel keeps open is not to be replaced.
+    pub fn finish_update(&mut self, release: Release, path: PathBuf) {
         let Some(kind) = release.file.as_ref().map(|f| f.kind) else { return };
         let shown = path.display().to_string();
         let shown = || ("path", i18n::FluentValue::from(shown.clone()));
-        match (open(path, kind), kind) {
+        if kind == Kind::Msi {
+            let again = (release.clone(), path.clone());
+            if !self.confirm_discard(&i18n::tf("fitting-update-not-installed", &[shown()]), move |app| app.finish_update(again.0, again.1)) {
+                return;
+            }
+        }
+        match (open(&path, kind), kind) {
             (Err(e), _) => self.fail(i18n::tf("fitting-update-open-failed", &[shown(), ("reason", i18n::clause(&e).into())])),
             (Ok(()), Kind::Msi) => {
                 let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", release.version.as_str().into())];
                 self.set_status(i18n::tf("fitting-update-installing", &args));
-                // As the window's close button: unsaved runs are asked about.
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.close_now = true;
             }
             (Ok(()), Kind::Dmg | Kind::Deb) => self.set_status(i18n::tf("fitting-update-opened", &[shown()])),
             (Ok(()), Kind::Exe | Kind::AppImage) => self.set_status(i18n::tf("fitting-update-downloaded", &[shown()])),
