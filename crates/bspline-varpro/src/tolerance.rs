@@ -35,7 +35,7 @@ use crate::fitting::{
     start_parameters, validate_sections, validate_settings, ChainOptions, FitResult, KnotPlacement, Setup, LM_TOLERANCE, MIN_KNOT_GAP,
 };
 use crate::linalg::median;
-use crate::{bail, Observer, Result, Vec2, STOPPED};
+use crate::{Error, Observer, Result, Vec2, STOPPED};
 
 /// Smallest knot span an insertion of free knots may create, however small
 /// the minimum knot gap.
@@ -342,12 +342,12 @@ pub fn fit_to_tolerance(
     observer: &mut dyn Observer,
 ) -> Result<FitResult> {
     if !tolerance.is_finite() || tolerance <= 0.0 {
-        bail!("Tolerance must be positive.");
+        return Err(Error::Tolerance);
     }
     let chain = &options.chain;
     validate_settings(chain, options.max_nfev, options.min_knot_gap)?;
     if options.max_iterations < 1 {
-        bail!("max_iterations must be at least 1.");
+        return Err(Error::MaxIterations);
     }
     validate_sections(sections)?;
     let uniform = options.knot_placement == KnotPlacement::Uniform;
@@ -358,13 +358,9 @@ pub fn fit_to_tolerance(
     if let Some((s, (&n, &limit))) = need.iter().zip(&limits).enumerate().find(|(_, (n, l))| n > l) {
         let points = sections[s].len();
         if limit == points - 1 {
-            bail!(
-                "Section {} has {points} points, too few for its end conditions: they need {n} control points, so at least {} points.",
-                s + 1,
-                n + 1
-            );
+            return Err(Error::SectionTooShort { section: s + 1, points, count: n });
         }
-        bail!("Section {} needs {n} control points for its end conditions, more than the limit of {limit}.", s + 1);
+        return Err(Error::SectionLimit { section: s + 1, count: n, limit });
     }
     let start_counts = need.iter().zip(&limits).map(|(&n, &limit)| options.initial_control_points.map_or(n, |c| c.clamp(n, limit)));
     let mut knots = open_uniform_sections(degree, start_counts)?;

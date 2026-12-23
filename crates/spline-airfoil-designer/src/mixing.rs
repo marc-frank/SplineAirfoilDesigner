@@ -166,7 +166,7 @@ pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
 /// error (it has no data), and a message that says it is a mix (stored in
 /// English).
 pub fn mix_chains(chains: &[Vec<BSpline>], weights: &[f64]) -> Result<FitResult> {
-    Ok(fit_of(bspline_varpro::mixing::mix(chains, weights).map_err(crate::said::library_error)?, chains.len()))
+    Ok(fit_of(bspline_varpro::mixing::mix(chains, weights)?, chains.len()))
 }
 
 /// A fit of mixed curves, of `count` fits.
@@ -208,8 +208,7 @@ pub fn check_sources(sources: &[MixSource]) -> Result<()> {
 /// the layout it is, those of `corners` ([`mixed_corners`]) corners. Named
 /// `name`, with no file name.
 pub fn mixed_outline(curves: &[BSpline], per_side: usize, name: &str, corners: &[bool]) -> Result<(Outline, Cut)> {
-    let (coordinates, junctions) =
-        bspline_varpro::airfoil::resample_with_junctions(curves, per_side).map_err(crate::said::library_error)?;
+    let (coordinates, junctions) = bspline_varpro::airfoil::resample_with_junctions(curves, per_side)?;
     let seams = (0..junctions.len()).map(|k| Seam { corner: corners.get(k) == Some(&true), layout: Some(k) }).collect();
     let outline = Outline { coordinates, filename: String::new(), name: name.into(), precision: OUTLINE_PRECISION };
     Ok((outline, Cut::on_points(junctions, seams)))

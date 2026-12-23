@@ -24,13 +24,27 @@ pub mod runs_table;
 pub mod said;
 
 pub use bspline_varpro;
-pub use bspline_varpro::{BSpline, Error, Result, Vec2};
+pub use bspline_varpro::{BSpline, Vec2};
 
 /// The application version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The application's window title and product name.
 pub const APP_NAME: &str = "SplineAirfoilDesigner";
+
+/// Why something could not be done, in the active language. An error of
+/// the fitting library becomes one as `?` passes it on ([`said`]).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+
+impl Error {
+    pub fn new(message: impl Into<String>) -> Self {
+        Error(message.into())
+    }
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Return early with an [`Error`] built from a format string.
 macro_rules! bail {

@@ -15,7 +15,7 @@ use crate::curve::{cross, BSpline};
 use crate::diagnostics::{span_grid, tangent_angle, TANGENT_CONTINUOUS};
 use crate::farthest::{climb, crossing, Outline, Spot};
 use crate::linalg::{median, CompleteOrthogonal};
-use crate::{bail, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// Analytic NACA 4-digit section parameterized by `σ = √x`, which makes the
 /// thickness polynomial and the surfaces analytic at the leading edge.
@@ -32,7 +32,7 @@ impl Naca4 {
     /// trailing edge, otherwise the original (-0.1015).
     pub fn new(code: &str, closed_te: bool) -> Result<Self> {
         if code.chars().count() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
-            bail!("NACA 4-digit code must have four digits.");
+            return Err(Error::NacaDigits);
         }
         let digit = |i: usize| (code.as_bytes()[i] - b'0') as f64;
         Ok(Naca4 {
@@ -835,7 +835,7 @@ pub fn resample_with_junctions(curves: &[BSpline], n_per_side: usize) -> Result<
 
 fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result<(Vec<Vec2>, Vec<usize>)> {
     if n_per_side < 2 {
-        bail!("Need at least two points per side.");
+        return Err(Error::PointsPerSide);
     }
     let tables: Vec<ArcTable> = curves.iter().map(ArcTable::of).collect();
     // The arc length along the chain where each curve starts, and at its end.
@@ -1030,7 +1030,7 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const STATIONS: usize = 201;
     let farthest = (!curves.is_empty()).then(|| farthest(curves));
     let Some((le, te, tie)) = farthest.and_then(|f| nose(curves, &f).map(|le| (le, f.te, f.tie))) else {
-        bail!("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
+        return Err(Error::NoseAtEnd);
     };
     let chord = Chord { leading: le.point, trailing: te };
     // What the leading edge's tops tie within: the corners of a flat nose
@@ -1757,7 +1757,7 @@ mod tests {
         assert_eq!(leading_edge(&halves).junction, Some(0));
         // Such a curve is no airfoil.
         assert_eq!(Chord::of_curves(&halves), None);
-        assert_eq!(thickness_and_camber(&halves).unwrap_err().0, "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
+        assert_eq!(thickness_and_camber(&halves).unwrap_err().to_string(), "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
     }
 
     /// A level peak is at the middle of the level, and a camber within

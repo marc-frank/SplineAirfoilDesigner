@@ -1,7 +1,7 @@
 //! Planar clamped B-spline curves.
 
 use crate::basis::{find_span, num_control_points, with_derivatives};
-use crate::{Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// A planar B-spline `C(u) = Σ B_j(u) P_j` of degree `degree` on its knots.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,14 +17,14 @@ impl BSpline {
     /// ([`crate::validate_knots`] is the check of a fit's).
     pub fn new(degree: usize, knots: Vec<f64>, control_points: Vec<Vec2>) -> Result<Self> {
         if control_points.len() <= degree {
-            crate::bail!("Number of control points ({}) must be greater than degree ({degree}).", control_points.len());
+            return Err(Error::CountNotAboveDegree { count: control_points.len(), degree });
         }
         if knots.len() != control_points.len() + degree + 1 {
-            crate::bail!("Knot vector length must be control points + degree + 1.");
+            return Err(Error::KnotCount);
         }
         // A NaN is in no order, so it is refused here too.
         if knots.iter().any(|k| k.is_nan()) || knots.windows(2).any(|w| w[1] < w[0]) {
-            crate::bail!("Knot vector must be nondecreasing.");
+            return Err(Error::KnotsDecrease);
         }
         Ok(BSpline { degree, knots, control_points })
     }
@@ -179,10 +179,10 @@ impl BSpline {
         let (lo, hi) = self.domain();
         // A NaN is not inside either.
         if !(lo < u && u < hi) {
-            crate::bail!("A knot to insert must lie strictly inside the curve's domain.");
+            return Err(Error::InsertOutside);
         }
         if self.knots.iter().filter(|&&t| t == u).count() >= p {
-            crate::bail!("Interior knot multiplicity must not exceed the degree.");
+            return Err(Error::KnotMultiplicity);
         }
         // t_k <= u < t_{k+1}
         let k = find_span(&self.knots, p, u);
@@ -211,7 +211,7 @@ impl BSpline {
     /// `knots`, value for value.
     pub fn refine(&self, knots: &[f64]) -> Result<BSpline> {
         if knots.iter().any(|k| k.is_nan()) || knots.windows(2).any(|w| w[1] < w[0]) {
-            crate::bail!("Knot vector must be nondecreasing.");
+            return Err(Error::KnotsDecrease);
         }
         // Both sorted: walk them together; what the curve lacks is inserted.
         let (mut extra, mut own) = (Vec::new(), self.knots.iter().peekable());
@@ -225,7 +225,7 @@ impl BSpline {
             }
         }
         if own.next().is_some() {
-            crate::bail!("The knots to refine to must hold every knot of the curve.");
+            return Err(Error::RefineKnots);
         }
         let mut curve = self.clone();
         for u in extra {
@@ -482,21 +482,21 @@ mod tests {
         let curve = uneven();
         let inside = "A knot to insert must lie strictly inside the curve's domain.";
         for u in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
-            assert_eq!(curve.insert_knot(u).unwrap_err().0, inside, "{u}");
+            assert_eq!(curve.insert_knot(u).unwrap_err().to_string(), inside, "{u}");
         }
         let mut c = curve.clone();
         for _ in 0..3 {
             c = c.insert_knot(0.35).unwrap();
         }
-        assert_eq!(c.insert_knot(0.35).unwrap_err().0, "Interior knot multiplicity must not exceed the degree.");
+        assert_eq!(c.insert_knot(0.35).unwrap_err().to_string(), "Interior knot multiplicity must not exceed the degree.");
         let without = crate::clamped_knots(5, &[0.1, 0.35, 0.6, 0.62, 0.9]);
-        assert_eq!(curve.refine(&without).unwrap_err().0, "The knots to refine to must hold every knot of the curve.");
+        assert_eq!(curve.refine(&without).unwrap_err().to_string(), "The knots to refine to must hold every knot of the curve.");
         let mut unordered = curve.knots.clone();
         unordered.swap(6, 9);
-        assert_eq!(curve.refine(&unordered).unwrap_err().0, "Knot vector must be nondecreasing.");
+        assert_eq!(curve.refine(&unordered).unwrap_err().to_string(), "Knot vector must be nondecreasing.");
         let mut beyond = curve.knots.clone();
         beyond.push(1.0);
-        assert_eq!(curve.refine(&beyond).unwrap_err().0, inside);
+        assert_eq!(curve.refine(&beyond).unwrap_err().to_string(), inside);
     }
 
     /// Knots out of order, or a NaN among them anywhere, are no knot vector.
@@ -504,7 +504,7 @@ mod tests {
     fn knots_are_in_order() {
         let p = vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(2.0, 0.0)];
         for knots in [[0.0, 0.0, 0.0, 1.0, 0.9, 1.0], [0.0, 0.0, 0.0, f64::NAN, 1.0, 1.0], [f64::NAN, 0.0, 0.0, 1.0, 1.0, 1.0]] {
-            assert_eq!(BSpline::new(2, knots.to_vec(), p.clone()).unwrap_err().0, "Knot vector must be nondecreasing.", "{knots:?}");
+            assert_eq!(BSpline::new(2, knots.to_vec(), p.clone()).unwrap_err().to_string(), "Knot vector must be nondecreasing.", "{knots:?}");
         }
         assert!(BSpline::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], p).is_ok());
     }

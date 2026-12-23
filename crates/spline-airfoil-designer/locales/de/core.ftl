@@ -512,8 +512,8 @@ core-wire-unknown-type = unbekannter Typ „{ $kind }“
 core-wire-inserted-junction = ein eingefügter Übergang ist nicht [after, x, y]
 core-wire-junction = ein Übergang ist nicht [gap, angle, jump, jump], mit oder ohne Größenangabe
 
-## Was die Anpassungsbibliothek sagt (said.rs): ihre Fehler, aus ihrem
-## Englisch gelesen.
+## Was die Anpassungsbibliothek sagt (said.rs): ihre Fehler, eine Meldung
+## je Variante.
 
 core-lib-degree-at-least-one = Der Grad muss mindestens 1 sein, ist aber { $degree }.
 core-lib-count-above-degree = Die Anzahl der Kontrollpunkte ({ $count }) muss größer als der Grad ({ $degree }) sein.

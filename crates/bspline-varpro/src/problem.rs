@@ -39,7 +39,7 @@ use crate::dual::{seeded, Dual};
 use crate::kkt::KktSolver;
 use crate::linalg::{matrix_to_points, points_to_matrix};
 use crate::reparam::Blocks;
-use crate::{bail, centripetal_parameters, Result, Vec2};
+use crate::{centripetal_parameters, Error, Result, Vec2};
 
 /// Weight of the pull of each geometric junction's speed ratio towards its
 /// natural value, relative to the smoothing weight: the weakest that keeps
@@ -217,7 +217,7 @@ impl VarProProblem {
         let (order, smoothing) = fairing;
         let num_sections = sections.len();
         if knots.len() != num_sections {
-            bail!("Need one knot vector per section.");
+            return Err(Error::KnotVectorPerSection);
         }
         for k in &knots {
             validate_knots(k, degree)?;

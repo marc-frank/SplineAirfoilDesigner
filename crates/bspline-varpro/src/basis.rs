@@ -8,7 +8,7 @@ use nalgebra::DMatrix;
 
 use crate::dual::Real;
 use crate::quadrature::gauss_legendre;
-use crate::{bail, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 /// Clamped knots with `n - p - 1` evenly spaced interior knots `i / m`,
 /// `m = n - p`, mirror-exact: `1 - t` of the vector read backwards is the
@@ -24,10 +24,10 @@ use crate::{bail, Result, Vec2};
 /// differs from its mirror image by an ulp.
 pub fn open_uniform_knots(degree: usize, num_control_points: usize) -> Result<Vec<f64>> {
     if degree < 1 {
-        bail!("Degree must be at least 1, got {degree}.");
+        return Err(Error::DegreeBelowOne { degree });
     }
     if num_control_points <= degree {
-        bail!("Number of control points ({num_control_points}) must be greater than degree ({degree}).");
+        return Err(Error::CountNotAboveDegree { count: num_control_points, degree });
     }
     let m = num_control_points - degree;
     let interior: Vec<f64> = (1..m)
@@ -69,21 +69,21 @@ pub fn num_control_points(knots: &[f64], degree: usize) -> usize {
 pub fn validate_knots(knots: &[f64], degree: usize) -> Result<()> {
     let p = degree;
     if knots.len() < 2 * (p + 1) || knots.iter().any(|k| !k.is_finite()) {
-        bail!("Knot vector needs at least {} finite values.", 2 * (p + 1));
+        return Err(Error::KnotsNotFinite { count: 2 * (p + 1) });
     }
     if knots.windows(2).any(|w| w[1] < w[0]) {
-        bail!("Knot vector must be nondecreasing.");
+        return Err(Error::KnotsDecrease);
     }
     if knots[..=p].iter().any(|&k| k != 0.0) || knots[knots.len() - p - 1..].iter().any(|&k| k != 1.0) {
-        bail!("Knot vector must be clamped on [0, 1] (degree + 1 zeros and ones).");
+        return Err(Error::KnotsNotClamped);
     }
     let inner = interior_knots(knots, p);
     if let (Some(&first), Some(&last)) = (inner.first(), inner.last()) {
         if first <= 0.0 || last >= 1.0 {
-            bail!("Interior knots must lie strictly inside (0, 1).");
+            return Err(Error::InteriorKnotOutside);
         }
         if runs(inner).any(|(_, count)| count > p) {
-            bail!("Interior knot multiplicity must not exceed the degree.");
+            return Err(Error::KnotMultiplicity);
         }
     }
     Ok(())
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn open_uniform() {
         assert_eq!(open_uniform_knots(3, 5).unwrap(), vec![0., 0., 0., 0., 0.5, 1., 1., 1., 1.]);
-        assert_eq!(open_uniform_knots(3, 3).unwrap_err().0, "Number of control points (3) must be greater than degree (3).");
+        assert_eq!(open_uniform_knots(3, 3).unwrap_err().to_string(), "Number of control points (3) must be greater than degree (3).");
     }
 
     /// Reversing the parameter maps uniform knots onto themselves bit for
@@ -519,9 +519,9 @@ mod tests {
 
     #[test]
     fn validation_messages() {
-        assert_eq!(validate_knots(&[0., 0., 1., 0.5], 1).unwrap_err().0, "Knot vector must be nondecreasing.");
+        assert_eq!(validate_knots(&[0., 0., 1., 0.5], 1).unwrap_err().to_string(), "Knot vector must be nondecreasing.");
         assert_eq!(
-            validate_knots(&[0., 0., 0.5, 0.5, 0.5, 1., 1.], 1).unwrap_err().0,
+            validate_knots(&[0., 0., 0.5, 0.5, 0.5, 1., 1.], 1).unwrap_err().to_string(),
             "Interior knot multiplicity must not exceed the degree."
         );
         assert!(validate_knots(&open_uniform_knots(5, 25).unwrap(), 5).is_ok());

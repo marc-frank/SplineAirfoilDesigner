@@ -19,6 +19,7 @@ mod critical;
 pub mod curve;
 pub mod diagnostics;
 mod dual;
+mod error;
 pub mod export;
 mod farthest;
 mod fitting;
@@ -36,6 +37,7 @@ pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_unif
 pub use chain::Parameters;
 pub use constraints::{minimum_control_points, ChainConstraints, Junction};
 pub use curve::BSpline;
+pub use error::{Error, Result};
 pub use fitting::{fit, fit_at_spacing, ChainOptions, Continuity, FitOptions, FitResult, KnotPlacement, LM_TOLERANCE, MIN_KNOT_GAP};
 pub use tolerance::{fit_to_tolerance, ToleranceOptions};
 
@@ -47,25 +49,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Message of a result whose fit an observer stopped.
 pub const STOPPED: &str = "Stopped by callback.";
-
-/// Invalid input or a failed solve; the message is meant for the user.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct Error(pub String);
-
-impl Error {
-    pub fn new(message: impl Into<String>) -> Self {
-        Error(message.into())
-    }
-}
-
-pub type Result<T, E = Error> = std::result::Result<T, E>;
-
-/// Return early with an [`Error`] built from a format string.
-macro_rules! bail {
-    ($($arg:tt)*) => { return Err($crate::Error(format!($($arg)*))) };
-}
-pub(crate) use bail;
 
 /// A snapshot of a running fit.
 #[derive(Debug, Clone, Copy)]
