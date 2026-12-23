@@ -2914,7 +2914,7 @@ fn what_is_gone_from_the_project_comes_back() {
     assert!(h.state_mut().set_mix_weight(0, 0.5));
     let (number, _) = stored(&mut h);
     let (run, chosen) = (h.state().projects.run(number).unwrap().clone(), h.state().mix.chosen.clone());
-    let changed = format!("Run {number} was mixed of other fits: what it mixes has changed since");
+    let changed = format!("This mix differs from run {number} as the project has it");
     let source = chosen[0].run.unwrap();
     for rows in [vec![Row::Airfoil(keys[1])], vec![Row::Run(source)]] {
         h.state_mut().set_mode(Mode::Fitting);
@@ -6300,4 +6300,27 @@ fn a_deleted_fit_without_another_is_not_said_to_be_replaced() {
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
     assert_eq!((h.state().mix_fit(0), h.state().mix_fit(2)), (Some(first), Some(only)));
+}
+
+/// The foot of a mix that differs from its run says that and no cause: so it
+/// is true of another group looked at too. A name typed that another airfoil
+/// has got since is no difference (review finding 562).
+#[test]
+fn the_foot_of_a_mix_that_differs_is_true_of_every_cause() {
+    let mut h = three_mixed();
+    h.state_mut().mix.name = "naca0018".into();
+    let (number, _) = stored(&mut h);
+    let differs = format!("This mix differs from run {number} as the project has it");
+    // Another airfoil takes the name typed.
+    h.state_mut().new_naca_airfoil("0018", 41, true);
+    h.run_steps(3);
+    assert_eq!(h.state().projects.airfoils().iter().filter(|a| a.outline.display_name() == "naca0018").count(), 2);
+    assert!(h.query_by_label(&format!("In the project as run {number}, naca0018")).is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
+    // Only the weights differ, as after an undo the project refused.
+    let chosen = &mut h.state_mut().mix.chosen;
+    (chosen[0].weight, chosen[1].weight) = (chosen[0].weight + 0.1, chosen[1].weight - 0.1);
+    h.run_steps(3);
+    assert!(h.query_by_label(&differs).is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
 }

@@ -1105,10 +1105,12 @@ impl App {
         self.entry_name(airfoil, &self.mix_base_name())
     }
 
-    /// [`Self::mix_entry_name`] of a mix whose own name is `base`.
+    /// [`Self::mix_entry_name`] of a mix whose own name is `base`. The name
+    /// it has stays where it is that one, or that one numbered: also where
+    /// another airfoil has got it since.
     fn entry_name(&self, airfoil: AirfoilKey, base: &str) -> String {
         let now = self.projects.airfoil_name(airfoil);
-        if self.mix.name.trim().is_empty() && numbered_of(base, now) {
+        if now == base || self.mix.name.trim().is_empty() && numbered_of(base, now) {
             return now.to_string();
         }
         self.free_name(base, Some(airfoil))

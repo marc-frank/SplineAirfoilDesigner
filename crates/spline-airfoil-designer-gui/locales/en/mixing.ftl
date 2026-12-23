@@ -279,8 +279,8 @@ mixing-status-updated = Updated mix { $run }, { $name }
 mixing-status-not-updated = The mix was not updated: { $error }
 mixing-update = Update mix
 mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping their numbers
-# The line at the column's foot where the project changed under the mix: what Update mix is for.
-mixing-plan-update = Run { $run } was mixed of other fits: what it mixes has changed since
+# The line at the column's foot where the mix is another than its run, whatever changed (a fit, a weight, the group looked at): what Update mix is for.
+mixing-plan-update = This mix differs from run { $run } as the project has it
 mixing-status-adjusting = Adjusting mix { $run }, { $name }
 mixing-status-deleted = Deleted mix { $run }, { $name }. Undo (Ctrl+Z) brings it back
 mixing-status-deleted-several = Deleted { $count } mixes. Undo (Ctrl+Z) brings them back
