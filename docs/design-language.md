@@ -198,7 +198,7 @@ and a click zooms there. Zoomed with the worst point out of view, a
 a miss, else pencil ("The worst point is out of view. Click here, or
 press Z, to go there."), and a click on it goes there. Where Z has no
 worst point the status line says why (no airfoil, a fit running, a fit
-that failed, no fit yet). While the profile is zoomed away from its
+that failed, no run shown, no fit yet). While the profile is zoomed away from its
 autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro
 pencil on a sheet halo 6 points right of the autoscale icon. Both are
 drawn over the grid and the marks, and a junction's chip keeps clear of
@@ -460,7 +460,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   far enough to hold the point (`Trace::follow`); a point pinned in the
   profile or the Points table leaves it.
 - **States**: no airfoil, not drawn; before a fit "Fit the airfoil to
-  measure each point's deviation along the outline." and the data's
+  measure each point's deviation along the outline." (where the airfoil
+  has runs and none is shown "Pick a run or fit the airfoil to ...", and
+  the title row says "no run shown", not "not fitted yet") and the data's
   curvature; while fitting, each step's deviation as it comes, from its
   own foot points placed on the stations last measured, while the shape
   (stations, reference, axis, curvature line) is measured at most ten

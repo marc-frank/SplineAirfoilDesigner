@@ -1883,7 +1883,7 @@ fn the_report_has_tables_of_the_points() {
     assert!(choice(&h, "Data").right() <= choice(&h, "Control points").left() + 1.0);
 
     // Nothing loaded: each table says what will be there, and has no rows to copy.
-    for (index, hint) in [(1, "Open or create an airfoil to see its coordinates"), (2, "Fit the airfoil to see the control points of its curve")] {
+    for (index, hint) in [(1, "Open or create an airfoil to see its coordinates"), (2, "Fit the airfoil or pick a run to see the control points of its curve")] {
         let table = h.state_mut().point_table(index);
         assert_eq!((table.len(), table.hint, table.about.as_str()), (0, hint, ""));
     }
@@ -15896,6 +15896,40 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     let back = h.state().main_plot.view.shown.unwrap();
     assert!((back.width() - before.width()).abs() < before.width() * 1e-3, "{back:?} {before:?}");
     assert!((back.min()[0] - before.min()[0]).abs() < before.width() * 1e-3);
+}
+
+/// An airfoil whose shown run was deleted is on screen without a run, not
+/// "not fitted yet": it has other runs. The title row, the trace and Z say
+/// that none is shown and that one can be picked.
+#[test]
+fn an_airfoil_with_runs_and_none_shown_is_not_called_unfitted() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.run_steps(3);
+    assert!(!rects_of(&h, "not fitted yet").is_empty(), "before a fit");
+    for n in [8, 10, 12] {
+        h.state_mut().settings.control_points.value.set(n);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().projects.selected = [Row::Run(3)].into_iter().collect();
+    h.state_mut().delete_selected_runs();
+    h.run_steps(3);
+    assert!(h.state().projects.runs().len() == 2 && h.state().shown_run().is_none());
+    assert!(rects_of(&h, "not fitted yet").is_empty() && !rects_of(&h, "no run shown").is_empty());
+    assert_eq!(h.state().trace.drawn.messages, ["Pick a run or fit the airfoil to measure each point's deviation along the outline."]);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    assert_eq!(h.state().status, "There is no worst point to zoom to: pick a run or fit the airfoil");
+    shot(&mut h, "no_run_shown");
+}
+
+/// NACA digits that make no airfoil are refused in a line: the reason in
+/// lower case after its colon, without a stop.
+#[test]
+fn a_naca_airfoil_refused_is_said_as_a_line() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("241", 41, true);
+    assert_eq!(h.state().status, "Cannot create the airfoil: NACA 4-digit code must have four digits");
 }
 
 /// F8 with no row that needs attention says so.

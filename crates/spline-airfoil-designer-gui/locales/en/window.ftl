@@ -312,6 +312,8 @@ window-no-airfoil = No airfoil
 window-run-fitting = fitting
 window-run-of-search = run { $run } of search { $search }
 window-not-fitted-yet = not fitted yet
+# The airfoil on screen has runs, none of them shown.
+window-no-run-shown = no run shown
 # A junction's chip on the profile ($at: "at the nose", or its number).
 window-chip-corner = { $label }, corner
 # $mix: yes of a mix, which was not fitted.
@@ -333,6 +335,7 @@ window-worst-no-airfoil = There is no worst point: open an airfoil (Ctrl+O) and 
 window-worst-fitting = The worst point shows when the fit is done
 window-worst-failed = The fit failed, so there is no worst point
 window-worst-unfitted = There is no worst point to zoom to: fit the airfoil first
+window-worst-no-run = There is no worst point to zoom to: pick a run or fit the airfoil
 window-worst-mix = A mix was not fitted to points, so it has no worst point
 
 ## Controls (widgets.rs)

@@ -218,6 +218,8 @@ pub struct TraceFacts {
     /// The curve is a stored mix's, whose data are points of it: no
     /// deviation, drawn or read out.
     pub of_mix: bool,
+    /// The airfoil has runs, though none may be shown.
+    pub has_runs: bool,
     /// The curve changes from frame to frame though no fit runs (the
     /// weights of a mix are dragged): its shape is measured as while one
     /// does.
@@ -1348,7 +1350,8 @@ impl Trace {
                         continue;
                     }
                     if measured.data_only && !fitting {
-                        message(&painter, p, area, not_fitted(), &mut drawn);
+                        let line = if facts.has_runs { crate::i18n::s("plots-trace-no-run") } else { not_fitted() };
+                        message(&painter, p, area, line, &mut drawn);
                         continue;
                     }
                     if facts.of_mix {
