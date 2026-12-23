@@ -144,13 +144,6 @@ core-mix-step-name = Ein anderes Profil heißt jetzt { $airfoil }
 # $airfoil ist der Name der anderen Mischung.
 core-mix-step-source = Lauf { $run } ist eine Quelle der Mischung { $airfoil }
 
-## Der Anpassungsbericht (analysis.rs)
-
-# Eine Zeile für die Statuszeile, nach dem Namen des Profils.
-core-summary = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte
-core-summary-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (Toleranz { $tolerance })
-core-summary-rms-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (RMS-Toleranz { $tolerance })
-
 ## Spalten des Laufprotokolls (runs_table.rs): Namen und Tooltips, wie das Fenster sie zeigt
 
 core-column-run = Lauf

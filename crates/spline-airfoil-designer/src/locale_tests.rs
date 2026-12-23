@@ -1,50 +1,14 @@
 //! The core's texts in every language: English as it is said here,
 //! German different where it says something, and every text a
-//! report, a column or a search shows made by the catalog (the
+//! column or a search shows made by the catalog (the
 //! pseudo-locale marks what is).
 
-use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
 use crate::i18n::{outside_markers, with_locale, Locale};
 use crate::io::{Finding, Mistake};
 use crate::models::{Junction, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::optimize::{search_message, SearchEnd};
 use crate::runs_table::COLUMNS;
 use crate::Vec2;
-
-fn report() -> Report {
-    Report {
-        max_deviation: 1.25e-4,
-        worst_point: Some(3),
-        rms_deviation: 3.5e-5,
-        section_max_deviation: vec![1.25e-4, 9.0e-5],
-        run_back: Some(Some((3, 2e-3))),
-        control_points: 19,
-        section_control_points: vec![10, 10],
-        section_interior_knots: vec![4, 4],
-        degree: 5,
-        tolerance: Some(1e-4),
-        tolerance_metric: ToleranceMetric::RmsDeviation,
-        precision_floor: Some(3.5e-4),
-        fairness: Some(FairnessReport {
-            version: crate::analysis::FAIRNESS_VERSION,
-            curvature_extrema: 4,
-            inflections: Some(1),
-            roughness: 12.5,
-            max_curvature_slope: 3e5,
-            max_curvature: 120.0,
-            junctions: vec![JunctionReport {
-                gap: 0.0,
-                tangent_angle_deg: 0.0,
-                curvature_jump: 0.0,
-                curvature_slope_jump: 0.0,
-                size: None,
-            }],
-            leading_edge_radius: Some(0.0),
-        }),
-        shape: Some(ShapeReport { max_thickness: 0.12, max_thickness_x: 0.3, max_camber: 0.02, max_camber_x: 0.4 }),
-        shape_measured: true,
-    }
-}
 
 fn ends() -> Vec<SearchEnd> {
     vec![
@@ -88,8 +52,6 @@ fn the_english_texts() {
     assert_eq!(finding(Mistake::Repeated { times: 2 }).description(), "Written 3 times in a row");
     assert_eq!(finding(Mistake::RepeatedOutline { points: 1 }).description(), "The whole outline again, 1 more point");
     assert_eq!(finding(Mistake::FarOff).description(), "Far off the rest of the outline");
-    let r = report();
-    assert_eq!(r.summary_line(), "max deviation 1.25e-04, RMS 3.50e-05, 19 control points (RMS tolerance 1.00e-04)");
     assert_eq!(
         SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None }.stored(),
         "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.570."
@@ -136,15 +98,13 @@ fn search_messages_are_stored_in_english_and_read_back() {
     assert_eq!(ends()[2].reason().as_deref(), Some("The search stopped after 200 fits."));
 }
 
-/// Every text of a report, the columns and a search comes from the
+/// Every text of the columns and a search comes from the
 /// catalog: in the pseudo-locale nothing but data is left outside its
 /// markers.
 #[test]
 fn the_texts_come_from_the_catalog() {
     with_locale(Locale::Pseudo, || {
-        let r = report();
         let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic() && *c != 'e').collect::<String>();
-        assert_eq!(letters(&r.summary_line()), "");
         for column in &COLUMNS {
             assert!(outside_markers(column.label()).is_empty(), "{}", column.name);
             assert!(outside_markers(column.help()).is_empty(), "{}", column.name);

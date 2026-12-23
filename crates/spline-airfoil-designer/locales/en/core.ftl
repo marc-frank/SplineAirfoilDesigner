@@ -140,13 +140,6 @@ core-mix-step-name = another airfoil is called { $airfoil } now
 # $airfoil is the other mix's name.
 core-mix-step-source = run { $run } is a source of the mix { $airfoil }
 
-## The fit report (analysis.rs)
-
-# One line for the status bar, after the airfoil's name.
-core-summary = max deviation { $max }, RMS { $rms }, { $count } control points
-core-summary-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (tolerance { $tolerance })
-core-summary-rms-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (RMS tolerance { $tolerance })
-
 ## Run log columns (runs_table.rs): names and tooltips as the window shows them
 
 core-column-run = Run
