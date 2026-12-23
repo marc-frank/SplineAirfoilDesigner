@@ -115,7 +115,7 @@ pub enum NoticeAction {
     Revert,
     /// Takes the airfoils left out of the mix off its list: those without a
     /// fit of the group and those gone from the project
-    /// ([`App::remove_unfitted`]).
+    /// ([`crate::mix::Mix::remove_unfitted`]).
     RemoveUnfitted,
     /// Mixes the newer fits of the airfoils whose fits are not joined as a
     /// mix keeps it ([`App::mix_smooth_fits`]).
@@ -1004,7 +1004,7 @@ impl App {
             NoticeAction::FitAgain(row) => self.fit_again_requested = Some(row),
             NoticeAction::AlignToCurve => self.align_shown_to_curve(),
             NoticeAction::Revert => self.revert_shown(),
-            NoticeAction::RemoveUnfitted => self.remove_unfitted(),
+            NoticeAction::RemoveUnfitted => self.change_mix(crate::mix::Mix::remove_unfitted),
             NoticeAction::MixSmoothFits => self.mix_smooth_fits(),
             NoticeAction::AdjustMix(run) => self.adjust_mix(run),
         }

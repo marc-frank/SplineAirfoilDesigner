@@ -339,7 +339,7 @@ fn the_spline_list_shows_the_group_mixed() {
         quick_click(&mut h, combo.center());
         h.run_steps(1);
         let room = list(&h);
-        let words = h.state().group_words("mixing-group", group, &[]);
+        let words = crate::mix::group_words("mixing-group", group, &[]);
         let label = format!("{words}, 1 airfoil");
         assert!(in_view(&h, &label, room), "{label:?} in {room:?}: {:?}", rects_of(&h, &label));
         if group == groups[0].0 {
@@ -680,7 +680,7 @@ fn an_icon_not_available_says_why() {
     assert!(tip_at(&mut h, at).starts_with("Delete selected runs"), "available");
     h.state_mut().set_mode(crate::mixing::Mode::Mixing);
     h.run_steps(3);
-    h.state_mut().mix.selected.clear();
+    h.state_mut().mix_view.selected.clear();
     h.run_steps(3);
     let at = bar_icon(&h, "Copy").center();
     assert_eq!(tip_at(&mut h, at), "Select mixes in the list first");

@@ -534,13 +534,19 @@ fn metric_name(metric: ToleranceMetric) -> String {
 }
 
 impl App {
-    /// Whether airfoil `key` is being fitted: of a job over several airfoils
-    /// one of those it fits, of every other the airfoil on screen.
-    pub(crate) fn being_fitted(&self, key: AirfoilKey) -> bool {
+    /// The airfoils being fitted: of a job over several airfoils those it
+    /// fits, of every other the airfoil on screen.
+    pub(crate) fn fitted_now(&self) -> &[AirfoilKey] {
         match &self.running {
-            Some(Running::Airfoils(_, all)) => all.keys.contains(&key),
-            _ => self.fitting() && self.projects.of_current(key),
+            Some(Running::Airfoils(_, all)) => &all.keys,
+            _ if self.fitting() => self.projects.current.as_slice(),
+            _ => &[],
         }
+    }
+
+    /// Whether airfoil `key` is being fitted ([`Self::fitted_now`]).
+    pub(crate) fn being_fitted(&self, key: AirfoilKey) -> bool {
+        self.fitted_now().contains(&key)
     }
 
     /// What a job's end says of its failures, which it logged from message

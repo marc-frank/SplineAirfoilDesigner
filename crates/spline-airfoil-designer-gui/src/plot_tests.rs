@@ -1007,7 +1007,7 @@ fn the_left_axes_of_the_profile_and_the_trace_are_one_line() {
         let sheet = h.state().regions.sheet;
         let left = {
             let app = h.state();
-            let plot = if channels == 2 { &app.main_plot } else { &app.mix.plot };
+            let plot = if channels == 2 { &app.main_plot } else { &app.mix_view.plot };
             crate::plots::profile_frame(app.regions.profile, plot.left_gutter()).left()
         };
         let axes: Vec<f32> = straight_lines(h)

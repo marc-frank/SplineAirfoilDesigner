@@ -236,6 +236,15 @@ impl Projects {
         });
     }
 
+    /// Forgets the deleted runs and searches of airfoil `key`: what they
+    /// were fitted to is gone.
+    pub(crate) fn forget_deleted_of(&mut self, key: AirfoilKey) {
+        for batch in &mut self.deleted {
+            batch.forget_runs_of(key);
+        }
+        self.deleted.retain(|d| !d.is_empty());
+    }
+
     pub fn airfoils(&self) -> &[Arc<ProjectAirfoil>] {
         self.file.as_ref().map_or(&[], |f| &f.airfoils)
     }
@@ -1409,14 +1418,14 @@ impl App {
             _ => i18n::tf(id, &[("what", removed.words().into())]),
         };
         self.projects.deleted.push(removed);
+        self.projects.runs_changed();
         self.rows_taken_out();
         self.set_status(said);
     }
 
     /// What follows runs, and airfoils with them, taken out of the project
-    /// (deleted, or a mix added taken back): the project modified, the run
-    /// and the airfoil on screen let go where they went, the selection kept
-    /// to what stays.
+    /// (deleted, or a mix added taken back), and [`Projects::runs_changed`]:
+    /// the run and the airfoil on screen let go where they went.
     pub(crate) fn rows_taken_out(&mut self) {
         // The airfoil that took the place of a removed one on screen, else
         // the one before it, comes on screen.
@@ -1426,7 +1435,6 @@ impl App {
             airfoils.get(at).or(airfoils.last()).map(|x| x.key)
         });
         let gone = self.shown_run().is_some_and(|r| self.projects.run(r).is_none());
-        self.projects.runs_changed();
         match (next, self.projects.current) {
             // (A running fit keeps the screen.)
             _ if self.fitting() => self.show_later(None),
@@ -1455,7 +1463,7 @@ impl App {
                 continue;
             }
             let name = self.projects.airfoil_name(key);
-            let free = self.free_name(name, Some(key));
+            let free = crate::mix::free_name(&self.projects, name, Some(key));
             if free == name {
                 continue;
             }

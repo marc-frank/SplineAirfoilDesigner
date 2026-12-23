@@ -11,7 +11,8 @@ use crate::align::Scope;
 use crate::app::{Act, App};
 use crate::i18n;
 use crate::menu::{self, Menu};
-use crate::mixing::{Shape, Smooth};
+use crate::mix::{group_words, Mix, Shape};
+use crate::mixing::Smooth;
 use crate::report::{Notice, NoticeAction};
 use crate::sidebar::place;
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -87,7 +88,7 @@ impl App {
             let open = egui::Popup::is_id_open(ui.ctx(), crate::mix_sheet::add_list_id());
             widgets::popover_icon_button(ui, &p, Glyph::Plus, why.is_none(), open, 0.0, i18n::s("mixing-add-airfoil"), &tip)
         });
-        self.mix.add_button = Some(add);
+        self.mix_view.add_button = Some(add);
         let (left, right) = (head.label.left(), head.slot.right());
         // (The state line says that none is chosen.)
         if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
@@ -108,9 +109,9 @@ impl App {
             }
             let pointer = ui.rect_contains_pointer(row);
             if pointer {
-                self.mix.hover_now = Some(i);
+                self.mix_view.hover_now = Some(self.mix.chosen[i].airfoil);
             }
-            let lit = pointer || self.mix.hovered == Some(i);
+            let lit = pointer || self.mix_view.hovered == Some(self.mix.chosen[i].airfoil);
             if lit {
                 ui.painter().rect_filled(row, 0.0, p.raised);
             }
@@ -137,7 +138,7 @@ impl App {
             }
         }
         if let Some(k) = remove {
-            self.remove_missing(k);
+            self.change_mix(|mix, work| mix.remove_missing(work, k));
         }
         self.off_chord_line(ui, left, right);
         self.mix_notices(ui, left, right);
@@ -184,7 +185,7 @@ impl App {
             let listed = self.mix.chosen.len() + missing;
             let no_fit = (!unfitted.is_empty()).then(|| {
                 let more = [("n", unfitted.len().into()), ("m", listed.into()), ("names", names.join(", ").into())];
-                self.group_words("mixing-unfitted", group, &more)
+                group_words("mixing-unfitted", group, &more)
             });
             let gone = (missing > 0).then(|| {
                 let names: Vec<&str> = self.mix.missing.iter().map(|s| s.name.as_str()).collect();
@@ -218,7 +219,7 @@ impl App {
                 })
                 .inner;
             match action {
-                Some(NoticeAction::RemoveUnfitted) => self.remove_unfitted(),
+                Some(NoticeAction::RemoveUnfitted) => self.change_mix(Mix::remove_unfitted),
                 Some(NoticeAction::MixSmoothFits) => self.mix_smooth_fits(),
                 _ => {}
             }
@@ -246,12 +247,12 @@ impl App {
     fn smooth_fits(&mut self) -> Vec<(usize, u32)> {
         let rough = self.rough_fits().0.into_iter().map(|i| self.mix.chosen[i].airfoil).collect();
         let of = (self.projects.stamp, self.mix.entry, self.mix_group(), rough);
-        if self.mix.smooth.as_ref().is_none_or(|s| s.of != of) {
-            let smooth = |n: &u32| self.may_mix(*n) && self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
+        if self.mix_view.smooth.as_ref().is_none_or(|s| s.of != of) {
+            let smooth = |n: &u32| self.mix.may_mix(&self.projects, *n) && self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
             let fits = of.3.iter().filter_map(|&a| Some((a, self.mix_fits_of(a).into_iter().find(smooth)?))).collect();
-            self.mix.smooth = Some(Smooth { of, fits });
+            self.mix_view.smooth = Some(Smooth { of, fits });
         }
-        let found = self.mix.smooth.iter().flat_map(|s| &s.fits);
+        let found = self.mix_view.smooth.iter().flat_map(|s| &s.fits);
         found.filter_map(|(a, n)| Some((self.mix.chosen.iter().position(|c| c.airfoil == *a)?, *n))).collect()
     }
 
@@ -266,7 +267,7 @@ impl App {
     fn row_facts(&mut self) -> Vec<RowFacts> {
         let mut facts: Vec<RowFacts> = self.mix.chosen.iter().map(|c| RowFacts { weight: c.weight, locked: c.locked, ..Default::default() }).collect();
         let mixed = self.mix_weights();
-        let locked = self.locks_counted();
+        let locked = self.mix.locks_counted(&self.projects);
         for (k, &(i, fit, weight, lock)) in mixed.iter().enumerate() {
             facts[i] = RowFacts { fit: Some(fit), weight, locked: lock, may_lock: lock || crate::radar::may_lock(&locked, k), ..Default::default() };
         }
@@ -351,7 +352,7 @@ impl App {
             crate::profiles::paint(ui.painter(), at.profile, &outline, color);
         }
         let why_out = (!active).then(|| match self.mix_group() {
-            Some(group) => self.group_words("mixing-unfitted-row", group, &[]),
+            Some(group) => group_words("mixing-unfitted-row", group, &[]),
             None => i18n::t("mixing-why-no-fits"),
         });
         let marked = active && facts.off_chord;
@@ -399,7 +400,7 @@ impl App {
         } else if locked {
             i18n::t("mixing-weight-locked")
         } else if !many {
-            self.needs_two().to_string()
+            self.mix.needs_two(&self.projects).to_string()
         } else {
             i18n::t("mixing-weight-tip")
         };

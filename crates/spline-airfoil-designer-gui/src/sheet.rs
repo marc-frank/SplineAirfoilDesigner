@@ -645,7 +645,7 @@ impl App {
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         let (trace, plot, probe) = match self.mode {
             crate::mixing::Mode::Fitting => (&mut self.trace, &mut self.main_plot, &mut self.probe),
-            crate::mixing::Mode::Mixing => (&mut self.mix.trace, &mut self.mix.plot, &mut self.mix.probe),
+            crate::mixing::Mode::Mixing => (&mut self.mix_view.trace, &mut self.mix_view.plot, &mut self.mix_view.probe),
         };
         let show_place = trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, self.zoom_ms);
         let (hover, clicked) = (trace.drawn.compared_hover, trace.drawn.compared_clicked);
@@ -660,7 +660,7 @@ impl App {
         let Some(k) = hover else { return };
         match self.mode {
             crate::mixing::Mode::Fitting => self.explorer.hovered_on_plot = self.comparing.rows.get(k).map(|(r, _)| *r),
-            crate::mixing::Mode::Mixing => self.mix.hover_now = self.mix_active().get(k).map(|&(i, _)| i),
+            crate::mixing::Mode::Mixing => self.mix_view.hover_now = self.mix_active().get(k).map(|&(i, _)| self.mix.chosen[i].airfoil),
         }
         if let Some(k) = clicked {
             self.show_compared(k);
@@ -958,8 +958,8 @@ impl App {
     /// live while there is a mix to draw on.
     fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool, mixing: bool, missed: bool) {
         let p = self.palette.clone();
-        let live = if mixing { self.mix.plot.has_curve() } else { self.overlays_live() };
-        let plot = if mixing { &mut self.mix.plot } else { &mut self.main_plot };
+        let live = if mixing { self.mix_view.plot.has_curve() } else { self.overlays_live() };
+        let plot = if mixing { &mut self.mix_view.plot } else { &mut self.main_plot };
         let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
         let plain = |ui: &mut Ui, swatch: Swatch, on: bool, tip: &str| {
             let paint = |painter: &egui::Painter, centre, look| swatch.paint(painter, &p, centre, look);

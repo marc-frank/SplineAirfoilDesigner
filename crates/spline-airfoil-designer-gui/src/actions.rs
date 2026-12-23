@@ -1916,7 +1916,7 @@ impl App {
     /// saved, or a name typed for a stored mix that is not taken yet, or a
     /// handle of its chart held.
     pub fn has_unsaved(&self) -> bool {
-        self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && (self.name_pending() || self.mix.dragging)))
+        self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && (self.mix.name_pending() || self.mix.dragging)))
     }
 
     /// Whether leaving the app now would lose work, for the ways out that

@@ -17738,14 +17738,14 @@ fn a_table_that_holds_copies_no_filter() {
     let mut h = crate::mixing_tests::three_mixed();
     let ruled_out: std::collections::BTreeSet<String> = (0..5000).map(|k| format!("{k}e-09")).collect();
     h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::MAX_DEVIATION_COLUMN, ruled_out.clone());
-    h.state_mut().mix.grid.filters.excluded.insert(crate::mix_list::THICKNESS_COLUMN, ruled_out);
+    h.state_mut().mix_view.grid.filters.excluded.insert(crate::mix_list::THICKNESS_COLUMN, ruled_out);
     let table = h.state_mut().table();
     let app = h.state_mut();
     let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&table, &app.table())));
     assert!(copied < 100, "{copied} allocations for rows that hold");
     // A frame of the list of the mixes.
     h.run_steps(3);
-    let list = h.state().mix.list.clone().expect("the list");
+    let list = h.state().mix_view.list.clone().expect("the list");
     let app = h.state_mut();
     let copied = crate::perf::allocations(|| assert!(std::rc::Rc::ptr_eq(&list, &app.mix_list())));
     assert!(copied < 1000, "{copied} allocations for a list that holds");
@@ -21136,7 +21136,7 @@ fn f6_gives_no_keys_to_a_plot_that_is_not_drawn() {
         h.run_steps(3);
         let plots = |h: &Harness<'static, App>| {
             let app = h.state();
-            let (plot, trace) = if mode == Mode::Fitting { (&app.main_plot, &app.trace) } else { (&app.mix.plot, &app.mix.trace) };
+            let (plot, trace) = if mode == Mode::Fitting { (&app.main_plot, &app.trace) } else { (&app.mix_view.plot, &app.mix_view.trace) };
             (plot.drawn.id, trace.drawn.id)
         };
         assert!(plots(&h).0.is_some() && plots(&h).1.is_some(), "{mode:?}: both drawn");
@@ -23469,7 +23469,7 @@ fn what_runs_does_to_the_table_shows_it() {
     let mut choose = |mode: crate::mixing::Mode, items: &[&str]| {
         h.state_mut().set_mode(mode);
         h.state_mut().explorer.grid.filters.invert = true;
-        h.state_mut().mix.grid.filters.invert = true;
+        h.state_mut().mix_view.grid.filters.invert = true;
         h.state_mut().set_explorer_visible(false);
         h.run_steps(4);
         key(&mut h, egui::Key::R, egui::Modifiers::ALT);

@@ -12,7 +12,7 @@ use spline_airfoil_designer::formatting::number as format_number;
 use crate::app::App;
 use crate::i18n;
 use crate::menu::Menu;
-use crate::mixing::Shape;
+use crate::mix::{Mix, Shape};
 use crate::radar::{RadarChart, RadarTexts};
 use crate::sheet::Regions;
 use crate::theme::{size, typeface, Palette};
@@ -66,9 +66,9 @@ impl App {
     /// Starts a frame of the Mixing view: the mix brought up to date with
     /// the project, and this frame's pointer not yet seen.
     pub fn begin_mix_frame(&mut self) {
-        self.mix.hover_now = None;
+        self.mix_view.hover_now = None;
         self.refresh_mix();
-        self.store_draft();
+        self.change_mix(Mix::store_draft);
     }
 
     /// The body in Mixing, split as Fitting's: the mix's sheet over the
@@ -88,41 +88,41 @@ impl App {
             self.explorer.points_rect = Rect::NOTHING;
             self.explorer.points_have_keys = false;
             self.probe.settle();
-            let probed = (self.mix.probe.pinned(), self.mix.probe.hover);
-            let column_add = self.mix.add_button.take();
+            let probed = (self.mix_view.probe.pinned(), self.mix_view.probe.hover);
+            let column_add = self.mix_view.add_button.take();
             let sheet = self.split_body(ui, body, &mut regions, |app, ui, rect| app.mixes_table(ui, rect));
             let invitation_add = self.mix_sheet(ui, sheet, &mut regions);
             // One Add airfoil list, under the button that opened it (the
             // invitation's, or the column's once an airfoil is chosen).
             if invitation_add.as_ref().is_some_and(|b| b.clicked()) {
-                self.mix.add_from_invitation = true;
+                self.mix_view.add_from_invitation = true;
             } else if column_add.as_ref().is_some_and(|b| b.clicked()) {
-                self.mix.add_from_invitation = false;
+                self.mix_view.add_from_invitation = false;
             }
             // Neither on screen (the invitation gone with the first airfoil
             // chosen, the column hidden): where the list was, while open.
-            let button = if self.mix.add_from_invitation { invitation_add.or(column_add) } else { column_add.or(invitation_add) };
+            let button = if self.mix_view.add_from_invitation { invitation_add.or(column_add) } else { column_add.or(invitation_add) };
             self.add_list(ui, button.as_ref());
             // Where the body is, for what reads it in either mode (the drop
             // overlay, View > Report column): the report column would fit
             // as it would in Fitting.
             regions.column_fits = self.report_column_width(regions.sheet.width(), window).is_some();
             self.regions = regions;
-            self.mix.probe.settle();
+            self.mix_view.probe.settle();
             // A pin keeps its place along the outline also with no trace open.
-            if self.mix.probe.pinned().is_some() && regions.trace.is_none() && self.mix.plot.has_data() {
-                self.mix.trace.measure(ui, &mut self.mix.plot, &mut self.mix.probe, false, false);
+            if self.mix_view.probe.pinned().is_some() && regions.trace.is_none() && self.mix_view.plot.has_data() {
+                self.mix_view.trace.measure(ui, &mut self.mix_view.plot, &mut self.mix_view.probe, false, false);
             }
-            if !self.mix.plot.has_data() {
-                self.mix.probe.pin = None;
+            if !self.mix_view.plot.has_data() {
+                self.mix_view.probe.pin = None;
             }
             // (No table of points to select a chosen one in.)
-            let chosen = self.mix.probe.take_selection().is_some();
-            if chosen || probed != (self.mix.probe.pinned(), self.mix.probe.hover) {
+            let chosen = self.mix_view.probe.take_selection().is_some();
+            if chosen || probed != (self.mix_view.probe.pinned(), self.mix_view.probe.hover) {
                 ui.ctx().request_repaint();
             }
-            if self.mix.hover_now != self.mix.hovered {
-                self.mix.hovered = self.mix.hover_now;
+            if self.mix_view.hover_now != self.mix_view.hovered {
+                self.mix_view.hovered = self.mix_view.hover_now;
                 ui.ctx().request_repaint();
             }
         });
@@ -143,23 +143,23 @@ impl App {
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
         if below.height() < 1.0 {
-            self.mix.plot.drawn = Default::default();
-            self.mix.trace.hide();
+            self.mix_view.plot.drawn = Default::default();
+            self.mix_view.trace.hide();
             return None;
         }
         if empty {
-            self.mix.trace.hide();
+            self.mix_view.trace.hide();
             regions.profile = below;
             return Some(self.mix_invitation(ui, below));
         }
         self.plot_mix();
         let active = self.mix_active();
-        self.mix.plot.compared_ink = self.mix.hovered.and_then(|i| active.iter().position(|&(k, _)| k == i));
+        self.mix_view.plot.compared_ink = self.mix_view.hovered.and_then(|key| active.iter().position(|&(i, _)| self.mix.chosen[i].airfoil == key));
         let facts = crate::trace::TraceFacts { state: crate::trace::State::Fitted, of_mix: true, junctions: self.mix_junctions(), live: self.mix.dragging, ..Default::default() };
         if self.sheet_tab == crate::sheet::TAB_TRACE {
             self.trace_tab(ui, below, facts, regions);
             // The quantity chosen there is the comb's, Fitting's too.
-            self.main_plot.take_display(&self.mix.plot);
+            self.main_plot.take_display(&self.mix_view.plot);
             return None;
         }
         let (profile, legend, trace) = crate::sheet::profile_rects(below, &channels, regions);
@@ -169,10 +169,10 @@ impl App {
         if let Some(trace) = trace {
             self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
         } else {
-            self.mix.trace.hide();
+            self.mix_view.trace.hide();
         }
         // The toggles' choices are Fitting's too, and the trace's quantity.
-        self.main_plot.take_display(&self.mix.plot);
+        self.main_plot.take_display(&self.mix_view.plot);
         None
     }
 
@@ -188,7 +188,7 @@ impl App {
             self.title_tabs(ui, &crate::sheet::sheet_tabs(trace_tab, false));
         });
         let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
-        let shown = self.entry_shown().is_some();
+        let shown = self.mix.entry_shown(&self.projects).is_some();
         let words = match self.mix.entry {
             Some(e) => i18n::tf(if shown { "mixing-title-run" } else { "mixing-title-differs" }, &[("run", e.run.into()), ("airfoils", count.into())]),
             None if self.mix.chosen.is_empty() => String::new(),
@@ -220,9 +220,9 @@ impl App {
             return;
         }
         ui.painter().rect_filled(rect, 0.0, p.sheet);
-        let crate::mixing::MixState { plot, probe, trace, .. } = &mut self.mix;
+        let crate::mixing::MixView { plot, probe, trace, .. } = &mut self.mix_view;
         crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, facts);
-        self.compared_under_pointer(self.mix.plot.drawn.compared_hover, None);
+        self.compared_under_pointer(self.mix_view.plot.drawn.compared_hover, None);
     }
 
     /// The radar chart of the weights of the airfoils mixed, in `rect` of
@@ -230,8 +230,8 @@ impl App {
     /// pointer lights its row and its source line.
     pub(crate) fn mix_chart(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
-        self.mix.lit_spoke = None;
-        self.mix.chart_rects = None;
+        self.mix_view.lit_spoke = None;
+        self.mix_view.chart_rects = None;
         self.mix.dragging = false;
         let id = chart_id();
         if std::mem::take(&mut self.mix.let_go) {
@@ -245,7 +245,7 @@ impl App {
             // With none, nothing is said here: the notice of those left out
             // says why, or the invitation asks for airfoils.
             if active.len() == 1 {
-                crate::plots::centred_hint(ui, rect, rect, self.needs_two(), p.pencil, 0.0);
+                crate::plots::centred_hint(ui, rect, rect, self.mix.needs_two(&self.projects), p.pencil, 0.0);
             }
             return;
         }
@@ -253,7 +253,7 @@ impl App {
         let handles: Vec<String> = names.iter().map(|n| i18n::tf("mixing-handle", &[("name", n.as_str().into())])).collect();
         let mut weights: Vec<f64> = active.iter().map(|m| m.2).collect();
         let locked: Vec<bool> = active.iter().map(|m| m.3).collect();
-        let highlight = self.mix.hovered.and_then(|i| active.iter().position(|m| m.0 == i));
+        let highlight = self.mix_view.hovered.and_then(|key| active.iter().position(|m| self.mix.chosen[m.0].airfoil == key));
         let texts = RadarTexts {
             handle_names: &handles,
             handle_tip: i18n::s("mixing-handle-tip"),
@@ -264,29 +264,20 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt("mix_chart").max_rect(rect));
         let chart = RadarChart { id, names: &names, weights: &mut weights, locked: &locked, highlight, texts };
         let r = chart.show(&mut child, &p, rect.size());
-        self.mix.chart_rects = Some((r.rect, r.drawn));
-        // A drag is one step of the mix's history, from where it started
-        // to where it ended, where it is stored; a key on a handle is a
-        // step of its own.
+        self.mix_view.chart_rects = Some((r.rect, r.drawn));
+        // (A key on a handle is a step of its own.)
         let keyed = r.changed && !r.dragging && !r.drag_stopped;
-        if r.drag_started || keyed {
-            self.take_name();
-            self.mix_quietly();
-        }
-        if r.changed {
-            for (k, m) in active.iter().enumerate() {
-                (self.mix.chosen[m.0].weight, self.mix.chosen[m.0].locked) = (weights[k], locked[k]);
-            }
-        }
-        if r.drag_stopped || keyed {
-            self.store_changed(crate::mixing::Changed::Mix);
-            self.mix_step_taken();
+        let (begins, ends) = (r.drag_started || keyed, r.drag_stopped || keyed);
+        if begins || r.changed || ends {
+            let places: Vec<usize> = active.iter().map(|m| m.0).collect();
+            let moved = r.changed.then_some((weights.as_slice(), locked.as_slice()));
+            self.change_mix(|mix, work| mix.chart_moved(work, &places, moved, begins, ends));
         }
         self.mix.dragging = r.dragging;
         if let Some(k) = r.hovered {
-            self.mix.hover_now = Some(active[k].0);
+            self.mix_view.hover_now = Some(self.mix.chosen[active[k].0].airfoil);
         }
-        self.mix.lit_spoke = r.hovered.or(highlight);
+        self.mix_view.lit_spoke = r.hovered.or(highlight);
     }
 
     /// Whether `id` is a handle of the chart of the weights.
@@ -309,7 +300,7 @@ impl App {
     /// word of the search, kept while the project and the search stay.
     fn found_airfoils(&mut self, search: String) -> Vec<usize> {
         let (stamp, group) = (self.projects.stamp, self.mix_group());
-        if let Some((s, t, g, found)) = &self.mix.found {
+        if let Some((s, t, g, found)) = &self.mix_view.found {
             if *s == stamp && *t == search && *g == group {
                 return found.clone();
             }
@@ -322,7 +313,7 @@ impl App {
             .filter(|(_, a)| widgets::words_match(&search, a.outline.display_name()))
             .map(|(k, _)| k)
             .collect();
-        self.mix.found = Some((stamp, search, group, found.clone()));
+        self.mix_view.found = Some((stamp, search, group, found.clone()));
         found
     }
 
@@ -337,12 +328,12 @@ impl App {
         let p = self.palette.clone();
         let popup_id = add_list_id();
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-        let (popup, anchor) = match (button, self.mix.add_anchor) {
+        let (popup, anchor) = match (button, self.mix_view.add_anchor) {
             (Some(button), _) => (egui::Popup::from_toggle_button_response(button), button.rect),
             (None, Some(anchor)) if open => (egui::Popup::new(popup_id, ui.ctx().clone(), anchor, ui.layer_id()).open_memory(None), anchor),
             _ => return,
         };
-        self.mix.add_anchor = Some(anchor);
+        self.mix_view.add_anchor = Some(anchor);
         let frame = widgets::popover_frame(ui.style(), size::CONTROL_GAP);
         popup.id(popup_id).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             let width = size::ADD_LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);

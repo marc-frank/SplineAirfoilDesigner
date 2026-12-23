@@ -22,7 +22,7 @@ use crate::grid::{self, row_popup, Cells, Draw, LaidTable, List, Look, Move, Run
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
-use crate::mixing::Shape;
+use crate::mix::Shape;
 use crate::profiles::Outline;
 use crate::runs::{Cell, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::{size, Glyph};
@@ -225,25 +225,25 @@ impl App {
             (self.mix_name(), made)
         });
         let written = (decimal_point(), i18n::active());
-        let grid = &self.mix.grid;
+        let grid = &self.mix_view.grid;
         let key = ListKey { shapes: self.projects.shapes, draft, sort: grid.sort, written };
         let holds = |l: &MixList| l.key == key && l.filters == *grid.filters_listed(&l.filters);
-        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l)) {
+        if let Some(list) = self.mix_view.list.as_ref().filter(|l| holds(l)) {
             return list.clone();
         }
         let filters = grid.filters.clone();
-        self.mix.cells.keep_as_written();
+        self.mix_view.cells.keep_as_written();
         let stored = self.stored_mixes();
         for (number, name) in &stored {
             let Some(run) = self.projects.run_arc(*number).cloned() else { continue };
             let shape = Shape::of_run(&run);
             let of = || (Cell::Int(i64::from(*number)), number.to_string());
-            self.mix.cells.of(*number, Made { run: &run, name }, || {
+            self.mix_view.cells.of(*number, Made { run: &run, name }, || {
                 cells_of(of(), name, shape.as_ref(), &composition(run.mix.as_deref().unwrap_or_default()).join(", "))
             });
         }
         let numbers: BTreeSet<u32> = stored.iter().map(|m| m.0).collect();
-        let mix = &mut self.mix;
+        let mix = &mut self.mix_view;
         mix.cells.retain(|n, _| numbers.contains(&n));
         // Each mix's cells, and what the filter matches of them.
         let made = || stored.iter().filter_map(|(n, _)| Some((*n, mix.cells.get(*n)?.both()?)));
@@ -279,16 +279,16 @@ impl App {
     /// that hide it are cleared.
     fn listed_mixes(&mut self) -> Rc<MixList> {
         let shown = self.mix_row_shown();
-        let another = self.mix.row_shown.replace(shown) != Some(shown);
+        let another = self.mix_view.row_shown.replace(shown) != Some(shown);
         let mut list = self.mix_list();
         if another {
-            if self.mix.grid.filters.is_set() && !list.places.contains_key(&shown) {
-                self.mix.grid.filters.clear();
+            if self.mix_view.grid.filters.is_set() && !list.places.contains_key(&shown) {
+                self.mix_view.grid.filters.clear();
                 list = self.mix_list();
             }
-            self.mix.selected = BTreeSet::from([shown]);
-            (self.mix.grid.current, self.mix.grid.anchor) = (Some(shown), Some(shown));
-            self.mix.grid.reveal = true;
+            self.mix_view.selected = BTreeSet::from([shown]);
+            (self.mix_view.grid.current, self.mix_view.grid.anchor) = (Some(shown), Some(shown));
+            self.mix_view.grid.reveal = true;
         }
         list
     }
@@ -319,8 +319,8 @@ impl App {
                 self.explorer.table.as_ref().map_or_else(Vec::new, |t| t.order.iter().copied().filter(|r| selected.contains(r)).collect())
             }
             crate::mixing::Mode::Mixing => {
-                let Some(list) = self.mix.list.as_ref() else { return Vec::new() };
-                list.order.iter().filter(|row| self.mix.selected.contains(row)).filter_map(|row| row.number()).map(Row::Run).collect()
+                let Some(list) = self.mix_view.list.as_ref() else { return Vec::new() };
+                list.order.iter().filter(|row| self.mix_view.selected.contains(row)).filter_map(|row| row.number()).map(Row::Run).collect()
             }
         }
     }
@@ -329,7 +329,7 @@ impl App {
     /// actions, the Edit menu's and Delete are for.
     pub(crate) fn picked_mixes(&mut self) -> Vec<MixRow> {
         let list = self.listed_mixes();
-        list.order.iter().copied().filter(|row| self.mix.selected.contains(row)).collect()
+        list.order.iter().copied().filter(|row| self.mix_view.selected.contains(row)).collect()
     }
 
     /// The one stored mix selected in the list, which Runs > Duplicate mix
@@ -361,7 +361,7 @@ impl App {
         if rows.is_empty() {
             return Some(i18n::t("mixing-select-mixes-first"));
         }
-        if rows == [MixRow::Draft] && self.mix_is_empty() && self.stored_mixes().is_empty() {
+        if rows == [MixRow::Draft] && self.mix.is_empty() && self.stored_mixes().is_empty() {
             return Some(i18n::t("mixing-delete-none"));
         }
         rows.iter().filter_map(|row| row.number()).find_map(|n| self.delete_mix_why_not(n))
@@ -378,7 +378,7 @@ impl App {
     /// was copied.
     pub(crate) fn copy_mixes(&mut self, ctx: &egui::Context, rows: &BTreeSet<MixRow>) -> bool {
         let list = self.listed_mixes();
-        let Some((text, copied)) = self.mix.grid.text_of(&list, rows) else { return false };
+        let Some((text, copied)) = self.mix_view.grid.text_of(&list, rows) else { return false };
         self.copied(ctx, text, i18n::tf("mixing-status-copied", &[("count", copied.len().into())]))
     }
 
@@ -386,8 +386,8 @@ impl App {
     /// the list in `rect` (hidden: `Rect::NOTHING`): a click in it gives
     /// them to it, one elsewhere leaves them there, Esc returns them.
     pub(crate) fn mixes_take_keys(&mut self, ctx: &egui::Context, rect: Rect) {
-        let esc = !self.modal_open() && !self.mix.grid.popup_open();
-        self.mix.grid.take_keys(ctx, rect, esc);
+        let esc = !self.modal_open() && !self.mix_view.grid.popup_open();
+        self.mix_view.grid.take_keys(ctx, rect, esc);
     }
 
     /// The list in `rect`: its bar row, then the table.
@@ -409,47 +409,47 @@ impl App {
         if below.height() < 1.0 {
             return;
         }
-        self.mix.grid.table_rect = below;
+        self.mix_view.grid.table_rect = below;
         let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("mixes_table").max_rect(below));
         inside.set_clip_rect(below.intersect(ui.clip_rect()));
         let ui = &mut inside;
         let order = &list.order;
         let draft = list.key.draft.as_ref().map_or(&[][..], |d| &d.1);
         // A row a mix, or pivoted a column a mix.
-        let laid = if self.mix.grid.columns_view {
+        let laid = if self.mix_view.grid.columns_view {
             let look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
-            LaidTable::Columns(self.mix.grid.lay_columns(ui, &p, below, &list, &look, RunInset::default(), true, 0.0))
+            LaidTable::Columns(self.mix_view.grid.lay_columns(ui, &p, below, &list, &look, RunInset::default(), true, 0.0))
         } else {
-            LaidTable::Rows(self.mix.grid.lay(ui, &p, below, &list, RunInset::default(), true))
+            LaidTable::Rows(self.mix_view.grid.lay(ui, &p, below, &list, RunInset::default(), true))
         };
         let (reveal, mut asked) = self.mixes_keys(ui, &list, matches!(laid, LaidTable::Columns(_)), laid.page());
-        let reveal = reveal.or_else(|| self.mix.grid.take_reveal(order));
+        let reveal = reveal.or_else(|| self.mix_view.grid.take_reveal(order));
         let shown = self.mix_place_shown(&list);
-        let draw = Draw { list: &list, selected: &self.mix.selected, shown, linked: None, reveal, scroll: None };
+        let draw = Draw { list: &list, selected: &self.mix_view.selected, shown, linked: None, reveal, scroll: None };
         let mut look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
         let drawn = match &laid {
-            LaidTable::Rows(laid) => self.mix.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),
-            LaidTable::Columns(laid) => self.mix.grid.show_columns(ui, &p, &mut self.store, laid, draw, &mut look),
+            LaidTable::Rows(laid) => self.mix_view.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),
+            LaidTable::Columns(laid) => self.mix_view.grid.show_columns(ui, &p, &mut self.store, laid, draw, &mut look),
         };
         for response in &drawn.responses {
-            let row = self.mix.grid.menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
+            let row = self.mix_view.grid.menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
             asked = row_popup(response, &p, row, |row| self.mix_row_menu(row)).or(asked);
         }
         MIXES.hold_focus(ui, drawn.clicked.is_some());
         if let Some((i, modifiers)) = drawn.clicked {
-            self.mix.grid.click(&mut self.mix.selected, order[i], order, modifiers, |_| false);
+            self.mix_view.grid.click(&mut self.mix_view.selected, order[i], order, modifiers, |_| false);
             if !modifiers.command && !modifiers.shift {
                 asked = Some(Asked::Open(order[i]));
             }
         }
         if list.shown == 0 && list.total > 0 {
-            self.mix.grid.empty_state(ui, &p, drawn.rest, i18n::s("mixing-no-match"), true);
+            self.mix_view.grid.empty_state(ui, &p, drawn.rest, i18n::s("mixing-no-match"), true);
         }
         if keys && ui.input(|i| i.key_pressed(Key::Delete)) {
             asked = Some(Asked::Key(Command::Delete));
         }
         if free {
-            self.mix.grid.take_free_keys(ui);
+            self.mix_view.grid.take_free_keys(ui);
         }
         match asked {
             // The one on the sheet is open already.
@@ -473,7 +473,7 @@ impl App {
 
     /// The place in `list` of the mix on the sheet.
     fn mix_place_shown(&self, list: &MixList) -> Option<usize> {
-        self.mix.row_shown.and_then(|row| list.places.get(&row).copied())
+        self.mix_view.row_shown.and_then(|row| list.places.get(&row).copied())
     }
 
     /// The keys that choose the list's view and reach its filter, the log's:
@@ -482,13 +482,13 @@ impl App {
     /// was pressed.
     pub(crate) fn mixes_view_keys(&mut self, ctx: &egui::Context) -> bool {
         let mut pressed = false;
-        for (key, columns) in [(Key::R, false), (Key::P, !self.mix.grid.columns_view)] {
+        for (key, columns) in [(Key::R, false), (Key::P, !self.mix_view.grid.columns_view)] {
             if self.window_key(ctx, egui::Modifiers::NONE, key) {
-                self.mix.grid.set_columns_view(&mut self.store, columns);
+                self.mix_view.grid.set_columns_view(&mut self.store, columns);
                 pressed = true;
             }
         }
-        self.mix.grid.find_keys(ctx) || pressed
+        self.mix_view.grid.find_keys(ctx) || pressed
     }
 
     /// The table's keys while it has them: those of the log's rows, or
@@ -500,30 +500,30 @@ impl App {
     ///
     /// [`Grid::moved`]: crate::grid::Grid::moved
     fn mixes_keys(&mut self, ui: &Ui, list: &MixList, across: bool, page: usize) -> (Option<usize>, Option<Asked>) {
-        if !self.mix.grid.has_keys(ui) {
+        if !self.mix_view.grid.has_keys(ui) {
             return (None, None);
         }
         let order = &list.order;
         let shown = self.mix_place_shown(list);
         if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) && list.shown > 0 {
             let mixes = || order.iter().copied().filter(|row| *row != MixRow::Draft);
-            self.mix.selected = mixes().collect();
-            self.mix.grid.anchor = mixes().next();
+            self.mix_view.selected = mixes().collect();
+            self.mix_view.grid.anchor = mixes().next();
         }
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             return (None, Some(Asked::Key(Command::Copy)));
         }
         if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
-            return (None, self.mix.grid.focus_place(list, shown).map(|i| Asked::Open(order[i])));
+            return (None, self.mix_view.grid.focus_place(list, shown).map(|i| Asked::Open(order[i])));
         }
-        let click = |app: &mut Self, i: usize, modifiers| app.mix.grid.click(&mut app.mix.selected, order[i], order, modifiers, |_| false);
-        match self.mix.grid.moved(ui, list, shown, across, page) {
+        let click = |app: &mut Self, i: usize, modifiers| app.mix_view.grid.click(&mut app.mix_view.selected, order[i], order, modifiers, |_| false);
+        match self.mix_view.grid.moved(ui, list, shown, across, page) {
             Some(Move::Pick(i)) => {
                 click(self, i, egui::Modifiers::COMMAND);
                 (None, None)
             }
             Some(Move::Current(i)) => {
-                self.mix.grid.current = Some(order[i]);
+                self.mix_view.grid.current = Some(order[i]);
                 (Some(i), None)
             }
             Some(Move::To(i, modifiers)) => {
@@ -542,25 +542,25 @@ impl App {
         let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mixes_bar").max_rect(rect.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(rect.intersect(ui.clip_rect()));
         let (shown, total) = (("shown", i18n::count(list.shown)), ("count", i18n::count(list.total)));
-        let [text, tip] = match (list.total, self.mix.grid.filters.is_set()) {
+        let [text, tip] = match (list.total, self.mix_view.grid.filters.is_set()) {
             (0, _) => Default::default(),
             (_, true) => ["mixing-mixes-count-shown", "mixing-mixes-count-tip-shown"].map(|id| i18n::tf(id, &[shown.clone(), total.clone()])),
             (_, false) => ["mixing-mixes-count", "mixing-mixes-count-tip"].map(|id| i18n::tf(id, &[total.clone()])),
         };
-        let selected = list.order.iter().filter(|row| self.mix.selected.contains(row)).count();
+        let selected = list.order.iter().filter(|row| self.mix_view.selected.contains(row)).count();
         let bar = grid::Bar {
             name: i18n::t("mixing-mixes"),
             name_tip: None,
             count: grid::Count { text, tip, selected, attention: None },
             tokens: &list.tokens,
             views: &[(0, i18n::s("tab-rows"), i18n::s("mixing-view-rows-tip")), (1, i18n::s("tab-columns"), i18n::s("mixing-view-columns-tip"))],
-            view: usize::from(self.mix.grid.columns_view),
+            view: usize::from(self.mix_view.grid.columns_view),
             dropdown: ("mixes_view", i18n::s("mixing-view"), i18n::s("mixing-view-tip")),
             icons: 3,
             hide: i18n::s("mixing-hide-table"),
         };
         // (The list is made anew of the filters as it is asked for next.)
-        let asked = grid::bar(self, |app| &mut app.mix.grid, &mut row, &p, bar, |app, ui| {
+        let asked = grid::bar(self, |app| &mut app.mix_view.grid, &mut row, &p, bar, |app, ui| {
             let picked = app.picked_mixes();
             let why = Command::Copy.why_not(app);
             let copy = widgets::copy_button(ui, &p, why.as_deref(), i18n::s("mixing-copy-tip"));
@@ -586,14 +586,14 @@ impl App {
             self.set_explorer_visible(false);
         }
         if let Some(view) = asked.view {
-            self.mix.grid.set_columns_view(&mut self.store, view == 1);
+            self.mix_view.grid.set_columns_view(&mut self.store, view == 1);
         }
     }
 
     /// The menu of `row`: what there is to do with its mix, then Copy and
     /// Delete, of the selection where it is of it.
     fn mix_row_menu(&mut self, row: MixRow) -> Menu<Asked> {
-        let rows = if self.mix.selected.contains(&row) { self.picked_mixes() } else { vec![row] };
+        let rows = if self.mix_view.selected.contains(&row) { self.picked_mixes() } else { vec![row] };
         let delete = if rows.len() > 1 { i18n::tf("mixing-menu-delete-several", &[("count", rows.len().into())]) } else { i18n::t("mixing-menu-delete") };
         let mut menu = Menu::new();
         if let Some(number) = row.number() {
@@ -614,18 +614,18 @@ impl App {
     /// The drop-down of a column's filter, while it is open.
     pub(crate) fn mix_column_popup(&mut self, ctx: &egui::Context) {
         let stamp = self.projects.shapes;
-        if let Some(column) = self.mix.grid.popup_asks(stamp) {
-            let others = self.mix.grid.matcher(Some(column));
-            let mut values = Values::of(column, &self.mix.grid.filters);
-            for kept in self.mix.cells.values() {
+        if let Some(column) = self.mix_view.grid.popup_asks(stamp) {
+            let others = self.mix_view.grid.matcher(Some(column));
+            let mut values = Values::of(column, &self.mix_view.grid.filters);
+            for kept in self.mix_view.cells.values() {
                 if let Some((cells, filtered)) = kept.both() {
                     values.offer(cells, kept.source.airfoil, others.matches(filtered));
                 }
             }
             let values = values.sorted();
-            self.mix.grid.popup_counted(stamp, values);
+            self.mix_view.grid.popup_counted(stamp, values);
         }
         let (projects, outlines) = (&self.projects, &mut self.explorer.outlines);
-        self.mix.grid.show_popup(ctx, &self.palette, |airfoil| projects.airfoil_arc(airfoil).map(|a| outlines.of(a)));
+        self.mix_view.grid.show_popup(ctx, &self.palette, |airfoil| projects.airfoil_arc(airfoil).map(|a| outlines.of(a)));
     }
 }

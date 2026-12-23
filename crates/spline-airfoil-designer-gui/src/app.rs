@@ -191,7 +191,9 @@ pub struct App {
     /// tabs); kept between sessions.
     pub mode: crate::mixing::Mode,
     /// The mix of the session (crate::mixing).
-    pub mix: crate::mixing::MixState,
+    pub mix: crate::mix::Mix,
+    /// What the Mixing view shows of it.
+    pub mix_view: crate::mixing::MixView,
     /// Where the left column was on the last frame, in either mode; nowhere
     /// while it is hidden.
     pub sidebar_rect: egui::Rect,
@@ -357,7 +359,7 @@ impl App {
         explorer.chart = store.bool("explorer/chart", false);
 
         explorer.profiles = store.bool("explorer/profiles", true);
-        let mix = crate::mixing::MixState::new(crate::grid::Grid::kept(&crate::mix_list::MIXES, &store));
+        let mix_view = crate::mixing::MixView::new(crate::grid::Grid::kept(&crate::mix_list::MIXES, &store));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let mode = crate::mixing::Mode::from_value(&store.string("panels/mode", "fitting"));
         let (report_width, log_height) = (store.size("panels/report_width"), store.size("panels/log_height"));
@@ -418,7 +420,8 @@ impl App {
             explorer_visible,
             sidebar_visible,
             mode,
-            mix,
+            mix: Default::default(),
+            mix_view,
             sidebar_rect: egui::Rect::NOTHING,
             sidebar_width,
             regions: Default::default(),
@@ -504,7 +507,7 @@ impl App {
             trace_curvature: self.trace.curvature,
             trace_last: self.trace.last == crate::trace::Channel::Curvature,
             trace_data_curvature: self.trace.data_curvature,
-            mix_sources: self.mix.plot.show_compared,
+            mix_sources: self.mix_view.plot.show_compared,
             live: self.live_mode as usize,
             loss_x: self.loss.x_axis,
             loss_log: self.loss.log_mode,
@@ -544,7 +547,7 @@ impl App {
         let last = s.bool("display/trace_last", d.trace_last);
         self.trace.last = if last { crate::trace::Channel::Curvature } else { crate::trace::Channel::Deviation };
         self.trace.data_curvature = s.bool("display/trace_data_curvature", d.trace_data_curvature);
-        self.mix.plot.show_compared = s.bool("display/mix_sources", d.mix_sources);
+        self.mix_view.plot.show_compared = s.bool("display/mix_sources", d.mix_sources);
         self.live_mode = LiveMode::ALL[s.int("display/live", d.live as i64).clamp(0, 2) as usize];
         let column = |name: String, default: usize| crate::runs::COLUMNS.iter().position(|c| c.name == name).unwrap_or(default);
         self.explorer.x_axis = crate::runs::XAxis::named(&s.string("display/runs_x", d.runs_x)).unwrap_or(self.explorer.x_axis);
@@ -897,7 +900,7 @@ impl App {
     /// a drag gives the keys.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
         let own = |id: egui::Id| {
-            let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id, self.mix.trace.drawn.id];
+            let plots = [self.main_plot.drawn.id, self.mix_view.plot.drawn.id, self.trace.drawn.id, self.mix_view.trace.drawn.id];
             plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus() || id == crate::explorer::points_focus() || self.is_chart_handle(id)
         };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
@@ -943,7 +946,7 @@ impl App {
     /// Whether a column's drop-down is open, of the log or of the list of
     /// the mixes.
     pub(crate) fn column_popup_open(&self) -> bool {
-        self.explorer.grid.popup_open() || self.mix.grid.popup_open()
+        self.explorer.grid.popup_open() || self.mix_view.grid.popup_open()
     }
 
     /// Whether a menu or a popover is open (as last drawn), other than a
@@ -987,7 +990,7 @@ impl App {
         // report's Points table, or where a press outside the table shown,
         // or on the window since it was hidden, left them (a word selected
         // there is what Ctrl+C copies).
-        let elsewhere = if fitting_view { self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere } else { self.mix.grid.keys_elsewhere };
+        let elsewhere = if fitting_view { self.explorer.points_have_keys || self.explorer.grid.keys_elsewhere } else { self.mix_view.grid.keys_elsewhere };
         if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             Command::Copy.run(self, ctx);
         }
@@ -1109,7 +1112,7 @@ impl App {
         // autoscales; again, the trace, where it is drawn: Left and Right
         // step its hairline, 0 to 3 its presets. Each where it is drawn: in
         // the Trace tab the trace alone.
-        let (plot, trace) = if fitting_view { (&self.main_plot, &self.trace) } else { (&self.mix.plot, &self.mix.trace) };
+        let (plot, trace) = if fitting_view { (&self.main_plot, &self.trace) } else { (&self.mix_view.plot, &self.mix_view.trace) };
         let on_profile = if fitting_view { self.sheet_tab == crate::sheet::TAB_PROFILE } else { self.sheet_tab != crate::sheet::TAB_TRACE || !self.regions.trace_tab };
         let profile = plot.drawn.id.filter(|_| plot.has_data() && on_profile);
         let trace = trace.drawn.id.filter(|_| trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
@@ -1158,7 +1161,7 @@ impl App {
         let free = esc && !self.fitting() && !typing && !self.modal_open();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if !fitting_view {
-                self.mix.probe.choose(None);
+                self.mix_view.probe.choose(None);
             } else if pinned {
                 self.probe.choose(None);
             } else if self.comparing.any() {
@@ -1554,13 +1557,13 @@ impl App {
         let mixing = self.mode == Mode::Mixing;
         let in_fitting = unless(!mixing, s("menu-fitting-only"));
         let (filters, columns_view, only_differences) = if mixing {
-            (&self.mix.grid.filters, self.mix.grid.columns_view, self.mix.grid.only_differences)
+            (&self.mix_view.grid.filters, self.mix_view.grid.columns_view, self.mix_view.grid.only_differences)
         } else {
             (&self.explorer.grid.filters, self.explorer.grid.columns_view, self.explorer.grid.only_differences)
         };
         let menu = Menu::new()
             .on_table(s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F", move |app, _| {
-                *(if mixing { &mut app.mix.grid.focus_filter } else { &mut app.explorer.grid.focus_filter }) = true;
+                *(if mixing { &mut app.mix_view.grid.focus_filter } else { &mut app.explorer.grid.focus_filter }) = true;
             })
             .on_table(s("menu-clear-filters"), "", |app, _| app.change_filters(|filters| filters.clear()))
             .why_not(filters.clear_why_not())
@@ -1601,7 +1604,7 @@ impl App {
         let show_view = |k: usize| {
             move |app: &mut App, _: &egui::Context| {
                 if mixing {
-                    app.mix.grid.set_columns_view(&mut app.store, k == 1);
+                    app.mix_view.grid.set_columns_view(&mut app.store, k == 1);
                 } else {
                     app.set_log_view(k);
                 }
@@ -1631,14 +1634,14 @@ impl App {
             .why_not(why)
         });
         let columns = if mixing {
-            grid_menu(self.mix.grid.shown_columns_menu(), |app| (&mut app.mix.grid, &mut app.store))
+            grid_menu(self.mix_view.grid.shown_columns_menu(), |app| (&mut app.mix_view.grid, &mut app.store))
         } else {
             grid_menu(self.explorer.grid.shown_columns_menu(), |app| (&mut app.explorer.grid, &mut app.store))
         };
         menu.rule()
             .on_table(s("menu-only-differences"), "", move |app, _| {
                 if mixing {
-                    app.mix.grid.set_only_differences(&mut app.store, !only_differences);
+                    app.mix_view.grid.set_only_differences(&mut app.store, !only_differences);
                 } else {
                     app.set_only_differences(!only_differences);
                 }
@@ -1652,7 +1655,7 @@ impl App {
     /// (which reads its own as it is drawn).
     fn change_filters(&mut self, change: impl FnOnce(&mut Filters)) {
         if self.mode == Mode::Mixing {
-            change(&mut self.mix.grid.filters);
+            change(&mut self.mix_view.grid.filters);
         } else {
             change(&mut self.explorer.grid.filters);
             self.filters_changed();
@@ -1962,7 +1965,7 @@ impl eframe::App for App {
         // number fields and not taken with it, its weight fields' and the
         // others': the next project's mix of an airfoil of the same key
         // finds none of it.
-        if std::mem::take(&mut self.mix.forget_typed) {
+        if std::mem::take(&mut self.mix_view.forget_typed) {
             widgets::forget_edits(&ctx);
         }
 

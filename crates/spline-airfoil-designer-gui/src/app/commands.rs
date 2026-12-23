@@ -112,8 +112,8 @@ impl Command {
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => s("menu-export-parquet"),
             Command::Exit => s("menu-exit"),
-            Command::Undo => return Cow::Owned(if mixing { app.mix_undo_text() } else { app.undo_text() }),
-            Command::Redo => return Cow::Owned(if mixing { app.mix_redo_text() } else { app.redo_text() }),
+            Command::Undo => return Cow::Owned(if mixing { app.mix.undo_text() } else { app.undo_text() }),
+            Command::Redo => return Cow::Owned(if mixing { app.mix.redo_text() } else { app.redo_text() }),
             Command::RestoreDeleted => return Cow::Owned(app.restore_text()),
             Command::Copy => s(if mixing { "mixing-menu-copy-selected" } else { "menu-copy-runs" }),
             Command::Delete => s(if mixing { "mixing-menu-delete-selected" } else { "menu-delete-runs" }),
@@ -179,8 +179,8 @@ impl Command {
             #[cfg(not(target_arch = "wasm32"))]
             Command::ExportRuns => unless(!app.projects.runs().is_empty(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
             Command::Exit => super::WEB.then(|| s("window-browser-closes-page").to_string()),
-            Command::Undo => app.step_waits(true).or(unless(if mixing { app.mix_can_undo() } else { app.history.can_undo() }, s("window-nothing-to-undo"))),
-            Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix_can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),
+            Command::Undo => app.step_waits(true).or(unless(if mixing { app.mix.can_undo() } else { app.history.can_undo() }, s("window-nothing-to-undo"))),
+            Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix.can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),
             Command::RestoreDeleted => busy.or(unless(!app.projects.deleted.is_empty(), s("window-no-deleted-runs"))),
             Command::Copy if mixing => unless(!app.picked_mixes().is_empty(), s("mixing-select-mixes-first")),
             Command::Copy => unless(!app.projects.selected.is_empty(), app.select_runs_first()),
@@ -265,8 +265,8 @@ impl App {
     /// an airfoil its step changes in the project.
     fn step_waits(&self, undo: bool) -> Option<String> {
         match (self.mode, undo) {
-            (Mode::Mixing, true) => self.mix_undo_busy().map(str::to_string),
-            (Mode::Mixing, false) => self.mix_redo_busy().map(str::to_string),
+            (Mode::Mixing, true) => self.mix.step_busy(self.fitted_now(), true).map(str::to_string),
+            (Mode::Mixing, false) => self.mix.step_busy(self.fitted_now(), false).map(str::to_string),
             (Mode::Fitting, _) => self.fitting().then(|| busy().to_string()),
         }
     }
