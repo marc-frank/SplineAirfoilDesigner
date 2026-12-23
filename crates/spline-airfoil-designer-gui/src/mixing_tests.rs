@@ -1149,7 +1149,9 @@ fn the_mixing_view_keeps_the_rules() {
     assert!((equal.left() - hide.left()).abs() < 0.5 && (equal.right() - hide.right()).abs() < 0.5, "Equal weights in the slot: {equal:?} {hide:?}");
     let (chart, drawn) = h.state().mix.chart_rects.expect("the chart");
     assert!((chart.left() - add.left()).abs() < 0.5 && (chart.right() - hide.right()).abs() < 0.5, "the chart from the label column to the slot: {chart:?}");
-    assert!(chart.top() > equal.bottom() && drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
+    // The top spoke's name apart from the head (review finding 359).
+    assert!(chart.top() - equal.bottom() >= size::LABEL_GAP, "{chart:?} {equal:?}");
+    assert!(drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
     // A short window: the chart gives way, so the column does not scroll
     // and its controls keep Show in project's edges.
     h.set_size(egui::vec2(1100.0, 780.0));

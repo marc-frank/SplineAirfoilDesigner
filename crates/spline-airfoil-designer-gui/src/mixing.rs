@@ -2323,6 +2323,8 @@ impl App {
         let why = self.equal_why_not();
         let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-equal-tip"));
         let equal = crate::sidebar::place(ui, head.slot, "mix_equal", |ui| widgets::named_icon_button(ui, &p, Glyph::Equal, why.is_none(), i18n::s("mixing-equal"), &tip)).clicked();
+        // The top spoke's name is the chart's, not a caption of the head.
+        ui.add_space(size::LABEL_GAP);
         let width = head.slot.right() - head.label.left();
         let n = self.mix_weights().len();
         let height = if n < 2 {
