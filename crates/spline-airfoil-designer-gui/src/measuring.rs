@@ -87,8 +87,7 @@ impl Item {
     fn of(project: &ProjectFile, run: &Run) -> Option<Self> {
         let lacks = match &run.result.report {
             Some(report) if report.lacks_curvature() || report.lacks_shape() => {
-                let at = project.airfoils.binary_search_by_key(&run.airfoil, |a| a.key).ok()?;
-                Lacks::Measures(project.airfoils[at].clone())
+                Lacks::Measures(project.airfoil_arc(run.airfoil)?.clone())
             }
             Some(_) => return None,
             None => {

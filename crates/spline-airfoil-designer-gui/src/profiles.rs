@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke};
 use spline_airfoil_designer::bspline_varpro::airfoil::{outline_size, Chord};
-use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile};
+use spline_airfoil_designer::project::ProjectAirfoil;
 use spline_airfoil_designer::Vec2;
 
 use crate::theme::{nearest_on_segment, size, Line};
@@ -32,11 +32,6 @@ pub struct Profiles {
     /// freed and its place taken by another's.
     kept: HashMap<*const ProjectAirfoil, (u64, Arc<ProjectAirfoil>, Outline)>,
     clock: u64,
-}
-
-/// The airfoil of a key in a project, as it holds it.
-pub fn airfoil_of(file: &ProjectFile, key: AirfoilKey) -> Option<&Arc<ProjectAirfoil>> {
-    file.airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &file.airfoils[i])
 }
 
 impl Profiles {
@@ -152,6 +147,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, outline: &[Pos2], color: egui:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spline_airfoil_designer::project::{AirfoilKey, ProjectFile};
 
     /// A NACA 2412 is as long as its box holds inside its line (12 % of
     /// the chord, 1.5 times as tall, is less than the box's height), about
@@ -246,10 +242,10 @@ mod tests {
         let mut profiles = Profiles::default();
         for _ in 0..50 {
             let first = airfoil("2412");
-            let a = profiles.of(airfoil_of(&first, AirfoilKey(1)).unwrap());
+            let a = profiles.of(first.airfoil_arc(AirfoilKey(1)).unwrap());
             drop(first);
             let second = airfoil("0012");
-            let b = profiles.of(airfoil_of(&second, AirfoilKey(1)).unwrap());
+            let b = profiles.of(second.airfoil_arc(AirfoilKey(1)).unwrap());
             assert_ne!(a, b, "naca0012 is not drawn as naca2412");
         }
     }

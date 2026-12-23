@@ -18,8 +18,8 @@ struct Held {
 impl Held {
     fn of(project: &ProjectFile, key: AirfoilKey, number: u32) -> Held {
         Held {
-            airfoil: project.airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| project.airfoils[i].clone()),
-            run: project.runs.binary_search_by_key(&number, |r| r.number).ok().map(|i| project.runs[i].clone()),
+            airfoil: project.airfoil_arc(key).cloned(),
+            run: project.run_arc(number).cloned(),
         }
     }
 
