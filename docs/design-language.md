@@ -815,7 +815,7 @@ In the body:
   with an airfoil" (Display), the three ways to start with their keys,
   the drop line and up to five recent files with their folders (cut from
   the left at a separator, `widgets::cut_path`), which the
-  keys 1 to 5 open (never behind a dialog). The report column beside it
+  keys 1 to 5 open (never behind a dialog or an open menu). The report column beside it
   only says what it is for: the invitation is the one action offered.
 - **The report column** at the sheet's right where it leaves the profile
   at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and

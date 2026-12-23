@@ -1005,9 +1005,9 @@ impl App {
     }
 
     /// Whether the window's own key `key` (Z, F8, the letters of the log
-    /// and of the list of the mixes) was pressed with `modifiers`; the
-    /// press is used up. Not with Alt, as Alt and a letter opens a menu of
-    /// the bar (`pressed_without_alt`), and not while a menu or popover
+    /// and of the list of the mixes, the digits of the recent files) was
+    /// pressed with `modifiers`; the press is used up. Not with Alt, as Alt
+    /// and a letter opens a menu of the bar (`pressed_without_alt`), and not while a menu or popover
     /// holds the keys ([`Self::popover_open`]; a settings popover of the
     /// legend strip does not), as a menu's letters choose its items.
     pub(crate) fn window_key(&self, ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
