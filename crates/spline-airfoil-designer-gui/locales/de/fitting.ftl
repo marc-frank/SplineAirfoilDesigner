@@ -235,8 +235,10 @@ fitting-update-download-open = Herunterladen und öffnen
 fitting-update-download = Herunterladen
 fitting-update-not-a-release = die Antwort beschreibt keine Version ({ $error })
 fitting-update-no-release-named = die Antwort nennt keine Version
-fitting-update-tool-failed = { $tool } ist fehlgeschlagen
-fitting-update-download-failed = das Herunterladen ist fehlgeschlagen
+fitting-update-tool-failed = { $code ->
+        [none] { $tool } wurde vorzeitig beendet
+       *[other] { $tool } wurde mit Code { $code } beendet
+    }
 fitting-update-no-tool = weder curl noch wget ist installiert
 fitting-update-not-text = die Antwort ist kein Text
 fitting-update-ended-early = die Prüfung endete vorzeitig

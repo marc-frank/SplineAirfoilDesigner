@@ -9,7 +9,7 @@
 //! release wanted and nothing of the user or the computer.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 
 use eframe::egui::{self, Ui};
@@ -226,24 +226,17 @@ fn quiet(program: &str) -> Command {
     command
 }
 
-/// What failed: a tool of the system by its name, or the download.
-#[derive(Clone, Copy)]
-enum Failed<'a> {
-    Tool(&'a str),
-    Download,
-}
-
-/// What a failed tool said, or that it failed.
-fn said(failed: Failed, stderr: &[u8]) -> String {
+/// What a failed tool said last, or, where it said nothing, the code it
+/// ended with.
+fn said(tool: &str, status: ExitStatus, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
     if !line.is_empty() {
         return line;
     }
-    match failed {
-        Failed::Tool(tool) => i18n::tf("fitting-update-tool-failed", &[("tool", tool.into())]),
-        Failed::Download => i18n::t("fitting-update-download-failed"),
-    }
+    // One stopped by a signal has no code.
+    let code = status.code().map_or_else(|| "none".into(), |c| i18n::FluentValue::from(c));
+    i18n::tf("fitting-update-tool-failed", &[("tool", tool.into()), ("code", code)])
 }
 
 /// Why the system refused something, as a reason within a sentence.
@@ -259,11 +252,11 @@ fn fetch(url: &str) -> Result<String, String> {
         .output();
     let output = match curl {
         Ok(output) if output.status.success() => output,
-        Ok(output) => return Err(said(Failed::Tool("curl"), &output.stderr)),
+        Ok(output) => return Err(said("curl", output.status, &output.stderr)),
         // No curl: wget, where there is one.
-        Err(_) => match quiet("wget").args(["--quiet", "--timeout=20", "--output-document=-", url]).output() {
+        Err(_) => match quiet("wget").args(["--no-verbose", "--timeout=20", "--output-document=-", url]).output() {
             Ok(output) if output.status.success() => output,
-            Ok(output) => return Err(said(Failed::Tool("wget"), &output.stderr)),
+            Ok(output) => return Err(said("wget", output.status, &output.stderr)),
             Err(_) => return Err(i18n::t("fitting-update-no-tool")),
         },
     };
@@ -299,6 +292,8 @@ impl Check {
 /// another name until it is whole.
 pub struct Download {
     tool: Child,
+    /// The tool's name.
+    program: &'static str,
     file: ReleaseFile,
     part: PathBuf,
     path: PathBuf,
@@ -317,12 +312,13 @@ impl Download {
         let _ = std::fs::remove_file(&part);
         let piped = |command: &mut Command| command.stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
         let curl = piped(quiet("curl").args(["--silent", "--show-error", "--fail", "--location", "--output"]).arg(&part).arg(&file.url));
-        let tool = match curl {
-            Ok(tool) => tool,
-            Err(_) => piped(quiet("wget").arg("--quiet").arg("--output-document").arg(&part).arg(&file.url))
+        let (tool, program) = match curl {
+            Ok(tool) => (tool, "curl"),
+            Err(_) => piped(quiet("wget").args(["--no-verbose", "--output-document"]).arg(&part).arg(&file.url))
+                .map(|tool| (tool, "wget"))
                 .map_err(|_| i18n::t("fitting-update-no-tool"))?,
         };
-        Ok(Download { tool, file: file.clone(), part, path })
+        Ok(Download { tool, program, file: file.clone(), part, path })
     }
 
     /// The file's name.
@@ -352,7 +348,7 @@ impl Download {
             if let Some(mut stderr) = self.tool.stderr.take() {
                 let _ = std::io::Read::read_to_end(&mut stderr, &mut said_so);
             }
-            return Some(Err(said(Failed::Download, &said_so)));
+            return Some(Err(said(self.program, status, &said_so)));
         }
         let there = std::fs::metadata(&self.part).map_or(0, |m| m.len());
         if there == 0 || (self.file.size > 0 && there != self.file.size) {
@@ -926,15 +922,16 @@ mod tests {
     /// language; what a tool or GitHub said stays as said.
     #[test]
     fn the_update_texts_follow_the_language() {
-        assert_eq!(said(Failed::Download, b""), "the download failed");
-        assert_eq!(said(Failed::Tool("curl"), b""), "curl failed");
+        // A tool that ended with code 4, as wget where it finds no host.
+        let failed = quiet(if cfg!(windows) { "cmd" } else { "sh" }).args(if cfg!(windows) { ["/c", "exit 4"] } else { ["-c", "exit 4"] }).status().unwrap();
+        assert_eq!(said("wget", failed, b""), "wget ended with code 4");
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         assert_eq!([Kind::Msi.button(), Kind::Dmg.button(), Kind::Exe.button()], ["Herunterladen und installieren", "Herunterladen und öffnen", "Herunterladen"]);
         assert!(newer_release("<html>", "0.2.0", Some(WINDOWS)).unwrap_err().starts_with("die Antwort beschreibt keine Version"));
         assert_eq!(newer_release("{}", "0.2.0", Some(WINDOWS)), Err("die Antwort nennt keine Version".into()));
         assert_eq!(newer_release(r#"{"message":"Not Found"}"#, "0.2.0", Some(WINDOWS)), Err("Not Found".into()));
-        assert_eq!(said(Failed::Download, b""), "das Herunterladen ist fehlgeschlagen");
-        assert_eq!(said(Failed::Tool("curl"), b"curl: (6) Could not resolve host\n"), "curl: (6) Could not resolve host");
+        assert_eq!(said("wget", failed, b""), "wget wurde mit Code 4 beendet");
+        assert_eq!(said("curl", failed, b"curl: (6) Could not resolve host\n"), "curl: (6) Could not resolve host");
     }
 
     /// Asks GitHub itself: run by hand (`cargo test -- --ignored the_real`).
