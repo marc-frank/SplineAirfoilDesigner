@@ -738,3 +738,49 @@ fn the_profile_marks_no_miss_while_a_fit_runs() {
     h.run_steps(3);
     assert!(beyond(&h).unwrap() > 0, "misses of the ended run");
 }
+
+/// The circles the last frame painted that stand in `rect`.
+fn circles(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<egui::epaint::CircleShape> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::epaint::CircleShape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Circle(c) => out.push(*c),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+    out.retain(|c| rect.contains(c.center));
+    out
+}
+
+/// The pin's thin ring stands clear of the probe's ring, and that round a
+/// 9-point mark fits inside it (review finding 362).
+#[test]
+fn a_pinned_probe_has_a_ring_apart_from_the_probes() {
+    let mut h = harness();
+    fitted(&mut h, "2412", 8);
+    h.run_steps(2);
+    let at = h.state().main_plot.drawn.data[12];
+    let rings = |h: &Harness<'static, App>| -> Vec<(f32, f32)> {
+        let probe = h.state().main_plot.drawn.probe.expect("the probe");
+        let ink = h.state().palette.ink;
+        let of = circles(h, egui::Rect::from_center_size(probe, egui::Vec2::splat(0.5)));
+        // The radii each covers: egui draws the pen outside the radius.
+        let mut out: Vec<_> = of.iter().filter(|c| c.stroke.color == ink).map(|c| (c.radius, c.radius + c.stroke.width)).collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    };
+    hover_at(&mut h, at);
+    h.run_steps(2);
+    let one = rings(&h);
+    assert_eq!(one.len(), 1, "{one:?}");
+    h.state_mut().probe.choose(Some((12, None)));
+    hover_at(&mut h, egui::pos2(1.0, 1.0));
+    h.run_steps(2);
+    shot(&mut h, "pinned_probe");
+    let two = rings(&h);
+    let (probe, pin) = (two[0], *two.last().unwrap());
+    assert_eq!(probe, one[0], "the probe's ring stays as it was");
+    assert!(pin.0 - probe.1 >= 0.5, "the pin's ring {pin:?} apart from the probe's {probe:?}");
+}

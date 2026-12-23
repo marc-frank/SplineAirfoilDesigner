@@ -143,7 +143,7 @@ where egui's half would leave 1.5:1).
 | Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
 | Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader, beside it or over or under it as far as the frame has room, at its right, its left or its middle: the nearest place with the least of the curve and the data under it, clear of the chips, the compared runs' labels and a floating notice, `Drawn::clearest`); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
-| Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals, the deviation in chords) on one line, never wrapped; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
+| Hover | within 12 points of the curve a 9-point ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals, the deviation in chords) on one line, never wrapped; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
 | The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's first corner (top right first) with nothing of the curve, the data, the other labels or a floating notice under it. With no corner free there is no key, and the tooltips of the Curvature comb and Deviation toggles end with their lines of it |
 | The marked run | a 9-point ink dot ringed in the sheet colour |
 | Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed. In the framed charts (the report's, the runs chart, the load window's preview) a tick label that would overlap one already drawn on its axis is left out (major labels first), a label at an end of the plot area reaches past it by half its size where the margin inside the box holds that (at the left the y axis's labels leave it 5 points), and a log axis labels the powers of ten alone where one of them has room for its label, else the values between them too. It has one style of label: where any label in view takes the power form ("10⁻⁵"), all do ("10⁻⁴", not "0.0001") |
@@ -206,9 +206,9 @@ them where it has room. A junction out of view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, compared runs, curve, knots, junctions, curvature
-points, worst point, selected points, the probe (an ink ring at the
-curve point of its data point, pinned with a 13-point thin ink ring round
-it), the key; the hover over all. The curve covers the
+points, worst point, selected points, the probe (a 9-point ink ring at the
+curve point of its data point, pinned with a 13-point thin ink ring apart
+round it), the key; the hover over all. The curve covers the
 data it fits, so a point beside the curve is a deviation worth seeing.
 
 **Compared runs** (`compare.rs`): the selected rows other than the shown
