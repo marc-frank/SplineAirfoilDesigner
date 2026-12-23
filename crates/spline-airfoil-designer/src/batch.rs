@@ -10,12 +10,30 @@
 //! does what is left and gives every task's result, or the message of its
 //! panic; dropping the batch gives the work up: the threads stop after the
 //! task they are doing.
+//!
+//! [`on_threads`] is for work whose caller waits for all of it.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use web_time::Instant;
+
+/// What `work` gives of each of `items`, in their order: on the desktop on
+/// half the processor's hardware threads, or on fewer, so that each has at
+/// least `least` items.
+pub(crate) fn on_threads<T: Sync, R: Send>(items: &[T], least: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let of = |items: &[T]| -> Vec<R> { items.iter().map(&work).collect() };
+    let threads = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(items.len() / least) };
+    if threads < 2 {
+        return of(items);
+    }
+    let of = &of;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items.chunks(items.len().div_ceil(threads)).map(|part| scope.spawn(move || of(part))).collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    })
+}
 
 /// What the batch's threads and its owner share.
 struct Shared<T, R> {
@@ -229,6 +247,15 @@ mod tests {
         let mut batch = Batch::new(tasks.clone(), |i: u64| i + 1);
         batch.spawn(2);
         assert_eq!(batch.finish(), tasks.iter().map(|i| Ok(i + 1)).collect::<Vec<_>>());
+    }
+
+    /// The results come in the order of the items, on one thread or several.
+    #[test]
+    fn on_threads_keeps_the_order() {
+        for (count, least) in [(0, 1), (1, 1), (2, 1), (49, 1), (1000, 100)] {
+            let items: Vec<u64> = (0..count).collect();
+            assert_eq!(on_threads(&items, least, |i| i * 3), items.iter().map(|i| i * 3).collect::<Vec<_>>(), "{count} items");
+        }
     }
 
     /// Stopped, it gives what was done, with each task's place, and the

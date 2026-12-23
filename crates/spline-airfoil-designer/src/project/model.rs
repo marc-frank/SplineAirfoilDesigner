@@ -441,7 +441,8 @@ impl ProjectFile {
         let own: Vec<Option<Chord>> = match to {
             None => vec![None; asked.len()],
             Some(AlignTo::Data) => asked.iter().map(|r| chords.get(&r.airfoil).copied().flatten()).collect(),
-            Some(AlignTo::Curve) => curve_chords(&asked),
+            // A nose takes 0.1 ms to find, and a library has thousands.
+            Some(AlignTo::Curve) => crate::batch::on_threads(&asked, 100, |r| r.curve_chord()),
         };
         for (r, chord) in asked.iter_mut().zip(own) {
             let transform = to.zip(chord).map(|(to, chord)| Transform { to, chord });
@@ -701,22 +702,6 @@ impl Search {
     fn fitted(&self) -> Fitted<'_> {
         Fitted { airfoil: self.airfoil, cut: self.cut.as_ref(), config: &self.spline_config, options: &self.optimization_config }
     }
-}
-
-/// The chord of each run's curve ([`Run::curve_chord`]): of many runs on
-/// half the processor's hardware threads, as a nose takes 0.2 ms to find
-/// and a library has thousands.
-fn curve_chords(runs: &[&mut Arc<Run>]) -> Vec<Option<Chord>> {
-    let of = |runs: &[&mut Arc<Run>]| -> Vec<Option<Chord>> { runs.iter().map(|r| r.curve_chord()).collect() };
-    #[cfg(not(target_arch = "wasm32"))]
-    if runs.len() >= 200 {
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
-        return std::thread::scope(|scope| {
-            let parts: Vec<_> = runs.chunks(runs.len().div_ceil(threads)).map(|part| scope.spawn(move || of(part))).collect();
-            parts.into_iter().flat_map(|part| part.join().expect("a curve's chord is found without a panic")).collect()
-        });
-    }
-    of(runs)
 }
 
 /// What a fit was made of: the airfoil, its cut and the settings.
