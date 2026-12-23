@@ -47,16 +47,6 @@ const SECTION_MOTION: f32 = 0.12;
 /// Where Goal's rows point to while Direct LSQ is chosen.
 const NEEDS_VARPRO: &str = "window-needs-varpro";
 
-/// A tolerance's metric as the settings column names it: its canonical
-/// label (`theme::SETTINGS_LABELS`, `theme::SETTINGS_CHOICES`), shown in
-/// the active language by `i18n::label`.
-fn metric_label(metric: ToleranceMetric) -> &'static str {
-    match metric {
-        ToleranceMetric::MaxDeviation => "Max deviation",
-        ToleranceMetric::RmsDeviation => "RMS deviation",
-    }
-}
-
 /// A range of values: "8 to 30".
 fn range_words(from: impl ToString, to: impl ToString) -> String {
     i18n::tf("window-range", &[("from", from.to_string().into()), ("to", to.to_string().into())])
@@ -337,7 +327,7 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let goal = i18n::label(if then.tolerance_goal { "Tolerance" } else { "Fixed count" });
     add("goal", "window-field-goal", now.varpro() && now.tolerance_goal != then.tolerance_goal, goal.into());
     let searching = now.tolerance_mode() && then.tolerance_mode();
-    add("target", "window-field-target", searching && now.tolerance_metric != then.tolerance_metric, i18n::label(metric_label(then.tolerance_metric)).into());
+    add("target", "window-field-target", searching && now.tolerance_metric != then.tolerance_metric, i18n::label(then.tolerance_metric.name()).into());
     let tolerance = match now.tolerance_metric {
         ToleranceMetric::MaxDeviation => "window-field-max-deviation",
         ToleranceMetric::RmsDeviation => "window-field-rms-deviation",
@@ -883,10 +873,10 @@ impl App {
                     &p,
                     &mut s.tolerance_metric,
                     &[
-                        (ToleranceMetric::MaxDeviation, metric_label(ToleranceMetric::MaxDeviation), crate::i18n::s("sidebar-target-max-tip")),
+                        (ToleranceMetric::MaxDeviation, ToleranceMetric::MaxDeviation.name(), crate::i18n::s("sidebar-target-max-tip")),
                         (
                             ToleranceMetric::RmsDeviation,
-                            metric_label(ToleranceMetric::RmsDeviation),
+                            ToleranceMetric::RmsDeviation.name(),
                             crate::i18n::s("sidebar-target-rms-tip"),
                         ),
                     ],
@@ -900,7 +890,7 @@ impl App {
             ToleranceMetric::MaxDeviation => "sidebar-tol-max-tip",
             ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
         });
-        let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", searching && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
+        let row = form.row(ui, s.tolerance_metric.name(), "tolerance", searching && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         form.control(ui, "tolerance", |ui| {
             widgets::available_ui(ui, searching, |ui| {
                 if s.auto_tolerance {
@@ -1092,8 +1082,8 @@ impl App {
                 &p,
                 &mut s.optimizer,
                 &[
-                    (OptimizerType::VarPro, "VarPro LM", OptimizerType::VarPro.tooltip()),
-                    (OptimizerType::DirectLsq, "Direct LSQ", OptimizerType::DirectLsq.tooltip()),
+                    (OptimizerType::VarPro, OptimizerType::VarPro.display_name(), OptimizerType::VarPro.tooltip()),
+                    (OptimizerType::DirectLsq, OptimizerType::DirectLsq.display_name(), OptimizerType::DirectLsq.tooltip()),
                 ],
                 row.control.width(),
                 "",

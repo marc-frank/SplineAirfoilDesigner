@@ -201,8 +201,7 @@ fn round12(v: f64) -> f64 {
 pub enum Change {
     Degree,
     Count,
-    Sections,
-    Continuity,
+    /// A setting other than these two.
     Other,
 }
 
@@ -414,13 +413,13 @@ impl Settings {
         self.varpro() && self.knot_placement == KnotPlacement::Free
     }
 
-    /// Runs after the optimizer, goal, Auto, Bezier or section count
-    /// change, after undo and redo, and after applying a run: a sweep of the
-    /// count stops in tolerance mode (with Bezier the degree's too: the
-    /// search goes through the degrees itself), a sweep of the smoothing
-    /// weight under an optimizer that does not read it (Direct LSQ, which
-    /// hides the setting; the range is kept for the sweep's next turn on),
-    /// then the curve rule runs.
+    /// Runs after a change of the optimizer, goal, Auto, Bezier, the
+    /// sections or the continuity, after undo and redo, and after applying
+    /// a run: a sweep of the count stops in tolerance mode (with Bezier the
+    /// degree's too: the search goes through the degrees itself), a sweep of
+    /// the smoothing weight under an optimizer that does not read it (Direct
+    /// LSQ, which hides the setting; the range is kept for the sweep's next
+    /// turn on), then the curve rule runs.
     pub fn optimizer_changed(&mut self) {
         let tolerance_mode = self.tolerance_mode();
         if tolerance_mode && self.control_points.active {
@@ -648,20 +647,13 @@ impl Settings {
         if sweep_changed(&self.control_points, &before.control_points) {
             self.keep_curve_valid(Change::Count);
         }
-        if sweep_changed(&self.sections, &before.sections) {
-            self.keep_curve_valid(Change::Sections);
-        }
-        if self.continuity.order != before.continuity.order {
-            self.keep_curve_valid(Change::Continuity);
-        }
-        if self.per_junction != before.per_junction {
-            self.keep_curve_valid(Change::Other);
-        }
-        if self.optimizer != before.optimizer
+        if sweep_changed(&self.sections, &before.sections)
+            || self.continuity.order != before.continuity.order
+            || self.per_junction != before.per_junction
+            || self.optimizer != before.optimizer
             || self.bezier != before.bezier
             || self.tolerance_goal != before.tolerance_goal
             || self.auto_tolerance != before.auto_tolerance
-            || self.sections.value.value != before.sections.value.value
         {
             self.optimizer_changed();
         }
@@ -1040,11 +1032,7 @@ fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'
     } else if asked.bezier != before.bezier {
         "Bézier".to_string()
     } else if asked.optimizer != before.optimizer {
-        match asked.optimizer {
-            OptimizerType::VarPro => "VarPro LM",
-            OptimizerType::DirectLsq => "Direct LSQ",
-        }
-        .to_string()
+        asked.optimizer.display_name().to_string()
     } else {
         t("fitting-cause-these-settings")
     };
@@ -1263,7 +1251,7 @@ mod tests {
     fn per_junction_minimums() {
         let mut s = Settings::default();
         s.sections.value.set(3);
-        s.keep_curve_valid(Change::Sections);
+        s.keep_curve_valid(Change::Other);
         s.set_junction(0, Some(Junction::G3));
         s.set_junction(1, Some(Junction::C1));
         s.keep_curve_valid(Change::Other);
