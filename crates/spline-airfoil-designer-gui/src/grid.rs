@@ -1578,20 +1578,6 @@ pub(crate) enum Move {
     Pick(usize),
 }
 
-/// The menu a right-click on `response` opens for `row` (none off the
-/// rows), made by `menu`; what the item chosen does.
-pub(crate) fn row_popup<R, A>(response: &egui::Response, p: &Palette, row: Option<R>, menu: impl FnOnce(R) -> Menu<A>) -> Option<A> {
-    let popup = egui::Popup::context_menu(response).style(menu::style()).show(|ui| match row {
-        Some(row) => menu(row).show(ui, p),
-        // Off the rows: no menu.
-        None => {
-            ui.close();
-            None
-        }
-    });
-    popup?.inner
-}
-
 /// The rows of a table with what is worked out from them, kept until what
 /// they are made from changes.
 pub(crate) struct List<R> {

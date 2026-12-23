@@ -17,8 +17,8 @@ use eframe::egui::{self, Align, Key, Layout, Rect, Ui, Vec2};
 use spline_airfoil_designer::formatting::decimal_point;
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
-use crate::app::{App, Command};
-use crate::grid::{self, row_popup, Cells, Draw, Held, LaidTable, List, Look, Move, RunInset, Spec, Texts, Values};
+use crate::app::{Act, App, Command};
+use crate::grid::{self, Cells, Draw, Held, LaidTable, List, Look, Move, RunInset, Spec, Texts, Values};
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
@@ -174,13 +174,9 @@ fn composition(sources: &[MixSource]) -> Vec<String> {
     crate::mixing::made_of(sources.iter().map(|s| (s.name.as_str(), s.weight)))
 }
 
-/// What the list is asked to do with its mixes.
+/// What a click or a key in the list asks for.
 enum Asked {
     Open(MixRow),
-    Duplicate(u32),
-    Show(u32),
-    Copy(BTreeSet<MixRow>),
-    Delete(Vec<MixRow>),
     /// A key of an Edit menu item, done as the item does.
     Key(Command),
 }
@@ -435,10 +431,7 @@ impl App {
             LaidTable::Rows(laid) => self.mix_view.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),
             LaidTable::Columns(laid) => self.mix_view.grid.show_columns(ui, &p, &mut self.store, laid, draw, &mut look),
         };
-        for response in &drawn.responses {
-            let row = self.mix_view.grid.menu_row_of(response, |q| drawn.row_at(q).map(|i| order[i]));
-            asked = row_popup(response, &p, row, |row| self.mix_row_menu(row)).or(asked);
-        }
+        self.row_menus(&drawn, order, |app| &mut app.mix_view.grid, Self::mix_row_menu);
         MIXES.hold_focus(ui, drawn.clicked.is_some());
         if let Some((i, modifiers)) = drawn.clicked {
             self.mix_view.grid.click(&mut self.mix_view.selected, order[i], order, modifiers, |_| false);
@@ -459,15 +452,6 @@ impl App {
             // The one on the sheet is open already.
             Some(Asked::Open(MixRow::Stored(number))) if self.mix_row_shown() != MixRow::Stored(number) => self.adjust_mix(number),
             Some(Asked::Open(_)) | None => {}
-            Some(Asked::Duplicate(number)) => self.duplicate_mix(number),
-            // (Not while a weight field keeps a text it cannot read, as the
-            // column's button.)
-            Some(Asked::Show(_)) if self.holds_unreadable_weight(ui.ctx()) => {}
-            Some(Asked::Show(number)) => self.show_in_project(number),
-            Some(Asked::Copy(rows)) => {
-                self.copy_mixes(ui.ctx(), &rows);
-            }
-            Some(Asked::Delete(rows)) => self.delete_mix_rows(&rows),
             Some(Asked::Key(command)) => command.run(self, ui.ctx()),
         }
     }
@@ -593,23 +577,30 @@ impl App {
 
     /// The menu of `row`: what there is to do with its mix, then Copy and
     /// Delete, of the selection where it is of it.
-    fn mix_row_menu(&mut self, row: MixRow) -> Menu<Asked> {
+    fn mix_row_menu(&mut self, row: MixRow) -> Menu<Act> {
         let rows = if self.mix_view.selected.contains(&row) { self.picked_mixes() } else { vec![row] };
         let delete = if rows.len() > 1 { i18n::tf("mixing-menu-delete-several", &[("count", i18n::count(rows.len()))]) } else { i18n::t("mixing-menu-delete") };
         let mut menu = Menu::new();
         if let Some(number) = row.number() {
             menu = menu
-                .item(i18n::unmarked("mixing-menu-adjust"), "", Asked::Open(row))
+                .act(i18n::unmarked("mixing-menu-adjust"), "", move |app, _| app.adjust_mix(number))
                 .why_not((row == self.mix_row_shown()).then(|| i18n::s("mixing-adjust-why-open")))
-                .item(i18n::unmarked("mixing-menu-duplicate-selected"), "", Asked::Duplicate(number))
-                .item(i18n::s("mixing-show-in-project"), "", Asked::Show(number))
+                .act(i18n::unmarked("mixing-menu-duplicate-selected"), "", move |app, _| app.duplicate_mix(number))
+                .act(i18n::s("mixing-show-in-project"), "", move |app, ctx| {
+                    // Not while a weight field keeps a text it cannot read,
+                    // as the column's button.
+                    if !app.holds_unreadable_weight(ctx) {
+                        app.show_in_project(number);
+                    }
+                })
                 .why_not(self.show_in_project_why_not());
         }
         let why_not = self.delete_mixes_why_not(&rows);
-        menu.item(i18n::s("runlog-menu-copy"), "Ctrl+C", Asked::Copy(rows.iter().copied().collect()))
-            .rule()
-            .item(delete, "Delete", Asked::Delete(rows))
-            .why_not(why_not)
+        let copied = rows.iter().copied().collect();
+        let copy = move |app: &mut App, ctx: &egui::Context| {
+            app.copy_mixes(ctx, &copied);
+        };
+        menu.act(i18n::s("runlog-menu-copy"), "Ctrl+C", copy).rule().act(delete, "Delete", move |app, _| app.delete_mix_rows(&rows)).why_not(why_not)
     }
 
     /// The drop-down of a column's filter, while it is open.
