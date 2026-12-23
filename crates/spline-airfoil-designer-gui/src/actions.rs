@@ -245,6 +245,15 @@ pub struct Opening {
     /// The file as it was when it was read; none in the browser, whose
     /// web/fs.js keeps its own.
     seen: Option<project::FileMark>,
+    /// Those opened together with it. (Cancel gives them up with it.)
+    queue: Queue,
+}
+
+/// Projects opened together, one after the other: those still to read, and
+/// why others could not be opened.
+struct Queue {
+    rest: std::vec::IntoIter<ProjectSource>,
+    failed: Vec<String>,
 }
 
 impl FileWork for Opening {
@@ -471,7 +480,7 @@ enum ProjectSource {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Bytes {
         name: String,
-        bytes: Vec<u8>,
+        bytes: std::result::Result<Vec<u8>, String>,
         path: Option<String>,
     },
 }
@@ -625,6 +634,15 @@ impl ToRead {
             ToRead::Path(path) => is_project(path),
             ToRead::Read(f) => is_project(Path::new(&f.name)),
             ToRead::Unread(_) => false,
+        }
+    }
+
+    /// The project it is, to be read.
+    fn project(self) -> Option<ProjectSource> {
+        match self {
+            ToRead::Path(path) => Some(ProjectSource::Path(path)),
+            ToRead::Read(ReadFile { name, bytes, path, .. }) => Some(ProjectSource::Bytes { name, bytes, path }),
+            ToRead::Unread(_) => None,
         }
     }
 
@@ -899,8 +917,8 @@ pub(crate) fn auto_tolerance_of(points: &[spline_airfoil_designer::Vec2], precis
 impl App {
     /// File > Open, Ctrl+O, the side bar's Open and the empty window's
     /// first button: any file the app opens, an airfoil or a project;
-    /// several airfoils wait in the load window together, a project opens
-    /// alone.
+    /// several airfoils wait in the load window together, projects open in a
+    /// tab each.
     pub fn on_open(&mut self) {
         if self.refused(Command::Open) {
             return;
@@ -944,9 +962,7 @@ impl App {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
         let (folders, mut files): (Vec<&PathBuf>, Vec<&PathBuf>) = paths.iter().partition(|p| p.is_dir());
-        // A project first: of several the first chosen opens, as the drop
-        // overlay says.
-        files.sort_by_key(|p| (!is_project(p)).then(|| file_name(p)));
+        files.sort_by_key(|p| file_name(p));
         let mut listed: Vec<ToRead> = files.into_iter().map(|p| ToRead::Path(p.clone())).collect();
         for folder in &folders {
             match spline_airfoil_designer::naming::airfoil_files(folder) {
@@ -968,18 +984,20 @@ impl App {
         self.open_together(files.into_iter().map(ToRead::Read).collect(), folders);
     }
 
-    /// Opens files chosen, dropped or read together: a project among them
-    /// opens alone; else the airfoil files wait in the load window, as one
+    /// Opens files chosen, dropped or read together: the projects among
+    /// them, and nothing else then; else the airfoil files wait in the load window, as one
     /// does alone. A file of another type is listed as one that could not
     /// be read; files of other types alone, or with folders that hold no
     /// airfoils, open nothing. `folders`: the folders among what was chosen,
     /// which say so when they hold none.
-    fn open_together(&mut self, mut files: Vec<ToRead>, folders: &[String]) {
+    fn open_together(&mut self, files: Vec<ToRead>, folders: &[String]) {
         if self.refused_while_fitting("open") {
             return;
         }
-        if let Some(k) = files.iter().position(ToRead::is_project) {
-            return self.open_alone(files.swap_remove(k));
+        let (projects, mut files): (Vec<ToRead>, Vec<ToRead>) = files.into_iter().partition(ToRead::is_project);
+        if !projects.is_empty() {
+            self.open_in_turn(projects.into_iter().filter_map(ToRead::project).collect());
+            return;
         }
         if let Some(first) = files.first().filter(|_| files.iter().all(ToRead::other_type)) {
             return self.fail(cannot_open_type(&extension(Path::new(&first.name()))));
@@ -989,19 +1007,8 @@ impl App {
             (0, []) => {}
             (0, [folder]) => self.fail(no_airfoils_in(folder)),
             (0, _) => self.fail(no_airfoils_in_folders(folders.len())),
-            (1, _) => self.open_alone(files.remove(0)),
+            (1, _) => self.offer_file(files.remove(0)),
             _ => self.begin_reading(files),
-        }
-    }
-
-    /// Opens one file: a project, or an airfoil in the load window.
-    fn open_alone(&mut self, file: ToRead) {
-        match file {
-            ToRead::Path(path) => self.open_path(&path),
-            ToRead::Read(ReadFile { name, bytes: Ok(bytes), path, .. }) if is_project(Path::new(&name)) => {
-                self.open_project_from(ProjectSource::Bytes { name, bytes, path });
-            }
-            file => self.offer_file(file),
         }
     }
 
@@ -1127,8 +1134,7 @@ impl App {
         }
     }
 
-    /// Opens an airfoil or project file: a recent file, the path in a text
-    /// pasted, or what [`Self::open_together`] opens alone. A file that
+    /// Opens an airfoil or project file: a recent file. One that
     /// is no airfoil by its name is opened as a project, by its content, as
     /// Open project opened it: a recent project may have any name.
     pub fn open_path(&mut self, path: &Path) {
@@ -1140,17 +1146,25 @@ impl App {
         crate::web::reopen(&path.to_string_lossy());
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !path.is_file() {
-                self.store.remove_recent(&path.to_string_lossy());
-                self.fail(tf("actions-not-found", &[("path", path.display().to_string().into())]));
-                return;
-            }
-            if extension(path) == ".dat" {
-                self.offer_file(ToRead::Path(path.to_path_buf()));
-            } else {
+            if extension(path) != ".dat" {
                 self.open_project(path);
+            } else if let Some(gone) = self.not_found(path) {
+                self.fail(gone);
+            } else {
+                self.offer_file(ToRead::Path(path.to_path_buf()));
             }
         }
+    }
+
+    /// What the status line says of the file `path` where it is not there:
+    /// it is no recent file any more.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn not_found(&mut self, path: &Path) -> Option<String> {
+        if path.is_file() {
+            return None;
+        }
+        self.store.remove_recent(&path.to_string_lossy());
+        Some(tf("actions-not-found", &[("path", path.display().to_string().into())]))
     }
 
     /// Offers a read airfoil in the load window before it loads: whether it
@@ -2108,40 +2122,70 @@ impl App {
         self.runs_redrawn();
     }
 
-    /// Ctrl+Shift+O: a project only (File > Open takes either kind).
+    /// Ctrl+Shift+O: projects only (File > Open takes either kind).
     pub fn on_open_project(&mut self) {
         if self.refused(Command::OpenProject) {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = self
+        if let Some(paths) = self
             .picker(Picker::OpenProject, i18n::s("actions-dialog-open-project"))
             .add_filter(i18n::s("actions-filter-spline-project"), &project::EXTENSIONS)
             .add_filter(i18n::s("actions-filter-all-files"), &["*"])
-            .pick_file()
+            .pick_files()
         {
-            self.picked(Picker::OpenProject, &path);
-            self.open_project(&path);
+            if let Some(first) = paths.first() {
+                self.picked(Picker::OpenProject, first);
+            }
+            self.open_in_turn(paths.into_iter().map(ProjectSource::Path).collect());
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_files(i18n::s("actions-dialog-open-project"), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS, false);
+        crate::web::pick_files(i18n::s("actions-dialog-open-project"), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS, true);
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_project(&mut self, path: &Path) -> bool {
-        self.open_project_from(ProjectSource::Path(path.to_path_buf()))
+        self.open_in_turn(vec![ProjectSource::Path(path.to_path_buf())])
     }
 
-    /// Reads the project and opens it: at once when it is read within a
-    /// second, else in a dialog that shows how far the reading is and can
-    /// cancel it. False where it did not open: a fit runs or it cannot be
-    /// read.
-    fn open_project_from(&mut self, source: ProjectSource) -> bool {
-        if self.refused_while_fitting("open") {
-            return false;
+    /// Reads the projects one after the other and opens each in its tab: at
+    /// once when one is read within a second, else in a dialog that shows
+    /// how far the reading is and can cancel it with those after it. Those
+    /// that cannot be opened keep none of the others from it, and are said
+    /// at the end. False where one is not open or being read.
+    fn open_in_turn(&mut self, projects: Vec<ProjectSource>) -> bool {
+        !self.refused_while_fitting("open") && self.open_next(Queue { rest: projects.into_iter(), failed: Vec::new() })
+    }
+
+    fn open_next(&mut self, mut queue: Queue) -> bool {
+        while let Some(source) = queue.rest.next() {
+            match self.read_project(source) {
+                Ok(None) => {}
+                Ok(Some((opened, path, recent, seen))) => {
+                    return match self.begin_work(Opening { opened, path, recent, seen, queue }) {
+                        Some(opening) => self.finish_opening(opening),
+                        None => true,
+                    };
+                }
+                Err(reason) => queue.failed.push(reason),
+            }
         }
-        // A file that is open already is shown, not read a second time; read
-        // anew where something else wrote it since and nothing is lost.
+        // The message log lists them all, the status line says the last.
+        let Some(last) = queue.failed.pop() else { return true };
+        for reason in queue.failed {
+            self.log_error(reason);
+        }
+        self.fail(last);
+        false
+    }
+
+    /// Begins to read a project: its reader, its path, whether it is one for
+    /// the recent files, and the file as it was. None where its file is open
+    /// already: its tab shows, and it is read anew only where something else
+    /// wrote it since and nothing is lost. An error, in the status line's
+    /// words, where it cannot be read.
+    #[allow(clippy::type_complexity)]
+    fn read_project(&mut self, source: ProjectSource) -> std::result::Result<Option<(Opened, PathBuf, bool, Option<project::FileMark>)>, String> {
         let file = match &source {
             ProjectSource::Path(path) => Some(path.clone()),
             ProjectSource::Bytes { path, .. } => path.clone().map(PathBuf::from),
@@ -2152,7 +2196,7 @@ impl App {
             if self.has_unsaved() || !self.changed_elsewhere(&path) {
                 self.store.add_recent(&path);
                 self.set_status(tf("actions-already-open", &[("name", file_name(&path).into())]));
-                return true;
+                return Ok(None);
             }
         }
         let (bytes, path, recent, seen) = match source {
@@ -2160,6 +2204,9 @@ impl App {
             // reads as changed when it is saved over, not as unchanged.
             #[cfg(not(target_arch = "wasm32"))]
             ProjectSource::Path(path) => {
+                if let Some(gone) = self.not_found(&path) {
+                    return Err(gone);
+                }
                 let seen = project::FileMark::of(&path);
                 (std::fs::read(&path).map_err(io_error), path, true, seen)
             }
@@ -2167,33 +2214,29 @@ impl App {
             ProjectSource::Path(path) => (std::fs::read(&path).map_err(io_error), path, true, None),
             ProjectSource::Bytes { name, bytes, path } => {
                 let recent = path.is_some();
-                (Ok(bytes), PathBuf::from(path.unwrap_or(name)), recent, None)
+                (bytes.map_err(spline_airfoil_designer::Error::new), PathBuf::from(path.unwrap_or(name)), recent, None)
             }
         };
         // The reader of the file's format, which checks what it reads.
-        let opened = match bytes.and_then(v3::open) {
-            Ok(opened) => opened,
-            Err(e) => {
-                self.fail(cannot_open(&file_name(&path), &e.0));
-                return false;
-            }
-        };
-        match self.begin_work(Opening { opened, path, recent, seen }) {
-            Some(opening) => self.finish_opening(opening),
-            None => true,
+        match bytes.and_then(v3::open) {
+            Ok(opened) => Ok(Some((opened, path, recent, seen))),
+            Err(e) => Err(cannot_open(&file_name(&path), &e.0)),
         }
     }
 
-    /// Opens the project that is read (what is left of it is read now).
+    /// Opens the project that is read (what is left of it is read now), then
+    /// those after it.
     fn finish_opening(&mut self, opening: Opening) -> bool {
-        let Opening { opened, path, recent, seen } = opening;
+        let Opening { opened, path, recent, seen, mut queue } = opening;
         match opened.finish() {
-            Ok(loaded) => self.open_loaded(loaded, path, recent, seen),
-            Err(e) => {
-                self.fail(cannot_open(&file_name(&path), &e.0));
-                false
+            Ok(loaded) => {
+                if !self.open_loaded(loaded, path, recent, seen) {
+                    return false;
+                }
             }
+            Err(e) => queue.failed.push(cannot_open(&file_name(&path), &e.0)),
         }
+        self.open_next(queue)
     }
 
     /// Opens the project read in a tab of its own, in the one shown where

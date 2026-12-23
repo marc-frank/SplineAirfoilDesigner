@@ -2716,7 +2716,7 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
         pasted.state_mut().paste_text(&format!("\"{}\"", path.display()));
         finish(&mut pasted);
         assert_eq!(pasted.state().projects.path.as_deref(), Some(path.as_path()), "{name}: pasted");
-        // Among airfoils: the project opens alone.
+        // Among airfoils: the project opens, the airfoils do not.
         let mut many = harness();
         many.run_steps(2);
         many.state_mut().open_airfoil_paths(&[dir.path().join("e387.dat"), path.clone()]);
@@ -6350,7 +6350,7 @@ fn read_file(name: &str, bytes: &[u8]) -> crate::actions::ReadFile {
 
 /// Files the browser read together (its picker, a folder, a drop) wait in
 /// the same window: a file of another type is listed as not read, a
-/// project among them opens alone, a folder without airfoils says so, and
+/// project among them opens without the rest, a folder without airfoils says so, and
 /// so do several (a drop is never ignored silently); a folder that could
 /// not be read says so as the desktop does.
 #[test]
@@ -18074,8 +18074,9 @@ fn a_drop_says_what_it_does() {
     h.run_steps(2);
     assert!(h.state().drop_said.is_none(), "nothing dragged");
     assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Drop to open e387.dat"));
-    assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 3 files: the project, b.asfproj, opens alone"));
-    assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 2 files: the project, B.SplineAirfoil, opens alone"));
+    assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 1 project, not the other files"));
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 1 project, not the other files"));
+    assert_eq!(hover(&mut h, &["C:/a/c.asfproj", "C:/a/B.SplineAirfoil"]).as_deref(), Some("Drop to open 2 projects"));
     assert_eq!(hover(&mut h, &["C:/a/b.splineairfoil"]).as_deref(), Some("Drop to open b.splineairfoil"));
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/naca0012.dat", "C:/a/notes.txt"]).as_deref(), Some("Drop to open 2 airfoils"));
     assert_eq!(hover(&mut h, &["C:/a/e387.dat", "C:/a/notes.txt"]).as_deref(), Some("Drop to open 1 airfoil"));
@@ -21521,6 +21522,9 @@ fn a_column_heads_menu_is_a_menu_as_the_others() {
     shot(&mut h, "runs_menu_columns");
     choose(&mut h, "Roughness");
     assert!(shown(&h, roughness), "shown again from Runs");
+    // (The menu, left open, may stand over the head.)
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
     // H hides the column whose head it is.
     let at = head_at(&h, rms);
     right_click_at(&mut h, at);

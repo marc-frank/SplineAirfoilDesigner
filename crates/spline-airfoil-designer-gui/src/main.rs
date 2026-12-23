@@ -196,7 +196,7 @@ fn open_window() -> eframe::Result {
                 windows_frame::install(window, &cc.egui_ctx);
             }
             let mut app = app::App::new(cc);
-            // As files dropped together open: a project among them alone,
+            // As files dropped together open: the projects among them,
             // else the airfoils, one alone or several in the load window.
             if !files.is_empty() {
                 app.open_airfoil_paths(&files);
