@@ -130,6 +130,11 @@ runlog-restored-airfoil = Restored { $name } and its { $runs } { $runs ->
         [one] run
        *[other] runs
     }
+# After the line above ($status), where the names of stored mixes were taken: the names they have now.
+runlog-restored-renamed = { $status }. Renamed to { $names }, as { $count ->
+        [one] another airfoil has the old name
+       *[other] other airfoils have the old names
+    }
 runlog-restored-runs = Restored { $runs } { $runs ->
         [one] run
        *[other] runs

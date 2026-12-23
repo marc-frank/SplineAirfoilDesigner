@@ -1083,6 +1083,17 @@ impl App {
         (2..).map(numbered).find(|name| !taken(name)).unwrap_or_default()
     }
 
+    /// The free name nearest to `name`, that of the stored mix `run`: a
+    /// blended name is numbered from the blend. The airfoil `except` may
+    /// have it.
+    pub(crate) fn free_name_of(&self, name: &str, run: &Run, except: Option<AirfoilKey>) -> String {
+        let sources = run.mix.as_deref().unwrap_or_default();
+        let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+        let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
+        let blended = core::blend_name(&names, &weights);
+        self.free_name(if numbered_of(&blended, name) { &blended } else { name }, except)
+    }
+
     /// The name the stored mix of `airfoil` is updated under. A blended
     /// name keeps the number it has, also where the name without it is free
     /// again.
@@ -1475,12 +1486,7 @@ impl App {
         let Some(file) = self.projects.file.as_ref() else { return };
         let Some(run) = file.run(number).filter(|r| r.is_mix()) else { return };
         let Some(outline) = file.airfoil(run.airfoil).map(|a| a.outline.clone()) else { return };
-        let sources = run.mix.as_deref().unwrap_or_default();
-        let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-        let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
-        let blended = core::blend_name(&names, &weights);
-        let base = if numbered_of(&blended, outline.display_name()) { blended } else { outline.display_name().to_string() };
-        let name = self.free_name(&base, None);
+        let name = self.free_name_of(outline.display_name(), run, None);
         let outline = Outline { name: name.clone(), filename: String::new(), ..outline };
         let copy = Run { timestamp: now_iso(), transform: None, ..run.clone() };
         self.mix_step(|app| {

@@ -5715,3 +5715,33 @@ fn a_key_as_the_project_changes_finds_the_mix_up_to_date() {
     assert_eq!(name_of(&h, number), "Root");
     assert_eq!(h.state().mix_undo_text(), "&Undo name");
 }
+
+/// A mix deleted, its name given to another meanwhile and then restored
+/// takes a free name, which the status line says: the project holds no two
+/// mixes of one name by itself (review finding 151).
+#[test]
+fn a_restored_mix_takes_a_free_name() {
+    let (mut h, [first, second, _]) = three_mixes();
+    let old = "Root".to_string();
+    h.state_mut().adjust_mix(first);
+    h.state_mut().mix.name = old.clone();
+    h.run_steps(3);
+    assert_eq!(name_of(&h, first), old);
+    let key = h.state().projects.run(first).unwrap().airfoil;
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
+    h.state_mut().adjust_mix(second);
+    h.state_mut().mix.name = old.clone();
+    h.run_steps(3);
+    assert_eq!(name_of(&h, second), old);
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    let new = format!("{old} (2)");
+    assert_eq!((name_of(&h, first), name_of(&h, second)), (new.clone(), old.clone()));
+    assert_eq!(h.state().status, format!("Restored {old} and its 1 run. Renamed to {new}, as another airfoil has the old name"));
+    // Its name free, it comes back under it.
+    h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
+    h.state_mut().restore_deleted_runs();
+    assert_eq!(name_of(&h, first), new);
+    assert_eq!(h.state().status, format!("Restored {new} and its 1 run"));
+}
