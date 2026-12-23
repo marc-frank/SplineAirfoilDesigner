@@ -276,14 +276,15 @@ mod tests {
     }
 
     /// Every key a tooltip names in brackets ("Add matching (Shift+Enter)")
-    /// in sources or `locales/en/main.ftl` is listed in the window too.
+    /// in the sources or the English catalogs is listed in the window too.
     #[test]
     fn every_key_a_tooltip_names_is_listed() {
         let listed: Vec<&str> = GROUPS.iter().flat_map(|g| g.keys.iter().map(|(_, k)| *k)).collect();
         let is_listed = |key: &str| {
             listed.iter().any(|k| k.split(" or ").chain(k.split(", ")).any(|part| part == key || part.strip_prefix(key).is_some_and(|rest| rest.starts_with(" in "))))
         };
-        let mut texts: Vec<(String, String)> = vec![("locales/en/main.ftl".into(), include_str!("../locales/en/main.ftl").to_string())];
+        let catalogs = i18n::GUI_FILES.iter().chain(spline_airfoil_designer::i18n::CORE_FILES);
+        let mut texts: Vec<(String, String)> = catalogs.map(|f| (format!("locales/en/{}", f.name), f.en.to_string())).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         texts.extend(spline_airfoil_designer::i18n::rust_sources(&dir));
         let mut seen = 0;
