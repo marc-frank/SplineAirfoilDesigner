@@ -2191,6 +2191,8 @@ fn another_group_looked_at_keeps_the_weights() {
     assert_eq!(weights(h.state()), before, "what the user set stays");
     assert_eq!(h.state().projects.run(number), Some(&run), "nothing stored");
     assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some(), "the column offers to store the mix of this group");
+    let (update, show) = (rect_of(&h, "Update mix"), rect_of(&h, "Show in project"));
+    assert_eq!(show.top() - update.bottom(), 8.0, "stacked buttons");
     assert_eq!(h.state().mix_undo_text(), "&Undo spline group");
     // Straight back: the fit picked is mixed again.
     h.state_mut().set_mix_group(first);
@@ -5453,4 +5455,27 @@ fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
         h.input_mut().events.push(egui::Event::PointerGone);
         h.run_steps(3);
     }
+}
+
+/// Stacked buttons stand 8 apart: in the invitation of either view, as
+/// Update mix and Show in project do in the mix column (review
+/// finding 360).
+#[test]
+fn stacked_buttons_stand_8_apart() {
+    let gaps = |h: &Harness<'static, App>, labels: &[&str]| -> Vec<f32> {
+        let sheet = h.state().regions.sheet;
+        let of = |label: &&str| rects_of(h, label).into_iter().find(|r| sheet.contains_rect(*r)).unwrap_or_else(|| panic!("no {label:?}"));
+        let rects: Vec<egui::Rect> = labels.iter().map(of).collect();
+        rects.windows(2).map(|w| w[1].top() - w[0].bottom()).collect()
+    };
+    let mut h = harness();
+    h.run_steps(3);
+    assert_eq!(gaps(&h, &["Open an airfoil or a project", "Paste coordinates", "New NACA airfoil"]), [8.0, 8.0]);
+    // A project with a stored mix, a new mix begun and the log hidden.
+    let mut h = three_mixed();
+    stored(&mut h);
+    h.state_mut().new_mix();
+    h.state_mut().set_explorer_visible(false);
+    h.run_steps(3);
+    assert_eq!(gaps(&h, &["Add airfoil", "Adjust a stored mix"]), [8.0]);
 }

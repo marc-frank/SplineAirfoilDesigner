@@ -425,7 +425,7 @@ impl App {
         let heading_height = ui.painter().layout_no_wrap(heading.to_string(), egui::FontId::proportional(typeface::DISPLAY), p.ink).size().y;
         // Not while the list under the sheet shows them.
         let stored = if self.explorer_visible { vec![] } else { self.stored_mixes() };
-        let more = if stored.is_empty() { 0.0 } else { size::LABEL_GAP + size::CONTROL_HEIGHT };
+        let more = if stored.is_empty() { 0.0 } else { size::STACKED_BUTTONS + size::CONTROL_HEIGHT };
         let height = heading_height + size::INSET + galley.size().y + size::INSET + size::CONTROL_HEIGHT + more;
         let mut ui = crate::sheet::invitation_block(ui, &p, rect, heading, height);
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -434,7 +434,7 @@ impl App {
         let button = widgets::push_button_sized(&mut ui, &p, why.is_none(), i18n::s("mixing-add-airfoil"), width);
         // A project with stored mixes: the list of them, to adjust one.
         if !stored.is_empty() {
-            ui.add_space(size::LABEL_GAP);
+            ui.add_space(size::STACKED_BUTTONS);
             let open = widgets::push_button_sized(&mut ui, &p, true, i18n::s("mixing-open-stored"), width).on_hover_text(i18n::s("mixing-open-stored-tip"));
             self.stored_list(&open, &stored, width);
         }

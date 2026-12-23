@@ -352,6 +352,9 @@ pub mod size {
     pub const LABEL_GAP: f32 = 8.0;
     /// Content from its region's edge; between sections and dialog groups.
     pub const INSET: f32 = 12.0;
+    /// Between stacked buttons: the invitations' and those in the mix
+    /// column's foot. (A notice's buttons are a row that wraps.)
+    pub const STACKED_BUTTONS: f32 = 8.0;
     /// Between columns of facts, and between tabs.
     pub const WIDE_GAP: f32 = 16.0;
 

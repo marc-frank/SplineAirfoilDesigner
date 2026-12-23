@@ -515,6 +515,7 @@ numbers.
 | `CONTROL_GAP` | 4 | Controls in a row; parts of one composite control |
 | `CELL_PADDING` | 6 | Inside a cell, a field or a dropdown |
 | `LABEL_GAP` | 8 | A label column and its control; a caption and its content |
+| `STACKED_BUTTONS` | 8 | Stacked buttons (the invitations, the mix column's foot); a notice's are a row that wraps, `CONTROL_GAP` apart |
 | `INSET` | 12 | Content from its region's edge; between sections |
 | `WIDE_GAP` | 16 | Between tabs and between columns of facts |
 
@@ -1595,7 +1596,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   group only looked at), so the view has no primary button. Of a draft the
   line says in pencil what it lacks. Only where the project, undo or
   another spline group looked at made the mix another than its run a
-  secondary button comes first, Update mix or Add to project, 8 over Show
+  secondary button comes first, Update mix or Add to project, over Show
   in project.
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
   helper for both): the sheet over the list of the mixes, the rule between them, its

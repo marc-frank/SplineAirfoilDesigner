@@ -2442,7 +2442,7 @@ impl App {
                 asked = Some(AreaAction::Store);
             }
             if entry.is_some() {
-                ui.add_space(size::CONTROL_GAP);
+                ui.add_space(size::STACKED_BUTTONS);
             }
         }
         if let Some(e) = entry {
