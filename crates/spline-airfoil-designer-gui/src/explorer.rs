@@ -802,16 +802,16 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().enumerate().map(|(k, row)| Line::Point(k, row))))
         .collect();
     let bold = crate::fonts::bold_id(crate::theme::typeface::BASE);
-    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
+    let font = egui::FontId::proportional(crate::theme::typeface::BASE);
     // A column: its head, or its longest cell (digits are all as wide).
-    let digit = crate::fonts::layout_width(ui, "0", &mono);
+    let digit = crate::fonts::layout_width(ui, "0", &font);
     let widths: Vec<f32> = table
         .heads
         .iter()
         .enumerate()
         .map(|(c, head)| {
             let longest = table.tables.iter().flat_map(|(_, rows)| rows).map(|row| row[c].chars().count()).max().unwrap_or(0);
-            (crate::fonts::layout_width(ui, head, &bold).max(longest as f32 * digit) + CELL_EXTRA).ceil()
+            (crate::fonts::layout_width(ui, head, &font).max(longest as f32 * digit) + CELL_EXTRA).ceil()
         })
         .collect();
     let rights: Vec<f32> = widths.iter().scan(0.0, |at, w| {
@@ -823,7 +823,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     ui.spacing_mut().item_spacing.y = 0.0;
     let band = crate::plain_table::head_band(ui, p);
     for (head, right) in table.heads.iter().zip(&rights) {
-        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, bold.clone(), p.ink);
+        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, font.clone(), p.ink);
     }
     // A row was clicked; the keys came to the table by Tab.
     let (mut picked, mut reached) = (false, false);
@@ -922,7 +922,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
                 }
             }
             for (cell, right) in row.iter().zip(&rights) {
-                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.ink);
+                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, font.clone(), p.ink);
             }
             // With the keys, the row's outline in the edge grey, as a
             // field's, over the fill of its selected cells.

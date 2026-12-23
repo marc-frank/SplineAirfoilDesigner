@@ -6005,6 +6005,41 @@ fn the_load_preview_keeps_its_axis_in_a_low_window() {
     }
 }
 
+/// The heads of the load windows' tables and of the Points tab are in the
+/// regular face, as the log's (bold is for names), and end where their
+/// numbers do while the list scrolls (review findings 345, 346).
+#[test]
+fn the_heads_of_the_small_tables_are_regular_and_over_their_numbers() {
+    use crate::test_support::{painted_text_shapes, text_rect};
+    let folder = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = (0..25).map(|k| folder.path().join(format!("f{k:02}.dat"))).collect();
+    for path in &paths {
+        std::fs::write(path, naca_with_mistakes(1)).unwrap();
+    }
+    let regular = |h: &Harness<'static, App>, heads: &[&str], within: egui::Rect| {
+        for head in heads {
+            let fonts: Vec<_> = painted_text_shapes(h).filter(|t| t.galley.text() == *head && within.contains(text_rect(t).center())).map(|t| t.galley.job.sections[0].format.font_id.clone()).collect();
+            assert!(!fonts.is_empty() && fonts.iter().all(|f| *f == egui::FontId::proportional(crate::theme::typeface::BASE)), "{head}: {fonts:?}");
+        }
+    };
+    let mut h = harness();
+    h.state_mut().open_airfoil_paths(&paths);
+    h.run_steps(4);
+    shot(&mut h, "regular_heads");
+    let list = rects_of(&h, "f00.dat")[0];
+    regular(&h, &["File", "Points", "Mistakes"], egui::Rect::from_min_max(list.min - egui::vec2(0.0, 30.0), list.max));
+    regular(&h, &["Line", "Mistake"], h.ctx.content_rect());
+    let points = load_many_window(&h).report().unwrap().parsed.read_points.len().to_string();
+    let rights = |text: &str| painted_text_shapes(&h).filter(|t| t.galley.text() == text).map(|t| text_rect(t).right()).find(|x| list.x_range().contains(*x)).unwrap();
+    assert!((rights("Points") - rights(&points)).abs() < 0.5, "{} over {}", rights("Points"), rights(&points));
+
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().set_report_tab(1);
+    h.run_steps(4);
+    regular(&h, &["Point", "x", "y"], h.state().explorer.points_rect);
+}
+
 /// An airfoil with too few points for the Sections value in the settings
 /// column loads all the same, among several files, alone and pasted: it
 /// shows in one section, and the fit says why it cannot cut it. Points
