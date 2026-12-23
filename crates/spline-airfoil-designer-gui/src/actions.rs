@@ -1788,11 +1788,13 @@ impl App {
 
     pub fn export_cad(&mut self, choice: CadChoice) {
         let Ok((fit, airfoil, run)) = self.exported() else { return };
-        self.store.set_int("cad_format", choice.format as i64);
-        self.store.set_string("cad_units", choice.units);
-        self.store.set_float("cad_scale", choice.scale);
-        self.store.set_bool("cad_merge", choice.merge);
-        self.store.set_bool("cad_close_te", choice.close_te);
+        self.store.set_many(|store| {
+            store.set_int("cad_format", choice.format as i64);
+            store.set_string("cad_units", choice.units);
+            store.set_float("cad_scale", choice.scale);
+            store.set_bool("cad_merge", choice.merge);
+            store.set_bool("cad_close_te", choice.close_te);
+        });
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let made = if run.as_ref().is_some_and(Run::is_mix) { "_mix" } else { "" };
         let default = format!("{}{made}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
