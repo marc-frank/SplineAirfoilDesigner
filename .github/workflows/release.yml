@@ -12,7 +12,7 @@
 #
 # Twelve files with SHA256SUMS.txt, each named SplineAirfoilDesigner-<version>-<system>-<arch>
 # and attached once. The browser version is not a file of the release: GitHub Pages publishes
-# the site after this workflow (pages.yml).
+# the site after this workflow (pages.yml), but not for a pre-release.
 #
 # A dry run: Actions > Release > Run workflow with draft off (the default) builds everything,
 # runs the tests and keeps the files as the run's `release-assets` artifact.

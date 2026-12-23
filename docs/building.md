@@ -95,7 +95,8 @@ is published on GitHub Pages, see below).
 The version is `version` under `[workspace.package]` in
 [`Cargo.toml`](../Cargo.toml): the app shows it, and the files and the
 release are named after it. One with a suffix (`2.1.0-rc.1`) makes a
-pre-release, which the app offers nobody as an update.
+pre-release, which the app offers nobody as an update and the browser
+version does not take.
 
 Each package can also be built locally with its script in
 [`packaging/`](../packaging), for example
@@ -107,6 +108,7 @@ Each package can also be built locally with its script in
 The same app runs in the browser: [Trunk](https://trunkrs.dev) builds it to
 WebAssembly (`cd crates/spline-airfoil-designer-gui && trunk serve` for a local copy),
 and the Pages workflow ([`.github/workflows/pages.yml`](../.github/workflows/pages.yml))
-publishes it on GitHub Pages with every release: after the release workflow
-has built a push to `release`, from that commit (once Settings > Pages >
-Source is set to GitHub Actions). What the browser version can and cannot do is in [browser.md](browser.md).
+publishes it on GitHub Pages with every release that is no pre-release: after
+the release workflow has built a push to `release`, from that commit (once
+Settings > Pages > Source is set to GitHub Actions). Started by hand (Actions >
+Pages > Run workflow) it publishes the branch chosen, whatever its version. What the browser version can and cannot do is in [browser.md](browser.md).
