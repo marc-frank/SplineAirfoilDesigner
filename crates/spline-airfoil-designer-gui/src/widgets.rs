@@ -855,6 +855,9 @@ fn field_body(
         hovered |= clear.hovered();
         cleared = clear.clicked();
         if cleared {
+            // An Enter that pressed it is used up: the text has the keys
+            // from here on, and a dialog's default would take it as its own.
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             response.request_focus();
         }
     }
