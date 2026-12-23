@@ -215,7 +215,10 @@ impl Columns {
                 ui.ctx().request_repaint();
             }
             self.paint(ui, p, response, (&text, key), enabled, check, open);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(&text).0));
+            response.widget_info(|| match check {
+                Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, access_key(&text).0),
+                None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(&text).0),
+            });
         };
         let chevron = |ui: &Ui, rect: egui::Rect| {
             let at = egui::pos2(rect.left() + width - Self::PAD_RIGHT - size::GLYPH / 2.0, rect.center().y);

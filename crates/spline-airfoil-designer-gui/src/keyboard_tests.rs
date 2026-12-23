@@ -60,6 +60,28 @@ fn shapes(h: &Harness<'static, App>) -> Vec<egui::Shape> {
     out
 }
 
+/// A menu's item that can be checked says whether it is; one that cannot
+/// says nothing of it. Review finding 398.
+#[test]
+fn a_menu_item_says_whether_it_is_checked() {
+    let mut h = small_project(1500.0, 950.0);
+    for shown in [true, false] {
+        h.state_mut().set_explorer_visible(shown);
+        h.run_steps(2);
+        key(&mut h, egui::Key::V, egui::Modifiers::ALT);
+        h.run_steps(3);
+        let state = |label: &str| h.get_by_role_and_label(Role::Button, label).accesskit_node().toggled();
+        assert_eq!(state("Project explorer"), Some(if shown { Toggled::True } else { Toggled::False }));
+        assert_eq!((state("Fitting"), state("Mixing")), (Some(Toggled::True), Some(Toggled::False)));
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(2);
+    }
+    key(&mut h, egui::Key::F, egui::Modifiers::ALT);
+    h.run_steps(3);
+    // (The side bar's Open icon has the item's name.)
+    assert!(h.get_all_by_role_and_label(Role::Button, "Open...").all(|n| n.accesskit_node().toggled().is_none()));
+}
+
 /// The load window's preview marks the points left out with crosses and the
 /// mistakes left in with rings. Review finding 414.
 #[test]
