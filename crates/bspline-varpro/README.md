@@ -83,7 +83,7 @@ options and `FitResult`. The rest is in modules:
 |---|---|
 | `basis` | Knot vectors, basis functions (sparse rows), bending energy |
 | `curve` | Planar B-spline evaluation and curvature, knot insertion (Boehm) and refinement |
-| `chain` | The data of a chain of sections, chain parameters, projection |
+| `chain` | The data of a chain of sections, chain parameters, evaluation at them |
 | `constraints` | Junction and end constraints `C(θ) P = d` |
 | `reparam` | Softplus reparameterization of monotone parameters and of free knots |
 | `diagnostics` | Orthogonal projection, fairness, junction measures |
