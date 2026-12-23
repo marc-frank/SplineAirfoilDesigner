@@ -223,8 +223,9 @@ trailing edge; where the labels do not all fit there (the autoscaled view
 leaves the edge little room) they stack 13 apart above the trailing edge,
 clear of what is in view of every curve and point, in the log's order from
 the top. Either way the stack is moved into the plot area where it would
-leave it, so a line in view has its name however the profile is zoomed. In the
-trace each is a phantom pencil line through its deviations (no stems)
+leave it, so a line in view has its name however the profile is zoomed.
+Curve off takes them from the profile with the shown run's curve; the
+trace keeps them. In the trace each is a phantom pencil line through its deviations (no stems)
 and its curvature, mapped onto the shown run's stations through each data
 point's foot (a deviation beyond the channel's scale takes the line out
 of the channel and back), labelled at the right end where the channel has room for

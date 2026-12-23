@@ -857,3 +857,37 @@ fn the_runs_chart_has_numbers_within_a_decade() {
     assert!(c.log_y && c.points.len() == 1, "{:?}", c.points);
     assert!(c.view.drawn.y_labels.len() >= 3, "{:?}", c.view.drawn.y_labels);
 }
+
+/// Curve switched off on the profile takes the compared runs' curves from it,
+/// as the shown run's, and leaves their lines in the trace (review finding
+/// 296).
+#[test]
+fn compared_runs_stay_in_the_trace_with_the_curve_off() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for n in [2, 3] {
+        h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(4);
+    let drawn = |h: &Harness<'static, App>| {
+        let profile = &h.state().main_plot.drawn;
+        (h.state().trace.drawn.compared_lines, profile.compared.iter().flatten().map(Vec::len).sum::<usize>() > 0, profile.compared_labels.len())
+    };
+    assert_eq!(drawn(&h), (4, true, 2), "a deviation and a curvature line each");
+    h.state_mut().main_plot.show_curve = false;
+    h.state_mut().main_plot.refresh_curve();
+    h.run_steps(4);
+    shot(&mut h, "compared_with_the_curve_off");
+    assert_eq!(drawn(&h), (4, false, 0));
+    // The pointer over the profile meets none of them.
+    let frame = profile_frame(&h);
+    hover_at(&mut h, frame.center());
+    assert_eq!(h.state().main_plot.drawn.compared_hover, None);
+    h.state_mut().main_plot.show_curve = true;
+    h.state_mut().main_plot.refresh_curve();
+    h.run_steps(4);
+    assert_eq!(drawn(&h), (4, true, 2));
+}
