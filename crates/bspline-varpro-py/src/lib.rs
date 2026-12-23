@@ -714,8 +714,8 @@ fn fit_to_tolerance(
 /// With `bezier`, every section is one Bezier curve: the search starts at
 /// `degree` (with `degree + 1` control points, whatever
 /// `start_control_points` says) and raises and lowers the degree with the
-/// count, to the lowest degree within the tolerance. The result's `degree`
-/// is the one it ended on.
+/// count, one after another, for one within the tolerance. The result's
+/// `degree` is the one it ended on.
 #[pyfunction]
 #[pyo3(signature = (
     points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("C3".into()),

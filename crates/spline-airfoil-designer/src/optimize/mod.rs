@@ -841,8 +841,8 @@ pub(crate) mod tests {
 
     /// A tolerance search for Bezier sections raises and lowers the degree
     /// with the count: every fit has one control point more than its degree
-    /// and no knot inside, and is the single Bezier fit of its degree. It
-    /// ends on the lowest degree within the tolerance.
+    /// and no knot inside, and is the single Bezier fit of its degree. Of
+    /// this airfoil it ends on the same degree from below and from above.
     #[test]
     fn a_bezier_search_takes_the_degree_with_the_count() {
         let airfoil = naca2412();
