@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
-use crate::ui_tests::{click_at, drag, finish, harness_of, key, naca_airfoils, rects_of, run_cell};
+use crate::ui_tests::{click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -684,4 +684,21 @@ fn the_floating_notice_comes_up_under_the_windows() {
     h.run_steps(4);
     assert!(h.state().regions.notice.is_some());
     assert_eq!(h.ctx.layer_id_at(over.center()).map(|l| l.id), Some(window), "Keyboard shortcuts is above the notice");
+}
+
+/// A duration changed in Preferences is stored alone: the other, 0 while the
+/// browser asks for reduced motion, stays stored as the user set it.
+#[test]
+fn a_duration_changed_leaves_the_other_stored_as_it_was() {
+    let mut h = harness();
+    h.state_mut().set_motion(200, 300);
+    // As a page that is opened with reduced motion begins.
+    (h.state_mut().scroll_ms, h.state_mut().zoom_ms) = (0, 0);
+    let stored = |h: &Harness<'static, App>| (h.state().store.int("motion/scroll_ms", -1), h.state().store.int("motion/zoom_ms", -1));
+    h.state_mut().set_motion(100, 0);
+    assert_eq!((h.state().scroll_ms, h.state().zoom_ms), (100, 0));
+    assert_eq!(stored(&h), (100, 300));
+    // The Default button sets both, and stores both.
+    h.state_mut().set_motion(crate::app::DEFAULT_SCROLL_MS, crate::app::DEFAULT_ZOOM_MS);
+    assert_eq!(stored(&h), (crate::app::DEFAULT_SCROLL_MS as i64, crate::app::DEFAULT_ZOOM_MS as i64));
 }
