@@ -1591,7 +1591,8 @@ mod tests {
     /// LSQ.
     #[test]
     fn the_differences_follow_what_is_used() {
-        let now = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut now = Settings::default();
+        now.continuity = Junction::G3;
         let mut then = now.clone();
         then.tolerance_metric = ToleranceMetric::RmsDeviation;
         then.tolerance = 1.0;
@@ -1643,11 +1644,13 @@ mod tests {
     #[test]
     fn the_sweep_plan_names_every_setting() {
         let plan_of = |s: &Settings, fits, left_out| sweep_plan(s, fits, left_out, &[10, 10], "G3".into());
-        let mut s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         s.degree.toggle(true);
         s.degree.end.set(9);
         assert_eq!(plan_of(&s, 5, 0), "5 fits: 2 × 10 control points, degree 5 to 9, G3.");
-        let mut count = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut count = Settings::default();
+        count.continuity = Junction::G3;
         count.control_points.toggle(true);
         count.control_points.value.set(8);
         count.control_points.end.set(30);
@@ -1661,7 +1664,8 @@ mod tests {
         assert!(plan_of(&search, 1, 0).starts_with("1 tolerance search: "), "{}", plan_of(&search, 1, 0));
         assert!(plan_of(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
         // Sections swept from 1: the continuity of the steps with junctions.
-        let mut sections = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut sections = Settings::default();
+        sections.continuity = Junction::G3;
         sections.sections.value.set(1);
         sections.sections.toggle(true);
         sections.sections.end.set(3);
@@ -1670,7 +1674,8 @@ mod tests {
             "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions or too low a degree for its continuity."
         );
         // Smoothing alone: the count and the sections as they are.
-        let mut smoothing = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut smoothing = Settings::default();
+        smoothing.continuity = Junction::G3;
         smoothing.smoothing.toggle(true);
         let plan = plan_of(&smoothing, 10, 0);
         assert!(plan.starts_with("10 fits: 2 × 10 control points, degree 5, G3, smoothing 5e-12 to 5e-11"), "{plan}");
@@ -1680,7 +1685,8 @@ mod tests {
     /// every value.
     #[test]
     fn closed_heads_say_every_value_in_short() {
-        let s = Settings { continuity: Junction::G3, ..Settings::default() };
+        let mut s = Settings::default();
+        s.continuity = Junction::G3;
         assert_eq!(curve_values(&s, "G3".into()), HeadValues { full: "Degree 5, 10 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 10, G3".into() });
         assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 5e-12");
         let mut t = s.clone();
@@ -1696,7 +1702,9 @@ mod tests {
     /// (review finding 49).
     #[test]
     fn closed_heads_name_what_is_not_as_by_default() {
-        let mut s = Settings { corners: false, optimize_junctions: true, ..Settings::default() };
+        let mut s = Settings::default();
+        s.corners = false;
+        s.optimize_junctions = true;
         assert_eq!(
             curve_values(&s, "C3".into()),
             HeadValues { full: "Degree 5, 10 control points, 2 sections, C3, no G0 at corners".into(), short: "Degree 5, 2 × 10, C3, no G0 at corners".into() }
