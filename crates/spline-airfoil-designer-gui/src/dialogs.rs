@@ -2302,7 +2302,13 @@ fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
     group_gap(ui);
     sentence(ui, p, about_line());
     group_gap(ui);
-    row(ui, p, i18n::s("dialogs-licence"), |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
+    let fact = |ui: &mut Ui, name: &str, text: &str| {
+        row(ui, p, name, |ui| {
+            let value = ui.label(RichText::new(text).color(p.ink));
+            widgets::value_of_row(ui, value)
+        });
+    };
+    fact(ui, i18n::s("dialogs-licence"), env!("CARGO_PKG_LICENSE"));
     row(ui, p, i18n::s("dialogs-source"), |ui| {
         if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
             if let Err(why) = open_address(ui.ctx(), SOURCE) {
@@ -2311,7 +2317,7 @@ fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
             }
         }
     });
-    row(ui, p, i18n::s("dialogs-fonts"), |ui| ui.label(RichText::new(i18n::s("dialogs-fonts-b612")).color(p.ink)));
+    fact(ui, i18n::s("dialogs-fonts"), i18n::s("dialogs-fonts-b612"));
     ui.horizontal(|ui| {
         ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
         if disclosure(ui, p, if *licence { i18n::s("dialogs-hide-licence") } else { i18n::s("dialogs-show-licence") }, *licence) {

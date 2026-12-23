@@ -416,7 +416,7 @@ fn the_sentence_of_an_empty_view_is_read() {
 }
 
 /// A fact of the report has its label for a screen reader, not its value
-/// alone. Review finding 409.
+/// alone, and so have the licence and the fonts in About. Review finding 409.
 #[test]
 fn a_fact_of_the_report_is_read_with_its_label() {
     let mut h = small_project(1500.0, 950.0);
@@ -425,6 +425,11 @@ fn a_fact_of_the_report_is_read_with_its_label() {
     assert!(!facts.is_empty());
     for (label, _) in facts {
         assert!(read_where_painted(&h, report, &label), "{label}");
+    }
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::About { licence: false });
+    h.run_steps(4);
+    for (name, value) in [("dialogs-licence", env!("CARGO_PKG_LICENSE")), ("dialogs-fonts", crate::i18n::s("dialogs-fonts-b612"))] {
+        assert_eq!(h.get_by_role_and_label(Role::Label, value).accesskit_node().label().as_deref(), Some(crate::i18n::s(name)));
     }
 }
 
