@@ -187,9 +187,6 @@ plots-search-stopped-after-fits = The search stopped after { $count ->
 plots-search-stopped-after = The search stopped after { $fits }.
 plots-search-reason-section-limit = { $count } control points are as many as the points of a section allow.
 plots-search-reason-limit = The next refinement takes more control points than the limit allows ({ $limit }).
-plots-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
-plots-search-reason-no-refinement = No knot span can be refined further.
-plots-search-reason-max-iterations = Within max_iterations.
 
 # Notices of the shown run and their actions.
 plots-fit-again = Fit again

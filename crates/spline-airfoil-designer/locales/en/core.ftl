@@ -277,7 +277,7 @@ core-search-not-reached-rounds = Tolerance not reached within max_iterations.
 core-search-reason-refinement = The next refinement takes more control points than the limit allows ({ $sections }).
 core-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
 core-search-reason-no-refinement = No knot span can be refined further.
-core-search-reason-rounds = Within max_iterations.
+core-search-reason-rounds = The search stopped at its limit of iterations.
 
 ## Project files: places, errors and warnings (project)
 

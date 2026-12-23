@@ -1490,7 +1490,7 @@ pub(crate) mod tests {
                 "The worst knot spans are as narrow as the knot spacing 0.01 allows.",
             ),
             ("Tolerance not reached: no knot span can be refined further.", SearchEnd::NoRefinement, "No knot span can be refined further."),
-            ("Tolerance not reached within max_iterations.", SearchEnd::Rounds, "Within max_iterations."),
+            ("Tolerance not reached within max_iterations.", SearchEnd::Rounds, "The search stopped at its limit of iterations."),
         ];
         for (stored, end, reason) in ends {
             assert_eq!(SearchEnd::parse(stored), Some(end.clone()), "{stored}");
@@ -1504,6 +1504,7 @@ pub(crate) mod tests {
             });
         }
         let german = |end: SearchEnd| with_locale(Locale::De, || end.reason().unwrap());
+        assert_eq!(german(SearchEnd::Rounds), "Die Suche endete an ihrer Obergrenze für Iterationen.");
         assert_eq!(
             german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
             "Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt (Abschnitt 1: 12 von höchstens 10)."

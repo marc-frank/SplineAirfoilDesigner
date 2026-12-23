@@ -303,7 +303,7 @@ core-search-not-reached-rounds = Toleranz innerhalb von max_iterations nicht err
 core-search-reason-refinement = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $sections }).
 core-search-reason-knot-spacing = Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
 core-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.
-core-search-reason-rounds = Toleranz innerhalb von max_iterations nicht erreicht.
+core-search-reason-rounds = Die Suche endete an ihrer Obergrenze für Iterationen.
 
 ## Projektdateien: Stellen, Fehler und Warnungen (project)
 
