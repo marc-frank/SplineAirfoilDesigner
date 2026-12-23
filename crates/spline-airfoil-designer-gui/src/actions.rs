@@ -24,7 +24,7 @@ use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
 use crate::dialogs::{CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread};
-use crate::i18n::{self, clause, count, tf};
+use crate::i18n::{self, clause, count, followed_by, tf};
 
 /// The sentence after a question of removing or deleting rows.
 fn restore_hint() -> String {
@@ -980,7 +980,7 @@ impl App {
     /// read, with its own corrections checked, joins the project (one it
     /// holds already is not added twice), aligned to its data with `align`,
     /// and the first is shown with its latest fit. "Loaded 3 airfoils,
-    /// aligned, 2 of them corrected | 1 could not be read"; the message log
+    /// aligned, 2 of them corrected. 1 could not be read."; the message log
     /// names each one corrected, and says why of each not read.
     pub fn load_many(&mut self, files: Vec<std::result::Result<ReadReport, Unread>>, align: bool) {
         // The log keeps the latest messages: the errors after the rest.
@@ -1683,27 +1683,27 @@ impl App {
         self.splines_saved(&folder.shown, saved, skipped, failed, left);
     }
 
-    /// Says what was saved: "Saved 12 splines to C:\splines | skipped 3
-    /// already there | cancelled, 40 not saved | 1 failed:
-    /// naca0012.deg5.spline.dat: access is denied", each failure in the
+    /// Says what was saved: "Saved 12 splines to C:\splines. Skipped 3
+    /// already there. Cancelled, 40 not saved. 1 failed:
+    /// naca0012.deg5.spline.dat: access is denied.", each failure in the
     /// message log.
     pub(crate) fn splines_saved(&mut self, folder: &str, saved: usize, skipped: usize, failed: Vec<(String, String)>, cancelled: usize) {
-        // Each part a statement of its own, joined by " | ".
-        let mut parts = vec![tf("actions-splines-saved", &[("count", count(saved)), ("folder", folder.into())])];
+        // Each further part a sentence of its own after the first.
+        let mut said = tf("actions-splines-saved", &[("count", count(saved)), ("folder", folder.into())]);
         if skipped > 0 {
-            parts.push(tf("actions-splines-skipped", &[("count", count(skipped))]));
+            said = followed_by(&said, &tf("actions-splines-skipped", &[("count", count(skipped))]));
         }
         if cancelled > 0 {
-            parts.push(tf("actions-splines-cancelled", &[("count", count(cancelled))]));
+            said = followed_by(&said, &tf("actions-splines-cancelled", &[("count", count(cancelled))]));
         }
         let Some((name, why)) = failed.first() else {
-            return self.set_status(parts.join(" | "));
+            return self.set_status(said);
         };
-        parts.push(tf("actions-splines-failed", &[("count", count(failed.len())), ("name", name.as_str().into()), ("reason", clause(why).into())]));
+        said = followed_by(&said, &tf("actions-splines-failed", &[("count", count(failed.len())), ("name", name.as_str().into()), ("reason", clause(why).into())]));
         for (name, why) in &failed {
             self.log_error(tf("actions-could-not-save", &[("name", name.as_str().into()), ("reason", clause(why).into())]));
         }
-        self.fail_after_logged(parts.join(" | "));
+        self.fail_after_logged(said);
     }
 
     /// File > Export CAD (in Mixing: of the mix).

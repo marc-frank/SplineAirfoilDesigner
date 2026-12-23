@@ -61,10 +61,10 @@ actions-loaded-corrected =
        *[other] davon { $corrected } korrigiert
     }
 # $status: actions-loaded-airfoils oder actions-loaded-corrected.
-actions-loaded-some-unread = { $status } | { $count ->
+actions-loaded-some-unread = { $status }. { $count ->
         [one] { $count } konnte nicht gelesen werden
        *[other] { $count } konnten nicht gelesen werden
-    }
+    }.
 # Der Status nach dem Laden eines Profils: „e387 geladen: 61 Punkte“.
 # $action: loaded, pasted oder created; $corrections: none, read, its,
 # both, all oder some ($made von $all); $placed: none oder aligned;
@@ -144,7 +144,10 @@ actions-aligned = { $to ->
        *[original] Auf Original zurückgesetzt: { $what }
     }
 # $status: actions-aligned; $count: Profile und Läufe ohne Sehne.
-actions-aligned-some = { $status } | { $count } ohne Sehne unverändert
+actions-aligned-some = { $status }. { $count } ohne Sehne { $count ->
+        [one] bleibt
+       *[other] bleiben
+    } unverändert.
 actions-align-none = { $count ->
         [0] Nichts auszurichten
        *[other] Nichts ausgerichtet: { $count } ohne Sehne
@@ -257,14 +260,14 @@ actions-saving-splines = { $count ->
         [one] { $count } Spline wird in { $folder } gespeichert
        *[other] { $count } Splines werden in { $folder } gespeichert
     }
-# Die Teile des Status nach dem Speichern von Splines, mit „ | “ verbunden.
+# Der Status nach dem Speichern von Splines und die Sätze, die ihm folgen.
 actions-splines-saved = { $count ->
         [one] { $count } Spline
        *[other] { $count } Splines
     } in { $folder } gespeichert
-actions-splines-skipped = { $count } bereits vorhandene übersprungen
-actions-splines-cancelled = abgebrochen, { $count } nicht gespeichert
-actions-splines-failed = { $count } fehlgeschlagen: { $name }: { $reason }
+actions-splines-skipped = { $count } bereits vorhandene übersprungen.
+actions-splines-cancelled = Abgebrochen, { $count } nicht gespeichert.
+actions-splines-failed = { $count } fehlgeschlagen: { $name }: { $reason }.
 actions-export-cancelled = Export abgebrochen
 actions-exported = { $path } exportiert
 actions-could-not-export = { $name } konnte nicht exportiert werden: { $reason }
