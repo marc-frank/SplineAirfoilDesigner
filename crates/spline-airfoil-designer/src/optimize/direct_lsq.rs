@@ -74,12 +74,11 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
     let weight = if config.degree >= 2 { FAIRING } else { STRETCHING };
     let settings = ChainOptions { regularization: 0.0, ..varpro::chain_options(chain, options, weight) };
     let result = fit_at_spacing(&chain.sections, &chain.counts(config.num_control_points), config.degree, exponent, &settings)?;
-    let knots = result.knots.clone();
-    let raw = RawResult { section_knots: None, ..varpro::raw(chain, result, 1) };
+    let raw = varpro::raw(chain, result, 1);
     monitor.update(&Update {
         kind: UpdateKind::Evaluation,
         control_points: &raw.section_control_points,
-        knots: &knots,
+        knots: &raw.section_knots,
         degree: raw.degree,
         error: raw.error,
         evaluations: 1,
@@ -134,6 +133,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The result has the knots of the curve it solved for: the open uniform
+    /// ones of each section's count.
+    #[test]
+    fn the_result_holds_its_uniform_knots() {
+        let config = SplineConfig { num_control_points: 12, ..SplineConfig::default() };
+        let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..OptimizationConfig::default() };
+        let airfoil = crate::geometry::AirfoilData::new(naca2412(41), config.split(), "", "", 6).unwrap();
+        let r = crate::optimize::run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
+        assert_eq!(r.section_knots, vec![open_uniform_knots(5, 12).unwrap(); 2]);
+        assert!(r.fit_result(0.0).check().is_ok());
     }
 
     /// With more control points than the points determine (30 to the 21

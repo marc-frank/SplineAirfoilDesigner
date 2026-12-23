@@ -62,12 +62,11 @@ pub struct RawResult {
     /// The degree of its curves: the settings', or, of a fit of a Bezier
     /// tolerance search, one less than its control points.
     pub degree: usize,
-    /// Knots of every section; open uniform when `None`.
-    pub section_knots: Option<Vec<Vec<f64>>>,
+    /// Knots of every section.
+    pub section_knots: Vec<Vec<f64>>,
     /// The error the run is judged by: the RMS error (Direct LSQ: of its
-    /// solve), in chords of the airfoil, as is `rms_error`.
+    /// solve), in chords of the airfoil.
     pub error: f64,
-    pub rms_error: f64,
     pub evaluations: usize,
     pub success: bool,
     /// Stopped part way by its monitor: its curves are its best step's. Of
@@ -86,15 +85,6 @@ pub struct RawResult {
 }
 
 impl RawResult {
-    /// The knot vector of every section: its own, else open uniform (a
-    /// section with no more control points than its degree has none).
-    pub fn knots(&self) -> Result<Vec<Vec<f64>>> {
-        match &self.section_knots {
-            Some(knots) => Ok(knots.clone()),
-            None => crate::models::open_uniform_sections(self.degree, &self.section_control_points),
-        }
-    }
-
     /// Whether what was run was cancelled: this fit, or the tolerance
     /// search it is the result of.
     pub fn cancelled(&self) -> bool {
@@ -103,11 +93,8 @@ impl RawResult {
 
     /// The fit it is as a run keeps it, ended after `elapsed` seconds (one
     /// stopped part way is cancelled, and not converged), without its report.
-    /// A fit without knots of its own (Direct LSQ) gets the open uniform
-    /// ones; a section with no more control points than its degree has
-    /// none, and is no fit to keep.
-    pub fn fit_result(&self, elapsed: f64) -> Result<crate::models::FitResult> {
-        Ok(crate::models::FitResult {
+    pub fn fit_result(&self, elapsed: f64) -> crate::models::FitResult {
+        crate::models::FitResult {
             section_control_points: self.section_control_points.clone(),
             // Its own: a fit of a Bezier search has the degree of its count.
             degree: self.degree,
@@ -116,11 +103,11 @@ impl RawResult {
             elapsed_seconds: elapsed,
             converged: self.success && !self.stopped,
             cancelled: self.stopped,
-            section_knots: self.knots()?,
+            section_knots: self.section_knots.clone(),
             report: None,
-            rms_error: self.rms_error,
+            rms_error: self.error,
             message: self.message.clone(),
-        })
+        }
     }
 
     /// The report of this fit and of each of its earlier fits, in that
@@ -129,11 +116,11 @@ impl RawResult {
     /// as every fit is measured when it is made: a search's many on several
     /// threads ([`crate::batch::on_threads`]), as one takes some tens of
     /// milliseconds and nothing is left to cancel meanwhile.
-    pub fn reports(&self, options: &crate::models::OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<crate::analysis::Report>> {
-        let fits = std::iter::once(self).chain(&self.earlier).map(|r| r.fit_result(0.0)).collect::<Result<Vec<_>>>()?;
-        Ok(crate::batch::on_threads(&fits, 1, |fit| {
+    pub fn reports(&self, options: &crate::models::OptimizationConfig, airfoil: &AirfoilData) -> Vec<crate::analysis::Report> {
+        let fits: Vec<_> = std::iter::once(self).chain(&self.earlier).map(|r| r.fit_result(0.0)).collect();
+        crate::batch::on_threads(&fits, 1, |fit| {
             crate::analysis::fit_report_for(&airfoil.sections, fit, Some(airfoil.outline.precision), options.tolerance, options.tolerance_metric)
-        }))
+        })
     }
 }
 
@@ -697,7 +684,7 @@ pub(crate) mod tests {
         let plain = SplineConfig { split_at_corners: false, ..config.clone() };
         let rounded = run_optimization(&plain, &options, &cut(saratov(), &plain), &mut Unmonitored).unwrap();
         assert_eq!(counts(&rounded), [8, 8]);
-        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.2 * r.rms_error, "{} {}", rounded.rms_error, r.rms_error);
+        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.error > 1.2 * r.error, "{} {}", rounded.error, r.error);
         // Direct LSQ: the same junctions, parametric. Its curve is free to
         // break at the ridge (how far, its fixed parameters leave open on
         // so few points) and is nearer the points for it.
@@ -709,7 +696,7 @@ pub(crate) mod tests {
         assert_eq!(counts(&d), [8, 8, 6]);
         assert!(breaks[0] < 1e-6 && breaks[1] > 10.0, "{breaks:?}");
         let rounded = run_optimization(&plain, &lsq, &cut(saratov(), &plain), &mut Unmonitored).unwrap();
-        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.5 * d.rms_error, "{} {}", rounded.rms_error, d.rms_error);
+        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.error > 1.5 * d.error, "{} {}", rounded.error, d.error);
         // The continuity of each junction of the layout stays its own: with
         // four sections the third junction is the ridge.
         let four = SplineConfig { num_sections: 4, junction_continuity: vec![Junction::G2, Junction::G3, Junction::G1], ..config.clone() };
@@ -827,7 +814,7 @@ pub(crate) mod tests {
             let middle = bspline_varpro::diagnostics::distance_to_curves(&face[1..2], std::slice::from_ref(&curve))[0];
             let bound = if optimizer == OptimizerType::VarPro && smoothing_weight > 0.0 { 1e-4 } else { 2e-6 };
             assert!(middle < bound, "{optimizer} {smoothing_weight}: {middle}");
-            assert!(r.rms_error.is_finite() && r.rms_error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.rms_error);
+            assert!(r.error.is_finite() && r.error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.error);
             // The sections meet at a corner, never folded back onto each other.
             let breaks = tangent_breaks(&r.section_control_points);
             assert!(breaks.iter().all(|b| (60.0..100.0).contains(b)), "{optimizer} {smoothing_weight}: {breaks:?}");
@@ -914,7 +901,7 @@ pub(crate) mod tests {
                 let n = fit.degree + 1;
                 assert_eq!(counts(fit), [n, n], "degree {}", fit.degree);
                 // Bezier: the knots of an open curve without a span between.
-                let knots = fit.section_knots.as_ref().unwrap();
+                let knots = &fit.section_knots;
                 assert!(knots.iter().all(|k| k.len() == 2 * n && k[..n].iter().all(|v| *v == 0.0) && k[n..].iter().all(|v| *v == 1.0)), "{knots:?}");
                 let single = run_optimization(&bezier(fit.degree), &fixed, &airfoil, &mut Unmonitored).unwrap();
                 assert_eq!((single.degree, &single.section_control_points), (fit.degree, &fit.section_control_points));
@@ -930,7 +917,7 @@ pub(crate) mod tests {
             let curves: Vec<crate::BSpline> = r
                 .section_control_points
                 .iter()
-                .zip(r.section_knots.as_ref().unwrap())
+                .zip(&r.section_knots)
                 .map(|(c, k)| crate::BSpline { degree: r.degree, knots: k.clone(), control_points: c.clone() })
                 .collect();
             bspline_varpro::diagnostics::distance_to_curves(&airfoil.outline.coordinates, &curves).into_iter().fold(0.0, f64::max)
@@ -973,7 +960,7 @@ pub(crate) mod tests {
         points.extend((1..=20).map(|i| Vec2::new(r6(i as f64 / 20.0), 0.0)));
         let config = SplineConfig::default();
         let airfoil = cut(points, &config);
-        let fit = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+        let fit = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap().fit_result(0.0);
         let measure = || crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.outline.precision), None);
         let report = measure();
         // The shortest of three, as another program can hold one up.
@@ -1001,7 +988,7 @@ pub(crate) mod tests {
             let airfoil = cut(parsed.coords.clone(), &config);
             let raw = run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap();
             assert!(raw.success, "{}", raw.message);
-            let fit = raw.fit_result(0.0).unwrap();
+            let fit = raw.fit_result(0.0);
             let curves = fit.curves();
             let nose = curves[1].start();
             // The tangent where a curve is 1e-6 from the junction, bisected.
@@ -1039,7 +1026,7 @@ pub(crate) mod tests {
             let config = SplineConfig { num_sections, num_control_points, ..Default::default() };
             let airfoil = cut(parsed.coords.clone(), &config);
             let options = OptimizationConfig { smoothing_weight, ..Default::default() };
-            let fit = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+            let fit = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0);
             let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.outline.precision), None);
             assert!(report.rms_deviation <= fit.rms_error * (1.0 + 1e-6), "{file}: {:e} beside {:e}", report.rms_deviation, fit.rms_error);
             let dense: Vec<Vec2> = fit.curves().iter().flat_map(|c| (0..=200_000).map(|k| c.point(k as f64 / 200_000.0)).collect::<Vec<_>>()).collect();
@@ -1068,7 +1055,7 @@ pub(crate) mod tests {
         let fixed = OptimizationConfig::default();
         let raw = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap();
         assert!(raw.success, "{}", raw.message);
-        let fit = raw.fit_result(0.0).unwrap();
+        let fit = raw.fit_result(0.0);
         let curves = fit.curves();
         let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.outline.precision), None);
         let (point, back) = crate::analysis::run_back(&airfoil.outline.coordinates, &curves).expect("it runs back");
@@ -1098,14 +1085,14 @@ pub(crate) mod tests {
             let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
             let outcome = found.search.clone().unwrap();
             let counts: Vec<usize> = found.earlier.iter().map(|f| f.section_control_points[0].len()).collect();
-            let ended = crate::analysis::run_back(&airfoil.outline.coordinates, &found.fit_result(0.0).unwrap().curves());
+            let ended = crate::analysis::run_back(&airfoil.outline.coordinates, &found.fit_result(0.0).curves());
             assert!(outcome.count != 10 && counts.first() == Some(&10), "{factor}: {} {counts:?}", outcome.message);
             assert!(!outcome.met || ended.is_none_or(|(_, back)| back <= tolerance), "{factor}: {ended:?}");
             assert!(outcome.met && outcome.count == ends_on, "{factor}: {} {}", outcome.count, outcome.message);
         }
         // NACA 2412, the same settings: no fold.
         let naca = naca2412();
-        let plain = run_optimization(&config, &fixed, &naca, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+        let plain = run_optimization(&config, &fixed, &naca, &mut Unmonitored).unwrap().fit_result(0.0);
         assert_eq!(crate::analysis::run_back(&naca.outline.coordinates, &plain.curves()), None);
     }
 
@@ -1129,14 +1116,14 @@ pub(crate) mod tests {
             let config = SplineConfig::default();
             let airfoil = cut(parsed.coords.clone(), &config);
             let fixed = OptimizationConfig::default();
-            let fit = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+            let fit = run_optimization(&config, &fixed, &airfoil, &mut Unmonitored).unwrap().fit_result(0.0);
             assert_eq!(crate::analysis::run_back(&airfoil.outline.coordinates, &fit.curves()), None, "{file}");
             let report = crate::analysis::fit_report(&airfoil.sections, &fit, Some(airfoil.outline.precision), None);
             let search = OptimizationConfig { tolerance: Some(2.0 * report.max_deviation), ..fixed.clone() };
             let found = run_optimization(&config, &search, &airfoil, &mut Unmonitored).unwrap();
             let outcome = found.search.clone().unwrap();
             for one in found.earlier.iter().chain([&found]) {
-                let curves = one.fit_result(0.0).unwrap().curves();
+                let curves = one.fit_result(0.0).curves();
                 assert_eq!(crate::analysis::run_back(&airfoil.outline.coordinates, &curves), None, "{file}");
             }
             assert!(outcome.met && outcome.count == count, "{file}: {} {}", outcome.count, outcome.message);
@@ -1204,9 +1191,9 @@ pub(crate) mod tests {
             elapsed_seconds: 0.0,
             converged: true,
             cancelled: false,
-            section_knots: r.knots().unwrap(),
+            section_knots: r.section_knots.clone(),
             report: None,
-            rms_error: r.rms_error,
+            rms_error: r.error,
             message: r.message.clone(),
         };
         let report = crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(6), Some(2e-5), ToleranceMetric::RmsDeviation);
@@ -1223,7 +1210,7 @@ pub(crate) mod tests {
         let (upper, lower) = (&r.section_control_points[0], &r.section_control_points[1]);
         let mirror = |p: &Vec2| Vec2::new(p.x, -p.y);
         let points = upper.iter().zip(lower.iter().rev()).map(|(a, b)| (a - mirror(b)).norm()).fold(0.0, f64::max);
-        let knots = r.knots().unwrap();
+        let knots = &r.section_knots;
         let curve = |s: usize| crate::BSpline { degree, knots: knots[s].clone(), control_points: r.section_control_points[s].clone() };
         let (a, b) = (curve(0), curve(1));
         let samples = 400;
@@ -1288,7 +1275,7 @@ pub(crate) mod tests {
         assert_eq!((chain.sections[0].last(), chain.sections[1].first()), (Some(&point), Some(&point)));
         assert_eq!((chain.own.len(), chain.own.iter().filter(|own| !**own).count()), (161, 1));
         let largest = |r: &RawResult| {
-            let knots = r.knots().unwrap();
+            let knots = &r.section_knots;
             let curves: Vec<crate::BSpline> =
                 (0..2).map(|s| crate::BSpline { degree: config.degree, knots: knots[s].clone(), control_points: r.section_control_points[s].clone() }).collect();
             bspline_varpro::diagnostics::distance_to_curves(&without, &curves)
@@ -1310,8 +1297,8 @@ pub(crate) mod tests {
             // RMS distance from them.
             let deviations = largest(&forward);
             let distance = (deviations.iter().map(|d| d * d).sum::<f64>() / deviations.len() as f64).sqrt();
-            assert!(forward.rms_error >= distance && forward.rms_error < 1.5 * distance, "{} {distance}", forward.rms_error);
-            assert!(close(forward.rms_error, rms) && close(deviations.iter().copied().fold(0.0, f64::max), max), "{fitted}: {} {deviations:?}", forward.rms_error);
+            assert!(forward.error >= distance && forward.error < 1.5 * distance, "{} {distance}", forward.error);
+            assert!(close(forward.error, rms) && close(deviations.iter().copied().fold(0.0, f64::max), max), "{fitted}: {} {deviations:?}", forward.error);
         }
         // The inserted point holds a fitted junction on the axis where,
         // without a point there, the order of the points would pick an
@@ -1362,7 +1349,7 @@ pub(crate) mod tests {
         for (airfoil, options) in [(&tied, &fitted), (&short, &OptimizationConfig::default()), (&short, &search)] {
             let mut errors = Errors(vec![]);
             let r = run_optimization(&config, options, airfoil, &mut errors).unwrap();
-            assert!(errors.0.contains(&r.rms_error), "{} not among {:?}", r.rms_error, &errors.0[errors.0.len().saturating_sub(5)..]);
+            assert!(errors.0.contains(&r.error), "{} not among {:?}", r.error, &errors.0[errors.0.len().saturating_sub(5)..]);
         }
     }
 
@@ -1401,7 +1388,7 @@ pub(crate) mod tests {
         let search = OptimizationConfig { tolerance: Some(2e-6), ..Default::default() };
         let fitted = |airfoil: &AirfoilData, options: &OptimizationConfig| {
             let raw = run_optimization(&config, options, airfoil, &mut Unmonitored).unwrap();
-            let reports = raw.reports(options, airfoil).unwrap();
+            let reports = raw.reports(options, airfoil);
             (raw, reports)
         };
         let near = |a: f64, b: f64, what: &str| assert!((a - b).abs() <= 1e-6 * a.abs().max(b.abs()), "{what}: {a} {b}");

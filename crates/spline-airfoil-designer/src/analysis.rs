@@ -844,7 +844,6 @@ mod tests {
     use crate::optimize::{run_optimization, RawResult, Unmonitored};
 
     fn to_fit(raw: RawResult, degree: usize) -> FitResult {
-        let section_knots = raw.knots().unwrap();
         FitResult {
             section_control_points: raw.section_control_points,
             degree,
@@ -853,9 +852,9 @@ mod tests {
             elapsed_seconds: 0.0,
             converged: raw.success,
             cancelled: false,
-            section_knots,
+            section_knots: raw.section_knots,
             report: None,
-            rms_error: raw.rms_error,
+            rms_error: raw.error,
             message: raw.message,
         }
     }

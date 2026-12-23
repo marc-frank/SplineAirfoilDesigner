@@ -432,7 +432,7 @@ mod tests {
         let data = AirfoilData::new(points, 2, "", code, 6).unwrap();
         let config = SplineConfig { degree: 5, num_control_points: count, continuity: Junction::G3, ..SplineConfig::default() };
         let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
-        run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
+        run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0)
     }
 
     fn sources(weights: &[f64]) -> Vec<MixSource> {
@@ -535,7 +535,7 @@ mod tests {
             let config = SplineConfig { num_sections: sections, continuity: Junction { geometric, ..Junction::C3 }, ..SplineConfig::default() };
             let data = AirfoilData::new(points, config.split(), "", code, 16).unwrap();
             let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
-            run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap()
+            run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0)
         };
         for sections in [2, 4] {
             let (a, mut b) = (fitted("2412", sections, false, KnotPlacement::Uniform), fitted("6418", sections, false, KnotPlacement::Free));
@@ -581,7 +581,7 @@ mod tests {
             }
             let config = SplineConfig { num_sections: sections, num_control_points: 7, continuity: Junction::C3, split_at_corners: true, ..SplineConfig::default() };
             let data = AirfoilData::new(points, config.split(), "", "wedge", 16).unwrap();
-            let result = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+            let result = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0);
             Run { cut: Some(data.cut.clone()), result, spline_config: config, ..crate::project::model::tests::run(1, AirfoilKey(1)) }
         };
         let store = |parts: &[(&Run, f64)]| {

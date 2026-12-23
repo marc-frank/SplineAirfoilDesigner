@@ -497,9 +497,7 @@ pub struct FitResult {
     pub elapsed_seconds: f64,
     pub converged: bool,
     pub cancelled: bool,
-    /// The knot vector of every section, always given: a fit without knots
-    /// of its own (Direct LSQ) has them open uniform
-    /// ([`open_uniform_sections`]).
+    /// The knot vector of every section, always given.
     pub section_knots: Vec<Vec<f64>>,
     pub report: Option<Report>,
     /// The RMS distance of the data to the curve. Of most fits the final

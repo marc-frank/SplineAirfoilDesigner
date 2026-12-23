@@ -374,7 +374,7 @@ impl FitJob {
 fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, mut monitor: Progress) -> Result<Outcome> {
     let start = Instant::now();
     let raw = run_optimization(&config, &options, &airfoil, &mut monitor)?;
-    outcome(&options, &airfoil, raw, None, start.elapsed().as_secs_f64())
+    Ok(outcome(&options, &airfoil, raw, None, start.elapsed().as_secs_f64()))
 }
 
 /// A finished fit with its report (and its earlier fits' reports): those
@@ -382,20 +382,20 @@ fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData,
 /// fit and each earlier fit), else measured here ([`RawResult::reports`]).
 /// What a report echoes of the fit and its settings is filled here
 /// ([`spline_airfoil_designer::analysis::Report::echo`]).
-fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, measured: Option<Vec<Report>>, elapsed: f64) -> Result<Outcome> {
-    let measured = measured.filter(|m| m.len() == 1 + raw.earlier.len()).map_or_else(|| raw.reports(options, airfoil), Ok)?;
+fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, measured: Option<Vec<Report>>, elapsed: f64) -> Outcome {
+    let measured = measured.filter(|m| m.len() == 1 + raw.earlier.len()).unwrap_or_else(|| raw.reports(options, airfoil));
     let mut measured = measured.into_iter();
-    let mut fit_of = |r: &RawResult, elapsed: f64| -> Result<FitResult> {
-        let mut fit = r.fit_result(elapsed)?;
+    let mut fit_of = |r: &RawResult, elapsed: f64| {
+        let mut fit = r.fit_result(elapsed);
         let mut report = measured.next().expect("a report for each fit");
         report.echo(&fit, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, options.tolerance, options.tolerance_metric);
         fit.report = Some(report);
-        Ok(fit)
+        fit
     };
-    let fit = fit_of(&raw, elapsed)?;
-    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0))).collect::<Result<_>>()?;
+    let fit = fit_of(&raw, elapsed);
+    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0))).collect();
     let cancelled = raw.cancelled();
-    Ok(Outcome { raw, fit, earlier, cancelled, elapsed })
+    Outcome { raw, fit, earlier, cancelled, elapsed }
 }
 
 /// What a fit the browser's window ended mid-way keeps of what its worker
@@ -415,9 +415,8 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
     let step = arrived.best_step().map(|u| RawResult {
         section_control_points: u.control_points.clone(),
         degree: u.degree,
-        section_knots: Some(u.knots.clone()),
+        section_knots: u.knots.clone(),
         error: u.error,
-        rms_error: u.error,
         evaluations: arrived.evaluations(),
         success: false,
         stopped: true,
@@ -429,11 +428,11 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         search: None,
     });
     let Some(tolerance) = options.tolerance.filter(|_| options.optimizer == OptimizerType::VarPro) else {
-        return outcome(options, airfoil, step.ok_or_else(before_first_step)?, None, elapsed);
+        return Ok(outcome(options, airfoil, step.ok_or_else(before_first_step)?, None, elapsed));
     };
     let partial = match step {
         Some(raw) if arrived.finished().is_empty() => {
-            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed)?, Some(airfoil.outline.precision), options.tolerance, options.tolerance_metric);
+            let report = fit_report_for(&airfoil.sections, &raw.fit_result(elapsed), Some(airfoil.outline.precision), options.tolerance, options.tolerance_metric);
             let deviation = match options.tolerance_metric {
                 ToleranceMetric::MaxDeviation => report.max_deviation,
                 ToleranceMetric::RmsDeviation => report.rms_deviation,
@@ -445,7 +444,7 @@ pub(crate) fn cut_short(options: &OptimizationConfig, airfoil: &AirfoilData, arr
         _ => None,
     };
     let raw = stopped_search(arrived.finished().to_vec(), partial, tolerance, arrived.evaluations(), elapsed).ok_or_else(before_first_step)?;
-    outcome(options, airfoil, raw, None, elapsed)
+    Ok(outcome(options, airfoil, raw, None, elapsed))
 }
 
 /// The browser's fit: a web worker and what it sent so far.
@@ -649,7 +648,7 @@ mod browser {
                         let elapsed = s.monitor.start.elapsed().as_secs_f64();
                         let done = result
                             .map_err(spline_airfoil_designer::Error::new)
-                            .and_then(|f| outcome(&s.options, &s.airfoil, f.raw, Some(f.reports), elapsed));
+                            .map(|f| outcome(&s.options, &s.airfoil, f.raw, Some(f.reports), elapsed));
                         s.done = Some(done);
                         answered = true;
                     }
