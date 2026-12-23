@@ -229,11 +229,6 @@ fn write_derivatives<T: Real>(knots: &[T], degree: usize, span: usize, u: T, ord
     }
 }
 
-/// Dense matrix of the `order`-th derivatives: `N[i, j] = B_j^(order)(clip(u_i, 0, 1))`.
-pub fn basis_matrix(u: &[f64], knots: &[f64], degree: usize, order: usize) -> DMatrix<f64> {
-    SparseRows::new(u, &[knots.to_vec()], &[0, num_control_points(knots, degree)], degree, order, |v| (0, v)).to_dense()
-}
-
 /// A basis matrix stored by rows: each row has its `p + 1` possibly nonzero
 /// entries starting at a column.
 #[derive(Debug, Clone)]
@@ -284,17 +279,6 @@ impl SparseRows {
     /// Start column and values of row `i`.
     pub fn row(&self, i: usize) -> (usize, &[f64]) {
         (self.starts[i], &self.values[i * self.width..(i + 1) * self.width])
-    }
-
-    pub fn to_dense(&self) -> DMatrix<f64> {
-        let mut m = DMatrix::zeros(self.nrows(), self.columns);
-        for i in 0..self.nrows() {
-            let (start, values) = self.row(i);
-            for (c, v) in values.iter().enumerate() {
-                m[(i, start + c)] = *v;
-            }
-        }
-        m
     }
 
     /// `N X`.
@@ -483,6 +467,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The `order`-th derivatives of the basis at `u`, a row a parameter.
+    fn basis_matrix(u: &[f64], knots: &[f64], degree: usize, order: usize) -> DMatrix<f64> {
+        let rows = SparseRows::new(u, &[knots.to_vec()], &[0, num_control_points(knots, degree)], degree, order, |v| (0, v));
+        rows.mul(&DMatrix::identity(rows.ncols(), rows.ncols()))
     }
 
     #[test]
