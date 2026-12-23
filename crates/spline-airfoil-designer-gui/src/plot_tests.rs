@@ -8,7 +8,7 @@ use crate::explorer::Row;
 use crate::theme::size;
 use crate::mixing_tests::{texts_in, tooltips_at};
 use crate::test_support::{leaves, painted_text_shapes, text_rect, wheel_event_holding};
-use crate::ui_tests::{click_at, double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
+use crate::ui_tests::{click_at, double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts, tap};
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -1021,8 +1021,8 @@ fn the_left_axes_of_the_profile_and_the_trace_are_one_line() {
 
 /// The compared runs' lines in the trace have no labels, which stood on the
 /// lines: the one under the pointer says whose it is, as on the profile, its
-/// row in the log is lit, and a click there shows that run and pins no
-/// point. Review finding 321.
+/// row in the log is lit, and a click or a tap there shows that run and pins
+/// no point. Review finding 321.
 #[test]
 fn a_compared_line_in_the_trace_is_named_under_the_pointer() {
     let mut h = small_project(1500.0, 950.0);
@@ -1061,6 +1061,13 @@ fn a_compared_line_in_the_trace_is_named_under_the_pointer() {
     click_at(&mut h, met[1].1.x, met[1].1.y);
     assert_eq!(h.state().shown_run(), Some(3));
     assert_eq!(h.state().probe.pinned(), None, "the click showed the run, it pinned no point");
+    // A tap, whose release takes the pointer away, does the same.
+    let first = h.state().comparing.rows.iter().position(|(r, _)| *r == Row::Run(1)).expect("run 1 is compared now");
+    h.state_mut().show_compared(first);
+    h.run_steps(4);
+    assert_eq!(h.state().shown_run(), Some(1));
+    tap(&mut h, met[1].1);
+    assert_eq!((h.state().shown_run(), h.state().probe.pinned()), (Some(3), None), "the tap");
 }
 
 /// Zoomed in as far as it goes, the trace stays where it is however far the

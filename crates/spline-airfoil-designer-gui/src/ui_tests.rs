@@ -16666,7 +16666,7 @@ fn a_point_picked_with_the_report_folded_can_be_copied() {
 
 /// A finger's tap at `pos`: its release also removes the pointer, in the
 /// same frame.
-fn tap(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+pub(crate) fn tap(h: &mut Harness<'static, App>, pos: egui::Pos2) {
     for pressed in [true, false] {
         let events = &mut h.input_mut().events;
         events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });

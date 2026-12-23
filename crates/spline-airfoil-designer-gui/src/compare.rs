@@ -248,8 +248,9 @@ impl App {
         self.set_status(i18n::s("actions-stopped-comparing"));
     }
 
-    /// A click on a compared run's line on the profile: that run is shown;
-    /// the selection stays, so the one shown before is compared now.
+    /// A click on a compared run's line, on the profile or in the trace: that
+    /// run is shown; the selection stays, so the one shown before is compared
+    /// now.
     pub(crate) fn show_compared(&mut self, k: usize) {
         let Some(&(row, _)) = self.comparing.rows.get(k) else { return };
         if self.fitting() {
