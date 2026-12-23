@@ -26,7 +26,7 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 
 - **Messy airfoil files handled cleanly** — reads Selig and Lednicer files, previews corrections (duplicate points, repeated outlines, stray or mistyped points) before loading, and preserves original units, position and tilt.
 - **Minimal control points for your tolerance** — fits by variable projection with Levenberg-Marquardt (`VarPro LM`) or direct least squares, either to a target tolerance or a fixed control-point count, with uniform or free knots.
-- **Controlled junction continuity** — joins sections with G0–G3 or C0–C3 continuity, and automatically places G0 at sharp corners such as a blunt or cut-off nose.
+- **Controlled junction continuity** — joins sections with G0–G3 or C0–C3 continuity, and with G0 where a junction sits on a sharp corner of the data, such as a sharp nose.
 - **Fairness and deviation inspection** — curvature comb, curvature extrema and inflections, and an unrolled deviation and curvature trace linked to the profile and Points table.
 - **Multi-airfoil projects and sweeps** — keeps every fit as a run in a `.splineairfoil` project, runs parameter sweeps and batch fits across airfoils, and compares runs in a filterable table or chart.
 - **Exact CAD export** — writes B-spline curves (not polylines) to STEP AP214, IGES 5.3 and DXF R2000, per section or merged into one curve.
