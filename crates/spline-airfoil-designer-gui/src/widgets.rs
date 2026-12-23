@@ -735,6 +735,27 @@ pub fn clearable_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut Strin
     field_body(ui, p, id_salt, text, width, hint, true)
 }
 
+/// What marks the id of a text field, which a number field is not.
+const TEXT_FIELD: &str = "text field";
+
+/// Whether a text field has the keys, not a number field: undo and redo
+/// there step through its text.
+pub fn text_field_has_keys(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused()).is_some_and(|id| ctx.data(|d| d.get_temp::<()>(id.with(TEXT_FIELD))).is_some())
+}
+
+/// Begins the text undo of the field `response` anew where it just got the
+/// keys: what was in it before is not its to take back.
+pub fn undo_from_here(ui: &Ui, response: &Response) {
+    if !response.gained_focus() {
+        return;
+    }
+    if let Some(mut state) = TextEdit::load_state(ui.ctx(), response.id) {
+        state.clear_undoer();
+        state.store(ui.ctx(), response.id);
+    }
+}
+
 /// The frame of a text or number field: the field fill, a rule on three
 /// sides and an edge at the bottom (3:1 on the frame), the edge all round
 /// under the pointer or with the keys. No focus ring: the caret and the
@@ -809,6 +830,7 @@ fn field_body(
         .desired_width(edit_rect.width() - 2.0 * padding)
         .min_size(edit_rect.size());
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
+    ui.data_mut(|d| d.insert_temp(response.id.with(TEXT_FIELD), ()));
     // Named by its hint for a screen reader; without one, by its tooltip.
     if !hint.is_empty() {
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(hint));

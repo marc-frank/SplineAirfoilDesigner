@@ -2330,6 +2330,9 @@ impl App {
             info
         });
         let typing = field.has_focus();
+        // Undo in the field takes back what is typed from here on; the names
+        // before are steps of the mix's history, and of other mixes'.
+        widgets::undo_from_here(ui, &field);
         field.on_hover_text(&tip);
         if name != self.mix.name {
             self.mix.name = one_line(&name);
