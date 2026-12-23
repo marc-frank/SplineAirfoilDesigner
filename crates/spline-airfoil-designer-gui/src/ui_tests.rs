@@ -6174,7 +6174,7 @@ fn an_airfoil_loads_whatever_sections_is() {
 #[test]
 fn a_folder_of_airfoils_opens_in_the_load_window() {
     use egui_kittest::kittest::Queryable;
-    let (dir, _) = airfoil_folder();
+    let (dir, [_, b, _]) = airfoil_folder();
     let mut h = harness();
     h.run_steps(2);
     // The File menu has it under Open.
@@ -6207,6 +6207,12 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
         let said: Vec<&str> = h.state().messages.shown(false).map(|m| m.text.as_str()).filter(|t| t.starts_with("Loaded b")).collect();
         assert_eq!(said, vec!["Loaded b with its correction: 81 points"; time]);
     }
+    // The point b.dat holds twice is in its airfoil once.
+    let read = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(b).unwrap(), None).unwrap().read_points;
+    let doubled = |points: &[spline_airfoil_designer::Vec2]| points.windows(2).filter(|w| w[0] == w[1]).count();
+    let stored = &h.state().projects.airfoils()[1].outline.coordinates;
+    assert_eq!((read.len(), doubled(&read)), (82, 1), "the file");
+    assert_eq!((stored.len(), doubled(stored)), (81, 0), "the airfoil");
     // No airfoils in a folder; one alone opens as one file.
     let empty = tempfile::tempdir().unwrap();
     std::fs::write(empty.path().join("notes.txt"), "notes").unwrap();
