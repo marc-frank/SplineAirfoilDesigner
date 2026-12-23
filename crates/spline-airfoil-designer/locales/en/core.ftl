@@ -250,10 +250,7 @@ core-search-reason-fits = The search stopped after { $fits ->
 }.
 core-search-reason-limit = { $limit } control points are as many as the points of a section allow.
 # What stopped the fitting library's own tolerance search (projects of the
-# Python application hold it). $sections lists each section held back, as
-# core-search-section-held says it, joined by "; ".
-core-search-section-held = section { $section }: { $count } of at most { $limit }
-core-search-reason-refinement = The next refinement takes more control points than the limit allows ({ $sections }).
+# Python application hold it).
 core-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
 core-search-reason-no-refinement = No knot span can be refined further.
 core-search-reason-rounds = The search stopped at its limit of iterations.

@@ -14,7 +14,7 @@ use bspline_varpro::chain::chain_data;
 use bspline_varpro::diagnostics::distance_to_curves;
 use bspline_varpro::{BSpline, ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress};
 
-use super::{closest, ended_search, stopped_search, Chain, Monitor, RawResult, SearchEnd, SearchFit, Update, UpdateKind};
+use super::{closest, ended_search, stopped_search, Chain, ClosestFit, Monitor, RawResult, SearchEnd, SearchFit, Update, UpdateKind};
 use crate::geometry::AirfoilData;
 use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result};
@@ -300,13 +300,12 @@ fn search_counts(
             let counts: Vec<usize> = f.fit.raw.section_control_points.iter().map(Vec::len).collect();
             let back = (f.fit.run_back > f.fit.deviation).then(|| crate::formatting::number(f.fit.run_back, ".2e"));
             let x = if back.is_some() { f.back_at } else { f.worst };
-            (crate::formatting::section_counts(&counts), format!("{x:.3}"), back)
+            Some(ClosestFit { counts: crate::formatting::section_counts(&counts), x: format!("{x:.3}"), back })
         };
         for count in start + 1..=limit {
             if fits.len() >= MAX_FITS {
                 let index = closest(fits.iter().map(|f| &f.fit));
-                let (counts, x, back) = near(&fits[index]);
-                break 'search (index, false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x, back });
+                break 'search (index, false, SearchEnd::FitsUsed { fits: MAX_FITS, closest: near(&fits[index]) });
             }
             let fit = one(count, relay)?;
             let (met, stopped_here) = (fit.fit.meets(tolerance), fit.stopped);
@@ -319,8 +318,7 @@ fn search_counts(
             }
         }
         let index = closest(fits.iter().map(|f| &f.fit));
-        let (counts, x, back) = near(&fits[index]);
-        (index, false, SearchEnd::AtLimit { limit, counts, x, back })
+        (index, false, SearchEnd::AtLimit { limit, closest: near(&fits[index]) })
     };
     let fits = fits.into_iter().map(|f| f.fit).collect();
     Ok(ended_search(fits, chosen, met, end.stored(), relay.evaluations, began.elapsed().as_secs_f64()))
@@ -433,7 +431,7 @@ mod tests {
     /// the closest of them, and says by what and where that one misses.
     #[test]
     fn a_search_ends_after_200_fits() {
-        let used = |counts: &str, x: &str, back: Option<&str>| SearchEnd::FitsUsed { fits: 200, counts: counts.into(), x: x.into(), back: back.map(str::to_string) };
+        let used = |counts: &str, x: &str, back: Option<&str>| SearchEnd::FitsUsed { fits: 200, closest: Some(ClosestFit { counts: counts.into(), x: x.into(), back: back.map(str::to_string) }) };
         let (result, outcome, tried) = searched(4, |count| made(count, if count == 57 { 2e-3 } else { 5e-3 }, 0.0));
         assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used("57", "0.250", None)));
         assert!(!result.stopped && tried == (10..=209).collect::<Vec<_>>());

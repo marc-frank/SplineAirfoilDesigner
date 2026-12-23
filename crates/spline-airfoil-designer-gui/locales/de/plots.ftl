@@ -184,16 +184,6 @@ plots-chord-off =
 # Das Meldungsprotokoll nach „An Kurve ausrichten“.
 plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt und { $length } lang).
 
-# Was eine Toleranzsuche beendet hat, aus ihrer gespeicherten (englischen) Meldung.
-plots-search-stopped-after-fits =
-    { $count ->
-        [one] Die Suche endete nach { $count } Anpassung.
-       *[other] Die Suche endete nach { $count } Anpassungen.
-    }
-plots-search-stopped-after = Die Suche endete nach { $fits }.
-plots-search-reason-section-limit = Die Punkte eines Abschnitts lassen höchstens { $count } Kontrollpunkte zu.
-plots-search-reason-limit = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $limit }).
-
 # Hinweise zum angezeigten Lauf und ihre Aktionen.
 plots-fit-again = Erneut anpassen
 plots-notice-cancelled = „Erneut anpassen“ startet die Anpassung mit diesen Einstellungen von vorn.

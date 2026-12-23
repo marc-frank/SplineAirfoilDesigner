@@ -227,6 +227,20 @@ pub struct SearchOutcome {
     pub seconds: f64,
 }
 
+/// The closest fit of a search that met no tolerance, as its message says
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosestFit {
+    /// Its control points per section ("13, 12").
+    pub counts: String,
+    /// Where it misses (x/c, three decimals): where it is farthest from the
+    /// data, or, with `back`, where it runs back on itself.
+    pub x: String,
+    /// How far it runs back on itself (in chords), where that is more than
+    /// the tolerance and its deviation.
+    pub back: Option<String>,
+}
+
 /// Why a tolerance search ended: what its message ([`SearchOutcome::message`])
 /// says. The message is stored in English ([`SearchEnd::stored`]), as a
 /// project file keeps it; the window reads it back ([`SearchEnd::parse`])
@@ -238,22 +252,14 @@ pub enum SearchEnd {
     Stopped,
     /// A fit met the tolerance, written as the message writes it.
     Within { tolerance: String },
-    /// The search ran its most fits (`fits`) without meeting it; the
-    /// closest fit had `counts` control points per section ("13, 12") and
-    /// was farthest from the data near `x` (x/c, three decimals), or, where
-    /// `back` holds how far (in chords, as the message writes it), ran
-    /// back on itself by more than the tolerance and its deviation there.
-    FitsUsed { fits: usize, counts: String, x: String, back: Option<String> },
+    /// The search ran its most fits (`fits`) without meeting it.
+    FitsUsed { fits: usize, closest: Option<ClosestFit> },
     /// The search reached `limit` control points, as many as the points of
-    /// a section allow, without meeting it; the closest fit as above.
-    AtLimit { limit: usize, counts: String, x: String, back: Option<String> },
-    /// The fitting library's search (`bspline_varpro::fit_to_tolerance`,
-    /// as projects of the Python application hold it): the next refinement
-    /// takes more control points than the limit allows, in each section
-    /// held back (section from 1, the count it would take, the limit).
-    Refinement { sections: Vec<(usize, usize, usize)> },
-    /// The library's search: free knots crowd down to the knot spacing,
-    /// written as the message writes it.
+    /// a section allow, without meeting it.
+    AtLimit { limit: usize, closest: Option<ClosestFit> },
+    /// The fitting library's search (`bspline_varpro::fit_to_tolerance`, as
+    /// projects of the Python application hold it): free knots crowd down
+    /// to the knot spacing, written as the message writes it.
     KnotSpacing { spacing: String },
     /// The library's search: no knot span can be refined further.
     NoRefinement,
@@ -262,33 +268,20 @@ pub enum SearchEnd {
 }
 
 impl SearchEnd {
-    /// The sections a refinement is held back in, in the active language:
-    /// "section 1: 12 of at most 10; section 2: 11 of at most 10".
-    fn held(sections: &[(usize, usize, usize)]) -> String {
-        let whole = |n: usize| crate::formatting::whole(n as u64);
-        let held = sections.iter().map(|&(section, count, limit)| {
-            crate::i18n::tf("core-search-section-held", &[("section", whole(section)), ("count", whole(count)), ("limit", whole(limit))])
-        });
-        held.collect::<Vec<_>>().join("; ")
-    }
-
     /// The message as a project file stores it: in English, whatever the
     /// language, as [`Self::parse`] reads it.
     pub fn stored(&self) -> String {
-        let closest = |counts: &str, x: &str, back: &Option<String>| match back {
-            None => format!("the closest fit, {counts} control points, is farthest near x {x}."),
-            Some(back) => format!("the closest fit, {counts} control points, runs back on itself by {back} near x {x}."),
+        let closest = |closest: &Option<ClosestFit>| match closest {
+            None => String::new(),
+            Some(ClosestFit { counts, x, back: None }) => format!("; the closest fit, {counts} control points, is farthest near x {x}"),
+            Some(ClosestFit { counts, x, back: Some(back) }) => format!("; the closest fit, {counts} control points, runs back on itself by {back} near x {x}"),
         };
         match self {
             SearchEnd::Stopped => bspline_varpro::STOPPED.to_string(),
             SearchEnd::Within { tolerance } => format!("Within tolerance {tolerance}."),
-            SearchEnd::FitsUsed { fits, counts, x, back } => format!("Tolerance not reached in {fits} fits; {}", closest(counts, x, back)),
-            SearchEnd::AtLimit { limit, counts, x, back } => {
-                format!("Tolerance not reached: {limit} control points are as many as the points of a section allow; {}", closest(counts, x, back))
-            }
-            SearchEnd::Refinement { sections } => {
-                let held: Vec<String> = sections.iter().map(|(section, count, limit)| format!("section {section}: {count} of at most {limit}")).collect();
-                format!("Tolerance not reached: the next refinement takes more control points than the limit allows ({}).", held.join("; "))
+            SearchEnd::FitsUsed { fits, closest: fit } => format!("Tolerance not reached in {fits} fits{}.", closest(fit)),
+            SearchEnd::AtLimit { limit, closest: fit } => {
+                format!("Tolerance not reached: {limit} control points are as many as the points of a section allow{}.", closest(fit))
             }
             SearchEnd::KnotSpacing { spacing } => {
                 format!("Tolerance not reached: the worst knot spans are as narrow as the knot spacing {spacing} allows.")
@@ -299,79 +292,47 @@ impl SearchEnd {
     }
 
     /// What a stored message says; `None` for one this version does not
-    /// write (an older project's, or none).
+    /// know. An older one names no closest fit or says its place otherwise:
+    /// that fit is then `None`.
     pub fn parse(stored: &str) -> Option<SearchEnd> {
         use std::sync::LazyLock;
-        static FITS: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(r"^Tolerance not reached in (\d+) fits; the closest fit, (.+) control points, is farthest near x (\S+)\.$")
-                .unwrap()
-        });
-        static LIMIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        static MISSED: LazyLock<regex::Regex> = LazyLock::new(|| {
             regex::Regex::new(
-                r"^Tolerance not reached: (\d+) control points are as many as the points of a section allow; the closest fit, (.+) control points, is farthest near x (\S+)\.$",
+                r"^Tolerance not reached(?: in (\d+) fits|: (\d+) control points are as many as the points of a section allow)(?:; the closest fit, (.+))?\.$",
             )
             .unwrap()
         });
-        static FITS_BACK: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(
-                r"^Tolerance not reached in (\d+) fits; the closest fit, (.+) control points, runs back on itself by (\S+) near x (\S+)\.$",
-            )
-            .unwrap()
-        });
-        static LIMIT_BACK: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(
-                r"^Tolerance not reached: (\d+) control points are as many as the points of a section allow; the closest fit, (.+) control points, runs back on itself by (\S+) near x (\S+)\.$",
-            )
-            .unwrap()
-        });
-        if stored == bspline_varpro::STOPPED {
-            return Some(SearchEnd::Stopped);
-        }
-        if let Some(tolerance) = stored.strip_prefix("Within tolerance ").and_then(|t| t.strip_suffix('.')) {
-            return Some(SearchEnd::Within { tolerance: tolerance.to_string() });
-        }
-        let parts = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[3].to_string(), None);
-        let back = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[4].to_string(), Some(c[3].to_string()));
-        if let Some((Some(fits), counts, x, back)) = FITS.captures(stored).map(parts).or_else(|| FITS_BACK.captures(stored).map(back)) {
-            return Some(SearchEnd::FitsUsed { fits, counts, x, back });
-        }
-        if let Some((Some(limit), counts, x, back)) = LIMIT.captures(stored).map(parts).or_else(|| LIMIT_BACK.captures(stored).map(back)) {
-            return Some(SearchEnd::AtLimit { limit, counts, x, back });
-        }
-        Self::parse_library(stored)
-    }
-
-    /// What the fitting library's search wrote, read as [`Self::parse`]
-    /// reads the application's.
-    fn parse_library(stored: &str) -> Option<SearchEnd> {
-        use std::sync::LazyLock;
-        static HELD: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^section (\d+): (\d+) of at most (\d+)$").unwrap());
+        static CLOSEST: LazyLock<regex::Regex> =
+            LazyLock::new(|| regex::Regex::new(r"^(.+) control points, (?:is farthest|runs back on itself by (\S+)) near x (\S+)$").unwrap());
         match stored {
+            bspline_varpro::STOPPED => return Some(SearchEnd::Stopped),
             "Tolerance not reached: no knot span can be refined further." => return Some(SearchEnd::NoRefinement),
             "Tolerance not reached within max_iterations." => return Some(SearchEnd::Rounds),
             _ => {}
         }
-        if let Some(spacing) = stored
-            .strip_prefix("Tolerance not reached: the worst knot spans are as narrow as the knot spacing ")
-            .and_then(|r| r.strip_suffix(" allows."))
-        {
-            return Some(SearchEnd::KnotSpacing { spacing: spacing.to_string() });
+        let between = |start: &str, end: &str| Some(stored.strip_prefix(start)?.strip_suffix(end)?.to_string());
+        if let Some(tolerance) = between("Within tolerance ", ".") {
+            return Some(SearchEnd::Within { tolerance });
         }
-        let held = stored
-            .strip_prefix("Tolerance not reached: the next refinement takes more control points than the limit allows (")
-            .and_then(|r| r.strip_suffix(")."))?;
-        let section = |text: &str| {
-            let c = HELD.captures(text)?;
-            Some((c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?))
-        };
-        let sections = held.split("; ").map(section).collect::<Option<Vec<_>>>()?;
-        Some(SearchEnd::Refinement { sections })
+        if let Some(spacing) = between("Tolerance not reached: the worst knot spans are as narrow as the knot spacing ", " allows.") {
+            return Some(SearchEnd::KnotSpacing { spacing });
+        }
+        let missed = MISSED.captures(stored)?;
+        let closest = missed.get(3).and_then(|fit| CLOSEST.captures(fit.as_str())).map(|c| ClosestFit {
+            counts: c[1].to_string(),
+            x: c[3].to_string(),
+            back: c.get(2).map(|b| b.as_str().to_string()),
+        });
+        Some(match (missed.get(1), missed.get(2)) {
+            (Some(fits), _) => SearchEnd::FitsUsed { fits: fits.as_str().parse().ok()?, closest },
+            (_, limit) => SearchEnd::AtLimit { limit: limit?.as_str().parse().ok()?, closest },
+        })
     }
 
     /// Whether the closest fit of a search that met no tolerance misses by
     /// running back on itself, farther than it deviates.
     pub fn runs_back(&self) -> bool {
-        matches!(self, SearchEnd::FitsUsed { back: Some(_), .. } | SearchEnd::AtLimit { back: Some(_), .. })
+        matches!(self, SearchEnd::FitsUsed { closest: Some(fit), .. } | SearchEnd::AtLimit { closest: Some(fit), .. } if fit.back.is_some())
     }
 
     /// What stopped a search that did not meet its tolerance, as a
@@ -381,9 +342,6 @@ impl SearchEnd {
         Some(match self {
             SearchEnd::FitsUsed { fits, .. } => crate::i18n::tf("core-search-reason-fits", &[("fits", crate::i18n::count(*fits))]),
             SearchEnd::AtLimit { limit, .. } => crate::i18n::tf("core-search-reason-limit", &[("limit", crate::i18n::count(*limit))]),
-            SearchEnd::Refinement { sections } => {
-                crate::i18n::tf("core-search-reason-refinement", &[("sections", Self::held(sections).into())])
-            }
             SearchEnd::KnotSpacing { spacing } => {
                 crate::i18n::tf("core-search-reason-knot-spacing", &[("spacing", spacing.as_str().into())])
             }
@@ -1453,11 +1411,6 @@ pub(crate) mod tests {
         use crate::i18n::{outside_markers, with_locale, Locale};
         let ends = [
             (
-                "Tolerance not reached: the next refinement takes more control points than the limit allows (section 1: 12 of at most 10; section 2: 11 of at most 10).",
-                SearchEnd::Refinement { sections: vec![(1, 12, 10), (2, 11, 10)] },
-                "The next refinement takes more control points than the limit allows (section 1: 12 of at most 10; section 2: 11 of at most 10).",
-            ),
-            (
                 "Tolerance not reached: the worst knot spans are as narrow as the knot spacing 0.01 allows.",
                 SearchEnd::KnotSpacing { spacing: "0.01".into() },
                 "The worst knot spans are as narrow as the knot spacing 0.01 allows.",
@@ -1478,14 +1431,8 @@ pub(crate) mod tests {
         }
         let german = |end: SearchEnd| with_locale(Locale::De, || end.reason().unwrap());
         assert_eq!(german(SearchEnd::Rounds), "Die Suche endete an ihrer Obergrenze für Iterationen.");
-        assert_eq!(
-            german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
-            "Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt (Abschnitt 1: 12 von höchstens 10)."
-        );
-        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into(), back: None }), "Die Punkte eines Abschnitts lassen höchstens 11 Kontrollpunkte zu.");
-        assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into(), back: None }), "Die Suche endete nach 200 Anpassungen.");
-        assert_eq!(german(SearchEnd::FitsUsed { fits: 1, counts: "13".into(), x: "0.012".into(), back: Some("2.40e-05".into()) }), "Die Suche endete nach 1 Anpassung.");
-        // A list of sections not as the library writes it is not read.
-        assert_eq!(SearchEnd::parse("Tolerance not reached: the next refinement takes more control points than the limit allows (soon)."), None);
+        assert_eq!(german(SearchEnd::AtLimit { limit: 11, closest: None }), "Die Punkte eines Abschnitts lassen höchstens 11 Kontrollpunkte zu.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 200, closest: None }), "Die Suche endete nach 200 Anpassungen.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 1, closest: None }), "Die Suche endete nach 1 Anpassung.");
     }
 }
