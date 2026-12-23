@@ -61,7 +61,7 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 | **macOS** | Universal `.dmg` (Apple silicon & Intel) from [Releases](https://github.com/marc-frank/SplineAirfoilDesigner/releases/latest) |
 | **Linux** | AppImage or `.deb` (x86_64, aarch64) from [Releases](https://github.com/marc-frank/SplineAirfoilDesigner/releases/latest) |
 
-The desktop binaries are unsigned. On Windows, choose **More info → Run anyway** if SmartScreen prompts; on macOS, open once with **right-click → Open**.
+The desktop binaries are unsigned. On Windows, choose **More info → Run anyway** if SmartScreen prompts; on macOS, try to open the app once, then allow it under **System Settings → Privacy & Security → Open Anyway** (on macOS 14 and earlier: **right-click → Open**).
 
 *Upgrading from Airfoil Spline Fitter (≤ 0.2.1):* existing settings carry over automatically, `.msi` and `.deb` packages replace the old installation, and older `.asfproj` files still open directly (new projects save as `.splineairfoil`).
 
