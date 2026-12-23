@@ -78,6 +78,11 @@ pub trait Observer {
     }
 }
 
+/// The README's example compiles.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 /// An observer that watches nothing.
 pub struct Silent;
 
