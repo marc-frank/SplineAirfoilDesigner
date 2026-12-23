@@ -1651,7 +1651,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   line says in pencil what it lacks. Only where the project, undo or
   another spline group looked at made the mix another than its run a
   secondary button comes first, Update mix or Add to project, over Show
-  in project.
+  in project, and the line says "This mix differs from run 7 as the
+  project has it".
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
   helper for both): the sheet over the list of the mixes, the rule between them, its
   height, folding and Ctrl+Shift+E the log's. No report column.

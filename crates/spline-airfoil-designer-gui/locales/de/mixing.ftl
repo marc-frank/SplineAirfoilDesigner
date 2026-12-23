@@ -283,8 +283,8 @@ mixing-status-updated = Mischung { $run }, { $name }, aktualisiert
 mixing-status-not-updated = Die Mischung wurde nicht aktualisiert: { $error }
 mixing-update = Mischung aktualisieren
 mixing-update-tip = Die Mischung über Lauf { $run } und sein Profil speichern, ihre Nummern bleiben
-# Die Zeile am Fuß der Spalte, wenn sich das Projekt unter der Mischung geändert hat: wofür „Mischung aktualisieren“ da ist.
-mixing-plan-update = Lauf { $run } wurde aus anderen Anpassungen gemischt: Was er mischt, hat sich seitdem geändert
+# Die Zeile am Fuß der Spalte, wenn die Mischung eine andere ist als ihr Lauf, was sich auch geändert hat (eine Anpassung, ein Gewicht, die betrachtete Gruppe): wofür „Mischung aktualisieren“ da ist.
+mixing-plan-update = Diese Mischung weicht von Lauf { $run } ab, wie ihn das Projekt enthält
 mixing-status-adjusting = Mischung { $run } in Bearbeitung, { $name }
 mixing-status-deleted = Mischung { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-status-deleted-several = { $count } Mischungen gelöscht. Rückgängig (Strg+Z) holt sie zurück
