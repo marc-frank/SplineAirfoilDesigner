@@ -414,8 +414,8 @@ impl Report {
     /// ([`FAIRNESS_VERSION`]). Also whether the worst point is missing,
     /// where the deviation is finite (a fit whose points are not all near
     /// it has no worst point to find), or how far the curve runs back on
-    /// itself. What [`Self::complete`] measures
-    /// without its shape (a few milliseconds a run).
+    /// itself. [`Self::complete`]
+    /// measures them (a few milliseconds a run).
     pub fn lacks_curvature(&self) -> bool {
         let worst = self.worst_point.is_none() && self.max_deviation.is_finite();
         let fairness = match &self.fairness {
@@ -438,10 +438,10 @@ impl Report {
     /// curve runs back on itself where not measured, the curvature
     /// measures where the report has none or has them of an older
     /// measuring ([`FAIRNESS_VERSION`]), else only the inflections and the
-    /// junctions' sizes it lacks (in chords of the outline); with `shape`,
-    /// the shape where it was not measured. The shape it measured, of
-    /// which the report keeps the maxima, for a chart of it.
-    pub fn complete(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize, shape: bool) -> Option<Shape> {
+    /// junctions' sizes it lacks (in chords of the outline); and the shape
+    /// where it was not measured. Gives the shape it measured, of which the
+    /// report keeps the maxima, for a chart of it.
+    pub fn complete(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize) -> Option<Shape> {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
@@ -461,13 +461,9 @@ impl Report {
                 }
             }
         }
-        (shape && self.lacks_shape()).then(|| self.measure_shape(curves)).flatten()
-    }
-
-    /// Measures the shape of `curves`, the fit's, whether or not the
-    /// report has it ([`Self::complete`] measures it where it lacks it):
-    /// the shape, for a chart of it.
-    pub fn measure_shape(&mut self, curves: &[BSpline]) -> Option<Shape> {
+        if !self.lacks_shape() {
+            return None;
+        }
         let measured = thickness_and_camber(curves).ok();
         self.shape = measured.as_ref().map(ShapeReport::of);
         self.shape_measured = true;
@@ -1080,7 +1076,7 @@ mod tests {
     /// A report of an older file, without the shape, the worst point, the
     /// inflections and the junctions' sizes, or without its curvature
     /// measures, gets them as the fit's own report has them, measured on the
-    /// outline; the shape only when asked, as it is the slow part. Its
+    /// outline. Its
     /// curvature measures, where an older measuring took them, are all
     /// taken again ([`FAIRNESS_VERSION`]). Anything else a report holds is
     /// kept, whatever it is: nothing says it was measured otherwise.
@@ -1099,18 +1095,14 @@ mod tests {
         old.shape_measured = false;
         assert!(old.lacks_curvature() && old.lacks_shape());
         let curves = fit.curves();
-        let mut quick = old.clone();
-        assert!(quick.complete(&airfoil.outline.coordinates, &curves, fit.degree, false).is_none());
-        assert!(!quick.lacks_curvature() && quick.lacks_shape());
-        assert_eq!(quick, Report { shape: None, shape_measured: false, ..full.clone() });
-        let shape = old.complete(&airfoil.outline.coordinates, &curves, fit.degree, true);
+        let shape = old.complete(&airfoil.outline.coordinates, &curves, fit.degree);
         assert_eq!(old, full);
         assert_eq!(shape.as_ref().map(ShapeReport::of), full.shape);
         // Without curvature measures (as the import of formats 1 and 2
         // leaves them out): all of them.
         let mut none = Report { fairness: None, ..full.clone() };
         assert!(none.lacks_curvature());
-        none.complete(&airfoil.outline.coordinates, &curves, fit.degree, true);
+        none.complete(&airfoil.outline.coordinates, &curves, fit.degree);
         assert_eq!(none, full);
         // What it holds is kept.
         let mut kept = full.clone();
@@ -1119,7 +1111,7 @@ mod tests {
         (stale.inflections, stale.curvature_extrema) = (Some(7), 99);
         kept.shape.as_mut().unwrap().max_camber = 0.5;
         let before = kept.clone();
-        assert!(kept.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
+        assert!(kept.complete(&airfoil.outline.coordinates, &curves, fit.degree).is_none());
         assert_eq!(kept, before);
         // Curvature measures of an older measuring are all taken again, or
         // taken from a report that has them anew; those of a newer one (of
@@ -1129,7 +1121,7 @@ mod tests {
         (stale.version, stale.max_curvature, stale.curvature_extrema) = (FAIRNESS_VERSION - 1, 1.0, 99);
         assert!(older.lacks_curvature() && !older.lacks_shape());
         let mut retaken = older.clone();
-        assert!(retaken.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
+        assert!(retaken.complete(&airfoil.outline.coordinates, &curves, fit.degree).is_none());
         assert_eq!(retaken, full);
         assert_eq!(older.adopt(&full), Adopted { curvature: true, shape: false });
         assert_eq!(older, full);
@@ -1137,7 +1129,7 @@ mod tests {
         newer.fairness.as_mut().unwrap().version = FAIRNESS_VERSION + 1;
         assert!(!newer.lacks_curvature());
         let unchanged = newer.clone();
-        assert!(newer.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
+        assert!(newer.complete(&airfoil.outline.coordinates, &curves, fit.degree).is_none());
         assert_eq!(newer.adopt(&full), Adopted::default());
         assert_eq!(newer, unchanged);
         // A report completed elsewhere gives this one what it lacks, and
@@ -1147,6 +1139,7 @@ mod tests {
         assert_eq!(adopting.adopt(&full), Adopted { curvature: true, shape: true });
         assert_eq!(adopting, Report { worst_point: full.worst_point, shape: full.shape, ..before.clone() });
         assert_eq!(adopting.clone().adopt(&full), Adopted::default(), "nothing left to take");
+        let quick = Report { shape: None, shape_measured: false, ..full.clone() };
         let mut bare = Report { fairness: None, ..full.clone() };
         assert_eq!(bare.adopt(&quick), Adopted { curvature: true, shape: false });
         assert_eq!(bare, full);
