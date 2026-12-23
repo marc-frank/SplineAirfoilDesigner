@@ -11254,7 +11254,7 @@ fn every_control_shows_the_keys_as_a_field_does() {
             w::chip(ui, &p, rect, egui::Id::unique("chip2"), "G3", w::ChipLook { overridden: true, derived: false }, "Overridden", "");
             let (rect, _) = ui.allocate_exact_size(egui::vec2(300.0, 30.0), egui::Sense::hover());
             let mut open = true;
-            w::section_head(ui, &p, rect, "Knots", &mut open, 120.0, ("", ""));
+            w::section_head(ui, &p, rect, "Knots", &mut open, w::ClosedHead::default());
             w::named_combo(ui, &p, "combo", "Combo", &mut state.2, &["One", "Two"], 120.0, "");
             w::text_field(ui, &p, "text", &mut state.4, 120.0, "");
             let mut count = 3;

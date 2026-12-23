@@ -1969,20 +1969,32 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, 
     clicked
 }
 
-/// The head of a settings section in a bar row as wide as `rect` (the
-/// column's whole width): inside its insets the disclosure chevron and the
-/// title in Base Bold, and while closed the section's values in pencil
-/// from `values_from` (the control column's left edge) to the inset, cut
-/// short with an ellipsis and whole on hover, so nothing hides. The head is
-/// a control, 26 tall in the middle of the row, raised under the pointer;
-/// the whole of it opens and closes the section, also while a fit runs.
-///
-/// `values` are `(full, short)`: the full ones where they fit the room,
-/// else the short ones, so a narrow column still shows every value.
-pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values_from: f32, values: (&str, &str)) -> Response {
-    let (values, short) = values;
+/// What a closed section says beside its title ([`section_head`]).
+#[derive(Clone, Copy, Default)]
+pub struct ClosedHead<'a> {
+    /// Where they begin (the control column's left edge); `None` for right
+    /// after the title.
+    pub from: Option<f32>,
+    /// The values where they fit the room, else the short ones, so a
+    /// narrow column still shows every value.
+    pub full: &'a str,
+    pub short: &'a str,
+    /// What needs caution inside: the hollow-triangle lamp in alert stands
+    /// before the values and says it on hover.
+    pub caution: Option<&'a str>,
+}
+
+/// The head of a section of the settings or of a group of the report, in
+/// a row as wide as `rect` (the column's whole width): inside its insets
+/// the disclosure chevron and the title in Base Bold, and while closed its
+/// values in pencil to the inset, cut short with an ellipsis and, where the
+/// full ones are not shown whole, whole on hover, so nothing hides. The
+/// head is a control, 26 tall in the middle of the row, raised under the
+/// pointer; the whole of it opens and closes the section, also while a fit
+/// runs.
+pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values: ClosedHead) -> Response {
     let rect = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), size::CONTROL_HEIGHT));
-    let response = ui.interact(rect, ui.make_persistent_id(("section_head", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut response = ui.interact(rect, ui.make_persistent_id(("section_head", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() {
         ui.painter().rect_filled(rect, 0.0, p.raised);
     }
@@ -1994,14 +2006,20 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
     let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
     glyph.paint(ui.painter(), egui::pos2(left + size::GLYPH / 2.0, middle), size::GLYPH, p.ink);
     let title_at = egui::pos2(left + size::GLYPH + size::CONTROL_GAP, middle);
-    ui.painter().text(title_at, egui::Align2::LEFT_CENTER, title, crate::fonts::bold_id(typeface::BASE), p.ink);
-    let mut response = response;
-    if !*open && !values.is_empty() {
-        let room = rect.right() - size::INSET - values_from;
+    let title_rect = ui.painter().text(title_at, egui::Align2::LEFT_CENTER, title, crate::fonts::bold_id(typeface::BASE), p.ink);
+    if !*open && !values.full.is_empty() {
+        let mut from = values.from.unwrap_or(title_rect.right() + size::LABEL_GAP);
+        if let Some(caution) = values.caution {
+            Glyph::LampNotConverged.paint_lamp(ui.painter(), p, egui::pos2(from + size::LAMP / 2.0, middle));
+            from += size::LAMP + size::CONTROL_GAP;
+            response = response.on_hover_text(caution);
+        }
+        let room = rect.right() - size::INSET - from;
         let font = FontId::proportional(typeface::BASE);
-        let shown = if crate::fonts::layout_width(ui, values, &font) <= room { values } else { short };
-        line_in(ui.painter(), egui::pos2(values_from, middle), room, shown, font, p.pencil);
-        response = response.on_hover_text(values);
+        let shown = if crate::fonts::layout_width(ui, values.full, &font) <= room { values.full } else { values.short };
+        if line_in(ui.painter(), egui::pos2(from, middle), room, shown, font, p.pencil).elided || shown != values.full {
+            response = response.on_hover_text(values.full);
+        }
     }
     if response.clicked() {
         *open = !*open;

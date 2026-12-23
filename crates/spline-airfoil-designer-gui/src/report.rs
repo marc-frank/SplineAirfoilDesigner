@@ -1519,7 +1519,10 @@ impl App {
         for group in &c.groups {
             ui.add_space(size::INSET);
             let mut open = self.group_open(group.name);
-            if group_head(ui, &p, group, &mut open, width) {
+            // As wide as the column: the page's margin is a head's inset.
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), Sense::hover());
+            let values = widgets::ClosedHead { from: None, full: &group.summary, short: &group.summary, caution: group.caution.as_deref() };
+            if widgets::section_head(ui, &p, rect.expand2(egui::vec2(size::INSET, 0.0)), group_label(group.name), &mut open, values).clicked() {
                 self.set_group_open(group.name, open);
             }
             if !open {
@@ -1762,44 +1765,6 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
     chosen
 }
 
-/// A group's head: a disclosure chevron and its name in Base Bold; closed,
-/// its values follow in pencil, after the hollow-triangle lamp in alert
-/// where a fact inside needs caution (what it is on hover); cut short,
-/// they are whole on hover. True when it was opened or closed.
-fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f32) -> bool {
-    let (name, summary) = (group_label(group.name), group.summary.as_str());
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
-    let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    // With the keys, a border in the edge grey, as a field's.
-    if response.has_focus() {
-        ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO, p.frame));
-    }
-    let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-    glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
-    let name_at = egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y);
-    let galley = ui.painter().layout_no_wrap(name.to_string(), crate::fonts::bold_id(typeface::BASE), p.ink);
-    let name_width = galley.size().x;
-    ui.painter().galley(name_at - egui::vec2(0.0, galley.size().y / 2.0), galley, p.ink);
-    if !*open && !summary.is_empty() {
-        let mut left = name_at.x + name_width + size::LABEL_GAP;
-        if let Some(caution) = &group.caution {
-            Glyph::LampNotConverged.paint_lamp(ui.painter(), p, egui::pos2(left + size::LAMP / 2.0, rect.center().y));
-            left += size::LAMP + size::CONTROL_GAP;
-            response = response.on_hover_text(caution.as_str());
-        }
-        let at = egui::pos2(left, rect.center().y);
-        if crate::widgets::line_in(ui.painter(), at, rect.right() - left, summary, egui::FontId::proportional(typeface::BASE), p.pencil).elided {
-            response = response.on_hover_text(summary);
-        }
-    }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, name));
-    if response.clicked() {
-        *open = !*open;
-        return true;
-    }
-    false
-}
-
 /// A fact: its label in pencil in the label column, its value in ink
 /// (selectable), and a note under the value. A label longer than its
 /// column wraps there (never into the value, never cut short), clear of
@@ -1879,12 +1844,15 @@ mod tests {
         let summary = "VarPro LM, degree 5, 2 × 10 control points";
         for (width, cut) in [(160.0, true), (600.0, false)] {
             let p = Palette::new(true, 0);
-            let group = Group { name: "Curve", summary: summary.into(), facts: vec![], chart: Chart::None, lead: None, caution: None };
             let mut fonts = false;
             let mut h = egui_kittest::Harness::new_ui(move |ui| match std::mem::replace(&mut fonts, true) {
                 // (The fonts are there from the next frame on.)
                 false => ui.ctx().set_fonts(crate::fonts::definitions(true)),
-                true => drop(group_head(ui, &p, &group, &mut false, width)),
+                true => {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), Sense::hover());
+                    let values = widgets::ClosedHead { from: None, full: summary, short: summary, caution: None };
+                    widgets::section_head(ui, &p, rect, "Curve", &mut false, values);
+                }
             });
             h.run_steps(2);
             h.get_by_label("Curve").hover();
