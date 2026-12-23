@@ -1129,15 +1129,18 @@ fn fitting_several_airfoils_asks_before_it_is_cancelled() {
     assert_eq!(h.state().projects.runs().len(), 3);
 
     // Answered: Cancel fitting stops the others. The busy button first
-    // says what it stops.
-    h.state_mut().settings.control_points.value.set(60);
+    // says what it stops: the pointer rests on its place before the job
+    // starts. Cancel comes during the first airfoil's fit, however fast the
+    // computer: with Live preview Detailed a fit goes on by at most one
+    // step a frame, and this one takes more steps than there are frames
+    // until then.
+    h.state_mut().settings.control_points.value.set(12);
     h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-    h.run_steps(2);
-    h.state_mut().fit_airfoils(false);
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Cancel").hover();
+    h.get_by_role_and_label(Role::Button, "Fit spline").hover();
     h.run_steps(40);
-    assert!(h.state().fitting(), "the first airfoil's fit takes longer");
+    h.state_mut().fit_airfoils(false);
+    step_until(&mut h, "the first step of the fit", |h| h.state().running.as_ref().is_some_and(|r| !r.live().history().is_empty()));
+    h.run_steps(2);
     assert!(h.query_by_label("Stop fitting the airfoils (Esc)").is_some(), "the busy button's tooltip");
     shot(&mut h, "fit_all_busy");
     h.state_mut().on_cancel();
@@ -1147,10 +1150,10 @@ fn fitting_several_airfoils_asks_before_it_is_cancelled() {
     finish(&mut h);
     let app = h.state();
     assert!(app.status.starts_with("Cancelled after ") && app.status.ends_with(" of 3 airfoils fitted"), "{}", app.status);
-    // The fits so far are kept (the one it stopped too, as a sweep keeps
-    // it), in the log's order; the others were not fitted.
+    // The fit it stopped is kept, as a sweep keeps it; the other airfoils
+    // were not fitted.
     let added: Vec<_> = app.projects.runs()[3..].iter().map(|r| r.airfoil).collect();
-    assert!((1..3).contains(&added.len()) && added == ids[..added.len()], "{added:?}");
+    assert_eq!(added, ids[..1]);
 }
 
 /// A sweep fits every airfoil with its whole sweep: 3 airfoils × 12
