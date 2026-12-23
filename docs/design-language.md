@@ -1664,7 +1664,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
 
 - **The mix column** in the settings column's place, its width and its
   hide chevron: the head row (30) with the tabs, a state line under them
-  in pencil ("3 airfoils, degree 5, 2 sections"). Three groups, a rule
+  in pencil ("3 airfoils, degree 5, 2 sections"). Four groups, a rule
   between them, in the settings grid: Spline group (its dropdown) and Name (a
   text field whose hint, in pencil, is the name blended from the
   airfoils' names by weight; what is typed replaces it until the field is
@@ -1754,7 +1754,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   or a move with the keys, opens the mix; a right-click has Adjust mix (of
   the mix open already not available: "This mix is on the sheet"),
   Duplicate mix, Show in project (not while a fit runs), Copy and Delete mix. A new mix is a row at
-  once, over the others: Draft for its run, its name, what it is made of so
+  once, over the others: Draft for its number, its name, what it is made of so
   far. Hidden, its keys act as the log's do: R, P, Ctrl+F and / show it,
   Delete and Ctrl+C are Edit's Delete selected mixes and Copy selected
   mixes.

@@ -72,8 +72,8 @@ impl App {
     }
 
     /// The body in Mixing, split as Fitting's: the mix's sheet over the
-    /// table of its airfoils, past the rule the two views share (the
-    /// table hidden with the log, Ctrl+Shift+E). The fitting body's
+    /// list of the mixes, past the rule the two views share (the
+    /// list hidden with the log, Ctrl+Shift+E). The fitting body's
     /// per-frame resets happen here too (its readouts and the log's row
     /// under the pointer are not on screen).
     pub fn mix_body(&mut self, ui: &mut Ui) {

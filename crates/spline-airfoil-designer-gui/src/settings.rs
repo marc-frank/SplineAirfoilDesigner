@@ -1129,11 +1129,12 @@ mod tests {
         let before = s.clone();
         s.control_points.value.set(30);
         assert!(s.settle_noting(&before).is_empty());
-        // Bézier pairs the count with the degree: that is no adjustment.
+        // Bézier switched on replaces the count, which is noted; the count
+        // that follows a degree set after that is no adjustment.
         let mut s = Settings::default();
         let before = s.clone();
         s.bezier = true;
-        s.settle(&before);
+        assert_eq!(s.settle_noting(&before), [("count", "Lowered to 6 for Bézier".to_string())]);
         let before = s.clone();
         s.degree.value.set(7);
         assert!(s.settle_noting(&before).iter().all(|(k, _)| *k != "count"));

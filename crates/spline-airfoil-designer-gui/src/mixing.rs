@@ -92,8 +92,8 @@ pub struct MixView {
     /// pointer (as last drawn): its row has the hover fill, its spoke and
     /// its source on the plot show in ink.
     pub hovered: Option<AirfoilKey>,
-    /// The chosen airfoil under the pointer this frame, as the column, the
-    /// sheet and the table find it ([`Self::hovered`] next frame).
+    /// The chosen airfoil under the pointer this frame, as the column and
+    /// the sheet find it ([`Self::hovered`] next frame).
     pub(crate) hover_now: Option<AirfoilKey>,
     /// The spoke the chart drew lit on the last frame (the tests read it).
     pub lit_spoke: Option<usize>,

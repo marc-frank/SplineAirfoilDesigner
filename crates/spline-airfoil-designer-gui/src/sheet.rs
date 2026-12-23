@@ -318,7 +318,7 @@ impl App {
     }
 
     /// The body split as both views split it: the sheet over the table
-    /// below it (the log in Fitting, the mix's airfoils in Mixing), drawn by
+    /// below it (the log in Fitting, the list of the mixes in Mixing), drawn by
     /// `table`, past the draggable rule between them (dragged, its height
     /// is the user's and kept; dragged above the sheet's minimum, the sheet
     /// folds to its title row; a double-click gives the default back). The

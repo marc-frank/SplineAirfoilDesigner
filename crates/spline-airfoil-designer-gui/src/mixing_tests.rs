@@ -207,7 +207,7 @@ fn choosing_airfoils_through_the_add_list() {
     let group = h.state().mix_group().expect("a group of fits");
     assert_eq!(h.state().mix_groups(), vec![(group, 2)], "2412 and 0012 have fits of one group");
     assert!(h.query_by_label("Add airfoils to mix").is_some());
-    // The invitation's button and the table's both open the list.
+    // The invitation's button and the column's both open the list.
     assert_eq!(h.query_all_by_role_and_label(Role::Button, "Add airfoil").count(), 2);
     h.query_all_by_role_and_label(Role::Button, "Add airfoil").next().unwrap().click();
     h.run_steps(3);
@@ -1875,7 +1875,7 @@ fn mixing_view_shots() {
     shot(&mut h, "mixing_6_dark_narrow");
 }
 
-/// A row of the table under the pointer lights its source's line on the
+/// A row of the airfoils mixed under the pointer lights its source's line on the
 /// profile (in ink, labelled) and its spoke; a spoke under the pointer
 /// lights its row and line, and so does the source's line itself.
 #[test]
@@ -2068,8 +2068,9 @@ fn new_mix_adds_an_entry_to_the_list() {
     assert!((h.state().mix_weights()[0].2 - 0.7).abs() < 1e-9);
 }
 
-/// The bin lets a draft go: back to the newest mix, or an empty draft
-/// where there is none.
+/// The bin lets a draft go: the next mix of the list opens, as it is sorted
+/// (where the filters hide them all, the newest), or an empty draft where
+/// the project has none.
 #[test]
 fn a_draft_is_let_go_by_its_bin() {
     let (mut h, keys) = three_airfoils();
@@ -2084,11 +2085,22 @@ fn a_draft_is_let_go_by_its_bin() {
     };
     bin(&mut h);
     assert!(h.state().mix.is_empty());
-    let number = another(&mut h, &keys[..2]);
+    let older = another(&mut h, &keys[..2]);
+    let newest = another(&mut h, &keys[..2]);
+    let let_go = |h: &mut Harness<'static, App>| {
+        h.state_mut().new_mix();
+        h.run_steps(2);
+        bin(h);
+        stored(h).0
+    };
+    assert_eq!(let_go(&mut h), newest);
+    h.state_mut().mix_view.grid.sort = (RUN_COLUMN, true);
+    assert_eq!(let_go(&mut h), older, "the first of the list");
     h.state_mut().new_mix();
+    h.state_mut().mix_view.grid.filters.text = "no such mix".into();
     h.run_steps(2);
     bin(&mut h);
-    assert_eq!(stored(&mut h).0, number);
+    assert_eq!(stored(&mut h).0, newest, "none is listed");
 }
 
 /// The bin in the list's bar deletes the mix on the sheet, and the airfoil
@@ -3648,7 +3660,7 @@ fn a_mix_taken_back_gets_the_measures_it_lacks() {
     assert_eq!(shape(&h), Some(measured));
 }
 
-/// The values of a row of the table, as its labels say them.
+/// Whether a label says `text`, as the values of a row do.
 fn says(h: &Harness<'static, App>, text: &str) -> bool {
     h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(text))
 }

@@ -1,4 +1,4 @@
-# SplineAirfoilDesigner: English (en) texts of the Mixing view: the mode's tabs and menu items, the mix column with the chart of the weights, the sheet with the mix's profile over the table of its airfoils, the Add airfoil list (Fluent).
+# SplineAirfoilDesigner: English (en) texts of the Mixing view: the mode's tabs and menu items, the mix column with the chart of the weights, the sheet with the mix's profile over the list of the mixes, the Add airfoil list (Fluent).
 #
 # Every id in this file starts with "mixing-"; ids are unique across all
 # .ftl files (a test fails on a repeat). Copy rules as in main.ftl.
@@ -95,7 +95,7 @@ mixing-export-update = Update mix first: the exports write run { $run } as the p
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
-## The sheet, the table of the airfoils and the chart (mix_sheet.rs)
+## The sheet, the list of the mixes and the chart (mix_sheet.rs, mix_list.rs)
 
 mixing-airfoils = Airfoils
 # The list of the mixes the project holds.
@@ -122,7 +122,7 @@ mixing-mixes-count-tip-shown =
         [one] { $shown } mix passes
        *[other] { $shown } mixes pass
     } the filters, of { $count } in the project.
-# In the Run column: the mix on the sheet, not in the project yet.
+# In the Number column: the mix on the sheet, not in the project yet.
 mixing-draft = Draft
 # The tooltips of the bin in the list's bar: of a stored mix, of several, of the draft, with no mix in the project, with none selected.
 mixing-delete-tip = Delete the selected mix from the project (Delete). Undo (Ctrl+Z) brings it back
