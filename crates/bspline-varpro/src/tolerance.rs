@@ -217,7 +217,8 @@ pub struct ToleranceOptions {
     /// Upper limit of control points per section; one fewer than a
     /// section's points is its limit in any case.
     pub max_control_points: Option<usize>,
-    /// Remove knots that are not needed once the tolerance is met.
+    /// With free knots: remove those that are not needed once the tolerance
+    /// is met. (Uniform knots are lowered in any case.)
     pub remove_knots: bool,
     /// Residual evaluations per refit; `None` runs each until converged.
     pub max_nfev: Option<usize>,

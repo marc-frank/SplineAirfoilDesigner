@@ -15,22 +15,24 @@ needed.
 
 ## Example
 
-```rust
+```rust,no_run
 use bspline_varpro::airfoil::{default_tolerance, Naca4};
 use bspline_varpro::export::{write, Units};
 use bspline_varpro::{fit_to_tolerance, ChainOptions, Continuity, Junction, Silent, ToleranceOptions};
 
-let points = Naca4::new("2412", true)?.points(81);
-let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
-let options = ToleranceOptions {
-    chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true)?), smoothing: 5e-16, ..Default::default() },
-    ..Default::default()
-};
-let tolerance = default_tolerance(&points, None);
-let result = fit_to_tolerance(&sections, tolerance, 5, &options, &mut Silent)?;
-println!("{:?} {:?}", result.num_control_points(), result.max_deviation);
-write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
-# Ok::<(), bspline_varpro::Error>(())
+fn main() -> bspline_varpro::Result<()> {
+    let points = Naca4::new("2412", true)?.points(81);
+    let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
+    let options = ToleranceOptions {
+        chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true)?), smoothing: 5e-16, ..Default::default() },
+        ..Default::default()
+    };
+    let tolerance = default_tolerance(&points, None);
+    let result = fit_to_tolerance(&sections, tolerance, 5, &options, &mut Silent)?;
+    println!("{:?} {:?}", result.num_control_points(), result.max_deviation);
+    write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
+    Ok(())
+}
 ```
 
 ## Tolerance search
@@ -73,6 +75,10 @@ control points of degree 5); new knots are not inserted closer than
 
 ## Modules
 
+The fits are at the crate's root: `fit`, `fit_at_spacing` (one linear solve
+at the parameters of the points' spacing) and `fit_to_tolerance`, with their
+options and `FitResult`. The rest is in modules:
+
 | Module | Purpose |
 |---|---|
 | `basis` | Knot vectors, basis functions (sparse rows), bending energy |
@@ -80,11 +86,10 @@ control points of degree 5); new knots are not inserted closer than
 | `chain` | The data of a chain of sections, chain parameters, projection |
 | `constraints` | Junction and end constraints `C(θ) P = d` |
 | `reparam` | Softplus reparameterization of monotone parameters and of free knots |
-| `fitting` | `fit`, `fit_at_spacing` (one linear solve at the parameters of the points' spacing), the variable-projection residual and Jacobian, with the knots kept or free in the loop |
-| `tolerance` | `fit_to_tolerance`, knot growth |
 | `diagnostics` | Orthogonal projection, fairness, junction measures |
 | `airfoil` | NACA 4-digit, default tolerance, leading edge, thickness and camber, resampling (with the junctions among the points) |
 | `corners` | Corners of ordered points, the smoothest curve through them, the place farthest from a point (`farthest_place`: a point, or one inserted between two that tie) |
 | `export` | STEP, IGES, DXF, merging a chain into one curve |
 | `mixing` | Weighted mix of chains of sections, exact, on the union of their knots |
 | `numfmt` | Number formatting of the file formats |
+| `quadrature` | Gauss-Legendre nodes and weights |
