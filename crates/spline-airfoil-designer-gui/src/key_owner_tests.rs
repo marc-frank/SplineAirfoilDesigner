@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
-use crate::ui_tests::{click_at, finish, key, naca_airfoils, rects_of, run_cell};
+use crate::ui_tests::{click_at, drag, finish, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -559,4 +559,95 @@ fn runs_a_restore_or_a_project_change_hides_are_not_selected() {
 pub(crate) fn available(h: &Harness<'static, App>, label: &str) -> bool {
     let node = h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().unwrap_or_else(|| panic!("no item {label:?}"));
     !node.accesskit_node().is_disabled()
+}
+
+/// A dialog that opens with a key does not take that key for its own: a
+/// menu item chosen with Enter opens its question each time it is chosen,
+/// not only the first time in the session (inside the window, as in the
+/// browser, the dialog is drawn in the frame of the key press).
+#[test]
+fn the_enter_that_opens_a_dialog_does_not_answer_it() {
+    let (mut h, _) = naca_airfoils(&["2412", "0012"]);
+    // With a run, whose removal is asked about.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    for round in 1..=3 {
+        h.get_by_label("Edit").click();
+        h.run_steps(3);
+        h.get_by_label("Remove airfoil from project").focus();
+        h.run_steps(2);
+        key(&mut h, egui::Key::Enter, NONE);
+        h.run_steps(3);
+        assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))), "round {round}: the question is open");
+        assert_eq!(h.state().projects.airfoils().len(), 2, "round {round}");
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(4);
+        assert!(h.state().dialog.is_none(), "round {round}: Esc cancels it");
+    }
+    // Enter pressed in the question open is its own.
+    h.state_mut().confirm_remove_airfoil();
+    h.run_steps(4);
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(5);
+    assert!(h.state().dialog.is_none(), "Enter answers the question that is open");
+}
+
+/// Behind a dialog inside the window (the browser) the menus are closed: Alt
+/// and a menu's letter opens none, and a menu that was open as the dialog
+/// opened is closed, so its letters choose nothing.
+#[test]
+fn no_menu_opens_or_stays_open_behind_a_dialog() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let runs = h.state().projects.runs().len();
+    let cad = |h: &Harness<'static, App>| matches!(h.state().dialog, Some(Dialog::Cad(_)));
+    // The Fit menu is open as Ctrl+E opens Export CAD.
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    assert!(egui::Popup::is_any_open(&h.ctx), "Alt+I opened Fit");
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    h.run_steps(3);
+    assert!(cad(&h), "Ctrl+E opened Export CAD");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "the menu closed");
+    // Alt+I over the dialog.
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "no menu opens over the dialog");
+    key(&mut h, egui::Key::F, NONE);
+    h.run_steps(2);
+    assert!(cad(&h) && !h.state().fitting() && h.state().projects.runs().len() == runs, "no item ran");
+    // The dialog gone, the menus open again.
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    assert!(egui::Popup::is_any_open(&h.ctx));
+}
+
+/// Preferences inside the window (the browser), dragged over the settings
+/// column, is not the column: Ctrl+Z in it undoes no fit setting.
+#[test]
+fn undo_in_preferences_over_the_settings_column_is_not_the_settings() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.control_points.value.set(17);
+    h.run_steps(3);
+    let column = h.state().sidebar_rect;
+    h.state_mut().open_preferences();
+    h.run_steps(5);
+    let title = h.get_by_role(egui::accesskit::Role::Window).rect().center_top() + egui::vec2(0.0, crate::theme::size::INSET + 6.0);
+    let focused = |h: &Harness<'static, App>| h.ctx.memory(|m| m.focused()).and_then(|id| h.ctx.read_response(id)).expect("a control of Preferences has the keys").rect;
+    let by = column.center() - focused(&h).center();
+    drag(&mut h, title, title + egui::vec2(by.x, 0.0));
+    h.run_steps(3);
+    assert!(column.contains(focused(&h).center()), "{:?} over {column:?}", focused(&h));
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.control_points.value.value, 17, "no setting undone");
+    // Preferences closed, the same key is the settings'.
+    h.state_mut().preferences = None;
+    h.run_steps(3);
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_ne!(h.state().settings.control_points.value.value, 17);
 }

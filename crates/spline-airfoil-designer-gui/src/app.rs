@@ -874,9 +874,11 @@ impl App {
     }
 
     /// Whether the control that has the keys is in the left column shown:
-    /// the settings column in Fitting, the mix column in Mixing.
+    /// the settings column in Fitting, the mix column in Mixing. Not one of
+    /// Preferences or Keyboard shortcuts, which in the browser are inside
+    /// the window and can lie over the column.
     fn keys_in_left_column(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()))
+        !crate::dialogs::own_window_has_keys(ctx) && ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()))
     }
 
     /// Whether a weight of a stored mix is typed and not taken yet: a
@@ -1009,9 +1011,8 @@ impl App {
         // That is a field of the column for Ctrl+B, any of the window's for
         // a mode; one that stays (the log's filter, Keyboard shortcuts' or
         // Preferences' own) keeps the keys.
-        let own_window = crate::dialogs::modeless_has_keys(ctx, crate::dialogs::SHORTCUTS)
-            || crate::dialogs::modeless_has_keys(ctx, crate::dialogs::PREFERENCES);
-        let (in_column, in_view) = (typing && !own_window && self.keys_in_left_column(ctx), typing && !own_window);
+        let window_keys = crate::dialogs::own_window_has_keys(ctx);
+        let (in_column, in_view) = (typing && self.keys_in_left_column(ctx), typing && !window_keys);
         if pressed(ctrl(Key::B)) {
             if in_column {
                 widgets::give_up_keys(ctx);
@@ -1055,8 +1056,7 @@ impl App {
         // F1: Keyboard shortcuts takes the keys, opened or brought to the
         // front; F1 in it closes it. Not while a field is being typed in
         // (the shortcuts' own filter aside).
-        use crate::dialogs::{modeless_has_keys, PREFERENCES, SHORTCUTS};
-        let in_shortcuts = modeless_has_keys(ctx, SHORTCUTS);
+        let in_shortcuts = crate::dialogs::modeless_has_keys(ctx, crate::dialogs::SHORTCUTS);
         if (!typing || in_shortcuts) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
             if in_shortcuts {
                 self.shortcuts = None;
@@ -1106,7 +1106,6 @@ impl App {
         // drop-down, a settings popover of the legend strip), or Preferences
         // or Keyboard shortcuts while it has the keys, takes it; only then
         // does it cancel the running job (`esc_is_windows`).
-        let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
         let esc = self.esc_is_windows(ctx, window_keys);
         if self.fitting() && esc && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
@@ -1357,11 +1356,13 @@ impl App {
         // is open (an open menu's items take their letters only without
         // Alt). Its title takes the keys: a field being typed in lets go of
         // them and takes what was typed before an item acts, and the arrows
-        // move in the menu, not in the log behind it.
+        // move in the menu, not in the log behind it. None opens behind a
+        // dialog.
+        let live = !self.modal_open();
         #[cfg(target_arch = "wasm32")]
         crate::web::set_menu_letters(&titles.iter().filter_map(|(title, _)| menu::access_key_code(title)).map(|key| key.name().to_lowercase()).collect::<Vec<_>>());
         for (title, button) in &titles {
-            let pressed = menu::access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
+            let pressed = live && menu::access_key_code(title).is_some_and(|key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key)));
             if pressed {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(button));
                 button.request_focus();
