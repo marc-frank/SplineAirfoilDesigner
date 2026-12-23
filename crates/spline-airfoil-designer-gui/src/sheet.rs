@@ -408,13 +408,12 @@ impl App {
         (channels, tab)
     }
 
-    /// The channels as drawn: of a mix, which has no deviation, the
+    /// The channels as drawn: in Mixing, whose mix has no deviation, the
     /// curvature (where View > Trace has it on) takes the room of them all,
-    /// so the trace and all around it stay where they are from run to run,
-    /// and from Fitting to Mixing.
+    /// so the trace and all around it stay where they are from Fitting to
+    /// Mixing.
     pub(crate) fn drawn_channels(&self, channels: Vec<(Channel, f32)>) -> Vec<(Channel, f32)> {
-        let of_mix = self.mode == Mode::Mixing || self.shows_mix();
-        if channels.is_empty() || !of_mix || !self.trace.is_on(Channel::Curvature) {
+        if channels.is_empty() || self.mode != Mode::Mixing || !self.trace.is_on(Channel::Curvature) {
             return channels;
         }
         vec![(Channel::Curvature, channels.iter().map(|c| c.1).sum())]
@@ -458,7 +457,6 @@ impl App {
         let compared_span = crate::perf::span("compared");
         self.refresh_compared();
         self.main_plot.compared_ink = self.compared_ink();
-        self.main_plot.of_mix = self.shows_mix();
         drop(compared_span);
         self.explorer.hovered_on_plot = None;
         self.main_plot.notice = None;
@@ -741,7 +739,7 @@ impl App {
             Some(t) => Corridor::Max(t),
             None => Corridor::None,
         };
-        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), missed: profile.missed, junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
+        let mut facts = TraceFacts { state, missed: profile.missed, junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
         facts.rounding = self.stored_outline().map(|o| spline_airfoil_designer::analysis::precision_floor_in_chords(o.precision, o.chord_frame().length));
         match state {
@@ -968,17 +966,14 @@ impl App {
                 self.set_trace_folded(!self.trace_folded);
             }
         }
-        let without = |no_deviation: bool| -> Vec<PlotToggle> { PlotToggle::ALL.into_iter().filter(|t| if *t == PlotToggle::Deviation { !no_deviation } else { mixing || *t != PlotToggle::Sources }).collect() };
-        let toggles = without(mixing || self.shows_mix());
-        // Whether the names fit is the view's, not the run's: the toggles
-        // do not change from a fit to a mix.
-        let measured = without(mixing);
+        let left_out = if mixing { PlotToggle::Deviation } else { PlotToggle::Sources };
+        let toggles: Vec<PlotToggle> = PlotToggle::ALL.into_iter().filter(|t| *t != left_out).collect();
         let width = |names: bool| {
-            let widths: f32 = measured
+            let widths: f32 = toggles
                 .iter()
                 .map(|t| widgets::legend_toggle_width(ui, t.text(), names) + if t.has_settings() { 1.0 + size::SPLIT_ARROW } else { 0.0 })
                 .sum();
-            widths + gap * (measured.len() - 1) as f32
+            widths + gap * (toggles.len() - 1) as f32
         };
         let names = width(true) <= inner.width();
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
@@ -1108,12 +1103,10 @@ impl App {
         for j in self.junction_facts(fit, run) {
             let Some(label) = &j.fitted else { break };
             let measured = j.measured.as_ref().map(|[_, texts @ ..]| texts);
-            let mix = run.is_some_and(spline_airfoil_designer::project::Run::is_mix);
-            facts.junctions.push(crate::plots::JunctionChip::new(&j.at, &label.to_string(), j.corner, measured, mix, j.caution.as_deref()));
+            facts.junctions.push(crate::plots::JunctionChip::new(&j.at, &label.to_string(), j.corner, measured, false, j.caution.as_deref()));
         }
-        // The worst point: always on a miss, else with the deviation; none
-        // of a mix.
-        if let Some(i) = report.worst_point.filter(|&i| i < points && !self.shows_mix()) {
+        // The worst point: always on a miss, else with the deviation.
+        if let Some(i) = report.worst_point.filter(|&i| i < points) {
             // The profile's one tolerance (see `profile_tolerance`), where
             // the run missed it.
             let beyond = facts.missed && tolerance.is_some_and(|t| !keeps_within(report.max_deviation, t));
@@ -1133,9 +1126,9 @@ impl App {
         facts
     }
 
-    /// The shown run's worst point, where it has one (a mix has none).
+    /// The shown run's worst point, where it has one.
     pub(crate) fn worst_point(&mut self) -> Option<usize> {
-        if self.shows_mix() || self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
+        if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return None;
         }
         let points = self.airfoil().map_or(0, |a| a.outline.coordinates.len());
@@ -1198,8 +1191,6 @@ impl App {
                 "window-worst-fitting"
             } else if self.fit_failed().is_some() {
                 "window-worst-failed"
-            } else if self.shows_mix() {
-                "window-worst-mix"
             } else if self.has_runs() {
                 "window-worst-no-run"
             } else {

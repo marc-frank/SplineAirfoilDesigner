@@ -63,8 +63,6 @@ mixing-plan = Diese Mischung ist nicht im Projekt
 mixing-plan-kept = Lauf { $run } bleibt, wie er war: Eine Mischung braucht zwei Profile
 # Die Mischung ist so im Projekt: die Zeile am Fuß der Spalte, nach einem Haken.
 mixing-in-project = Im Projekt als Lauf { $run }, { $name }
-mixing-show-in-project = Im Projekt zeigen
-mixing-show-in-project-tip = Lauf { $run } in der Ansicht „Anpassung“ zeigen, seine Zeile im Laufprotokoll ausgewählt
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # „Anpassung“ ist die Ansicht: Nur dort wird angepasst.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in der Ansicht „Anpassung“ anpassen
@@ -325,7 +323,6 @@ mixing-missing-row = Nicht mehr im Projekt: nicht in der Mischung
 
 mixing-menu-adjust = Mischung &bearbeiten
 mixing-menu-mix-selected = Ausgewählte Profile &mischen
-mixing-adjust-why = Zuerst einen Mischungslauf anzeigen oder auswählen: „Mischung bearbeiten“ öffnet eine gespeicherte Mischung
 mixing-adjust-why-open = Diese Mischung ist auf dem Blatt
 # „Läufe“ in der Ansicht „Mischung“: eine weitere Mischung, und eine Kopie der in der Liste ausgewählten.
 mixing-menu-new = Neue &Mischung

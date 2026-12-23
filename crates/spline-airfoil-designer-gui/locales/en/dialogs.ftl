@@ -158,11 +158,7 @@ dialogs-save-airfoil =
         [yes] Save the curve of the mix { $name } as coordinates in a .dat file.
        *[no] Save the fitted curve of { $name } as coordinates in a .dat file.
     }
-dialogs-save-airfoil-run =
-    { $mix ->
-        [yes] Save the curve of the mix { $name }, run { $run }, as coordinates in a .dat file.
-       *[no] Save the fitted curve of { $name }, run { $run }, as coordinates in a .dat file.
-    }
+dialogs-save-airfoil-run = Save the fitted curve of { $name }, run { $run }, as coordinates in a .dat file.
 dialogs-points-per-side = Points per side
 dialogs-points-per-side-tip = Spaced closer toward the leading and trailing edge
 dialogs-points-note =
@@ -202,11 +198,7 @@ dialogs-cad-what =
         [yes] Export the curve of the mix { $name } as exact B-splines.
        *[no] Export the fitted curve of { $name } as exact B-splines.
     }
-dialogs-cad-what-run =
-    { $mix ->
-        [yes] Export the curve of the mix { $name }, run { $run }, as exact B-splines.
-       *[no] Export the fitted curve of { $name }, run { $run }, as exact B-splines.
-    }
+dialogs-cad-what-run = Export the fitted curve of { $name }, run { $run }, as exact B-splines.
 dialogs-cad-format = Format
 dialogs-cad-format-note = { $format }, written as { $suffix }
 dialogs-cad-units = Units

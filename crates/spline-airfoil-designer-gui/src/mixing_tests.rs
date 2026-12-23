@@ -19,8 +19,8 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{bar_control_height, drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, shots_folder, start_held_fit, text_rect, wheel_event};
-use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
+use crate::test_support::{bar_control_height, drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, shots_folder, start_held_fit, text_rect, wheel_event};
+use crate::ui_tests::{answer, click_at, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
 impl App {
@@ -501,11 +501,8 @@ fn two_airfoils_are_a_mix_in_the_project() {
     assert_eq!(stored(&mut h).0, number);
 }
 
-/// The column's line names the mix's run after a check, and Show in
-/// project shows the run in Fitting, its row selected in the log, also
-/// where the log is hidden and a filter hides the row. Every change is in
-/// the project with it: a weight, a lock, the name typed. Deleted in
-/// Fitting, the view has an empty draft.
+/// The column's line names the mix's run after a check. Every change is in
+/// the project with it: a weight, a lock, the name typed.
 #[test]
 fn every_change_is_in_the_project() {
     let mut h = three_mixed();
@@ -538,24 +535,55 @@ fn every_change_is_in_the_project() {
     assert_eq!(name_of(&h, number), "Wing root");
     assert_eq!(h.state().mix.undo_text(), "&Undo name");
     assert_eq!(holds(h.state()), held, "one mix all along");
-    // Shown in the project, the log hidden and filtered to nothing.
-    h.state_mut().set_explorer_visible(false);
-    h.state_mut().explorer.grid.filters.text = "nothing has this name".into();
-    h.state_mut().filters_changed();
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Show in project").click();
+}
+
+/// Fitting lists what was fitted: a stored mix has no row in the run log,
+/// nor has its airfoil while nothing was fitted to it, no count has them,
+/// and Fit all, Align all and Delete leave them. The airfoil fitted, its row
+/// has that fit alone, and removed it is only the mix again.
+#[test]
+fn fitting_lists_no_mixes() {
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
     h.run_steps(3);
-    let row = Row::Run(number);
+    let listed = |h: &mut Harness<'static, App>| {
+        h.state_mut().fold_all(crate::explorer::Folders::Airfoils, true);
+        h.state_mut().table().order.clone()
+    };
+    let rows = listed(&mut h);
+    assert!(!rows.contains(&Row::Run(number)) && !rows.contains(&Row::Airfoil(key)), "{rows:?}");
     let app = h.state_mut();
-    assert_eq!((app.mode, app.shown_run()), (Mode::Fitting, Some(number)));
-    assert!(app.explorer_visible && app.projects.selected.iter().eq([&row]));
-    assert!(app.table().order.contains(&row), "listed");
-    shot(&mut h, "mixing_shown_in_project");
-    // Deleted there, the mix is not in the project any more.
-    h.state_mut().delete_selected_runs();
-    h.state_mut().set_mode(Mode::Mixing);
-    h.run_steps(2);
-    assert!(h.state().mix.is_empty());
+    let fits = app.projects.fits().count();
+    assert_eq!(rows.len(), app.projects.airfoils_to_fit().len() + fits, "all else is listed");
+    assert_eq!(app.projects.contents(), format!("3 airfoils, {fits} runs, 1 mix"));
+    assert_eq!(app.fit_all_label().replace('&', ""), "Fit all 3 airfoils");
+    assert!(!app.airfoils_in_log_order().contains(&key));
+    shot(&mut h, "fitting_without_mixes");
+    // All rows deleted with their airfoils: the mix stays, on no sheet.
+    h.state_mut().projects.selected = rows.into_iter().collect();
+    h.state_mut().remove_selected_airfoils();
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!((app.projects.runs().len(), app.projects.airfoils().len()), (1, 1));
+    assert!(app.projects.run(number).is_some() && app.projects.current.is_none() && app.shown_run().is_none());
+    h.state_mut().restore_deleted_runs();
+    // Its airfoil fitted: listed with the fit, not with the mix.
+    h.state_mut().switch_airfoil(key);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let fit = h.state().shown_run().expect("the fit");
+    let rows = listed(&mut h);
+    assert!(rows.contains(&Row::Airfoil(key)) && rows.contains(&Row::Run(fit)) && !rows.contains(&Row::Run(number)), "{rows:?}");
+    assert_eq!(h.state().run_of_row(Row::Airfoil(key)).map(|r| r.number), Some(fit));
+    // Removed, it is only the mix again, and another airfoil is on screen.
+    h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
+    h.run_steps(3);
+    let app = h.state();
+    assert!(app.projects.run(fit).is_none() && app.projects.run(number).is_some() && app.projects.airfoil_arc(key).is_some());
+    assert!(app.projects.current.is_some_and(|c| c != key), "{:?}", app.projects.current);
+    assert!(!listed(&mut h).contains(&Row::Airfoil(key)));
 }
 
 /// Presses Enter in the field that has the keys.
@@ -1248,10 +1276,9 @@ fn a_locked_weight_keeps_nothing_it_cannot_read() {
 /// Update mix clicked while a weight typed into a row is not entered: the
 /// weight is taken first, and the click stores the mix once, so one undo
 /// takes the stored run back to what it was before the click (review
-/// finding 799). Show in project likewise shows the run as stored with the
-/// weight typed.
+/// finding 799).
 #[test]
-fn the_mix_area_s_buttons_act_after_the_weight_typed() {
+fn update_mix_acts_after_the_weight_typed() {
     let mut h = three_mixed();
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     let (number, _) = stored(&mut h);
@@ -1274,27 +1301,13 @@ fn the_mix_area_s_buttons_act_after_the_weight_typed() {
     h.state_mut().mix_undo();
     h.run_steps(3);
     assert_eq!(h.state().projects.run(number), Some(&before), "one click, one step: undone, the run is as it was");
-    // Show in project with 0.6 typed: Fitting shows the run stored with it.
-    h.state_mut().mix_redo();
-    h.run_steps(3);
-    type_weight(&mut h, "naca2412", "0.6");
-    let button = rect_of(&h, "Show in project");
-    click_at(&mut h, button.center().x, button.center().y);
-    h.run_steps(3);
-    assert_eq!(h.state().mode, Mode::Fitting);
-    assert!(weight_of(&h, "naca2412").is_some_and(|w| (w - 0.6).abs() < 1e-9), "{:?}", weight_of(&h, "naca2412"));
-    let app = h.state();
-    assert_eq!(app.shown_run(), Some(number));
-    let run = app.projects.run(number).unwrap();
-    assert_eq!(app.fit().map(|f| &f.section_control_points), Some(&run.result.section_control_points), "the curve drawn is the run's as stored");
 }
 
 /// While a weight field of the mix column keeps a text it cannot read, what
-/// stores, shows, saves or exports the mix does nothing, as Fit spline does
-/// while a settings field keeps one: Update mix, Add to project and Show in
-/// project, their buttons and the list's item, and File's saves and exports
-/// by their keys and items. The text stays; once Esc drops it they act
-/// (review finding 811).
+/// stores, saves or exports the mix does nothing, as Fit spline does while
+/// a settings field keeps one: Update mix and Add to project, and File's
+/// saves and exports by their keys and items. The text stays; once Esc
+/// drops it they act (review finding 811).
 #[test]
 fn the_mix_waits_for_a_weight_it_cannot_read() {
     use crate::app::Command;
@@ -1302,6 +1315,7 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
     let into = tempfile::tempdir().unwrap();
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(into.path().to_path_buf()));
     let (mut h, path) = three_mixed_saved(dir.path());
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     let (number, _) = stored(&mut h);
     h.state_mut().mix_view.selected = [MixRow::Stored(number)].into();
     let on_disk = std::fs::read(&path).unwrap();
@@ -1333,7 +1347,7 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
         assert_eq!(std::fs::read_dir(into.path()).unwrap().count(), 0, "{what} writes nothing");
     };
     // The mix as the project holds it: each command that writes, then the
-    // keys and an item of the menu, then Show in project.
+    // keys and an item of the menu.
     let run = h.state().projects.run(number).unwrap().clone();
     unreadable(&mut h);
     held(&h, "Tab", Some(&run));
@@ -1352,14 +1366,9 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
     }
     choose_item(&mut h, "File", "Save project");
     held(&h, "File > Save project", Some(&run));
-    click(&mut h, "Show in project");
-    held(&h, "Show in project", Some(&run));
-    row_menu(&mut h, number, "Show in project");
-    held(&h, "the list's Show in project", Some(&run));
     // naca4415 gone: Update mix. The keys elsewhere, the text still holds
     // it back.
-    let gone = h.state().mix.chosen[2].airfoil;
-    h.state_mut().delete_rows(&[Row::Airfoil(gone)].into(), true);
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[2])].into(), true);
     h.run_steps(3);
     unreadable(&mut h);
     click_sheet(&mut h);
@@ -1370,12 +1379,9 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
     assert_ne!(text(&h), "1,000");
     click(&mut h, "Update mix");
     assert_ne!(h.state().projects.run(number), Some(&run), "Update mix stored it");
-    // Its run deleted and the mix brought back, a draft: Add to project.
-    h.state_mut().delete_rows(&[Row::Run(number)].into(), false);
-    h.run_steps(3);
-    h.state_mut().mix_undo();
-    h.run_steps(3);
-    assert!(h.state().mix.entry.is_none());
+    // A draft that could not be stored: Add to project.
+    let next = without_numbers(&mut h, &keys[..2]);
+    h.state_mut().projects.file.as_mut().unwrap().next_run = next;
     unreadable(&mut h);
     click(&mut h, "Add to project");
     assert_eq!((h.state().mix.entry, text(&h).as_str()), (None, "1,000"), "Add to project adds nothing");
@@ -1577,6 +1583,9 @@ fn the_mixing_view_keeps_the_rules() {
     use crate::theme::{size, ThemeMode};
     let mut h = three_mixed();
     stored(&mut h);
+    // The mix once more, as a draft that waits for its button.
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    without_numbers(&mut h, &keys);
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         h.state_mut().set_theme(Some(mode), None);
         h.run_steps(3);
@@ -1606,13 +1615,13 @@ fn the_mixing_view_keeps_the_rules() {
         assert!(seen > 20, "only {seen} controls");
     }
     // The column: the group's dropdown and the name in the control
-    // column, equally wide, ending where Show in project does.
+    // column, equally wide, ending where Add to project does.
     let column = h.state().sidebar_rect;
     let combo = rect_of(&h, "Spline group");
     let name = h.get_by_role_and_label(Role::TextInput, "Name").rect();
     let ppp = h.ctx.pixels_per_point();
     let name = egui::Rect::from_min_max((name.min.to_vec2() / ppp).to_pos2(), (name.max.to_vec2() / ppp).to_pos2());
-    let add = rect_of(&h, "Show in project");
+    let add = rect_of(&h, "Add to project");
     assert!(column.contains_rect(combo) && column.contains_rect(name) && column.contains_rect(add));
     assert!((combo.left() - name.left()).abs() < 0.5 && (combo.right() - name.right()).abs() < 0.5, "{combo:?} {name:?}");
     assert!((combo.right() - add.right()).abs() < 0.5, "{combo:?} {add:?}");
@@ -1621,7 +1630,7 @@ fn the_mixing_view_keeps_the_rules() {
     let tabs = rect_of(&h, "Fitting");
     assert!((add.left() - (column.left() + size::INSET)).abs() < 0.5 && add.left() <= tabs.left() + size::CELL_PADDING + 0.5, "{add:?} {tabs:?}");
     let hide = rect_of(&h, "Hide the sidebar");
-    assert!((add.right() + size::CONTROL_GAP - hide.left()).abs() < 0.5, "Show in project ends where the slot begins: {add:?} {hide:?}");
+    assert!((add.right() + size::CONTROL_GAP - hide.left()).abs() < 0.5, "Add to project ends where the slot begins: {add:?} {hide:?}");
     let equal = rect_of(&h, "Equal weights");
     assert!((equal.left() - hide.left()).abs() < 0.5 && (equal.right() - hide.right()).abs() < 0.5, "Equal weights in the slot: {equal:?} {hide:?}");
     let (chart, drawn) = h.state().mix_view.chart_rects.expect("the chart");
@@ -1630,12 +1639,12 @@ fn the_mixing_view_keeps_the_rules() {
     assert!(chart.top() - equal.bottom() >= size::LABEL_GAP, "{chart:?} {equal:?}");
     assert!(drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
     // A short window: the chart gives way, so the column does not scroll
-    // and its controls keep Show in project's edges.
+    // and its controls keep Add to project's edges.
     h.set_size(egui::vec2(1100.0, 780.0));
     h.run_steps(4);
     let (short, _) = h.state().mix_view.chart_rects.expect("the chart");
     assert!(short.height() < chart.height(), "{short:?} {chart:?}");
-    let (combo, add) = (rect_of(&h, "Spline group"), rect_of(&h, "Show in project"));
+    let (combo, add) = (rect_of(&h, "Spline group"), rect_of(&h, "Add to project"));
     assert!((combo.right() - add.right()).abs() < 0.5, "no scroll bar: {combo:?} {add:?}");
     let column = h.state().sidebar_rect;
     let facts = rects_of(&h, "Max thickness").into_iter().find(|r| column.contains_rect(*r)).unwrap();
@@ -2568,8 +2577,8 @@ fn choose_item(h: &mut Harness<'static, App>, menu: &str, item: &str) {
 }
 
 /// A stored mix names its sources' runs, with their weights and locks;
-/// the project saves as format 4 and opens again with them; Runs > Adjust
-/// mix on its run opens it in Mixing with its weights and locks.
+/// the project saves as format 4 and opens again with them; opened from
+/// the list it has its weights and locks.
 #[test]
 fn a_stored_mix_is_saved_reopened_and_adjusted() {
     let mut h = three_mixed();
@@ -2591,16 +2600,12 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("{\"format_version\":4,"), "{}", &text[..60]);
     assert_eq!(in_file(&path).run(run.number).and_then(|r| r.sources()), Some(&sources[..]));
-    // Opened in another window, the mix run shown in Fitting: Runs >
-    // Adjust mix.
+    // Opened in another window.
     let mut h = crate::ui_tests::harness();
     assert!(h.state_mut().open_project(&path));
     h.run_steps(3);
-    assert!(h.state().adjust_why_not().is_some(), "no mix run shown or selected");
-    h.state_mut().select_run(Row::Run(run.number));
-    h.run_steps(2);
-    assert_eq!(h.state().mix_run_target(), Some(run.number));
-    choose_item(&mut h, "Runs", "Adjust mix");
+    h.state_mut().adjust_mix(run.number);
+    h.run_steps(3);
     let app = h.state();
     assert_eq!(app.mode, Mode::Mixing);
     assert_eq!(weights(app), mixed, "the weights and locks as stored");
@@ -2699,8 +2704,6 @@ fn another_group_looked_at_keeps_the_weights() {
     assert_eq!(weights(h.state()), before, "what the user set stays");
     assert_eq!(h.state().projects.run(number), Some(&run), "nothing stored");
     assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some(), "the column offers to store the mix of this group");
-    let (update, show) = (rect_of(&h, "Update mix"), rect_of(&h, "Show in project"));
-    assert_eq!(show.top() - update.bottom(), 8.0, "stacked buttons");
     assert_eq!(h.state().mix.undo_text(), "&Undo spline group");
     // Straight back: the fit picked is mixed again.
     h.state_mut().set_mix_group(first);
@@ -2981,9 +2984,7 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
 
 /// Fit all airfoils leaves out the airfoils that are only a mix (their
 /// outline is points of the mix's curve) and counts the others, so a lock or
-/// a name stores a mix in place after it. Fitted on request, the mix's
-/// airfoil has a run besides its mix: a lock and a name, which keep its
-/// points, still store it in place. Besides the mixes the project must
+/// a name stores a mix in place after it. Besides the mixes the project must
 /// hold two airfoils for Fit all.
 #[test]
 fn fit_all_leaves_out_the_mixes() {
@@ -3007,38 +3008,16 @@ fn fit_all_leaves_out_the_mixes() {
     h.state_mut().mix.name = "Root".into();
     assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
     assert_eq!(name_of(&h, number), "Root");
-    // Fitted on request.
+    // One airfoil besides the mix, then none.
     h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().projects.selected = [Row::Airfoil(key)].into_iter().collect();
-    h.state_mut().fit_airfoils(true);
-    finish(&mut h);
-    assert_eq!(of_mix(&h).len(), 2);
-    h.state_mut().set_mode(Mode::Mixing);
-    h.run_steps(3);
-    assert!(h.state_mut().set_mix_locked(0, false));
-    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
-    assert!(!h.state().projects.run(number).unwrap().sources().unwrap()[0].locked);
-    h.state_mut().mix.name = "Tip".into();
-    assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
-    assert_eq!(name_of(&h, number), "Tip");
-    h.state_mut().mix_undo();
-    h.run_steps(3);
-    assert_eq!(name_of(&h, number), "Root", "taken back beside the fit");
-    // The airfoils mixed removed: one airfoil besides the mixes (the first
-    // mix's, fitted), then none.
-    let second = another(&mut h, &keys[..2]);
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().delete_rows(&keys.iter().map(|&k| Row::Airfoil(k)).collect(), true);
+    h.state_mut().delete_rows(&keys[..2].iter().map(|&k| Row::Airfoil(k)).collect(), true);
     h.run_steps(2);
     assert_eq!(h.state().projects.airfoils().len(), 2);
-    assert_eq!(h.state().fit_all_why_not(), Some("The project holds one airfoil besides its mixes"));
+    assert_eq!(h.state().fit_all_why_not(), Some(crate::i18n::s("fitting-one-airfoil")));
     assert_eq!(h.state().fit_all_label(), "Fit &all airfoils");
-    h.state_mut().projects.selected = [Row::Run(second)].into_iter().collect();
-    assert_eq!(h.state().fit_selected_why_not(), None, "on request");
-    let fit = of_mix(&h).into_iter().find(|&n| n != number).unwrap();
-    h.state_mut().delete_rows(&[Row::Run(fit)].into_iter().collect(), false);
+    h.state_mut().delete_rows(&[Row::Airfoil(keys[2])].into(), true);
     h.run_steps(2);
-    assert_eq!(h.state().fit_all_why_not(), Some("The project holds only mixes"));
+    assert_eq!(h.state().fit_all_why_not(), Some(crate::app::no_project()));
 }
 
 /// A mix whose source airfoil is removed in Fitting stays as it was: the
@@ -3085,21 +3064,6 @@ fn what_is_gone_from_the_project_comes_back() {
     assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap().len(), 2);
     assert_eq!(h.state().status, format!("Updated mix {number}, {}", name_of(&h, number)));
     assert_eq!(h.state().mix.undo_text(), format!("&Undo update mix {number}"));
-    // The mix run deleted in Fitting: an empty draft, no row or notice of
-    // what it named.
-    h.state_mut().delete_rows(&[Row::Run(number)].into(), false);
-    h.run_steps(3);
-    assert!(h.state().mix.is_empty());
-    assert!(h.query_by_label_contains("naca0012").is_none());
-    // Undone, the mix before is a draft the project does not hold, which a
-    // button adds to it.
-    h.state_mut().mix_undo();
-    h.run_steps(3);
-    assert!(h.state().mix.entry.is_none() && h.state().mix.chosen.len() == 2, "{}", h.state().status);
-    assert!(h.query_by_label("This mix is not in the project").is_some());
-    h.get_by_role_and_label(Role::Button, "Add to project").click();
-    let (again, _) = stored(&mut h);
-    assert_ne!(again, number);
 }
 
 /// An airfoil chosen before it had a fit makes the draft a mix once it is
@@ -3502,11 +3466,7 @@ fn the_exports_of_mixing_write_the_stored_run() {
         h.state_mut().on_save_spline();
         (dat, saved(h))
     };
-    let mixing = write(&mut h);
-    h.state_mut().show_in_project(number);
-    h.run_steps(3);
-    assert_eq!(h.state().shown_run(), Some(number));
-    assert_eq!(write(&mut h), mixing, "the same files from Fitting");
+    write(&mut h);
     // An airfoil of the mix gone: the mix on the sheet is not its run.
     h.state_mut().delete_rows(&[Row::Airfoil(keys[1])].into(), true);
     h.state_mut().set_mode(Mode::Mixing);
@@ -3762,9 +3722,6 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     assert_eq!(h.state().projects.run(first).unwrap().sources().unwrap()[0].weight, 0.8, "the change stays");
     click(&mut h, first);
     assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9);
-    // A right-click: Show in project.
-    row_menu(&mut h, second, "Show in project");
-    assert_eq!((h.state().mode, h.state().shown_run()), (Mode::Fitting, Some(second)));
 }
 
 /// The list has the log's table: a click on a head sorts by its column, and
@@ -4258,12 +4215,11 @@ fn an_airfoil_off_unit_chord_is_marked() {
     assert!(marks[0].left() >= name.right(), "{:?} after {name:?}", marks[0]);
 }
 
-/// A project with a stored mix, opened again: the mix run's report has a
-/// button that opens the mix to be adjusted, and the Mixing view, with
-/// nothing chosen, lists the stored mixes
-/// under the invitation, or with that list hidden in a menu.
+/// A project with a stored mix, opened again: the Mixing view, with nothing
+/// chosen, lists the stored mixes under the invitation, or with that list
+/// hidden in a menu.
 #[test]
-fn a_stored_mix_is_found_again_in_both_views() {
+fn a_stored_mix_is_found_again() {
     let mut h = three_mixed();
     assert!(h.query_by_role_and_label(Role::Button, "Adjust a stored mix").is_none());
     assert!(h.state_mut().set_mix_weight(0, 0.5));
@@ -4281,17 +4237,6 @@ fn a_stored_mix_is_found_again_in_both_views() {
         assert_eq!((app.mode, app.mix.entry.map(|e| e.run)), (Mode::Mixing, Some(number)));
         assert_eq!(weights(app), mixed);
     };
-    // From the report of the mix shown.
-    let mut h = crate::ui_tests::harness();
-    assert!(h.state_mut().open_project(&path));
-    h.run_steps(3);
-    assert!(h.query_by_role_and_label(Role::Button, "Adjust mix").is_none(), "a fit's report has no such button");
-    h.state_mut().select_run(Row::Run(number));
-    h.run_steps(3);
-    shot(&mut h, "mixing_stored_report");
-    h.get_by_role_and_label(Role::Button, "Adjust mix").click();
-    h.run_steps(3);
-    adjusted(&h);
     // From the Mixing view with nothing chosen.
     let mut h = crate::ui_tests::harness();
     assert!(h.state_mut().open_project(&path));
@@ -4400,6 +4345,19 @@ fn dont_save_lets_the_mix_go() {
     assert!(!h.state().has_unsaved());
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(mixes(&h).len(), 1);
+}
+
+/// A new mix of `keys` where the project has no run number left to give,
+/// so that it stays a draft with its button; the number it had next.
+fn without_numbers(h: &mut Harness<'static, App>, keys: &[AirfoilKey]) -> u32 {
+    h.state_mut().new_mix();
+    let next = std::mem::replace(&mut h.state_mut().projects.file.as_mut().unwrap().next_run, u32::MAX);
+    for &key in keys {
+        assert!(h.state_mut().choose_airfoil(key));
+    }
+    h.run_steps(3);
+    assert!(h.state().mix.entry.is_none(), "{}", h.state().status);
+    next
 }
 
 /// A mix that cannot be stored says why, is not tried again each frame, and
@@ -4515,9 +4473,7 @@ fn undo_takes_the_project_along() {
 
 /// Undo leaves what was made since where it is: an airfoil with fits of its
 /// own, or with deleted ones that can be restored, stays with its mix, and
-/// the status line says why; the steps before stay within reach. A mix the
-/// user deleted in Fitting is brought back by Restore deleted runs alone,
-/// once.
+/// the status line says why; the steps before stay within reach.
 #[test]
 fn undo_destroys_nothing_made_since() {
     let (mut h, keys) = three_airfoils();
@@ -4551,18 +4507,6 @@ fn undo_destroys_nothing_made_since() {
     h.state_mut().restore_deleted_runs();
     assert_eq!(holds(h.state()), kept);
     undo_key(&mut h, false);
-    // The whole airfoil removed: neither way changes the project, and
-    // restoring it brings each back once.
-    h.state_mut().projects.selected = [Row::Airfoil(key)].into();
-    h.state_mut().remove_selected_airfoils();
-    let without = holds(h.state());
-    undo_key(&mut h, true);
-    assert_eq!(h.state().status, format!("Not undone: run {number} is no longer in the project"));
-    undo_key(&mut h, false);
-    assert_eq!(h.state().status, format!("Not redone: Edit > Restore can still bring back runs of {name}"));
-    assert_eq!(holds(h.state()), without);
-    h.state_mut().restore_deleted_runs();
-    assert_eq!(holds(h.state()), kept);
 }
 
 /// While a fit runs undo goes on, but for a step of the mix whose airfoil is
@@ -4628,188 +4572,20 @@ fn a_long_history_lets_its_oldest_stores_go() {
     assert!((h.state().mix_weights()[0].2 - 0.36).abs() < 1e-9, "{:?}", h.state().mix_weights());
 }
 
-/// The report of a stored mix does not offer to align it where its curve's
-/// chord lies off (0, 0) to (1, 0), whether its sources are aligned or not: its
-/// points are its own curve's. Where it lies is a fact of its Curve group.
-/// It is aligned from the Edit menu as any run is, and reverted from its
-/// report; a fit made to its outline is a fit, with the offer and without
-/// the facts.
+/// The dialogs that save and export name the mix in Mixing and the fit in
+/// Fitting, and a fit's texts call its curve fitted: its report aligned,
+/// its junctions (the group's head, a junction's block and the chip on the
+/// profile) and a jump there, in both languages.
 #[test]
-fn a_stored_mix_says_where_it_lies_without_an_offer() {
-    use crate::align::Scope;
-    use spline_airfoil_designer::geometry::Chord;
-    use spline_airfoil_designer::project::AlignTo;
-    let mut h = three_mixed();
-    let lies = |h: &mut Harness<'static, App>| -> Vec<String> {
-        let facts = h.state_mut().report_facts("Curve").expect("the Curve group");
-        ["Nose", "Chord length", "Chord angle"].iter().filter_map(|l| facts.iter().find(|f| f.0 == *l).map(|f| f.1.clone())).collect()
-    };
-    let at_unit = ["x 0, y 0", "1", "0°"];
-    let sources: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
-    for to in [Some(AlignTo::Curve), Some(AlignTo::Data), None] {
-        h.state_mut().set_mode(Mode::Mixing);
-        h.state_mut().align(Scope::All, to);
-        h.run_steps(2);
-        let number = another(&mut h, &sources);
-        let key = h.state().mix.entry.unwrap().airfoil;
-        h.state_mut().set_mode(Mode::Fitting);
-        // Its airfoil's folder open, so that the log lists the run selected
-        // (19.17.3).
-        h.state_mut().open_to(Row::Run(number));
-        h.state_mut().select_run(Row::Run(number));
-        h.run_steps(3);
-        let run = h.state().projects.run(number).unwrap().clone();
-        assert_eq!((run.airfoil, run.transform), (key, None), "{to:?}");
-        // Its own nose is off (0, 0), which a fit would be told of.
-        let chord = run.curve_chord().unwrap();
-        assert!(crate::report::chord_off(&chord, 1e-12).is_some(), "{to:?}: {chord:?}");
-        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil().unwrap().outline.coordinates).is_some());
-        assert_eq!((h.state().notices(), h.state().align_offer()), (vec![], None), "{to:?}");
-        let said = lies(&mut h);
-        assert!(said.len() == 3 && said[..] != at_unit, "{to:?}: {said:?}");
-        if to != Some(AlignTo::Curve) {
-            continue;
-        }
-        h.state_mut().store.set_bool("report/open/Deviation", false);
-        h.state_mut().store.set_bool("report/open/Curve", true);
-        h.run_steps(3);
-        shot(&mut h, "mixing_stored_lies");
-        // Edit > Align > Align to curve, of the selection.
-        h.get_by_label("Edit").click();
-        h.run_steps(2);
-        h.get_by_label("Align").click();
-        h.run_steps(4);
-        let item = rects_of(&h, "Align to curve");
-        assert_eq!(item.len(), 2, "for all and for the selection");
-        crate::ui_tests::click_at(&mut h, item[1].center().x, item[1].center().y);
-        h.run_steps(3);
-        let app = h.state();
-        assert_eq!(app.projects.run(number).unwrap().aligned_to(), Some(AlignTo::Curve), "{}", app.status);
-        assert_eq!(app.projects.run(number).unwrap().result, run.result, "stored as mixed");
-        let on = Chord::of_curves(&app.fit().unwrap().curves()).unwrap();
-        assert!(on.leading.norm() < 1e-12 && (on.length() - 1.0).abs() < 1e-12, "{on:?}");
-        assert_eq!(app.align_offer(), None);
-        assert_eq!(lies(&mut h), at_unit);
-        shot(&mut h, "mixing_stored_aligned");
-        h.get_by_role_and_label(Role::Button, "Revert").click();
-        h.run_steps(3);
-        assert_eq!(h.state().projects.run(number).unwrap().transform, None);
-        assert_eq!(h.state().align_offer(), None);
-        assert_eq!(lies(&mut h), said);
-        // A fit of the mix's outline.
-        h.state_mut().on_fit();
-        finish(&mut h);
-        let fitted = h.state().shown().unwrap().clone();
-        assert!(fitted.airfoil == key && !fitted.is_mix());
-        assert!(h.state().align_offer().is_some());
-        assert_eq!(lies(&mut h), Vec::<String>::new());
-        // Selected together: the offer is of the run shown.
-        for (first, second) in [(number, fitted.number), (fitted.number, number)] {
-            h.state_mut().select_run(Row::Run(first));
-            h.state_mut().projects.selected.insert(Row::Run(second));
-            h.run_steps(3);
-            let shown = h.state().shown().unwrap().is_mix();
-            assert_eq!(h.state().align_offer().is_some(), !shown);
-        }
-    }
-}
-
-/// Nothing solved a stored mix, so nothing says how a solver went: its
-/// report has no Solver group and its info no such pairs; its cells of the
-/// log are the en dash of a setting not used, which sort last either way,
-/// pass no condition and are copied empty, and no lamp says that it did not
-/// converge.
-#[test]
-fn a_stored_mix_says_nothing_of_a_solver() {
-    use crate::runs::{column_named, run_attention, Attention};
-    use spline_airfoil_designer::runs_table::Cell;
-    const SOLVER: [&str; 3] = ["Evaluations", "Time", "Converged"];
-    let mut h = three_mixed();
-    let (number, key) = stored(&mut h);
-    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().explorer.open_airfoils.insert(key);
-    // Tall and with Deviation closed, so that the Solver group's chart is
-    // in view.
-    h.set_size(egui::vec2(1500.0, 1100.0));
-    h.state_mut().store.set_bool("report/open/Deviation", false);
-    // The report and the info: of a fit, then of the mix.
-    for (run, solved) in [(fit, true), (number, false)] {
-        h.state_mut().select_run(Row::Run(run));
-        h.run_steps(3);
-        assert_eq!(h.state_mut().report_facts("Solver").is_some(), solved);
-        assert_eq!(h.state().convergence_seen.is_some(), solved);
-        let curve = h.state_mut().report_facts("Curve").unwrap();
-        for label in ["G0 at corners", "Smoothing"] {
-            assert_eq!(curve.iter().any(|(l, _)| l == label), solved, "{label}: {curve:?}");
-        }
-    }
-    shot(&mut h, "mixing_stored_row");
-    // The log's cells, and where they sort among the runs of one airfoil:
-    // the mix and a fit of its outline.
-    h.state_mut().on_fit();
-    finish(&mut h);
-    let shown = |app: &App| -> Vec<(Row, Vec<(Cell, String)>)> {
-        app.run_rows().into_iter().filter(|(row, _)| matches!(row, Row::Run(n) if app.projects.run(*n).unwrap().airfoil == key)).collect()
-    };
-    for name in SOLVER {
-        let column = column_named(name).unwrap();
-        for ascending in [true, false] {
-            h.state_mut().explorer.grid.sort = (column, ascending);
-            let rows = shown(h.state());
-            assert_eq!(rows.len(), 2, "the mix and the fit of its outline");
-            assert!(!rows[0].1[column].0.is_none(), "{name}");
-            assert_eq!((rows[1].0, rows[1].1[column].clone()), (Row::Run(number), (Cell::Empty, String::new())), "{name}, {ascending}");
-        }
-    }
-    // A condition is of a value: it leaves the mix out.
-    let converged = column_named("Converged").unwrap();
-    for (condition, left) in [("=yes", 1), ("=no", 0)] {
-        let filters = &mut h.state_mut().explorer.grid.filters;
-        filters.excluded.insert(converged, Default::default());
-        filters.said.insert(converged, condition.into());
-        let rows = shown(h.state());
-        assert!(rows.len() == left && rows.iter().all(|(row, _)| *row != Row::Run(number)), "{condition}: {rows:?}");
-    }
-    h.state_mut().explorer.grid.filters.clear();
-    // Copied, such a cell is empty.
-    h.state_mut().projects.selected = [Row::Run(number)].into_iter().collect();
-    h.run_steps(3);
-    h.input_mut().events.push(egui::Event::Copy);
-    h.step();
-    let text = h.output().platform_output.commands.iter().find_map(|c| match c {
-        egui::OutputCommand::CopyText(text) => Some(text.clone()),
-        _ => None,
-    });
-    let text = text.expect("the row copied");
-    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
-    assert_eq!(lines.len(), 2, "{text}");
-    for name in SOLVER {
-        assert_eq!(lines[1][lines[0].iter().position(|l| *l == name).unwrap()], "", "{name}");
-    }
-    // Whatever its file says of converging, a mix needs no attention for it.
-    let mut run = h.state().projects.run(number).unwrap().clone();
-    run.result.converged = false;
-    assert_eq!(run_attention(&run), None);
-    run.origin = spline_airfoil_designer::project::Origin::Fit { options: Default::default(), history: vec![] };
-    assert_eq!(run_attention(&run), Some(Attention::NotConverged));
-}
-
-/// No text calls the curve of a stored mix fitted, which it was not: its
-/// report aligned, its junctions (the group's head, a junction's block and
-/// the chip on the profile), a jump there and the export dialogs, in both
-/// languages. A fit's say it as before.
-#[test]
-fn a_stored_mix_is_not_said_to_be_fitted() {
+fn the_dialogs_name_the_mix_or_the_fit() {
     use crate::dialogs::Dialog;
     use crate::i18n::{Locale, ThreadLocale};
     let shown_on_curve = crate::i18n::tf("plots-shown-aligned", &[("to", "curve".into())]);
     use spline_airfoil_designer::project::AlignTo;
     let mut h = three_mixed();
     let mixed = h.state().mix_name();
-    let (number, _) = stored(&mut h);
-    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
-    // In Mixing the dialogs are of the mix, not of the run in Fitting.
+    stored(&mut h);
+    let run = h.state().projects.fits().next().unwrap().number;
     let dialogs = |h: &mut Harness<'static, App>, save: &str, export: &str| {
         h.state_mut().dialog = Some(Dialog::points_per_side(41));
         h.run_steps(3);
@@ -4825,51 +4601,42 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
     let save = format!("Save the curve of the mix {mixed} as coordinates in a .dat file.");
     dialogs(&mut h, &save, &format!("Export the curve of the mix {mixed} as exact B-splines."));
     h.state_mut().set_mode(Mode::Fitting);
-    for group in ["Deviation", "Fairness", "Curve", "Shape", "Solver"] {
+    for group in ["Deviation", "Fairness", "Curve", "Shape", "Solver", "Junctions"] {
         h.state_mut().store.set_bool(&format!("report/open/{group}"), false);
     }
-    for (run, mix) in [(number, true), (fit, false)] {
-        // Its airfoil's folder open, so that the log lists the run selected
-        // (19.17.3).
-        h.state_mut().open_to(Row::Run(run));
-        h.state_mut().select_run(Row::Run(run));
-        h.state_mut().align(crate::align::Scope::Selected, Some(AlignTo::Curve));
-        h.state_mut().store.set_bool("report/open/Junctions", false);
-        h.run_steps(3);
-        // One text for both where it is true of both.
-        assert!(says(&h, &shown_on_curve) && h.query_by_role_and_label(Role::Button, "Revert").is_some());
-        assert_eq!(crate::report::NoticeAction::Revert.tooltip(), Some(crate::i18n::s("report-revert-tip")));
-        assert!(head(&h, if mix { "1 junction, C3" } else { "1 junction, fitted C3" }));
-        if mix {
-            shot(&mut h, "mixing_stored_aligned_words");
-        }
-        h.state_mut().store.set_bool("report/open/Junctions", true);
-        h.run_steps(3);
-        let block = if mix { "Junction at the nose, C3" } else { "Junction at the nose, fitted C3" };
-        assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
-        assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap\u{a0}")), "{}", h.state().main_plot.drawn.chips[0].2);
-        let name = h.state().airfoil().unwrap().outline.display_name().to_string();
-        let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
-        dialogs(&mut h, &format!("Save {of}, run {run}, as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
-        {
-            let _german = ThreadLocale::new(Locale::De);
-            let block = h.state_mut().report_facts("Junctions").unwrap()[0].0.clone();
-            assert_eq!(block, if mix { "Übergang an der Nase, C3-stetig" } else { "Übergang an der Nase, C3-stetig angepasst" });
-        }
-        // The curvature jumps at the junction: a control point beside it
-        // moved, the curve measured again.
-        let shown = h.state_mut().fit_mut().unwrap();
-        let section = &mut shown.section_control_points[0];
-        let n = section.len();
-        section[n - 3].y += 2e-3;
-        shown.report = None;
-        h.run_steps(3);
-        let chip = h.state().main_plot.drawn.chips[0].2.clone();
-        assert!(chip.starts_with(if mix { "Joined with C3, but the curvature jumps by " } else { "Fitted C3, but the curvature jumps by " }), "{chip}");
-        h.state_mut().store.set_bool("report/open/Junctions", false);
-        h.run_steps(3);
-        assert!(head(&h, if mix { "1 junction, C3, jumps" } else { "1 junction, fitted C3, jumps" }));
+    // Its airfoil's folder open, so that the log lists the run selected
+    // (19.17.3).
+    h.state_mut().open_to(Row::Run(run));
+    h.state_mut().select_run(Row::Run(run));
+    h.state_mut().align(crate::align::Scope::Selected, Some(AlignTo::Curve));
+    h.run_steps(3);
+    assert!(says(&h, &shown_on_curve) && h.query_by_role_and_label(Role::Button, "Revert").is_some());
+    assert_eq!(crate::report::NoticeAction::Revert.tooltip(), Some(crate::i18n::s("report-revert-tip")));
+    assert!(head(&h, "1 junction, fitted C3"));
+    h.state_mut().store.set_bool("report/open/Junctions", true);
+    h.run_steps(3);
+    let block = "Junction at the nose, fitted C3";
+    assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
+    assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap\u{a0}")), "{}", h.state().main_plot.drawn.chips[0].2);
+    let name = h.state().airfoil().unwrap().outline.display_name().to_string();
+    dialogs(&mut h, &format!("Save the fitted curve of {name}, run {run}, as coordinates in a .dat file."), &format!("Export the fitted curve of {name}, run {run}, as exact B-splines."));
+    {
+        let _german = ThreadLocale::new(Locale::De);
+        assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, "Übergang an der Nase, C3-stetig angepasst");
     }
+    // The curvature jumps at the junction: a control point beside it moved,
+    // the curve measured again.
+    let shown = h.state_mut().fit_mut().unwrap();
+    let section = &mut shown.section_control_points[0];
+    let n = section.len();
+    section[n - 3].y += 2e-3;
+    shown.report = None;
+    h.run_steps(3);
+    let chip = h.state().main_plot.drawn.chips[0].2.clone();
+    assert!(chip.starts_with("Fitted C3, but the curvature jumps by "), "{chip}");
+    h.state_mut().store.set_bool("report/open/Junctions", false);
+    h.run_steps(3);
+    assert!(head(&h, "1 junction, fitted C3, jumps"));
 }
 
 /// The messages that tell a mix from a fit, in both languages: whole
@@ -4886,103 +4653,19 @@ fn the_words_of_a_mix_and_of_a_fit() {
         tf(id, &args)
     };
     let english = ThreadLocale::new(Locale::En);
-    assert_eq!(jumps("mix"), ["3 junctions, C3, C2, C3", "3 junctions, C3, C2, C3; 2 jump"]);
+    assert_eq!(jumps("no"), ["3 junctions", "3 junctions; 2 jump"]);
     assert_eq!(jumps("yes"), ["3 junctions, fitted C3, C2, C3", "3 junctions, fitted C3, C2, C3; 2 jump"]);
     assert_eq!(said("window-junction-fitted", "yes"), "Junction 1, C3");
     assert_eq!(said("window-junction-fitted", "no"), "Junction 1, fitted C3");
-    assert_eq!(said("plots-caution-curvature-slope", "yes"), "Joined with C3, but the slope of the curvature, dκ/ds, jumps by 2 here.");
-    assert_eq!(said("plots-caution-curvature-slope", "no"), "Fitted C3, but the slope of the curvature, dκ/ds, jumps by 2 here.");
     drop(english);
     let _german = ThreadLocale::new(Locale::De);
-    assert_eq!(jumps("mix"), ["3 Übergänge, C3, C2, C3-stetig", "3 Übergänge, C3, C2, C3-stetig; 2 mit Sprung"]);
+    assert_eq!(jumps("no"), ["3 Übergänge", "3 Übergänge; 2 mit Sprung"]);
     assert_eq!(jumps("yes"), ["3 Übergänge, C3, C2, C3-stetig angepasst", "3 Übergänge, C3, C2, C3-stetig angepasst; 2 mit Sprung"]);
     assert_eq!(said("window-junction-fitted", "yes"), "Übergang 1, C3-stetig");
-    assert_eq!(said("plots-caution-curvature", "yes"), "C3-stetig verbunden, aber die Krümmung springt hier um 2.");
-    assert_eq!(said("plots-caution-curvature", "no"), "C3-stetig angepasst, aber die Krümmung springt hier um 2.");
     assert_eq!(said("dialogs-save-airfoil", "yes"), "Die Kurve der Mischung a als Koordinaten in einer .dat-Datei speichern.");
     assert_eq!(said("dialogs-save-airfoil", "no"), "Die angepasste Kurve von a als Koordinaten in einer .dat-Datei speichern.");
-    assert_eq!(said("dialogs-cad-what-run", "yes"), "Die Kurve der Mischung a, Lauf 5, als exakte B-Splines exportieren.");
     assert_eq!(said("dialogs-cad-what-run", "no"), "Die angepasste Kurve von a, Lauf 5, als exakte B-Splines exportieren.");
     assert!(tf("plots-shown-aligned", &[("to", "curve".into())]).starts_with("An seiner Kurve ausgerichtet. "));
-}
-
-/// A stored mix was not fitted, so it has no fit settings: with it shown
-/// the state line says so and no row is ticked, whatever the fields hold,
-/// and Load settings is not available for it, with that reason, in the
-/// head, the log, the Fit menu and the row menu; Enter and a double-click
-/// say it and change nothing. A fit of its outline is a run as any.
-#[test]
-fn a_stored_mix_has_no_settings_to_compare_or_load() {
-    let mut h = three_mixed();
-    let (number, key) = stored(&mut h);
-    let fit = h.state().projects.runs().iter().rev().find(|r| !r.is_mix()).unwrap().number;
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().explorer.open_airfoils.insert(key);
-    let line = format!("Run {number} is a mix and has no fit settings");
-    let loads = |h: &Harness<'static, App>| h.query_all_by_label("Load settings").map(|n| !n.accesskit_node().is_disabled()).collect::<Vec<_>>();
-    // Its own row, and its airfoil's, whose best run it is.
-    for row in [Row::Run(number), Row::Airfoil(key)] {
-        for corners in [true, false] {
-            h.state_mut().settings.corners = corners;
-            h.state_mut().select_run(row);
-            h.run_steps(3);
-            assert_eq!(h.state().shown_run(), Some(number));
-            assert!(says(&h, &line));
-            assert_eq!(h.state().ticked(), Vec::<&str>::new());
-            assert_eq!(loads(&h), [false, false], "the head's and the log's icon");
-        }
-        let before = h.state().settings.clone();
-        h.state_mut().set_status("");
-        h.state_mut().load_settings(row);
-        assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
-    }
-    h.state_mut().settings.corners = true;
-    h.state_mut().select_run(Row::Run(number));
-    h.run_steps(3);
-    shot(&mut h, "mixing_stored_settings");
-    let before = h.state().settings.clone();
-    // Enter in the log, and a double-click on the row.
-    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
-    h.state_mut().set_status("");
-    crate::ui_tests::key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
-    h.state_mut().set_status("");
-    let at = crate::ui_tests::run_cell(&h, &number.to_string()).expect("the mix's row").center();
-    crate::ui_tests::double_click_at(&mut h, at.x, at.y);
-    assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
-    // The row menu, then the Fit menu: their items beside the two icons.
-    press_right(&mut h, at);
-    h.run_steps(2);
-    assert_eq!(loads(&h), [false, false, false]);
-    assert!(menu_item(&h, "Load settings").is_some(), "one of the three is the menu's");
-    crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    h.get_by_label("Fit").click();
-    h.run_steps(3);
-    assert_eq!(loads(&h), [false, false, false]);
-    assert!(menu_item(&h, "Load settings").is_some(), "one of the three is the menu's");
-    crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // A run that was fitted is compared and loaded as before.
-    h.state_mut().select_run(Row::Run(fit));
-    h.run_steps(3);
-    assert!(says(&h, &format!("Same as run {fit}")));
-    let smoothing = h.state().settings.smoothing.value;
-    h.state_mut().settings.smoothing.value = 1e-10;
-    h.run_steps(2);
-    assert!(says(&h, &format!("Differs from run {fit} in smoothing")));
-    assert_eq!(h.state().ticked(), ["smoothing"]);
-    assert_eq!(loads(&h), [true, true]);
-    // So is a fit of the mix's outline.
-    h.state_mut().select_run(Row::Run(number));
-    h.state_mut().on_fit();
-    finish(&mut h);
-    let own = h.state().shown().unwrap().clone();
-    assert!(own.airfoil == key && !own.is_mix());
-    assert!(says(&h, &format!("Same as run {}", own.number)));
-    h.state_mut().settings.smoothing.value = smoothing;
-    h.run_steps(2);
-    assert_eq!(h.state().ticked(), ["smoothing"]);
-    h.state_mut().load_settings(Row::Run(own.number));
-    assert_eq!(h.state().settings.smoothing.value, 1e-10);
 }
 
 /// A mix is no point of a sweep over settings its stored ones happen to
@@ -5159,157 +4842,6 @@ fn a_long_mix_name_is_whole_on_hover() {
     let left = egui::Rect::from_x_y_ranges(-1e5..=field.left(), field.y_range());
     let end = texts_in(&h, left).into_iter().find(|t| &t.0 == typed).expect("scrolled out at the left").1.right();
     assert!(window.contains_rect(field) && end <= field.right() && end > field.center().x, "its end in view: {end} in {field:?}");
-}
-
-/// A stored mix was fitted to no points (its outline is points of its own
-/// curve), so nothing says how far it lies from them: its report has no
-/// verdict and no Deviation group, nor has the report copied, its info no
-/// such pairs; the legend strip has no Deviation, the profile draws none
-/// though it is chosen, and the curvature takes the trace's whole room, so
-/// nothing around it moves. Beside it, a fit of its outline has them all.
-#[test]
-fn a_stored_mix_shown_has_no_deviation() {
-    use crate::trace::Channel;
-    let mut h = three_mixed();
-    let (number, key_of) = stored(&mut h);
-    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().explorer.open_airfoils.insert(key_of);
-    h.state_mut().main_plot.deviation_on = true;
-    let ppp = h.ctx.pixels_per_point();
-    let in_legend = |h: &Harness<'static, App>, label: &str| -> Option<egui::Rect> {
-        let legend = h.state().regions.legend;
-        h.query_all_by_label(label).map(|n| n.rect() / ppp).find(|r| legend.contains(r.center()))
-    };
-    let places = |h: &Harness<'static, App>| {
-        let r = &h.state().regions;
-        let toggles = ["Curve", "Control polygon", "Knots", "Curvature comb", "Curvature points"].map(|l| in_legend(h, l).expect(l));
-        (r.profile, r.legend, r.trace, r.log, toggles)
-    };
-    let channels = |h: &Harness<'static, App>| h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>();
-    let show = |h: &mut Harness<'static, App>, run: u32| {
-        h.state_mut().select_run(Row::Run(run));
-        h.run_steps(4);
-    };
-    // A fit, then the mix, then a fit of the mix's outline.
-    show(&mut h, fit);
-    let around = places(&h);
-    let check = |h: &mut Harness<'static, App>, mix: bool| {
-        assert_eq!(h.state().verdict().is_none(), mix);
-        assert_eq!(h.state_mut().report_facts("Deviation").is_none(), mix);
-        // (The log's head of the column is a button.)
-        let sentence = h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().is_some_and(|v| v.contains("Max deviation ")));
-        assert_eq!(!sentence, mix, "the report's sentence");
-        let text = copied_report(h);
-        assert_eq!(!text.contains("deviation") && !text.contains("ounding"), mix, "{text}");
-        assert!(text.contains("Degree\t"), "{text}");
-        assert_eq!(in_legend(h, "Deviation").is_none(), mix);
-        let plot = &h.state().main_plot;
-        assert!(plot.deviation_on, "the choice is kept");
-        assert_eq!(!plot.drawn.layers.contains(&"deviation") && plot.drawn.worst.is_none(), mix, "{:?}", plot.drawn.layers);
-        assert_eq!(!plot.drawn.key.iter().any(|k| k.starts_with("Deviation")), mix, "{:?}", plot.drawn.key);
-        assert_eq!(channels(h), if mix { vec![Channel::Curvature] } else { vec![Channel::Deviation, Channel::Curvature] });
-        assert_eq!(h.state_mut().worst_point().is_none(), mix);
-        // The readouts of a point, on the profile and in the trace.
-        let at = h.state().main_plot.data_on_screen()[60];
-        h.input_mut().events.push(egui::Event::PointerMoved(at));
-        h.run_steps(3);
-        let point = h.state().main_plot.drawn.hover.clone().expect("a point's readout");
-        assert!(point.starts_with("Point ") && point.contains("Deviation") != mix, "{point}");
-        let line = h.state().trace.drawn.readout.clone().expect("the trace's readout");
-        assert!(line.contains('κ') && line.contains("deviation") != mix, "{line}");
-        h.input_mut().events.push(egui::Event::PointerGone);
-        h.run_steps(2);
-    };
-    check(&mut h, false);
-    show(&mut h, number);
-    check(&mut h, true);
-    assert_eq!(places(&h), around, "nothing around it moves");
-    shot(&mut h, "mixing_stored_fitting");
-    // Z has no worst point to go to, and says why.
-    h.state_mut().zoom_to_worst();
-    assert_eq!(h.state().status, "A mix was not fitted to points, so it has no worst point");
-    // With the curvature off, the channel says why it is empty.
-    h.state_mut().trace.set(Channel::Curvature, false);
-    h.run_steps(3);
-    assert_eq!((channels(&h), &h.state().trace.drawn.messages[..]), (vec![Channel::Deviation], &[crate::i18n::s("plots-trace-mix").to_string()][..]));
-    assert_eq!((h.state().trace.drawn.stems, h.state().trace.drawn.bands), (0, 0));
-    assert!(h.state().trace.drawn.junctions.is_empty(), "no junction's line through the words");
-    shot(&mut h, "mixing_stored_fitting_deviation_only");
-    h.state_mut().trace.set(Channel::Curvature, true);
-    // A fit of its outline is a fit.
-    h.state_mut().on_fit();
-    finish(&mut h);
-    let fitted = h.state().shown().unwrap().number;
-    assert!(h.state().projects.run(fitted).unwrap().airfoil == key_of && fitted != number);
-    show(&mut h, fitted);
-    check(&mut h, false);
-    assert_eq!(places(&h), around);
-    // Compared, either with the other shown: only the fit says a deviation.
-    for (shown, compared, lines) in [(number, fitted, 1), (fitted, number, 1)] {
-        show(&mut h, shown);
-        h.state_mut().projects.selected.insert(Row::Run(compared));
-        h.run_steps(4);
-        let plot = &h.state().main_plot;
-        assert_eq!(plot.compared.len(), 1);
-        assert_eq!(plot.compared[0].tooltip.contains("max deviation"), compared == fitted, "{}", plot.compared[0].tooltip);
-        assert_eq!(h.state().trace.drawn.compared.len(), lines, "the curvature's alone");
-    }
-    shot(&mut h, "mixing_stored_compared");
-}
-
-/// The log's Max deviation, RMS deviation and Worst point of a stored mix
-/// are the en dash of what does not apply: sorted last either way, passed
-/// by no condition, in no runs chart. Its airfoil's row says the same while
-/// it is the only run; a fit of its outline is the airfoil's best run,
-/// however small the mix's rounding.
-#[test]
-fn a_stored_mix_is_not_ranked_by_its_deviation() {
-    use crate::runs::{column_named, MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN};
-    use spline_airfoil_designer::runs_table::Cell;
-    let mut h = three_mixed();
-    let (number, key_of) = stored(&mut h);
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().select_run(Row::Run(number));
-    h.state_mut().explorer.open_airfoils.insert(key_of);
-    h.run_steps(3);
-    let cell = |h: &mut Harness<'static, App>, row: Row, column: usize| {
-        let table = h.state_mut().table();
-        table.rows[table.places[&row]].1[column].clone()
-    };
-    let none = (Cell::Empty, String::new());
-    assert_eq!(h.state().best_run_of(key_of).unwrap().number, number);
-    assert_eq!(cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN), none);
-    h.state_mut().on_fit();
-    finish(&mut h);
-    let fitted = h.state().shown().unwrap().number;
-    let stored_at = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().result.report.as_ref().unwrap().max_deviation;
-    assert!(stored_at(&h, number) < 1e-12 && stored_at(&h, number) < stored_at(&h, fitted), "its stored value stays as it was");
-    assert_eq!(h.state().best_run_of(key_of).unwrap().number, fitted);
-    let best = cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN);
-    assert_eq!(best, cell(&mut h, Row::Run(fitted), MAX_DEVIATION_COLUMN));
-    assert!(matches!(best.0, Cell::Float(_)));
-    for column in [MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, column_named("Worst point").unwrap()] {
-        assert_eq!(cell(&mut h, Row::Run(number), column), none);
-        for ascending in [true, false] {
-            h.state_mut().explorer.grid.sort = (column, ascending);
-            let table = h.state_mut().table();
-            assert!(table.places[&Row::Run(number)] > table.places[&Row::Run(fitted)], "{column} {ascending}");
-        }
-    }
-    let shown = |h: &Harness<'static, App>, n: u32| h.state().run_rows().iter().any(|(row, _)| *row == Row::Run(n));
-    h.state_mut().explorer.grid.filters.text = "<1".into();
-    assert!(!shown(&h, number) && shown(&h, fitted));
-    let filters = &mut h.state_mut().explorer.grid.filters;
-    filters.clear();
-    filters.excluded.insert(MAX_DEVIATION_COLUMN, Default::default());
-    filters.said.insert(MAX_DEVIATION_COLUMN, "<1".into());
-    assert!(!shown(&h, number) && shown(&h, fitted));
-    h.state_mut().explorer.grid.filters.clear();
-    h.state_mut().explorer.y_column = RMS_DEVIATION_COLUMN;
-    h.state_mut().refresh_comparison();
-    let runs = h.state().projects.runs().len();
-    assert_eq!(h.state().comparison.points.len(), runs - 1, "the chart leaves the mix out");
 }
 
 /// How long storing a change of a mix takes in the library, and the frame
@@ -5972,31 +5504,6 @@ fn airfoils_are_added_with_typing_and_enter_alone() {
     assert!(texts.iter().any(|t| t == "4415x"), "{texts:?}");
 }
 
-/// Show in project waits for a fit that runs, as it goes to Fitting: the
-/// button at the column's foot and the item of a row's menu are not
-/// available and say why. Review finding 116.
-#[test]
-fn show_in_project_waits_for_the_fit() {
-    let (mut h, [first, ..]) = three_mixes();
-    {
-        let s = &mut h.state_mut().settings;
-        s.tolerance_goal = true;
-        s.auto_tolerance = false;
-        s.tolerance = 1e-12;
-    }
-    start_held_fit(&mut h);
-    let button = h.get_by_role_and_label(Role::Button, "Show in project");
-    assert!(button.accesskit_node().is_disabled(), "the column's button");
-    let at = button.rect().center();
-    assert_eq!(tooltips_at(&mut h, at), [crate::app::busy()]);
-    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
-    assert!(h.state().fitting());
-    let item = menu_item(&h, "Show in project").expect("the item");
-    assert!(item.accesskit_node().is_disabled(), "the row's menu");
-    h.state_mut().cancel_now();
-    finish(&mut h);
-}
-
 /// Edit > Undo and Redo keep the & of an airfoil's name: single, it would
 /// mark an access key. Review finding 132.
 #[test]
@@ -6125,41 +5632,16 @@ fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
     assert!(!available(&mut h, "New mix"), "a draft is a new mix already");
 }
 
-/// The report copied of a stored mix names it as it is called now, also
-/// where the mix was renamed after its report was made. Review finding 42.
-#[test]
-fn a_renamed_mix_s_report_is_copied_under_its_new_name() {
-    let (mut h, numbers) = three_mixes();
-    let copied = |h: &mut Harness<'static, App>| {
-        h.state_mut().set_mode(Mode::Fitting);
-        h.state_mut().select_run(Row::Run(numbers[1]));
-        h.run_steps(4);
-        assert_eq!(h.state().shown_run(), Some(numbers[1]));
-        crate::ui_tests::copied_report(h)
-    };
-    assert!(!copied(&mut h).contains("Wing root"));
-    h.state_mut().adjust_mix(numbers[1]);
-    h.run_steps(3);
-    h.state_mut().mix.name = "Wing root".into();
-    h.run_steps(4);
-    let text = copied(&mut h);
-    assert!(text.lines().take(2).any(|l| l.contains("Wing root")), "{text}");
-}
-
 /// The profile of a mix says at each junction how the sections join, as
-/// the trace under it and the same run in Fitting do (review finding 358).
+/// the trace under it does (review finding 358).
 #[test]
 fn the_mix_profile_names_its_junctions() {
     let mut h = three_mixed();
-    let (number, _) = stored(&mut h);
     let texts = |plot: &crate::plots::MainPlot| plot.drawn.chips.iter().map(|c| c.1.clone()).collect::<Vec<_>>();
     let mixed = texts(&h.state().mix_view.plot);
     assert!(!mixed.is_empty());
     assert_eq!(h.state().mix_view.trace.drawn.junctions.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), mixed);
     shot(&mut h, "mix_profile_chips");
-    h.state_mut().show_in_project(number);
-    h.run_steps(4);
-    assert_eq!(texts(&h.state().main_plot), mixed);
 }
 
 /// A name in bold that is cut is whole in an ordinary tooltip, in the font
@@ -6195,8 +5677,7 @@ fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
     }
 }
 
-/// Stacked buttons stand 8 apart: in the invitation of either view, as
-/// Update mix and Show in project do in the mix column (review
+/// Stacked buttons stand 8 apart: in the invitation of either view (review
 /// finding 360).
 #[test]
 fn stacked_buttons_stand_8_apart() {
@@ -6416,36 +5897,6 @@ fn a_key_as_the_project_changes_finds_the_mix_up_to_date() {
     assert_eq!(h.state().mix.undo_text(), "&Undo name");
 }
 
-/// A mix deleted, its name given to another meanwhile and then restored
-/// takes a free name, which the status line says: the project holds no two
-/// mixes of one name by itself (review finding 151).
-#[test]
-fn a_restored_mix_takes_a_free_name() {
-    let (mut h, [first, second, _]) = three_mixes();
-    let old = "Root".to_string();
-    h.state_mut().adjust_mix(first);
-    h.state_mut().mix.name = old.clone();
-    h.run_steps(3);
-    assert_eq!(name_of(&h, first), old);
-    let key = h.state().projects.run(first).unwrap().airfoil;
-    h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
-    h.state_mut().adjust_mix(second);
-    h.state_mut().mix.name = old.clone();
-    h.run_steps(3);
-    assert_eq!(name_of(&h, second), old);
-    h.state_mut().restore_deleted_runs();
-    h.run_steps(3);
-    let new = format!("{old} (2)");
-    assert_eq!((name_of(&h, first), name_of(&h, second)), (new.clone(), old.clone()));
-    assert_eq!(h.state().status, format!("Restored {old} and its run. Renamed to {new}, as another airfoil has the old name"));
-    // Its name free, it comes back under it.
-    h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
-    h.state_mut().restore_deleted_runs();
-    assert_eq!(name_of(&h, first), new);
-    assert_eq!(h.state().status, format!("Restored {new} and its run"));
-}
-
 /// A tolerance search run again keeps the numbers of its fits, so that a mix
 /// of one still names it (review finding 141).
 #[test]
@@ -6498,23 +5949,20 @@ fn a_search_run_again_keeps_the_mixes_of_its_fits() {
     assert_eq!(h.state().projects.run(number), Some(&run));
 }
 
-/// While other airfoils are fitted a mix that is on Fitting's sheet is
-/// changed in place and deleted: only the airfoils of the job are being
-/// fitted. The end of the job shows the airfoil as the project then holds
-/// it (review finding 152).
+/// While other airfoils are fitted a mix is changed in place and deleted:
+/// only the airfoils of the job are being fitted. The airfoil on screen,
+/// which the job does not fit, stays there (review finding 152).
 #[test]
-fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
+fn a_mix_is_changed_while_others_are_fitted() {
     for delete in [false, true] {
         let mut h = three_mixed();
         let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
-        let (number, key) = stored(&mut h);
+        let (number, _) = stored(&mut h);
         let listed = mixes(&h).len();
         h.state_mut().set_mode(Mode::Fitting);
-        h.state_mut().switch_airfoil(key);
-        assert_eq!(h.state().shown_run(), Some(number));
         h.state_mut().projects.selected = keys[..2].iter().map(|&k| Row::Airfoil(k)).collect();
         h.state_mut().fit_airfoils(true);
-        assert!(h.state().fitting() && h.state().projects.of_current(key));
+        assert!(h.state().fitting());
         h.state_mut().set_mode(Mode::Mixing);
         if delete {
             h.state_mut().delete_mix(number);
@@ -6531,11 +5979,7 @@ fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
         assert!(app.projects.of_current(shown.airfoil));
         assert_eq!(app.airfoil().unwrap().outline.coordinates, app.projects.file.as_ref().unwrap().sections_of(&shown).unwrap().outline.coordinates);
         assert_eq!(app.fit().unwrap().section_control_points, shown.shown_result().section_control_points);
-        if delete {
-            assert!(keys[..2].contains(&shown.airfoil), "one that was fitted");
-        } else {
-            assert_eq!(shown.number, number);
-        }
+        assert_eq!(shown.airfoil, keys[2], "the one on screen before");
     }
 }
 
@@ -6574,19 +6018,15 @@ fn a_new_mix_is_measured_before_the_filters_are_judged() {
 }
 
 /// The weights a mix is made of are written as they are typed, with three
-/// decimals: in the list, the title's tooltip and the report (review
-/// finding 153).
+/// decimals: in the list and the title's tooltip (review finding 153).
 #[test]
 fn weights_are_written_as_typed() {
-    let (mut h, [_, _, third]) = three_mixes();
+    let (mut h, _) = three_mixes();
     assert!(h.state_mut().set_mix_weight(0, 0.504));
     h.run_steps(3);
     let made = ["naca2412 0.504", "naca0012 0.496"];
     assert_eq!(h.state().mix_composition(), made);
     assert!(texts_in(&h, h.state().regions.log.unwrap()).iter().any(|t| t.0 == made.join(", ")), "the list");
-    h.state_mut().show_in_project(third);
-    h.run_steps(3);
-    assert!(h.query_by_label_contains(&format!(": {}.", made.join(", "))).is_some(), "the report");
 }
 
 /// The mark of an airfoil off unit chord is a button with the three choices
@@ -6808,31 +6248,9 @@ fn listed_sources(h: &Harness<'static, App>) -> (Vec<AirfoilKey>, Vec<String>) {
     (mix.chosen.iter().map(|c| c.airfoil).collect(), mix.missing.iter().map(|m| m.name.clone()).collect())
 }
 
-/// A mix deleted in Fitting leaves an empty draft in Mixing, its typed name
-/// with it: no step of the history, so one Undo brings back what it mixed,
-/// and what could be taken again still can (review finding 156).
-#[test]
-fn a_named_mix_deleted_in_fitting_makes_no_step() {
-    let mut h = three_mixed();
-    h.state_mut().mix.name = "Root".into();
-    let (number, _) = stored(&mut h);
-    assert!(h.state_mut().set_mix_locked(0, true));
-    assert!(h.state_mut().set_mix_locked(0, false));
-    h.state_mut().mix_undo();
-    h.run_steps(2);
-    assert!(h.state().mix.can_redo());
-    deleted_in_fitting(&mut h, &[Row::Run(number)]);
-    assert!(h.state().mix.is_empty() && h.state().mix.name.is_empty());
-    assert_eq!(h.state().mix.undo_text(), "&Undo new mix");
-    assert!(h.state().mix.can_redo(), "what could be taken again is kept");
-    h.state_mut().mix_undo();
-    h.run_steps(3);
-    assert_eq!((h.state().mix.chosen.len(), h.state().mix.name.as_str()), (3, "Root"), "one step back");
-}
-
 /// A source that is itself a mix, renamed since, is listed as gone under
 /// the name it had last when it is deleted, and is back in its place when it
-/// is restored, also under another name (review finding 157).
+/// is restored (review finding 157).
 #[test]
 fn a_renamed_source_deleted_is_listed_and_comes_back() {
     let mut h = three_mixed();
@@ -6857,18 +6275,6 @@ fn a_renamed_source_deleted_is_listed_and_comes_back() {
     h.state_mut().mix_undo();
     h.run_steps(3);
     assert_eq!(listed_sources(&h), (vec![first_key, keys[2]], vec![]));
-    // Deleted in Fitting, its name taken by another meanwhile.
-    deleted_in_fitting(&mut h, &[Row::Airfoil(first_key)]);
-    assert_eq!(listed_sources(&h), (vec![keys[2]], vec!["Root".to_string()]));
-    another(&mut h, &keys[1..]);
-    h.state_mut().mix.name = "Root".into();
-    stored(&mut h);
-    h.state_mut().adjust_mix(second);
-    h.run_steps(3);
-    h.state_mut().restore_deleted_runs();
-    h.run_steps(3);
-    assert_eq!(name_of(&h, first), "Root (2)");
-    assert_eq!(listed_sources(&h), (vec![first_key, keys[2]], vec![]), "found by its run");
 }
 
 /// Of two sources whose airfoils have one name, the one that is gone is the
@@ -6965,10 +6371,8 @@ fn adjust_mix_of_the_mix_on_the_sheet_is_no_step() {
         if gone {
             deleted_in_fitting(&mut h, &[Row::Airfoil(keys[1])]);
         }
-        h.get_by_role_and_label(Role::Button, "Show in project").click();
-        h.run_steps(3);
-        assert_eq!(h.state().mode, Mode::Fitting);
-        h.get_by_role_and_label(Role::Button, "Adjust mix").click();
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().adjust_mix(number);
         h.run_steps(3);
         assert_eq!((h.state().mode, h.state().mix.undo_text().as_str()), (Mode::Mixing, "&Undo weights"), "gone: {gone}");
         assert!(h.state().mix.can_redo(), "gone: {gone}");

@@ -269,9 +269,9 @@ impl Projects {
         self.file.as_ref()?.run_arc(number)
     }
 
-    /// The latest run of an airfoil.
+    /// The latest fit of an airfoil.
     pub fn last_run_of(&self, airfoil: AirfoilKey) -> Option<&Run> {
-        self.runs().iter().rev().map(|r| &**r).find(|r| r.airfoil == airfoil)
+        self.fits().rev().map(|r| &**r).find(|r| r.airfoil == airfoil)
     }
 
     /// Whether a run or search fitted the airfoil on screen.
@@ -279,9 +279,36 @@ impl Projects {
         self.current == Some(airfoil)
     }
 
-    /// The runs and fits, by number.
+    /// The runs, by number: the fits and the stored mixes.
     pub fn runs(&self) -> &[Arc<Run>] {
         self.file.as_ref().map_or(&[], |f| &f.runs)
+    }
+
+    /// The runs Fitting lists, by number: those that were fitted.
+    pub fn fits(&self) -> impl DoubleEndedIterator<Item = &Arc<Run>> {
+        self.runs().iter().filter(|r| !r.is_mix())
+    }
+
+    /// The stored mixes, by number, which Mixing alone lists.
+    pub fn mixes(&self) -> impl DoubleEndedIterator<Item = &Arc<Run>> {
+        self.runs().iter().filter(|r| r.is_mix())
+    }
+
+    /// Whether anything was fitted.
+    pub fn has_fits(&self) -> bool {
+        self.fits().next().is_some()
+    }
+
+    /// The airfoils Fitting lists: all but those that are only a stored
+    /// mix, whose outline is points of its curve.
+    pub fn airfoils_to_fit(&self) -> Vec<&Arc<ProjectAirfoil>> {
+        let mut only_mixes: HashSet<AirfoilKey> = self.mixes().map(|r| r.airfoil).collect();
+        if !only_mixes.is_empty() {
+            self.fits().map(|r| r.airfoil).chain(self.searches().iter().map(|s| s.airfoil)).for_each(|key| {
+                only_mixes.remove(&key);
+            });
+        }
+        self.airfoils().iter().filter(|a| !only_mixes.contains(&a.key)).collect()
     }
 
     /// The searches, by number.
@@ -305,7 +332,7 @@ impl Projects {
     /// The same, as the project holds it.
     pub fn search_result_arc(&self, search: &Search) -> Option<&Arc<Run>> {
         let ended_on = search.ended_on.and_then(|n| self.run_arc(n)).filter(|r| r.search == Some(search.number));
-        ended_on.or_else(|| self.runs().iter().rfind(|r| r.search == Some(search.number)))
+        ended_on.or_else(|| self.fits().rfind(|r| r.search == Some(search.number)))
     }
 
     /// A search as a run: its settings, the fit it ended on (which
@@ -349,26 +376,31 @@ impl Projects {
         format!("{}{}", self.name(), if self.modified { "*" } else { "" })
     }
 
+    /// What it holds: "3 airfoils, 12 runs, 1 tolerance search, 2 mixes",
+    /// the airfoils and the runs those Fitting lists.
+    pub fn contents(&self) -> String {
+        let (searches, mixes) = (self.searches().len(), self.mixes().count());
+        let mut parts = vec![
+            i18n::tf("runlog-rows-airfoils", &[("count", i18n::count(self.airfoils_to_fit().len()))]),
+            i18n::tf("runlog-rows-runs", &[("count", i18n::count(self.fits().count()))]),
+        ];
+        parts.extend((searches > 0).then(|| i18n::tf("runlog-removal-other-searches", &[("searches", i18n::count(searches))])));
+        parts.extend((mixes > 0).then(|| i18n::tf("mixing-mixes-count", &[("count", i18n::count(mixes))])));
+        parts.join(", ")
+    }
+
     /// The explorer's label.
     pub fn label(&self) -> String {
         match &self.file {
             None => i18n::t("runlog-no-project"),
-            Some(f) => {
-                let (a, k, n) = (f.airfoils.len(), f.runs.len(), f.searches.len());
-                let counts = match n {
-                    0 => i18n::tf("runlog-project-counts", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k))]),
-                    n => i18n::tf("runlog-project-counts-searches", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k)), ("searches", i18n::count(n))]),
-                };
-                format!("{}\n{counts}", self.title())
-            }
+            Some(_) => format!("{}\n{}", self.title(), self.contents()),
         }
     }
 }
 
-/// The max deviation a run measured, where it is a number; none of a mix,
-/// which was fitted to no points: it ranks below every fit.
+/// The max deviation a run measured, where it is a number.
 fn measured_deviation(run: &Run) -> Option<f64> {
-    run.result.report.as_ref().filter(|_| !run.is_mix()).map(|r| r.max_deviation).filter(|d| d.is_finite())
+    run.result.report.as_ref().map(|r| r.max_deviation).filter(|d| d.is_finite())
 }
 
 /// The best of `runs` (by number): of those that finished and measured a
@@ -393,8 +425,9 @@ pub(crate) fn best_run<'a>(runs: impl Iterator<Item = &'a Run>) -> Option<&'a Ru
 
 /// Whether a run goes when the `selected` rows are deleted: its own row is
 /// selected, or its search's (`searches`), or its airfoil's (`airfoils`).
+/// A stored mix, which no row lists, stays.
 fn goes(r: &Run, selected: &BTreeSet<Row>, searches: &BTreeSet<u32>, airfoils: &BTreeSet<AirfoilKey>) -> bool {
-    selected.contains(&Row::Run(r.number)) || r.search.is_some_and(|s| searches.contains(&s)) || airfoils.contains(&r.airfoil)
+    !r.is_mix() && (selected.contains(&Row::Run(r.number)) || r.search.is_some_and(|s| searches.contains(&s)) || airfoils.contains(&r.airfoil))
 }
 
 /// What deleting rows with airfoil rows among them removes
@@ -1055,7 +1088,7 @@ impl App {
     /// passes the fit it ended on, which that row stands for. All of them
     /// without a filter.
     pub(crate) fn summed_up(&self, airfoil: AirfoilKey) -> Vec<&Run> {
-        let runs = self.projects.runs().iter().filter(|r| r.airfoil == airfoil);
+        let runs = self.projects.fits().filter(|r| r.airfoil == airfoil);
         let grid = &self.explorer.grid;
         if !grid.filters.is_set() {
             return runs.map(|r| &**r).collect();
@@ -1083,7 +1116,7 @@ impl App {
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_as_written();
         let mut rows: Vec<_> = Vec::new();
-        for r in self.projects.runs() {
+        for r in self.projects.fits() {
             let cells = self.run_row_cells(&mut made, r);
             if filters.shows(&cells) {
                 rows.push((r.number, cells));
@@ -1151,7 +1184,7 @@ impl App {
     /// project has none.
     pub(crate) fn any_open(&self, folders: Folders) -> Option<bool> {
         match folders {
-            Folders::Airfoils => (!self.projects.runs().is_empty()).then(|| self.projects.runs().iter().any(|r| self.explorer.open_airfoils.contains(&r.airfoil))),
+            Folders::Airfoils => self.projects.has_fits().then(|| self.projects.fits().any(|r| self.explorer.open_airfoils.contains(&r.airfoil))),
             Folders::Searches => (!self.projects.searches().is_empty()).then(|| self.projects.searches().iter().any(|s| self.explorer.expanded.contains(&s.number))),
         }
     }
@@ -1161,7 +1194,7 @@ impl App {
     pub(crate) fn all_open(&self, folders: Folders) -> bool {
         let airfoil = |key: &AirfoilKey| self.explorer.open_airfoils.contains(key);
         match folders {
-            Folders::Airfoils => self.projects.runs().iter().all(|r| airfoil(&r.airfoil)),
+            Folders::Airfoils => self.projects.fits().all(|r| airfoil(&r.airfoil)),
             Folders::Searches => self.projects.searches().iter().all(|s| self.explorer.expanded.contains(&s.number) && airfoil(&s.airfoil)),
         }
     }
@@ -1250,16 +1283,6 @@ impl App {
         self.as_one_step(|app| app.settings.apply_run(run));
     }
 
-    /// Why `row` has no settings to load or to compare with: the run it
-    /// shows is a mix, which was made of other fits and not fitted: it has
-    /// no settings of an optimizer, and its spline settings
-    /// ([`spline_airfoil_designer::mixing::mix_config`]) describe its curve.
-    /// None for a run that was fitted, a search and a row without a run.
-    pub(crate) fn mix_without_settings(&self, row: Row) -> Option<String> {
-        let run = self.run_of_row(row).filter(|r| r.is_mix())?;
-        Some(i18n::tf("window-state-mix", &[("run", run.number.to_string().into())]))
-    }
-
     /// Sets the sidebar to the settings of `row` and shows its run. Where
     /// they cannot be loaded ([`Self::load_why_not`]) the status says why
     /// and nothing changes.
@@ -1322,7 +1345,7 @@ impl App {
         let mut rows = self.projects.selected.clone();
         for key in self.projects.selected.iter().filter_map(|row| row.airfoil()) {
             let runs = self.summed_up(key);
-            if runs.len() < self.projects.runs().iter().filter(|r| r.airfoil == key).count() {
+            if runs.len() < self.projects.fits().filter(|r| r.airfoil == key).count() {
                 rows.remove(&Row::Airfoil(key));
                 rows.extend(runs.iter().map(|r| Row::Run(r.number)));
             }
@@ -1400,7 +1423,7 @@ impl App {
     /// airfoil's row, every run and search of the airfoil. The airfoils go
     /// too only with `remove_airfoils`: an airfoil goes only where the
     /// user asked to remove it, and stays, with its points, when its last
-    /// run goes. A search left without runs goes too; one that stays
+    /// run goes; one that is a stored mix too stays as that. A search left without runs goes too; one that stays
     /// without the fit it ended on shows its last. One deletion, which
     /// Edit > Restore deleted runs gives back; the selection keeps what
     /// stays.
@@ -1411,7 +1434,8 @@ impl App {
         let airfoils: BTreeSet<AirfoilKey> = rows.iter().filter_map(|row| row.airfoil()).collect();
         let mut removed = Deleted::default();
         if remove_airfoils {
-            (removed.airfoils, file.airfoils) = std::mem::take(&mut file.airfoils).into_iter().partition(|a| airfoils.contains(&a.key));
+            let mixes: HashSet<AirfoilKey> = file.runs.iter().filter(|r| r.is_mix()).map(|r| r.airfoil).collect();
+            (removed.airfoils, file.airfoils) = std::mem::take(&mut file.airfoils).into_iter().partition(|a| airfoils.contains(&a.key) && !mixes.contains(&a.key));
         }
         (removed.runs, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| goes(r, rows, &searches, &airfoils));
         let with_fits: HashSet<u32> = file.runs.iter().filter_map(|r| r.search).collect();
@@ -1443,17 +1467,18 @@ impl App {
     /// (deleted, or a mix added taken back), and [`Projects::runs_changed`]:
     /// the run and the airfoil on screen let go where they went.
     pub(crate) fn rows_taken_out(&mut self) {
-        // The airfoil that took the place of a removed one on screen, else
-        // the one before it, comes on screen.
-        let next = self.projects.current.filter(|&c| self.projects.airfoil_arc(c).is_none()).map(|c| {
-            let airfoils = self.projects.airfoils();
+        // The airfoil that took the place of a removed one on screen (or
+        // of one that is only a mix now), else the one before it, comes on
+        // screen.
+        let airfoils = self.projects.airfoils_to_fit();
+        let next = self.projects.current.filter(|&c| airfoils.iter().all(|a| a.key != c)).map(|c| {
             let at = airfoils.partition_point(|x| x.key < c);
             airfoils.get(at).or(airfoils.last()).map(|x| x.key)
         });
         let gone = self.shown_run().is_some_and(|r| self.projects.run(r).is_none());
         match (next, self.projects.current) {
             // (A running fit keeps the screen.)
-            _ if self.fitting() => self.show_later(None),
+            _ if self.fitting() => self.show_later(),
             (Some(Some(key)), _) => self.switch_airfoil(key),
             (Some(None), _) => self.clear_airfoil(),
             // The shown run went and its airfoil stays: shown as the
@@ -1466,40 +1491,14 @@ impl App {
         self.runs_redrawn();
     }
 
-    /// Gives the stored mixes among the airfoils `keys`, just restored, a
-    /// free name where another airfoil has theirs by now: the project names
-    /// no two mixes alike, as it names a new one. The names given. (Airfoils
-    /// read from files may share a name.)
-    fn name_restored_mixes(&mut self, keys: &[AirfoilKey]) -> Vec<String> {
-        let mut named = Vec::new();
-        for &key in keys {
-            // Its mix is restored with it, or was deleted before it.
-            let deleted = self.projects.deleted.iter().flat_map(|d| &d.runs);
-            if !self.projects.file.iter().flat_map(|f| &f.runs).chain(deleted).any(|r| r.airfoil == key && r.is_mix()) {
-                continue;
-            }
-            let name = self.projects.airfoil_name(key);
-            let free = crate::mix::free_name(&self.projects, name, Some(key));
-            if free == name {
-                continue;
-            }
-            let Some(airfoil) = self.projects.file.as_mut().and_then(|f| f.airfoils.iter_mut().find(|a| a.key == key)) else { continue };
-            let outline = &mut Arc::make_mut(airfoil).outline;
-            (outline.name, outline.filename) = (free.clone(), String::new());
-            named.push(free);
-        }
-        named
-    }
-
     /// Brings back what the latest deletion took away, each item to its
     /// place by its number, and selects what the log lists of it, the
-    /// folders that hold it opened. A stored mix whose name another airfoil
-    /// has by now takes a free one.
+    /// folders that hold it opened.
     pub fn restore_deleted_runs(&mut self) {
         let (Some(batch), Some(file)) = (self.projects.deleted.pop(), self.projects.file.as_mut()) else { return };
         // The comma that closes "naca0012 and its run, and 1 other run," in
         // the removal's sentence has nothing after it here.
-        let mut status = i18n::tf("runlog-restored", &[("what", batch.words().trim_end_matches(',').into())]);
+        let status = i18n::tf("runlog-restored", &[("what", batch.words().trim_end_matches(',').into())]);
         self.projects.selected.clear();
         let airfoils: Vec<AirfoilKey> = batch.airfoils.iter().map(|a| a.key).collect();
         for airfoil in batch.airfoils {
@@ -1522,7 +1521,6 @@ impl App {
                 Arc::make_mut(&mut file.searches[i]).ended_on = Some(fit);
             }
         }
-        let named = self.name_restored_mixes(&airfoils);
         self.projects.runs_changed();
         // The folders that hold what came back open, so that the log lists
         // it; a row the filters hide leaves the selection (19.17.3).
@@ -1536,9 +1534,6 @@ impl App {
             // A removed airfoil is back on screen.
             Some(&key) => self.switch_airfoil(key),
             None => self.show_restored(),
-        }
-        if !named.is_empty() {
-            status = i18n::tf("runlog-restored-renamed", &[("status", status.into()), ("names", i18n::and_list(&named).into()), ("count", i18n::count(named.len()))]);
         }
         self.set_status(status);
     }

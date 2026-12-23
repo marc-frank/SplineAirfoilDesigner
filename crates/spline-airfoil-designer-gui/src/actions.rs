@@ -1293,7 +1293,7 @@ impl App {
             return;
         }
         let Some(key) = self.projects.current else { return };
-        let k = self.projects.runs().iter().filter(|r| r.airfoil == key).count();
+        let k = self.projects.fits().filter(|r| r.airfoil == key).count();
         if k == 0 {
             return self.remove_current_airfoil();
         }
@@ -1850,7 +1850,7 @@ impl App {
             return;
         }
         // Named after the project's file, else as Save project as names it.
-        let base = match (&self.projects.path, self.projects.airfoils()) {
+        let base = match (&self.projects.path, &self.projects.airfoils_to_fit()[..]) {
             (Some(path), _) => stem(path),
             (None, [only]) => only.outline.file_base().to_string(),
             (None, _) => String::new(),
@@ -1876,13 +1876,11 @@ impl App {
         if self.exporting.is_some() {
             return self.set_status(exporting());
         }
-        let Some(file) = &self.projects.file else {
+        let Some(mut file) = self.projects.file.clone().filter(|_| self.projects.has_fits()) else {
             return self.set_status(i18n::s("actions-no-runs-to-export"));
         };
-        if file.runs.is_empty() {
-            return self.set_status(i18n::s("actions-no-runs-to-export"));
-        }
-        let (file, order, path) = (file.clone(), self.explorer.grid.table_order(), path.to_path_buf());
+        file.runs.retain(|r| !r.is_mix());
+        let (order, path) = (self.explorer.grid.table_order(), path.to_path_buf());
         self.set_status(tf("actions-exporting-runs", &[("count", count(file.runs.len())), ("path", path.display().to_string().into())]));
         let to = path.clone();
         let thread = std::thread::spawn(i18n::carry(move || spline_airfoil_designer::runs_parquet::save(&file, &order, &to)));
@@ -2253,12 +2251,10 @@ impl App {
         }
         let path = path.as_path();
         let LoadedProject { project, warnings } = loaded;
-        let (airfoil_count, run_count) = (project.airfoils.len(), project.runs.len());
-        // The fitted run of the highest number: the work as it was left. A
-        // mix has no settings to go on with.
-        let last = project.runs.iter().rfind(|r| !r.is_mix()).map(|r| (**r).clone());
-        let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.projects.file = Some(project);
+        // The run of the highest number: the work as it was left.
+        let last = self.projects.fits().next_back().map(|r| (**r).clone());
+        let first_airfoil = self.projects.airfoils_to_fit().first().map(|a| a.key);
         self.projects.path = Some(path.to_path_buf());
         self.projects.seen = seen;
         // The browser keeps its own marks.
@@ -2291,8 +2287,7 @@ impl App {
         let (kept, all) = self.messages.kept_since(first_message, crate::messages::Kind::Ordinary);
         let args = [
             ("name", file_name(path).into()),
-            ("airfoils", count(airfoil_count)),
-            ("runs", count(run_count)),
+            ("contents", self.projects.contents().into()),
             ("changes", count(warnings.len())),
             ("listed", if warnings.is_empty() { "none" } else if all { "all" } else { "last" }.into()),
             ("kept", count(kept)),
@@ -2682,7 +2677,7 @@ impl App {
     /// What is missing where nothing is selected in the log for a command
     /// on the selected runs: a run in the project, else the selection.
     pub(crate) fn select_runs_first(&self) -> &'static str {
-        i18n::s(if self.projects.runs().is_empty() { "window-no-runs-yet" } else { "window-select-runs-first" })
+        i18n::s(if self.projects.has_fits() { "window-select-runs-first" } else { "window-no-runs-yet" })
     }
 
     /// Why File > Save splines of the selected runs has no file to write: no
@@ -2695,7 +2690,7 @@ impl App {
             let id = if self.stored_mixes().is_empty() { "mixing-none-yet" } else { "mixing-select-mixes-first" };
             return rows.is_empty().then(|| i18n::s(id));
         }
-        if rows.is_empty() || self.projects.runs().is_empty() {
+        if rows.is_empty() || !self.projects.has_fits() {
             return Some(self.select_runs_first());
         }
         rows.iter().all(|&row| self.run_of_row(row).is_none()).then(|| i18n::s("window-selected-no-runs"))
@@ -3045,8 +3040,8 @@ mod i18n_tests {
         let corrected = |loaded, corrected| tf("actions-loaded-corrected", &[("status", "Loaded".into()), ("count", count(loaded)), ("corrected", count(corrected))]);
         assert_eq!((corrected(24, 3), corrected(1, 1)), ("Loaded, 3 of them corrected".to_string(), "Loaded, corrected".to_string()));
         for (changes, tail) in [(0, ""), (1, ". The message log lists the change its import made."), (2, ". The message log lists the changes its import made.")] {
-            let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", count(changes)), ("listed", if changes == 0 { "none" } else { "all" }.into()), ("kept", count(changes))]);
-            assert_eq!(opened, format!("Opened a.splineairfoil with 1 airfoil and 1,200 runs{tail}"));
+            let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("contents", "1 airfoil, 1,200 runs".into()), ("changes", count(changes)), ("listed", if changes == 0 { "none" } else { "all" }.into()), ("kept", count(changes))]);
+            assert_eq!(opened, format!("Opened a.splineairfoil: 1 airfoil, 1,200 runs{tail}"));
         }
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
@@ -3110,7 +3105,7 @@ mod tests {
             let loaded = super::LoadedProject { project: Default::default(), warnings: (1..=changes).map(|k| format!("Run {k} was changed")).collect() };
             assert!(h.state_mut().open_loaded(loaded, std::path::PathBuf::from("old.splineairfoil"), false, None));
             let status = &h.state().status;
-            assert_eq!(*status, format!("Opened old.splineairfoil with 0 airfoils and 0 runs.{tail}"));
+            assert_eq!(*status, format!("Opened old.splineairfoil: 0 airfoils, 0 runs.{tail}"));
             assert_eq!(h.state().messages.shown(false).filter(|m| m.text.ends_with("was changed")).count(), changes.min(199));
         }
     }

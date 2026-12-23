@@ -484,7 +484,7 @@ fn runs_the_log_does_not_list_drop_out_of_the_selection() {
     assert!(h.state().dialog.is_none() && h.state().projects.runs().len() == 2, "Delete has nothing to delete");
     assert!(h.state_mut().spline_plan().files.is_empty(), "nor Save splines anything to save");
     // The filter cleared, the airfoil's folder closed: its runs drop out.
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
     h.run_steps(2);
     h.state_mut().projects.selected = all.iter().copied().collect();

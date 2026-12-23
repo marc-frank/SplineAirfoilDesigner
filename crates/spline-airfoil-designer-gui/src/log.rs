@@ -721,7 +721,7 @@ impl App {
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_as_written();
         made.prune(self.projects.runs().len() + self.projects.searches().len() + self.projects.airfoils().len());
-        for r in self.projects.runs() {
+        for r in self.projects.fits() {
             let cells = self.run_row_cells(&mut made, r);
             note(&cells);
             let shows = matcher.shows(&cells);
@@ -756,6 +756,7 @@ impl App {
         }
         self.explorer.grid.sort_rows(&mut own, |e| &e.1);
         let grouped = self.explorer.grouped();
+        let listed = self.projects.airfoils_to_fit();
         let mut built = Built {
             rows: Vec::new(),
             kinds: Vec::new(),
@@ -765,9 +766,9 @@ impl App {
             closed: Vec::new(),
             passed,
             hidden_attention,
-            total: self.projects.runs().len(),
+            total: self.projects.fits().count(),
             grouped,
-            airfoils_total: self.projects.airfoils().len(),
+            airfoils_total: listed.len(),
             tokens: BTreeMap::new(),
         };
         // A row and, open, those inside it (closed, where they would
@@ -812,11 +813,11 @@ impl App {
             }
             // Each airfoil's runs, in one pass (a library holds thousands).
             let mut runs_of: HashMap<AirfoilKey, Vec<&std::sync::Arc<Run>>> = HashMap::new();
-            for r in self.projects.runs() {
+            for r in self.projects.fits() {
                 runs_of.entry(r.airfoil).or_default().push(r);
             }
             let mut airfoils: Vec<(Entry, Vec<Entry>, bool)> = Vec::new();
-            for a in self.projects.airfoils() {
+            for a in listed {
                 let of = runs_of.remove(&a.key).unwrap_or_default();
                 let runs = of.len();
                 let inside = by_airfoil.remove(&a.key).unwrap_or_default();
@@ -906,15 +907,13 @@ impl App {
         Ok(row)
     }
 
-    /// Why the settings of `row` cannot be loaded: a fit runs, the airfoil
-    /// has no run to load them from, or it is a mix, which has none.
+    /// Why the settings of `row` cannot be loaded: a fit runs, or the
+    /// airfoil has no run to load them from.
     pub(crate) fn load_why_not(&self, row: Row) -> Option<String> {
         if self.fitting() {
             Some(crate::app::busy().into())
-        } else if self.run_of_row(row).is_none() {
-            Some(i18n::t("runlog-menu-unfitted"))
         } else {
-            self.mix_without_settings(row)
+            self.run_of_row(row).is_none().then(|| i18n::t("runlog-menu-unfitted"))
         }
     }
 
@@ -1019,7 +1018,7 @@ impl App {
         match self.explorer.table.as_ref() {
             Some(old) if old.project == table.project && table.next_run > old.next_run && self.explorer.follow.state == Following::On => {}
             Some(old) if old.project == table.project && table.next_run > old.next_run => {
-                for r in self.projects.runs().iter().filter(|r| r.number >= old.next_run) {
+                for r in self.projects.fits().filter(|r| r.number >= old.next_run) {
                     let rows = [Some(Row::Run(r.number)), r.search.map(Row::Search), Some(Row::Airfoil(r.airfoil))];
                     if let Some(row) = rows.into_iter().flatten().find(|row| table.places.contains_key(row)) {
                         *self.explorer.unseen.entry(row).or_default() += 1;
@@ -1368,11 +1367,11 @@ impl App {
     /// that hide every run.
     fn empty_log(&self, table: &Table) -> Option<Empty> {
         // The airfoils not fitted are rows of their own (not in the Chart).
-        let airfoil_rows = table.grouped && self.projects.airfoils().len() > 0;
+        let airfoil_rows = table.grouped && table.airfoils_total > 0;
         if airfoil_rows && table.rows.is_empty() {
             return Some(Empty::NoAirfoilMatch);
         }
-        if self.projects.runs().is_empty() {
+        if !self.projects.has_fits() {
             // Of several airfoils the one being fitted.
             let several = self.running.as_ref().and_then(|r| r.of_several()).map(|(_, outline)| outline);
             return Some(match several.or(self.stored_outline()).map(|a| a.display_name().to_string()) {
@@ -1382,12 +1381,6 @@ impl App {
             });
         }
         (!airfoil_rows && table.rows.is_empty()).then_some(Empty::NoMatch)
-    }
-
-    /// Clears every filter of the log, the inverting too.
-    pub fn clear_filters(&mut self) {
-        self.explorer.grid.filters.clear();
-        self.filters_changed();
     }
 
     /// The filters changed: rows they hide leave the selection, and the
@@ -1773,9 +1766,6 @@ impl App {
             }
             _ => None,
         };
-        // The bridges to Mixing: a mix run's row adjusts it; a row of the
-        // selection mixes the selected airfoils.
-        let mix = self.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
         let load = self.load_why_not(row);
         let mut menu = Menu::new().act(i18n::unmarked("menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
         if let Some(text) = compare {
@@ -1784,9 +1774,7 @@ impl App {
                 app.click_run(row, &table.order, egui::Modifiers::COMMAND);
             });
         }
-        if let Some(number) = mix {
-            menu = menu.act(i18n::unmarked("mixing-menu-adjust"), "", move |app, _| app.adjust_mix(number));
-        }
+        // The bridge to Mixing.
         if in_selection {
             menu = menu.act(i18n::unmarked("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils()).why_not(self.mix_selected_why_not());
         }
@@ -1882,7 +1870,7 @@ impl App {
         if let (Some(c), true) = (current, right || left) {
             let open = match order[c] {
                 Row::Search(search) => Some(self.explorer.expanded.contains(&search)),
-                Row::Airfoil(key) if self.projects.runs().iter().any(|r| r.airfoil == key) => Some(self.explorer.open_airfoils.contains(&key)),
+                Row::Airfoil(key) if self.projects.fits().any(|r| r.airfoil == key) => Some(self.explorer.open_airfoils.contains(&key)),
                 _ => None,
             };
             if let Some(open) = open.filter(|open| (right && !open) || (left && *open)) {
@@ -2150,7 +2138,7 @@ impl App {
         // The rows' cells as the log has them (`RowCells`).
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_as_written();
-        for r in self.projects.runs() {
+        for r in self.projects.fits() {
             let cells = self.run_row_cells(&mut made, r);
             values.offer(&cells, r.airfoil, others.matches(&cells));
         }
@@ -2162,8 +2150,8 @@ impl App {
         // An airfoil not fitted is a row of its name and alignment (not in
         // the Chart), which those columns filter (and no others do).
         if NOT_FITTED_COLUMNS.contains(&column) && self.explorer.grouped() {
-            let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
-            for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
+            let fitted: HashSet<AirfoilKey> = self.projects.fits().map(|r| r.airfoil).collect();
+            for a in self.projects.airfoils_to_fit().into_iter().filter(|a| !fitted.contains(&a.key)) {
                 let cells = CellRow::made(|| Some(airfoil_cells([0, 0], a.outline.display_name(), a.align, None))).expect("made");
                 values.offer(&cells, a.key, others.matches_not_fitted(&cells));
             }

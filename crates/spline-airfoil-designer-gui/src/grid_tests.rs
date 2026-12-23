@@ -302,7 +302,7 @@ fn a_funnel_clicked_keeps_the_condition_typed() {
             assert_eq!(h.state().explorer.grid.filters.said.get(&column).map(String::as_str), Some("<12"), "one frame: {one_frame}");
             assert_eq!(h.state_mut().table().passed, 2);
             h.state_mut().explorer.grid.close_popup();
-            h.state_mut().clear_filters();
+            h.state_mut().change_filters(|filters| filters.clear());
             h.run_steps(3);
         }
     }
@@ -330,7 +330,7 @@ fn a_click_that_leaves_a_drop_down_selects_the_run_it_is_on() {
         assert_eq!(h.state().shown_run(), Some(clicked), "={keeps}");
         assert_eq!(h.state_mut().table().passed, 1, "={keeps}");
         assert_eq!(selected(&h).len(), usize::from(keeps == points(&h, clicked)), "a run the filter hides leaves the selection");
-        h.state_mut().clear_filters();
+        h.state_mut().change_filters(|filters| filters.clear());
         h.state_mut().select_run(Row::Run(runs[1]));
         h.run_steps(3);
     }

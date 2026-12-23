@@ -62,8 +62,6 @@ mixing-plan = This mix is not in the project
 mixing-plan-kept = Run { $run } stays as it was: a mix needs two airfoils
 # The mix is in the project as it is: the line at the column's foot, after a check.
 mixing-in-project = In the project as run { $run }, { $name }
-mixing-show-in-project = Show in project
-mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the run log
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
 # Fitting is the view: only there are fits started.
 mixing-why-no-fits = No fits to mix yet: fit the airfoils in Fitting first
@@ -321,7 +319,6 @@ mixing-missing-row = No longer in the project: left out of the mix
 
 mixing-menu-adjust = &Adjust mix
 mixing-menu-mix-selected = &Mix selected airfoils
-mixing-adjust-why = Show or select a mix run first: Adjust mix opens a stored mix
 mixing-adjust-why-open = This mix is on the sheet
 # Runs in Mixing: another mix, and a copy of the one selected in the list.
 mixing-menu-new = New &mix

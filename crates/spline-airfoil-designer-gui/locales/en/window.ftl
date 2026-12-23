@@ -209,8 +209,6 @@ window-state-differs = Differs from { $reference } in { $fields }
 window-state-more = { $fields } and { $count } more
 window-state-fitting = Fitting with these settings. Esc cancels.
 window-state-no-run = No run shown
-# A stored mix, which no fit made: the state line, and why Load settings is not available for it.
-window-state-mix = Run { $run } is a mix and has no fit settings
 window-tick-run = Run { $run } used { $value }
 window-tick-search = Search { $search } used { $value }
 
@@ -358,7 +356,6 @@ window-worst-fitting = The worst point shows when the fit is done
 window-worst-failed = The fit failed, so there is no worst point
 window-worst-unfitted = There is no worst point to zoom to: fit the airfoil first
 window-worst-no-run = There is no worst point to zoom to: pick a run or fit the airfoil
-window-worst-mix = A mix was not fitted to points, so it has no worst point
 
 ## Controls (widgets.rs)
 

@@ -734,7 +734,7 @@ impl ComparedLines {
     /// ([`values_of`]) placed on the stations of that curve.
     fn of(run: &crate::plots::ComparedRun, m: &Measured, values: &[(usize, f64, f64)]) -> Self {
         let n = m.station.len();
-        let has = run.feet.len() == n && run.deviation.len() == n && !run.of_mix;
+        let has = run.feet.len() == n && run.deviation.len() == n;
         let deviation = if has { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
         let at = |k: usize, f: f64| {
             let s = m.station[m.order[k]];

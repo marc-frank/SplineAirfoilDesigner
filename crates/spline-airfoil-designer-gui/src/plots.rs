@@ -1304,9 +1304,8 @@ pub struct ComparedRun {
     /// Each data point's foot on its curves (section, parameter) and its
     /// signed deviation from them, outward positive.
     pub feet: Vec<(usize, f64)>,
+    /// None of a source of a mix ([`Self::source`]).
     pub deviation: Vec<f64>,
-    /// A stored mix, which has no deviation: the trace draws none of it.
-    pub of_mix: bool,
 }
 
 impl ComparedRun {
@@ -1321,7 +1320,7 @@ impl ComparedRun {
             let sign = orientation(data);
             (f.curve.iter().copied().zip(f.parameter.iter().copied()).collect(), f.distance.iter().map(|d| d * sign).collect())
         };
-        ComparedRun { label, tooltip, curves, sampled, feet, deviation, of_mix: false }
+        ComparedRun { label, tooltip, curves, sampled, feet, deviation }
     }
 
     /// A fit mixed, under the mix [`MainPlot::show_outline`] shows at the
@@ -1330,7 +1329,7 @@ impl ComparedRun {
     /// trace.
     pub fn source(label: String, tooltip: String, curves: Vec<BSpline>, at: &[f64], density: usize) -> Self {
         let feet = outline_places(curves.len(), at);
-        ComparedRun { feet, of_mix: true, ..Self::of(label, tooltip, curves, &[], density) }
+        ComparedRun { feet, ..Self::of(label, tooltip, curves, &[], density) }
     }
 }
 
@@ -1446,9 +1445,8 @@ pub struct MainPlot {
     /// Deviation whiskers and the tolerance line are this many times the
     /// real distance, at the fixed scale.
     pub deviation_scale: f64,
-    /// The curve on screen is a stored mix's, whose data are points of it:
-    /// no deviation is drawn or read out, whatever `deviation_on` keeps
-    /// for the fits.
+    /// Mixing's, whose data are points of the mix's curve: no deviation is
+    /// drawn or read out, whatever `deviation_on` keeps for the fits.
     pub of_mix: bool,
     data: Vec<Vec2>,
     /// The chord of the data: drawn, but for a run aligned to its curve

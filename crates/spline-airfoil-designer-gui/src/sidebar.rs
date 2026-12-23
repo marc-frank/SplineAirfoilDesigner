@@ -621,8 +621,7 @@ impl App {
     }
 
     /// The settings of a row of the log: a run's, or the settings a search
-    /// ran with (what Load settings loads from its row). None of a mix,
-    /// which was not fitted ([`Self::mix_without_settings`]).
+    /// ran with (what Load settings loads from its row).
     fn row_settings(&self, row: Row) -> Option<(&SplineConfig, &OptimizationConfig)> {
         fn of_run(run: &spline_airfoil_designer::project::Run) -> Option<(&SplineConfig, &OptimizationConfig)> {
             Some((&run.spline_config, run.options()?))
@@ -695,14 +694,10 @@ impl App {
     }
 
     /// The state line and the ticks: how these settings stand to the row
-    /// compared. A mix was not fitted, so nothing is compared with it: the
-    /// line says so, without ticks.
+    /// compared.
     fn state(&self) -> State {
         if self.fitting() {
             return State { line: i18n::t("window-state-fitting"), ..State::default() };
-        }
-        if let Some(line) = self.compared_row().and_then(|(_, row)| self.mix_without_settings(row)) {
-            return State { line, ticks: vec![] };
         }
         let Some((mut found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
             return State { line: i18n::t("window-state-no-run"), ..State::default() };

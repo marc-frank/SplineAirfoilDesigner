@@ -29,7 +29,7 @@ use crate::i18n;
 use crate::mix::{busy_why, group_words, Entry, Mix, Mixed, Shape, Work};
 use crate::mix_list::MixRow;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid};
-use crate::widgets::{self, Tip};
+use crate::widgets;
 
 /// The window's mode: fitting splines to airfoils, or mixing their fits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -231,9 +231,8 @@ impl App {
     /// Runs `change` of the mix ([`crate::mix`]) and then all that follows
     /// what it did to the project: the airfoil, the run and the rows on
     /// screen of the mixes that went ([`Self::rows_taken_out`]); of those
-    /// put there, the log following the last of them, as a fit added
-    /// ([`App::add_run`]), and the last of the airfoil on screen shown again
-    /// (its outline may be new), and what they lack of their measures taken;
+    /// put there, the airfoil on screen shown again where it is one's too
+    /// (its name may be new), and what they lack of their measures taken;
     /// the comparison drawn again; and the status line.
     pub(crate) fn change_mix<R>(&mut self, change: impl FnOnce(&mut Mix, &mut Work) -> R) -> R {
         let fitted = self.fitted_now().to_vec();
@@ -245,15 +244,9 @@ impl App {
             self.rows_taken_out();
         }
         if !put.is_empty() {
-            put.iter().for_each(|&(_, number)| self.explorer.follow.added(number));
-            let shown = put.iter().rev().find(|&&(key, _)| self.projects.of_current(key));
-            if let Some(run) = shown.and_then(|&(_, number)| self.projects.run(number)).cloned() {
-                if !self.fitting() {
-                    self.show_run(&run);
-                } else if !self.being_fitted(run.airfoil) {
-                    // (A running fit keeps the screen.)
-                    self.show_later(Some(&run));
-                }
+            // (A running fit keeps the screen, and shows it again as it ends.)
+            if !self.fitting() && put.iter().any(|&(key, _)| self.projects.of_current(key)) {
+                self.show_before();
             }
             // One taken back may lack measures that the runs of the project
             // got while it was out of it.
@@ -493,52 +486,10 @@ impl App {
         i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])
     }
 
-    /// Why Show in project is not available: a fit that runs has Fitting's
-    /// sheet.
-    pub(crate) fn show_in_project_why_not(&self) -> Option<&'static str> {
-        self.fitting().then(crate::app::busy)
-    }
-
-    /// Show in project: run `number`, the mix as the project holds it, in
-    /// Fitting, its row selected and in view in the log, which is shown
-    /// where it was hidden; filters that hide the row are cleared.
-    pub fn show_in_project(&mut self, number: u32) {
-        if let Some(why) = self.show_in_project_why_not() {
-            return self.set_status(why);
-        }
-        let row = crate::explorer::Row::Run(number);
-        self.set_mode(Mode::Fitting);
-        self.set_explorer_visible(true);
-        self.open_to(row);
-        if !self.table().order.contains(&row) {
-            self.clear_filters();
-        }
-        self.select_run(row);
-        self.explorer.grid.reveal = true;
-    }
-
-    /// The run Runs > Adjust mix opens, an item of Fitting: the selected
-    /// row's (one row selected) where it is a mix, else the shown run where
-    /// it is one.
-    pub fn mix_run_target(&self) -> Option<u32> {
-        let mut selected = self.projects.selected.iter();
-        let row = match (selected.next(), selected.next()) {
-            (Some(&row), None) => Some(row),
-            _ => None,
-        };
-        let of_row = row.and_then(|r| self.run_of_row(r)).filter(|r| r.is_mix() && r.search.is_none());
-        of_row.or_else(|| self.shown().filter(|r| r.is_mix())).map(|r| r.number)
-    }
-
     /// The project's stored mixes, newest first: the run of each and its
     /// airfoil's name.
     pub fn stored_mixes(&self) -> Vec<(u32, String)> {
-        self.projects.runs().iter().rev().filter(|r| r.is_mix()).map(|r| (r.number, self.projects.airfoil_name(r.airfoil).to_string())).collect()
-    }
-
-    /// Why Adjust mix is not available: no mix run selected or shown.
-    pub fn adjust_why_not(&self) -> Option<String> {
-        self.mix_run_target().is_none().then(|| i18n::t("mixing-adjust-why"))
+        self.projects.mixes().rev().map(|r| (r.number, self.projects.airfoil_name(r.airfoil).to_string())).collect()
     }
 
     /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
@@ -676,15 +627,13 @@ impl App {
         if equal {
             self.equal_mix_weights();
         }
-        // A button of the area below, drawn before the fields, alike:
-        // the mix stored or shown has the weight typed; while a field
-        // cannot read what was typed, the button does nothing.
-        match shown.area.filter(|_| !self.holds_unreadable_weight(ui.ctx())) {
-            Some(AreaAction::Store) => self.update_mix(),
-            Some(AreaAction::Show(run)) => self.show_in_project(run),
-            None => {}
+        // The button of the area below, drawn before the fields, alike:
+        // the mix stored has the weight typed; while a field cannot read
+        // what was typed, the button does nothing.
+        if shown.area && !self.holds_unreadable_weight(ui.ctx()) {
+            self.update_mix();
         }
-        if equal || shown.area.is_some() {
+        if equal || shown.area {
             ui.ctx().request_repaint();
         }
         #[cfg(test)]
@@ -871,13 +820,14 @@ impl App {
     }
 
     /// The column's bottom area: where the project holds the mix, after a
-    /// check, and Show in project; of a draft with an airfoil, what it lacks
+    /// check; of a draft with an airfoil, what it lacks
     /// to be a mix; of an entry whose fits do not mix, why.
     /// Where the mix is another than its entry by what changed in the
     /// project (a source fitted again, or gone) or by another group looked
-    /// at, or has none, a button stores it as it is now. What a button
-    /// clicked asks for.
-    fn mix_area(&mut self, ui: &mut Ui) -> Option<AreaAction> {
+    /// at, or has none, a button (Add to project, Update mix) stores it as it
+    /// is now: whether it was clicked, to do after the column's weight
+    /// fields are drawn, so that the mix has the weight typed into one.
+    fn mix_area(&mut self, ui: &mut Ui) -> bool {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
@@ -905,40 +855,16 @@ impl App {
             let galley = crate::sidebar::wrapped(ui, &words, reach, size::PLAN_LINES, p.pencil);
             ui.add(egui::Label::new(galley).selectable(false));
         }
+        if held.is_some() || why.is_some() {
+            return false;
+        }
         ui.add_space(size::CELL_PADDING);
-        let mut asked = None;
-        if held.is_none() && why.is_none() {
-            let (label, tip) = match entry {
-                Some(e) => (i18n::s("mixing-update"), i18n::tf("mixing-update-tip", &[("run", e.run.into())])),
-                None => (i18n::s("mixing-add-to-project"), i18n::t("mixing-add-to-project-tip")),
-            };
-            if widgets::push_button_sized(ui, &p, true, label, reach).on_hover_text(tip).clicked() {
-                asked = Some(AreaAction::Store);
-            }
-            if entry.is_some() {
-                ui.add_space(size::STACKED_BUTTONS);
-            }
-        }
-        if let Some(e) = entry {
-            let why = self.show_in_project_why_not();
-            let show = widgets::push_button_sized(ui, &p, why.is_none(), i18n::s("mixing-show-in-project"), reach);
-            let tip = why.map_or_else(|| i18n::tf("mixing-show-in-project-tip", &[("run", e.run.into())]), str::to_string);
-            if show.tip(&tip).clicked() {
-                asked = Some(AreaAction::Show(e.run));
-            }
-        }
-        asked
+        let (label, tip) = match entry {
+            Some(e) => (i18n::s("mixing-update"), i18n::tf("mixing-update-tip", &[("run", e.run.into())])),
+            None => (i18n::s("mixing-add-to-project"), i18n::t("mixing-add-to-project-tip")),
+        };
+        widgets::push_button_sized(ui, &p, true, label, reach).on_hover_text(tip).clicked()
     }
-}
-
-/// What a button of the mix column's bottom area asks for: the mix stored
-/// as it is now (Add to project, Update mix), or the run that holds it
-/// shown (Show in project). Done after the column's weight fields are
-/// drawn, so the mix has the weight typed into one.
-#[derive(Debug, Clone, Copy)]
-enum AreaAction {
-    Store,
-    Show(u32),
 }
 
 #[cfg(test)]
