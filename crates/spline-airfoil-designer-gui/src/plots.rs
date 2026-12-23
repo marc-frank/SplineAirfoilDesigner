@@ -356,10 +356,14 @@ fn key_room(width: f32) -> f32 {
     width - 2.0 * FRAME_INSET - AXIS_MARGIN - PLOT_MARGIN
 }
 
-/// The band above a framed chart's plot area: the plot margin, and a line
-/// more for each row of its key past the first.
+/// The band above a framed chart's plot area: the plot margin for its key,
+/// and a line more for each row of it past the first; without a key what the
+/// half of a tick label at the plot area's top needs.
 fn top_band(rows: usize) -> f32 {
-    PLOT_MARGIN + rows.saturating_sub(1) as f32 * typeface::BASE_LINE
+    match rows {
+        0 => AXIS_MARGIN,
+        _ => PLOT_MARGIN + (rows - 1) as f32 * typeface::BASE_LINE,
+    }
 }
 
 /// The key's names: Base pencil.
@@ -386,7 +390,8 @@ pub fn marker_pad(side: f32, pen: f32) -> f32 {
 /// Space between the plot frame and the plot item (half the 3 px outline
 /// of an export, rounded up, inside the 1 px border).
 const FRAME_INSET: f32 = 3.0;
-/// The plot item's margins: small at the axes, even above and right.
+/// The plot item's margins: small at the axes, wide on the right and above
+/// with a key there.
 const AXIS_MARGIN: f32 = size::CONTROL_GAP;
 const PLOT_MARGIN: f32 = 24.0;
 /// What an axis label adds to its axis (0.8 of the label's 24 px box).
@@ -626,6 +631,9 @@ pub fn show_plot(
         .allow_double_click_reset(false)
         .show_background(false)
         .auto_bounds(false)
+        // The frame above is what the axes leave, however little: egui_plot
+        // would take 64 points and draw over them.
+        .min_size(EVec2::ZERO)
         // An empty plot shows 0 to 1 on both axes, as pyqtgraph's.
         .default_x_bounds(0.0, 1.0)
         .default_y_bounds(0.0, 1.0);
@@ -839,7 +847,7 @@ pub fn show_plot(
     // plot area reaches past it by half its size, where the margin holds
     // that. Left of it the y axis's labels stand.
     let x_room = Rangef::new(frame.left() - TICK_OFFSET[0], frame.right() + PLOT_MARGIN);
-    let y_room = Rangef::new(frame.top() - PLOT_MARGIN, frame.bottom() + AXIS_MARGIN + TICK_OFFSET[1] + LABEL_EXTENT);
+    let y_room = Rangef::new(outer.top(), frame.bottom() + AXIS_MARGIN + TICK_OFFSET[1] + LABEL_EXTENT);
     let x_ticks = if profile {
         profile_ticks((bounds.min()[0], bounds.max()[0]), frame.width(), |v| transform.position_from_point_x(v), |s| measure(s).x)
     } else {
@@ -923,7 +931,12 @@ pub fn show_plot(
     }
     if !axes.y_label.is_empty() {
         let galley = painter.layout_no_wrap(axes.y_label.to_string(), label_font, p.pencil);
-        let center = egui::pos2(item.left() + AXIS_MARGIN + 6.0, frame.center().y);
+        // At the plot area's middle; beside a low one as near it as the box
+        // holds the title whole.
+        let half = galley.size().x / 2.0;
+        let (first, last) = (item.top() + half, item.bottom() - half);
+        let y = if first <= last { frame.center().y.clamp(first, last) } else { item.center().y };
+        let center = egui::pos2(item.left() + AXIS_MARGIN + 6.0, y);
         let at = center + EVec2::new(-galley.size().y / 2.0, galley.size().x / 2.0);
         #[cfg(test)]
         {

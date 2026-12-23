@@ -818,10 +818,10 @@ In the body:
   its groups, open or closed. The report's charts sit in a page
   that scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
   (`View::in_page`). Each report chart is as tall as what `show_plot`
-  keeps round its plot area (the insets, the band above it, the tick
-  labels and the x title under it) and a plot area that holds its turned
+  keeps round its plot area (the insets, the band above it, 24 for a key
+  and 4 without one, the tick labels and the x title under it) and a plot area that holds its turned
   y title whole and three major ticks 48 apart (`plots::chart_height`):
-  about 170 for the convergence chart, 183 for the shape chart, whose
+  about 150 for the convergence chart, 183 for the shape chart, whose
   "Percent of the chord" is the longer. The shape chart's key (a 20-point
   sample of each line, 8 before its name in Base pencil, 16 between
   entries, `size::KEY_SAMPLE`) stands in the band above the plot area,

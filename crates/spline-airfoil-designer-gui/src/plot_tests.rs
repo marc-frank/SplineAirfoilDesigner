@@ -649,3 +649,61 @@ fn the_junctions_have_chips_while_several_airfoils_are_fitted() {
     h.state_mut().fit_airfoils(false);
     assert_eq!(chips(&mut h), one);
 }
+
+/// A chart keeps its x axis's numbers and title in its box however low it
+/// is: the runs chart in the least window, the preview of the load window
+/// there, and the profile under the tallest log (review finding 329).
+#[test]
+fn a_low_chart_keeps_its_x_axis_in_its_box() {
+    let axis_in_view = |h: &Harness<'static, App>, drawn: &crate::plots::ChartDrawn, what: &str| {
+        let (outer, frame) = (drawn.outer.unwrap(), drawn.frame.unwrap());
+        assert!(frame.height() < 64.0 && frame.height() > 8.0, "{what}: a low plot area, {frame:?}");
+        assert!(!drawn.x_labels.is_empty(), "{what}: numbers");
+        for l in drawn.x_labels.iter().chain(&drawn.y_labels) {
+            assert!(outer.contains_rect(*l), "{what}: {l:?} in {outer:?}");
+        }
+        assert!(outer.contains_rect(drawn.y_title.unwrap()), "{what}: the y title {:?} in {outer:?}", drawn.y_title);
+        let texts = crate::mixing_tests::texts_in(h, outer);
+        // The lowest text in the middle under the plot area.
+        let under = texts.iter().filter(|(_, at)| (at.center().x - frame.center().x).abs() < 1.0 && at.top() > frame.bottom());
+        let (title, at) = under.max_by(|a, b| a.1.top().total_cmp(&b.1.top())).unwrap_or_else(|| panic!("{what}: no title under {frame:?}: {texts:?}"));
+        assert!(title.parse::<f64>().is_err(), "{what}: a number {title:?}, no title");
+        assert!(at.bottom() <= outer.bottom(), "{what}: {title:?} at {at:?} in {outer:?}");
+    };
+    let mut h = harness_of(880.0, 420.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    sweep_counts(&mut h, 6, 8);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    shot(&mut h, "low_runs_chart");
+    let drawn = h.state().comparison.view.drawn.clone();
+    axis_in_view(&h, &drawn, "the runs chart");
+    // The profile under the tallest log.
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().log_height = Some(5000.0);
+    h.run_steps(4);
+    shot(&mut h, "low_profile");
+    let profile = h.state().regions.profile;
+    assert!(profile_frame(&h).height() < 64.0, "{profile:?}");
+    let (_, at) = crate::mixing_tests::texts_in(&h, profile).into_iter().find(|(t, _)| t == "x/c").expect("the profile's x title");
+    assert!(at.bottom() <= profile.bottom(), "{at:?} in {profile:?}");
+    // The preview of a file with mistakes: a point far off the outline.
+    let mut h = harness_of(880.0, 420.0);
+    let mut lines: Vec<String> = Naca4::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
+    lines.insert(20, "0.500000 0.900000".into());
+    h.state_mut().paste_text(&format!("bump\n{}", lines.join("\n")));
+    h.run_steps(4);
+    shot(&mut h, "low_preview");
+    let drawn = match &h.state().dialog {
+        Some(crate::dialogs::Dialog::ReadReport(r)) => {
+            assert!(r.has_mistakes());
+            r.view.drawn.clone()
+        }
+        _ => panic!("the load window"),
+    };
+    axis_in_view(&h, &drawn, "the preview");
+}
