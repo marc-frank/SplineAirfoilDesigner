@@ -205,11 +205,12 @@ pub fn check_sources(sources: &[MixSource]) -> Result<()> {
 /// lines), and every junction point of the chain, exactly, among them too
 /// ([`bspline_varpro::airfoil::resample_with_junctions`]). With it the cut
 /// on those junction points ([`Cut::on_points`]), each the junction of
-/// the layout it is and none a corner. Named `name`, with no file name.
-pub fn mixed_outline(curves: &[BSpline], per_side: usize, name: &str) -> Result<(Outline, Cut)> {
+/// the layout it is, those of `corners` ([`mixed_corners`]) corners. Named
+/// `name`, with no file name.
+pub fn mixed_outline(curves: &[BSpline], per_side: usize, name: &str, corners: &[bool]) -> Result<(Outline, Cut)> {
     let (coordinates, junctions) =
         bspline_varpro::airfoil::resample_with_junctions(curves, per_side).map_err(crate::said::library_error)?;
-    let seams = (0..junctions.len()).map(|k| Seam { corner: false, layout: Some(k) }).collect();
+    let seams = (0..junctions.len()).map(|k| Seam { corner: corners.get(k) == Some(&true), layout: Some(k) }).collect();
     let outline = Outline { coordinates, filename: String::new(), name: name.into(), precision: OUTLINE_PRECISION };
     Ok((outline, Cut::on_points(junctions, seams)))
 }
@@ -229,9 +230,28 @@ pub fn continuity_of(curves: &[BSpline]) -> Vec<Junction> {
 /// the curve. One joined with G1 to G3 mixes into a curve joined with G0.
 pub fn keeps_continuity(run: &Run) -> bool {
     let best = best_order(run.result.degree);
-    let corner = |k: usize| run.cut.as_ref().and_then(|c| c.seams.get(k)).is_some_and(|s| s.corner);
     let curves = run.result.curves();
-    curves.windows(2).enumerate().all(|(k, w)| corner(k) || bspline_varpro::diagnostics::parametric_order(&w[0], &w[1]) >= best)
+    curves.windows(2).zip(corners(run)).all(|(w, corner)| corner || bspline_varpro::diagnostics::parametric_order(&w[0], &w[1]) >= best)
+}
+
+/// Which junctions of `run`'s curve sit on a corner of its airfoil.
+fn corners(run: &Run) -> Vec<bool> {
+    let seams = run.cut.as_ref().map_or(&[][..], |c| &c.seams);
+    (1..run.result.section_control_points.len()).map(|k| seams.get(k - 1).is_some_and(|s| s.corner)).collect()
+}
+
+/// Which junctions of a mix of `sources` (each a run and its weight) are
+/// corners: those on a corner of every airfoil mixed with a weight above 0,
+/// counted in the order the sections are mixed in ([`as_it_lies`]).
+pub fn mixed_corners(sources: &[(&Run, f64)]) -> Vec<bool> {
+    let each = sources.iter().filter(|(_, weight)| *weight > 0.0).map(|(run, _)| {
+        let mut corners = corners(run);
+        if as_it_lies(run) != run.shown_result().curves() {
+            corners.reverse();
+        }
+        corners
+    });
+    each.reduce(|a, b| a.iter().zip(&b).map(|(a, b)| *a && *b).collect()).unwrap_or_default()
 }
 
 /// The highest continuity order a junction of curves of `degree` is joined
@@ -243,7 +263,8 @@ pub fn best_order(degree: usize) -> usize {
 /// The settings a stored mix says it has: its degree, sections and
 /// largest per-section count, the continuity its curve has at its
 /// junctions ([`continuity_of`]; one for all, or else each its own), no
-/// corners looked for and no Bezier search.
+/// corners (a mix that has some says so, [`stored_mix`]) and no Bezier
+/// search.
 pub fn mix_config(fit: &FitResult) -> SplineConfig {
     let junctions = continuity_of(&fit.curves());
     let one = junctions.first().filter(|first| junctions.iter().all(|j| j == *first)).copied();
@@ -276,16 +297,18 @@ pub fn mix_options(fit: &FitResult) -> OptimizationConfig {
 /// A mix stored as an airfoil of its own (Add to project): the outline of
 /// the mix ([`mixed_outline`], `per_side` points a side, named `name`)
 /// and its run, the exact mixed fit (as [`mix`] gives it), where it lies.
-/// The run has the cut on the
-/// junction points, the settings of [`mix_config`] and [`mix_options`],
-/// its report measured on its outline (a deviation of rounding only), no
+/// The run has the cut on the junction points, those of `corners`
+/// ([`mixed_corners`]) marked as corners, the settings of [`mix_config`]
+/// (with `split_at_corners` where it has a corner) and [`mix_options`], its
+/// report measured on its outline (a deviation of rounding only), no
 /// history, and `sources` as its [`Run::mix`]. Its number and airfoil are
 /// given when it is added ([`crate::project::ProjectFile::add_mix`]).
-pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side: usize) -> Result<(Outline, Run)> {
+pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side: usize, corners: &[bool]) -> Result<(Outline, Run)> {
     check_sources(&sources)?;
     let mut result = fit.clone();
-    let (outline, cut) = mixed_outline(&result.curves(), per_side, name)?;
-    let (spline_config, optimization_config) = (mix_config(&result), mix_options(&result));
+    let (outline, cut) = mixed_outline(&result.curves(), per_side, name, corners)?;
+    let spline_config = SplineConfig { split_at_corners: corners.contains(&true), ..mix_config(&result) };
+    let optimization_config = mix_options(&result);
     let data = outline.with_cut(&cut, spline_config.split())?;
     let report = fit_report(&data.sections, &result, Some(outline.precision), None);
     (result.final_error, result.rms_error) = (report.rms_deviation, report.rms_deviation);
@@ -493,7 +516,7 @@ mod tests {
         }
         // All listed clockwise: the stored outline is in Selig order still.
         let fit = mix(&[(&ac, 0.5), (&bc, 0.5)]).unwrap();
-        let (outline, _) = stored_mix(&fit, sources(&[0.5, 0.5]), "M", 61).unwrap();
+        let (outline, _) = stored_mix(&fit, sources(&[0.5, 0.5]), "M", 61, &[]).unwrap();
         assert!(crate::geometry::orientation(&outline.coordinates) > 0.0);
         // Both ends are the closed trailing edge, on the axis to rounding
         // (2.5e-18 and 9.1e-24 on Windows, -1.9e-17 and 8.7e-19 on Linux):
@@ -523,7 +546,7 @@ mod tests {
             for j in bspline_varpro::diagnostics::junctions(&mixed.curves()) {
                 assert!(j.tangent_angle < 1e-12 && j.curvature_jump < 1e-8 && j.curvature_slope_jump < 1e-5, "{j:?}");
             }
-            let (_, run) = stored_mix(&mixed, sources(&[0.35, 0.65]), "M", 61).unwrap();
+            let (_, run) = stored_mix(&mixed, sources(&[0.35, 0.65]), "M", 61, &[]).unwrap();
             assert_eq!(run.fitted_continuity(), vec![Junction::C3; sections - 1]);
             assert!(run.spline_config.junction_continuity.is_empty() && run.spline_config.clone().validated().is_ok());
         }
@@ -538,6 +561,66 @@ mod tests {
         assert!(keeps_continuity(&run(fitted("2412", 2, false, KnotPlacement::Uniform), false)));
         assert!(!keeps_continuity(&run(fitted("2412", 2, true, KnotPlacement::Uniform), false)));
         assert!(keeps_continuity(&run(fitted("2412", 2, true, KnotPlacement::Uniform), true)));
+    }
+
+    /// Where every airfoil mixed has a corner at a junction, the mix has one
+    /// there: the stored mix marks it, so that its G0 counts as the corner's
+    /// and not as a fit joined roughly. A corner of one airfoil alone is
+    /// none of the mix, whatever its weight, unless the other weighs
+    /// nothing; and a source listed clockwise has its corners at the
+    /// junctions as they are listed the other way (review finding 169).
+    #[test]
+    fn a_corner_every_source_has_is_one_of_the_mix() {
+        // A wedge, sharp at the nose, or rounded there.
+        let fitted = |height: f64, sharp: bool, back: bool, sections: usize| {
+            let half = |x: f64| height * if sharp { x.min(1.0 - x) } else { x.sqrt() * (1.0 - x) } + 0.02 * x;
+            let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 / 200.0).map(|x| if sharp { x } else { x * x }).collect();
+            let mut points: Vec<Vec2> = xs.iter().map(|&x| Vec2::new(x, half(x))).chain(xs.iter().rev().skip(1).map(|&x| Vec2::new(x, -half(x)))).collect();
+            if back {
+                points.reverse();
+            }
+            let config = SplineConfig { num_sections: sections, num_control_points: 7, continuity: Junction::C3, split_at_corners: true, ..SplineConfig::default() };
+            let data = AirfoilData::new(points, config.split(), "", "wedge", 16).unwrap();
+            let result = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+            Run { cut: Some(data.cut()), result, spline_config: config, ..crate::project::model::tests::run(1, AirfoilKey(1)) }
+        };
+        let store = |parts: &[(&Run, f64)]| {
+            let chains: Vec<Vec<BSpline>> = parts.iter().map(|(r, _)| as_it_lies(r)).collect();
+            let weights: Vec<f64> = parts.iter().map(|p| p.1).collect();
+            stored_mix(&mix_chains(&chains, &weights).unwrap(), sources(&weights), "M", 61, &mixed_corners(parts)).unwrap()
+        };
+        let corners = |run: &Run| run.cut.as_ref().unwrap().seams.iter().map(|s| s.corner).collect::<Vec<_>>();
+        let (a, b) = (fitted(0.1, true, false, 2), fitted(0.16, true, false, 2));
+        assert_eq!((corners(&a), corners(&b)), (vec![true], vec![true]));
+        let (outline, run) = store(&[(&a, 0.4), (&b, 0.6)]);
+        assert_eq!(corners(&run), [true]);
+        assert_eq!(run.fitted_continuity(), [Junction::G0]);
+        assert!(run.spline_config.split_at_corners && keeps_continuity(&run));
+        run.cut.as_ref().unwrap().check(&outline.coordinates, &run.spline_config).unwrap();
+        // Through a file, and mixed again.
+        let mut project = ProjectFile::default();
+        let (_, number) = project.add_mix(outline, run).unwrap();
+        let back = crate::project::v3::open(crate::project::v3::project_bytes(&project).unwrap()).unwrap().finish().unwrap().project;
+        assert_eq!(back.runs, project.runs);
+        assert_eq!(mixed_corners(&[(project.run(number).unwrap(), 0.5), (&a, 0.5)]), [true]);
+        // One without the corner: none, unless it weighs nothing.
+        let round = fitted(0.1, false, false, 2);
+        assert_eq!(corners(&round), [false]);
+        let (_, run) = store(&[(&a, 0.4), (&round, 0.6)]);
+        assert!(corners(&run) == [false] && !run.spline_config.split_at_corners && !keeps_continuity(&run));
+        assert_eq!(corners(&store(&[(&a, 1.0), (&round, 0.0)]).1), [true]);
+        assert_eq!(mixed_corners(&[]), Vec::<bool>::new());
+        // Of four sections, one listed clockwise: the same junction, the nose.
+        let (c, d) = (fitted(0.1, true, false, 4), fitted(0.16, true, true, 4));
+        assert_eq!(corners(&store(&[(&c, 0.4), (&d, 0.6)]).1), corners(&c));
+        // The flags are taken in the order the sections are mixed in.
+        let marked = |mut run: Run, at: usize| {
+            run.cut.as_mut().unwrap().seams.iter_mut().enumerate().for_each(|(k, s)| s.corner = k == at);
+            run
+        };
+        let (c, d) = (marked(c, 0), marked(d, 2));
+        assert_eq!(mixed_corners(&[(&c, 0.4), (&d, 0.6)]), [true, false, false]);
+        assert_eq!(mixed_corners(&[(&c, 0.4), (&marked(d, 0), 0.6)]), [false; 3]);
     }
 
     /// Fits of other groups are not mixed; weights must be weights.
@@ -563,7 +646,7 @@ mod tests {
     fn a_stored_mix_is_an_airfoil_with_its_exact_run() {
         let (a, b) = (naca_fit("2412", 10, KnotPlacement::Free), naca_fit("0012", 9, KnotPlacement::Uniform));
         let fit = mix(&[(&a, 0.6), (&b, 0.4)]).unwrap();
-        let (outline, run) = stored_mix(&fit, sources(&[0.6, 0.4]), "Mix of A 0.60, B 0.40", 101).unwrap();
+        let (outline, run) = stored_mix(&fit, sources(&[0.6, 0.4]), "Mix of A 0.60, B 0.40", 101, &[]).unwrap();
         assert_eq!(outline.name, "Mix of A 0.60, B 0.40");
         // 101 a side, the leading edge shared, and the junction point
         // where it is not the leading edge.
@@ -715,7 +798,7 @@ mod tests {
         let store = |weights: [f64; 2], sources: &[MixSource]| {
             let fit = mix(&[(&a, weights[0]), (&b, weights[1])]).unwrap();
             let sources = sources.iter().zip(weights).map(|(s, weight)| MixSource { weight, ..s.clone() }).collect();
-            stored_mix(&fit, sources, "Mix of naca2412 and naca0012", 41).unwrap()
+            stored_mix(&fit, sources, "Mix of naca2412 and naca0012", 41, &[]).unwrap()
         };
         let (outline, run) = store([0.6, 0.4], &sources);
         let (key, number) = project.add_mix(outline.clone(), run.clone()).unwrap();
@@ -1043,7 +1126,7 @@ mod tests {
         let store = move |weights: [f64; 2], name: &str| {
             let fit = mix(&[(&a, weights[0]), (&b, weights[1])]).unwrap();
             let source = |run, name: &str, weight| MixSource { run: Some(run), name: name.into(), weight, locked: false };
-            stored_mix(&fit, vec![source(1, "naca2412", weights[0]), source(2, "naca0012", weights[1])], name, 41).unwrap()
+            stored_mix(&fit, vec![source(1, "naca2412", weights[0]), source(2, "naca0012", weights[1])], name, 41, &[]).unwrap()
         };
         (project, store)
     }
