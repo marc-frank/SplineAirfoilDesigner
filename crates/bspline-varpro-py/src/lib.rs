@@ -775,17 +775,6 @@ fn fit_airfoil(
         ..app::models::OptimizationConfig::default()
     };
     let raw = Signals::watch(py, |signals| app::optimize::run_optimization(&config, &options, &data, signals))?;
-    // The degree of the curves: of a Bezier search, the one it ended on.
-    let degree = raw.degree;
-    let knots = match raw.section_knots {
-        Some(knots) => knots,
-        None => raw
-            .section_control_points
-            .iter()
-            .map(|c| varpro::open_uniform_knots(degree, c.len()))
-            .collect::<varpro::Result<_>>()
-            .map_err(value_error)?,
-    };
     // As the library's search reports it: a fit that misses the tolerance
     // is not a success, and the message says how the search ended.
     let (success, message) = match raw.search {
@@ -795,9 +784,10 @@ fn fit_airfoil(
     let mut inner = varpro::FitResult {
         control_points: raw.section_control_points,
         parameters: vec![],
-        knots,
-        degree,
-        rms_error: raw.rms_error,
+        knots: raw.section_knots,
+        // Of a Bezier search, the degree it ended on.
+        degree: raw.degree,
+        rms_error: raw.error,
         nfev: raw.evaluations,
         success,
         message,

@@ -1079,7 +1079,7 @@ pub(crate) mod tests {
         let airfoil = outline.with_cut(&cut, config.split()).unwrap();
         let options = OptimizationConfig::default();
         let raw = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        let mut fit = raw.fit_result(0.0).unwrap();
+        let mut fit = raw.fit_result(0.0);
         fit.report = Some(fit_report(&airfoil.sections, &fit, Some(3), None));
         let fitted = Run { cut: Some(cut.clone()), spline_config: config.clone(), result: fit.clone(), ..run(1, key) };
         project.runs.push(Arc::new(fitted.clone()));
@@ -1212,7 +1212,7 @@ pub(crate) mod tests {
         let aligned = cut.transformed(&chord);
         for optimizer in [OptimizerType::VarPro, OptimizerType::DirectLsq] {
             let options = OptimizationConfig { optimizer, ..OptimizationConfig::default() };
-            let fitted = |airfoil: &AirfoilData| run_optimization(&config, &options, airfoil, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+            let fitted = |airfoil: &AirfoilData| run_optimization(&config, &options, airfoil, &mut Unmonitored).unwrap().fit_result(0.0);
             let (of_mm, of_unit) = (fitted(&cut), fitted(&aligned));
             for (a, b) in of_mm.section_control_points.iter().flatten().zip(of_unit.section_control_points.iter().flatten()) {
                 let off = (chord.place(*a) - *b).norm();

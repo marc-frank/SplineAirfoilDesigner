@@ -1876,7 +1876,7 @@ mod tests {
             let data = AirfoilData::new(Naca4::new(code, true).unwrap().points(41), 2, "", code, 6).unwrap();
             for &degree in degrees {
                 let config = SplineConfig { degree, num_control_points: 8, continuity: Junction::G2, ..SplineConfig::default() };
-                let fit = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0).unwrap();
+                let fit = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0);
                 let sources = vec![MixSource { run: None, name: code.to_string(), weight: 1.0, locked: false }];
                 let (outline, run) = core::stored_mix(&fit, sources, code, 41, &[]).unwrap();
                 let held = file.airfoils.iter().find(|a| a.outline.display_name() == *code).map(|a| a.key);

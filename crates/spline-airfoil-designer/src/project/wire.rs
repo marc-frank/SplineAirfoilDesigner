@@ -351,7 +351,7 @@ pub fn answer(request: &str, monitor: &mut dyn crate::optimize::Monitor) -> Resu
     crate::i18n::set_thread_locale(Some(request_locale(request)));
     let (config, options, airfoil) = parse_request(request)?;
     let raw = crate::optimize::run_optimization(&config, &options, &airfoil, monitor)?;
-    let reports = raw.reports(&options, &airfoil)?;
+    let reports = raw.reports(&options, &airfoil);
     Ok(Finished { raw, reports })
 }
 
@@ -520,9 +520,8 @@ fn encode_raw(r: &RawResult) -> Json {
     obj(vec![
         ("control_points", Json::Array(r.section_control_points.iter().map(|s| points(s)).collect())),
         ("degree", int(r.degree)),
-        ("knots", r.section_knots.as_ref().map_or(Json::Null, |k| Json::Array(k.iter().map(|k| floats(k)).collect()))),
+        ("knots", Json::Array(r.section_knots.iter().map(|k| floats(k)).collect())),
         ("error", float(r.error)),
-        ("rms_error", float(r.rms_error)),
         ("evaluations", int(r.evaluations)),
         ("success", Json::Bool(r.success)),
         ("stopped", Json::Bool(r.stopped)),
@@ -555,12 +554,8 @@ fn decode_raw(json: &Json) -> Result<RawResult> {
     Ok(RawResult {
         section_control_points: part.sections("control_points")?,
         degree: part.count("degree")?,
-        section_knots: match part.optional("knots") {
-            None => None,
-            Some(_) => Some(knot_lists(&part, "knots")?),
-        },
+        section_knots: knot_lists(&part, "knots")?,
         error: part.float("error")?,
-        rms_error: part.float("rms_error")?,
         evaluations: part.count("evaluations")?,
         success: part.bool_or("success", false)?,
         stopped: part.bool_or("stopped", false)?,
@@ -757,7 +752,7 @@ mod tests {
                 assert_eq!(rebuilt.as_ref(), Some(&stopped), "bezier {}, tolerance {tolerance}, {refits} fits", config.bezier);
                 // The search was stopped, none of the fits it keeps was.
                 assert!(stopped.cancelled() && std::iter::once(&stopped).chain(&stopped.earlier).all(|r| !r.stopped));
-                let fit = stopped.fit_result(0.0).unwrap();
+                let fit = stopped.fit_result(0.0);
                 assert!(!fit.cancelled && fit.converged == stopped.success);
             }
         }
@@ -767,7 +762,7 @@ mod tests {
             let options = OptimizationConfig { tolerance, ..Default::default() };
             let raw = run_optimization(&bspline, &options, &airfoil, &mut StopAfter { refits: 0, at_report: false, finished: 0, sent: vec![] }).unwrap();
             assert!(raw.stopped && raw.cancelled());
-            let fit = raw.fit_result(0.0).unwrap();
+            let fit = raw.fit_result(0.0);
             assert!(fit.cancelled && !fit.converged);
             assert_eq!(decode_raw(&encode_raw(&raw)).unwrap(), raw);
         }
@@ -854,7 +849,7 @@ mod tests {
         // Its reports, of the fit and each earlier one, as fitting measures
         // them; every measure crosses exactly.
         assert_eq!(finished.reports.len(), 1 + raw.earlier.len());
-        assert_eq!(finished.reports, raw.reports(&o, &a).unwrap());
+        assert_eq!(finished.reports, raw.reports(&o, &a));
         let Message::Done(Ok(back)) = parse(&done(&result)).unwrap() else { panic!("a result") };
         assert_eq!(back.raw, finished.raw);
         for (b, r) in back.reports.iter().zip(&finished.reports) {
@@ -894,7 +889,7 @@ mod tests {
     fn r_fit(report: &Report, finished: &Finished) -> crate::models::FitResult {
         std::iter::once(&finished.raw)
             .chain(&finished.raw.earlier)
-            .map(|r| r.fit_result(0.0).unwrap())
+            .map(|r| r.fit_result(0.0))
             .find(|f| f.num_control_points() == report.control_points)
             .unwrap()
     }

@@ -92,7 +92,7 @@ impl Relay<'_> {
         self.monitor.update(&Update {
             kind: UpdateKind::Refit,
             control_points: &fit.raw.section_control_points,
-            knots: fit.raw.section_knots.as_deref().unwrap_or_default(),
+            knots: &fit.raw.section_knots,
             degree: fit.raw.degree,
             error: fit.deviation,
             evaluations: self.evaluations,
@@ -115,20 +115,19 @@ pub(super) fn chain_options(chain: &Chain, options: &OptimizationConfig, smoothi
 /// A fixed-count fit as a run: judged by its RMS error, of the airfoil's
 /// own points, in chords.
 pub(super) fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawResult {
-    let rms = chain.frame.per_chord(chain.rms(result.rms_error, || {
+    let error = chain.frame.per_chord(chain.rms(result.rms_error, || {
         let (data, curves) = (chain_data(&chain.sections), result.curves());
         data.iter().zip(&result.parameters).map(|(d, &u)| (evaluate_chain(&curves, u, 0) - d).norm_squared()).collect()
     }));
     RawResult {
-        error: rms,
-        rms_error: rms,
+        error,
         evaluations,
         success: result.success,
         stopped: result.stopped,
         message: result.message,
         section_control_points: result.control_points,
         degree: result.degree,
-        section_knots: Some(result.knots),
+        section_knots: result.knots,
         seconds: None,
         earlier: vec![],
         search: None,
