@@ -294,6 +294,8 @@ plots-what-tolerance-fit =
         [rms] A tolerance fit of { $counts } control points that keep the RMS deviation within { $tolerance }.
        *[max] A tolerance fit of { $counts } control points that keep every point within { $tolerance }.
     }
+# The same of a fit that does not keep to its tolerance.
+plots-what-tolerance-fit-missed = A tolerance fit of { $counts } control points, for { $tolerance }.
 plots-what-fixed-count-fit = A fixed-count fit of { $counts } control points.
 # A stored mix ($parts: the heaviest airfoils with their weights; $more: how many others).
 plots-what-mix = A mix of { $airfoils ->

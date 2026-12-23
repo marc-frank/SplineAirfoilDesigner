@@ -298,6 +298,8 @@ plots-what-tolerance-fit =
         [rms] Eine Anpassung mit Toleranzvorgabe: { $counts } Kontrollpunkte, mit denen die RMS-Abweichung innerhalb von { $tolerance } bleibt.
        *[max] Eine Anpassung mit Toleranzvorgabe: { $counts } Kontrollpunkte, mit denen jeder Punkt innerhalb von { $tolerance } bleibt.
     }
+# Dasselbe von einer Anpassung, die ihre Toleranz nicht einhält.
+plots-what-tolerance-fit-missed = Eine Anpassung mit Toleranzvorgabe { $tolerance }: { $counts } Kontrollpunkte.
 plots-what-fixed-count-fit = Eine Anpassung mit fester Anzahl von { $counts } Kontrollpunkten.
 # Eine gespeicherte Mischung ($parts: die Profile mit dem größten Gewicht; $more: wie viele weitere).
 plots-what-mix = Eine Mischung von { $airfoils ->
