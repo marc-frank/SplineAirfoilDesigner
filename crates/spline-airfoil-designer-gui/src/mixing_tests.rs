@@ -19,7 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{drop_file, fit_new_naca, leaves, painted_text_shapes, press_right, text_rect, wheel_event};
+use crate::test_support::{drop_file, fit_new_naca, leaves, painted_text_shapes, press_right, start_held_fit, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
@@ -1698,12 +1698,7 @@ fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
     // first steps.
     h.state_mut().settings.control_points.value.set(60);
     h.run_steps(2);
-    h.state_mut().on_fit();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
-        h.run_steps(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    start_held_fit(&mut h);
     h.state_mut().cancel_now();
     finish(&mut h);
     let cancelled = h.state().projects.runs().last().filter(|r| r.result.cancelled).map(|r| r.number).expect("a cancelled run");
@@ -5940,9 +5935,7 @@ fn show_in_project_waits_for_the_fit() {
         s.auto_tolerance = false;
         s.tolerance = 1e-12;
     }
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting(), "{}", h.state().status);
+    start_held_fit(&mut h);
     let button = h.get_by_role_and_label(Role::Button, "Show in project");
     assert!(button.accesskit_node().is_disabled(), "the column's button");
     let at = button.rect().center();
@@ -5951,7 +5944,7 @@ fn show_in_project_waits_for_the_fit() {
     assert!(h.state().fitting());
     let item = h.query_all_by_role_and_label(Role::Button, "Show in project").last().expect("the item");
     assert!(item.accesskit_node().is_disabled(), "the row's menu");
-    h.state_mut().on_cancel();
+    h.state_mut().cancel_now();
     finish(&mut h);
 }
 

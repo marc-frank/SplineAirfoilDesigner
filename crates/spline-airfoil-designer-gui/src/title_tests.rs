@@ -8,9 +8,9 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::i18n::Language;
-use crate::key_owner_tests::{compare_three, long_fit};
+use crate::key_owner_tests::compare_three;
 use crate::mixing_tests::{three_mixed, tooltips_at};
-use crate::test_support::{painted_text_shapes, text_rect};
+use crate::test_support::{painted_text_shapes, start_held_fit, text_rect};
 use crate::ui_tests::{click_at, finish, harness_of, rects_of, shot};
 
 /// A text painted in the title row.
@@ -102,11 +102,9 @@ fn the_title_rows_tabs_never_move() {
         h.run_steps(2);
         assert_eq!(places(&h), before, "on the tab {name}");
     }
-    long_fit(&mut h);
-    if h.state().fitting() {
-        assert_eq!(places(&h), before, "while a fit runs");
-        h.state_mut().cancel_now();
-    }
+    start_held_fit(&mut h);
+    assert_eq!(places(&h), before, "while a fit runs");
+    h.state_mut().cancel_now();
     finish(&mut h);
     // In Mixing.
     let mut h = three_mixed();
@@ -224,10 +222,8 @@ fn a_narrow_title_row_shows_the_runs_words_cut_short() {
     assert!(tip.starts_with("Vergleich beenden (Esc)\n") && tip.contains(&h.state().comparing.title_tooltip()), "{tip}");
     h.state_mut().set_language(Language::English);
     // While a fit runs.
-    long_fit(&mut h);
-    if h.state().fitting() {
-        assert!(said(&h).iter().any(|w| w.starts_with("fitting")), "{:?}", said(&h));
-        h.state_mut().cancel_now();
-    }
+    start_held_fit(&mut h);
+    assert!(said(&h).iter().any(|w| w.starts_with("fitting")), "{:?}", said(&h));
+    h.state_mut().cancel_now();
     finish(&mut h);
 }

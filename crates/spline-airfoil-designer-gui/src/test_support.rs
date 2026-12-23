@@ -1,7 +1,7 @@
 //! What the window tests share: the pointer's gestures, files dropped on
 //! the window, waiting with a limit, what the last frame painted, a fitted
-//! airfoil and the library project. The windows themselves are made in
-//! [`crate::ui_tests`].
+//! airfoil, a fit held while it runs and the library project. The windows
+//! themselves are made in [`crate::ui_tests`].
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -109,6 +109,35 @@ pub(crate) fn fit_new_naca(h: &mut Harness<'static, App>, code: &str, points: us
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(h);
+}
+
+/// Starts a fit with the settings as they are and holds it: with Live
+/// preview Detailed, which this sets, the solver waits until the window
+/// has drawn each step. So however fast the computer, the fit goes on by at
+/// most one step a frame, and its first is on the way. A test that lets it
+/// go on to its end sets Live preview to Minimal first ([`finish_held`]).
+pub(crate) fn start_held_fit(h: &mut Harness<'static, App>) {
+    start_held(h, App::on_fit);
+}
+
+/// [`start_held_fit`] of what `start` starts, such as the fits of several
+/// airfoils.
+pub(crate) fn start_held(h: &mut Harness<'static, App>, start: impl FnOnce(&mut App)) {
+    h.state_mut().set_live_mode(crate::job::LiveMode::Detailed);
+    start(h.state_mut());
+    step_until(h, "the first step of the fit", |h| !h.state().fitting() || h.state().running.as_ref().is_some_and(|r| r.live().evaluations() > 0));
+    assert!(h.state().fitting(), "no fit runs: {}", h.state().status);
+}
+
+/// Lets a held fit go on by itself, and runs frames until it ends.
+pub(crate) fn finish_held(h: &mut Harness<'static, App>) {
+    h.state_mut().set_live_mode(crate::job::LiveMode::Minimal);
+    finish(h);
+}
+
+/// Whether the running fit was cancelled.
+pub(crate) fn cancelled(h: &Harness<'static, App>) -> bool {
+    h.state().running.as_ref().is_some_and(|r| r.live().cancelled())
 }
 
 /// Copies the project file that `SPLINE_AIRFOIL_DESIGNER_LIBRARY` names

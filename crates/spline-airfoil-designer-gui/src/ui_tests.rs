@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{drop_file, fit_new_naca, leaves, library_copy, library_harness, open_and_wait, painted_text_shapes, press_right, right_click_at, step_until, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -1007,14 +1007,10 @@ fn a_fit_chimes_when_it_ends_and_not_when_cancelled() {
     finish(&mut h);
     assert!(h.state().status.starts_with("Fitted naca2412: "), "{}", h.state().status);
     assert_eq!(asked_for(), [Chime::Completion]);
-    // Cancelled: each step waits until it is drawn, so the fit still runs
-    // when Cancel comes.
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    // Cancelled.
     h.state_mut().settings.control_points.value.set(12);
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     h.state_mut().on_cancel();
     finish(&mut h);
     assert!(h.state().status.starts_with("Cancelled naca2412 "), "{}", h.state().status);
@@ -1042,17 +1038,11 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let asking = |h: &Harness<'static, App>| matches!(h.state().dialog, Some(Dialog::CancelJob));
-    let cancelled = |h: &Harness<'static, App>| h.state().running.as_ref().is_some_and(|r| r.live().cancelled());
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
-    h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-    h.run_steps(2);
     // A single fit: Esc stops it, nothing is asked.
-    h.state_mut().on_fit();
-    h.run_steps(2);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(!asking(&h), "a single fit is not asked about");
     finish(&mut h);
@@ -1066,8 +1056,7 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
         s.degree.end.set(9);
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(2);
+    start_held_fit(&mut h);
     assert!(matches!(h.state().running, Some(crate::fitting::Running::Sweep(..))));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -1113,9 +1102,7 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
         s.tolerance = 1e-12;
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     h.state_mut().on_cancel();
     h.run_steps(2);
     assert!(asking(&h) && !cancelled(&h));
@@ -1171,36 +1158,28 @@ fn fitting_several_airfoils_asks_before_it_is_cancelled() {
     h.state_mut().settings.control_points.value.set(10);
     h.run_steps(2);
     let ids: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
-    h.state_mut().fit_airfoils(false);
+    start_held(&mut h, |app| app.fit_airfoils(false));
     assert!(matches!(h.state().running, Some(crate::fitting::Running::Airfoils(..))));
     h.state_mut().on_cancel();
     assert!(matches!(h.state().dialog, Some(Dialog::CancelJob)), "Cancel asks");
     h.run_steps(2);
-    if h.state().fitting() {
-        let none = "None of the 3 airfoils is fitted yet. Cancelling stops the job.";
-        let some = "fitted. Cancelling stops the rest; the runs fitted so far are kept.";
-        assert!([none, some].iter().any(|text| h.query_by_label_contains(text).is_some()));
-        assert!(h.query_by_role_and_label(Role::Button, "Cancel fitting").is_some());
-        shot(&mut h, "cancel_fitting_asked");
-    }
+    assert!(h.query_by_label("None of the 3 airfoils is fitted yet. Cancelling stops the job.").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Cancel fitting").is_some());
+    shot(&mut h, "cancel_fitting_asked");
     // Not answered: the job goes on to its end, which closes the question.
-    finish(&mut h);
+    finish_held(&mut h);
     assert!(h.state().dialog.is_none(), "the job's end closes the question");
     assert!(h.state().status.starts_with("Fitted 3 airfoils in "), "{}", h.state().status);
     assert_eq!(h.state().projects.runs().len(), 3);
 
     // Answered: Cancel fitting stops the others. The busy button first
     // says what it stops: the pointer rests on its place before the job
-    // starts. Cancel comes during the first airfoil's fit, however fast the
-    // computer: with Live preview Detailed a fit goes on by at most one
-    // step a frame, and this one takes more steps than there are frames
-    // until then.
+    // starts. Cancel comes during the first airfoil's fit, which takes more
+    // steps than there are frames until then.
     h.state_mut().settings.control_points.value.set(12);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.get_by_role_and_label(Role::Button, "Fit spline").hover();
     h.run_steps(40);
-    h.state_mut().fit_airfoils(false);
-    step_until(&mut h, "the first step of the fit", |h| h.state().running.as_ref().is_some_and(|r| !r.live().history().is_empty()));
+    start_held(&mut h, |app| app.fit_airfoils(false));
     h.run_steps(2);
     assert!(h.query_by_label("Stop fitting the airfoils (Esc)").is_some(), "the busy button's tooltip");
     shot(&mut h, "fit_all_busy");
@@ -1229,25 +1208,18 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
         s.control_points.end.set(21);
     }
     h.run_steps(2);
-    h.state_mut().fit_airfoils(false);
-    h.run_steps(2);
+    start_held(&mut h, |app| app.fit_airfoils(false));
     let progress = h.state().running.as_ref().map(|r| r.progress());
-    assert!(matches!(progress, Some(crate::fitting::Progress::Steps { of: 36, .. })), "{progress:?}");
+    assert!(matches!(progress, Some(crate::fitting::Progress::Steps { done: 0, of: 36, .. })), "{progress:?}");
     assert!(h.state().running.as_ref().unwrap().doing().starts_with("Fitting naca0012, the 1st of 3 airfoils: 10 control points."), "{}", h.state().running.as_ref().unwrap().doing());
     // The busy button says which fit runs; the question how many are done.
-    let Some(crate::fitting::Progress::Steps { done, .. }) = progress else { unreachable!() };
-    assert!(painted_texts(&h).contains(&format!("fit {} of 36", done + 1)), "{progress:?}");
+    assert!(painted_texts(&h).contains(&"fit 1 of 36".to_string()), "{:?}", painted_texts(&h));
     h.state_mut().on_cancel();
     h.run_steps(2);
-    if h.state().fitting() {
-        // One run is fitted, any other number are.
-        let asked = ["is", "are"].map(|verb| format!("of 36 runs {verb} fitted. Cancelling stops the rest; the runs fitted so far are kept."));
-        let none = "None of the 36 runs is fitted yet. Cancelling stops the job.".to_string();
-        assert!(asked.iter().chain([&none]).any(|text| h.query_by_label_contains(text).is_some()));
-        shot(&mut h, "fit_all_sweep_asked");
-    }
+    assert!(h.query_by_label("None of the 36 runs is fitted yet. Cancelling stops the job.").is_some());
+    shot(&mut h, "fit_all_sweep_asked");
     h.state_mut().dialog = None;
-    finish(&mut h);
+    finish_held(&mut h);
     let app = h.state();
     assert!(app.status.starts_with("Fitted 3 airfoils in "), "{}", app.status);
     assert_eq!(app.projects.runs().len(), 36);
@@ -3776,6 +3748,7 @@ fn ctrl_enter_fits_with_the_typed_value_and_esc_cancels() {
         app.settings.tolerance_goal = true;
         app.settings.auto_tolerance = false;
         app.settings.tolerance = 1e-4;
+        app.live_mode = crate::job::LiveMode::Detailed;
     }
     h.run_steps(2);
     // Into the Max deviation field (below Target), a new value typed and not yet committed.
@@ -3977,9 +3950,10 @@ fn keys_that_hide_the_column_take_the_number_typed_first() {
     h.run_steps(2);
     assert!(!h.state().sidebar_visible && h.state().sidebar_rect == egui::Rect::NOTHING);
     assert_eq!(h.state().settings.control_points.value.value, 30, "taken before the column hid");
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
     assert!(h.state().fitting(), "{}", h.state().status);
-    finish(&mut h);
+    finish_held(&mut h);
     assert_eq!(h.state().projects.runs().last().map(|r| r.spline_config.num_control_points), Some(30));
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -4575,15 +4549,8 @@ fn fit_again_waits_whole_for_a_number_that_can_be_read() {
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.run_steps(2);
-    h.state_mut().on_fit();
-    for _ in 0..500 {
-        h.step();
-        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
-            break;
-        }
-    }
+    start_held_fit(&mut h);
     h.state_mut().cancel_now();
     finish(&mut h);
     let cancelled = h.state().shown_run().expect("the cancelled fit's run");
@@ -4611,7 +4578,7 @@ fn fit_again_waits_whole_for_a_number_that_can_be_read() {
     assert_eq!(field_text(&h, field).0, "10", "Esc dropped the text");
     fit_again(&mut h);
     assert_eq!(h.state().settings.control_points.value.value, 60, "the cancelled run's count");
-    assert!(h.state().fitting() || h.state().projects.runs().len() == 2, "and its fit: {}", h.state().status);
+    assert!(h.state().fitting(), "and its fit: {}", h.state().status);
     h.state_mut().cancel_now();
     finish(&mut h);
 }
@@ -5261,18 +5228,13 @@ fn messages_show_in_the_status_line_and_the_message_log() {
     }
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.step();
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     h.get_by_label("Messages").click();
     h.step();
     assert!(h.state().messages.open);
     h.key_press(egui::Key::Escape);
     h.step();
-    let still = h.state().running.as_ref().is_some_and(|r| !r.live().cancelled());
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before the Esc");
-    }
+    let still = h.state().fitting() && !cancelled(&h);
     assert!(!h.state().messages.open && still, "Esc closed the log and left the fit running");
     // A menu open: Esc closes it, and the fit runs on.
     key(&mut h, egui::Key::I, egui::Modifiers::ALT);
@@ -5280,23 +5242,16 @@ fn messages_show_in_the_status_line_and_the_message_log() {
     assert!(egui::Popup::is_any_open(&h.ctx));
     h.key_press(egui::Key::Escape);
     h.step();
-    let still = h.state().running.as_ref().is_some_and(|r| !r.live().cancelled());
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before the Esc");
-    }
+    let still = h.state().fitting() && !cancelled(&h);
     assert!(!egui::Popup::is_any_open(&h.ctx) && still, "Esc closed the menu and left the fit running");
     // The next Esc cancels it: a search asks first.
     h.key_press(egui::Key::Escape);
     h.step();
-    if !h.state().fitting() {
-        return eprintln!("the fit ended before the Esc");
-    }
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::CancelJob)), "the next Esc asks to cancel the search");
     h.step();
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel search").click();
-    h.step();
-    assert!(h.state().running.as_ref().is_none_or(|r| r.live().cancelled()), "Cancel search cancels it");
     finish(&mut h);
+    assert!(h.state().status.starts_with("Cancelled "), "Cancel search cancels it: {}", h.state().status);
 }
 
 /// The tolerance line comes from the data and the sidebar: it shows as soon
@@ -9151,12 +9106,9 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
     let there = |rect: egui::Rect| (rect.min - at.min).length() < 0.01 && (rect.max - at.max).length() < 0.01;
     assert!(h.query_by_label("Save .dat").is_none());
     shot(&mut h, "r_before_fit");
-    h.state_mut().on_fit();
-    h.run_steps(2);
-    if h.state().fitting() {
-        assert!(there(h.get_by_label("Cancel").rect()), "{:?} {at:?}", h.get_by_label("Cancel").rect());
-    }
-    finish(&mut h);
+    start_held_fit(&mut h);
+    assert!(there(h.get_by_label("Cancel").rect()), "{:?} {at:?}", h.get_by_label("Cancel").rect());
+    finish_held(&mut h);
     h.run_steps(2);
     let now = fit_spline_rect(&h);
     assert!(there(now), "{} {} {} {} | {} {} {} {}", now.min.x, now.min.y, now.max.x, now.max.y, at.min.x, at.min.y, at.max.x, at.max.y);
@@ -10071,8 +10023,7 @@ fn the_settings_column_stays_readable_while_a_fit_runs() {
         s.tolerance = 1e-12;
     }
     h.run_steps(3);
-    h.state_mut().on_fit();
-    h.run_steps(3);
+    start_held_fit(&mut h);
     for mode in [crate::theme::ThemeMode::Light, crate::theme::ThemeMode::Dark] {
         h.state_mut().set_theme(Some(mode), None);
         h.run_steps(3);
@@ -10674,22 +10625,10 @@ fn the_settings_column_in_its_states() {
             s.control_points.value.set(12);
         }
         h.run_steps(2);
-        h.state_mut().on_fit();
-        let mut seen = false;
-        for _ in 0..3000 {
-            h.step();
-            if !h.state().fitting() {
-                break;
-            }
-            if !seen && h.state().running.is_some() && h.query_by_label("Cancel").is_some() {
-                seen = true;
-                h.run_steps(1);
-                shot(&mut h, &format!("column_{size}_running"));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(seen, "Cancel stood in Fit spline's place");
-        h.run_steps(3);
+        start_held_fit(&mut h);
+        assert!(h.query_by_label("Cancel").is_some(), "Cancel stands in Fit spline's place");
+        shot(&mut h, &format!("column_{size}_running"));
+        finish_held(&mut h);
         // A search that misses its tolerance.
         h.state_mut().new_naca_airfoil("2412", 12, true);
         h.state_mut().settings.tolerance = 1e-9;
@@ -11074,9 +11013,7 @@ fn restore_default_settings_sets_every_field_back() {
         s.tolerance = 1e-12;
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     assert_eq!(h.state().restore_defaults_why_not(), Some(crate::app::BUSY));
     assert!(disabled(&h));
     h.get_by_label("Restore default settings").hover();
@@ -11159,9 +11096,7 @@ fn the_junction_popover_closes_while_fitting() {
     h.get_by_label("Junction at the nose").click();
     h.run_steps(2);
     assert!(h.query_by_label("Same as Continuity (G3)").is_some(), "the popover is open");
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     assert!(h.query_by_label("Same as Continuity (G3)").is_none(), "the popover closed");
     h.state_mut().cancel_now();
     finish(&mut h);
@@ -12640,23 +12575,15 @@ fn traced(w: f32, ht: f32, dark: bool, per_side: usize) -> Harness<'static, App>
     h
 }
 
-/// Runs frames, a little apart, until a running fit's step is on the
-/// profile and the trace has drawn it; whether one came before the fit
-/// ended.
-pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) -> bool {
-    for _ in 0..2000 {
-        h.step();
+/// Runs frames until a step of the running fit is on the profile and the
+/// trace has drawn it; fails where the fit ends first.
+pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) {
+    step_until(h, "a step of the fit to be drawn", |h| {
         let app = h.state();
-        if !app.fitting() {
-            return false;
-        }
-        if app.main_plot.has_curve() && app.trace.drawn.stems + app.trace.drawn.bands > 0 {
-            h.run_steps(1);
-            return h.state().fitting();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
+        !app.fitting() || app.main_plot.has_curve() && app.trace.drawn.stems + app.trace.drawn.bands > 0
+    });
+    h.run_steps(1);
+    assert!(h.state().fitting(), "the fit ended before a step of it was looked at: {}", h.state().status);
 }
 
 /// The trace (section 6) stands under the legend strip, exactly as wide as
@@ -12994,29 +12921,24 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
             app.settings.control_points.value.set(25);
         }
         h.run_steps(2);
-        h.state_mut().on_fit();
-        if until_a_live_step(&mut h) {
-            let mut seen = vec![names(&h, &format!("{code} fitting"))];
-            shot(&mut h, &format!("side_names_{code}_fitting"));
-            let mut generation = h.state().main_plot.generation();
-            for _ in 0..400 {
-                h.step();
-                if !h.state().fitting() {
-                    break;
-                }
-                if h.state().main_plot.generation() != generation && h.state().trace.drawn.names.len() == 3 {
-                    generation = h.state().main_plot.generation();
-                    seen.push(names(&h, &format!("{code} fitting")));
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert!(seen.len() >= 2, "{code}: steps of the search seen: {seen:?}");
-            for w in seen.windows(2) {
-                let ((a0, a1, a2), (b0, b1, b2)) = (w[0], w[1]);
-                assert!((a0 - b0).abs() < 1.0 && (a1 - b1).abs() < 1.0 && (a2 - b2).abs() < 1.0, "{code}: the names moved from {:?} to {:?}", w[0], w[1]);
+        start_held_fit(&mut h);
+        until_a_live_step(&mut h);
+        let mut seen = vec![names(&h, &format!("{code} fitting"))];
+        shot(&mut h, &format!("side_names_{code}_fitting"));
+        let mut generation = h.state().main_plot.generation();
+        for _ in 0..60 {
+            h.step();
+            if h.state().main_plot.generation() != generation && h.state().trace.drawn.names.len() == 3 {
+                generation = h.state().main_plot.generation();
+                seen.push(names(&h, &format!("{code} fitting")));
             }
         }
-        finish(&mut h);
+        assert!(h.state().fitting() && seen.len() >= 10, "{code}: steps of the search seen: {seen:?}");
+        for w in seen.windows(2) {
+            let ((a0, a1, a2), (b0, b1, b2)) = (w[0], w[1]);
+            assert!((a0 - b0).abs() < 1.0 && (a1 - b1).abs() < 1.0 && (a2 - b2).abs() < 1.0, "{code}: the names moved from {:?} to {:?}", w[0], w[1]);
+        }
+        finish_held(&mut h);
         h.run_steps(3);
         // The fit shown.
         let (upper, _, lower) = names(&h, &format!("{code} fitted"));
@@ -13142,17 +13064,16 @@ fn the_trace_states() {
     assert!(d.data_dots > 100);
     h.state_mut().main_plot.comb.quantity = crate::overlays::Quantity::Curvature;
     // Cancelled after a step.
-    h.state_mut().on_fit();
-    assert!(until_a_live_step(&mut h), "a step shows before the fit ends");
+    start_held_fit(&mut h);
+    until_a_live_step(&mut h);
     h.state_mut().on_cancel();
     finish(&mut h);
     h.run_steps(3);
-    if h.state().fit().is_some_and(|f| f.cancelled) {
-        let d = h.state().trace.drawn.clone();
-        assert_eq!(d.titles[0], "Deviation of the last step");
-        assert!(d.dashed && d.stems + d.bands > 0);
-        shot(&mut h, "t_cancelled");
-    }
+    assert!(h.state().fit().is_some_and(|f| f.cancelled), "{}", h.state().status);
+    let d = h.state().trace.drawn.clone();
+    assert_eq!(d.titles[0], "Deviation of the last step");
+    assert!(d.dashed && d.stems + d.bands > 0);
+    shot(&mut h, "t_cancelled");
     // Failed.
     h.state_mut().fail("The fit failed: section 1 has 4 points, too few for its end conditions");
     h.state_mut().show(crate::app::Show::Failed("section 1 has 4 points, too few for its end conditions".into(), Vec::new()));
@@ -13175,7 +13096,7 @@ fn the_trace_states() {
     shot(&mut h, "t_failed");
     // Another fit ends the failure.
     h.state_mut().on_fit();
-    finish(&mut h);
+    finish_held(&mut h);
     h.run_steps(3);
     assert!(h.state().fit_failed().is_none() && h.state().trace.drawn.messages.is_empty());
 }
@@ -13191,8 +13112,8 @@ fn the_trace_is_live_while_fitting() {
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     // A fixed count.
-    h.state_mut().on_fit();
-    assert!(until_a_live_step(&mut h), "a step of the fixed count");
+    start_held_fit(&mut h);
+    until_a_live_step(&mut h);
     let d = h.state().trace.drawn.clone();
     assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
     // The scale follows the deviations, so the title line says the largest
@@ -13203,7 +13124,7 @@ fn the_trace_is_live_while_fitting() {
     // is fitted with.
     assert_eq!(d.junctions.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(), ["G3"]);
     shot(&mut h, "t_live_fixed");
-    finish(&mut h);
+    finish_held(&mut h);
     h.run_steps(2);
     assert!(h.state().trace.drawn.worst.is_some() && !h.state().trace.drawn.dashed);
     assert_eq!(h.state().trace.drawn.largest, None, "the worst point's tag says it now");
@@ -13215,8 +13136,8 @@ fn the_trace_is_live_while_fitting() {
         app.settings.tolerance = 1e-6;
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    assert!(until_a_live_step(&mut h), "a step of the search");
+    start_held_fit(&mut h);
+    until_a_live_step(&mut h);
     let first = h.state().trace.drawn.clone();
     assert_eq!(first.corridor.len(), 2);
     assert!(first.legend.iter().any(|l| l == "Tolerance 1e-06"), "{:?}", first.legend);
@@ -13224,47 +13145,35 @@ fn the_trace_is_live_while_fitting() {
     // however far its early refits stand beyond the corridor.
     assert_eq!(first.beyond, 0);
     let generation = h.state().main_plot.generation();
-    for _ in 0..400 {
-        h.step();
-        if !h.state().fitting() || h.state().main_plot.generation() > generation + 2 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    if h.state().fitting() {
-        assert_eq!(h.state().trace.drawn.corridor, first.corridor, "the corridor stays where it is");
-    }
+    step_until(&mut h, "three more steps of the search", |h| !h.state().fitting() || h.state().main_plot.generation() > generation + 2);
+    assert!(h.state().fitting());
+    assert_eq!(h.state().trace.drawn.corridor, first.corridor, "the corridor stays where it is");
     shot(&mut h, "t_live_search");
-    finish(&mut h);
+    finish_held(&mut h);
     // A sweep of the control points: the steps of its second fit too.
     sweep_counts(&mut h, 20, 22);
     let runs = h.state().projects.runs().len();
-    h.state_mut().on_fit();
-    assert!(until_a_live_step_of_fit(&mut h, 1), "a step of the sweep's second fit");
+    start_held_fit(&mut h);
+    until_a_live_step_of_fit(&mut h, 1);
     let d = h.state().trace.drawn.clone();
     assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
     shot(&mut h, "t_live_sweep");
-    finish(&mut h);
+    finish_held(&mut h);
     assert_eq!(h.state().projects.runs().len(), runs + 3, "a run for each count of the sweep");
 }
 
 /// Runs frames until the running sweep is on its fit `fit` (counted from
-/// 0) and a step of that fit is drawn live; false where the sweep is past
+/// 0) and a step of that fit is drawn live; fails where the sweep is past
 /// that fit or has ended first.
-fn until_a_live_step_of_fit(h: &mut Harness<'static, App>, fit: usize) -> bool {
+fn until_a_live_step_of_fit(h: &mut Harness<'static, App>, fit: usize) {
     use crate::fitting::Progress;
-    for _ in 0..4000 {
-        let app = h.state();
-        match app.running.as_ref().map(|r| (r.progress(), r.live().evaluations())) {
-            Some((Progress::Steps { done, .. }, evaluations)) if done == fit && evaluations > 0 => return until_a_live_step(h),
-            Some((Progress::Steps { done, .. }, _)) if done <= fit => {}
-            None if app.preparing.is_some() => {}
-            _ => return false,
-        }
-        h.step();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
+    let at = |h: &Harness<'static, App>| match h.state().running.as_ref().map(|r| (r.progress(), r.live().evaluations())) {
+        Some((Progress::Steps { done, .. }, evaluations)) => Some((done, evaluations)),
+        _ => None,
+    };
+    step_until(h, "a step of the sweep's fit", |h| !h.state().fitting() || at(h).is_some_and(|(done, evaluations)| done > fit || done == fit && evaluations > 0));
+    assert_eq!(at(h).map(|(done, _)| done), Some(fit), "{}", h.state().status);
+    until_a_live_step(h);
 }
 
 /// The trace keeps up with a fit without slowing it: in the Detailed live
@@ -13549,12 +13458,11 @@ fn the_trace_at_the_design_sizes() {
         };
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_1_not_fitted"));
-        h.state_mut().on_fit();
-        if until_a_live_step(&mut h) {
-            tab(&mut h);
-            shot(&mut h, &format!("d_{name}_2_fixed_running"));
-        }
-        finish(&mut h);
+        start_held_fit(&mut h);
+        until_a_live_step(&mut h);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_2_fixed_running"));
+        finish_held(&mut h);
         {
             let app = h.state_mut();
             app.settings.tolerance_goal = true;
@@ -13562,30 +13470,27 @@ fn the_trace_at_the_design_sizes() {
             app.settings.tolerance = 2e-6;
         }
         h.run_steps(2);
-        h.state_mut().on_fit();
-        if until_a_live_step(&mut h) {
-            tab(&mut h);
-            shot(&mut h, &format!("d_{name}_3_search_running"));
-        }
-        finish(&mut h);
+        start_held_fit(&mut h);
+        until_a_live_step(&mut h);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_3_search_running"));
+        finish_held(&mut h);
         h.run_steps(3);
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_4_fitted"));
         sweep_counts(&mut h, 20, 21);
         let runs = h.state().projects.runs().len();
-        h.state_mut().on_fit();
-        if until_a_live_step(&mut h) {
-            tab(&mut h);
-            shot(&mut h, &format!("d_{name}_5_sweep_running"));
-        }
-        finish(&mut h);
+        start_held_fit(&mut h);
+        until_a_live_step(&mut h);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_5_sweep_running"));
+        finish_held(&mut h);
         assert_eq!(h.state().projects.runs().len(), runs + 2, "a run for each count of the sweep");
         h.state_mut().settings.control_points.toggle(false);
         h.run_steps(2);
-        h.state_mut().on_fit();
-        if until_a_live_step(&mut h) {
-            h.state_mut().on_cancel();
-        }
+        start_held_fit(&mut h);
+        until_a_live_step(&mut h);
+        h.state_mut().on_cancel();
         finish(&mut h);
         h.run_steps(3);
         tab(&mut h);
@@ -14770,6 +14675,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     // Fit > Fit spline fits; the Fit menu while it runs.
     key(&mut h, egui::Key::I, egui::Modifiers::ALT);
     h.run_steps(2);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     key(&mut h, egui::Key::F, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().fitting(), "Fit > Fit spline started the fit");
@@ -14780,7 +14686,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     assert!(h.query_all_by_label("Cancel").all(|n| !n.accesskit_node().is_disabled()));
     key(&mut h, egui::Key::C, egui::Modifiers::NONE);
     finish(&mut h);
-    assert!(!h.state().fitting());
+    assert!(h.state().status.starts_with("Cancelled "), "{}", h.state().status);
     // Load settings loads what Enter in the log loads, the selected run's:
     // not available with a run shown and none selected.
     let load = |h: &mut Harness<'static, App>| {
@@ -15233,16 +15139,12 @@ fn a_fit_of_an_aligned_airfoil_is_of_its_points_as_read() {
         let plain = h.state().projects.run(1).unwrap().clone();
         h.state_mut().align(Scope::All, Some(to));
         h.run_steps(2);
-        h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-        h.state_mut().on_fit();
-        h.run_steps(2);
-        if h.state().fitting() {
-            h.state_mut().align(Scope::All, None);
-            assert_eq!(h.state().projects.airfoils()[0].align, Some(to), "a fit runs");
-            let drawn = Chord::of(h.state().main_plot.data()).unwrap();
-            assert!((drawn.length() - 1.0).abs() < 1e-12 && drawn.leading.norm() < 1e-12, "the points on their own chord while it fits: {drawn:?}");
-        }
-        finish(&mut h);
+        start_held_fit(&mut h);
+        h.state_mut().align(Scope::All, None);
+        assert_eq!(h.state().projects.airfoils()[0].align, Some(to), "a fit runs");
+        let drawn = Chord::of(h.state().main_plot.data()).unwrap();
+        assert!((drawn.length() - 1.0).abs() < 1e-12 && drawn.leading.norm() < 1e-12, "the points on their own chord while it fits: {drawn:?}");
+        finish_held(&mut h);
         let app = h.state();
         assert_eq!(app.projects.runs().len(), 1, "the same fit takes its place");
         let run = app.projects.run(1).unwrap();
@@ -15418,20 +15320,11 @@ fn a_cancelled_fit_offers_to_fit_again() {
         app.settings.tolerance = 1e-9;
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    for _ in 0..3000 {
-        h.step();
-        if h.state().running.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    start_held_fit(&mut h);
     h.state_mut().cancel_now();
     finish(&mut h);
     let notices = h.state().notices();
-    if !h.state().fit().is_some_and(|f| f.cancelled) {
-        return eprintln!("the fit ended before the cancel");
-    }
+    assert!(h.state().fit().is_some_and(|f| f.cancelled), "{}", h.state().status);
     assert_eq!(notices.len(), 1, "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
     assert_eq!(notices[0].text, "Fit again runs these settings from the start.");
     let what = h.state_mut().report_what().unwrap_or_default();
@@ -15864,10 +15757,9 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
         app.settings.control_points.end.set(60);
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
+    start_held_fit(&mut h);
     h.state_mut().open_preferences();
     h.run_steps(4);
-    assert!(h.state().fitting(), "the sweep runs");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(1);
     assert!(h.state().preferences.is_none(), "Esc closed Preferences");
@@ -17301,15 +17193,10 @@ fn a_click_on_the_worst_point_zooms_to_it() {
     h.run_steps(2);
     key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
     assert_eq!(h.state().status, "There is no worst point to zoom to: fit the airfoil first");
-    h.state_mut().on_fit();
-    h.step();
-    if h.state().fitting() {
-        key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
-        if h.state().fitting() {
-            assert_eq!(h.state().status, "The worst point shows when the fit is done");
-        }
-    }
-    finish(&mut h);
+    start_held_fit(&mut h);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    assert_eq!(h.state().status, "The worst point shows when the fit is done");
+    finish_held(&mut h);
     h.state_mut().main_plot.deviation_on = true;
     h.run_steps(3);
     let target = h.state().main_plot.drawn.worst.expect("the target with the deviation on");
@@ -17645,9 +17532,7 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
         (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-12);
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.run_steps(3);
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     h.get_by_label("Open...").hover();
     h.run_steps(40);
     assert!(h.query_by_label(crate::app::BUSY).is_some(), "the busy reason in the Open icon's tooltip");
@@ -17660,7 +17545,7 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
     h.run_steps(2);
     assert_eq!(h.state().status, crate::app::BUSY, "Ctrl+V");
     assert!(h.state().dialog.is_none());
-    h.state_mut().on_cancel();
+    h.state_mut().cancel_now();
     finish(&mut h);
 }
 
@@ -17675,12 +17560,7 @@ fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
     h.state_mut().settings.control_points.value.set(12);
     h.state_mut().on_fit();
     finish(&mut h);
-    h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    h.step();
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
     assert!(h.state().dialog.is_none(), "no Export CAD dialog while fitting");
     assert_eq!(h.state().status, crate::app::BUSY);
@@ -17888,16 +17768,13 @@ fn live_preview_is_a_segmented_choice() {
     key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     assert_eq!(h.state().live_mode, LiveMode::Detailed);
     // While a fit runs it stays live, and the fit follows it.
-    h.state_mut().on_fit();
-    h.run_steps(2);
-    if h.state().fitting() {
-        let c = cell(&h, "Minimal").center();
-        click_at(&mut h, c.x, c.y);
-        assert_eq!(h.state().live_mode, LiveMode::Minimal);
-        if let Some(r) = &h.state().running {
-            assert_eq!(r.live().mode(), LiveMode::Minimal, "the running fit follows");
-        }
-    }
+    start_held_fit(&mut h);
+    let live = h.state().running.as_ref().unwrap().live();
+    assert_eq!(live.mode(), LiveMode::Detailed);
+    let c = cell(&h, "Minimal").center();
+    click_at(&mut h, c.x, c.y);
+    assert_eq!(h.state().live_mode, LiveMode::Minimal);
+    assert_eq!(live.mode(), LiveMode::Minimal, "the running fit follows");
     finish(&mut h);
 }
 
@@ -17958,12 +17835,8 @@ fn a_drop_says_what_it_does() {
 
     // While a fit runs.
     h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.run_steps(2);
-    h.state_mut().on_fit();
-    h.step();
-    assert!(h.state().fitting());
+    start_held_fit(&mut h);
     assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Cancel the fit first (Esc) to open a file"));
     shot(&mut h, "drop_overlay_fitting");
     h.input_mut().hovered_files.clear();
@@ -18966,7 +18839,7 @@ fn a_close_answered_dont_save_while_a_fit_runs_asks_nothing_again() {
     let s = &mut h.state_mut().settings;
     (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
     h.run_steps(2);
-    h.state_mut().on_fit();
+    start_held_fit(&mut h);
     assert!(close(&mut h), "the window stays for the question");
     h.run_steps(2);
     assert!(h.state().fitting());
@@ -20221,15 +20094,8 @@ fn a_cancelled_repeat_shows_the_finished_run_the_project_keeps() {
     assert_sheet_shows_run(&h, 2);
     // Run 1's settings again, cancelled after its first steps.
     h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.run_steps(2);
-    h.state_mut().on_fit();
-    for _ in 0..500 {
-        h.step();
-        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
-            break;
-        }
-    }
+    start_held_fit(&mut h);
     h.state_mut().cancel_now();
     finish(&mut h);
     assert!(h.state().status.ends_with("The project keeps its finished run of these settings."), "{}", h.state().status);
@@ -20286,15 +20152,8 @@ fn a_sweep_cancelled_in_its_first_fit_shows_the_run_it_stored() {
         s.degree.end.set(9);
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
-        h.run_steps(1);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    if let Some(r) = h.state().running.as_ref() {
-        r.cancel();
-    }
+    start_held_fit(&mut h);
+    h.state_mut().cancel_now();
     finish(&mut h);
     let last = h.state().projects.runs().last().map(|r| (r.number, r.result.cancelled, r.result.degree));
     assert_eq!(last, Some((2, true, 3)), "the sweep's first fit, cancelled, is run 2");
@@ -20535,15 +20394,8 @@ fn fit_again_after_a_search_was_selected_loads_the_cancelled_run() {
     h.state_mut().select_run(Row::Search(search));
     h.run_steps(3);
     h.state_mut().settings.control_points.value.set(60);
-    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.run_steps(2);
-    h.state_mut().on_fit();
-    for _ in 0..500 {
-        h.step();
-        if h.state().running.as_ref().is_some_and(|r| r.live().history().len() > 1) {
-            break;
-        }
-    }
+    start_held_fit(&mut h);
     h.state_mut().cancel_now();
     finish(&mut h);
     assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)], "the selection stayed");
@@ -20778,15 +20630,8 @@ fn fit_again_after_a_cancelled_sweep_fits_once() {
         s.degree.end.set(4);
     }
     h.run_steps(2);
-    h.state_mut().on_fit();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while h.state().running.as_ref().is_none_or(|r| r.live().evaluations() < 2) && std::time::Instant::now() < deadline {
-        h.run_steps(1);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    if let Some(r) = h.state().running.as_ref() {
-        r.cancel();
-    }
+    start_held_fit(&mut h);
+    h.state_mut().cancel_now();
     finish(&mut h);
     assert!(h.state().settings.sweeping(), "a cancelled sweep stays on");
     let cancelled = h.state().shown_run().expect("the cancelled fit's run");
@@ -23429,8 +23274,7 @@ fn the_solver_group_closes_at_once_while_a_fit_runs() {
     }
     h.run_steps(3);
     h.state_mut().set_report_tab(0);
-    h.state_mut().on_fit();
-    h.run_steps(3);
+    start_held_fit(&mut h);
     let chart = |h: &Harness<'static, App>| h.state().convergence_seen.is_some();
     let click = |h: &mut Harness<'static, App>| {
         let column = h.state().regions.report.expect("the report column");
@@ -23443,7 +23287,7 @@ fn the_solver_group_closes_at_once_while_a_fit_runs() {
     assert!(h.state().fitting() && !chart(&h) && !h.state().group_open("Solver"), "closed at once");
     click(&mut h);
     assert!(h.state().fitting() && chart(&h) && h.state().group_open("Solver"), "open again");
-    h.state_mut().on_cancel();
+    h.state_mut().cancel_now();
     finish(&mut h);
     h.run_steps(3);
     assert!(h.state().group_open("Solver"), "and after the fit");
