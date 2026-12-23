@@ -79,7 +79,6 @@ window-drop-project-of = Ablegen, um { $count ->
         [one] { $count } Datei
        *[other] { $count } Dateien
     } zu öffnen: Das Projekt { $name } wird allein geöffnet
-window-drop-one-airfoil = Ablegen, um 1 Profil zu öffnen
 window-drop-airfoils = Ablegen, um { $count ->
         [one] { $count } Profil
        *[other] { $count } Profile
