@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as EVec2};
 
+use spline_airfoil_designer::analysis::{jump_text, resolved_deviation};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::bspline_varpro::airfoil::{interp, leading_edge};
 use spline_airfoil_designer::geometry::{ChordFrame, Place};
@@ -1498,8 +1499,9 @@ impl Trace {
             // measure.
             let mut parts = vec![];
             if let Some(d) = measured.deviation.get(i).filter(|_| !failed && !facts.of_mix) {
-                let sign = if *d > 0.0 { "+" } else { "" };
-                let value = format!("{sign}{}", number(*d, ".2e"));
+                let d = resolved_deviation(*d);
+                let sign = if d > 0.0 { "+" } else { "" };
+                let value = format!("{sign}{}", jump_text(d, ".2e"));
                 parts.push(crate::i18n::tf("plots-trace-readout-deviation", &[("value", value.into())]));
             }
             let value = if failed {
