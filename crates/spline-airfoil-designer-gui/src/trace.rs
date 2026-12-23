@@ -1164,7 +1164,8 @@ impl Trace {
     /// Draws the trace in `rect` with `channels`, reading the profile's
     /// data and curves, and handles the pointer and the keys. The profile
     /// rings the point the hairline stands at. Whether "Show this place on
-    /// the profile" was chosen (the profile then shows it).
+    /// the profile" was chosen, or Enter for the pinned point (the profile
+    /// then shows it).
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
@@ -1272,7 +1273,9 @@ impl Trace {
             response.clone().on_hover_text_at_pointer(&plot.compared[k].tooltip);
             if !plot.compared_as_sources {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                drawn.compared_clicked = Some(k).filter(|_| response.clicked());
+                // Not on Enter, which egui takes for a click too: it is the
+                // pinned point's below.
+                drawn.compared_clicked = Some(k).filter(|_| response.clicked_by(egui::PointerButton::Primary));
             }
         }
         let ink = drawn.compared_hover.or(plot.compared_ink);
@@ -1287,7 +1290,7 @@ impl Trace {
         }
         let mut show_on_profile = None;
         if let Some(at) = self.menu_at {
-            show_on_profile = menu::popup(egui::Popup::context_menu(&response), p, || Menu::new().item(show_on_profile_label(), "", at));
+            show_on_profile = menu::popup(egui::Popup::context_menu(&response), p, || Menu::new().item(show_on_profile_label(), "Enter", at)).and_then(|s| self.nearest(s));
         }
         // The keys, while the trace has them (F6). Esc lets go of a pinned
         // hairline (egui keeps the focus for it then); with nothing
@@ -1323,6 +1326,9 @@ impl Trace {
                 if key(digit) {
                     preset = Some(k);
                 }
+            }
+            if !facts.popup_open && probe.pinned().is_some() && key(egui::Key::Enter) {
+                show_on_profile = probe.pinned();
             }
             if probe.pin.is_some() && !facts.popup_open && key(egui::Key::Escape) {
                 probe.choose(None);
@@ -1546,17 +1552,13 @@ impl Trace {
             self.preset(k, motion_ms);
             ui.ctx().request_repaint();
         }
-        let mut shown_on_profile = false;
-        if let Some(s) = show_on_profile {
-            if let Some(i) = self.nearest(s) {
-                plot.show_place(i, 0.1);
-                shown_on_profile = true;
-            }
+        if let Some(i) = show_on_profile {
+            plot.show_place(i, 0.1);
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::s("tab-trace")));
         drawn.view = self.view;
         self.drawn = drawn;
-        shown_on_profile
+        show_on_profile.is_some()
     }
 
     /// The deviation channel: the rounding band, the wash beyond the

@@ -411,6 +411,40 @@ fn the_focus_border_stands_out_on_a_selected_row() {
     }
 }
 
+/// While the trace has the keys, Enter shows the pinned point on the
+/// profile, as the context menu's entry does, which says the key; without
+/// a pin it does nothing. Review finding 411.
+#[test]
+fn enter_shows_the_pinned_point_on_the_profile() {
+    let mut h = small_project(1500.0, 950.0);
+    let trace = h.state().trace.drawn.id.expect("the trace");
+    h.ctx.memory_mut(|m| m.request_focus(trace));
+    h.run_steps(2);
+    let before = h.state().main_plot.view.shown.unwrap();
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(20);
+    assert_eq!(h.state().main_plot.view.shown, Some(before), "nothing is pinned");
+    key(&mut h, egui::Key::Home, NONE);
+    for _ in 0..5 {
+        key(&mut h, egui::Key::ArrowRight, NONE);
+    }
+    let pinned = h.state().probe.pinned().expect("a point");
+    key(&mut h, egui::Key::Enter, NONE);
+    h.run_steps(20);
+    let view = &h.state().main_plot.view;
+    let shown = view.shown.unwrap();
+    assert!(!view.follow && shown.width() < 0.15 * before.width(), "{before:?} to {shown:?}");
+    let at = h.state().stored_outline().unwrap().coordinates[pinned];
+    assert!((shown.center().x - at.x).abs() < 0.1 * shown.width(), "{shown:?} about {at:?}");
+    assert_eq!(h.state().probe.pinned(), Some(pinned));
+    assert!(h.ctx.memory(|m| m.has_focus(trace)), "the trace keeps the keys");
+    let area = h.state().trace.drawn.channels[0].2;
+    crate::test_support::right_click_at(&mut h, area.center());
+    let item = h.get_by_label(crate::trace::SHOW_ON_PROFILE).rect();
+    assert!(leaves(&h.output().shapes).iter().any(|(s, _)| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Enter" && item.contains(t.pos))), "the entry says its key");
+    assert!(crate::keys::matching("pinned point").iter().any(|(_, keys)| keys.iter().any(|(_, key)| *key == "Enter")));
+}
+
 /// Tab goes through a list that scrolls to its last control and Shift+Tab
 /// back to its first, each in view: the control's place and name.
 fn through(h: &mut Harness<'static, App>, modifiers: egui::Modifiers, last: impl Fn(&str) -> bool) -> Vec<String> {

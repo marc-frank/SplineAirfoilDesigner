@@ -386,6 +386,7 @@ keys-group-trace = Verlauf
 keys-trace-step = Messcursor zur nächsten oder vorherigen Station bewegen
 keys-trace-ends = Messcursor auf die erste oder letzte Station setzen
 keys-trace-presets = Vordefinierte Ausschnitte des Verlaufs (0 = gesamte Kontur, 1–3 = Seiten und Nase)
+keys-trace-show = Fixierten Punkt im Profil anzeigen
 keys-trace-unpin = Fixierten Punkt lösen
 
 keys-group-fields = Zahlenfelder

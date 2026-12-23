@@ -385,6 +385,7 @@ keys-group-trace = Trace
 keys-trace-step = Move probe to the next or previous station
 keys-trace-ends = Jump probe to the first or last station
 keys-trace-presets = Zoom trace presets (0 = whole outline, 1–3 = sides and nose)
+keys-trace-show = Show the pinned point on the profile
 keys-trace-unpin = Clear pinned point
 
 keys-group-fields = Numeric fields

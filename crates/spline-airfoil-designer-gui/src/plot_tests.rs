@@ -1068,6 +1068,20 @@ fn a_compared_line_in_the_trace_is_named_under_the_pointer() {
     assert_eq!(h.state().shown_run(), Some(1));
     tap(&mut h, met[1].1);
     assert_eq!((h.state().shown_run(), h.state().probe.pinned()), (Some(3), None), "the tap");
+    // Enter, while the trace has the keys, is the pinned point's, also with
+    // the pointer on a compared line.
+    let id = h.state().trace.drawn.id.expect("the trace");
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
+    let pinned = h.state().probe.pinned();
+    hover_at(&mut h, met[0].1);
+    assert_eq!(h.state().explorer.hovered_on_plot, Some(Row::Run(2)));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(!h.state().main_plot.view.follow, "the profile shows the point");
+    assert!(pinned.is_some() && h.state().probe.pinned() == pinned);
+    assert_eq!(h.state().shown_run(), Some(3), "Enter shows no run");
 }
 
 /// Zoomed in as far as it goes, the trace stays where it is however far the
