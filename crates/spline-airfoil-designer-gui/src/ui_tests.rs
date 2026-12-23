@@ -946,7 +946,7 @@ fn cancel_at_the_end_of_a_fit_ends_the_sweep() {
     finish(&mut h);
     let app = h.state();
     assert_eq!(app.projects.runs().len(), 1, "the fit that had ended is kept, no other started");
-    assert!(app.status.starts_with("Cancelled the sweep after 1 run in "), "{}", app.status);
+    assert!(app.status.starts_with("Cancelled the sweep after 1 finished run in "), "{}", app.status);
 }
 
 /// Under test nothing sounds: the window keeps the chimes it asks for on

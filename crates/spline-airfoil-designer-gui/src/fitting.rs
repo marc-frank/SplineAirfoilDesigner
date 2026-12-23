@@ -32,6 +32,7 @@ pub struct Sweep {
     /// the project keeps it as.
     results: Vec<(Combination, FitResult, Option<u32>)>,
     left_out: Vec<Combination>,
+    shortfalls: Shortfalls,
     /// The combinations whose fit failed.
     failed: Vec<Combination>,
     cancelled: bool,
@@ -54,6 +55,8 @@ pub struct Airfoils {
     step: usize,
     /// One combination a step: a sweep's, or one without values.
     combos: Vec<Combination>,
+    /// How many combinations its sweep leaves out, of each airfoil.
+    left_out: usize,
     base: SplineConfig,
     opt: OptimizationConfig,
     /// Auto is checked: each airfoil gets its own automatic tolerance.
@@ -65,10 +68,11 @@ pub struct Airfoils {
     failed_here: bool,
     /// The steps finished, those that failed too.
     steps_done: usize,
-    /// The airfoils whose every step finished, and those of them a step of
-    /// which failed.
-    done: usize,
+    /// The airfoils whose every step was fitted, and those a step of which
+    /// failed.
+    fitted: usize,
     failed: usize,
+    shortfalls: Shortfalls,
     cancelled: bool,
     /// The lowest RMS deviation of the fits of the airfoil on screen, and
     /// the run it shows (a search's, the fit it ended on).
@@ -92,11 +96,6 @@ impl Airfoils {
     /// Its steps: each airfoil's fits.
     fn steps(&self) -> usize {
         self.keys.len() * self.combos.len()
-    }
-
-    /// The airfoils fitted, those a step of which failed left out.
-    fn fitted(&self) -> usize {
-        self.done - self.failed
     }
 
     /// The name of the airfoil being fitted.
@@ -221,7 +220,7 @@ impl Running {
                 let (id, done, total) = if all.sweeping() {
                     ("fitting-cancel-airfoil-runs-question", all.steps_done, all.steps())
                 } else {
-                    ("fitting-cancel-airfoils-question", all.fitted(), all.keys.len())
+                    ("fitting-cancel-airfoils-question", all.fitted, all.keys.len())
                 };
                 Some((i18n::s("fitting-cancel-fitting"), i18n::tf(id, &[("done", count(done)), ("count", count(total))])))
             }
@@ -330,6 +329,54 @@ fn preview_curves(preview: &crate::job::Preview) -> Vec<BSpline> {
     }
 }
 
+/// What the user should look at in a fit that finished, as its lamp says
+/// it: a search missed its tolerance, or the solver did not converge.
+fn shortfall(outcome: &Outcome, options: &OptimizationConfig) -> Option<Glyph> {
+    match outcome.raw.search.as_ref().filter(|_| options.tolerance.is_some()) {
+        Some(search) => (!search.met).then_some(Glyph::LampMissed),
+        None => (!outcome.raw.success).then_some(Glyph::LampNotConverged),
+    }
+}
+
+/// The finished fits of a job of several with a [`shortfall`].
+#[derive(Clone, Copy, Default)]
+struct Shortfalls {
+    missed: usize,
+    unconverged: usize,
+}
+
+impl Shortfalls {
+    fn add(&mut self, outcome: &Outcome, options: &OptimizationConfig) {
+        match shortfall(outcome, options) {
+            Some(Glyph::LampMissed) => self.missed += 1,
+            Some(_) => self.unconverged += 1,
+            None => {}
+        }
+    }
+
+    /// Its part of the job's end: ", 2 missed the tolerance, 1 did not
+    /// converge"; with `runs`, where the end counts airfoils, ", 2 runs
+    /// missed the tolerance". Empty without one.
+    fn words(self, runs: bool) -> String {
+        let of = if runs { "runs" } else { "fits" };
+        [("fitting-several-missed", self.missed), ("fitting-several-unconverged", self.unconverged)]
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(id, n)| format!(", {}", i18n::tf(id, &[("of", of.into()), ("count", count(n))])))
+            .collect()
+    }
+
+    /// The kind of message the job's end is, as a single fit's
+    /// ([`fitted_words`]).
+    fn kind(self) -> Kind {
+        match self {
+            Shortfalls { missed: 1.., .. } => Kind::Problem(Glyph::LampMissed),
+            Shortfalls { unconverged: 1.., .. } => Kind::Problem(Glyph::LampNotConverged),
+            _ => Kind::Ordinary,
+        }
+    }
+}
+
 /// How a fit ended, in its own words, and what kind of message that is:
 /// "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, missed
 /// 2e-06, in 6 ms" (a problem, after the missed lamp); "Cancelled e387
@@ -359,21 +406,14 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
     } else {
         ("none", String::new())
     };
-    let mut kind = Kind::Ordinary;
-    let (check, tolerance) = if let (Some(t), Some(search)) = (options.tolerance, search) {
-        let t = number(t, ".3g");
-        if search.met {
-            ("within", t)
-        } else {
-            kind = Kind::Problem(Glyph::LampMissed);
-            ("missed", t)
-        }
-    } else if !outcome.raw.success {
-        kind = Kind::Problem(Glyph::LampNotConverged);
-        ("unconverged", String::new())
-    } else {
-        ("none", String::new())
+    let shortfall = shortfall(outcome, options);
+    let check = match shortfall {
+        Some(Glyph::LampMissed) => "missed",
+        Some(_) => "unconverged",
+        None if options.tolerance.is_some() && search.is_some() => "within",
+        None => "none",
     };
+    let tolerance = options.tolerance.map(|t| number(t, ".3g")).unwrap_or_default();
     let args = [
         ("name", name.into()),
         ("counts", counts.into()),
@@ -383,7 +423,7 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
         ("tolerance", tolerance.into()),
         ("duration", format_duration(outcome.elapsed).into()),
     ];
-    (i18n::tf("fitting-fitted", &args), kind)
+    (i18n::tf("fitting-fitted", &args), shortfall.map_or(Kind::Ordinary, Kind::Problem))
 }
 
 /// Why the settings cannot be fitted, in the settings column's words
@@ -503,17 +543,14 @@ impl App {
         }
     }
 
-    /// What a job's end says of its `failed` failures, which it logged from
-    /// message `first` on: where they are, or how many of them the message
-    /// log still keeps (it keeps the session's last 200 messages).
-    fn failures_words(&self, failed: usize, first: u64) -> String {
-        let kept = self.messages.errors_kept_since(first);
-        if kept >= failed {
-            i18n::t("fitting-failures-listed")
-        } else if kept == 0 {
-            i18n::t("fitting-failures-gone")
-        } else {
-            i18n::tf("fitting-failures-last", &[("count", count(kept))])
+    /// What a job's end says of its failures, which it logged from message
+    /// `first` on: that the message log lists them, or how many of their
+    /// lines it still keeps (it keeps the session's last 200 messages).
+    fn failures_words(&self, first: u64) -> String {
+        match self.messages.kept_since(first, Kind::Error) {
+            (_, true) => i18n::t("fitting-failures-listed"),
+            (0, false) => i18n::t("fitting-failures-gone"),
+            (kept, false) => i18n::tf("fitting-failures-last", &[("count", count(kept))]),
         }
     }
 
@@ -933,6 +970,7 @@ impl App {
             opt,
             results: vec![],
             left_out,
+            shortfalls: Shortfalls::default(),
             failed: vec![],
             cancelled: false,
             cancelled_run: None,
@@ -1013,6 +1051,7 @@ impl App {
                     }
                     Ok(kept) => {
                         let run = kept.map(Kept::run);
+                        sweep.shortfalls.add(&outcome, &job.options);
                         sweep.results.push((combo, outcome.fit.clone(), run));
                         // On its own cut, and on the data as the sweep shows
                         // them: each run's own alignment waits for its end.
@@ -1211,9 +1250,10 @@ impl App {
         points
     }
 
-    /// The sweep's end, in its own words: "Fitted 23 runs in 3.80 s.
-    /// Lowest RMS deviation 5.49e-07 at degree 5, 30 control points, now in
-    /// the fit settings." The fits that failed are in the message log.
+    /// The sweep's end, in its own words: "Fitted 23 runs in 3.80 s, 2
+    /// missed the tolerance. Lowest RMS deviation 5.49e-07 at degree 5, 30
+    /// control points, now in the fit settings." The fits that failed are in
+    /// the message log.
     fn finish_sweep(&mut self, sweep: Sweep) {
         let duration = format_duration(sweep.started.elapsed().as_secs_f64());
         let best = sweep.best().cloned();
@@ -1235,6 +1275,7 @@ impl App {
                 let args = [
                     ("count", runs),
                     ("duration", duration.into()),
+                    ("shortfalls", sweep.shortfalls.words(false).into()),
                     ("rms", number(fit.rms_deviation(), ".2e").into()),
                     ("combo", sweep_words(combo).into()),
                 ];
@@ -1254,10 +1295,10 @@ impl App {
         }
         if !sweep.failed.is_empty() {
             let failed = i18n::tf("fitting-sweep-failed", &[("count", count(sweep.failed.len()))]);
-            status += &format!(" {failed} {}", self.failures_words(sweep.failed.len(), sweep.first_message));
+            status += &format!(" {failed} {}", self.failures_words(sweep.first_message));
             self.fail_after_logged(status);
         } else {
-            self.set_status(status);
+            self.say_kind(status, sweep.shortfalls.kind());
             if !sweep.cancelled && best.is_some() {
                 crate::chime::completion();
             }
@@ -1430,28 +1471,30 @@ impl App {
             let mixes = self.only_mixes();
             keys.retain(|k| !mixes.contains(k));
         }
-        let combos = if self.settings.sweeping() {
-            let (combos, _) = crate::settings::sweep_fits(&base, &opt, &sweep_axes(&self.settings));
+        let (combos, left_out) = if self.settings.sweeping() {
+            let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &sweep_axes(&self.settings));
             if combos.is_empty() {
                 return self.fail(i18n::s("fitting-sweep-too-few"));
             }
-            combos
+            (combos, left_out.len())
         } else {
-            vec![Vec::new()]
+            (vec![Vec::new()], 0)
         };
         let all = Airfoils {
             keys,
             index: 0,
             step: 0,
             combos,
+            left_out,
             base,
             opt,
             auto: self.settings.auto_tolerance,
             current: None,
             failed_here: false,
             steps_done: 0,
-            done: 0,
+            fitted: 0,
             failed: 0,
+            shortfalls: Shortfalls::default(),
             cancelled: false,
             best_shown: None,
             cancelled_shown: None,
@@ -1505,8 +1548,11 @@ impl App {
                 (all.current, all.step, all.failed_here) = (Some((outline, opt)), 0, false);
             }
             if all.step >= all.combos.len() {
-                all.done += 1;
-                all.failed += usize::from(all.failed_here);
+                if all.failed_here {
+                    all.failed += 1;
+                } else {
+                    all.fitted += 1;
+                }
                 all.current = None;
                 all.index += 1;
                 continue;
@@ -1573,6 +1619,7 @@ impl App {
                     }
                     Ok(kept) => {
                         all.last = Some(key);
+                        all.shortfalls.add(&outcome, &job.options);
                         let chord = self.chord_while_fitting(Some(key));
                         self.show_finished_step(placed_curves(outcome.fit.curves(), chord.as_ref()), log.history().collect());
                         // The airfoil on screen shows its best fit at the end.
@@ -1598,28 +1645,36 @@ impl App {
     }
 
     /// The job's end, in its own words: "Fitted 3 airfoils in 1.20 s",
-    /// "Fitted 2 airfoils in 1.20 s (1 failed). The message log lists
-    /// them.", "Cancelled after 0.80 s: 1 of 3 airfoils fitted". The
-    /// airfoil that was on screen shows again, with its new run (with a
-    /// sweep, its best).
-    fn finish_airfoils(&mut self, all: Airfoils) {
+    /// "Fitted 2 airfoils in 1.20 s, 1 missed the tolerance (1 failed). The
+    /// message log lists them.", "Cancelled after 0.80 s: 1 of 3 airfoils
+    /// fitted"; then what the sweep left out. The airfoil that was on screen
+    /// shows again, with its new run (with a sweep, its best).
+    fn finish_airfoils(&mut self, mut all: Airfoils) {
+        // Cancelled in an airfoil a step of which had failed: it failed too.
+        all.failed += usize::from(all.current.is_some() && all.failed_here);
         let duration = format_duration(all.started.elapsed().as_secs_f64());
-        let failed = all.failed > 0;
-        let (id, args) = match (all.cancelled, failed) {
-            (true, false) => ("fitting-airfoils-cancelled", vec![("done", count(all.fitted())), ("count", count(all.keys.len()))]),
-            (true, true) => ("fitting-airfoils-cancelled-failed", vec![("done", count(all.fitted())), ("count", count(all.keys.len()))]),
-            (false, false) => ("fitting-airfoils-done", vec![("count", count(all.fitted()))]),
-            (false, true) => ("fitting-airfoils-done-failed", vec![("count", count(all.fitted()))]),
-        };
-        let mut args = args;
-        args.push(("duration", duration.into()));
-        args.push(("failed", count(all.failed)));
-        let status = i18n::tf(id, &args);
-        if failed {
-            let words = self.failures_words(all.failed, all.first_message);
-            self.fail_after_logged(format!("{status} {words}"));
+        let failed = if all.failed > 0 { format!(" {}", i18n::tf("fitting-airfoils-failed", &[("count", count(all.failed))])) } else { String::new() };
+        let args = [
+            ("done", count(all.fitted)),
+            ("count", count(if all.cancelled { all.keys.len() } else { all.fitted })),
+            ("duration", duration.into()),
+            ("shortfalls", all.shortfalls.words(all.sweeping()).into()),
+            ("failed", failed.into()),
+        ];
+        let mut said = vec![i18n::tf(if all.cancelled { "fitting-airfoils-cancelled" } else { "fitting-airfoils-done" }, &args)];
+        if all.failed > 0 {
+            said.push(self.failures_words(all.first_message));
+        }
+        if all.left_out > 0 {
+            said.push(i18n::tf("fitting-sweep-left-out", &[("count", count(all.left_out))]));
+        }
+        // Alone, the first is no sentence: it takes a full stop before others.
+        let first = said.remove(0);
+        let status = if said.is_empty() { first } else { format!("{first}. {}", said.join(" ")) };
+        if all.failed > 0 {
+            self.fail_after_logged(status);
         } else {
-            self.set_status(status);
+            self.say_kind(status, all.shortfalls.kind());
             if !all.cancelled {
                 crate::chime::completion();
             }
@@ -1723,6 +1778,21 @@ mod tests {
         assert_eq!(said("none", "unconverged"), "e387 angepasst: 2 × 11 Kontrollpunkte, nicht konvergiert, in 6 ms");
     }
 
+    /// What fits of a job fell short of reads in either language, and its
+    /// kind is the worse one's. Review finding 612.
+    #[test]
+    fn the_shortfalls_of_several_fits_are_counted() {
+        let both = Shortfalls { missed: 2, unconverged: 1 };
+        assert_eq!(both.words(false), ", 2 missed the tolerance, 1 did not converge");
+        assert_eq!(both.words(true), ", 2 runs missed the tolerance, 1 run did not converge");
+        assert_eq!((Shortfalls::default().words(true), Shortfalls::default().kind()), (String::new(), Kind::Ordinary));
+        assert_eq!(both.kind(), Kind::Problem(Glyph::LampMissed));
+        assert_eq!(Shortfalls { missed: 0, ..both }.kind(), Kind::Problem(Glyph::LampNotConverged));
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        assert_eq!(both.words(false), ", 2 verfehlten die Toleranz, 1 konvergierte nicht");
+        assert_eq!(both.words(true), ", 2 Läufe verfehlten die Toleranz, 1 Lauf konvergierte nicht");
+    }
+
     /// A combination and a failed step in English.
     #[test]
     fn sweep_words_in_english() {
@@ -1747,6 +1817,7 @@ mod tests {
             settings_words("Something else"),
             cut_error_words(&wedge(), 10.into(), &combo, ""),
             cut_error_words(&Outline { coordinates: Vec::new(), ..wedge() }, 1.into(), &[], "Something else"),
+            Shortfalls { missed: 2, unconverged: 1 }.words(true),
             sweep_words(&combo),
             step_failed("e387", "No coordinates"),
             metric_name(ToleranceMetric::RmsDeviation),

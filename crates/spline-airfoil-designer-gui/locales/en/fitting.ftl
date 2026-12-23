@@ -130,14 +130,31 @@ fitting-sweep-start = Fitting { $count ->
         [one] { $count } run
        *[other] { $count } runs
     } of { $name } over { $axes }
+# The finished fits of a job of several that fell short; $of: runs where the
+# job counts airfoils, so that the runs are named.
+fitting-several-missed = { $of ->
+        [runs] { $count ->
+            [one] { $count } run
+           *[other] { $count } runs
+        }
+       *[fits] { $count }
+    } missed the tolerance
+fitting-several-unconverged = { $of ->
+        [runs] { $count ->
+            [one] { $count } run
+           *[other] { $count } runs
+        }
+       *[fits] { $count }
+    } did not converge
+# $shortfalls: those after a comma each, or nothing.
 fitting-sweep-cancelled-best = Cancelled the sweep after { $count ->
-        [one] { $count } run
-       *[other] { $count } runs
-    } in { $duration }. Lowest RMS deviation { $rms } at { $combo }.
+        [one] { $count } finished run
+       *[other] { $count } finished runs
+    } in { $duration }{ $shortfalls }. Lowest RMS deviation { $rms } at { $combo }.
 fitting-sweep-done-best = Fitted { $count ->
         [one] { $count } run
        *[other] { $count } runs
-    } in { $duration }. Lowest RMS deviation { $rms } at { $combo }, now in the fit settings.
+    } in { $duration }{ $shortfalls }. Lowest RMS deviation { $rms } at { $combo }, now in the fit settings.
 fitting-sweep-cancelled-none = Cancelled the sweep before a fit finished.
 fitting-sweep-none = No fit of the sweep succeeded.
 fitting-sweep-left-out = Left out { $count ->
@@ -186,22 +203,19 @@ fitting-fit-selected = Fit the &selected airfoils
 fitting-fit-selected-one = Fit the 1 &selected airfoil
 fitting-fit-selected-count = Fit the { $count } &selected airfoils
 fitting-airfoil-progress = [{ $place }/{ $total }] Fitting { $name }...
+# The airfoils a step of which failed, after a space.
+fitting-airfoils-failed = ({ $count } failed)
+# How the job ended; sentences follow after a full stop. $shortfalls: as of
+# a sweep (fitting-several-missed); $failed: fitting-airfoils-failed, or
+# nothing.
 fitting-airfoils-cancelled = Cancelled after { $duration }: { $done } of { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils
-    } fitted
-fitting-airfoils-cancelled-failed = Cancelled after { $duration }: { $done } of { $count ->
-        [one] { $count } airfoil
-       *[other] { $count } airfoils
-    } fitted ({ $failed } failed).
+    } fitted{ $shortfalls }{ $failed }
 fitting-airfoils-done = Fitted { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils
-    } in { $duration }
-fitting-airfoils-done-failed = Fitted { $count ->
-        [one] { $count } airfoil
-       *[other] { $count } airfoils
-    } in { $duration } ({ $failed } failed).
+    } in { $duration }{ $shortfalls }{ $failed }
 
 ## The rules' notes under a settings field (settings.rs)
 

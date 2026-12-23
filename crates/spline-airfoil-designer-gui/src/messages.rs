@@ -54,7 +54,8 @@ pub struct Message {
     pub kind: Kind,
     /// When it was said, "08:01:12".
     pub time: String,
-    /// Its place in the session's messages, counted from the first.
+    /// Its place in the session's messages, counted from the first; said
+    /// again, that of the last time.
     number: u64,
     /// The log was open when it was said, or has been since.
     seen: bool,
@@ -67,6 +68,8 @@ pub struct Messages {
     list: VecDeque<Message>,
     /// Messages said in the session: the next one's number.
     said: u64,
+    /// The number of the latest message of each kind no longer kept.
+    dropped: Vec<(Kind, u64)>,
     /// The popover is open.
     pub open: bool,
     /// It lists only the errors.
@@ -97,13 +100,16 @@ impl Messages {
         match self.list.front_mut().filter(|m| m.text == text && m.kind == kind) {
             Some(same) => {
                 same.time = time;
+                same.number = self.said;
                 same.seen &= seen;
             }
-            None => {
-                self.list.push_front(Message { text: text.to_string(), kind, time, number: self.said, seen });
-                self.said += 1;
-                self.list.truncate(KEPT);
-            }
+            None => self.list.push_front(Message { text: text.to_string(), kind, time, number: self.said, seen }),
+        }
+        self.said += 1;
+        if self.list.len() > KEPT {
+            let gone = self.list.pop_back().expect("more than are kept");
+            self.dropped.retain(|(kind, _)| *kind != gone.kind);
+            self.dropped.push((gone.kind, gone.number));
         }
     }
 
@@ -119,13 +125,14 @@ impl Messages {
         self.said
     }
 
-    /// The errors said from message `first` on that the log keeps once one
-    /// more message is said (the job's end, which takes a place).
-    pub fn errors_kept_since(&self, first: u64) -> usize {
-        let since = |m: &&Message| m.number >= first && m.kind == Kind::Error;
-        let kept = self.list.iter().filter(since).count();
-        let dropped = self.list.len() >= KEPT && self.list.back().as_ref().is_some_and(since);
-        kept - usize::from(dropped)
+    /// The messages of `kind` said from message `first` on that the log
+    /// keeps once one more is said (a job's end, which takes a place), and
+    /// whether those are all of them.
+    pub fn kept_since(&self, first: u64, kind: Kind) -> (usize, bool) {
+        let since = |m: &&Message| m.number >= first && m.kind == kind;
+        let kept = self.list.iter().take(KEPT - 1).filter(since).count();
+        let dropped = self.dropped.iter().any(|(k, number)| *k == kind && *number >= first);
+        (kept, !dropped && kept == self.list.iter().filter(since).count())
     }
 
     /// The messages, newest first; with `errors_only`, the errors.
@@ -400,11 +407,15 @@ mod tests {
         for k in 0..150 {
             m.add(&format!("e{k}.dat: no coordinates in the file"), Kind::Error);
         }
-        assert_eq!(m.errors_kept_since(first), 150, "all kept, with room for the end");
+        assert_eq!(m.kept_since(first, Kind::Error), (150, true), "all kept, with room for the end");
+        let again = m.next_number();
+        m.add("e149.dat: no coordinates in the file", Kind::Error);
+        assert_eq!((m.len(), m.kept_since(again, Kind::Error)), (151, (1, true)), "said again, it is of the later job too");
         for k in 150..300 {
             m.add(&format!("e{k}.dat: no coordinates in the file"), Kind::Error);
         }
-        assert_eq!(m.errors_kept_since(first), KEPT - 1, "the end takes a place");
+        assert_eq!(m.kept_since(first, Kind::Error), (KEPT - 1, false), "the end takes a place");
+        assert_eq!(m.kept_since(first, Kind::Ordinary), (0, true), "none was said");
         m.add_seen("Fitted 1,300 airfoils in 4m 12s (300 failed)", Kind::Error, true);
         assert_eq!(m.shown(true).filter(|e| e.text.starts_with('e')).count(), KEPT - 1);
         assert_eq!(m.unseen_errors(), KEPT - 1, "only the errors the log lists");
