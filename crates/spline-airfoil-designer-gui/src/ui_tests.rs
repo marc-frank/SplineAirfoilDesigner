@@ -9113,7 +9113,8 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
         frames += 1;
         assert!(frames < 10_000, "the writing ends");
         shown |= matches!(h.state().dialog, Some(Dialog::Working(_)));
-        if h.state().dialog.is_none() {
+        // The saving begins once the question's window is gone.
+        if !h.state().modal_open() {
             break;
         }
     }
