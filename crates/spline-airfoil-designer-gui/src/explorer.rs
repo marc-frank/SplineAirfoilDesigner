@@ -62,7 +62,7 @@ pub struct Projects {
 }
 
 /// A number no earlier call returned.
-fn next_stamp() -> u64 {
+pub(crate) fn next_stamp() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }

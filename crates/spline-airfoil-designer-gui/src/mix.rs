@@ -31,7 +31,6 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use spline_airfoil_designer::analysis::{airfoil_shape, ShapeReport};
@@ -44,7 +43,7 @@ use spline_airfoil_designer::project::{now_iso, AirfoilKey, MixSource, Run, Stor
 use spline_airfoil_designer::BSpline;
 use web_time::Instant;
 
-use crate::explorer::Projects;
+use crate::explorer::{next_stamp, Projects};
 use crate::history::{step_taken, step_text, History};
 use crate::i18n;
 use crate::radar;
@@ -381,13 +380,6 @@ pub struct Mixed {
     /// A number no other mix had: the plot shows it anew only when it
     /// changes.
     pub key: u64,
-}
-
-/// A number no earlier call returned, for [`Mixed::sources_key`] and
-/// [`Mixed::key`].
-fn next_sources_key() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Whether two runs have the same curve in the same place: a run fitted
@@ -746,13 +738,13 @@ impl Mix {
                     // With other weights its sources stay.
                     let (sources, sources_key) = match kept {
                         Some((_, m)) => (m.sources, m.sources_key),
-                        None => (runs.iter().map(|r| core::as_it_lies(r)).collect::<Vec<_>>(), next_sources_key()),
+                        None => (runs.iter().map(|r| core::as_it_lies(r)).collect::<Vec<_>>(), next_stamp()),
                     };
                     let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
                     core::mix_chains(&sources, &weights).map(|fit| {
                         let curves = fit.curves();
                         let facts = Facts::of(&curves);
-                        Mixed { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, corners, key: next_sources_key() }
+                        Mixed { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, corners, key: next_stamp() }
                     })
                     .map_err(|e| e.to_string())
                 }
@@ -815,15 +807,24 @@ impl Mix {
         }
     }
 
+    /// The group mixed, or why there is none: no project, or none of its
+    /// fits.
+    pub fn group_or_why(&self, projects: &Projects) -> Result<MixGroup, String> {
+        if projects.file.is_none() {
+            return Err(i18n::t("mixing-why-no-project"));
+        }
+        self.group_mixed(projects).ok_or_else(|| i18n::t("mixing-why-no-fits"))
+    }
+
     /// Why there is no mix to store; a running fit is no reason here, as it is
     /// for the exports ([`App::mix_why_not`]).
     ///
     /// [`App::mix_why_not`]: crate::app::App::mix_why_not
     pub fn why_none(&mut self, projects: &Projects) -> Option<String> {
-        if projects.file.is_none() {
-            return Some(i18n::t("mixing-why-no-project"));
-        }
-        let Some(group) = self.group_mixed(projects) else { return Some(i18n::t("mixing-why-no-fits")) };
+        let group = match self.group_or_why(projects) {
+            Ok(group) => group,
+            Err(why) => return Some(why),
+        };
         if self.active(projects).len() < 2 {
             return Some(group_words("mixing-why-fewer", group, &[]));
         }
