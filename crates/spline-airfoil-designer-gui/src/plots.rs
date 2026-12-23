@@ -1628,7 +1628,6 @@ impl MainPlot {
                 distance: vec![0.0; curve.len()],
                 foot: self.data.clone(),
                 normal: curve.iter().zip(&parameter).map(|(&k, &u)| right_normal(self.curves[k].derivative(u, 1))).collect(),
-                section: curve.clone(),
                 curve,
                 parameter,
             }
