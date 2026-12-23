@@ -5881,6 +5881,8 @@ fn the_load_windows_tables_take_the_same_keys() {
     key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(load_window(&h).accept.iter().position(|made| !made), Some(9), "Space leaves the mistake in");
+    let all = h.get_by_role_and_label(egui::accesskit::Role::CheckBox, crate::i18n::s("dialogs-make-all-tip")).accesskit_node().toggled();
+    assert_eq!(all, Some(egui::accesskit::Toggled::Mixed), "the box in the head shows a bar");
     assert_eq!(load_window(&h).selected, Some(9), "and the preview on it");
     // Scrolled out of view, the row keeps the keys.
     let row = h.get_by_role_and_label(egui::accesskit::Role::ListItem, last.as_str()).rect();

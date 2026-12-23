@@ -102,8 +102,9 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
 }
 
 /// A determinate progress bar as wide as the room: a raised track filled
-/// in ink from the left as far as `share` (0 to 1) of the work is done.
-pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32) -> Response {
+/// in ink from the left as far as `share` (0 to 1) of the work is done. A
+/// screen reader reads the percentage beside it, `shown`.
+pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32, shown: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::PROGRESS), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, p.raised);
     let done = rect.width() * share.clamp(0.0, 1.0);
@@ -111,7 +112,7 @@ pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32) -> Response {
         let filled = egui::Rect::from_min_size(rect.min, Vec2::new(done, size::PROGRESS));
         ui.painter().rect_filled(filled, 0.0, p.ink);
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, format!("{:.0} %", 100.0 * share)));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, shown));
     response
 }
 
@@ -569,8 +570,12 @@ fn checkbox_in(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text:
         *checked = !*checked;
         response.mark_changed();
     }
-    // Painted, not a widget of egui's: named, with its state, here.
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *checked, &name));
+    // Painted, not a widget of egui's: named, with its state, here. One
+    // without a state is read as partly checked.
+    response.widget_info(|| match partly {
+        true => egui::WidgetInfo::labeled(egui::Role::CheckBox, enabled, &name),
+        false => egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *checked, &name),
+    });
     let indicator = egui::Rect::from_center_size(egui::pos2(rect.left() + BOX / 2.0, rect.center().y), Vec2::splat(BOX));
     let on = *checked || partly;
     let pressed = response.is_pointer_button_down_on();

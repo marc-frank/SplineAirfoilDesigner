@@ -1405,7 +1405,7 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, cut: Cut, doin
 
 /// A determinate bar with its percentage at the right (Logbook section
 /// 8.10): whole percent, 99% at most while the work is not done.
-fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
+pub(crate) fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
     let percent = ((share.clamp(0.0, 1.0) * 100.0).floor() as i32).min(99);
     let label = i18n::tf("dialogs-percent", &[("percent", percent.into())]);
     let font = egui::FontId::proportional(typeface::BASE);
@@ -1414,7 +1414,7 @@ fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
         ui.set_min_height(typeface::READING_LINE);
         ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width() - label_width - size::LABEL_GAP, typeface::READING_LINE), Layout::left_to_right(Align::Center), |ui| {
-            widgets::progress_bar(ui, p, share);
+            widgets::progress_bar(ui, p, share, &label);
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(label).color(p.ink)));
     });

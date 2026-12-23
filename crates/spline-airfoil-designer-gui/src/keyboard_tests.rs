@@ -491,6 +491,31 @@ fn enter_shows_the_pinned_point_on_the_profile() {
     assert!(crate::keys::matching("pinned point").iter().any(|(_, keys)| keys.iter().any(|(_, key)| *key == "Enter")));
 }
 
+/// A progress bar is read with the percentage beside it, rounded down and
+/// 99 at most while the work runs, and a box that shows a bar as partly
+/// checked. Review finding 415.
+#[test]
+fn a_bar_and_a_partly_checked_box_are_read_as_shown() {
+    for (share, text) in [(0.996, "99%"), (1.0, "99%"), (0.236, "23%")] {
+        let mut h = Harness::new_ui(move |ui| crate::dialogs::progress_row(ui, &crate::theme::Palette::new(false, 0), share));
+        h.run_steps(2);
+        assert_eq!(h.get_by_role(Role::ProgressIndicator).accesskit_node().label().as_deref(), Some(text));
+        assert!(leaves(&h.output().shapes).iter().any(|(s, _)| matches!(s, egui::Shape::Text(t) if t.galley.text() == text)));
+    }
+    // A column's values, one left out.
+    let mut h = small_project(1500.0, 950.0);
+    let column = crate::runs::column_named("Control points").unwrap();
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
+    h.run_steps(4);
+    let state = |h: &Harness<'static, App>, name: &str| h.get_by_role_and_label(Role::CheckBox, name).accesskit_node().toggled();
+    let all = crate::i18n::s("runlog-all-values");
+    assert_eq!((state(&h, all), state(&h, "8")), (Some(Toggled::True), Some(Toggled::True)));
+    h.get_by_role_and_label(Role::CheckBox, "8").click();
+    h.run_steps(4);
+    assert_eq!((state(&h, all), state(&h, "8")), (Some(Toggled::Mixed), Some(Toggled::False)));
+}
+
 /// Tab goes through a list that scrolls to its last control and Shift+Tab
 /// back to its first, each in view: the control's place and name.
 fn through(h: &mut Harness<'static, App>, modifiers: egui::Modifiers, last: impl Fn(&str) -> bool) -> Vec<String> {
