@@ -28,9 +28,9 @@ pub type Outline = Arc<[Pos2]>;
 /// The kept outlines, by the airfoil they were drawn from.
 #[derive(Default)]
 pub struct Profiles {
-    /// By the airfoil's key and where it is, with the airfoil itself: kept,
-    /// it cannot be freed and its place taken by another's.
-    kept: HashMap<(u32, usize), (u64, Arc<ProjectAirfoil>, Outline)>,
+    /// By where the airfoil is, with the airfoil itself: kept, it cannot be
+    /// freed and its place taken by another's.
+    kept: HashMap<*const ProjectAirfoil, (u64, Arc<ProjectAirfoil>, Outline)>,
     clock: u64,
 }
 
@@ -49,10 +49,10 @@ impl Profiles {
     /// The outline of `airfoil`, drawn once and kept. An airfoil of another
     /// project, or put back by undo, is another airfoil: drawn anew.
     pub fn of(&mut self, airfoil: &Arc<ProjectAirfoil>) -> Outline {
-        let key = (airfoil.key.0, Arc::as_ptr(airfoil) as usize);
+        let key = Arc::as_ptr(airfoil);
         self.clock += 1;
         let now = self.clock;
-        if let Some((used, _, outline)) = self.kept.get_mut(&key).filter(|(_, kept, _)| Arc::ptr_eq(kept, airfoil)) {
+        if let Some((used, _, outline)) = self.kept.get_mut(&key) {
             *used = now;
             return outline.clone();
         }

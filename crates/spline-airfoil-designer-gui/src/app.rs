@@ -1764,7 +1764,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         // Behind a dialog (a window of its own) the main window takes no input.
         if self.modal_open() && !ctx.embed_viewports() {
-            crate::motion::cancel_scroll(&ctx);
+            crate::motion::cancel_scroll(&ctx, false);
             ctx.input_mut(|i| {
                 i.pointer = Default::default();
                 i.events.clear();
