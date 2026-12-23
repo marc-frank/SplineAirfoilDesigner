@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 use eframe::egui::{self, Ui};
 use spline_airfoil_designer::geometry::{Chord, Outline};
 use spline_airfoil_designer::io::scaled_precision;
-use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned, Transform};
 
 use crate::app::{Act, App};
 use crate::explorer::Row;
@@ -83,13 +83,19 @@ impl App {
         self.projects.file.as_ref()?.airfoil(key?)?.chord()
     }
 
-    /// The chord what is on screen is shown on: the shown run's, else
-    /// (none is shown, or a fit runs) the airfoil's. None: as read.
-    pub(crate) fn chord_on_screen(&self) -> Option<Chord> {
+    /// The transform what is on screen is shown on: the shown run's, else
+    /// (none is shown, or a fit runs) the airfoil's, which is on the chord
+    /// of its points. None: as read.
+    pub(crate) fn transform_on_screen(&self) -> Option<Transform> {
         match self.shown().filter(|_| !self.fitting()) {
-            Some(run) => run.transform.map(|t| t.chord),
-            None => self.chord_while_fitting(self.plotted()),
+            Some(run) => run.transform,
+            None => self.chord_while_fitting(self.plotted()).map(|chord| Transform { to: AlignTo::Data, chord }),
         }
+    }
+
+    /// The chord of [`Self::transform_on_screen`].
+    pub(crate) fn chord_on_screen(&self) -> Option<Chord> {
+        self.transform_on_screen().map(|t| t.chord)
     }
 
     /// The airfoils (each with all its runs) and the runs alone that

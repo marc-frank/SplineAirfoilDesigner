@@ -9,7 +9,7 @@ use eframe::egui::{self, Key, RichText, Sense, Ui};
 use spline_airfoil_designer::formatting::{number, tab_row};
 use spline_airfoil_designer::geometry::Cut;
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
-use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, ProjectFile, Run, Search};
 
 use crate::app::App;
 use crate::grid::Grid;
@@ -1713,6 +1713,8 @@ impl App {
         };
         let name = self.stored_outline().map(|a| a.display_name().to_string());
         name.hash(&mut of);
+        let aligned = self.transform_on_screen().map(|t| if t.to == AlignTo::Curve { "curve" } else { "data" });
+        aligned.hash(&mut of);
         let fitting = self.fitting();
         let fit = self.fit().filter(|_| !fitting);
         let decimals = self.plotted_decimals().unwrap_or(0);
@@ -1733,12 +1735,17 @@ impl App {
             let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
             if nothing { text[1..].to_string() } else { text }
         };
-        // What the points are of: the airfoil's name, and what they are.
+        // What the points are of: the airfoil's name, what they are, and
+        // what they are aligned to.
         let named = |id: &str, args: &[(&str, i18n::FluentValue)]| {
             name.as_ref().map_or(String::new(), |n| {
                 let mut args = args.to_vec();
                 args.push(("name", n.as_str().into()));
-                i18n::tf(id, &args)
+                let about = i18n::tf(id, &args);
+                match aligned {
+                    Some(to) => i18n::tf("runlog-points-aligned", &[("about", about.into()), ("to", to.into())]),
+                    None => about,
+                }
             })
         };
         let table = match tab {

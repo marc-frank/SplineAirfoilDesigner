@@ -152,12 +152,18 @@ runlog-result-not-reached = tolerance not reached
 
 runlog-point-head = Point
 runlog-points-about = { $name }: { $count } points
+# What the points or control points are of ($about: the line above, or the
+# control points' own), where they are shown aligned. $to: data or curve.
+runlog-points-aligned = { $about }, aligned to its { $to ->
+        [curve] curve
+       *[data] data
+    }
 runlog-points-hint = Open or create an airfoil to see its coordinates
 runlog-points-section = Section { $section }
 runlog-control-points-about = { $name }: degree { $degree }, { $counts } control points
 runlog-control-points-hint = Fit the airfoil to see the control points of its curve
 runlog-control-points-fitting = The control points show when the fit is done
-runlog-points-data-tip = The airfoil's points as read
+runlog-points-data-tip = The airfoil's points as shown
 runlog-points-control-tip = The control points of the shown curve
 runlog-copied-points = Copied { $count } points
 runlog-copied-control-points = Copied { $count } control points

@@ -167,12 +167,18 @@ runlog-points-about = { $name }: { $count ->
         [one] { $count } Punkt
        *[other] { $count } Punkte
     }
+# Wovon die Punkte oder Kontrollpunkte sind ($about: die Zeile darüber oder
+# die der Kontrollpunkte), wenn sie ausgerichtet angezeigt werden. $to: data oder curve.
+runlog-points-aligned = { $about }, an { $to ->
+        [curve] seiner Kurve
+       *[data] seinen Daten
+    } ausgerichtet
 runlog-points-hint = Ein Profil öffnen oder erstellen, um seine Koordinaten zu sehen
 runlog-points-section = Abschnitt { $section }
 runlog-control-points-about = { $name }: Grad { $degree }, { $counts } Kontrollpunkte
 runlog-control-points-hint = Das Profil anpassen, um die Kontrollpunkte seiner Kurve zu sehen
 runlog-control-points-fitting = Die Kontrollpunkte erscheinen, sobald die Anpassung fertig ist
-runlog-points-data-tip = Die Punkte des Profils, wie sie eingelesen wurden
+runlog-points-data-tip = Die Punkte des Profils, wie sie angezeigt werden
 runlog-points-control-tip = Die Kontrollpunkte der angezeigten Kurve
 runlog-copied-points = { $count ->
         [one] { $count } Punkt kopiert
