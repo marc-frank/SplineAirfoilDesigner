@@ -245,12 +245,13 @@ pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
 /// polyline halfway between them in parameter ([`smoothest_between`]),
 /// which is where `i / count` is. A
 /// place's order ([`Place::order`]) is at least `least` and at most
-/// `most`; one out of order, or out of them, is moved to the nearest point
-/// that keeps the places in order, as far as the points allow.
-fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usize, extent: f64) -> Vec<Place> {
+/// `most`. Of places that want one point, or are out of order, `way` says
+/// which give way, each to the nearest point that keeps the places in
+/// order, as far as the points allow.
+fn junctions(points: &[Vec2], count: usize, ties: Ties, way: Way, least: usize, most: usize, extent: f64) -> Vec<Place> {
     let u = arc_length_parameters(points);
     let tie = rounding(points);
-    let mut places: Vec<Place> = (1..count)
+    let nearest: Vec<Place> = (1..count)
         .map(|i| {
             if ties == Ties::First {
                 let target = i as f64 / count as f64;
@@ -272,19 +273,52 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
             }
         })
         .collect();
-    for k in 0..places.len() {
-        let low = if k == 0 { least } else { places[k - 1].order() + 1 };
-        if places[k].order() < low {
-            places[k] = Place::Point(low.div_ceil(2));
+    let to_last = |places: &mut Vec<Place>| {
+        for k in 0..places.len() {
+            let low = if k == 0 { least } else { places[k - 1].order() + 1 };
+            if places[k].order() < low {
+                places[k] = Place::Point(low.div_ceil(2));
+            }
+        }
+    };
+    let to_first = |places: &mut Vec<Place>| {
+        for k in (0..places.len()).rev() {
+            let high = if k + 1 == places.len() { most } else { places[k + 1].order().saturating_sub(1) };
+            if places[k].order() > high {
+                places[k] = Place::Point(high / 2);
+            }
+        }
+    };
+    // The second pass only brings back what the first moved past the end.
+    let (mut later, mut earlier) = (nearest.clone(), nearest);
+    to_last(&mut later);
+    to_first(&mut later);
+    to_first(&mut earlier);
+    to_last(&mut earlier);
+    match way {
+        Way::ToLast => later,
+        Way::ToFirst => earlier,
+        // No place of `earlier` is after its place of `later`, so the two
+        // halves are in order.
+        Way::Outward => {
+            let half = later.len() / 2;
+            earlier.truncate(half);
+            earlier.extend(later.drain(half..));
+            earlier
         }
     }
-    for k in (0..places.len()).rev() {
-        let high = if k + 1 == places.len() { most } else { places[k + 1].order().saturating_sub(1) };
-        if places[k].order() > high {
-            places[k] = Place::Point(high / 2);
-        }
-    }
-    places
+}
+
+/// Which junctions give way where several want one point ([`junctions`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// A later one, toward the last point.
+    ToLast,
+    /// An earlier one, toward the first point: the mirror of `ToLast`.
+    ToFirst,
+    /// Those of the first half as `ToFirst`, those of the second as
+    /// `ToLast`: its own mirror.
+    Outward,
 }
 
 /// How far along a polyline each point is from the place `i / count` of its
@@ -383,10 +417,13 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
     check_sections(count, coords.len())?;
     let n = coords.len();
     let extent = largest_extent(coords);
+    // Junctions that want one point give way the same listed from either
+    // end. (Files of before were cut with the later giving way.)
+    let way = |way| if ties == Ties::First { Way::ToLast } else { way };
     let places = match count {
         1 => vec![],
         2 => vec![nose(coords, ties)?],
-        _ if count % 2 == 1 => junctions(coords, count, ties, 1, 2 * n - 3, extent),
+        _ if count % 2 == 1 => junctions(coords, count, ties, way(Way::Outward), 1, 2 * n - 3, extent),
         _ => {
             let le = leading_edge_by(coords, ties)?;
             // Each side ends on the leading edge, an inserted one too.
@@ -416,9 +453,9 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
             // A junction next to an inserted leading edge is on a point, not
             // inserted between it and the leading edge.
             let inserted = matches!(le, Place::Inserted { .. });
-            let mut places = junctions(&upper, half, ties, 1, 2 * upper.len() - 3 - usize::from(inserted), extent);
+            let mut places = junctions(&upper, half, ties, Way::ToLast, 1, 2 * upper.len() - 3 - usize::from(inserted), extent);
             places.push(le);
-            places.extend(offset(junctions(&lower, half, ties, 1 + usize::from(inserted), 2 * lower.len() - 3, extent), base));
+            places.extend(offset(junctions(&lower, half, ties, way(Way::ToFirst), 1 + usize::from(inserted), 2 * lower.len() - 3, extent), base));
             places
         }
     };
@@ -1339,11 +1376,11 @@ pub(crate) mod tests {
         let points: Vec<Vec2> = [[0.0, 0.0], [1.0, 0.0], [2.0, 2.0], [2.0, 3.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let u = arc_length_parameters(&points);
         assert_eq!((u[2] - 0.5).abs(), (0.5 - u[1]).abs(), "{u:?}");
-        let places = junctions(&points, 2, Ties::Between, 1, 2 * points.len() - 3, largest_extent(&points));
+        let places = junctions(&points, 2, Ties::Between, Way::Outward, 1, 2 * points.len() - 3, largest_extent(&points));
         assert_eq!(places, [Place::Inserted { after: 1, point: smoothest_between(&points, 1) }]);
-        assert_eq!(junctions(&points, 2, Ties::First, 1, 2 * points.len() - 3, largest_extent(&points)), [Place::Point(1)]);
+        assert_eq!(junctions(&points, 2, Ties::First, Way::ToLast, 1, 2 * points.len() - 3, largest_extent(&points)), [Place::Point(1)]);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
-        assert_eq!(junctions(&back, 2, Ties::Between, 1, 2 * points.len() - 3, largest_extent(&back))[0].reversed(4), places[0]);
+        assert_eq!(junctions(&back, 2, Ties::Between, Way::Outward, 1, 2 * points.len() - 3, largest_extent(&back))[0].reversed(4), places[0]);
     }
 
     /// A tie by arc length is a tie whichever end the points are listed
@@ -1355,7 +1392,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tie_by_arc_length_is_one_listed_either_way() {
         let line = |x: &[f64]| x.iter().map(|&x| Vec2::new(x, 0.0)).collect::<Vec<_>>();
-        let cut = |points: &[Vec2], count: usize| junctions(points, count, Ties::Between, 1, 2 * points.len() - 3, largest_extent(points));
+        let cut = |points: &[Vec2], count: usize| junctions(points, count, Ties::Between, Way::Outward, 1, 2 * points.len() - 3, largest_extent(points));
         let both_ways = |points: &[Vec2], count: usize| {
             let n = points.len();
             let back: Vec<Vec2> = points.iter().rev().copied().collect();
@@ -1506,6 +1543,37 @@ pub(crate) mod tests {
         }
         assert!(outline(2, 19).cut(7).is_ok());
         assert_eq!(Outline { coordinates: Vec::new(), ..outline(1, 1) }.most_sections(), 0);
+    }
+
+    /// The cut is the same listed from either end, also where so many
+    /// sections ask for so few points that junctions want one point: those
+    /// of the lower side give way as those of the upper do, so a symmetric
+    /// outline is cut symmetrically (review finding 274).
+    #[test]
+    fn a_crowded_cut_is_the_same_either_way() {
+        for (code, per_side) in [("0012", 8), ("0012", 10), ("0012", 15), ("2412", 10), ("4424", 12)] {
+            let points = Naca4::new(code, true).unwrap().points(per_side);
+            let n = points.len();
+            let back: Vec<Vec2> = points.iter().rev().copied().collect();
+            let mut cuts = 0;
+            for count in 1..n {
+                let (Ok((sections, places)), Ok((_, from_back))) = (split_into_sections(&points, count), split_into_sections(&back, count)) else { continue };
+                cuts += 1;
+                assert_eq!(places.len(), count - 1);
+                assert!(places.windows(2).all(|w| w[0].order() < w[1].order()), "{code} {count}: {places:?}");
+                assert!(sections.iter().all(|s| s.len() >= 2), "{code} {count}");
+                let mirrored: Vec<Place> = from_back.iter().rev().map(|p| p.reversed(n)).collect();
+                assert_eq!(places, mirrored, "{code}, {per_side} a side, {count} sections");
+                if code == "0012" {
+                    let sizes: Vec<usize> = sections.iter().map(Vec::len).collect();
+                    assert!(sizes.iter().eq(sizes.iter().rev()), "{per_side} a side, {count} sections: {sizes:?}");
+                }
+            }
+            assert!(cuts > per_side, "{code}: {cuts}");
+        }
+        let points = Naca4::new("0012", true).unwrap().points(10);
+        let sizes: Vec<usize> = split_into_sections(&points, 16).unwrap().0.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3]);
     }
 
     /// Points that were turned, scaled or moved are cut where they were cut
