@@ -351,6 +351,8 @@ keys-log-filter-clear = Filter leeren; erneut drücken, um zu den Läufen zurüc
 
 keys-group-mixes = Liste der Mischungen
 keys-mixes-move = Nächste oder vorherige Mischung öffnen (Pfeil links und Pfeil rechts in der Spaltenansicht)
+keys-mixes-page = Mischung eine Seite weiter unten oder oben öffnen
+keys-mixes-ends = Fokus auf die erste oder letzte Mischung setzen (Pos1 und Ende in der Spaltenansicht öffnen sie)
 keys-mixes-range = Auswahl bis zur angesteuerten Mischung erweitern
 keys-mixes-focus-only = Fokus bewegen, ohne die Auswahl zu ändern
 keys-mixes-toggle = Auswahl der fokussierten Mischung umschalten
@@ -361,6 +363,11 @@ keys-mixes-delete = Ausgewählte Mischungen löschen
 keys-mixes-rows = Zur Zeilenansicht wechseln
 keys-mixes-pivot = Zwischen Zeilen- und Spaltenansicht wechseln
 keys-mixes-filter = Fokus auf das Filterfeld der Mischungen setzen
+
+keys-group-weights = Diagramm der Gewichte
+keys-weights-step = Fokussiertes Gewicht um 0,01 ändern oder den mittleren Griff um 0,01 verschieben
+keys-weights-page = Fokussiertes Gewicht um 0,1 ändern oder den mittleren Griff um 0,1 verschieben
+keys-weights-ends = Kleinster oder größter Wert des fokussierten Gewichts (Pos1 auf dem mittleren Griff: gleiche Gewichte)
 
 keys-group-column-menus = Spaltenfiltermenüs
 keys-col-sort = Nach dem fokussierten Spaltenkopf sortieren
@@ -404,9 +411,16 @@ keys-dialog-accept = Standardschaltfläche auslösen
 keys-dialog-cancel = Abbrechen und Dialog schließen
 keys-dialog-tab = Nächstes oder vorheriges Bedienelement
 keys-dialog-space = Fokussierte Schaltfläche drücken oder Kontrollkästchen umschalten
+keys-dialog-row = Nächste oder vorherige Zeile in einer Liste von Dateien oder Fehlern
+keys-dialog-row-far = Zeile eine Seite weiter unten oder oben, oder erste oder letzte Zeile, in einer Liste von Dateien oder Fehlern
 keys-dialog-page = In einem langen Text oder einer Liste seitenweise blättern
 keys-dialog-ends = Zum Anfang oder Ende eines langen Textes oder einer Liste (nicht beim Tippen)
 keys-dialog-copy-mistake = Hervorgehobenen Dateifehler kopieren
+
+keys-group-messages = Meldungsprotokoll
+keys-messages-line = Zeilenweise scrollen
+keys-messages-page = Seitenweise scrollen
+keys-messages-ends = Neueste oder älteste Meldung
 
 keys-group-prefs-temp = Optionen: Farbtemperatur
 keys-temp-step = Kühler oder wärmer

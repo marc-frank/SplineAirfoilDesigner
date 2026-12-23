@@ -22,7 +22,7 @@ const BROWSERS_OWN: [&str; 5] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+1", "Ctrl+2", "
 pub const EXIT: &str = if cfg!(target_os = "macos") { "Cmd+Q" } else { "Alt+F4" };
 
 /// The groups, in the order the window lists them.
-pub const GROUPS: [Group; 13] = [
+pub const GROUPS: [Group; 15] = [
     Group {
         name: "keys-group-anywhere",
         keys: &[
@@ -85,6 +85,8 @@ pub const GROUPS: [Group; 13] = [
         name: "keys-group-mixes",
         keys: &[
             ("keys-mixes-move", "Down, Up"),
+            ("keys-mixes-page", "Page Down, Page Up"),
+            ("keys-mixes-ends", "Ctrl+Home, Ctrl+End"),
             ("keys-mixes-range", "Shift with a move"),
             ("keys-mixes-focus-only", "Ctrl with a move"),
             ("keys-mixes-toggle", "Ctrl+Space"),
@@ -96,6 +98,10 @@ pub const GROUPS: [Group; 13] = [
             ("keys-mixes-pivot", "P"),
             ("keys-mixes-filter", "Ctrl+F or /"),
         ],
+    },
+    Group {
+        name: "keys-group-weights",
+        keys: &[("keys-weights-step", "Arrows"), ("keys-weights-page", "Page Up, Page Down"), ("keys-weights-ends", "Home, End")],
     },
     Group {
         name: "keys-group-column-menus",
@@ -147,10 +153,16 @@ pub const GROUPS: [Group; 13] = [
             ("keys-dialog-cancel", "Esc"),
             ("keys-dialog-tab", "Tab, Shift+Tab"),
             ("keys-dialog-space", "Space"),
+            ("keys-dialog-row", "Down, Up"),
+            ("keys-dialog-row-far", "Page Down, Page Up, Home, End"),
             ("keys-dialog-page", "Page Down, Page Up"),
             ("keys-dialog-ends", "Home, End"),
             ("keys-dialog-copy-mistake", "Ctrl+C"),
         ],
+    },
+    Group {
+        name: "keys-group-messages",
+        keys: &[("keys-messages-line", "Down, Up"), ("keys-messages-page", "Page Down, Page Up"), ("keys-messages-ends", "Home, End")],
     },
     Group {
         name: "keys-group-prefs-temp",
@@ -302,6 +314,25 @@ mod tests {
             }
         }
         assert!(seen >= 30, "the tooltips' keys were found ({seen})");
+    }
+
+    /// The keys of the chart of the weights, of the list of the mixes, of a
+    /// dialog's table and of the message log that move by a step, a page and
+    /// to the ends are listed in their groups (review finding 681).
+    #[test]
+    fn the_keys_that_move_in_a_chart_or_a_list_are_listed() {
+        let listed = |name: &str| -> Vec<&str> { GROUPS.iter().filter(|g| g.name == name).flat_map(|g| g.keys.iter().flat_map(|(_, k)| k.split(", "))).collect() };
+        for (group, keys) in [
+            ("keys-group-weights", ["Arrows", "Page Up", "Page Down", "Home", "End"].as_slice()),
+            ("keys-group-mixes", &["Down", "Up", "Page Down", "Page Up", "Ctrl+Home", "Ctrl+End"]),
+            ("keys-group-dialogs", &["Down", "Up", "Page Down", "Page Up", "Home", "End"]),
+            ("keys-group-messages", &["Down", "Up", "Page Down", "Page Up", "Home", "End"]),
+        ] {
+            let found = listed(group);
+            let missing: Vec<_> = keys.iter().filter(|k| !found.contains(k)).collect();
+            assert!(missing.is_empty(), "{group} leaves out {missing:?}");
+        }
+        assert!(matching("weight").iter().any(|(group, _)| *group == "Weights chart"));
     }
 
     /// The function keys the window lists that a browser acts on by itself
