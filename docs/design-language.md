@@ -531,7 +531,7 @@ of its own (`SECTION_END`, 10).
 choice, checkbox row, menu item and icon button (26 x 26). `BAR_HEIGHT`
 30: a bar row, one control and 2 above and below. Menu bar 28, status line
 26, table rows 22. A checkbox is a 14 box and its text, standing in a row
-26 tall (`check_row`); the box and text are its hit area, so it also fits
+26 tall; the box and text are its hit area, so it also fits
 a 22 table row. Glyphs sit on a 16 grid. The radar chart's handles,
 which are no buttons: a weight's dot 10 (a locked one 6), the centre's
 ring 12, each taking the pointer and the keys in a 20 square
