@@ -137,7 +137,8 @@ pub struct FitResult {
     pub message: String,
     /// Whether an observer stopped the fit.
     pub stopped: bool,
-    /// Junction shape parameters, usable to warm-start another fit.
+    /// Junction shape parameters. The tolerance search starts a fit from
+    /// those of one before it; [`fit`] takes none.
     pub theta: Vec<f64>,
     /// Largest orthogonal distance of a point to the chain, where measured.
     pub max_deviation: Option<f64>,
