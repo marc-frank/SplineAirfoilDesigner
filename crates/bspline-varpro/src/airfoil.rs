@@ -893,15 +893,43 @@ fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result
     Ok((merged, junctions))
 }
 
+/// +1 when the points run counterclockwise (the right-hand normal points
+/// out of the shape they enclose; an airfoil listed in Selig order, from
+/// the trailing edge over the upper side), else -1.
+///
+/// Points that enclose no area to within rounding, as a straight line or a
+/// point-symmetric S, have no turning sense: rounding gives the sum one
+/// sign or the other, often the same both ways round. They count as
+/// counterclockwise when they run from left to right (from bottom to top
+/// when they run straight up or down), so listed the other way they turn
+/// round, as the right-hand normal does. The area is taken about the first
+/// point, so that it is that of the shape wherever it lies; rounding is
+/// 1e-12 of the product of the shape's size and how far its points lie from
+/// the origin, which the rounding of their coordinates grows with.
+pub fn orientation(points: &[Vec2]) -> f64 {
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else { return 1.0 };
+    let n = points.len();
+    let area: f64 = (0..n).map(|i| cross(points[i] - first, points[(i + 1) % n] - first)).sum();
+    let farthest = |from: Vec2| points.iter().fold(0.0, |m: f64, p| m.max((p - from).norm()));
+    let (size, reach) = (farthest(first), farthest(Vec2::zeros()));
+    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+    if area.abs() > 1e-12 * size * reach.max(size) {
+        return sign(area);
+    }
+    let run = last - first;
+    sign(if run.x.abs() > 1e-12 * reach.max(size) { run.x } else { run.y })
+}
+
 /// The chain listed counterclockwise, as Selig order lists an airfoil:
 /// from the trailing edge along the upper side, over the leading edge and
 /// back along the lower side. A chain that runs clockwise (from the
 /// trailing edge along the lower side) is reversed: its curves in reverse
 /// order, each run the other way ([`BSpline::reversed`]), so that curve
 /// `k` of airfoils listed either way is the same part of their outlines.
-/// One that runs counterclockwise, or encloses no area, is as it is. The
-/// sense is the sign of the area the chain encloses with a straight
-/// trailing edge, of the polygon of 64 steps a curve, equal in parameter.
+/// One that runs counterclockwise is as it is. The sense is that of the
+/// polygon of 64 steps a curve, equal in parameter, closed by a straight
+/// trailing edge ([`orientation`]): a chain that encloses no area is listed
+/// from left to right.
 pub fn counterclockwise(curves: &[BSpline]) -> Vec<BSpline> {
     let points: Vec<Vec2> = curves
         .iter()
@@ -910,10 +938,7 @@ pub fn counterclockwise(curves: &[BSpline]) -> Vec<BSpline> {
             (0..=64).map(move |i| c.point(a + (b - a) * i as f64 / 64.0))
         })
         .collect();
-    let Some(&origin) = points.first() else { return vec![] };
-    let n = points.len();
-    let area: f64 = (0..n).map(|i| cross(points[i] - origin, points[(i + 1) % n] - origin)).sum();
-    if area < 0.0 {
+    if orientation(&points) < 0.0 {
         curves.iter().rev().map(BSpline::reversed).collect()
     } else {
         curves.to_vec()
@@ -1012,9 +1037,7 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
         .collect();
     // The two surfaces, each from the leading edge to the trailing edge.
     let (mut upper, mut lower): (Vec<Vec2>, Vec<Vec2>) = (local[..=front].iter().rev().copied().collect(), local[front..].to_vec());
-    let n = local.len();
-    let area: f64 = (0..n).map(|i| cross(local[i], local[(i + 1) % n])).sum();
-    if area < 0.0 {
+    if orientation(&local) < 0.0 {
         std::mem::swap(&mut upper, &mut lower);
     }
     // A surface as a function of x is what is seen of it from the trailing
@@ -1355,6 +1378,20 @@ mod tests {
             }
         }
         assert!(counterclockwise(&[]).is_empty());
+    }
+
+    /// A chain that encloses no area, as a point-symmetric S, is listed
+    /// from left to right whichever end it is given from, so that curve `k`
+    /// is the same part of it, and its shape is the same (review finding 149).
+    #[test]
+    fn a_chain_without_area_is_listed_from_left_to_right() {
+        let s = [bezier([(0.0, 0.0), (0.3, 0.04), (0.7, -0.04), (1.0, 0.0)])];
+        for degrees in [0.0, 30.0, -60.0] {
+            let placed = placed(&s, degrees, 3.0, Vec2::new(20.0, -7.0));
+            for listed in [counterclockwise(&placed), counterclockwise(&reversed(&placed))] {
+                assert!((listed[0].point(0.0) - placed[0].point(0.0)).norm() < 1e-9, "{degrees}");
+            }
+        }
     }
 
     /// A leading edge on a junction is the junction's whichever curve is
