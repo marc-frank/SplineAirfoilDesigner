@@ -921,6 +921,12 @@ fn clamp_view((lo, hi): (f64, f64)) -> (f64, f64) {
     (lo, lo + span)
 }
 
+/// Where an upright line `width` points wide is centred to fill whole
+/// pixels at `x`: on a pixel's middle, one of an even width between two.
+fn on_pixels(x: f32, width: f32) -> f32 {
+    x.round() + if width % 2.0 == 0.0 { 0.0 } else { 0.5 }
+}
+
 impl Trace {
     /// Whether the shape drawn is the one measured for the curves shown,
     /// not one kept from an earlier run (the tests read it).
@@ -1652,7 +1658,7 @@ impl Trace {
             }
             let miss = beyond(*d);
             let (color, width, dot) = if miss { (p.alert, Line::Thick.width(), size::MISS_DOT) } else { (p.pencil, thin, size::STEM_DOT) };
-            let x = x.round() + 0.5;
+            let x = on_pixels(*x, width);
             let tip = Pos2::new(x, to_y(*d));
             clipped.line_segment([Pos2::new(x, zero), tip], Stroke::new(width, color));
             clipped.circle_filled(tip, dot / 2.0, color);
@@ -1714,7 +1720,7 @@ impl Trace {
         let worst = (!fitting && !m.deviation.is_empty())
             .then(|| (0..m.deviation.len()).max_by(|a, b| m.deviation[*a].abs().total_cmp(&m.deviation[*b].abs())))
             .flatten()
-            .map(|w| (w, to_x(m.station[w]).round() + 0.5))
+            .map(|w| (w, on_pixels(to_x(m.station[w]), if beyond(m.deviation[w]) { Line::Thick.width() } else { thin })))
             .filter(|(_, x)| (area.left() - 0.5..=area.right() + 0.5).contains(x));
         if let Some((w, x)) = worst {
             let d = m.deviation[w];
@@ -1953,7 +1959,7 @@ impl TitleLine {
 /// An upright line at `x` through each channel's plot area, whose title
 /// lines stay free: where it stands, on the pixel.
 fn upright(painter: &egui::Painter, drawn: &Drawn, x: f32, color: egui::Color32) -> f32 {
-    let x = x.round() + 0.5;
+    let x = on_pixels(x, Line::Thin.width());
     for (_, _, area) in &drawn.channels {
         painter.vline(x, area.y_range(), Stroke::new(Line::Thin.width(), color));
     }

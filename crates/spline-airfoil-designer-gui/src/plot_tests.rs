@@ -1037,3 +1037,51 @@ fn the_side_names_stand_clear_of_the_tick_labels() {
         assert!(at.top() >= ticks + 0.9 && at.bottom() <= axis.bottom(), "{:?} at {at:?}, the ticks to {ticks}, the row {axis:?}", name.galley.text());
     }
 }
+
+/// A stem, its dot and the worst one's leader are on one line, and each stem
+/// fills whole pixels: one of 1 point stands on a pixel's middle, a missed
+/// one, 2 points wide, between two. Review finding 324.
+#[test]
+fn a_missed_stem_and_its_dot_are_on_one_line() {
+    let mut h = harness_of(1500.0, 950.0);
+    fitted(&mut h, "2412", 8);
+    {
+        let app = h.state_mut();
+        let mut fit = app.fit().unwrap().clone();
+        let tolerance = fit.report.as_ref().unwrap().max_deviation / 2.0;
+        fit.report.as_mut().unwrap().tolerance = Some(tolerance);
+        *app.fit_mut().unwrap() = fit.clone();
+        let run = std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().runs.last_mut().unwrap());
+        run.optimization_config.tolerance = Some(tolerance);
+        run.result = fit;
+        app.projects.touch();
+        app.show_current_fit();
+        app.refresh_comparison();
+    }
+    h.run_steps(4);
+    let area = h.state().trace.drawn.channels[0].2;
+    let (alert, pencil) = (h.state().palette.alert, h.state().palette.pencil);
+    let shapes = &h.output().shapes;
+    let stems = |color: egui::Color32, width: f32| -> Vec<f32> {
+        let upright = leaves(shapes).into_iter().filter_map(|(shape, _)| match shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == color && stroke.width == width && points[0].x == points[1].x => Some(points[0]),
+            _ => None,
+        });
+        upright.filter(|q| area.contains(*q)).map(|q| q.x).collect()
+    };
+    let dots = |color: egui::Color32, across: f32| -> Vec<f32> {
+        let round = leaves(shapes).into_iter().filter_map(|(shape, _)| match shape {
+            egui::Shape::Circle(c) if c.fill == color && c.radius == across / 2.0 => Some(c.center),
+            _ => None,
+        });
+        round.filter(|q| area.x_range().contains(q.x) && area.expand(4.0).contains(*q)).map(|q| q.x).collect()
+    };
+    let (missed, kept) = (stems(alert, 2.0), stems(pencil, 1.0));
+    assert!(missed.len() > 2 && kept.len() > 10, "{missed:?} {kept:?}");
+    assert!(missed.iter().all(|x| x.fract() == 0.0), "{missed:?}");
+    assert!(kept.iter().all(|x| x.fract() == 0.5), "{kept:?}");
+    let missed_dots = dots(alert, size::MISS_DOT);
+    assert!(missed.iter().all(|x| missed_dots.contains(x)), "{missed:?} {missed_dots:?}");
+    let worst = h.state().trace.drawn.worst_stem.expect("the worst stem's tag");
+    assert!(missed.contains(&worst), "its leader: {worst} of {missed:?}");
+}
