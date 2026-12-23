@@ -301,7 +301,7 @@ window-same-as-continuity = Same as Continuity ({ $continuity })
 
 window-invitation = Start with an airfoil
 window-start-open = Open an airfoil or a project
-window-start-paste = Paste coordinates
+window-start-paste = Paste airfoil
 window-start-naca = New NACA airfoil
 window-start-drop = Or drop .dat files, a folder or a .splineairfoil file here.
 window-recent-files = Recent files

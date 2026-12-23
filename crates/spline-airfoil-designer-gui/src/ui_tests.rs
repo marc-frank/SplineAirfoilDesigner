@@ -254,7 +254,7 @@ fn the_empty_window_says_how_to_start() {
     h.run_steps(3);
     shot(&mut h, "1e_empty_hints");
     let sheet = h.state().regions.profile;
-    for text in [crate::sheet::INVITATION, "Open an airfoil or a project", "Paste coordinates", "New NACA airfoil", "Or drop .dat files, a folder or a .splineairfoil file here."] {
+    for text in [crate::sheet::INVITATION, "Open an airfoil or a project", "Paste airfoil", "New NACA airfoil", "Or drop .dat files, a folder or a .splineairfoil file here."] {
         let r = rects_of(&h, text);
         assert!(r.iter().any(|r| sheet.contains_rect(*r)), "{text} in the sheet");
     }

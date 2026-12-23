@@ -270,7 +270,7 @@ window-same-as-continuity = Wie „Stetigkeit“ ({ $continuity })
 
 window-invitation = Mit einem Profil beginnen
 window-start-open = Profil oder Projekt öffnen
-window-start-paste = Koordinaten einfügen
+window-start-paste = Profil einfügen
 window-start-naca = Neues NACA-Profil
 window-start-drop = Oder .dat-Dateien, einen Ordner oder eine .splineairfoil-Datei hier ablegen.
 window-recent-files = Zuletzt geöffnete Dateien
