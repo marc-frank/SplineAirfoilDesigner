@@ -164,8 +164,9 @@ actions-cannot-create-naca = Cannot create the airfoil: { $reason }
 
 ## Removing airfoils and deleting runs
 
-# The sentence after each question of deleting or removing.
-actions-restore-hint = Edit > Restore deleted runs brings them back.
+# The sentence after what deletes or removes: the menu item names what it
+# brings back ("Restore 2 deleted runs").
+actions-restore-hint = Edit > Restore undoes this.
 actions-remove-airfoil-title = Remove airfoil
 actions-remove-airfoil-question =
     { $count ->

@@ -351,4 +351,4 @@ mixing-status-delete-undone = Restored mix { $run }, { $name }
 mixing-status-delete-several-undone = Restored { $count } mixes
 mixing-status-not-undone = Not undone: { $error }
 mixing-status-not-redone = Not redone: { $error }
-mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }
+mixing-step-deleted = Edit > Restore can still bring back runs of { $name }

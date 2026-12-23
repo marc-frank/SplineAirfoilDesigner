@@ -2869,7 +2869,7 @@ mod i18n_tests {
                 format!("Remove e387 and {its} from the project, or delete {its} and keep the airfoil?")
             );
         }
-        assert_eq!(restore_hint(), "Edit > Restore deleted runs brings them back.");
+        assert_eq!(restore_hint(), "Edit > Restore undoes this.");
         assert_eq!(Reply::naming("e387", "actions-remove-named", "actions-remove-airfoil").label, "Remove e387");
         assert_eq!(Reply::naming("2032c-il-aft-long-name", "actions-remove-named", "actions-remove-airfoil").label, "Remove airfoil");
     }

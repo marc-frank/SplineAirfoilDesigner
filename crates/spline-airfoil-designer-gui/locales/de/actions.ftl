@@ -161,8 +161,9 @@ actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
 
 ## Profile entfernen und Läufe löschen
 
-# Der Satz nach jeder Frage zum Löschen oder Entfernen.
-actions-restore-hint = Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+# Der Satz nach allem, was löscht oder entfernt: Der Menüpunkt nennt, was
+# er zurückholt („2 gelöschte Läufe wiederherstellen“).
+actions-restore-hint = Bearbeiten > Wiederherstellen macht das rückgängig.
 actions-remove-airfoil-title = Profil entfernen
 actions-remove-airfoil-question =
     { $count ->

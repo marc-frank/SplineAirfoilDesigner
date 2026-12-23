@@ -369,7 +369,7 @@ fn restoring_says_what_the_removal_said() {
         h.run_steps(2);
         (removed, item, h.state().status.clone())
     };
-    let after = " from the project. Edit > Restore deleted runs brings them back.";
+    let after = " from the project. Edit > Restore undoes this.";
     for (rows, words, item, back) in [
         (vec![Row::Airfoil(ids[2])], "naca4415", "Restore &deleted naca4415", "naca4415"),
         (vec![Row::Airfoil(ids[1])], "naca0012 and its run", "Restore 1 &deleted run", "naca0012 and its run"),
@@ -414,7 +414,7 @@ fn restoring_names_the_searches_that_come_back() {
     h.state_mut().delete_selected_runs();
     h.run_steps(2);
     let what = format!("{runs} runs and 1 tolerance search");
-    assert_eq!(h.state().status, format!("Deleted {what}. Edit > Restore deleted runs brings them back."));
+    assert_eq!(h.state().status, format!("Deleted {what}. Edit > Restore undoes this."));
     h.state_mut().restore_deleted_runs();
     h.run_steps(2);
     assert_eq!(h.state().status, format!("Restored {what}"));

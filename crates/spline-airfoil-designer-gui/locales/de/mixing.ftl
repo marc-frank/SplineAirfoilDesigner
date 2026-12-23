@@ -355,4 +355,4 @@ mixing-status-delete-undone = Mischung { $run }, { $name }, wiederhergestellt
 mixing-status-delete-several-undone = { $count } Mischungen wiederhergestellt
 mixing-status-not-undone = Nicht rückgängig gemacht: { $error }
 mixing-status-not-redone = Nicht wiederholt: { $error }
-mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen
+mixing-step-deleted = Bearbeiten > Wiederherstellen kann noch Läufe von { $name } zurückholen
