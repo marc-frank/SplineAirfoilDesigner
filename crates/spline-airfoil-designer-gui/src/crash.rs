@@ -8,7 +8,9 @@
 //! are caught and said nowhere else. Any other on the window's thread,
 //! also one before the window opens, ends the app: `main` catches it once
 //! the window is gone and says so in a message box of the system, which
-//! names the file where it was written.
+//! names the file where it was written. An error that ends the window
+//! without a panic, such as the graphics driver's while it draws, is
+//! written down and told in the same way.
 
 use std::any::Any;
 use std::backtrace::Backtrace;
@@ -21,7 +23,7 @@ pub fn file() -> Option<PathBuf> {
     crate::store::settings_file(crate::store::APP_ID).map(|f| f.with_file_name("crash.txt"))
 }
 
-/// The file the last panic was written to.
+/// The file the last panic or error was written to.
 static WRITTEN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// From now on every panic is also written to `file`, after it is said as
@@ -32,11 +34,7 @@ pub fn record_panics(file: Option<PathBuf>) {
         before(info);
         let thread = std::thread::current();
         let text = report(&info.to_string(), thread.name(), &Backtrace::force_capture().to_string());
-        if let Some(path) = &file {
-            if append(path, &text).is_ok() {
-                *WRITTEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
-            }
-        }
+        write_down(file.as_deref(), &text);
     }));
 }
 
@@ -55,15 +53,34 @@ fn append(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(text.as_bytes())
 }
 
-/// Says in a message box of the system that the panic `panic` ended the
-/// app, and where it is written down.
-pub fn tell(panic: &(dyn Any + Send)) {
+/// The panic `panic` ended the app: tells it. (It is written down already,
+/// [`record_panics`].)
+pub fn panicked(panic: &(dyn Any + Send)) {
+    tell(&spline_airfoil_designer::batch::panic_message(panic));
+}
+
+/// The error `error`, no panic, ended the window or kept it from opening:
+/// writes it to `file` as a panic is, and tells it.
+pub fn failed(error: &str, file: Option<PathBuf>) {
+    write_down(file.as_deref(), &report(error, std::thread::current().name(), ""));
+    tell(error);
+}
+
+/// Adds `text` to the file at `path` and remembers that it is there.
+fn write_down(path: Option<&Path>, text: &str) {
+    if let Some(path) = path.filter(|path| append(path, text).is_ok()) {
+        *WRITTEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.into());
+    }
+}
+
+/// Says in a message box of the system that `what` ended the app, and
+/// where it is written down.
+fn tell(what: &str) {
     let written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let said = match &written {
         Some(path) => crate::i18n::tf("actions-crashed", &[("path", path.display().to_string().into())]),
         None => crate::i18n::t("actions-crashed-unwritten"),
     };
-    let what = spline_airfoil_designer::batch::panic_message(panic);
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title(crate::i18n::t("actions-crashed-title"))
