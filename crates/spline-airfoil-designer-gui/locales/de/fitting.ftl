@@ -280,5 +280,6 @@ fitting-update-page-opened = Release-Seite im Browser geöffnet
 fitting-update-page-failed = Die Release-Seite ließ sich nicht öffnen: { $reason }. Die Adresse lautet { $address }.
 fitting-update-open-failed = { $path } heruntergeladen, die Datei ließ sich aber nicht öffnen: { $reason }
 fitting-update-installing = { $name } { $version } wird installiert: Das Programm wird dazu beendet
+fitting-update-not-installed = Update nicht installiert: Das Installationsprogramm liegt unter { $path }
 fitting-update-opened = { $path } geöffnet
 fitting-update-downloaded = { $path } heruntergeladen

@@ -2078,7 +2078,7 @@ impl App {
             (Answer::Reject, _) => false,
             (_, Some(Ok(path))) => {
                 let release = update.release.clone();
-                self.finish_update(ctx, &release, &path);
+                self.finish_update(release, path);
                 false
             }
             (_, Some(Err(e))) => {
