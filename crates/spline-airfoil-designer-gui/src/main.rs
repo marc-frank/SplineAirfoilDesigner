@@ -142,10 +142,15 @@ fn main() -> eframe::Result {
     // A panic on this thread, the window's, ends the app: it is told once
     // the window is gone (or where it never opened), and the app ends as it
     // would have.
-    std::panic::catch_unwind(open_window).unwrap_or_else(|panic| {
-        crash::tell(&*panic);
+    let ended = std::panic::catch_unwind(open_window).unwrap_or_else(|panic| {
+        crash::panicked(&*panic);
         std::panic::resume_unwind(panic)
-    })
+    });
+    // So does an error of the window, such as the graphics driver's.
+    if let Err(error) = &ended {
+        crash::failed(&error.to_string(), crash::file());
+    }
+    ended
 }
 
 /// Carries the files of the app's earlier name over, then opens the window
