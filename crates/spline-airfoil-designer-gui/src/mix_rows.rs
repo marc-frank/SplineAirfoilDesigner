@@ -250,10 +250,10 @@ impl App {
     /// curves made.
     fn smooth_fits(&mut self) -> Vec<(usize, u32)> {
         let rough = self.rough_fits().0.into_iter().map(|i| self.mix.chosen[i].airfoil).collect();
-        let of = (self.projects.stamp, self.mix_group(), rough);
+        let of = (self.projects.stamp, self.mix.entry, self.mix_group(), rough);
         if self.mix.smooth.as_ref().is_none_or(|s| s.of != of) {
-            let smooth = |n: &u32| self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
-            let fits = of.2.iter().filter_map(|&a| Some((a, self.mix_fits_of(a).into_iter().find(smooth)?))).collect();
+            let smooth = |n: &u32| self.may_mix(*n) && self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
+            let fits = of.3.iter().filter_map(|&a| Some((a, self.mix_fits_of(a).into_iter().find(smooth)?))).collect();
             self.mix.smooth = Some(Smooth { of, fits });
         }
         let found = self.mix.smooth.iter().flat_map(|s| &s.fits);

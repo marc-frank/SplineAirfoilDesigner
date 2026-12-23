@@ -420,9 +420,10 @@ impl Index {
 }
 
 /// The fits [`App::smooth_fits`] found last, by airfoil, and what for: the
-/// project's stamp, the group and the airfoils whose fits are not smooth.
+/// project's stamp, the entry the mix is of, the group and the airfoils
+/// whose fits are not smooth.
 pub(crate) struct Smooth {
-    pub of: (u64, Option<MixGroup>, Vec<AirfoilKey>),
+    pub of: (u64, Option<Entry>, Option<MixGroup>, Vec<AirfoilKey>),
     pub fits: Vec<(AirfoilKey, u32)>,
 }
 
@@ -797,13 +798,26 @@ impl App {
     }
 
     /// The fit the mix takes of chosen airfoil `i`: the one picked where it
-    /// is still of the group, else its newest of the group; none without.
+    /// is still of the group, else its newest of the group that is not made
+    /// of the mix itself; none without.
     pub fn mix_fit(&self, i: usize) -> Option<u32> {
-        let c = self.mix.chosen.get(i)?;
-        let (index, group) = (self.mix_index()?, self.mix_group()?);
-        let mut fits = index.fits_of(c.airfoil, group);
-        let newest = fits.next()?;
-        c.run.filter(|&n| n == newest || fits.any(|m| m == n)).or(Some(newest))
+        self.fit_in(self.mix.chosen.get(i)?, self.mix_group()?)
+    }
+
+    /// [`Self::mix_fit`] of `c` in `group`.
+    fn fit_in(&self, c: &Chosen, group: MixGroup) -> Option<u32> {
+        let index = self.mix_index()?;
+        let picked = c.run.filter(|&n| index.fits_of(c.airfoil, group).any(|m| m == n));
+        picked.or_else(|| index.fits_of(c.airfoil, group).find(|&n| self.may_mix(n)))
+    }
+
+    /// Whether the mix can take run `number`: not one made of the mix as
+    /// the project holds it ([`ProjectFile::is_made_of`]).
+    ///
+    /// [`ProjectFile::is_made_of`]: spline_airfoil_designer::project::ProjectFile::is_made_of
+    pub(crate) fn may_mix(&self, number: u32) -> bool {
+        let file = self.projects.file.as_ref();
+        !file.zip(self.mix.entry).is_some_and(|(file, entry)| file.is_made_of(number, entry.run))
     }
 
     /// The chosen airfoils that have a fit of the group, each with the fit
@@ -2067,8 +2081,15 @@ impl App {
         }
     }
 
+    /// Whether `airfoil` is the mix's own, or has no fits of the group but
+    /// ones made of the mix ([`Self::may_mix`]).
+    fn made_of_the_mix(&self, airfoil: AirfoilKey) -> bool {
+        let fits = self.mix_fits_of(airfoil);
+        self.mix.entry.is_some_and(|e| e.airfoil == airfoil) || (!fits.is_empty() && !fits.into_iter().any(|n| self.may_mix(n)))
+    }
+
     /// Why an airfoil cannot be added to the mix: it is in it already, it is
-    /// the mix itself, or it has no fit of the group.
+    /// the mix itself or made of it, or it has no fit of the group.
     pub fn mix_add_refusal(&self, airfoil: AirfoilKey) -> Option<String> {
         if self.mix.entry.is_some_and(|e| e.airfoil == airfoil) {
             return Some(i18n::t("mixing-popup-itself"));
@@ -2078,6 +2099,7 @@ impl App {
         }
         match self.mix_group() {
             Some(group) if self.mix_fits_of(airfoil).is_empty() => Some(self.group_words("mixing-popup-no-fit", group, &[])),
+            Some(_) if self.made_of_the_mix(airfoil) => Some(i18n::t("mixing-popup-made-of-it")),
             None => Some(i18n::t("mixing-why-no-fits")),
             Some(_) => None,
         }
@@ -2087,7 +2109,7 @@ impl App {
     /// weight is taken from the unlocked weights only ([`radar::add`]).
     /// One without a fit of the group joins left out of the mix.
     pub fn choose_airfoil(&mut self, airfoil: AirfoilKey) -> bool {
-        if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) || self.mix.entry.is_some_and(|e| e.airfoil == airfoil) {
+        if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) || self.made_of_the_mix(airfoil) {
             return false;
         }
         let Some(a) = self.projects.airfoil_arc(airfoil) else { return false };
@@ -2240,8 +2262,8 @@ impl App {
         if !radar::set_locked(&mut locks, k, on) {
             return false;
         }
-        let (index, group) = (self.mix_index(), self.own_group());
-        let fitted = |c: &Chosen| index.zip(group).is_some_and(|(index, g)| index.fits_of(c.airfoil, g).next().is_some());
+        let group = self.own_group();
+        let fitted = |c: &Chosen| group.is_some_and(|g| self.fit_in(c, g).is_some());
         let own: Vec<usize> = (0..self.mix.chosen.len()).filter(|&k| fitted(&self.mix.chosen[k])).collect();
         self.mix_change(Changed::Lock(self.mix.chosen[i].airfoil, on), |app| {
             let chosen = &mut app.mix.chosen;

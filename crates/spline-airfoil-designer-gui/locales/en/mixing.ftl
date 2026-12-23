@@ -271,6 +271,7 @@ mixing-popup-no-fit =
     }
 mixing-popup-chosen = In the mix already
 mixing-popup-itself = This is the mix itself
+mixing-popup-made-of-it = Made of this mix
 mixing-popup-none = No airfoil matches
 
 ## Storing, adjusting and deleting a mix
