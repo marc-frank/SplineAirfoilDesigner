@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
-use crate::ui_tests::{click_at, drag, finish, key, naca_airfoils, rects_of, run_cell};
+use crate::ui_tests::{click_at, drag, finish, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
@@ -650,4 +650,38 @@ fn undo_in_preferences_over_the_settings_column_is_not_the_settings() {
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_ne!(h.state().settings.control_points.value.value, 17);
+}
+
+/// The notice that floats over the profile comes up under Preferences and
+/// Keyboard shortcuts, which are inside the window in the browser.
+#[test]
+fn the_floating_notice_comes_up_under_the_windows() {
+    let mut h = harness_of(1100.0, 950.0);
+    h.state_mut().new_naca_airfoil("4415", 41, true);
+    h.state_mut().set_report_column(false);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-9);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let notice = h.state().regions.notice.expect("the run that missed its tolerance has a notice");
+    let missed = h.state().shown_run().expect("a run is shown");
+    let plain = h.state().projects.runs().iter().map(|r| r.number).find(|n| *n != missed).expect("the first run");
+    h.state_mut().select_run(Row::Run(plain));
+    h.run_steps(3);
+    assert_eq!(h.state().regions.notice, None, "the first run has none");
+    h.state_mut().shortcuts_to_front();
+    h.run_steps(5);
+    let window = egui::Id::unique(("dialog", crate::dialogs::SHORTCUTS));
+    let over = h.ctx.memory(|m| m.area_rect(window)).expect("Keyboard shortcuts is open").intersect(notice);
+    assert!(over.is_positive(), "it lies over the notice's place: {over:?}");
+    h.state_mut().select_run(Row::Run(missed));
+    h.run_steps(4);
+    assert!(h.state().regions.notice.is_some());
+    assert_eq!(h.ctx.layer_id_at(over.center()).map(|l| l.id), Some(window), "Keyboard shortcuts is above the notice");
 }
