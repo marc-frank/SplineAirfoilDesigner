@@ -272,14 +272,14 @@ mixing-popup-none = No airfoil matches
 
 # A name another airfoil of the project has, numbered.
 mixing-name-numbered = { $name } ({ $count })
-mixing-status-updated = Updated run { $run }, { $name }
+mixing-status-updated = Updated mix { $run }, { $name }
 mixing-status-not-updated = The mix was not updated: { $error }
 mixing-update = Update mix
 mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping their numbers
 # The line at the column's foot where the project changed under the mix: what Update mix is for.
 mixing-plan-update = Run { $run } was mixed of other fits: what it mixes has changed since
-mixing-status-adjusting = Adjusting run { $run }, { $name }
-mixing-status-deleted = Deleted run { $run }, { $name }. Undo (Ctrl+Z) brings it back
+mixing-status-adjusting = Adjusting mix { $run }, { $name }
+mixing-status-deleted = Deleted mix { $run }, { $name }. Undo (Ctrl+Z) brings it back
 mixing-status-deleted-several = Deleted { $count } mixes. Undo (Ctrl+Z) brings them back
 mixing-menu-duplicate = Duplicate mix
 mixing-menu-delete = Delete mix
@@ -327,7 +327,7 @@ mixing-step-remove-several =
         [one] { $count } airfoil
        *[other] { $count } airfoils
     }
-mixing-step-adjust = adjust run { $run }
+mixing-step-adjust = adjust mix { $run }
 mixing-step-new = new mix
 mixing-step-airfoils = mix selected airfoils
 mixing-step-duplicate = duplicate mix
@@ -341,11 +341,11 @@ mixing-step-unlock = unlock { $name }
 mixing-step-weights = weights
 # Add to project and Update mix.
 mixing-step-store = add { $name } to project
-mixing-step-update = update run { $run }
+mixing-step-update = update mix { $run }
 # What undoing them did, and why it (or doing them again) did not ($error: a sentence).
 mixing-status-add-undone = Took run { $run }, { $name }, out of the project
-mixing-status-delete-undone = Brought back run { $run }, { $name }
-mixing-status-delete-several-undone = Brought back { $count } mixes
+mixing-status-delete-undone = Restored mix { $run }, { $name }
+mixing-status-delete-several-undone = Restored { $count } mixes
 mixing-status-not-undone = Not undone: { $error }
 mixing-status-not-redone = Not redone: { $error }
 mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }.

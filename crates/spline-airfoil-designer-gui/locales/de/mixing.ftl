@@ -276,14 +276,14 @@ mixing-popup-none = Kein Profil passt
 
 # Ein Name, den ein anderes Profil des Projekts trägt, nummeriert.
 mixing-name-numbered = { $name } ({ $count })
-mixing-status-updated = Lauf { $run } aktualisiert, { $name }
+mixing-status-updated = Mischung { $run }, { $name }, aktualisiert
 mixing-status-not-updated = Die Mischung wurde nicht aktualisiert: { $error }
 mixing-update = Mischung aktualisieren
 mixing-update-tip = Die Mischung über Lauf { $run } und sein Profil speichern, ihre Nummern bleiben
 # Die Zeile am Fuß der Spalte, wenn sich das Projekt unter der Mischung geändert hat: wofür „Mischung aktualisieren“ da ist.
 mixing-plan-update = Lauf { $run } wurde aus anderen Anpassungen gemischt: Was er mischt, hat sich seitdem geändert
-mixing-status-adjusting = Lauf { $run } in Bearbeitung, { $name }
-mixing-status-deleted = Lauf { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt ihn zurück
+mixing-status-adjusting = Mischung { $run } in Bearbeitung, { $name }
+mixing-status-deleted = Mischung { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-status-deleted-several = { $count } Mischungen gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-menu-duplicate = Mischung duplizieren
 mixing-menu-delete = Mischung löschen
@@ -331,7 +331,7 @@ mixing-step-remove-several =
         [one] { $count } Profil entfernen
        *[other] { $count } Profile entfernen
     }
-mixing-step-adjust = Lauf { $run } bearbeiten
+mixing-step-adjust = Mischung { $run } bearbeiten
 mixing-step-new = Neue Mischung
 mixing-step-airfoils = Ausgewählte Profile mischen
 mixing-step-duplicate = Mischung duplizieren
@@ -345,11 +345,11 @@ mixing-step-unlock = { $name } entsperren
 mixing-step-weights = Gewichte
 # „Zum Projekt hinzufügen“ und „Mischung aktualisieren“.
 mixing-step-store = { $name } zum Projekt hinzufügen
-mixing-step-update = Lauf { $run } aktualisieren
+mixing-step-update = Mischung { $run } aktualisieren
 # Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Satz).
 mixing-status-add-undone = Lauf { $run }, { $name }, aus dem Projekt genommen
-mixing-status-delete-undone = Lauf { $run }, { $name }, zurückgeholt
-mixing-status-delete-several-undone = { $count } Mischungen zurückgeholt
+mixing-status-delete-undone = Mischung { $run }, { $name }, wiederhergestellt
+mixing-status-delete-several-undone = { $count } Mischungen wiederhergestellt
 mixing-status-not-undone = Nicht rückgängig gemacht: { $error }
 mixing-status-not-redone = Nicht wiederholt: { $error }
 mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen.

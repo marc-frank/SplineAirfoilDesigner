@@ -1553,7 +1553,7 @@ fn undo_brings_back_the_name_of_its_mix() {
     h.state_mut().adjust_mix(tip);
     h.run_steps(2);
     assert_eq!(h.state().mix.name, "Tip blend");
-    assert_eq!(h.state().mix_undo_text(), format!("&Undo adjust run {tip}"));
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo adjust mix {tip}"));
     h.state_mut().mix_undo();
     h.run_steps(2);
     assert_eq!(h.state().mix.entry.map(|e| e.run), Some(root));
@@ -1675,12 +1675,12 @@ fn a_mix_is_deleted_from_the_list() {
     delete(&mut h, second);
     assert_eq!(mixes(&h), [third, first]);
     assert_eq!(stored(&mut h).0, third);
-    assert_eq!(h.state().status, format!("Deleted run {second}, {name}. Undo (Ctrl+Z) brings it back"));
+    assert_eq!(h.state().status, format!("Deleted mix {second}, {name}. Undo (Ctrl+Z) brings it back"));
     assert!(h.state().dialog.is_none() && h.state().projects.modified);
     assert_eq!(h.state().projects.airfoils().len(), all.1.len() - 1);
     assert_eq!(h.state().mix_undo_text(), format!("&Undo delete {name}"));
     undo_key(&mut h, true);
-    assert_eq!(h.state().status, format!("Brought back run {second}, {name}"));
+    assert_eq!(h.state().status, format!("Restored mix {second}, {name}"));
     assert_eq!(h.state().projects.file.as_ref().unwrap().runs, project.runs);
     assert_eq!(h.state().projects.file.as_ref().unwrap().airfoils, project.airfoils);
     undo_key(&mut h, false);
@@ -2133,7 +2133,7 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     assert_eq!(weights(app), mixed, "the weights and locks as stored");
     assert_eq!(app.mix_active().iter().map(|&(_, n)| n).collect::<Vec<_>>(), runs, "the runs it was mixed of");
     assert!(app.mix_state_line().starts_with("3 airfoils"), "{}", app.mix_state_line());
-    assert!(app.status.starts_with(&format!("Adjusting run {}", run.number)), "{}", app.status);
+    assert!(app.status.starts_with(&format!("Adjusting mix {}", run.number)), "{}", app.status);
     assert!(h.query_by_label(&format!("Run {number}, 3 airfoils")).is_some(), "the title's words");
     assert_eq!(stored(&mut h).0, number);
     assert!(!h.state().has_unsaved(), "opening it changes nothing");
@@ -2284,7 +2284,7 @@ fn undo_names_the_step_taken_in_another_group() {
     let steps: [(Step, String); 4] = [
         (Box::new(|app| assert!(app.set_mix_weight(0, 0.3))), "weights".into()),
         (Box::new(|app| assert!(app.equal_mix_weights())), "weights".into()),
-        (Box::new(App::update_mix), format!("update run {number}")),
+        (Box::new(App::update_mix), format!("update mix {number}")),
         (Box::new(move |app| app.set_mix_runs(&[(1, older)])), "fit of naca0012".into()),
     ];
     for (step, words) in steps {
@@ -2610,8 +2610,8 @@ fn what_is_gone_from_the_project_comes_back() {
     h.run_steps(3);
     assert_eq!(stored(&mut h).0, number);
     assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().len(), 2);
-    assert_eq!(h.state().status, format!("Updated run {number}, {}", name_of(&h, number)));
-    assert_eq!(h.state().mix_undo_text(), format!("&Undo update run {number}"));
+    assert_eq!(h.state().status, format!("Updated mix {number}, {}", name_of(&h, number)));
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo update mix {number}"));
     // The mix run deleted in Fitting: an empty draft, no row or notice of
     // what it named.
     h.state_mut().delete_rows(&[Row::Run(number)].into(), false);
@@ -3120,7 +3120,7 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     click(&mut h, first);
     assert_eq!(stored(&mut h).0, first);
     assert!((h.state().mix_weights()[0].2 - 1.0 / 3.0).abs() < 1e-9);
-    assert!(h.state().status.starts_with(&format!("Adjusting run {first}")), "{}", h.state().status);
+    assert!(h.state().status.starts_with(&format!("Adjusting mix {first}")), "{}", h.state().status);
     assert!(h.state_mut().set_mix_weight(0, 0.8));
     h.run_steps(2);
     let undo = h.state().mix_undo_text();
@@ -3374,7 +3374,7 @@ fn several_mixes_are_copied_and_deleted() {
     assert_eq!(h.state().status, "Deleted 2 mixes. Undo (Ctrl+Z) brings them back");
     assert_eq!(h.state().mix_undo_text(), "&Undo delete 2 mixes");
     undo_key(&mut h, true);
-    assert_eq!(h.state().status, "Brought back 2 mixes");
+    assert_eq!(h.state().status, "Restored 2 mixes");
     assert_eq!(h.state().projects.file.as_ref().unwrap().runs, before.runs);
     assert_eq!(h.state().projects.file.as_ref().unwrap().airfoils, before.airfoils);
     assert_eq!(stored(&mut h).0, third);
@@ -3419,7 +3419,7 @@ fn the_keys_walk_the_list() {
     assert_eq!(stored(&mut h).0, first);
     press(&mut h, egui::Key::ArrowDown, none);
     assert_eq!(stored(&mut h).0, first, "the last");
-    assert_eq!(h.state().mix_undo_text(), format!("&Undo adjust run {first}"));
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo adjust mix {first}"));
     undo_key(&mut h, true);
     assert_eq!((stored(&mut h).0, h.state().mix_undo_text()), (third, undo), "one step");
     press(&mut h, egui::Key::ArrowDown, egui::Modifiers::SHIFT);
@@ -5627,7 +5627,7 @@ fn several_mixes_come_back_with_one_refresh() {
     let mut back = mixes(&h);
     back.sort();
     assert_eq!(back, numbers);
-    assert_eq!(h.state().status, "Brought back 3 mixes");
+    assert_eq!(h.state().status, "Restored 3 mixes");
     assert_eq!(refreshes(&mut h, App::mix_redo), 1, "Redo");
     assert_eq!(mixes(&h), Vec::<u32>::new());
 }
