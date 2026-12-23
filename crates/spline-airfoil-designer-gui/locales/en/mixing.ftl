@@ -19,7 +19,7 @@ mixing-state =
        *[other] { $airfoils } airfoils
     }, degree { $degree }, { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections, { mixing-group-continuity }
     }
 mixing-state-empty = No airfoils chosen
 mixing-state-no-fits = No fits to mix yet
@@ -29,7 +29,7 @@ mixing-label-weights = Weights
 mixing-group =
     Degree { $degree }, { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections, { mixing-group-continuity }
     }
 # How many airfoils have a fit of the group, beside it in the dropdown's list.
 mixing-group-airfoils =
@@ -37,8 +37,19 @@ mixing-group-airfoils =
         [one] { $airfoils } airfoil
        *[other] { $airfoils } airfoils
     }
+# The continuity of a group of several sections, as an item of the list says it and in a sentence ($continuity: C3 and the like, or "any").
+mixing-group-continuity =
+    { $continuity ->
+        [any] any
+       *[other] { $continuity }
+    }
+mixing-group-joined =
+    { $continuity ->
+        [any] any continuity
+       *[other] { $continuity }
+    }
 mixing-group-name = Spline group
-mixing-group-tip = The degree and number of sections the fits mixed share: fits of one group mix whatever their knots
+mixing-group-tip = The degree, number of sections and continuity the fits mixed share (any: whichever each has). Fits of one group mix whatever their knots
 mixing-group-none = No fits yet
 mixing-fact-tangent-angle = Largest tangent angle
 mixing-fact-curvature-jump = Largest Δκ
@@ -59,7 +70,7 @@ mixing-why-no-fits = No fits to mix yet: fit the airfoils in Fitting first
 mixing-why-fewer =
     Choose two airfoils or more with a fit of degree { $degree } and { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections joined with { mixing-group-joined }
     }: their mix is in the project at once
 mixing-why-failed = These fits do not mix: { $error }
 mixing-status-added = Added { $name } to the project as run { $run }
@@ -196,6 +207,8 @@ mixing-fit-item =
         [one] control point
        *[other] control points
     }
+# The same where the group has fits of any continuity ($item: mixing-fit-item, $continuity: C3 and the like).
+mixing-fit-item-joined = { $item }, { $continuity }
 # An item of a cancelled fit, and of a fit of a cancelled search
 # ($item: mixing-fit-item).
 mixing-fit-item-cancelled = { $item }, cancelled
@@ -223,7 +236,7 @@ mixing-unfitted =
        *[other] have
     } no fit with degree { $degree } and { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections joined with { mixing-group-joined }
     }: { $names }
 # The notice of the sources of a stored mix adjusted whose airfoil the project no longer holds ($names: theirs).
 mixing-missing-notice =
@@ -247,7 +260,7 @@ mixing-remove-them-tip = Take the airfoils left out off the list
 mixing-unfitted-row =
     No fit with degree { $degree } and { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections joined with { mixing-group-joined }
     }: left out of the mix
 mixing-invitation = Add airfoils to mix
 mixing-invitation-text = Mix the fits of airfoils that share a degree and a number of sections, by weights set on a chart. The mix is exact: its control points are the weighted sum of the fits'.
@@ -268,7 +281,7 @@ mixing-popup-fits =
 mixing-popup-no-fit =
     No fit with degree { $degree } and { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections joined with { mixing-group-joined }
     }
 mixing-popup-chosen = In the mix already
 mixing-popup-itself = This is the mix itself
@@ -327,7 +340,7 @@ mixing-status-mixing-some = { mixing-status-mixing }; { $rest } { $rest ->
        *[other] have
     } no fit with degree { $degree } and { $sections ->
         [one] { $sections } section
-       *[other] { $sections } sections
+       *[other] { $sections } sections joined with { mixing-group-joined }
     }
 
 ## The steps of the mix's undo history, as Edit > Undo and Redo name them

@@ -701,7 +701,7 @@ impl App {
         }
     }
 
-    /// The state line: "3 airfoils, degree 3, 2 sections".
+    /// The state line: "3 airfoils, degree 3, 2 sections, C3".
     pub fn mix_state_line(&self) -> String {
         let Some(group) = self.mix_group() else { return i18n::t("mixing-state-no-fits") };
         let n = self.mix_active().len();
@@ -725,7 +725,7 @@ impl App {
         crate::column::settings_row(ui, p, &SettingsGrid::of(ui.ctx()), size::INSET, label, enabled, tip, size::CONTROL_HEIGHT)
     }
 
-    /// The first group: the group of fits mixed ("Degree 3, 2 sections",
+    /// The first group: the group of fits mixed ("Degree 3, 2 sections, C3",
     /// in the list with "14 airfoils") and the mix's name, blended from
     /// its airfoils' names by weight (the field's hint) until one is typed.
     fn mix_spline_group(&mut self, ui: &mut Ui) {
@@ -951,7 +951,7 @@ mod tests {
     fn counts_agree_with_their_nouns() {
         use spline_airfoil_designer::i18n::{with_locale, Locale};
         let group = |id: &str, sections: usize, more: &[(&str, i18n::FluentValue)]| {
-            let mut args: Vec<(&str, i18n::FluentValue)> = vec![("degree", 5.into()), ("sections", sections.into())];
+            let mut args: Vec<(&str, i18n::FluentValue)> = vec![("degree", 5.into()), ("sections", sections.into()), ("continuity", "C3".into())];
             args.extend(more.iter().cloned());
             i18n::tf(id, &args)
         };
@@ -959,16 +959,16 @@ mod tests {
         with_locale(Locale::En, || {
             assert_eq!(group("mixing-why-fewer", 1, &[]), "Choose two airfoils or more with a fit of degree 5 and 1 section: their mix is in the project at once");
             assert_eq!(group("mixing-popup-no-fit", 1, &[]), "No fit with degree 5 and 1 section");
-            assert_eq!(group("mixing-unfitted-row", 2, &[]), "No fit with degree 5 and 2 sections: left out of the mix");
+            assert_eq!(group("mixing-unfitted-row", 2, &[]), "No fit with degree 5 and 2 sections joined with C3: left out of the mix");
             assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 of 3 airfoils has no fit with degree 5 and 1 section: naca4415");
             let two = [("n", 2.into()), ("m", 3.into()), ("names", "a, b".into())];
-            assert_eq!(group("mixing-unfitted", 2, &two), "2 of 3 airfoils have no fit with degree 5 and 2 sections: a, b");
+            assert_eq!(group("mixing-unfitted", 2, &two), "2 of 3 airfoils have no fit with degree 5 and 2 sections joined with C3: a, b");
             assert_eq!(i18n::tf("mixing-missing-notice", &[("n", 1.into()), ("names", "naca0012".into())]), "naca0012 is no longer in the project: left out of the mix");
         });
         with_locale(Locale::De, || {
             assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen: Die Mischung ist sofort im Projekt");
             assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 von 3 Profilen hat keine Anpassung vom Grad 5 mit 1 Abschnitt: naca4415");
-            assert_eq!(group("mixing-popup-no-fit", 3, &[]), "Keine Anpassung vom Grad 5 mit 3 Abschnitten");
+            assert_eq!(group("mixing-popup-no-fit", 3, &[]), "Keine Anpassung vom Grad 5 mit 3 Abschnitten und Stetigkeit C3");
         });
     }
 

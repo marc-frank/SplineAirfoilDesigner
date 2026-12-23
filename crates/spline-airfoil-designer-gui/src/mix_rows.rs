@@ -5,7 +5,7 @@
 //! the ones off unit chord, and the notices.
 
 use eframe::egui::{self, Rect, RichText, Sense, Ui, Vec2};
-use spline_airfoil_designer::mixing::is_cancelled;
+use spline_airfoil_designer::mixing::{is_cancelled, MixGroup};
 
 use crate::align::Scope;
 use crate::app::{Act, App};
@@ -238,8 +238,9 @@ impl App {
         (rough, spline_airfoil_designer::mixing::best_order(degree))
     }
 
-    /// The airfoils of [`Self::rough_fits`] that have a fit of the group
-    /// whose continuity a mix keeps, each with the newest one. Looked for
+    /// The airfoils of [`Self::rough_fits`] that have a fit of the group's
+    /// degree and sections whose continuity a mix keeps, each with the
+    /// newest one. Looked for
     /// once: the notice asks every frame, and each fit looked at has its
     /// curves made.
     fn smooth_fits(&mut self) -> Vec<(usize, u32)> {
@@ -247,7 +248,7 @@ impl App {
         let of = (self.projects.stamp, self.mix.entry, self.mix_group(), rough);
         if self.mix_view.smooth.as_ref().is_none_or(|s| s.of != of) {
             let smooth = |n: &u32| self.mix.may_mix(&self.projects, *n) && self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
-            let fits = of.3.iter().filter_map(|&a| Some((a, self.mix_fits_of(a).into_iter().find(smooth)?))).collect();
+            let fits = of.3.iter().filter_map(|&a| Some((a, self.mix.mixable(&self.projects, a).into_iter().find(smooth)?))).collect();
             self.mix_view.smooth = Some(Smooth { of, fits });
         }
         let found = self.mix_view.smooth.iter().flat_map(|s| &s.fits);
@@ -285,7 +286,8 @@ impl App {
         self.mix_fits_of(c.airfoil).into_iter().filter_map(|n| Some((n, self.fit_text(n)?))).collect()
     }
 
-    /// The fit of run `number` in words: "Run 12, 2 × 7 control points", and
+    /// The fit of run `number` in words: "Run 12, 2 × 7 control points", in
+    /// the group of any continuity with its own ("..., C3"), and
     /// where it counts as cancelled ([`is_cancelled`]) why its airfoil's
     /// others come before it: "..., cancelled", "..., of a cancelled search".
     pub(crate) fn fit_text(&self, number: u32) -> Option<String> {
@@ -294,6 +296,10 @@ impl App {
         let total: usize = counts.iter().sum();
         let points = crate::sidebar::count_text(&counts);
         let item = i18n::tf("mixing-fit-item", &[("run", number.into()), ("points", points.into()), ("count", i18n::count(total))]);
+        let item = match self.mix_group() {
+            Some(MixGroup { sections: 2.., continuity: None, .. }) => i18n::tf("mixing-fit-item-joined", &[("item", item.into()), ("continuity", run.continuity_set().into())]),
+            _ => item,
+        };
         Some(match (run.result.cancelled, is_cancelled(run, file)) {
             (true, _) => i18n::tf("mixing-fit-item-cancelled", &[("item", item.into())]),
             (false, true) => i18n::tf("mixing-fit-item-search-cancelled", &[("item", item.into())]),

@@ -1673,7 +1673,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
 
 - **The mix column** in the settings column's place, its width and its
   hide chevron: the head row (30) with the tabs, a state line under them
-  in pencil ("3 airfoils, degree 5, 2 sections"). Four groups, a rule
+  in pencil ("3 airfoils, degree 5, 2 sections, C3"). Four groups, a rule
   between them, in the settings grid: Spline group (its dropdown) and Name (a
   text field whose hint, in pencil, is the name blended from the
   airfoils' names by weight; what is typed replaces it until the field is

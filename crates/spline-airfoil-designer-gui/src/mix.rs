@@ -29,7 +29,8 @@
 //!
 //! [`App::change_mix`]: crate::app::App::change_mix
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -145,8 +146,8 @@ pub struct Snapshot {
 /// [`crate::mixing::MixView`]'s.
 pub struct Mix {
     pub chosen: Vec<Chosen>,
-    /// The group the user chose; none, or one no fit has any more: the
-    /// group with the most airfoils ([`Mix::group_mixed`]).
+    /// The group the user chose; none, or one no fit has any more: another
+    /// ([`Mix::group_mixed`]).
     pub group: Option<MixGroup>,
     /// The mix as the project holds it; none, a draft it does not hold yet.
     pub entry: Option<Entry>,
@@ -269,9 +270,11 @@ pub fn busy_why(projects: &Projects, fitted: &[AirfoilKey], number: u32) -> Opti
     fitted.contains(&airfoil).then(|| i18n::tf("mixing-being-fitted", &[("name", projects.airfoil_name(airfoil).into())]))
 }
 
-/// The message `id` of a group, with its degree and sections and `more`.
+/// The message `id` of a group, with its degree, sections and continuity
+/// (`any`; of one section, which has none, the text says none) and `more`.
 pub fn group_words(id: &str, group: MixGroup, more: &[(&str, i18n::FluentValue)]) -> String {
     let mut args: Vec<(&str, i18n::FluentValue)> = vec![("degree", group.degree.into()), ("sections", group.sections.into())];
+    args.push(("continuity", group.continuity.map_or_else(|| "any".to_string(), |one| one.to_string()).into()));
     args.extend(more.iter().cloned());
     i18n::tf(id, &args)
 }
@@ -280,9 +283,10 @@ pub fn group_words(id: &str, group: MixGroup, more: &[(&str, i18n::FluentValue)]
 struct Index {
     stamp: u64,
     /// The groups, each with how many airfoils have a fit of it: most
-    /// first, then by degree and sections.
+    /// first, then by degree and sections, C before G and the higher order
+    /// first. Those of any continuity that hold several others come last.
     groups: Vec<(MixGroup, usize)>,
-    /// Each airfoil's fits, newest first: their group and number.
+    /// Each airfoil's fits, newest first: their narrowest group and number.
     fits: HashMap<AirfoilKey, Vec<(MixGroup, u32)>>,
 }
 
@@ -293,31 +297,41 @@ impl Index {
         let mut fits: HashMap<AirfoilKey, Vec<Aged>> = HashMap::new();
         if let Some(file) = projects.file.as_ref() {
             for run in &file.runs {
-                fits.entry(run.airfoil).or_default().push((MixGroup::of(&run.result), run.number, core::age(run, file)));
+                fits.entry(run.airfoil).or_default().push((MixGroup::of(run), run.number, core::age(run, file)));
             }
         }
         let mut counts: HashMap<MixGroup, usize> = HashMap::new();
+        // Those that are some fit's narrowest.
+        let mut narrow: HashSet<MixGroup> = HashSet::new();
         let fits: HashMap<AirfoilKey, Vec<(MixGroup, u32)>> = fits
             .into_iter()
             .map(|(key, mut runs)| {
                 runs.sort_by_key(|r| std::cmp::Reverse(r.2));
-                let mut seen: Vec<MixGroup> = runs.iter().map(|r| r.0).collect();
-                seen.sort();
-                seen.dedup();
-                for g in seen {
+                let own: HashSet<MixGroup> = runs.iter().map(|r| r.0).collect();
+                let any: HashSet<MixGroup> = own.iter().map(|g| g.any()).collect();
+                for &g in own.union(&any) {
                     *counts.entry(g).or_default() += 1;
                 }
+                narrow.extend(own);
                 (key, runs.into_iter().map(|(g, n, _)| (g, n)).collect())
             })
             .collect();
-        let mut groups: Vec<(MixGroup, usize)> = counts.into_iter().collect();
-        groups.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let several = |g: MixGroup| narrow.iter().filter(|n| g.holds(**n)).count() > 1;
+        let mut groups: Vec<(MixGroup, usize)> = counts.into_iter().filter(|&(g, _)| narrow.contains(&g) || several(g)).collect();
+        groups.sort_by_cached_key(|&(g, n)| (several(g), Reverse(n), g.degree, g.sections, g.continuity.map(|c| (c.geometric, Reverse(c.order)))));
         Index { stamp: projects.stamp, groups, fits }
     }
 
     /// The fits of `airfoil` in `group`, newest first.
     fn fits_of(&self, airfoil: AirfoilKey, group: MixGroup) -> impl Iterator<Item = u32> + '_ {
-        self.fits.get(&airfoil).into_iter().flatten().filter(move |(g, _)| *g == group).map(|(_, n)| *n)
+        self.fits.get(&airfoil).into_iter().flatten().filter(move |(g, _)| group.holds(*g)).map(|(_, n)| *n)
+    }
+
+    /// `group` where the project has it, else the first of its groups whose
+    /// fits mix with that one's.
+    fn listed(&self, group: MixGroup) -> Option<MixGroup> {
+        let find = |of: &dyn Fn(MixGroup) -> bool| self.groups.iter().map(|(g, _)| *g).find(|g| of(*g));
+        find(&|g| g == group).or_else(|| find(&|g| g.any() == group.any()))
     }
 }
 
@@ -646,16 +660,26 @@ impl Mix {
     }
 
     /// The group mixed: the one the user chose while the project has fits
-    /// of it, else the one with the most airfoils.
+    /// of it, else one of its degree and sections, else the one with the
+    /// most airfoils.
     pub fn group_mixed(&self, projects: &Projects) -> Option<MixGroup> {
         let index = self.indexed(projects)?;
-        self.group.filter(|g| index.groups.iter().any(|(h, _)| h == g)).or(index.groups.first().map(|(g, _)| *g))
+        self.group.and_then(|g| index.listed(g)).or(index.groups.first().map(|(g, _)| *g))
     }
 
     /// The fits of `airfoil` in the group mixed, newest first.
     pub fn fits_of(&self, projects: &Projects, airfoil: AirfoilKey) -> Vec<u32> {
         match (self.indexed(projects), self.group_mixed(projects)) {
             (Some(index), Some(group)) => index.fits_of(airfoil, group).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// The fits of `airfoil` that mix with those of the group mixed,
+    /// whatever their continuity, newest first.
+    pub fn mixable(&self, projects: &Projects, airfoil: AirfoilKey) -> Vec<u32> {
+        match (self.indexed(projects), self.group_mixed(projects)) {
+            (Some(index), Some(group)) => index.fits_of(airfoil, group.any()).collect(),
             _ => vec![],
         }
     }
@@ -1170,7 +1194,7 @@ impl Mix {
         self.empty();
         let missing = |s: &MixSource| Chosen { airfoil: NO_AIRFOIL, name: s.name.clone(), run: None, weight: s.weight, locked: s.locked, source: Some(s.clone()) };
         self.missing = sources.iter().map(missing).collect();
-        self.group = Some(MixGroup::of(&run.result));
+        self.group = projects.file.as_ref().map(|file| MixGroup::of_sources(file, &run));
         self.entry = Some(Entry { run: number, airfoil: run.airfoil });
         self.index = None;
         self.refresh(projects);
@@ -1268,7 +1292,7 @@ impl Mix {
             index.fits.get(key).into_iter().flatten().filter(|(_, n)| runs.is_empty() || runs.contains(n)).copied().collect()
         };
         let fits: Vec<Vec<(MixGroup, u32)>> = airfoils.iter().map(of).collect();
-        let count = |g: MixGroup| fits.iter().filter(|own| own.iter().any(|f| f.0 == g)).count();
+        let count = |g: MixGroup| fits.iter().filter(|own| own.iter().any(|f| g.holds(f.0))).count();
         let counts: Vec<(MixGroup, usize)> = index.groups.iter().map(|&(g, _)| (g, count(g))).collect();
         let most = counts.iter().map(|c| c.1).max();
         // The first of them in the project's order.
@@ -1278,7 +1302,7 @@ impl Mix {
             .iter()
             .zip(&fits)
             .map(|((key, runs), own)| {
-                let run = own.iter().find(|f| !runs.is_empty() && Some(f.0) == group).map(|f| f.1);
+                let run = own.iter().find(|f| !runs.is_empty() && group.is_some_and(|g| g.holds(f.0))).map(|f| f.1);
                 Chosen { airfoil: *key, name: work.projects.airfoil_name(*key).to_string(), run, weight, locked: false, source: None }
             })
             .collect();
@@ -1793,11 +1817,11 @@ impl Mix {
         })
     }
 
-    /// The mix's own group: that of an entry's run, of a draft the group
-    /// mixed.
+    /// The mix's own group: that of an entry's sources, of a draft the
+    /// group mixed.
     fn own_group(&self, projects: &Projects) -> Option<MixGroup> {
-        let run = self.entry.and_then(|e| projects.run_arc(e.run));
-        run.map(|r| MixGroup::of(&r.result)).or_else(|| self.group_mixed(projects))
+        let stored = || Some(MixGroup::of_sources(projects.file.as_ref()?, projects.run(self.entry?.run)?));
+        stored().and_then(|g| self.indexed(projects)?.listed(g)).or_else(|| self.group_mixed(projects))
     }
 
     /// The locks of the airfoils mixed that the lock rule counts, in their
@@ -1834,11 +1858,18 @@ impl Mix {
         true
     }
 
-    /// Mixes fit `run` of each chosen airfoil `i` of `fits`.
+    /// Mixes fit `run` of each chosen airfoil `i` of `fits`: where one is
+    /// not of the group mixed, the group is then the narrowest that holds
+    /// all fits mixed.
     pub fn set_runs(&mut self, work: &mut Work, fits: &[(usize, u32)]) {
         let differs = |&&(i, run): &&(usize, u32)| self.chosen.get(i).is_some_and(|c| c.run != Some(run));
         let Some(&(first, _)) = fits.iter().find(differs) else { return };
+        let mut mixed: BTreeMap<usize, u32> = self.active(work.projects).into_iter().collect();
+        mixed.extend(fits.iter().copied());
+        let all = MixGroup::holding(mixed.values().filter_map(|&n| work.projects.run(n)).map(MixGroup::of));
+        let group = self.group_mixed(work.projects).filter(|g| all.is_some_and(|all| g.holds(all))).or(all);
         self.change(work, Changed::Fit(self.chosen[first].airfoil), |mix, _| {
+            mix.group = group;
             for &(i, run) in fits {
                 if let Some(c) = mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
                     c.run = Some(run);
@@ -1914,7 +1945,7 @@ mod tests {
                 let airfoil = held.unwrap_or_else(|| file.add_airfoil(outline));
                 let number = file.next_run;
                 let origin = spline_airfoil_designer::project::Origin::Fit { options: OptimizationConfig::default(), history: vec![] };
-                file.runs.push(Arc::new(Run { number, airfoil, origin, ..run }));
+                file.runs.push(Arc::new(Run { number, airfoil, origin, spline_config: config, ..run }));
                 file.next_run += 1;
             }
         }
@@ -2048,13 +2079,68 @@ mod tests {
         assert_eq!((stored(work.projects, first.run), stored(work.projects, second.run)), (vec![0.5, 0.5], vec![0.7, 0.3]));
     }
 
+    /// The C3 and the G3 fits of two sections are groups of their own, and
+    /// after them that of both. Each mixes its own fits; a stored mix opens
+    /// in the group of its fits, though the curve of one of G3 fits is
+    /// joined with G0; and a fit of another continuity picked widens the
+    /// group to that of any. A group whose fits are gone gives way to
+    /// another of its degree and sections.
+    #[test]
+    fn each_continuity_is_a_group_of_its_own() {
+        let mut projects = project(&["2412", "0012"], &[3, 5, 5]);
+        // Runs 1 to 3 are the first airfoil's, 4 to 6 the second's: of
+        // degree 5 the first G3, the second C3, which is newer.
+        let set = |projects: &mut Projects, number: u32, continuity| {
+            let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+            Arc::make_mut(run).spline_config.continuity = continuity;
+            projects.touch();
+        };
+        for (number, continuity) in [(2, Junction::G3), (3, Junction::C3), (5, Junction::G3), (6, Junction::C3)] {
+            set(&mut projects, number, continuity);
+        }
+        let group = |degree, continuity| MixGroup { degree, sections: 2, continuity };
+        let (c3, g3, any) = (group(5, Some(Junction::C3)), group(5, Some(Junction::G3)), group(5, None));
+        let mut mix = Mix::default();
+        mix.refresh(&projects);
+        // (Of degree 3 there is one continuity: no group of any.)
+        assert_eq!(mix.groups(&projects), [(group(3, Some(Junction::G2)), 2), (c3, 2), (g3, 2), (any, 2)]);
+        let words = |g| group_words("mixing-group", g, &[]);
+        assert_eq!([c3, g3, any].map(words), ["Degree 5, 2 sections, C3", "Degree 5, 2 sections, G3", "Degree 5, 2 sections, any"]);
+        assert_eq!(words(MixGroup { sections: 1, ..any }), "Degree 5, 1 section");
+
+        let mut work = Work::new(&mut projects, vec![]);
+        mix.set_group(&mut work, g3);
+        for key in keys(work.projects) {
+            assert!(mix.choose(&mut work, key));
+        }
+        assert_eq!(mix.active(work.projects), [(0, 2), (1, 5)]);
+        let stored = mix.entry.unwrap().run;
+        mix.set_group(&mut work, c3);
+        assert_eq!(mix.active(work.projects), [(0, 3), (1, 6)]);
+        mix.begin(&mut work);
+        mix.open(&mut work, stored);
+        assert_eq!((mix.group_mixed(work.projects), mix.active(work.projects)), (Some(g3), vec![(0, 2), (1, 5)]));
+        mix.set_runs(&mut work, &[(0, 3)]);
+        assert_eq!((mix.group_mixed(work.projects), mix.active(work.projects)), (Some(any), vec![(0, 3), (1, 5)]));
+        mix.begin(&mut work);
+        mix.open(&mut work, stored);
+        assert_eq!((mix.group_mixed(work.projects), mix.active(work.projects)), (Some(any), vec![(0, 3), (1, 5)]));
+        mix.set_runs(&mut work, &[(0, 2)]);
+        mix.set_group(&mut work, g3);
+
+        set(&mut projects, 2, Junction::C3);
+        set(&mut projects, 5, Junction::C3);
+        mix.refresh(&projects);
+        assert_eq!(mix.group_mixed(&projects), Some(c3));
+    }
+
     /// A new mix of several airfoils is of the group the most of them have a
     /// fit of, of an airfoil with runs to choose from those alone counting.
     #[test]
     fn a_new_mix_is_of_the_group_the_most_have() {
         let mut projects = project(&["2412", "0012", "4415"], &[3, 4]);
         let keys = keys(&projects);
-        let group = |degree| Some(MixGroup { degree, sections: 2 });
+        let group = |degree| Some(MixGroup { degree, sections: 2, continuity: Some(Junction::G2) });
         // Runs 2 and 4 are the fits of degree 4 of the first two.
         for (runs, degree, fits) in [([vec![], vec![], vec![]], 3, [1, 3, 5]), ([vec![2], vec![4], vec![]], 4, [2, 4, 6])] {
             let mut mix = Mix::default();

@@ -221,18 +221,20 @@ impl SplineConfig {
         self.num_control_points.max(self.minimum_control_points()) > self.degree + 1
     }
 
-    /// The continuity set, as its label: `G3`, or `C3` where it is
-    /// parametric; of junctions set one by one, which take nothing from it,
-    /// theirs: `C2` where all have it, else each its own (`C3, C0, C3`).
-    /// What a fit joins them with is of its method too:
-    /// [`crate::optimize::continuity_set`].
-    pub fn continuity_set(&self) -> String {
+    /// The one continuity set for every junction; none where those set one
+    /// by one, which take nothing from [`Self::continuity`], differ.
+    pub fn one_continuity(&self) -> Option<Junction> {
         let listed = &self.junction_continuity;
-        match listed.first() {
-            Some(one) if listed.iter().all(|s| s == one) => one.to_string(),
-            Some(_) => junctions_text(listed, ", "),
-            None => self.continuity.to_string(),
-        }
+        let first = listed.first().copied().unwrap_or(self.continuity);
+        listed.iter().all(|s| *s == first).then_some(first)
+    }
+
+    /// The continuity set, as its label: `G3`, or `C3` where it is
+    /// parametric, the one of every junction ([`Self::one_continuity`]),
+    /// else each its own (`C3, C0, C3`). What a fit joins them with is of
+    /// its method too: [`crate::optimize::continuity_set`].
+    pub fn continuity_set(&self) -> String {
+        self.one_continuity().map_or_else(|| junctions_text(&self.junction_continuity, ", "), |one| one.to_string())
     }
 }
 

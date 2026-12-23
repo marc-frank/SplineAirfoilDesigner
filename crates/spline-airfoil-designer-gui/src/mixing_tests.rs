@@ -63,6 +63,13 @@ pub(crate) fn three_mixed() -> Harness<'static, App> {
     h
 }
 
+/// The newest fit of each of the three airfoils of [`three_mixed`] that
+/// mixes with the others, whatever its continuity.
+fn newest_mixable(h: &Harness<'static, App>) -> Vec<(usize, u32)> {
+    let app = h.state();
+    (0..3).map(|i| (i, app.mix.mixable(&app.projects, app.mix.chosen[i].airfoil)[0])).collect()
+}
+
 /// How many allocations a frame makes, with nothing left to settle.
 fn frame_allocations(h: &mut Harness<'static, App>) -> usize {
     h.run_steps(30);
@@ -88,7 +95,7 @@ fn a_frame_does_not_grow_with_the_fits_of_an_airfoil() {
     }
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    let rough: Vec<(usize, u32)> = (0..3).map(|i| (i, h.state().fit_items(i)[0].0)).collect();
+    let rough = newest_mixable(&h);
     // Only rough fits left, so all are looked at for a smooth one.
     let app = h.state_mut();
     app.set_mix_runs(&rough);
@@ -243,7 +250,7 @@ fn choosing_airfoils_through_the_add_list() {
     // The newest fit of 2412 (12 control points) is the one mixed.
     let newest = app.projects.runs().iter().filter(|r| r.airfoil == keys[0]).max_by_key(|r| r.number).unwrap().number;
     assert_eq!(app.mix_fit(1), Some(newest));
-    assert_eq!(app.mix_state_line(), format!("2 airfoils, degree {}, {} sections", group.degree, group.sections));
+    assert_eq!(app.mix_state_line(), format!("2 airfoils, degree {}, {} sections, C3", group.degree, group.sections));
     // Esc closes the list.
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
@@ -314,7 +321,7 @@ fn the_missing_fit_notice_and_remove_them() {
     }
     h.run_steps(3);
     let g = h.state().mix_group().unwrap();
-    let said = format!("1 of 3 airfoils has no fit with degree {} and {} sections: naca4415", g.degree, g.sections);
+    let said = format!("1 of 3 airfoils has no fit with degree {} and {} sections joined with C3: naca4415", g.degree, g.sections);
     assert!(h.query_by_label_contains(&said).is_some(), "the notice");
     assert_eq!(h.state().mix_active().len(), 2, "4415 is left out");
     assert!((mixed_sum(h.state()) - 1.0).abs() < 1e-12);
@@ -451,7 +458,7 @@ fn two_airfoils_are_a_mix_in_the_project() {
     h.state_mut().choose_airfoil(keys[0]);
     h.run_steps(2);
     let g = h.state().mix_group().unwrap();
-    let why = format!("Choose two airfoils or more with a fit of degree {} and {} sections: their mix is in the project at once", g.degree, g.sections);
+    let why = format!("Choose two airfoils or more with a fit of degree {} and {} sections joined with C3: their mix is in the project at once", g.degree, g.sections);
     assert_eq!(h.state_mut().mix_why_not(), Some(why.clone()));
     assert!(h.query_by_label(&why).is_some(), "the column says what is missing");
     assert_eq!(holds(h.state()), before);
@@ -1729,7 +1736,7 @@ pub(crate) fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(Stri
     out
 }
 
-/// The Spline dropdown says the group's degree and sections whole, at the
+/// The Spline dropdown says the group's degree, sections and continuity whole, at the
 /// column's default and least width, in both languages and at any zoom;
 /// its list says with each group, at the right, how many airfoils have a
 /// fit of it, cut nowhere and named whole for a screen reader.
@@ -1745,8 +1752,8 @@ fn the_spline_dropdown_is_not_cut() {
     h.state_mut().set_mode(Mode::Mixing);
     // A node's place in points, as the shapes are, at any zoom.
     let place = |h: &Harness<'static, App>, label: &str| rect_of(h, label) / h.ctx.pixels_per_point();
-    let english = ("Spline group", "Degree 5, 2 sections", [("Degree 5, 2 sections", "4 airfoils"), ("Degree 4, 2 sections", "1 airfoil")]);
-    let german = ("Splinegruppe", "Grad 5, 2 Abschnitte", [("Grad 5, 2 Abschnitte", "4 Profile"), ("Grad 4, 2 Abschnitte", "1 Profil")]);
+    let english = ("Spline group", "Degree 5, 2 sections, C3", [("Degree 5, 2 sections, C3", "4 airfoils"), ("Degree 4, 2 sections, C3", "1 airfoil")]);
+    let german = ("Splinegruppe", "Grad 5, 2 Abschnitte, C3", [("Grad 5, 2 Abschnitte, C3", "4 Profile"), ("Grad 4, 2 Abschnitte, C3", "1 Profil")]);
     for (language, (name, closed, items)) in [(Language::English, english), (Language::German, german)] {
         h.state_mut().set_language(language);
         for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
@@ -1788,12 +1795,12 @@ fn the_spline_dropdown_is_not_cut() {
     h.run_steps(3);
     h.get_by_role_and_label(Role::ComboBox, "Spline group").click();
     h.run_steps(3);
-    let listed = |h: &Harness<'static, App>| h.query_by_label("Degree 5, 2 sections, 4 airfoils").is_some();
+    let listed = |h: &Harness<'static, App>| h.query_by_label("Degree 5, 2 sections, C3, 4 airfoils").is_some();
     assert!(listed(&h), "the list is open");
-    h.get_by_role_and_label(Role::Button, "Degree 4, 2 sections, 1 airfoil").click();
+    h.get_by_role_and_label(Role::Button, "Degree 4, 2 sections, C3, 1 airfoil").click();
     h.run_steps(3);
     assert_eq!(h.state().mix_group().map(|g| (g.degree, g.sections)), Some((4, 2)));
-    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Spline group").accesskit_node().value().as_deref(), Some("Degree 4, 2 sections"));
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Spline group").accesskit_node().value().as_deref(), Some("Degree 4, 2 sections, C3"));
     assert!(!listed(&h), "the list is closed");
 }
 
@@ -1816,7 +1823,10 @@ fn every_group_fits_the_spline_dropdown() {
                     let mut said = vec![i18n::t("mixing-group-none")];
                     for degree in [1, 9, 10, 88] {
                         for sections in [1, 2, 10, 88] {
-                            said.push(i18n::tf("mixing-group", &[("degree", degree.into()), ("sections", sections.into())]));
+                            for continuity in [None, Some(Junction::C3), Some(Junction::G3)] {
+                                let group = spline_airfoil_designer::mixing::MixGroup { degree, sections, continuity };
+                                said.push(crate::mix::group_words("mixing-group", group, &[]));
+                            }
                         }
                     }
                     for text in &said {
@@ -3289,7 +3299,7 @@ fn mix_selected_airfoils_from_the_log() {
     assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
     // The two that are, not the three selected (review finding 619).
     let g = app.mix_group().unwrap();
-    assert_eq!(app.status, format!("Mixing 2 airfoils; 1 has no fit with degree {} and {} sections", g.degree, g.sections));
+    assert_eq!(app.status, format!("Mixing 2 airfoils; 1 has no fit with degree {} and {} sections joined with C3", g.degree, g.sections));
     // Only an unfitted airfoil selected: nothing to mix.
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();
@@ -3355,7 +3365,7 @@ fn mixing_many_selected_airfoils() {
     assert_eq!(app.mix_active().len(), codes.len() - unfitted.len());
     assert!(app.mix_active().iter().all(|(i, _)| !unfitted.contains(&chosen[*i])));
     let g = app.mix_group().unwrap();
-    assert_eq!(app.status, format!("Mixing 12 airfoils; 3 have no fit with degree {} and {} sections", g.degree, g.sections));
+    assert_eq!(app.status, format!("Mixing 12 airfoils; 3 have no fit with degree {} and {} sections joined with C3", g.degree, g.sections));
 }
 
 /// In Mixing, Save fitted airfoil, Save spline and Export CAD write the
@@ -4181,9 +4191,12 @@ fn the_column_says_the_mix_s_continuity() {
     h.run_steps(3);
     assert_eq!(continuity(&mut h), [Junction::C3], "the mix as it was");
     assert_eq!(stored(&mut h).0, number);
-    let newest: Vec<(usize, u32)> = (0..3).map(|i| (i, h.state().fit_items(i)[0].0)).collect();
+    let c3 = h.state().mix_group().unwrap();
+    let g3 = spline_airfoil_designer::mixing::MixGroup { continuity: Some(Junction::G3), ..c3 };
+    let newest = newest_mixable(&h);
     h.state_mut().set_mix_runs(&newest);
     h.run_steps(3);
+    assert_eq!(h.state().mix_group(), Some(g3), "the group of the fits mixed");
     assert_eq!(continuity(&mut h), [Junction::G0]);
     assert!(says(&h, "G0"));
     let (raw, shown) = jumps(&mut h);
@@ -4196,6 +4209,7 @@ fn the_column_says_the_mix_s_continuity() {
     h.run_steps(3);
     assert_eq!(continuity(&mut h), [Junction::C3]);
     assert!(h.query_by_label_contains("not joined with C3").is_none());
+    assert_eq!(h.state().mix_group(), Some(c3), "in their group again");
     assert_eq!(stored(&mut h).0, number);
 }
 
@@ -7098,7 +7112,11 @@ fn a_smooth_fit_made_of_the_mix_is_not_offered() {
     let rough = h.state().shown_run().unwrap();
     h.state_mut().set_mode(Mode::Mixing);
     let other = another(&mut h, &[keys[0], made_key]);
+    h.state_mut().set_mix_runs(&[(1, rough)]);
+    assert_eq!(stored(&mut h).0, other);
     h.state_mut().adjust_mix(first);
+    let any = h.state().mix_group().unwrap().any();
+    h.state_mut().set_mix_group(any);
     assert!(h.state_mut().choose_airfoil(made_key));
     assert_eq!(stored(&mut h).0, first);
     assert_eq!(h.state().mix_fit(2), Some(rough));

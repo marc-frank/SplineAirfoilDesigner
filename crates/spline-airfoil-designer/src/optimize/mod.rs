@@ -411,15 +411,22 @@ pub fn fitted_junctions(config: &SplineConfig, options: &OptimizationConfig, sea
     }
 }
 
-/// The continuity set for a fit with these settings, as its label, corners
-/// aside: [`SplineConfig::continuity_set`], and of Direct LSQ, which joins
-/// every junction parametrically with the one order set, `C{order}`
-/// whatever type or list the settings hold.
-pub fn continuity_set(config: &SplineConfig, options: &OptimizationConfig) -> String {
+/// The one continuity a fit with these settings joins every junction with,
+/// corners aside: [`SplineConfig::one_continuity`], and of Direct LSQ,
+/// which joins every junction parametrically with the one order set,
+/// `C{order}` whatever type or list the settings hold.
+pub fn one_continuity(config: &SplineConfig, options: &OptimizationConfig) -> Option<Junction> {
     match options.optimizer {
-        OptimizerType::VarPro => config.continuity_set(),
-        OptimizerType::DirectLsq => Junction { geometric: false, ..config.continuity }.to_string(),
+        OptimizerType::VarPro => config.one_continuity(),
+        OptimizerType::DirectLsq => Some(Junction { geometric: false, ..config.continuity }),
     }
+}
+
+/// The continuity set for a fit with these settings, as its label, corners
+/// aside: [`one_continuity`], else each junction's own
+/// ([`SplineConfig::continuity_set`]).
+pub fn continuity_set(config: &SplineConfig, options: &OptimizationConfig) -> String {
+    one_continuity(config, options).map_or_else(|| config.continuity_set(), |one| one.to_string())
 }
 
 /// The most control points of a fit, those of all its sections together. The

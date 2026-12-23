@@ -369,10 +369,7 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| {
-            let config = &r.spline_config;
-            Cell::Text(r.options().map_or_else(|| config.continuity_set(), |o| crate::optimize::continuity_set(config, o)))
-        },
+        value: |r, _| Cell::Text(r.continuity_set()),
         applies: junctions,
     },
     Column {
