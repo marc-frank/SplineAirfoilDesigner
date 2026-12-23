@@ -319,9 +319,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   there, its channels sharing the height down to the axis row (with no
   rule).
   The flat chevron at the legend strip's right end folds it, down, "Hide
-  the trace", and unfolds it, up, "Show the trace" (`sheet::HIDE_TRACE`,
-  `SHOW_TRACE`): folded, it is neither drawn nor a tab, its room is the
-  profile's, the log keeps its height, F6 and Z skip it, and View > Trace
+  the trace", and unfolds it, up, "Show the trace": folded, it is
+  neither drawn nor a tab, its room is the profile's, the log keeps its height, F6 and Z skip it, and View > Trace
   keeps its channels; remembered (`panels/trace_folded`). A channel turned
   on in View > Trace unfolds it.
   View > Trace turns Deviation and Curvature on and off; with neither the

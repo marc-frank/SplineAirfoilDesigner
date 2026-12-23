@@ -36,10 +36,6 @@ pub(crate) use shown::Show;
 /// The browser version (packaging/web): no Exit.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
-/// File > Save splines of the selected runs.
-#[cfg(test)]
-pub(crate) const SAVE_SPLINES: &str = "Save splines of the selected runs...";
-
 /// Whether files and folders can be kept and written back: always on the
 /// desktop, in Chrome and Edge in the browser (recent files, folders).
 fn keeps_files() -> bool {
@@ -1660,22 +1656,6 @@ impl App {
     }
 
 }
-
-// The reasons and tips below in English, as the tests name them; the
-// functions after them say them in the active language.
-
-/// Why a menu item is not available while a fit runs ([`busy`]).
-#[cfg(test)]
-pub(crate) const BUSY: &str = "Cancel the fit first (Esc)";
-/// Why Restore default settings is not available where it has nothing to do.
-#[cfg(test)]
-pub(crate) const AT_DEFAULTS: &str = "These fields hold the default settings";
-/// What Restore default settings does ([`restore_defaults_tip`]).
-#[cfg(test)]
-pub(crate) const RESTORE_DEFAULTS_TIP: &str = "Set every fit setting to its default (Ctrl+Z takes it back)";
-/// Why an item on the project is not, without one ([`no_project`]).
-#[cfg(test)]
-pub(crate) const NO_PROJECT: &str = "No project yet: open an airfoil first (Ctrl+O)";
 
 /// Why a menu item is not available while a fit runs.
 pub(crate) fn busy() -> &'static str {

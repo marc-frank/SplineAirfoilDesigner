@@ -1176,7 +1176,7 @@ fn the_side_names_stand_clear_of_the_tick_labels() {
     let axis = h.state().trace.drawn.axis.expect("the axis row");
     let ink = |t: &egui::epaint::TextShape| t.galley.mesh_bounds.translate(t.pos.to_vec2());
     let row = painted_text_shapes(&h).filter(|t| axis.contains(text_rect(t).center()));
-    let (names, ticks): (Vec<_>, Vec<_>) = row.partition(|t| crate::trace::SIDE_NAMES.contains(&t.galley.text()));
+    let (names, ticks): (Vec<_>, Vec<_>) = row.partition(|t| crate::trace::side_names().contains(&t.galley.text()));
     assert!(names.len() == 3 && ticks.len() > 5, "{} {}", names.len(), ticks.len());
     let ticks = ticks.iter().map(|t| ink(t).bottom()).fold(0.0, f32::max);
     for name in names {

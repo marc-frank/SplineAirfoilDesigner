@@ -491,7 +491,7 @@ fn enter_shows_the_pinned_point_on_the_profile() {
     assert!(h.ctx.memory(|m| m.has_focus(trace)), "the trace keeps the keys");
     let area = h.state().trace.drawn.channels[0].2;
     crate::test_support::right_click_at(&mut h, area.center());
-    let item = h.get_by_label(crate::trace::SHOW_ON_PROFILE).rect();
+    let item = h.get_by_label(crate::i18n::s("plots-trace-show-on-profile")).rect();
     assert!(leaves(&h.output().shapes).iter().any(|(s, _)| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Enter" && item.contains(t.pos))), "the entry says its key");
     assert!(crate::keys::matching("pinned point").iter().any(|(_, keys)| keys.iter().any(|(_, key)| *key == "Enter")));
 }

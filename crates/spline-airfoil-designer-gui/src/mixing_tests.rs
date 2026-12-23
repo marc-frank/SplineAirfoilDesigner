@@ -4757,7 +4757,7 @@ fn a_stored_mix_says_nothing_of_a_solver() {
 fn a_stored_mix_is_not_said_to_be_fitted() {
     use crate::dialogs::Dialog;
     use crate::i18n::{Locale, ThreadLocale};
-    use crate::report::{REVERT_TIP, SHOWN_ON_CURVE};
+    let shown_on_curve = crate::i18n::tf("plots-shown-aligned", &[("to", "curve".into())]);
     use spline_airfoil_designer::project::AlignTo;
     let mut h = three_mixed();
     let mixed = h.state().mix_name();
@@ -4791,8 +4791,8 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         h.state_mut().store.set_bool("report/open/Junctions", false);
         h.run_steps(3);
         // One text for both where it is true of both.
-        assert!(says(&h, SHOWN_ON_CURVE) && h.query_by_role_and_label(Role::Button, "Revert").is_some());
-        assert_eq!(crate::report::NoticeAction::Revert.tooltip(), Some(REVERT_TIP));
+        assert!(says(&h, &shown_on_curve) && h.query_by_role_and_label(Role::Button, "Revert").is_some());
+        assert_eq!(crate::report::NoticeAction::Revert.tooltip(), Some(crate::i18n::s("report-revert-tip")));
         assert!(head(&h, if mix { "1 junction, C3" } else { "1 junction, fitted C3" }));
         if mix {
             shot(&mut h, "mixing_stored_aligned_words");
@@ -5185,7 +5185,7 @@ fn a_stored_mix_shown_has_no_deviation() {
     // With the curvature off, the channel says why it is empty.
     h.state_mut().trace.set(Channel::Curvature, false);
     h.run_steps(3);
-    assert_eq!((channels(&h), &h.state().trace.drawn.messages[..]), (vec![Channel::Deviation], &[crate::trace::MIX.to_string()][..]));
+    assert_eq!((channels(&h), &h.state().trace.drawn.messages[..]), (vec![Channel::Deviation], &[crate::i18n::s("plots-trace-mix").to_string()][..]));
     assert_eq!((h.state().trace.drawn.stems, h.state().trace.drawn.bands), (0, 0));
     assert!(h.state().trace.drawn.junctions.is_empty(), "no junction's line through the words");
     shot(&mut h, "mixing_stored_fitting_deviation_only");
@@ -5437,16 +5437,16 @@ fn the_trace_shows_the_mix() {
     h.run_steps(3);
     assert_eq!(h.state().mix_view.trace.drawn.compared.len(), 0);
     // Folded with Fitting's.
-    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-hide-trace")).click();
     h.run_steps(3);
     assert!(h.state().trace_folded && h.state().regions.trace.is_none() && h.state().mix_view.trace.drawn.id.is_none());
-    h.get_by_label(crate::sheet::SHOW_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-show-trace")).click();
     h.run_steps(3);
     assert_eq!(h.state().regions.trace, Some(trace));
     // With the deviation alone there is nothing to show of a mix.
     h.state_mut().trace.set(Channel::Curvature, false);
     h.run_steps(3);
-    assert!(h.state().regions.trace.is_none() && h.query_by_label(crate::sheet::HIDE_TRACE).is_none());
+    assert!(h.state().regions.trace.is_none() && h.query_by_label(crate::i18n::s("window-hide-trace")).is_none());
 }
 
 /// While a weight is dragged the trace keeps the shape it measured for up
