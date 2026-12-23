@@ -2947,7 +2947,8 @@ mod tests {
             assert_eq!(flat, said.contains("no thickness"), "{said}");
         }
         assert_eq!(decode("2412"), "NACA 2412: 2% camber at 40% chord, 12% thick.");
-        assert_eq!(decode("241"), "Type four digits: the camber, its position and the thickness.");
+        assert_eq!(decode("4012"), "NACA 4012: symmetric, 12% thick. Camber of 4% needs a second digit of 1 to 9.");
+        assert_eq!(decode("241"), "The digits are the camber, its position and the thickness.");
     }
 
     /// The New NACA airfoil dialog's profile is as thick as the section is:
