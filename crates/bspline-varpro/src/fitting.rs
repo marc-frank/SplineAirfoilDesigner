@@ -693,4 +693,41 @@ mod tests {
             assert_eq!(at(exponent).unwrap_err().to_string(), "Parameterization exponent must be finite and nonnegative.");
         }
     }
+
+    /// A fit its observer stops at the k-th evaluation is the fit with a
+    /// budget of k evaluations, which ends at the last step taken: the state
+    /// of lowest cost so far, not the last one tried, with uniform and with
+    /// free knots.
+    #[test]
+    fn a_stopped_fit_is_the_best_of_its_evaluations() {
+        /// Stops at evaluation `at`; the parameters tried last.
+        struct StopAt {
+            at: usize,
+            seen: usize,
+            last: Vec<f64>,
+        }
+        impl Observer for StopAt {
+            fn step(&mut self, progress: &Progress) -> bool {
+                self.seen += 1;
+                self.last = progress.parameters.to_vec();
+                self.seen == self.at
+            }
+        }
+        let sections = naca2412_in_two();
+        for knot_placement in [KnotPlacement::Uniform, KnotPlacement::Free] {
+            let options = |max_nfev| FitOptions { chain: g3(), knot_placement, max_nfev, ..Default::default() };
+            let mut worse = 0;
+            for at in 1..=12 {
+                let mut stop = StopAt { at, seen: 0, last: vec![] };
+                let stopped = fit(&sections, &[10, 10], 5, &options(None), &mut stop).unwrap();
+                let budget = fit(&sections, &[10, 10], 5, &options(Some(at)), &mut crate::Silent).unwrap();
+                assert_eq!((stopped.stopped, stopped.success, stopped.message.as_str(), stopped.nfev), (true, false, crate::STOPPED, at));
+                assert!(!budget.stopped && budget.nfev == at);
+                assert_eq!((&stopped.control_points, &stopped.parameters), (&budget.control_points, &budget.parameters), "{knot_placement:?}, {at}");
+                assert_eq!((&stopped.knots, &stopped.theta), (&budget.knots, &budget.theta), "{knot_placement:?}, {at}");
+                worse += usize::from(stopped.parameters != stop.last);
+            }
+            assert!(worse > 0, "{knot_placement:?}: every step tried was taken");
+        }
+    }
 }
