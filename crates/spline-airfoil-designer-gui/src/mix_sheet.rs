@@ -63,10 +63,8 @@ fn chart_id() -> egui::Id {
 
 impl App {
     /// Starts a frame of the Mixing view: the mix brought up to date with
-    /// the project, and this frame's changes and pointer not yet seen.
+    /// the project, and this frame's pointer not yet seen.
     pub fn begin_mix_frame(&mut self) {
-        self.mix.changed = false;
-        self.mix.gesture = Default::default();
         self.mix.hover_now = None;
         self.refresh_mix();
         self.store_draft();
@@ -284,9 +282,6 @@ impl App {
             self.mix_step_taken();
         }
         self.mix.dragging = r.dragging;
-        self.mix.gesture.started |= r.drag_started;
-        self.mix.gesture.ongoing |= r.dragging;
-        self.mix.gesture.ended |= r.drag_stopped;
         if let Some(k) = r.hovered {
             self.mix.hover_now = Some(active[k].0);
         }
