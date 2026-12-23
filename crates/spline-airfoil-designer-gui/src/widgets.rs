@@ -2435,6 +2435,17 @@ fn paint_dim_dropdown(ui: &Ui, p: &Palette, state: State, rect: egui::Rect, valu
     glyph.paint(ui.painter(), chevron, size::GLYPH, p.disabled);
 }
 
+/// `text` as a label cut short where it has no room. On hover `tip`, under
+/// the whole text where it was cut, in one ordinary tooltip: the toolkit's
+/// own for a cut label has the label's font.
+pub fn cut_label(ui: &mut Ui, text: RichText, tip: &str) -> Response {
+    let whole = text.text().to_string();
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), ui.available_width(), egui::TextStyle::Body);
+    let said = [if galley.elided { whole.as_str() } else { "" }, tip].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+    let label = ui.add(egui::Label::new(galley).show_tooltip_when_elided(false));
+    if said.is_empty() { label } else { label.on_hover_text(said) }
+}
+
 /// `text` cut with an ellipsis to `room` wide in `font`; whole where it
 /// fits.
 pub fn elided(ui: &Ui, text: &str, font: &FontId, room: f32) -> String {

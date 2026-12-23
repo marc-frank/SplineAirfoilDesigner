@@ -1573,7 +1573,7 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         }
     }
     if !c.title.is_empty() {
-        ui.add(egui::Label::new(RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
+        widgets::cut_label(ui, RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink), "");
     }
     for line in &c.sub {
         ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());

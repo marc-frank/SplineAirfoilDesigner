@@ -4370,7 +4370,8 @@ fn elided_in(h: &Harness<'static, App>, rect: egui::Rect, text: &str) -> bool {
 
 /// A mix's name longer than the Name field or the title is whole on hover,
 /// typed or blended (the field's hint, which ends in an ellipsis), the
-/// field's explanation and the mix's composition under it; one that fits
+/// field's explanation under it in a tooltip of its own and the mix's
+/// composition under it in the title's one tooltip; one that fits
 /// leaves the tooltips as they are. In both languages, at any zoom, at the
 /// column's least width, with spaces, underscores or no place to break.
 #[test]
@@ -4423,7 +4424,7 @@ fn a_long_mix_name_is_whole_on_hover() {
                 let title = rects_of(&h, name).into_iter().map(|r| r / h.ctx.pixels_per_point()).find(|r| bar.contains(r.center())).expect("the title");
                 assert!(elided_in(&h, title.expand(0.5), name), "{case}");
                 let composition = h.state().mix_composition().join(", ");
-                assert_eq!(tooltips_at(&mut h, title.left_center() + egui::vec2(20.0, 0.0)), [name.clone(), composition], "{case}");
+                assert_eq!(tooltips_at(&mut h, title.left_center() + egui::vec2(20.0, 0.0)), [format!("{name}\n{composition}")], "{case}");
                 if shown {
                     shot(&mut h, &format!("mix_name_title_{said}"));
                 }
@@ -5412,4 +5413,42 @@ fn the_mix_profile_names_its_junctions() {
     h.state_mut().show_in_project(number);
     h.run_steps(4);
     assert_eq!(texts(&h.state().main_plot), mixed);
+}
+
+/// A name in bold that is cut is whole in an ordinary tooltip, in the font
+/// of all others and only one, with what else it says under the name: the
+/// title row, the report's title and the settings' airfoil (review finding
+/// 385).
+#[test]
+fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
+    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<egui::FontId>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
+            egui::Shape::Text(t) if t.galley.text() == text => out.extend(t.galley.job.sections.iter().map(|s| s.format.font_id.clone())),
+            _ => {}
+        }
+    }
+    let mut h = harness();
+    let name = "Wing root of the long glider with a thick trailing edge ".repeat(4).trim_end().to_string();
+    let coordinates = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let outline = spline_airfoil_designer::geometry::Outline { coordinates, filename: name.clone(), name: name.clone(), precision: 6 };
+    assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)));
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let r = h.state().regions;
+    let places = [("the title row", r.title), ("the report", r.report.unwrap()), ("the settings", h.state().sidebar_rect)];
+    for (what, place) in places {
+        let (title, at) = texts_in(&h, place).into_iter().find(|(t, _)| t.starts_with("Wing root")).unwrap_or_else(|| panic!("no name in {what}"));
+        assert!(elided_in(&h, at.expand(0.5), &title), "{what}: cut");
+        let tips = tooltips_at(&mut h, at.left_center() + egui::vec2(20.0, 0.0));
+        assert!(tips.len() == 1 && tips[0].starts_with(&title), "{what}: {tips:?}");
+        // The tooltip is painted last, over the name.
+        let mut fonts = Vec::new();
+        h.output().shapes.iter().for_each(|s| walk(&s.shape, &tips[0], &mut fonts));
+        assert!(fonts.last() == Some(&egui::FontId::proportional(crate::theme::typeface::BASE)), "{what}: {fonts:?}");
+        h.input_mut().events.push(egui::Event::PointerGone);
+        h.run_steps(3);
+    }
 }

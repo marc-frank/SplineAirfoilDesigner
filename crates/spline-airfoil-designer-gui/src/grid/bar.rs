@@ -94,10 +94,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     let mut asked = BarAsked::default();
     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
     if show_name {
-        let name = ui.add(egui::Label::new(RichText::new(bar.name).font(name_font).color(p.ink)).truncate());
-        if let Some(tip) = bar.name_tip {
-            name.on_hover_text(tip);
-        }
+        widgets::cut_label(ui, RichText::new(bar.name).font(name_font).color(p.ink), &bar.name_tip.unwrap_or_default());
         ui.add_space(gap - size::CONTROL_GAP);
     }
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

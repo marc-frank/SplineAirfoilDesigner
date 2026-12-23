@@ -758,10 +758,7 @@ impl App {
         for (text, height) in lines {
             let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
             let at = Rect::from_x_y_ranges(row.label.left()..=row.control.right(), line.y_range());
-            let shown = ui.scope_builder(UiBuilder::new().max_rect(at).layout(Layout::left_to_right(Align::Center)), |ui| ui.add(egui::Label::new(text).truncate())).inner;
-            if !tip.is_empty() {
-                shown.on_hover_text(&tip);
-            }
+            ui.scope_builder(UiBuilder::new().max_rect(at).layout(Layout::left_to_right(Align::Center)), |ui| widgets::cut_label(ui, text, &tip));
         }
         ui.add_space(size::INSET);
     }
