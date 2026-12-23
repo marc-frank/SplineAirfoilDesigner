@@ -1526,18 +1526,22 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The sentence of a table without rows (`text`) in `rect`, and where
-    /// filters hide them (`clear`) the button that clears them. Whether it
-    /// was clicked.
+    /// filters hide them (`clear`) the button that clears them; each only
+    /// where it stands whole in `rect`, the sentence first. Whether the
+    /// button was clicked.
     pub fn empty_state(&mut self, ui: &mut Ui, p: &Palette, rect: Rect, text: &str, clear: bool) -> bool {
         if rect.height() < 1.0 || rect.width() < 1.0 {
             return false;
         }
-        let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
+        let lift = (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0;
+        let button = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(0.0, size::CONTROL_HEIGHT));
+        let clear = clear && button.bottom() <= rect.bottom();
+        let lift = if clear { lift } else { 0.0 };
         crate::plots::centred_hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil, size::INSET);
         if clear {
             let label = &i18n::unmarked("menu-clear-filters");
             let width = widgets::push_button_width(ui, label);
-            let at = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(width, size::CONTROL_HEIGHT));
+            let at = Rect::from_center_size(button.center(), egui::vec2(width, size::CONTROL_HEIGHT));
             let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Center)));
             button.set_clip_rect(rect.intersect(ui.clip_rect()));
             if widgets::push_button(&mut button, p, true, label).on_hover_text(crate::i18n::s("log-clear-filters-tip")).clicked() {

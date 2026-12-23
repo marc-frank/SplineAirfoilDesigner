@@ -2877,8 +2877,9 @@ impl Swatch {
 }
 
 /// `text` in the middle of `rect`, wrapped `margin` inside it, every line
-/// centred; cut at `clip`, and named for a screen reader (and the tests)
-/// where it is in view.
+/// centred, and named for a screen reader (and the tests) where it is in
+/// view. Nothing where its lines do not all stand in `clip`: no letters are
+/// cut through.
 pub fn centred_hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: Color32, margin: f32) {
     let painter = ui.painter_at(clip);
     let font = egui::FontId::proportional(typeface::BASE);
@@ -2886,6 +2887,9 @@ pub fn centred_hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: Color32,
     job.halign = egui::Align::Center;
     let galley = painter.layout_job(job);
     let at = Rect::from_center_size(rect.center(), galley.size());
+    if at.top() < clip.top() || at.bottom() > clip.bottom() {
+        return;
+    }
     // With centred lines the galley's x origin is its middle.
     painter.galley(at.center_top(), galley, color);
     let shown = at.intersect(painter.clip_rect());
