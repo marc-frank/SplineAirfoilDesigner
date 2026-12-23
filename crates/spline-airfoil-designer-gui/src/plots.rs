@@ -19,7 +19,7 @@ use spline_airfoil_designer::bspline_varpro::diagnostics::CurvatureProfile;
 use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::axes;
-use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Strokes, INSIDE, OUTSIDE};
+use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Quantity, Strokes, INSIDE, OUTSIDE};
 pub use crate::overlays::CombLaw;
 use spline_airfoil_designer::formatting::number;
 use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
@@ -1189,7 +1189,7 @@ fn xy(p: &Vec2) -> [f64; 2] {
 /// how many teeth a section has.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CombSettings {
-    pub quantity: usize,
+    pub quantity: Quantity,
     pub law: CombLaw,
     /// The automatic scale: the median tooth is 8 points on screen at any
     /// zoom. Off, `height` sets it.
@@ -1200,7 +1200,7 @@ pub struct CombSettings {
 
 impl Default for CombSettings {
     fn default() -> Self {
-        CombSettings { quantity: 0, law: CombLaw::Compressed, auto: true, height: 0.05, density: 250 }
+        CombSettings { quantity: Quantity::Curvature, law: CombLaw::Compressed, auto: true, height: 0.05, density: 250 }
     }
 }
 

@@ -495,7 +495,7 @@ impl App {
             knots: m.show_knots,
             extrema: m.show_extrema,
             comb: m.comb_on,
-            comb_quantity: m.comb.quantity,
+            comb_quantity: m.comb.quantity.order(),
             comb_linear: m.comb.law == crate::plots::CombLaw::Linear,
             comb_auto: m.comb.auto,
             comb_height: m.comb.height,
@@ -528,7 +528,7 @@ impl App {
         m.show_knots = s.bool("display/knots", d.knots);
         m.show_extrema = s.bool("display/extrema", d.extrema);
         m.comb_on = s.bool("display/comb", d.comb);
-        m.comb.quantity = (s.int("display/comb_quantity", d.comb_quantity as i64).max(0) as usize).min(crate::overlays::QUANTITIES.len() - 1);
+        m.comb.quantity = crate::overlays::Quantity::of_order(s.int("display/comb_quantity", d.comb_quantity as i64));
         // As their fields take them (dialogs::comb_toggle).
         let (heights, densities) = (crate::dialogs::COMB_HEIGHTS, crate::dialogs::COMB_DENSITIES);
         m.comb.law = if s.bool("display/comb_linear", d.comb_linear) { crate::plots::CombLaw::Linear } else { crate::plots::CombLaw::Compressed };

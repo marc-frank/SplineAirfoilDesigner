@@ -595,12 +595,13 @@ fn the_comb_settings_choose_the_quantity() {
     let arrow = rects_of(&h, "Curvature comb settings").into_iter().find(|r| h.state().regions.legend.contains(r.center())).unwrap();
     assert!(popover.bottom() <= arrow.top() + 0.5 && h.state().regions.profile.contains(popover.center()), "{popover:?} over {arrow:?}");
     assert!((popover.left() - arrow.left()).abs() < 0.5, "{popover:?} {arrow:?}");
-    for (i, quantity) in crate::overlays::QUANTITIES.iter().enumerate().skip(1).chain([(0, &crate::overlays::QUANTITIES[0])]) {
+    use crate::overlays::Quantity;
+    for quantity in [Quantity::Gradient, Quantity::Acceleration, Quantity::Jerk, Quantity::Curvature] {
         h.get_by_role_and_label(Role::ComboBox, "Quantity").click();
         h.run_steps(3);
-        h.get_all_by_label(*quantity).last().unwrap().click();
+        h.get_all_by_label(quantity.name()).last().unwrap().click();
         h.run_steps(3);
-        assert_eq!(h.state().main_plot.comb.quantity, i, "{quantity}");
+        assert_eq!(h.state().main_plot.comb.quantity, quantity);
         assert!(open(&h), "the settings stay open for the next choice");
     }
     shot(&mut h, "p_comb_quantity");
@@ -3059,7 +3060,7 @@ fn the_curvature_points_are_marked() {
 /// the comb drawn with each.
 #[test]
 fn acceleration_and_jerk_are_exact_beside_the_knots() {
-    use crate::overlays::{chain_orientation, comb_parameters, comb_values, shown_sign};
+    use crate::overlays::{chain_orientation, comb_parameters, comb_values, shown_sign, Quantity};
     use spline_airfoil_designer::bspline_varpro::basis::linspace;
     use spline_airfoil_designer::Vec2;
     let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
@@ -3088,14 +3089,14 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
         finish(&mut h);
         let curves = h.state().fit().unwrap().curves();
         assert_eq!((curves.len(), curves[0].degree, curves[0].control_points.len()), (2, degree, points));
-        let exact = |curve: &spline_airfoil_designer::BSpline, u: f64, quantity: usize| match quantity {
-            2 => acceleration(&curve.derivatives(u, 4)),
-            _ => curve.curvature_and_derivatives(u)[quantity],
+        let exact = |curve: &spline_airfoil_designer::BSpline, u: f64, quantity: Quantity| match quantity {
+            Quantity::Acceleration => acceleration(&curve.derivatives(u, 4)),
+            _ => curve.curvature_and_derivatives(u)[quantity.order()],
         };
         for (k, curve) in curves.iter().enumerate() {
             for n in [400, 786, 1572] {
                 let t = linspace(0.0, 1.0, n);
-                for quantity in [2, 3] {
+                for quantity in [Quantity::Acceleration, Quantity::Jerk] {
                     let shown = comb_values(curve, &t, quantity);
                     let right: Vec<f64> = t.iter().map(|&u| exact(curve, u, quantity)).collect();
                     let largest = right.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
@@ -3103,7 +3104,7 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
                     let i = (0..n).max_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap();
                     assert!(
                         off(i) <= 1e-9 * largest,
-                        "degree {degree}, side {k}, quantity {quantity}, {n} places: at {} {} against {} (largest {largest})",
+                        "degree {degree}, side {k}, quantity {quantity:?}, {n} places: at {} {} against {} (largest {largest})",
                         t[i],
                         shown[i],
                         right[i]
@@ -3111,21 +3112,21 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
                 }
             }
         }
-        for quantity in [2, 3] {
+        for quantity in [Quantity::Acceleration, Quantity::Jerk] {
             let plot = &mut h.state_mut().main_plot;
             (plot.comb_on, plot.comb.quantity) = (true, quantity);
             plot.refresh_comb();
             h.run_steps(3);
             let plot = &h.state().main_plot;
             let teeth = plot.comb_teeth.clone().unwrap();
-            let unit = shown_sign(chain_orientation(&curves), quantity) * teeth.chord.curvature_factor(quantity);
+            let unit = shown_sign(chain_orientation(&curves), quantity) * teeth.chord.curvature_factor(quantity.order());
             for (k, section) in teeth.sections.iter().enumerate() {
                 let places = comb_parameters(&curves[k], plot.comb.density);
                 let largest = places.iter().fold(0.0, |m: f64, &u| m.max((exact(&curves[k], u, quantity) * unit).abs()));
                 for (&u, tooth) in places.iter().zip(section) {
                     let e = exact(&curves[k], u, quantity) * unit;
                     let v = tooth.value;
-                    assert!((v - e).abs() <= 1e-9 * largest, "degree {degree}, side {k}, quantity {quantity}: at {u} {v} against {e}");
+                    assert!((v - e).abs() <= 1e-9 * largest, "degree {degree}, side {k}, quantity {quantity:?}: at {u} {v} against {e}");
                 }
             }
         }
@@ -3194,7 +3195,7 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
     for (a, b) in ea.iter().zip(&eb).chain(ia.iter().zip(&ib)) {
         assert!((a - b).norm() < 1e-6, "{a} against {b}");
     }
-    for quantity in 0..4 {
+    for quantity in crate::overlays::Quantity::ALL {
         for h in &mut windows {
             h.state_mut().main_plot.comb.quantity = quantity;
             h.state_mut().main_plot.refresh_comb();
@@ -3208,18 +3209,18 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
             assert_eq!(a.sections[k].len(), b.sections[l].len());
             for (s, t) in a.sections[k].iter().zip(b.sections[l].iter().rev()) {
                 // The two fits agree to 1e-6 of the largest value.
-                assert!((s.base - t.base).norm() < 1e-9 && (s.normal - t.normal).norm() < 1e-6, "{quantity}: {s:?} against {t:?}");
-                assert!((s.value - t.value).abs() <= 1e-6 * largest, "{quantity}: {s:?} against {t:?}");
+                assert!((s.base - t.base).norm() < 1e-9 && (s.normal - t.normal).norm() < 1e-6, "{quantity:?}: {s:?} against {t:?}");
+                assert!((s.value - t.value).abs() <= 1e-6 * largest, "{quantity:?}: {s:?} against {t:?}");
             }
         }
-        if quantity == 0 {
+        if quantity == crate::overlays::Quantity::Curvature {
             let nose = a.sections.iter().flatten().min_by(|s, t| s.base.norm().total_cmp(&t.base.norm())).unwrap();
             assert!(nose.value > 0.0 && nose.normal.x < -0.9, "convex, its comb outside: {nose:?}");
         }
         // The trace's readout at the same point.
         for i in [10, 30, 50, 70] {
             let (x, y) = (readout(&mut windows[0], i), readout(&mut windows[1], n - 1 - i));
-            assert_eq!(x, y, "{quantity} at point {i}");
+            assert_eq!(x, y, "{quantity:?} at point {i}");
         }
     }
     // The same side named at the same point: the readout's whole line, the
@@ -12657,16 +12658,16 @@ fn the_trace_draws_a_fit() {
     assert_eq!(chevron_points_up(&h, title), Some(false), "closed: down, the way the menu opens");
     click_at(&mut h, title.left() + 44.0 + 30.0, title.center().y);
     h.run_steps(2);
-    let item = rects_of(&h, crate::overlays::QUANTITIES[1]).into_iter().next().expect("the quantities' menu");
+    let item = rects_of(&h, crate::overlays::Quantity::Gradient.name()).into_iter().next().expect("the quantities' menu");
     assert!(item.top() >= title.bottom() - 0.5, "the menu {item:?} under the title {title:?}");
     assert_eq!(chevron_points_up(&h, title), Some(true), "open: up, back toward the title");
     assert!(h.state().probe.pinned().is_none(), "the click opens the menu, it pins nothing");
     shot(&mut h, "t_quantity_menu");
     click_at(&mut h, item.center().x, item.center().y);
     h.run_steps(3);
-    assert_eq!(h.state().main_plot.comb.quantity, 1);
+    assert_eq!(h.state().main_plot.comb.quantity, crate::overlays::Quantity::Gradient);
     let d = h.state().trace.drawn.clone();
-    assert_eq!((d.titles[1].as_str(), d.quantity), (crate::overlays::QUANTITIES[1], 1));
+    assert_eq!((d.titles[1].as_str(), d.quantity), (crate::overlays::Quantity::Gradient.name(), crate::overlays::Quantity::Gradient));
     assert!(d.curvature_points > 200);
 }
 
@@ -13038,12 +13039,12 @@ fn the_trace_states() {
     shot(&mut h, "t_not_fitted");
     // Whatever the comb's quantity, before a fit the channel shows (and
     // says) the data's own curvature, the one quantity there is.
-    h.state_mut().main_plot.comb.quantity = 1;
+    h.state_mut().main_plot.comb.quantity = crate::overlays::Quantity::Gradient;
     h.run_steps(2);
     let d = h.state().trace.drawn.clone();
-    assert_eq!((d.titles[1].as_str(), d.quantity), ("Curvature (κ)", 0));
+    assert_eq!((d.titles[1].as_str(), d.quantity), ("Curvature (κ)", crate::overlays::Quantity::Curvature));
     assert!(d.data_dots > 100);
-    h.state_mut().main_plot.comb.quantity = 0;
+    h.state_mut().main_plot.comb.quantity = crate::overlays::Quantity::Curvature;
     // Cancelled after a step.
     h.state_mut().on_fit();
     assert!(until_a_live_step(&mut h), "a step shows before the fit ends");
@@ -18015,7 +18016,7 @@ fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
         let app = h.state_mut();
         app.trace.curvature = true;
         app.trace.data_curvature = true;
-        app.main_plot.comb.quantity = 0;
+        app.main_plot.comb.quantity = crate::overlays::Quantity::Curvature;
         app.set_trace_folded(false);
     }
     // The second airfoil's run shown; then the key held up to the first
@@ -23031,7 +23032,7 @@ fn a_junctions_chip_leaves_the_title_line_readable() {
     assert!(h.state().trace.drawn.junctions[0].0.left() < area.left() + 160.0, "the junction beside the title");
     click_at(&mut h, text.right() + crate::theme::size::GLYPH / 2.0, title.center().y);
     h.run_steps(2);
-    assert!(!rects_of(&h, crate::overlays::QUANTITIES[1]).is_empty(), "the title's arrow opens its menu");
+    assert!(!rects_of(&h, crate::overlays::Quantity::Gradient.name()).is_empty(), "the title's arrow opens its menu");
 }
 
 /// The probe's readout stands in the title line, beside the title, the

@@ -22,15 +22,50 @@ pub struct Strokes {
     pub envelopes: Vec<Vec<Vec2>>,
 }
 
-/// Comb quantities, in English as the settings and the tests name them;
-/// shown as [`quantity_names`].
-pub const QUANTITIES: [&str; 4] = ["Curvature (κ)", "Gradient (dκ/ds)", "Acceleration (d²κ/ds²)", "Jerk (d³κ/ds³)"];
+/// What the comb and the trace's curvature channel show: κ or a derivative
+/// of it along the arc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Quantity {
+    #[default]
+    Curvature,
+    Gradient,
+    Acceleration,
+    Jerk,
+}
 
-/// The comb quantities in the active language, as the window shows them
-/// (in the order of [`QUANTITIES`]).
-pub fn quantity_names() -> [&'static str; 4] {
-    use crate::i18n::s;
-    [s("plots-quantity-curvature"), s("plots-quantity-gradient"), s("plots-quantity-acceleration"), s("plots-quantity-jerk")]
+impl Quantity {
+    pub const ALL: [Self; 4] = [Self::Curvature, Self::Gradient, Self::Acceleration, Self::Jerk];
+
+    /// How many times κ is derived, which is its place in [`Self::ALL`] and
+    /// what the settings store.
+    pub fn order(self) -> usize {
+        self as usize
+    }
+
+    /// The quantity stored as `order`, the nearest there is.
+    pub fn of_order(order: i64) -> Self {
+        Self::ALL[order.clamp(0, Self::ALL.len() as i64 - 1) as usize]
+    }
+
+    /// The name in the active language, as the window shows it.
+    pub fn name(self) -> &'static str {
+        crate::i18n::s(match self {
+            Self::Curvature => "plots-quantity-curvature",
+            Self::Gradient => "plots-quantity-gradient",
+            Self::Acceleration => "plots-quantity-acceleration",
+            Self::Jerk => "plots-quantity-jerk",
+        })
+    }
+
+    /// The symbol in the trace's readout.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Curvature => "κ",
+            Self::Gradient => "dκ/ds",
+            Self::Acceleration => "d²κ/ds²",
+            Self::Jerk => "d³κ/ds³",
+        }
+    }
 }
 
 /// Parameters of `n` teeth, evenly spaced in a blend of arc length and
@@ -41,20 +76,19 @@ pub fn comb_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
     linspace(0.0, 1.0, n).into_iter().map(|v| stations.parameter_in(0, v)).collect()
 }
 
-/// The comb quantity at each of `t`: κ, dκ/ds, d²κ/ds² or d³κ/ds³ for
-/// `quantity` 0 to 3 ([`QUANTITIES`]), exact from the curve's derivatives
+/// The comb's `quantity` at each of `t`, exact from the curve's derivatives
 /// up to the fifth (`curvature_and_derivatives` of the fitting library),
 /// each where it is asked for, so it is the same whatever else is asked
 /// with it. At a knot where it jumps it is the value of the span after the
 /// knot; 0 where the curve does not move.
-pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
+pub fn comb_values(curve: &BSpline, t: &[f64], quantity: Quantity) -> Vec<f64> {
     t.iter()
         .map(|&u| {
             let d = curve.derivatives(u, 5);
             if d[1].norm_squared() <= 0.0 {
                 0.0
             } else {
-                curvature_and_derivatives(&d)[quantity]
+                curvature_and_derivatives(&d)[quantity.order()]
             }
         })
         .collect()
@@ -116,9 +150,9 @@ const REFERENCE_SAMPLES: usize = 800;
 /// airfoil scaled to a unit chord, over points spread evenly along the
 /// whole outline, so a short section counts for as little as it is long.
 /// The comb's compressed law and the trace's curvature channel share it.
-pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (ChordFrame, f64) {
+pub fn comb_reference(curves: &[BSpline], quantity: Quantity) -> (ChordFrame, f64) {
     let chord = ChordFrame::of_curves(curves);
-    let unit = chord.curvature_factor(quantity);
+    let unit = chord.curvature_factor(quantity.order());
     let tables: Vec<ArcTable> = curves.iter().map(ArcTable::of).collect();
     let total: f64 = tables.iter().map(ArcTable::length).sum();
     let mut sizes: Vec<f64> = Vec::new();
@@ -158,8 +192,8 @@ pub fn chain_orientation(curves: &[BSpline]) -> f64 {
 /// listed from (at a knot where it jumps, each listing has the value after
 /// the knot as its points run: [`comb_values`]), and as before for points
 /// listed counterclockwise.
-pub fn shown_sign(orientation: f64, quantity: usize) -> f64 {
-    if quantity % 2 == 0 {
+pub fn shown_sign(orientation: f64, quantity: Quantity) -> f64 {
+    if quantity.order() % 2 == 0 {
         orientation
     } else {
         1.0
@@ -176,11 +210,11 @@ pub fn shown_sign(orientation: f64, quantity: usize) -> f64 {
 /// A chain that encloses no area (a straight line, or an S whose two lobes
 /// cancel, where dκ/ds is not 0) takes its orientation from the direction
 /// it runs ([`orientation`]). The trace shows the same values.
-pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
+pub fn comb_teeth(curves: &[BSpline], quantity: Quantity, density: usize) -> CombTeeth {
     let density = density.max(5);
     let (chord, reference) = comb_reference(curves, quantity);
     let turning = chain_orientation(curves);
-    let unit = shown_sign(turning, quantity) * chord.curvature_factor(quantity);
+    let unit = shown_sign(turning, quantity) * chord.curvature_factor(quantity.order());
     let sections = curves
         .iter()
         .map(|curve| {
@@ -327,7 +361,7 @@ pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
 /// ([`shown_sign`]: positive where it is convex). The first and last point
 /// have none.
 pub fn data_curvature(points: &[Vec2], orientation: f64) -> Vec<(usize, f64)> {
-    let sign = shown_sign(orientation, 0);
+    let sign = shown_sign(orientation, Quantity::Curvature);
     (1..points.len().saturating_sub(1))
         .filter_map(|i| {
             let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
@@ -433,7 +467,7 @@ mod tests {
     #[test]
     fn comb_teeth_point_inward_on_a_counterclockwise_arc() {
         let c = arc();
-        let comb = comb_teeth(&[c], 0, 20);
+        let comb = comb_teeth(&[c], Quantity::Curvature, 20);
         assert_eq!((comb.sections.len(), comb.sections[0].len()), (1, 20));
         let tooth = comb.sections[0][10];
         let tip = tooth.base + tooth.normal * (0.05 * tooth.value);
@@ -508,22 +542,22 @@ mod tests {
     fn combs_stay_on_their_side_when_the_curve_is_reversed() {
         let chain = cambered();
         let back = reversed(&chain);
-        for quantity in 0..4 {
+        for quantity in Quantity::ALL {
             let (forward_comb, reversed_comb) = (comb_teeth(&chain, quantity, 40), comb_teeth(&back, quantity, 40));
             let (forward, reversed) = (teeth_drawn(&forward_comb), teeth_drawn(&reversed_comb));
             let longest = forward.iter().flatten().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
-            assert!(longest > 1e-3, "{quantity}: {longest}");
+            assert!(longest > 1e-3, "{quantity:?}: {longest}");
             // Section 0 forward is section 1 reversed, its teeth in reverse.
             for (side, other) in [(0, 1), (1, 0)] {
                 let (f, r) = (&forward[side], &reversed[other]);
                 assert_eq!(f.len(), r.len());
                 for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
-                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity}: {fb} {ft} against {rb} {rt}");
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity:?}: {fb} {ft} against {rb} {rt}");
                 }
                 let largest = forward_comb.sections.iter().flatten().map(|t| t.value.abs()).fold(0.0, f64::max);
                 for (f, r) in forward_comb.sections[side].iter().zip(reversed_comb.sections[other].iter().rev()) {
-                    assert!((f.value - r.value).abs() <= 1e-6 * largest, "{quantity}: {} against {}", f.value, r.value);
-                    assert!((f.normal - r.normal).norm() < 1e-9, "{quantity}: the outward normal");
+                    assert!((f.value - r.value).abs() <= 1e-6 * largest, "{quantity:?}: {} against {}", f.value, r.value);
+                    assert!((f.normal - r.normal).norm() < 1e-9, "{quantity:?}: the outward normal");
                 }
             }
         }
@@ -547,7 +581,7 @@ mod tests {
     fn convex_is_positive_either_way_round() {
         let chain = cambered();
         for curves in [chain.clone(), reversed(&chain)] {
-            let comb = comb_teeth(&curves, 0, 40);
+            let comb = comb_teeth(&curves, Quantity::Curvature, 40);
             // The tooth nearest the nose, (0, 0).
             let nose = comb.sections.iter().flatten().min_by(|a, b| a.base.norm().total_cmp(&b.base.norm())).unwrap();
             assert!(nose.value > 0.0 && nose.normal.x < -0.9, "{nose:?}");
@@ -601,15 +635,15 @@ mod tests {
             let s = BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
             let back = BSpline { knots: s.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: s.control_points.iter().rev().copied().collect(), ..s.clone() };
             assert_eq!(orientation(&chain_samples(std::slice::from_ref(&s))), -orientation(&chain_samples(std::slice::from_ref(&back))), "{points:?}");
-            for quantity in 0..4 {
+            for quantity in Quantity::ALL {
                 let forward = teeth_drawn(&comb_teeth(std::slice::from_ref(&s), quantity, 40));
                 let reversed = teeth_drawn(&comb_teeth(std::slice::from_ref(&back), quantity, 40));
                 let longest = forward[0].iter().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
-                assert!(longest > 1e-3, "{quantity}: {longest}");
+                assert!(longest > 1e-3, "{quantity:?}: {longest}");
                 let (f, r) = (&forward[0], &reversed[0]);
                 assert_eq!(f.len(), r.len());
                 for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
-                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{points:?} {quantity}: {fb} {ft} against {rb} {rt}");
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{points:?} {quantity:?}: {fb} {ft} against {rb} {rt}");
                 }
             }
         }
@@ -635,15 +669,15 @@ mod tests {
             let mut t = linspace(0.0, 1.0, n - knots.len());
             t.extend_from_slice(knots);
             t.sort_by(f64::total_cmp);
-            for quantity in 0..4 {
-                let exact: Vec<f64> = t.iter().map(|&u| cubic.curvature_and_derivatives(u)[quantity]).collect();
+            for quantity in Quantity::ALL {
+                let exact: Vec<f64> = t.iter().map(|&u| cubic.curvature_and_derivatives(u)[quantity.order()]).collect();
                 let largest = exact.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
                 let values = comb_values(&cubic, &t, quantity);
                 let off = |i: usize| (values[i] - exact[i]).abs();
                 let i = (0..n).max_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap();
                 assert!(
                     off(i) <= 1e-12 * largest,
-                    "quantity {quantity}, {n} values, farthest off at {}: {} against {} (largest {largest})",
+                    "quantity {quantity:?}, {n} values, farthest off at {}: {} against {} (largest {largest})",
                     t[i],
                     values[i],
                     exact[i]
@@ -659,7 +693,7 @@ mod tests {
     fn a_point_that_is_no_number_leaves_the_comb_its_teeth() {
         let mut chain = cambered();
         chain.push(BSpline::uniform(3, (0..12).map(|k| Vec2::new(1.0 + k as f64 / 11.0, if k == 0 { f64::NAN } else { 0.1 * (k as f64).sin() })).collect()).unwrap());
-        let teeth = teeth_drawn(&comb_teeth(&chain, 0, 40));
+        let teeth = teeth_drawn(&comb_teeth(&chain, Quantity::Curvature, 40));
         let drawn = |k: usize| teeth[k].iter().filter(|[a, b]| (b - a).norm() > 0.0).count();
         assert!(drawn(0) > 30 && drawn(1) > 30 && drawn(2) > 20, "{} {} {}", drawn(0), drawn(1), drawn(2));
     }
@@ -668,7 +702,7 @@ mod tests {
     fn higher_quantities_are_finite() {
         let c = arc();
         let t = comb_parameters(&c, 30);
-        assert!(comb_values(&c, &t, 3).iter().all(|v| v.is_finite()));
+        assert!(comb_values(&c, &t, Quantity::Jerk).iter().all(|v| v.is_finite()));
     }
 
     /// Points 1e-3 outside a unit arc, as foot points at its parameters.
