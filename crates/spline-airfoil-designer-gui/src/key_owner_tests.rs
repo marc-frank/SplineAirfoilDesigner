@@ -11,6 +11,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
+use crate::test_support::right_click_at;
 use crate::ui_tests::{answer, click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -130,17 +131,6 @@ fn alt_in_one_frame(h: &mut Harness<'static, App>, k: egui::Key) -> bool {
     let closed = closes(h);
     h.run_steps(1);
     closed | closes(h)
-}
-
-/// A right-click at `pos`.
-fn right_click(h: &mut Harness<'static, App>, pos: egui::Pos2) {
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: NONE });
-        h.run_steps(1);
-    }
-    h.run_steps(3);
 }
 
 /// The control of the settings row `label`.
@@ -447,7 +437,7 @@ fn keys_with_a_row_menu_open_leave_the_log_alone() {
     h.state_mut().projects.selected = [Row::Run(1)].into_iter().collect();
     h.run_steps(3);
     let cell = run_cell(&h, "2").expect("run 2 is listed");
-    right_click(&mut h, cell.center());
+    right_click_at(&mut h, cell.center());
     assert!(egui::Popup::is_any_open(&h.ctx), "run 2's menu is open");
     key(&mut h, egui::Key::Delete, NONE);
     h.run_steps(2);

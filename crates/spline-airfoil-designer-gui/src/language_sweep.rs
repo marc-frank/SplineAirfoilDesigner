@@ -214,41 +214,34 @@ impl Sweep {
                 found.push((description, format!("tooltip of {of}")));
             }
         }
-        /// Each text painted, with where, and how much it is cut short
-        /// (elided, or past the left or right side of `clip`).
-        fn painted(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<(String, egui::Pos2, Option<String>)>) {
-            match shape {
-                egui::Shape::Text(text) => {
-                    let galley = &text.galley;
-                    let bounds = galley.mesh_bounds.translate(text.pos.to_vec2());
-                    // Seen at all, upright, and past a side of its clip.
-                    let seen = bounds.intersects(clip) && text.angle == 0.0;
-                    let past = (bounds.right() - clip.right()).max(clip.left() - bounds.left());
-                    // A word broken over two rows: a letter ends a row
-                    // that no newline ends, and a letter starts the next.
-                    let broken = galley.rows.windows(2).any(|w| {
-                        let end = w[0].glyphs.last().map(|g| g.chr);
-                        let start = w[1].glyphs.first().map(|g| g.chr);
-                        !w[0].ends_with_newline && end.is_some_and(char::is_alphanumeric) && start.is_some_and(char::is_alphanumeric)
-                    });
-                    let cut = if galley.elided {
-                        Some("elided".to_string())
-                    } else if broken {
-                        Some("a word broken over two rows".to_string())
-                    } else if seen && past > 1.0 && bounds.top() >= clip.top() - 1.0 && bounds.bottom() <= clip.bottom() + 1.0 {
-                        Some(format!("{past:.0} past its clip"))
-                    } else {
-                        None
-                    };
-                    out.push((galley.text().to_string(), text.pos, cut));
-                }
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| painted(s, clip, out)),
-                _ => {}
+        // Each text painted, with where, and how much it is cut short
+        // (elided, or past the left or right side of its clip).
+        let mut texts: Vec<(String, egui::Pos2, Option<String>)> = Vec::new();
+        for (shape, clip) in crate::test_support::leaves(&h.output().shapes) {
+            if let egui::Shape::Text(text) = shape {
+                let galley = &text.galley;
+                let bounds = galley.mesh_bounds.translate(text.pos.to_vec2());
+                // Seen at all, upright, and past a side of its clip.
+                let seen = bounds.intersects(clip) && text.angle == 0.0;
+                let past = (bounds.right() - clip.right()).max(clip.left() - bounds.left());
+                // A word broken over two rows: a letter ends a row
+                // that no newline ends, and a letter starts the next.
+                let broken = galley.rows.windows(2).any(|w| {
+                    let end = w[0].glyphs.last().map(|g| g.chr);
+                    let start = w[1].glyphs.first().map(|g| g.chr);
+                    !w[0].ends_with_newline && end.is_some_and(char::is_alphanumeric) && start.is_some_and(char::is_alphanumeric)
+                });
+                let cut = if galley.elided {
+                    Some("elided".to_string())
+                } else if broken {
+                    Some("a word broken over two rows".to_string())
+                } else if seen && past > 1.0 && bounds.top() >= clip.top() - 1.0 && bounds.bottom() <= clip.bottom() + 1.0 {
+                    Some(format!("{past:.0} past its clip"))
+                } else {
+                    None
+                };
+                texts.push((galley.text().to_string(), text.pos, cut));
             }
-        }
-        let mut texts = Vec::new();
-        for clipped in &h.output().shapes {
-            painted(&clipped.shape, clipped.clip_rect, &mut texts);
         }
         for (text, at, cut) in &texts {
             if let Some(cut) = cut {

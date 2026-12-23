@@ -25,6 +25,7 @@ use spline_airfoil_designer::models::OptimizerType;
 
 use crate::app::App;
 use crate::job::LiveMode;
+use crate::test_support::{library_copy, wheel_event};
 
 fn harness() -> Harness<'static, App> {
     let mut h = crate::ui_tests::window(Harness::builder().with_size([1920.0, 1030.0]));
@@ -121,13 +122,7 @@ fn summary(name: &str, frames: &[FrameRec]) -> String {
 
 fn wheel(h: &mut Harness<'static, App>, at: egui::Pos2, notches: f32) {
     h.input_mut().events.push(egui::Event::PointerMoved(at));
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, notches),
-        modifiers: Default::default(),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, notches)));
 }
 
 /// Frames paced at about 60 a second, `act` before each, for `frames`
@@ -181,9 +176,7 @@ fn settle(h: &mut Harness<'static, App>, frames: usize) {
 /// the measuring of what its runs lack, waited for.
 fn open_library(h: &mut Harness<'static, App>, dir: &tempfile::TempDir) -> String {
     use crate::dialogs::Dialog;
-    let source = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY").expect("SPLINE_AIRFOIL_DESIGNER_LIBRARY names the library project");
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
+    let path = library_copy(dir);
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
     settle(h, 2);
     let start = Instant::now();

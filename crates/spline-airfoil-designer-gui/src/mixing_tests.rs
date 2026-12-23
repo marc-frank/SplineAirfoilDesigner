@@ -19,6 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
+use crate::test_support::{drop_file, fit_new_naca, painted_text_shapes, press_right, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
@@ -949,19 +950,9 @@ fn commanded(h: &Harness<'static, App>, command: &egui::ViewportCommand) -> bool
 /// Save writes the file with it (review finding 804).
 #[test]
 fn a_weight_typed_is_asked_about_before_the_project_goes() {
-    #[derive(Debug)]
-    struct Dropped(std::path::PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            std::fs::read(&self.0).map_err(|e| e.to_string())
-        }
-    }
     let ways: [(&str, fn(&mut Harness<'static, App>, &std::path::Path)); 3] = [
         ("Ctrl+Shift+N", |h, _| key(h, egui::Key::N, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)),
-        ("a project dropped", |h, other| h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(other.to_path_buf())))),
+        ("a project dropped", |h, other| drop_file(h, other)),
         ("the window's close", |h, _| assert!(told_to_close(h), "the window stays for the question")),
     ];
     for (way, act) in ways {
@@ -1237,10 +1228,7 @@ fn a_row_s_chevron_chooses_its_fit() {
 fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
     let mut h = harness();
     for code in ["0012", "2412"] {
-        h.state_mut().new_naca_airfoil(code, 201, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, code, 201);
     }
     let keys: Vec<AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     let finished = h.state().projects.runs().last().unwrap().number;
@@ -1280,17 +1268,7 @@ fn a_cancelled_fit_is_mixed_by_default_only_where_all_are_cancelled() {
 /// The texts the last frame painted that start in `rect` (points), each
 /// with where it stands.
 pub(crate) fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect)> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, &mut out);
-    }
+    let mut out: Vec<_> = painted_text_shapes(h).map(|t| (t.galley.text().to_string(), text_rect(t))).collect();
     out.retain(|(text, at)| !text.is_empty() && rect.contains(at.left_center()));
     out
 }
@@ -1710,8 +1688,11 @@ fn a_mix_is_deleted_from_the_list() {
     assert!(mixes(&h).is_empty() && h.state().mix_is_empty());
     assert_eq!(holds(h.state()).0.len(), all.0.len() - 3);
     // And all of it back.
+    let mut steps = 0;
     while h.state().mix_undo_text().contains("delete") || h.state().mix_undo_text().contains("adjust") {
         undo_key(&mut h, true);
+        steps += 1;
+        assert!(steps < 100, "the undo comes to an end");
     }
     assert_eq!((holds(h.state()), mixes(&h)), (all, vec![third, second, first]));
     assert_eq!(stored(&mut h).0, third);
@@ -3224,7 +3205,7 @@ fn the_corner_of_the_list_sorts_by_number() {
     h.state_mut().mix.grid.sort = (MADE_COLUMN, true);
     h.run_steps(3);
     let corner = h.state().mix.grid.table_rect.min + egui::vec2(3.0, 3.0);
-    crate::ui_tests::right_click_at(&mut h, corner);
+    crate::test_support::right_click_at(&mut h, corner);
     h.get_by_label("Sort by number").click();
     h.run_steps(3);
     assert_eq!(h.state().mix.list.as_ref().unwrap().order, [first, second, third].map(MixRow::Stored));
@@ -3962,6 +3943,7 @@ fn a_long_history_lets_its_oldest_stores_go() {
     while h.state().mix_can_undo() {
         h.state_mut().mix_undo();
         steps += 1;
+        assert!(steps < 1000, "the undo comes to an end");
     }
     assert_eq!(steps, 199);
     assert_eq!(stored(&mut h).0, number);
@@ -4289,10 +4271,7 @@ fn a_stored_mix_has_no_settings_to_compare_or_load() {
     crate::ui_tests::double_click_at(&mut h, at.x, at.y);
     assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
     // The row menu, then the Fit menu: their items beside the two icons.
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
+    press_right(&mut h, at);
     h.run_steps(2);
     assert_eq!(loads(&h), [false, false, false]);
     crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -4391,20 +4370,8 @@ pub(crate) fn tooltips_at(h: &mut Harness<'static, App>, at: egui::Pos2) -> Vec<
 
 /// Whether `text`, as painted starting in `rect`, ends in an ellipsis.
 fn elided_in(h: &Harness<'static, App>, rect: egui::Rect, text: &str) -> bool {
-    fn walk(shape: &egui::Shape, rect: egui::Rect, text: &str, out: &mut Option<bool>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, rect, text, out)),
-            egui::Shape::Text(t) if t.galley.text() == text && rect.contains(t.galley.rect.translate(t.pos.to_vec2()).left_center()) => {
-                *out = Some(t.galley.elided);
-            }
-            _ => {}
-        }
-    }
-    let mut out = None;
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, rect, text, &mut out);
-    }
-    out.unwrap_or_else(|| panic!("{text:?} is not painted in {rect:?}"))
+    let found = painted_text_shapes(h).filter(|t| t.galley.text() == text && rect.contains(text_rect(t).left_center())).last();
+    found.unwrap_or_else(|| panic!("{text:?} is not painted in {rect:?}")).galley.elided
 }
 
 /// A mix's name longer than the Name field or the title is whole on hover,
@@ -4669,7 +4636,7 @@ fn a_stored_mix_is_not_ranked_by_its_deviation() {
 #[test]
 #[ignore]
 fn a_mix_is_stored_in_the_library() {
-    let (mut h, _dir) = crate::ui_tests::library_harness();
+    let (mut h, _dir) = crate::test_support::library_harness();
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
     let group = h.state().mix_group().unwrap();
@@ -5159,23 +5126,14 @@ fn a_zoomed_mix_plot_is_fitted_to_a_mix_it_would_not_show() {
         h.state_mut().on_fit();
         finish(&mut h);
     }
-    h.state_mut().new_naca_airfoil("0015", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0015", 41);
     let keys: Vec<AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).filter(|k| !unit.contains(k)).collect();
     h.state_mut().set_mode(Mode::Mixing);
     another(&mut h, &unit[..2]);
     let frame = crate::plots::profile_frame(h.state().regions.profile, h.state().mix.plot.left_gutter());
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(frame.right() - 30.0, frame.center().y)));
     h.run_steps(1);
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 9.0),
-        modifiers: Default::default(),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, 9.0)));
     h.run_steps(3);
     let zoomed = h.state().mix.plot.view.shown.unwrap();
     assert!(!h.state().mix.plot.view.follow);
@@ -5462,13 +5420,6 @@ fn the_mix_profile_names_its_junctions() {
 /// 385).
 #[test]
 fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
-    fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<egui::FontId>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, out)),
-            egui::Shape::Text(t) if t.galley.text() == text => out.extend(t.galley.job.sections.iter().map(|s| s.format.font_id.clone())),
-            _ => {}
-        }
-    }
     let mut h = harness();
     let name = "Wing root of the long glider with a thick trailing edge ".repeat(4).trim_end().to_string();
     let coordinates = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
@@ -5487,7 +5438,9 @@ fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
         assert!(tips.len() == 1 && tips[0].starts_with(&title), "{what}: {tips:?}");
         // The tooltip is painted last, over the name.
         let mut fonts = Vec::new();
-        h.output().shapes.iter().for_each(|s| walk(&s.shape, &tips[0], &mut fonts));
+        for t in painted_text_shapes(&h).filter(|t| t.galley.text() == tips[0]) {
+            fonts.extend(t.galley.job.sections.iter().map(|s| s.format.font_id.clone()));
+        }
         assert!(fonts.last() == Some(&egui::FontId::proportional(crate::theme::typeface::BASE)), "{what}: {fonts:?}");
         h.input_mut().events.push(egui::Event::PointerGone);
         h.run_steps(3);

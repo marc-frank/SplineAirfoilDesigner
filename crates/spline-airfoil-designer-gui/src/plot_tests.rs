@@ -6,6 +6,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
+use crate::test_support::{leaves, wheel_event_holding};
 use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::Outline;
@@ -39,13 +40,7 @@ fn wheel(h: &mut Harness<'static, App>, at: egui::Pos2, modifiers: egui::Modifie
     h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
     h.input_mut().events.push(egui::Event::PointerMoved(at));
     h.run_steps(1);
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 3.0),
-        modifiers,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event_holding(egui::vec2(0.0, 3.0), modifiers));
     h.run_steps(1);
     h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
 }
@@ -741,17 +736,11 @@ fn the_profile_marks_no_miss_while_a_fit_runs() {
 
 /// The circles the last frame painted that stand in `rect`.
 fn circles(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<egui::epaint::CircleShape> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<egui::epaint::CircleShape>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Circle(c) => out.push(*c),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|s| walk(&s.shape, &mut out));
-    out.retain(|c| rect.contains(c.center));
-    out
+    let circle = |(shape, _)| match shape {
+        &egui::Shape::Circle(c) if rect.contains(c.center) => Some(c),
+        _ => None,
+    };
+    leaves(&h.output().shapes).into_iter().filter_map(circle).collect()
 }
 
 /// The pin's thin ring stands clear of the probe's ring, and that round a

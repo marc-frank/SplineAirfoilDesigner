@@ -8,6 +8,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::key_owner_tests::three_fits;
+use crate::test_support::right_click_at;
 use crate::ui_tests::{append_runs, click_at, drag, fills, key, rects_of, run_cell};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -218,13 +219,7 @@ fn in_the_columns_view_a_drop_down_opens_beside_the_name() {
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
     assert_eq!(place(&mut h), by_funnel, "Alt+Down");
     let at = head(&h, column).left_center() + egui::vec2(12.0, 0.0);
-    h.input_mut().events.push(egui::Event::PointerMoved(at));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(button(at, egui::PointerButton::Secondary, pressed, NONE));
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(&mut h, at);
     h.get_by_label_contains("Filter this column").click();
     assert_eq!(place(&mut h), by_funnel, "Filter this column");
 }
@@ -411,13 +406,7 @@ fn the_row_a_menu_is_for_has_the_hover_fill() {
 /// A right-click on the row at `first`, the pointer then over the one at
 /// `second`, which is not filled; then Esc.
 fn menu_at(h: &mut Harness<'static, App>, first: egui::Pos2, second: egui::Pos2, filled: &dyn Fn(&Harness<'static, App>, egui::Pos2) -> bool) {
-    h.input_mut().events.push(egui::Event::PointerMoved(first));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(button(first, egui::PointerButton::Secondary, pressed, NONE));
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(h, first);
     h.input_mut().events.push(egui::Event::PointerMoved(second));
     h.run_steps(2);
     assert!(egui::Popup::is_any_open(&h.ctx), "the menu is open");

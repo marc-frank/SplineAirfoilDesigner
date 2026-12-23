@@ -1,0 +1,144 @@
+//! What the window tests share: the pointer's gestures, files dropped on
+//! the window, waiting with a limit, what the last frame painted, a fitted
+//! airfoil and the library project. The windows themselves are made in
+//! [`crate::ui_tests`].
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use egui_kittest::Harness;
+
+use crate::app::App;
+use crate::ui_tests::{finish, harness};
+
+/// A turn of a mouse's wheel by `notches`, with no key held.
+pub(crate) fn wheel_event(notches: egui::Vec2) -> egui::Event {
+    wheel_event_holding(notches, egui::Modifiers::NONE)
+}
+
+/// A turn of a mouse's wheel by `notches` with the keys `modifiers` held.
+pub(crate) fn wheel_event_holding(notches: egui::Vec2, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: notches, modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }
+}
+
+/// The right button pressed at `pos` and let go, a frame each, with the
+/// pointer there already.
+pub(crate) fn press_right(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+    }
+}
+
+/// A right-click at `pos`, and what it opens laid out.
+pub(crate) fn right_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    press_right(h, pos);
+    h.run_steps(2);
+}
+
+/// A file or folder dropped on the window, by its path.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Drops the file or folder `path` on the window: the next frame takes it,
+/// with whatever else is dropped before that.
+pub(crate) fn drop_file(h: &mut Harness<'static, App>, path: impl Into<PathBuf>) {
+    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(path.into())));
+}
+
+/// Runs frames until `done`, which looks at the window before the first and
+/// after each of them; fails, saying what it waited for, after two minutes.
+pub(crate) fn step_until(h: &mut Harness<'static, App>, what: &str, mut done: impl FnMut(&Harness<'static, App>) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !done(h) {
+        assert!(Instant::now() < deadline, "waited two minutes for {what}: {}", h.state().status);
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Runs frames until the runs are measured in the background.
+pub(crate) fn wait_measured(h: &mut Harness<'static, App>) {
+    step_until(h, "the runs to be measured", |h| h.state().measuring.is_none());
+}
+
+/// Every shape of `shapes` in the order they are painted, those within
+/// others taken out of them, each with what clips it.
+pub(crate) fn leaves(shapes: &[egui::epaint::ClippedShape]) -> Vec<(&egui::Shape, egui::Rect)> {
+    fn walk<'a>(shape: &'a egui::Shape, clip: egui::Rect, out: &mut Vec<(&'a egui::Shape, egui::Rect)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, out)),
+            _ => out.push((shape, clip)),
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|c| walk(&c.shape, c.clip_rect, &mut out));
+    out
+}
+
+/// The texts the last frame painted, in the order they were.
+pub(crate) fn painted_text_shapes<'a, S>(h: &'a Harness<'_, S>) -> impl Iterator<Item = &'a egui::epaint::TextShape> {
+    leaves(&h.output().shapes).into_iter().filter_map(|(shape, _)| match shape {
+        egui::Shape::Text(t) => Some(t),
+        _ => None,
+    })
+}
+
+/// Where a painted text stands.
+pub(crate) fn text_rect(t: &egui::epaint::TextShape) -> egui::Rect {
+    t.galley.rect.translate(t.pos.to_vec2())
+}
+
+/// A new NACA airfoil of `points` points a side, fitted with the settings
+/// as they are.
+pub(crate) fn fit_new_naca(h: &mut Harness<'static, App>, code: &str, points: usize) {
+    h.state_mut().new_naca_airfoil(code, points, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(h);
+}
+
+/// Copies the project file that `SPLINE_AIRFOIL_DESIGNER_LIBRARY` names
+/// into `dir`: the file itself is only read.
+pub(crate) fn library_copy(dir: &tempfile::TempDir) -> PathBuf {
+    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
+    let path = dir.path().join(Path::new(&source).file_name().unwrap());
+    std::fs::copy(&source, &path).unwrap();
+    path
+}
+
+/// Opens the project file at `path` and waits for its reading to end.
+pub(crate) fn open_and_wait(h: &mut Harness<'static, App>, path: &Path) {
+    assert!(h.state_mut().open_project(path));
+    step_until(h, "the project to be read", |h| !matches!(h.state().dialog, Some(crate::dialogs::Dialog::Opening(_))));
+    h.run_steps(3);
+}
+
+/// The library opened from a temporary copy, its first row shown.
+pub(crate) fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library_copy(&dir);
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    open_and_wait(&mut h, &path);
+    h.run_steps(1);
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    h.run_steps(6);
+    (h, dir)
+}

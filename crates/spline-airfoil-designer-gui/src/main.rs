@@ -74,6 +74,8 @@ mod sidebar;
 mod store;
 mod theme;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod title_tests;
 mod trace;
 #[cfg(test)]
