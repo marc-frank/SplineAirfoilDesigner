@@ -60,7 +60,7 @@ actions-loaded-corrected =
        *[other] { $corrected } of them corrected
     }
 # $status: actions-loaded-airfoils or actions-loaded-corrected.
-actions-loaded-some-unread = { $status } | { $count } could not be read
+actions-loaded-some-unread = { $status }. { $count } could not be read.
 # The status after an airfoil loads: "Loaded e387: 61 points", "Pasted
 # Pasted airfoil with 1 of 2 corrections, aligned: 61 points".
 # $action: loaded, pasted or created; $corrections: none, read, its, both,
@@ -144,10 +144,10 @@ actions-aligned = { $to ->
        *[original] Reverted to original: { $what }
     }
 # $status: actions-aligned; $count: airfoils and runs without a chord.
-actions-aligned-some = { $status } | { $count } without a chord left as { $count ->
-        [one] it was
-       *[other] they were
-    }
+actions-aligned-some = { $status }. { $count } without a chord { $count ->
+        [one] stays as it was
+       *[other] stay as they were
+    }.
 actions-align-none = { $count ->
         [0] Nothing to align
        *[other] Nothing aligned: { $count } without a chord
@@ -260,14 +260,14 @@ actions-saving-splines = Saving { $count ->
         [one] { $count } spline
        *[other] { $count } splines
     } to { $folder }
-# The parts of the status after splines are saved, joined by " | ".
+# The status after splines are saved, and the sentences that follow it.
 actions-splines-saved = Saved { $count ->
         [one] { $count } spline
        *[other] { $count } splines
     } to { $folder }
-actions-splines-skipped = skipped { $count } already there
-actions-splines-cancelled = cancelled, { $count } not saved
-actions-splines-failed = { $count } failed: { $name }: { $reason }
+actions-splines-skipped = Skipped { $count } already there.
+actions-splines-cancelled = Cancelled, { $count } not saved.
+actions-splines-failed = { $count } failed: { $name }: { $reason }.
 actions-export-cancelled = Export cancelled
 actions-exported = Exported { $path }
 actions-could-not-export = Could not export { $name }: { $reason }

@@ -5831,7 +5831,7 @@ fn several_files_wait_in_one_load_window() {
     h.get_by_label("Load 2 airfoils").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "Loaded 2 airfoils, aligned | 1 could not be read");
+    assert_eq!(h.state().status, "Loaded 2 airfoils, aligned. 1 could not be read.");
     let airfoils = h.state().projects.airfoils();
     assert_eq!(airfoils.len(), 2);
     assert!(airfoils.iter().all(|a| a.align == Some(spline_airfoil_designer::project::AlignTo::Data)));
@@ -6203,7 +6203,7 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
         h.run_steps(3);
         assert!(h.state().dialog.is_none());
         assert_eq!(h.state().projects.airfoils().len(), 2);
-        assert_eq!(h.state().status, "Loaded 2 airfoils, 1 of them corrected | 1 could not be read");
+        assert_eq!(h.state().status, "Loaded 2 airfoils, 1 of them corrected. 1 could not be read.");
         let said: Vec<&str> = h.state().messages.shown(false).map(|m| m.text.as_str()).filter(|t| t.starts_with("Loaded b")).collect();
         assert_eq!(said, vec!["Loaded b with its correction: 81 points"; time]);
     }
@@ -6360,7 +6360,7 @@ fn airfoils_long_to_read_are_read_behind_a_progress_bar() {
     shot(&mut h, "l_reading_airfoils_read");
     h.get_by_label("Load 24 airfoils").click();
     h.run_steps(3);
-    assert_eq!(h.state().status, "Loaded 24 airfoils | 1 could not be read");
+    assert_eq!(h.state().status, "Loaded 24 airfoils. 1 could not be read.");
     let airfoils = h.state().projects.airfoils();
     assert_eq!(airfoils.len(), 24);
     assert_eq!(airfoils[23].outline.name, "a023");
@@ -19481,7 +19481,7 @@ fn saving_splines_asks_before_replacing_files() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, format!("Saved 1 spline to {} | skipped 2 already there", dir.path().display()));
+    assert_eq!(h.state().status, format!("Saved 1 spline to {}. Skipped 2 already there.", dir.path().display()));
     assert_eq!(std::fs::read_to_string(&old).unwrap(), "old", "skipped");
     assert!(gone.exists(), "written again");
 
@@ -19611,7 +19611,7 @@ fn many_splines_are_saved_behind_a_progress_bar() {
     // The frames until the click wrote on.
     let kept = written(&slow);
     assert!(kept >= done && kept < 30, "{kept} after {done}");
-    assert_eq!(h.state().status, format!("Saved {kept} splines to {} | cancelled, {} not saved", slow.display(), 30 - kept));
+    assert_eq!(h.state().status, format!("Saved {kept} splines to {}. Cancelled, {} not saved.", slow.display(), 30 - kept));
     // Written to the end, frame by frame.
     let all = tempfile::tempdir().unwrap();
     let plan = h.state_mut().spline_plan();
