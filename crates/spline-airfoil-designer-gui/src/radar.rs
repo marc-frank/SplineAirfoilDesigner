@@ -692,10 +692,6 @@ fn label_place(d: [f64; 2]) -> (f32, f32) {
     (across, up)
 }
 
-/// The least radius of the disc of three spokes or more, where the
-/// height bounds it: two handles' squares.
-pub const LEAST_RADIUS: f32 = 2.0 * size::RADAR_HIT;
-
 /// The height of a chart of `n` spokes (three or more) as `(slope,
 /// offset)` lines in the disc's radius `r`: its height at `r` is the
 /// greatest `slope r + offset`. From the top of spoke 0's label (straight
@@ -731,26 +727,12 @@ fn radius_within(n: usize, height: f32) -> f32 {
 }
 
 impl RadarChart<'_> {
-    /// The height a chart of `n` spokes takes at `width`: where the width
-    /// bounds its disc (three spokes or more), what that disc and its
-    /// labels need, found from the spokes' directions (so an odd number,
-    /// none of them straight down, leaves no empty room under it); else
-    /// as tall as wide.
-    pub fn height_for(ui: &egui::Ui, width: f32, n: usize) -> f32 {
-        if n <= 2 {
-            return width;
-        }
-        let radius = (width / 2.0 - side_room(ui.painter()) - size::LABEL_GAP).max(LEAST_RADIUS);
-        height_at(n, radius).ceil().min(width)
-    }
-
-    /// The least height of a chart of `n` spokes: of its disc at
-    /// [`LEAST_RADIUS`] and its labels.
-    pub fn least_height(n: usize) -> f32 {
-        if n <= 2 {
-            return 2.0 * (LEAST_RADIUS + LABEL_HEIGHT + size::LABEL_GAP);
-        }
-        height_at(n, LEAST_RADIUS).ceil()
+    /// The height a chart takes at `width`, the same for any number of
+    /// spokes: of the largest disc with room for labels at its sides, and
+    /// the labels over and under it.
+    pub fn height_for(ui: &egui::Ui, width: f32) -> f32 {
+        let radius = width / 2.0 - side_room(ui.painter()) - size::LABEL_GAP;
+        (2.0 * (radius + LABEL_HEIGHT + size::LABEL_GAP)).ceil()
     }
 
     /// Whether `id` is a handle of the chart `chart` of `n` spokes.
@@ -765,7 +747,9 @@ impl RadarChart<'_> {
     }
 
     /// Lays the chart out in `size` and draws it in `p`: the disc as large
-    /// as the labels at the spokes' ends leave it.
+    /// as the labels at the spokes' ends leave it. With fewer than two
+    /// weights it is the scale of two with one point, which does not move:
+    /// at the tip of the one's spoke, of none in the middle.
     pub fn show(self, ui: &mut egui::Ui, p: &Palette, size: egui::Vec2) -> RadarResponse {
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let mut out = RadarResponse {
@@ -779,12 +763,10 @@ impl RadarChart<'_> {
             drawn: egui::Rect::NOTHING,
         };
         let n = self.weights.len().min(self.names.len()).min(self.locked.len());
-        if n == 0 {
-            return out;
-        }
         let (weights, locked) = (&mut self.weights[..n], &self.locked[..n]);
         let painter = ui.painter_at(rect);
-        let warped = exponent(n);
+        let spokes = n.max(2);
+        let warped = exponent(spokes);
         // Three spokes or more: as large as the width and the height let
         // it be, and what it takes of the height in the middle; spoke 0's
         // label the top of it.
@@ -794,7 +776,7 @@ impl RadarChart<'_> {
             Disc { center: egui::pos2(rect.center().x, top + LABEL_HEIGHT + size::LABEL_GAP + radius), radius, n, p: warped }
         } else {
             let radius = rect.height() / 2.0 - LABEL_HEIGHT - size::LABEL_GAP;
-            Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n, p: warped }
+            Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n: spokes, p: warped }
         };
         let unlocked = locked.iter().filter(|&&l| !l).count();
         let moves = |i: usize| n >= 2 && !locked[i] && unlocked >= 2;
@@ -813,12 +795,12 @@ impl RadarChart<'_> {
         // spokes changed since (the held one gone, another in its place,
         // one more or one fewer: the mix changed under the pointer), or the
         // handle no longer moves, it holds nothing.
-        let spokes = &self.names[..n];
+        let names = &self.names[..n];
         let still = |t: &Target| match *t {
             Target::Vertex(i) => i < n && moves(i),
             Target::Centre => centre_moves,
         };
-        let mut grab: Option<Grab> = ui.data(|d| d.get_temp::<Hold>(grab_id)).filter(|h| h.spokes == spokes).and_then(|h| h.grab.kept(still));
+        let mut grab: Option<Grab> = ui.data(|d| d.get_temp::<Hold>(grab_id)).filter(|h| h.spokes == names).and_then(|h| h.grab.kept(still));
         let reach = size::RADAR_HIT / 2.0;
         // What is at a place, `among` some of the handles: those that move
         // for a press, all for what is under the pointer.
@@ -968,7 +950,7 @@ impl RadarChart<'_> {
         out.dragging = grab.is_some();
         ui.data_mut(|d| match grab.clone() {
             Some(grab) => {
-                d.insert_temp(grab_id, Hold { grab, spokes: spokes.to_vec() });
+                d.insert_temp(grab_id, Hold { grab, spokes: names.to_vec() });
             }
             None => d.remove::<Hold>(grab_id),
         });
@@ -1162,12 +1144,10 @@ impl RadarChart<'_> {
         for part in &kept.1 {
             Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.grid));
         }
-        if n >= 2 {
-            for w in disc.rings() {
-                Line::Thin.draw(&painter, &disc.ring(w), thin(p.rule));
-            }
+        for w in disc.rings() {
+            Line::Thin.draw(&painter, &disc.ring(w), thin(p.rule));
         }
-        for i in 0..n {
+        for i in 0..spokes {
             painter.line_segment([disc.center, disc.vertex(i, 1.0)], thin(p.rule));
         }
         for i in lit.into_iter().flatten() {
@@ -1176,23 +1156,23 @@ impl RadarChart<'_> {
         let ink = egui::Stroke::new(Line::Medium.width(), p.ink);
         if n > 2 {
             Line::Medium.draw(&painter, &disc.outline(weights), ink);
-        } else {
-            // One spoke: from the middle to its tip; two: a line through it.
-            let other = if n == 1 { disc.center } else { disc.vertex(1, weights[1]) };
-            painter.line_segment([disc.vertex(0, weights[0]), other], ink);
+        } else if n == 2 {
+            painter.line_segment([disc.vertex(0, weights[0]), disc.vertex(1, weights[1])], ink);
         }
-        if n >= 2 {
-            let outline = if n > 2 { disc.outline(weights) } else { vec![disc.vertex(0, weights[0]), disc.vertex(1, weights[1])] };
-            let mut handles: Vec<(egui::Pos2, f32)> = (0..n).map(|i| (disc.vertex(i, weights[i]), size::RADAR_HANDLE / 2.0)).collect();
-            handles.push((disc.centre(weights), size::RADAR_CENTRE / 2.0));
-            let corners: Vec<[f64; 2]> = outline.iter().map(|&q| disc.unit(q)).collect();
-            for v in ring_values(&painter, &disc, p, &outline, &handles) {
-                // Its ground is what it stands on, the polygon's tone
-                // inside the polygon.
-                let inside = contains(&corners, disc.unit(v.halo.center()));
-                painter.rect_filled(v.halo, 0.0, if inside { p.sheet } else { p.frame });
-                painter.galley(v.halo.center() - v.text.mesh_bounds.center().to_vec2(), v.text, p.pencil);
-            }
+        let vertices: Vec<egui::Pos2> = (0..n).map(|i| disc.vertex(i, weights[i])).collect();
+        let mut handles: Vec<(egui::Pos2, f32)> = vertices.iter().map(|&at| (at, size::RADAR_HANDLE / 2.0)).collect();
+        handles.push((disc.centre(weights), size::RADAR_CENTRE / 2.0));
+        let outline = if n > 2 { disc.outline(weights) } else { vertices };
+        let corners: Vec<[f64; 2]> = outline.iter().map(|&q| disc.unit(q)).collect();
+        for v in ring_values(&painter, &disc, p, &outline, &handles) {
+            // Its ground is what it stands on, the polygon's tone
+            // inside the polygon.
+            let inside = contains(&corners, disc.unit(v.halo.center()));
+            painter.rect_filled(v.halo, 0.0, if inside { p.sheet } else { p.frame });
+            painter.galley(v.halo.center() - v.text.mesh_bounds.center().to_vec2(), v.text, p.pencil);
+        }
+        if n == 0 {
+            painter.circle(disc.center, size::RADAR_LOCKED / 2.0, p.pencil, thin(p.sheet));
         }
         for (i, &w) in weights.iter().enumerate() {
             let at = disc.vertex(i, w);
@@ -2065,7 +2045,7 @@ mod tests {
                     };
                     let mut size = ui.available_size();
                     if mix.fitted {
-                        size.y = RadarChart::height_for(ui, size.x, mix.weights.len());
+                        size.y = RadarChart::height_for(ui, size.x);
                     }
                     let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: mix.highlight, texts };
                     let r = chart.show(ui, &p, size);
@@ -2346,7 +2326,7 @@ mod tests {
             }
             cases.extend((0..40).map(|k| if k % 2 == 0 { draw.weights(n) } else { draw.sparse(n, 1 + k % 3) }));
             // The window's margins take 16.
-            for height in [RadarChart::least_height(n) + 16.0, 420.0] {
+            for height in [220.0, 420.0] {
                 let mut h = harness(mix(cases[0].clone(), vec![false; n], false), [480.0, height]);
                 for w in &cases {
                     h.state_mut().weights = w.clone();
@@ -2578,28 +2558,32 @@ mod tests {
         assert!((w[0] - w[1]).abs() < 1e-12 && (w[1] - w[3]).abs() < 1e-12 && w[2] == 0.2, "the centre's Home: equal weights {w:?}");
     }
 
-    /// A chart as tall as [`RadarChart::height_for`] says is filled from
-    /// its top to its bottom.
+    /// A chart as tall as [`RadarChart::height_for`] says is as tall for
+    /// any number of spokes, none and one too, and holds what it draws, in
+    /// its middle; with spokes straight up and down it is filled.
     #[test]
-    fn a_chart_as_tall_as_its_width_says_is_filled() {
-        // Three spokes or more, as wide as the mix column: the top label
-        // at the top, the lowest label or ring at the bottom, whether a
-        // spoke points straight down (an even number) or none does.
-        for n in 3..=8 {
-            let weights = vec![1.0 / n as f64; n];
+    fn a_chart_as_tall_as_its_width_says_holds_any_number_of_spokes() {
+        let mut heights = Vec::new();
+        for n in 0..=12 {
+            let weights = vec![1.0 / n.max(1) as f64; n];
             let mut state = mix(weights, vec![false; n], false);
             state.fitted = true;
             let mut h = harness(state, [300.0, 600.0]);
             h.run_steps(2);
             let (rect, drawn) = h.state().laid;
-            assert!(rect.height() < 300.0, "n = {n}: bound by the width, {rect:?}");
-            assert!((drawn.top() - rect.top()).abs() < 1.0, "n = {n}: the top label at the top: {drawn:?} in {rect:?}");
-            assert!(drawn.bottom() <= rect.bottom() + 0.5 && rect.bottom() - drawn.bottom() < 1.5, "n = {n}: no room left under it: {drawn:?} in {rect:?}");
-            assert!(drawn.left() >= rect.left() - 0.5 && drawn.right() <= rect.right() + 0.5, "n = {n}: {drawn:?} in {rect:?}");
+            heights.push(rect.height());
+            assert!(rect.expand(0.5).contains_rect(drawn), "n = {n}: {drawn:?} in {rect:?}");
+            if n >= 2 {
+                assert!((drawn.center().y - rect.center().y).abs() < 1.5, "n = {n}: in the middle: {drawn:?} in {rect:?}");
+            }
+            if n >= 2 && n % 2 == 0 {
+                assert!(rect.height() - drawn.height() < 3.0, "n = {n}: filled: {drawn:?} in {rect:?}");
+            }
         }
+        assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
     }
 
-    /// Screenshots of the chart in light and dark at 1, 2, 3, 5, 8 and 12
+    /// Screenshots of the chart in light and dark at 0, 1, 2, 3, 5, 8 and 12
     /// spokes (one locked from 3), the keys on the centre at 5 and the
     /// pointer on a handle at 8 (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
     #[test]
@@ -2608,7 +2592,7 @@ mod tests {
         let dir = crate::test_support::shots_folder();
         std::fs::create_dir_all(&dir).unwrap();
         let mut draw = Draw(0x1234_5678_9ABC_DEF1);
-        for n in [1, 2, 3, 5, 8, 12] {
+        for n in [0, 1, 2, 3, 5, 8, 12] {
             let weights = draw.weights(n);
             let locked: Vec<bool> = (0..n).map(|i| n >= 3 && i == 2).collect();
             for dark in [false, true] {

@@ -2526,42 +2526,63 @@ pub fn noted_combo(
     tooltip: &str,
 ) -> bool {
     let before = *selected;
-    let current = *selected;
-    let dropdown = Dropdown {
-        name,
-        value: items.get(current).copied().unwrap_or(""),
-        // As wide as the longest item and the room around it.
-        width: if width > 0.0 { width } else { combo_width(ui, items) },
-        tooltip,
-        estimate: combo_estimate(items.len(), ui.spacing().combo_height),
-    };
+    // As wide as the longest item and the room around it.
+    let width = if width > 0.0 { width } else { combo_width(ui, items) };
+    let value = items.get(before).copied().unwrap_or("");
+    let list = || items.iter().enumerate().map(|(i, item)| (item.to_string(), notes.get(i).map(|note| note.to_string()))).collect();
+    if let Some(i) = listed_combo(ui, p, id_salt, name, value, Some(before), items.len(), width, tooltip, list) {
+        *selected = i;
+    }
+    *selected != before
+}
+
+/// [`noted_combo`] of `count` items that `list` gives, each with its note,
+/// only while the list is open: for a dropdown in every row of a list,
+/// each with many items. Closed it shows `value`; `current` is the item
+/// chosen, where one is. The item clicked.
+#[allow(clippy::too_many_arguments)]
+pub fn listed_combo(
+    ui: &mut Ui,
+    p: &Palette,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+    value: &str,
+    current: Option<usize>,
+    count: usize,
+    width: f32,
+    tooltip: &str,
+    list: impl FnOnce() -> Vec<(String, Option<String>)>,
+) -> Option<usize> {
+    let mut clicked = None;
+    let dropdown = Dropdown { name, value, width, tooltip, estimate: combo_estimate(count, ui.spacing().combo_height) };
     let combo = egui::ComboBox::from_id_salt(id_salt);
     dropdown.show(ui, p, combo, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         // As wide as its widest item.
         let font = FontId::proportional(typeface::BASE);
         let text_width = |text: &str| crate::fonts::layout_width(ui, text, &font);
-        let note_width = |i: usize| notes.get(i).map_or(0.0, |note| size::LABEL_GAP + text_width(note));
-        let widest = items.iter().enumerate().map(|(i, item)| text_width(item) + note_width(i)).fold(0.0, f32::max);
+        let items = list();
+        let note_width = |note: &Option<String>| note.as_ref().map_or(0.0, |note| size::LABEL_GAP + text_width(note));
+        let widest = items.iter().map(|(item, note)| text_width(item) + note_width(note)).fold(0.0, f32::max);
         ui.set_min_width((ITEM_INSET + widest + size::CELL_PADDING).ceil());
         let opened = just_opened(ui, ui.make_persistent_id("list"));
-        for (i, item) in items.iter().enumerate() {
-            let row = list_item(ui, p, i == current, item, notes.get(i).copied());
+        for (i, (item, note)) in items.iter().enumerate() {
+            let row = list_item(ui, p, Some(i) == current, item, note.as_deref());
             if row.clicked() {
-                *selected = i;
+                clicked = Some(i);
                 ui.close();
             }
-            if opened && i == current {
+            if opened && Some(i) == current {
                 chosen_into_view(ui, row.rect);
             }
         }
         keys_into_view(ui);
         true
     });
-    *selected != before
+    clicked
 }
 
-/// A dropdown closed, the one look of [`noted_combo`] and
+/// A dropdown closed, the one look of [`listed_combo`] and
 /// [`searchable_combo`], which give it their lists.
 struct Dropdown<'a> {
     /// For assistive tools; empty: none but its value.

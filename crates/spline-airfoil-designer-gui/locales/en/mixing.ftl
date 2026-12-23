@@ -60,8 +60,6 @@ mixing-add-to-project-tip = Store the mix as an airfoil of the project
 mixing-plan = This mix is not in the project
 # Of a stored mix with fewer than two airfoils left to mix.
 mixing-plan-kept = Mix { $run } stays as it was: a mix needs two airfoils
-# The mix is in the project as it is: the line at the column's foot, after a check.
-mixing-in-project = In the project as mix { $run }, { $name }
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
 # Fitting is the view: only there are fits started.
 mixing-why-no-fits = No fits to mix yet: fit the airfoils in Fitting first
@@ -200,6 +198,7 @@ mixing-needs-two = A mix needs two airfoils
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
 mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where all are cancelled
+mixing-fit-only-tip = The only fit of this airfoil that can be mixed here: fit it again in Fitting with another continuity to choose between them
 mixing-fit-item =
     Run { $run }, { $points } { $count ->
         [one] control point

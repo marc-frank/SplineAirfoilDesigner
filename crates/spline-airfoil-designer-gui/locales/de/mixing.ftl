@@ -61,8 +61,6 @@ mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern
 mixing-plan = Diese Mischung ist nicht im Projekt
 # Für eine gespeicherte Mischung, der weniger als zwei Profile zum Mischen bleiben.
 mixing-plan-kept = Mischung { $run } bleibt, wie sie war: Eine Mischung braucht zwei Profile
-# Die Mischung ist so im Projekt: die Zeile am Fuß der Spalte, nach einem Haken.
-mixing-in-project = Im Projekt als Mischung { $run }, { $name }
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # „Anpassung“ ist die Ansicht: Nur dort wird angepasst.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in der Ansicht „Anpassung“ anpassen
@@ -204,6 +202,7 @@ mixing-needs-two = Eine Mischung braucht zwei Profile
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
 mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern keine andere gewählt ist, eine abgebrochene nur, wenn alle abgebrochen sind
+mixing-fit-only-tip = Die einzige Anpassung dieses Profils, die hier gemischt werden kann: Mit einer anderen Stetigkeit erneut anpassen, um zu wählen
 mixing-fit-item =
     Lauf { $run }, { $points } { $count ->
         [one] Kontrollpunkt

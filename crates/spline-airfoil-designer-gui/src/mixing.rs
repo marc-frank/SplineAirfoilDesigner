@@ -116,14 +116,6 @@ pub struct MixView {
     /// tall is Fitting's too), and the probe the two share.
     pub trace: crate::trace::Trace,
     pub probe: crate::trace::Probe,
-    /// The height the chart may take in the mix column: what the column
-    /// leaves beside its other groups (as of the last frame, to half a
-    /// point), so it does not scroll while the chart can be smaller.
-    chart_room: Option<f32>,
-    /// The height the mix column's rows left of its view; below 0 where
-    /// they scroll.
-    #[cfg(test)]
-    pub spare: f32,
     /// Where the chart was laid out and what it drew there, the last
     /// frame (the tests read it).
     pub chart_rects: Option<(Rect, Rect)>,
@@ -158,9 +150,6 @@ impl MixView {
             plotted: (0, 0, 0),
             trace: Default::default(),
             probe: Default::default(),
-            chart_room: None,
-            #[cfg(test)]
-            spare: 0.0,
             chart_rects: None,
             smooth: None,
             found: None,
@@ -480,12 +469,6 @@ impl App {
         (!self.mix.holds_shown(&self.projects, entry)).then(|| i18n::tf("mixing-export-update", &[("run", entry.run.into())]))
     }
 
-    /// "In the project as mix 7, naca2412".
-    fn in_project_words(&self, number: u32) -> String {
-        let name = self.projects.run(number).map(|r| self.projects.airfoil_name(r.airfoil).to_string()).unwrap_or_default();
-        i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])
-    }
-
     /// The project's stored mixes, newest first: the run of each and its
     /// airfoil's name.
     pub fn stored_mixes(&self) -> Vec<(u32, String)> {
@@ -605,22 +588,22 @@ impl App {
     }
 
     /// The mix column: its state line, the group mixed and what is measured
-    /// of the mix (they scroll), and under them where the project holds the
-    /// mix.
+    /// of the mix (they scroll), and under them what the project does not
+    /// hold of it.
     pub fn mix_column(&mut self, ui: &mut Ui) {
         let line = self.mix_state_line();
         let shown = self.left_column(ui, &line, |_, _, _| None::<()>, Self::mix_area, |app, ui| {
             let p = app.palette.clone();
             app.mix_spline_group(ui);
             widgets::rule(ui, &p);
-            let weights = app.mix_weights_group(ui);
+            let equal = app.mix_weights_group(ui);
             widgets::rule(ui, &p);
             app.mix_airfoils_group(ui);
             widgets::rule(ui, &p);
             app.mix_facts_group(ui);
-            weights
+            equal
         });
-        let (chart, equal) = shown.body;
+        let equal = shown.body;
         // Equal weights clicked: now that the weight fields have taken
         // what was typed into them, so none writes it back over the
         // equal weights (the frame drawn next, at once, shows them).
@@ -635,18 +618,6 @@ impl App {
         }
         if equal || shown.area {
             ui.ctx().request_repaint();
-        }
-        #[cfg(test)]
-        {
-            self.mix_view.spare = shown.spare;
-        }
-        // The chart takes what the other groups leave of the column's
-        // height, so the column scrolls only where that is less than the
-        // chart's least.
-        let room = shown.spare + chart;
-        if self.mix_view.chart_room.is_none_or(|r| (r - room).abs() > 0.5) {
-            self.mix_view.chart_room = Some(room);
-            ui.ctx().request_discard("the mix chart's room changed");
         }
     }
 
@@ -726,12 +697,11 @@ impl App {
     }
 
     /// The Weights group: its head with Equal weights at the top right,
-    /// then the radar chart across the column, as tall as its disc and
-    /// labels need at that width, or as the column has room for; where that
-    /// is less than its least the column scrolls, and the chart gives up
-    /// nothing. The chart's height, and whether Equal weights was clicked
+    /// then the radar chart across the column, as tall as that width asks,
+    /// however many airfoils are mixed, so what is under it stays in its
+    /// place. Whether Equal weights was clicked
     /// ([`Self::mix_column`] makes them equal once the rows are drawn).
-    fn mix_weights_group(&mut self, ui: &mut Ui) -> (f32, bool) {
+    fn mix_weights_group(&mut self, ui: &mut Ui) -> bool {
         let p = self.palette.clone();
         let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-weights"));
         let why = self.mix.equal_why_not(&self.projects);
@@ -740,21 +710,12 @@ impl App {
         // The top spoke's name is the chart's, not a caption of the head.
         ui.add_space(size::LABEL_GAP);
         let width = head.slot.right() - head.label.left();
-        let n = self.mix_weights().len();
-        let height = if n < 2 {
-            3.0 * size::CONTROL_HEIGHT
-        } else {
-            let full = crate::radar::RadarChart::height_for(ui, width, n);
-            // A point less than the room, which is known to half a point:
-            // the content is never a fraction taller than its view.
-            let room = (self.mix_view.chart_room.unwrap_or(f32::INFINITY) - 1.0).floor();
-            if room < crate::radar::RadarChart::least_height(n) { full } else { full.min(room) }
-        };
+        let height = crate::radar::RadarChart::height_for(ui, width);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let chart = Rect::from_x_y_ranges(head.label.left()..=head.slot.right(), rect.y_range());
         self.mix_chart(ui, chart);
         ui.add_space(size::INSET);
-        (height, equal)
+        equal
     }
 
     /// The Mix group: what is measured of the mix; else why the fits do not
@@ -819,9 +780,9 @@ impl App {
         ui.add_space(size::INSET);
     }
 
-    /// The column's bottom area: where the project holds the mix, after a
-    /// check; of a draft with an airfoil, what it lacks
-    /// to be a mix; of an entry whose fits do not mix, why.
+    /// The column's bottom area: nothing where the project holds the mix as
+    /// it is; of a draft with an airfoil, what it lacks to be a mix; of an
+    /// entry whose fits do not mix, why.
     /// Where the mix is another than its entry by what changed in the
     /// project (a source fitted again, or gone) or by another group looked
     /// at, or has none, a button (Add to project, Update mix) stores it as it
@@ -833,19 +794,10 @@ impl App {
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
         let why = self.mix.why_none(&self.projects);
         let entry = self.mix.entry;
-        let held = self.mix.entry_shown(&self.projects);
-        if let Some(e) = held {
-            let words = self.in_project_words(e.run);
-            let indent = size::CHECK_BOX + size::CONTROL_GAP;
-            let galley = crate::sidebar::wrapped(ui, &words, reach - indent, size::PLAN_LINES, p.ink);
-            let line = galley.rows.first().map_or(typeface::MICRO_LINE, |r| r.height());
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                let (mark, _) = ui.allocate_exact_size(Vec2::new(size::CHECK_BOX, line), Sense::hover());
-                Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
-                ui.add(egui::Label::new(galley).selectable(false));
-            });
-        } else if !self.mix.is_empty() {
+        if self.mix.entry_shown(&self.projects).is_some() {
+            return false;
+        }
+        if !self.mix.is_empty() {
             let words = match (entry, &why) {
                 (Some(e), Some(_)) => self.mix.why_failed(&self.projects).unwrap_or_else(|| i18n::tf("mixing-plan-kept", &[("run", e.run.into())])),
                 (Some(e), None) => i18n::tf("mixing-plan-update", &[("run", e.run.into())]),
@@ -855,7 +807,7 @@ impl App {
             let galley = crate::sidebar::wrapped(ui, &words, reach, size::PLAN_LINES, p.pencil);
             ui.add(egui::Label::new(galley).selectable(false));
         }
-        if held.is_some() || why.is_some() {
+        if why.is_some() {
             return false;
         }
         ui.add_space(size::CELL_PADDING);
