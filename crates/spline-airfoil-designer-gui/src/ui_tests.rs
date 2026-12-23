@@ -14315,12 +14315,12 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
         h.run_steps(3);
         // The head's chevron opens them, and closes them. Those closed
         // again leave the first in view at its place.
-        let at = open_all(&h, "Open all airfoils").center();
+        let at = open_all(&h, "Expand all airfoils").center();
         click_at(&mut h, at.x, at.y);
         assert_eq!(rows(&mut h), airfoils_open, "view {view}");
         shot(&mut h, if view == 0 { "log_all_airfoils_open" } else { "log_all_airfoils_open_columns" });
         let first = rows_on_screen(&mut h)[0].0;
-        let same = open_all(&h, "Close all airfoils").center();
+        let same = open_all(&h, "Collapse all airfoils").center();
         assert!((same - at).length() < 1.0, "the chevron stays under the pointer: {same:?}, {at:?}");
         click_at(&mut h, same.x, same.y);
         assert_eq!(rows(&mut h), closed);
@@ -14335,7 +14335,7 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     let place = |h: &mut Harness<'static, App>, row: Row| rows_on_screen(h).into_iter().find(|r| r.0 == row).map(|r| r.1);
     let (row, at) = rows_on_screen(&mut h)[5];
     let table = h.state().explorer.grid.table_rect;
-    let mut chevrons = rects_of(&h, "Open all airfoils");
+    let mut chevrons = rects_of(&h, "Expand all airfoils");
     let x = chevrons.remove(0).center().x;
     let pos = egui::pos2(x, table.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
     ctrl_click_at(&mut h, pos);
@@ -14386,10 +14386,10 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
         nodes.map(|n| (n.rect().center(), n.accesskit_node().is_disabled())).next().unwrap_or_else(|| panic!("{label}"))
     };
     for (label, folders, open) in [
-        ("Open all airfoils", crate::explorer::Folders::Airfoils, true),
-        ("Close all airfoils", crate::explorer::Folders::Airfoils, false),
-        ("Open all searches", crate::explorer::Folders::Searches, true),
-        ("Close all searches", crate::explorer::Folders::Searches, false),
+        ("Expand all airfoils", crate::explorer::Folders::Airfoils, true),
+        ("Collapse all airfoils", crate::explorer::Folders::Airfoils, false),
+        ("Expand all searches", crate::explorer::Folders::Searches, true),
+        ("Collapse all searches", crate::explorer::Folders::Searches, false),
     ] {
         right_click_at(&mut h, pos);
         let (to, disabled) = item(&h, label);
@@ -14409,10 +14409,10 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
         h.state_mut().fold_all(crate::explorer::Folders::Airfoils, false);
         h.state_mut().set_log_view(view);
         h.run_steps(3);
-        let head = open_all(&h, "Open all airfoils").center();
+        let head = open_all(&h, "Expand all airfoils").center();
         right_click_at(&mut h, head);
         shot(&mut h, if view == 0 { "folders_menu_head" } else { "folders_menu_head_columns" });
-        let (to, _) = item(&h, "Open all airfoils");
+        let (to, _) = item(&h, "Expand all airfoils");
         click_at(&mut h, to.x, to.y);
         h.run_steps(2);
         assert!(h.state().all_open(crate::explorer::Folders::Airfoils), "view {view}");
@@ -14421,7 +14421,7 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     h.state_mut().set_log_view(0);
     h.run_steps(3);
     // The Runs menu.
-    for (open, close) in [("Open all airfoils", "Close all airfoils"), ("Open all searches", "Close all searches")] {
+    for (open, close) in [("Expand all airfoils", "Collapse all airfoils"), ("Expand all searches", "Collapse all searches")] {
         for label in [open, close] {
             key(&mut h, egui::Key::R, egui::Modifiers::ALT);
             h.run_steps(2);
