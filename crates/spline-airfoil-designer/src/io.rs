@@ -173,7 +173,11 @@ pub fn get_precision(text: &str) -> i32 {
 /// fills is a digit of the data; one at a place no number fills is padding.
 /// Numbers in e-notation are written to a number of significant digits, so
 /// their grid is the coarser the larger they are: the file has at most the
-/// fewest decimals any of them writes.
+/// fewest decimals any of them writes. Where the plain numbers that use a
+/// decimal outnumber them, though, those alone say it: a few in e-notation
+/// among them are values too small for the writer's plain notation
+/// (`5e-05`), or its noise at zero (`6.123233995736766e-17`), and are no
+/// grid of the others.
 #[cfg(test)]
 fn file_precision(texts: &[&str]) -> i32 {
     precision_of(texts.iter().map(|t| Written::of(t)))
@@ -182,11 +186,21 @@ fn file_precision(texts: &[&str]) -> i32 {
 /// [`file_precision`] of the numbers written as `written` says.
 fn precision_of(written: impl Iterator<Item = Written>) -> i32 {
     let (mut used, mut sci) = (None::<i32>, None::<i32>);
+    // The most decimals of the plain numbers, and how many more plain
+    // decimals there are than numbers in e-notation.
+    let (mut plain, mut more) = (0, 0i64);
     for w in written {
         used = Some(used.map_or(w.used, |u| u.max(w.used)));
         if let Some(p) = w.scientific {
             sci = Some(sci.map_or(p, |s| s.min(p)));
+            more -= 1;
+        } else if w.used > 0 {
+            plain = plain.max(w.used);
+            more += 1;
         }
+    }
+    if more > 0 {
+        return plain;
     }
     used.into_iter().chain(sci).min().map_or(0, |p| p.max(0))
 }
@@ -1357,6 +1371,27 @@ mod tests {
         // Mixed: a padded plain number does not hide what the others fill.
         assert_eq!(file_precision(&["0.12000", "1.2300e-01"]), 3);
         assert_eq!(file_precision(&["1.00000", "0.00000", "1.2346E-01", "9.8765E-01"]), 5);
+        // A number in e-notation among plain decimals decides nothing:
+        // neither the noise cos(pi/2) prints as, nor a small value of few
+        // digits (review finding 275).
+        assert_eq!(file_precision(&["0.123456", "6.123233995736766e-17", "0.5"]), 6);
+        assert_eq!(file_precision(&["0.12345600", "6.123233995736766e-17", "0.50000000"]), 6);
+        assert_eq!(file_precision(&["0.123456", "5e-05", "0.5"]), 6);
+        // Of a column of each notation neither is a stray: x to one
+        // decimal is no grid of y.
+        assert_eq!(file_precision(&["0.1", "1.2346e-02", "0.2", "2.3457e-02", "1.0", "0.0000e+00"]), 4);
+        assert_eq!(file_precision(&["0.1", "1.2346e-02", "0.2", "2.3457e-02"]), 6);
+    }
+
+    /// The same of a whole file of 6 decimals (review finding 275).
+    #[test]
+    fn a_value_in_e_notation_leaves_the_files_decimals() {
+        let points = naca0012_of(15);
+        for (at, value) in [(7, "6.123233995736766e-17"), (3, "5e-05"), (3, "5E-05")] {
+            let line = |(i, q): (usize, &Vec2)| if i == at { format!("{:.6} {value}\n", q.x) } else { format!("{:.6} {:.6}\n", q.x, q.y) };
+            let a = parse(&format!("t\n{}", points.iter().enumerate().map(line).collect::<String>()));
+            assert_eq!(a.read_precision(), 6, "{value}");
+        }
     }
 
     /// A mistyped point the reader removes is no digit of the data: the
@@ -1850,11 +1885,11 @@ mod tests {
         let a = parse(&format!("NACA-1 COWL\n       84.        0.\n\n{}", &text_of(&good, 6)[2..]));
         assert_eq!(far(&a), [(Some(2), vec![0])]);
         assert_eq!(a.coords, outline);
-        // An end of data in e-notation sets no decimals once left out.
+        // An end of data in e-notation sets no decimals, left out or not.
         let a = parse(&format!("{}9.99E+02 9.99E+02\n", text_of(&good, 6)));
         assert_eq!(far(&a), [(Some(n + 2), vec![n])]);
         assert_eq!((&a.coords, a.precision), (&outline, 6));
-        assert_eq!(a.as_read(file).1, 0, "as read, it counts");
+        assert_eq!(a.as_read(file).1, 6, "nor as read, one among plain decimals");
         assert_eq!(a.with_corrections(&[false], file).0.len(), n + 1, "its box cleared, it is kept");
         // In the middle, written twice: one mistake, both lines left out.
         let mut twice = good.clone();
