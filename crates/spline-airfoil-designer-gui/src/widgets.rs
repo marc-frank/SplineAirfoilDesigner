@@ -823,6 +823,10 @@ fn field_body(
         .desired_width(edit_rect.width() - 2.0 * padding)
         .min_size(edit_rect.size());
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
+    // Named by its hint for a screen reader; without one, by its tooltip.
+    if !hint.is_empty() {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(hint));
+    }
     let response = whole_on_hover(ui, response, if text.is_empty() { hint } else { text.as_str() }, edit_rect.width() - 2.0 * padding);
     select_on_focus(ui, &response, text.chars().count());
     let mut hovered = response.hovered() || frame_response.hovered();
@@ -833,6 +837,7 @@ fn field_body(
             ui.interact(button, ui.make_persistent_id((id_salt, "clear")), Sense::click()).on_hover_cursor(egui::CursorIcon::Default);
         let color = if clear.hovered() { p.ink } else { p.pencil };
         Glyph::Cross.paint(ui.painter(), button.center(), size::GLYPH * 0.75, color);
+        clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::s("window-clear-field")));
         // A Tab stop of its own: with the keys, its border, as a field's.
         if clear.has_focus() {
             ui.painter().add(focus_border(p, button, control_radius()));
@@ -1113,12 +1118,15 @@ pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut 
 /// choice, the continuity matrix) over `whole`: the cells take clicks, the
 /// group takes the focus. Whether it has the focus, and an arrow pressed
 /// then, for the caller to move the choice; the arrows then move nothing
-/// else. The caller then draws its outline in ink.
-fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect) -> (bool, Option<egui::Key>) {
+/// else. The caller then draws its outline in ink. For a screen reader the
+/// group is named by the labels of its `cells`, its value the `chosen` one.
+fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect, cells: &[&str], chosen: &str) -> (bool, Option<egui::Key>) {
     if !ui.is_enabled() {
         return (false, None);
     }
     let response = ui.interact(whole, id, Sense::FOCUSABLE);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioGroup, true, cells.join(", ")));
+    ui.ctx().accesskit_node_builder(id, |node| node.set_value(chosen));
     if !response.has_focus() {
         return (false, None);
     }
@@ -1139,8 +1147,9 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     // Left and Right move the choice while the group has the focus.
     let at = items.iter().position(|(item, _, _)| *item == *value);
-    let group = ui.make_persistent_id(("segmented", items.iter().map(|i| i.1).collect::<Vec<_>>()));
-    let (focused, key) = choice_focus(ui, group, whole);
+    let labels: Vec<&str> = items.iter().map(|i| i.1).collect();
+    let group = ui.make_persistent_id(("segmented", &labels));
+    let (focused, key) = choice_focus(ui, group, whole, &labels, at.map_or("", |i| labels[i]));
     let moved = match (key, at) {
         (Some(egui::Key::ArrowLeft), Some(i)) if i > 0 => Some(i - 1),
         (Some(egui::Key::ArrowRight), Some(i)) if i + 1 < n => Some(i + 1),
@@ -1672,6 +1681,7 @@ fn number_body(
             let arrow = ui.interact(r, id.with(k), Sense::click());
             // With the keys, Enter steps it as a click does, and is its own.
             answers_enter(ui, &arrow);
+            arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::s(if k == 1 { "window-step-up" } else { "window-step-down" })));
             hovered |= arrow.hovered();
             steps.push((r, glyph, arrow.is_pointer_button_down_on(), arrow.has_focus()));
             if arrow.clicked() {
@@ -1930,7 +1940,8 @@ pub fn continuity_matrix(
     // onto a row that is available.
     let (order, geometric) = chosen;
     let row_of = |geometric: bool| usize::from(!geometric);
-    let (focused, key) = choice_focus(ui, matrix_focus(id), whole);
+    let cells = ["G0", "G1", "G2", "G3", "C0", "C1", "C2", "C3"];
+    let (focused, key) = choice_focus(ui, matrix_focus(id), whole, &cells, cells[4 * row_of(geometric) + order]);
     let moved = match key {
         Some(egui::Key::ArrowLeft) if order > 0 => Some((order - 1, geometric)),
         Some(egui::Key::ArrowRight) if order < 3 => Some((order + 1, geometric)),

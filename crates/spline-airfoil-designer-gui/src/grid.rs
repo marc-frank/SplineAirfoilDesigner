@@ -94,6 +94,8 @@ pub(crate) struct Spec {
 
 /// The messages of a [`Spec`].
 pub(crate) struct Texts {
+    /// What the table is, for a screen reader.
+    pub name: &'static str,
     pub filter_hint: &'static str,
     pub filter_tip: &'static str,
     pub invert_tip: &'static str,
@@ -124,6 +126,7 @@ impl Spec {
     /// the focus of a widget it does not see). `take`: a row was clicked.
     pub fn hold_focus(&self, ui: &Ui, take: bool) {
         let response = ui.interact(ui.max_rect(), self.focus(), Sense::focusable_noninteractive());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Table, true, i18n::s(self.texts.name)));
         if take {
             response.request_focus();
         }
@@ -864,20 +867,11 @@ impl<R: RowKey> Grid<R> {
                         // Its chevron stands before its text.
                         let centre = egui::pos2(rect.left() + cell.inset - size::ROW_CHEVRON / 2.0 + size::CELL_PADDING - 2.0, rect.center().y);
                         let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
-                        let chevron = ui.interact(hit, grid.with(("open_row", id)), Sense::click());
-                        let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-                        glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
-                        // With the keys, the focus border round the chevron,
-                        // as wide as the glyph, so it stays clear of the
-                        // row's name after it.
-                        if chevron.has_focus() {
-                            let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
-                            painter.add(widgets::focus_border(p, around, widgets::control_radius()));
-                        }
+                        let chevron = row_chevron(ui, &painter, p, grid.with(("open_row", id)), hit, centre, ROW - size::CONTROL_GAP, open, &tip);
                         if chevron.secondary_clicked() {
                             fold_menu = Some(*id);
                         }
-                        if chevron.on_hover_text(tip).clicked() {
+                        if chevron.clicked() {
                             toggle = Some((*id, !open));
                         }
                     }
@@ -1051,6 +1045,15 @@ impl<R: RowKey> Grid<R> {
                 self.open_popup(column, anchor);
             }
         }
+        response.widget_info(|| {
+            let sort = match sorted {
+                Some(true) => "up",
+                Some(false) => "down",
+                None => "none",
+            };
+            let args = [("column", (self.spec.label)(column).into()), ("sort", sort.into()), ("filtered", if filtered { "yes" } else { "no" }.into())];
+            egui::WidgetInfo::labeled(egui::Role::Button, true, i18n::tf("runlog-head-name", &args))
+        });
         let tooltip = (self.spec.help)(column);
         let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
         if response.clicked() {
@@ -2078,6 +2081,23 @@ impl<'a> Values<'a> {
 /// Groups a count's digits: "12,407".
 pub(crate) fn grouped(n: usize) -> String {
     i18n::grouped(n)
+}
+
+/// The chevron that opens or closes rows, its glyph at `centre` and its
+/// button `hit`, named by its tooltip `tip`. With the keys, the focus border
+/// `tall` round it, as wide as the glyph, so it stays clear of the row's
+/// name after it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn row_chevron(ui: &Ui, painter: &egui::Painter, p: &Palette, id: egui::Id, hit: Rect, centre: egui::Pos2, tall: f32, open: bool, tip: &str) -> egui::Response {
+    let chevron = ui.interact(hit, id, Sense::click());
+    let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+    glyph.paint(painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
+    if chevron.has_focus() {
+        let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, tall)).intersect(hit);
+        painter.add(widgets::focus_border(p, around, widgets::control_radius()));
+    }
+    chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+    chevron.on_hover_text(tip)
 }
 
 /// The sentence of an empty table, in the middle of `rect`, cut at `clip`;

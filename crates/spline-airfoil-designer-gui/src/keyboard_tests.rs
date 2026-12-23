@@ -276,6 +276,72 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
     assert!(border > fill, "the border is painted {border}, the fill {fill}");
 }
 
+/// Every Tab stop of the views has a role and a name: the heads with their
+/// sort and filter, the chevrons, the tables, the plots, and in the
+/// settings column the choices and the fields' steps, and those of
+/// Preferences and Keyboard shortcuts. Review findings 402 and 405.
+#[test]
+fn every_tab_stop_has_a_name() {
+    let mut h = small_project(1500.0, 950.0);
+    let whole = |stops: &[(Role, String)], view: &str| {
+        let without: Vec<_> = stops.iter().enumerate().filter(|(_, (role, name))| name.trim().is_empty() || *role == Role::Unknown || *role == Role::GenericContainer).collect();
+        assert!(without.is_empty(), "{view}: {without:?} of {stops:?}");
+    };
+    let holds = |stops: &[(Role, String)], role: Role, name: &str| assert!(stops.iter().any(|(r, n)| *r == role && n == name), "no {name:?} in {stops:?}");
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    h.state_mut().explorer.grid.sort = (column, false);
+    h.state_mut().explorer.grid.filters.excluded.insert(column, Default::default());
+    // Zoomed, so that the autoscale button is there.
+    let bounds = h.state_mut().main_plot.zoom_on(10, crate::theme::size::WORST_ZOOM);
+    assert!(bounds.is_some());
+    h.run_steps(3);
+    let rows = walk(&mut h);
+    whole(&rows, "Rows");
+    holds(&rows, Role::Button, "Max deviation column, sorted descending, filtered");
+    holds(&rows, Role::RadioGroup, "Uniform, Free");
+    holds(&rows, Role::Button, "One step up");
+    holds(&rows, Role::Button, "RMS deviation column");
+    holds(&rows, Role::Table, "Run log");
+    holds(&rows, Role::Button, "Hide the runs of this airfoil (Left), with Ctrl of all airfoils");
+    holds(&rows, Role::Button, "Reset view to fit all data (double-click plot)");
+    holds(&rows, Role::Image, "Profile");
+    holds(&rows, Role::Image, "Trace");
+    h.state_mut().explorer.grid.columns_view = true;
+    h.state_mut().set_report_tab(1);
+    h.run_steps(3);
+    whole(&walk(&mut h), "Columns, and the Points tab");
+    h.state_mut().explorer.grid.columns_view = false;
+    h.state_mut().explorer.chart = true;
+    h.run_steps(3);
+    whole(&walk(&mut h), "Chart");
+    let chart = format!("{} over {}", h.state().comparison.y_label, h.state().comparison.x_label);
+    h.get_by_role_and_label(Role::Image, &chart);
+
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    for k in keys {
+        h.state_mut().choose_airfoil(k);
+    }
+    h.run_steps(3);
+    let mixing = walk(&mut h);
+    whole(&mixing, "Mixing");
+    holds(&mixing, Role::Table, "List of mixes");
+    holds(&mixing, Role::Button, "Number column, sorted descending");
+    h.state_mut().open_preferences();
+    h.run_steps(4);
+    whole(&walk(&mut h), "Preferences");
+    h.state_mut().preferences = None;
+    h.state_mut().shortcuts_to_front();
+    h.run_steps(3);
+    h.state_mut().shortcuts.as_mut().unwrap().filter = "Ctrl".into();
+    h.run_steps(3);
+    let shortcuts = walk(&mut h);
+    whole(&shortcuts, "Keyboard shortcuts");
+    holds(&shortcuts, Role::TextInput, "Search shortcuts or actions");
+}
+
 /// Tab goes through a list that scrolls to its last control and Shift+Tab
 /// back to its first, each in view: the control's place and name.
 fn through(h: &mut Harness<'static, App>, modifiers: egui::Modifiers, last: impl Fn(&str) -> bool) -> Vec<String> {
@@ -380,6 +446,8 @@ fn a_message_is_selected_and_the_message_log_scrolls_by_the_keys() {
     let current = h.state().explorer.grid.current;
     let of = |h: &Harness<'static, App>, k: usize| h.get_by_label_contains(&format!("Message number {k}.")).rect();
     let row = of(&h, 58);
+    let next = of(&h, 57).top() - row.top();
+    assert_eq!(next, crate::theme::size::ROW_HEIGHT, "a message of one line is a row tall");
     drag(&mut h, row.left_center() + egui::vec2(1.0, 0.0), row.right_center() - egui::vec2(1.0, 0.0));
     assert_eq!(copied(&mut h), ["Message number 58."]);
     let top = of(&h, 59).top();
@@ -388,8 +456,6 @@ fn a_message_is_selected_and_the_message_log_scrolls_by_the_keys() {
         h.run_steps(3);
         top - of(&h, 59).top()
     };
-    let next = of(&h, 57).top() - row.top();
-    assert_eq!(next, crate::theme::size::ROW_HEIGHT, "a message of one line is a row tall");
     let row = crate::theme::size::ROW_HEIGHT;
     let line = place(egui::Key::ArrowDown);
     assert_eq!(line, row);

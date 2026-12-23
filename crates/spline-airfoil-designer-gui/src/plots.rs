@@ -782,6 +782,13 @@ pub fn show_plot(
             })
         })
         .inner;
+    response.response.widget_info(|| {
+        let name = match axes.profile {
+            true => crate::i18n::t("tab-profile"),
+            false => crate::i18n::tf("plots-chart-name", &[("y", axes.y_label.into()), ("x", axes.x_label.into())]),
+        };
+        egui::WidgetInfo::labeled(egui::Role::Image, true, name)
+    });
     ui.allocate_rect(outer, egui::Sense::hover());
     if user_moved {
         view.follow = false;
@@ -812,7 +819,9 @@ pub fn show_plot(
         let response = ui.interact(autoscale_rect(frame), ui.make_persistent_id((id, "autoscale")), egui::Sense::click());
         // With the keys, Enter presses it, not a dialog's default button.
         crate::widgets::answers_enter(ui, &response);
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::s("plot-autoscale-tip"));
+        let tip = crate::i18n::s("plot-autoscale-tip");
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
         if response.clicked() {
             view.autoscale();
             ui.ctx().request_repaint();

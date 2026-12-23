@@ -8,12 +8,12 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
-use super::{hint, name_cell, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
+use super::{hint, name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
 use crate::menu;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
-use crate::theme::{size, typeface, Glyph, Palette};
+use crate::theme::{size, typeface, Palette};
 use crate::widgets;
 
 /// Where each run's column begins, the last ending where the list does,
@@ -303,19 +303,13 @@ impl<R: RowKey> Grid<R> {
                     let left = (rect.center().x - group / 2.0).round();
                     let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
                     let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
-                    let chevron = ui.interact(hit, grid.with(("open_column", id)), Sense::click());
-                    let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-                    glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
-                    if chevron.has_focus() {
-                        let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, HEAD - 2.0 * size::CONTROL_GAP)).intersect(hit);
-                        painter.add(widgets::focus_border(p, around, widgets::control_radius()));
-                    }
+                    let chevron = row_chevron(ui, &painter, p, grid.with(("open_column", id)), hit, centre, HEAD - 2.0 * size::CONTROL_GAP, open, &tip);
                     let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
                     painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
                     if chevron.secondary_clicked() {
                         fold_menu = Some(*id);
                     }
-                    if chevron.on_hover_text(tip).clicked() {
+                    if chevron.clicked() {
                         toggle = Some((*id, !open));
                     }
                 }

@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use eframe::egui::{self, Align, Key, Layout, Rect, RichText, Sense, Ui};
+use eframe::egui::{self, Align, Key, Layout, Rect, RichText, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 use spline_airfoil_designer::runs_table::Kind;
 
@@ -90,6 +90,7 @@ pub(crate) static LOG: Spec = Spec {
     compared: RMS_DEVIATION_COLUMN,
     plotted: true,
     texts: Texts {
+        name: "keys-group-log",
         filter_hint: "runlog-filter-hint",
         filter_tip: "log-filter-field-tip",
         invert_tip: "runlog-invert-tip",
@@ -1182,20 +1183,12 @@ impl App {
             return false;
         }
         let open = table.airfoil_open;
-        let chevron = ui.interact(hit, id, Sense::click());
-        let painter = ui.painter().with_clip_rect(clip);
-        let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-        glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
-        if chevron.has_focus() {
-            let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
-            painter.add(widgets::focus_border(p, around, widgets::control_radius()));
-        }
         let tip = i18n::s(if open { "runlog-close-all-airfoils" } else { "runlog-open-all-airfoils" });
-        chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, id, hit, centre, ROW - size::CONTROL_GAP, open, tip);
         if chevron.secondary_clicked() {
             *menu = Some(None);
         }
-        let clicked = chevron.on_hover_text(tip).clicked();
+        let clicked = chevron.clicked();
         if clicked {
             self.fold_all(Folders::Airfoils, !open);
             ui.ctx().request_repaint();

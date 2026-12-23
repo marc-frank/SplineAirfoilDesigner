@@ -384,6 +384,15 @@ runlog-menu-unfitted = The airfoil has no run to load settings from
 runlog-plot-as-x = Plot as &x axis
 runlog-plot-as-y = Plot as &y axis
 runlog-filter-column = &Filter this column...
+# A column's head for a screen reader: "Degree column, sorted ascending, filtered".
+runlog-head-name = { $column } column{ $sort ->
+        [up] , sorted ascending
+        [down] , sorted descending
+       *[none] {""}
+    }{ $filtered ->
+        [yes] , filtered
+       *[no] {""}
+    }
 # The Columns view's corner: "Sort by run", in the list of the mixes "Sort by number".
 runlog-sort-by = So&rt by { $column }
 runlog-hide-column = &Hide this column

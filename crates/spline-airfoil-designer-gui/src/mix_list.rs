@@ -86,6 +86,7 @@ pub(crate) static MIXES: Spec = Spec {
     compared: THICKNESS_COLUMN,
     plotted: false,
     texts: Texts {
+        name: "keys-group-mixes",
         filter_hint: "mixing-filter-hint",
         filter_tip: "mixing-filter-tip",
         invert_tip: "mixing-invert-tip",
