@@ -864,7 +864,7 @@ fn a_run_that_is_no_curve_fails_to_load() {
         curve["knots"] = knots(1);
         curve["knots"].as_array_mut().unwrap().pop();
     });
-    assert_eq!(fewer, "Cannot open fewer.asfproj: airfoil 1 (naca2412), run 2 curve: it has 2 sections of control points but not as many knot vectors.");
+    assert_eq!(fewer, "Cannot open fewer.asfproj: airfoil 1 (naca2412), run 2 curve: it has 2 sections of control points but not as many knot vectors");
     // No knots, and too few control points for the degree. Run 1 deleted:
     // the run is named by its number, not by its place in the file.
     let few = damaged("few.asfproj", &|json| {
@@ -1608,7 +1608,7 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
     h.state_mut().saved_later.push(SavedLater { number: 2, project: old, change: 0, then: None });
     h.state_mut().save_answered(2, SaveAnswer::Changed("fsa/1/old.asfproj".into()));
     assert!(h.state().dialog.is_none() && h.state().saved_later.is_empty());
-    assert_eq!(h.state().status, "old.asfproj was not saved: another window or program changed it since it was opened or last saved here.");
+    assert_eq!(h.state().status, "old.asfproj was not saved: another window or program changed it since it was opened or last saved here");
     // An answer to no save the window knows of leaves the project as it is.
     h.state_mut().save_answered(9, SaveAnswer::Written("fsa/9/other.asfproj".into()));
     assert!(h.state().projects.path.is_none() && h.state().projects.modified);
@@ -5727,7 +5727,7 @@ fn several_files_wait_in_one_load_window() {
     assert_eq!((many.selected, many.readable(), many.load_label()), (0, 2, "Load 2 airfoils".to_string()));
     assert_eq!(many.files[1].as_ref().map(|r| r.findings().len()).ok(), Some(1));
     let reason = many.files[2].as_ref().err().map(|u| u.reason.clone());
-    assert_eq!(reason.as_deref(), Some("No coordinates in c.dat: the file needs x y pairs, one point per line."));
+    assert_eq!(reason.as_deref(), Some("No coordinates in c.dat: the file needs x y pairs, one point per line"));
     assert!(h.state().airfoil().is_none(), "nothing is loaded before the answer");
     assert!(h.query_by_label("Open airfoils").is_some(), "the title");
     for name in ["a.dat", "b.dat", "c.dat"] {
@@ -6021,7 +6021,7 @@ fn files_read_together_wait_in_one_load_window() {
     let many = load_many_window(&h);
     assert_eq!(many.readable(), 2);
     let reasons: Vec<&str> = many.files.iter().filter_map(|f| f.as_ref().err()).map(|u| u.reason.as_str()).collect();
-    assert_eq!(reasons, ["Cannot open notes.txt: it is not an airfoil file (.dat).", "Cannot read the folder uiuc: access is denied"]);
+    assert_eq!(reasons, ["Cannot open notes.txt: it is not an airfoil file (.dat)", "Cannot read the folder uiuc: access is denied"]);
     h.state_mut().dialog = None;
     h.state_mut().open_read_files(vec![], &["uiuc".into()]);
     h.run_steps(2);
@@ -6118,7 +6118,7 @@ fn airfoils_long_to_read_are_read_behind_a_progress_bar() {
         Some(Dialog::LoadMany(m)) => m.files[24].as_ref().err().map(|u| u.reason.clone()),
         _ => None,
     };
-    assert_eq!(reason.as_deref(), Some("No coordinates in notes.dat: the file needs x y pairs, one point per line."));
+    assert_eq!(reason.as_deref(), Some("No coordinates in notes.dat: the file needs x y pairs, one point per line"));
     h.run_steps(3);
     assert!(h.query_by_label("Load 24 airfoils").is_some(), "the load window shows");
     shot(&mut h, "l_reading_airfoils_read");
@@ -20507,11 +20507,11 @@ fn a_file_written_is_said_in_the_words_of_its_action() {
     assert_eq!(say(Words::Export, Written::To("wing.step".into())), "Exported wing.step");
     assert_eq!(say(Words::Export, Written::Downloaded("wing.step".into())), "Exported wing.step");
     assert_eq!(say(Words::Export, Written::Cancelled), "Export cancelled");
-    assert_eq!(say(Words::Export, failed()), "Could not export wing.step: the disk is full.");
+    assert_eq!(say(Words::Export, failed()), "Could not export wing.step: the disk is full");
     assert_eq!(say(Words::Save, Written::To("wing.dat".into())), "Saved wing.dat");
     assert_eq!(say(Words::Save, Written::Downloaded("wing.dat".into())), "Downloaded wing.dat");
     assert_eq!(say(Words::Save, Written::Cancelled), "Save cancelled");
-    assert_eq!(say(Words::Save, failed()), "Could not save wing.step: the disk is full.");
+    assert_eq!(say(Words::Save, failed()), "Could not save wing.step: the disk is full");
     // A folder that is not there takes no file.
     let dir = tempfile::tempdir().unwrap();
     let mut h = small_project(1500.0, 950.0);

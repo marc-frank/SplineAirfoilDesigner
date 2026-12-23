@@ -227,7 +227,7 @@ pub fn pick_files(title: &str, filter: &str, exts: &[&str], several: bool) {
                     deliver(Incoming::Files { files, folders: Vec::new() });
                 }
                 Ok(_) => {}
-                Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
+                Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", crate::i18n::clause(&e).into())]))),
             }
         });
         return;
@@ -270,7 +270,7 @@ pub fn pick_airfoil_folder() {
                 deliver(Incoming::Files { files, folders: vec![text_field(&v, "name")] });
             }
             Ok(_) => {}
-            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-folder-failed", &[("reason", e.into())]))),
+            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-folder-failed", &[("reason", crate::i18n::clause(&e).into())]))),
         }
     });
 }
@@ -286,7 +286,7 @@ pub fn pick_save_folder() {
                 Incoming::SaveFolder { id: text_field(&v, "id"), name: text_field(&v, "name"), names }
             }
             Ok(_) => Incoming::FileWritten { words: Words::Save, written: Written::Cancelled },
-            Err(e) => Incoming::Failed(tf("actions-web-choose-folder-failed", &[("reason", e.into())])),
+            Err(e) => Incoming::Failed(tf("actions-web-choose-folder-failed", &[("reason", crate::i18n::clause(&e).into())])),
         });
     });
 }
@@ -330,7 +330,7 @@ pub fn reopen(path: &str) {
         match call("reopen", args).await {
             Ok(v) if v.is_object() => deliver_file(&v),
             Ok(_) => deliver(Incoming::Gone { path }),
-            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
+            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", crate::i18n::clause(&e).into())]))),
         }
     });
 }
@@ -491,7 +491,7 @@ impl SaveSink {
                 Ok(_) => SaveAnswer::Cancelled,
                 // A file the picker chose is left empty (`{ why, emptied }`).
                 Err(e) => SaveAnswer::Failed {
-                    why: tf("actions-web-save-failed", &[("reason", why(&e).into())]),
+                    why: tf("actions-web-save-failed", &[("reason", crate::i18n::clause(&why(&e)).into())]),
                     emptied: !text_field(&e, "emptied").is_empty(),
                 },
             };

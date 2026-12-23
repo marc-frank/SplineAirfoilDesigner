@@ -65,7 +65,7 @@ mixing-why-fewer =
 mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
 mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
 # Eine Änderung einer gespeicherten Mischung, die sich nicht an Ort und Stelle aktualisieren lässt, ergab eine neue ($old: der Lauf, der bleibt; $error: warum).
-mixing-status-added-instead = { $name } als Lauf { $run } zum Projekt hinzugefügt. Lauf { $old } bleibt, wie er war: { $error }
+mixing-status-added-instead = { $name } als Lauf { $run } zum Projekt hinzugefügt. Lauf { $old } bleibt, wie er war: { $error }.
 mixing-being-fitted = { $name } wird gerade angepasst
 mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 
@@ -346,10 +346,10 @@ mixing-step-weights = Gewichte
 # „Zum Projekt hinzufügen“ und „Mischung aktualisieren“.
 mixing-step-store = { $name } zum Projekt hinzufügen
 mixing-step-update = Mischung { $run } aktualisieren
-# Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Satz).
+# Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Grund, der dem Doppelpunkt folgt).
 mixing-status-add-undone = Lauf { $run }, { $name }, aus dem Projekt genommen
 mixing-status-delete-undone = Mischung { $run }, { $name }, wiederhergestellt
 mixing-status-delete-several-undone = { $count } Mischungen wiederhergestellt
 mixing-status-not-undone = Nicht rückgängig gemacht: { $error }
 mixing-status-not-redone = Nicht wiederholt: { $error }
-mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen.
+mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen

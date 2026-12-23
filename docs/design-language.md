@@ -923,7 +923,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 - **Wording**: one-line statuses have no final period; messages of more
   than one sentence end each with one. A name comes first and the error
   after it in lower case where its first word is a plain word
-  (`messages::lower_first`): "Cannot open library.splineairfoil: the
+  and without its own final period (`i18n::clause`): "Cannot open library.splineairfoil: the
   file is not a project file".
 
 ### Notices and adjustment notes (`report.rs`, `sheet.rs`, `settings.rs`)

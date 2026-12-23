@@ -1026,7 +1026,7 @@ impl App {
             return None;
         }
         if let Some(e) = self.fit_failed() {
-            let full = tf("plots-verdict-failed-full", &[("reason", e.trim_end_matches('.').into())]);
+            let full = tf("plots-verdict-failed-full", &[("reason", crate::i18n::clause(e).trim_end_matches('.').into())]);
             let failed = t("plots-verdict-failed");
             return Some(Verdict { lamp: Some(Glyph::Cross), short: failed.clone(), shortest: Some(failed), full });
         }

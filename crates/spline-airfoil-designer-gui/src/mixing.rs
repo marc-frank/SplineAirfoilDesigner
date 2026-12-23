@@ -1048,7 +1048,7 @@ impl App {
         }
         match self.current_mix() {
             Some(Ok(_)) => None,
-            Some(Err(e)) => Some(i18n::tf("mixing-why-failed", &[("error", e.into())])),
+            Some(Err(e)) => Some(i18n::tf("mixing-why-failed", &[("error", i18n::clause(e).into())])),
             None => Some(self.group_words("mixing-why-fewer", group, &[])),
         }
     }
@@ -1273,7 +1273,7 @@ impl App {
             Ok(made) => made,
             Err(e) => {
                 let id = if entry.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
-                self.fail(i18n::tf(id, &[("error", e.into())]));
+                self.fail(i18n::tf(id, &[("error", i18n::clause(&e).into())]));
                 return None;
             }
         };
@@ -1293,7 +1293,7 @@ impl App {
             Ok(step) => step,
             Err(e) => {
                 let id = if over.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
-                self.fail(i18n::tf(id, &[("error", e.to_string().into())]));
+                self.fail(i18n::tf(id, &[("error", i18n::clause(&e.to_string()).into())]));
                 return None;
             }
         };
@@ -1516,7 +1516,7 @@ impl App {
                     app.mix.duplicated = true;
                     app.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", copy.into())]));
                 }
-                Err(e) => app.fail(i18n::tf("mixing-status-failed", &[("error", e.to_string().into())])),
+                Err(e) => app.fail(i18n::tf("mixing-status-failed", &[("error", i18n::clause(&e.to_string()).into())])),
             }
         });
     }

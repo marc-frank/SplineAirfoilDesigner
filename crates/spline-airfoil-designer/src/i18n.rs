@@ -360,18 +360,32 @@ pub fn intern(id: &'static str, make: impl FnOnce() -> String) -> &'static str {
 // Helpers for texts built from parts
 
 /// A text that follows a colon or a name inside a sentence ("Cannot open
-/// x: no coordinates..."), such as an error's text. English (and the
-/// pseudo-locale) lower-cases its first letter where its first word is a
-/// plain word ([`lower_first`]); German keeps it as it is.
+/// x: no coordinates..."), such as an error's text. One sentence goes
+/// without its stop; several keep theirs. English (and the pseudo-locale)
+/// lower-cases its first letter where its first word is a plain word
+/// ([`lower_first`]); German keeps it as it is.
 pub fn clause(text: &str) -> String {
     match active() {
-        Locale::De => text.to_string(),
-        Locale::En => lower_first(text),
-        Locale::Pseudo => match text.strip_prefix(PSEUDO_OPEN) {
-            Some(rest) => format!("{PSEUDO_OPEN}{}", lower_first(rest)),
-            None => lower_first(text),
+        Locale::De => without_stop(text).to_string(),
+        Locale::En => lower_first(without_stop(text)),
+        Locale::Pseudo => match text.strip_prefix(PSEUDO_OPEN).and_then(|t| t.strip_suffix(PSEUDO_CLOSE)) {
+            Some(within) => format!("{PSEUDO_OPEN}{}{PSEUDO_CLOSE}", lower_first(without_stop(within))),
+            None => lower_first(without_stop(text)),
         },
     }
+}
+
+/// One sentence without its stop; more than one, or an ellipsis, as it is.
+/// A stop inside ends a sentence where a capital follows it and it does
+/// not end an abbreviation of single letters ("e.g. G2").
+fn without_stop(text: &str) -> &str {
+    let Some(rest) = text.strip_suffix('.').filter(|rest| !rest.ends_with('.')) else { return text };
+    let ends_one = |at: usize| {
+        let mut before = rest[..at].chars().rev();
+        let single = before.next().is_some_and(char::is_alphabetic) && !before.next().is_some_and(char::is_alphanumeric);
+        rest[at + 2..].starts_with(char::is_uppercase) && !single
+    };
+    if rest.match_indices(". ").any(|(at, _)| ends_one(at)) { text } else { rest }
 }
 
 /// The English rule of [`clause`]: the first letter lower case where the
@@ -629,21 +643,28 @@ mod tests {
         assert_eq!(lower_first("No coordinates found in the file"), "no coordinates found in the file");
         assert_eq!(lower_first("RMS deviation"), "RMS deviation");
         assert_eq!(lower_first(r"C:\data\e387.dat is read-only"), r"C:\data\e387.dat is read-only");
+        assert_eq!(lower_first("Airfoil 1 (naca2412), run 2"), "airfoil 1 (naca2412), run 2");
         assert_eq!(lower_first(""), "");
         assert_eq!(clause("No coordinates"), "no coordinates");
+        // One sentence goes without its stop, several keep theirs.
+        assert_eq!(clause("Section 2 has no length: its points all coincide."), "section 2 has no length: its points all coincide");
+        assert_eq!(clause("Invalid continuity G9; use e.g. G2 or C1."), "invalid continuity G9; use e.g. G2 or C1");
+        assert_eq!(clause("Need 3.5 GB. Close something."), "need 3.5 GB. Close something.");
+        assert_eq!(clause("Waiting for it..."), "waiting for it...");
         assert_eq!(and_list::<&str>(&[]), "");
         assert_eq!(and_list(&["a"]), "a");
         assert_eq!(and_list(&["a", "b"]), "a and b");
         assert_eq!(and_list(&["a", "b", "c"]), "a, b and c");
         assert_eq!(and_all(&["a", "b", "c"]), "a and b and c");
         with_locale(Locale::De, || {
-            assert_eq!(clause("Keine Koordinaten"), "Keine Koordinaten");
+            assert_eq!(clause("Keine Koordinaten."), "Keine Koordinaten");
+            assert_eq!(clause("Zu alt. Bitte aktualisieren."), "Zu alt. Bitte aktualisieren.");
             assert_eq!(and_list(&["a", "b", "c"]), "a, b und c");
             assert_eq!(and_all(&["a", "b"]), "a und b");
         });
         with_locale(Locale::Pseudo, || {
             assert_eq!(and_list(&["a", "b"]), "⟪a and b⟫");
-            assert_eq!(clause("⟪No coordinates⟫"), "⟪no coordinates⟫");
+            assert_eq!(clause("⟪No coordinates in ⟪x⟫.⟫"), "⟪no coordinates in ⟪x⟫⟫");
             assert_eq!(outside_markers(&format!("x {} y", and_list(&["a", "b"]))), "x  y");
         });
         assert_eq!(outside_markers("⟪a ⟪b⟫ c⟫d"), "d");

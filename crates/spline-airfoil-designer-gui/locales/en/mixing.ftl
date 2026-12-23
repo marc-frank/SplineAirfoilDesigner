@@ -64,7 +64,7 @@ mixing-why-fewer =
 mixing-why-failed = These fits do not mix: { $error }
 mixing-status-added = Added { $name } to the project as run { $run }
 # A change of a stored mix that cannot be updated in place made a new one ($old: the run that stays; $error: why).
-mixing-status-added-instead = Added { $name } to the project as run { $run }. Run { $old } stays as it was: { $error }
+mixing-status-added-instead = Added { $name } to the project as run { $run }. Run { $old } stays as it was: { $error }.
 mixing-being-fitted = { $name } is being fitted
 mixing-status-failed = The mix was not added: { $error }
 
@@ -342,10 +342,10 @@ mixing-step-weights = weights
 # Add to project and Update mix.
 mixing-step-store = add { $name } to project
 mixing-step-update = update mix { $run }
-# What undoing them did, and why it (or doing them again) did not ($error: a sentence).
+# What undoing them did, and why it (or doing them again) did not ($error: a reason that follows the colon).
 mixing-status-add-undone = Took run { $run }, { $name }, out of the project
 mixing-status-delete-undone = Restored mix { $run }, { $name }
 mixing-status-delete-several-undone = Restored { $count } mixes
 mixing-status-not-undone = Not undone: { $error }
 mixing-status-not-redone = Not redone: { $error }
-mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }.
+mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }

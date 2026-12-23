@@ -491,7 +491,7 @@ impl App {
                 let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", spline_airfoil_designer::VERSION.into())];
                 self.set_status(i18n::tf("fitting-update-latest", &args));
             }
-            Err(e) if asked => self.fail(i18n::tf("fitting-update-check-failed", &[("reason", e.into())])),
+            Err(e) if asked => self.fail(i18n::tf("fitting-update-check-failed", &[("reason", i18n::clause(&e).into())])),
             // A check nobody asked for says nothing when there is nothing.
             _ => {}
         }
@@ -511,7 +511,7 @@ impl App {
         match &update.release.file {
             Some(file) => match Download::start(file) {
                 Ok(download) => update.download = Some(download),
-                Err(e) => update.failed = Some(Failure::Download(i18n::tf("fitting-update-start-failed", &[("reason", e.into())]))),
+                Err(e) => update.failed = Some(Failure::Download(i18n::tf("fitting-update-start-failed", &[("reason", i18n::clause(&e).into())]))),
             },
             None => return self.open_release_page(update),
         }
@@ -527,7 +527,7 @@ impl App {
                 false
             }
             Err(e) => {
-                let args = [("reason", e.into()), ("address", PAGE.into())];
+                let args = [("reason", i18n::clause(&e).into()), ("address", PAGE.into())];
                 update.failed = Some(Failure::Page(i18n::tf("fitting-update-page-failed", &args)));
                 true
             }
@@ -541,7 +541,7 @@ impl App {
         let shown = path.display().to_string();
         let shown = || ("path", i18n::FluentValue::from(shown.clone()));
         match (open(path, kind), kind) {
-            (Err(e), _) => self.fail(i18n::tf("fitting-update-open-failed", &[shown(), ("reason", e.into())])),
+            (Err(e), _) => self.fail(i18n::tf("fitting-update-open-failed", &[shown(), ("reason", i18n::clause(&e).into())])),
             (Ok(()), Kind::Msi) => {
                 let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", release.version.as_str().into())];
                 self.set_status(i18n::tf("fitting-update-installing", &args));

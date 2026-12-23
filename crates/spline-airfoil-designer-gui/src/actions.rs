@@ -485,7 +485,7 @@ pub(crate) fn cannot_open_type(ext: &str) -> String {
 }
 
 /// Why a file of several is not loaded for its type: "Cannot open
-/// notes.txt: it is not an airfoil file (.dat)."
+/// notes.txt: it is not an airfoil file (.dat)"
 fn not_an_airfoil(source: &str) -> String {
     tf("actions-not-an-airfoil", &[("name", source.into())])
 }
@@ -1366,7 +1366,7 @@ impl App {
         }
         let mut points: Vec<_> = match Naca4::new(code, closed) {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
-            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", spline_airfoil_designer::said::library(&e.to_string()).into())])),
+            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", i18n::clause(&spline_airfoil_designer::said::library(&e.to_string())).into())])),
         };
         points.dedup();
         let outline = Outline { coordinates: points, filename: format!("naca{code}"), name: format!("NACA {code}"), precision: 6 };
