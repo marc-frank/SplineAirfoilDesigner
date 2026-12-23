@@ -3394,6 +3394,9 @@ fn the_mix_is_exported() {
         let choice = || crate::dialogs::CadChoice { format, units: "mm", scale: 100.0, merge: false, close_te: false };
         let path = dir.path().join(format!("{stem}_mix{suffix}"));
         let text = || crate::actions::cad_text(&mix, &airfoil, &choice(), &path).unwrap();
+        if format == 0 {
+            assert!(text().contains(&format!("PRODUCT('{name}','{name}',")), "the part has the mix's name");
+        }
         // STEP and IGES say the second they were written in: again where a
         // second ended meanwhile.
         loop {

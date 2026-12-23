@@ -1630,7 +1630,7 @@ Available with a fit and no fit running, as the two above. The dialog names the 
 - `Merge sections into one curve`: the chain as a single B-spline (14.7); kept as `cad_merge`, off at first.
 - `Close a blunt trailing edge with a line` (`trailing_edge_segment`, 14.7); kept as `cad_close_te`, on at first.
 
-On Export the five values are kept, and the file is written with its name `{file_stem(filename or name or "airfoil")}` and the format's extension at first, at the scale `scale / c`.
+On Export the five values are kept, and the file is written with its name `{file_stem(filename or name or "airfoil")}` and the format's extension at first, at the scale `scale / c`. STEP and IGES name the part (`name` of 14.4 and 14.5) after the airfoil, not the file: `name or filename or "airfoil"`, of a mix the mix's name.
 
 #### 19.15.4 Fit report
 

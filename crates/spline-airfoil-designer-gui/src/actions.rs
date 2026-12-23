@@ -2662,7 +2662,8 @@ pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, title:
 
 /// What Export CAD writes to `path` (its suffix names the format): the
 /// fit's curves, merged and closed as `choice` says, scaled so that the
-/// airfoil's chord is `choice.scale` long in its units.
+/// airfoil's chord is `choice.scale` long in its units. STEP and IGES name
+/// the part after the airfoil: its name, else its file's.
 pub(crate) fn cad_text(fit: &FitResult, airfoil: &AirfoilData, choice: &CadChoice, path: &Path) -> Result<String> {
     let mut curves = fit.curves();
     if choice.merge {
@@ -2674,7 +2675,9 @@ pub(crate) fn cad_text(fit: &FitResult, airfoil: &AirfoilData, choice: &CadChoic
         }
     }
     let units: Units = choice.units.parse()?;
-    Ok(export::text(path, &curves, choice.scale / airfoil.outline.chord_frame().length, units)?)
+    let outline = &airfoil.outline;
+    let name = [outline.name.as_str(), &outline.filename].into_iter().find(|s| !s.is_empty()).unwrap_or("airfoil");
+    Ok(export::text(path, &curves, name, choice.scale / outline.chord_frame().length, units)?)
 }
 
 /// The decimals that resolve a millionth of a chord `chord` long: 6 at a
