@@ -184,7 +184,7 @@ fn the_runs_compared_are_the_nearest_the_run_the_text_names() {
 #[test]
 fn export_cad_asks_for_the_chord() {
     let mut h = three_fits();
-    for (language, chord, scale) in [(Language::English, "Chord", "Scale"), (Language::German, "Profiltiefe", "Skalierung")] {
+    for (language, chord, scale) in [(Language::English, "Chord", "Scale"), (Language::German, "Profiltiefe", "Maßstab")] {
         h.state_mut().set_language(language);
         h.state_mut().on_export_cad();
         h.run_steps(4);
@@ -745,6 +745,20 @@ fn the_empty_log_says_what_is_being_fitted() {
     h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
     assert!(h.query_by_label_contains("Fit the airfoil (Ctrl+Enter) or pick a run.").is_some());
+}
+
+/// One thing has one name in German: a fit's time, the mix in Mixing, the
+/// scale of the comb and the deviation. Review findings 576, 635.
+#[test]
+fn german_has_one_word_for_one_thing() {
+    let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+    let t = crate::i18n::t;
+    assert_eq!([t("plots-fact-time"), t("plots-loss-x-time")], [t("core-column-time"), t("core-column-time")]);
+    assert_eq!(t("mixing-label-mix"), t("mixing-head-mix"));
+    assert!(t("dialogs-fixed-scale").ends_with(&t("dialogs-scale")));
+    for id in ["dialogs-overlay-comb-tip", "dialogs-overlay-deviation-tip"] {
+        assert!(t(id).contains(&t("dialogs-scale")), "{id}");
+    }
 }
 
 /// The newest runs deleted and restored are no new runs to the log's round
