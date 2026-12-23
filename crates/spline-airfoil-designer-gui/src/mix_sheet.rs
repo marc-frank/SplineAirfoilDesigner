@@ -164,7 +164,7 @@ impl App {
             return None;
         }
         let (profile, legend, trace) = crate::sheet::profile_rects(below, &channels, regions);
-        self.mix_profile(ui, profile);
+        self.mix_profile(ui, profile, &crate::plots::ProfileFacts { junctions: facts.junctions.clone(), ..Default::default() });
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend, true);
         if let Some(trace) = trace {
@@ -214,8 +214,9 @@ impl App {
     /// curve and the fits mixed under it, the one lit (its row or spoke
     /// under the pointer, or its own line) in ink. A source line under the
     /// pointer lights its row and its spoke. The curve under the pointer
-    /// moves the probe, a click there pins it, as in Fitting.
-    fn mix_profile(&mut self, ui: &mut Ui, rect: Rect) {
+    /// moves the probe, a click there pins it, as in Fitting. `facts`: the
+    /// mix's junctions, for their chips.
+    fn mix_profile(&mut self, ui: &mut Ui, rect: Rect, facts: &crate::plots::ProfileFacts) {
         let p = self.palette.clone();
         let active = self.mix_active();
         if rect.height() < 1.0 {
@@ -223,7 +224,7 @@ impl App {
         }
         ui.painter().rect_filled(rect, 0.0, p.sheet);
         let crate::mixing::MixState { plot, probe, trace, .. } = &mut self.mix;
-        crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, &crate::plots::ProfileFacts::default());
+        crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, facts);
         if let Some(k) = self.mix.plot.drawn.compared_hover {
             self.mix.hover_now = active.get(k).map(|&(i, _)| i);
         }

@@ -1605,8 +1605,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   fit whole, and at the right Export (the title row's whole-sheet action,
   as Fitting's). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
-  width with the marks the legend strip shows, the chord line, no data
-  points; the fits mixed are compared runs drawn `Phantom` in `rule`, the
+  width with the marks the legend strip shows, its junctions with their
+  chips ("C3", as on the trace), the chord line, no data points; the fits mixed are compared runs drawn `Phantom` in `rule`, the
   chord line's grey, so they stay behind the mix; the one lit (its row,
   its spoke, or its line under the pointer) in ink with its label, the
   only label. The legend strip is Fitting's, without Deviation and with

@@ -5397,3 +5397,19 @@ fn a_renamed_mix_s_report_is_copied_under_its_new_name() {
     let text = copied(&mut h);
     assert!(text.lines().take(2).any(|l| l.contains("Wing root")), "{text}");
 }
+
+/// The profile of a mix says at each junction how the sections join, as
+/// the trace under it and the same run in Fitting do (review finding 358).
+#[test]
+fn the_mix_profile_names_its_junctions() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let texts = |plot: &crate::plots::MainPlot| plot.drawn.chips.iter().map(|c| c.1.clone()).collect::<Vec<_>>();
+    let mixed = texts(&h.state().mix.plot);
+    assert!(!mixed.is_empty());
+    assert_eq!(h.state().mix.trace.drawn.junctions.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), mixed);
+    shot(&mut h, "mix_profile_chips");
+    h.state_mut().show_in_project(number);
+    h.run_steps(4);
+    assert_eq!(texts(&h.state().main_plot), mixed);
+}
