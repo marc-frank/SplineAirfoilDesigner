@@ -563,6 +563,16 @@ fn a_run_shown_on_an_empty_sheet_is_not_marked_as_zoomed() {
     assert!(h.state().main_plot.view.follow && whole(&h));
 }
 
+/// The worst point's callout never says of a miss that it is 1 times its
+/// tolerance: it takes the figures that tell the two apart.
+#[test]
+fn a_near_miss_is_not_called_once_the_tolerance() {
+    use crate::sheet::times_words;
+    assert_eq!([1.03, 1.0004, 1.049].map(times_words), ["1.03", "1.0004", "1.05"]);
+    assert_eq!([0.996, 1.0].map(times_words), ["0.996", "1"]);
+    assert_eq!([1.06, 2.34, 9.4, 12.6].map(times_words), ["1.1", "2.3", "9.4", "13"]);
+}
+
 /// Z goes back only for the run it zoomed: on another run it zooms to that
 /// one's worst point, and the next Z puts the view before the first zoom
 /// back. Views from before an autoscale are gone (review finding 48).
