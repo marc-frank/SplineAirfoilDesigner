@@ -1739,7 +1739,10 @@ The wheel glides with smooth momentum rather than jumping: 350 ms for
 scrolling and horizontal panning, 650 ms for zooming a plot about the
 cursor, each from 0 (off) to 1000, saved. Consecutive turns carry velocity
 and coast smoothly to rest, focused or not, on every mouse. A glide starts
-with the wheel event and excludes earlier idle time. Pinching zooms directly
+with the wheel event and excludes earlier idle time. Two fingers on a
+touchpad scroll without a glide where the system tells a touchpad from a
+wheel (macOS, Wayland); in the browser, on Windows and on X11 it does not,
+and a touchpad is treated as a wheel. Pinching zooms directly
 about the fingers. On Windows, vertical scrolling and zooming follow the
 system's lines per notch and horizontal scrolling follows its characters
 per notch, permanently whether the window has focus or not. Both keep

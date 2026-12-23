@@ -2175,7 +2175,9 @@ line gives a third of the scrolling distance and a third of the logarithmic
 zoom. The system's page setting applies to vertical scrolling. Scrolling,
 horizontal panning and zooming use the same critically damped glide so
 consecutive wheel turns build velocity and coast smoothly to rest over the
-configured duration, on every mouse and platform, focused or not. Number
+configured duration, on every mouse and platform, focused or not. In the
+browser, on Windows and on X11 the events do not say whether a touchpad or
+a wheel scrolls, and a touchpad is treated as a wheel. Number
 fields accumulate a full physical notch of the main wheel before stepping.
 Both axes scroll the Project Explorer over pinned names and headers as well
 as cells, in the Rows and Columns views. The horizontal wheel pans the
