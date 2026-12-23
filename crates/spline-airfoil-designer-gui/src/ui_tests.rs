@@ -19227,14 +19227,21 @@ fn many_splines_are_saved_behind_a_progress_bar() {
     // A file a frame, on the window's thread: the dialog shows how far.
     h.state_mut().work_threads = 0;
     h.state_mut().file_slice = std::time::Duration::ZERO;
-    let slow = tempfile::tempdir().unwrap();
+    let slow_dir = tempfile::tempdir().unwrap();
+    // A dot in a folder further up is no extension: the path is cut from
+    // the left at a separator, the folder itself whole (review finding 343).
+    let slow = slow_dir.path().join("first.last").join("Documents and drawings").join("Airfoils").join("splines");
+    std::fs::create_dir_all(&slow).unwrap();
     let plan = h.state_mut().spline_plan();
-    h.state_mut().save_splines_to(plan, slow.path().to_path_buf());
+    h.state_mut().save_splines_to(plan, slow.clone());
     assert_eq!(share(&h), Some(1.0 / 30.0), "one file written");
-    assert_eq!(h.state().status, format!("Saving 30 splines to {}", slow.path().display()));
+    assert_eq!(h.state().status, format!("Saving 30 splines to {}", slow.display()));
     h.run_steps(3);
     assert!(h.query_by_label("Save splines").is_some());
     assert!(h.query_by_label_contains("Writing 30 spline files to ").is_some());
+    let line = crate::test_support::painted_text_shapes(&h).find(|t| t.galley.text().starts_with("Writing 30 spline files to ")).unwrap();
+    let cut = format!("Writing 30 spline files to …{0}Airfoils{0}splines", std::path::MAIN_SEPARATOR);
+    assert_eq!((line.galley.text(), line.galley.elided), (cut.as_str(), false));
     assert!(h.query_by_label("Cancel keeps the files written so far.").is_some());
     shot(&mut h, "save_splines_writing");
     let done = (share(&h).unwrap() * 30.0).round() as usize;
@@ -19243,9 +19250,9 @@ fn many_splines_are_saved_behind_a_progress_bar() {
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
     // The frames until the click wrote on.
-    let kept = written(slow.path());
+    let kept = written(&slow);
     assert!(kept >= done && kept < 30, "{kept} after {done}");
-    assert_eq!(h.state().status, format!("Saved {kept} splines to {} | cancelled, {} not saved", slow.path().display(), 30 - kept));
+    assert_eq!(h.state().status, format!("Saved {kept} splines to {} | cancelled, {} not saved", slow.display(), 30 - kept));
     // Written to the end, frame by frame.
     let all = tempfile::tempdir().unwrap();
     let plan = h.state_mut().spline_plan();

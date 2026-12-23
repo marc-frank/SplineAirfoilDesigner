@@ -1353,6 +1353,18 @@ fn cut_name(ui: &Ui, before: &str, name: &str, after: &str, font: &egui::FontId,
     with(lo)
 }
 
+/// `before`, then a folder's path, then `after`, in `font`, the path cut
+/// from the left at a separator where the whole does not fit `width`
+/// ([`widgets::cut_path`]: "Writing 30 spline files to …\Airfoils\splines").
+fn cut_folder(ui: &Ui, before: &str, path: &str, after: &str, font: &egui::FontId, width: f32) -> String {
+    let room = width - crate::fonts::layout_width(ui, &format!("{before}{after}"), font);
+    format!("{before}{}{after}", widgets::cut_path(ui, path, font, room))
+}
+
+/// How a text that names something is cut to a width: [`cut_name`] or
+/// [`cut_folder`].
+type Cut = fn(&Ui, &str, &str, &str, &egui::FontId, f32) -> String;
+
 /// The next frame of a dialog of work not done: at once where the window
 /// does the work, a slice of time a frame; where threads do it, in a
 /// slice's time, so the bar moves as often while the window waits idle.
@@ -1366,14 +1378,14 @@ fn repaint_while_working(ctx: &egui::Context, background: bool, slice: Duration)
 
 /// The dialog of work that shows how far it is (opening and saving a
 /// project, reading airfoil files, saving spline files): what it is doing,
-/// `doing` (the text before the object, the object, a file name cut in
-/// the middle where it is long, and the text after it), the bar at the
-/// share done, what Cancel leaves (`leaves`, the text around a file name),
-/// and Cancel. The work goes on while it is open.
-fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, &str, &str), leaves: (&str, &str, &str), share: f32) -> Answer {
+/// `doing` (the text before the object, the object, which `cut` shortens
+/// where it is long, and the text after it), the bar at the share done, what
+/// Cancel leaves (`leaves`, the text around a file name), and Cancel. The
+/// work goes on while it is open.
+fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, cut: Cut, doing: (&str, &str, &str), leaves: (&str, &str, &str), share: f32) -> Answer {
     open_dialog(ctx, p, Spec::modal(title, size::DIALOG_CONFIRM).focus_later(), |ui| {
         let reading = egui::FontId::proportional(typeface::READING);
-        let line = cut_name(ui, doing.0, doing.1, doing.2, &reading, ui.available_width());
+        let line = cut(ui, doing.0, doing.1, doing.2, &reading, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(doing.1);
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
         progress_row(ui, p, share);
@@ -1714,7 +1726,7 @@ impl App {
                 let leaves = (i18n::s("dialogs-open-leaves"), "", "");
                 let name = opening.name();
                 let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
-                match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), (&before, &name, &after), leaves, opening.progress()) {
+                match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), cut_name, (&before, &name, &after), leaves, opening.progress()) {
                     Answer::Reject => {
                         self.set_status(i18n::s("dialogs-open-cancelled"));
                         false
@@ -1738,7 +1750,7 @@ impl App {
                 let (leaves_before, leaves_after) = around_name("dialogs-save-leaves", &[("name", NAME_SLOT.into())]);
                 let doing = (before.as_str(), name.as_str(), after.as_str());
                 let leaves = (leaves_before.as_str(), name.as_str(), leaves_after.as_str());
-                match progress_dialog(ctx, &p, i18n::s("dialogs-save-project-title"), doing, leaves, saving.progress()) {
+                match progress_dialog(ctx, &p, i18n::s("dialogs-save-project-title"), cut_name, doing, leaves, saving.progress()) {
                     Answer::Reject => {
                         self.set_status(i18n::s("dialogs-save-cancelled"));
                         false
@@ -1764,7 +1776,7 @@ impl App {
                 let files = i18n::tf("dialogs-files", &[("count", n.clone())]);
                 let (before, after) = around_name("dialogs-reading-files", &[("count", n), ("files", NAME_SLOT.into())]);
                 let leaves = (i18n::s("dialogs-project-leaves"), "", "");
-                match progress_dialog(ctx, &p, reading_airfoils_title(), (&before, &files, &after), leaves, reading.progress()) {
+                match progress_dialog(ctx, &p, reading_airfoils_title(), cut_name, (&before, &files, &after), leaves, reading.progress()) {
                     Answer::Reject => {
                         self.set_status(i18n::s("dialogs-airfoils-not-loaded"));
                         false
@@ -1788,7 +1800,7 @@ impl App {
                 let (before, after) = around_name("dialogs-writing-splines", &[("count", i18n::count(saving.count())), ("folder", NAME_SLOT.into())]);
                 // The browser writes them all at the end.
                 let leaves = if cfg!(target_arch = "wasm32") { i18n::s("dialogs-splines-leave-none") } else { i18n::s("dialogs-splines-leave-written") };
-                match progress_dialog(ctx, &p, i18n::s("dialogs-save-splines-title"), (&before, saving.folder(), &after), (leaves, "", ""), saving.progress()) {
+                match progress_dialog(ctx, &p, i18n::s("dialogs-save-splines-title"), cut_folder, (&before, saving.folder(), &after), (leaves, "", ""), saving.progress()) {
                     Answer::Reject => {
                         let Dialog::SavingSplines(saving) = dialog else { unreachable!() };
                         self.cancel_saving_splines(saving);
@@ -2937,16 +2949,24 @@ mod tests {
         }
     }
 
-    /// A file name too long for its place is cut in the middle, keeping its
-    /// extension and the last 8 characters of its stem (the detail of
-    /// Logbook section 7.7, 1.6).
+    /// A path too long for its place is cut from the left at a separator, a
+    /// dot in it or not, a file name in the middle, keeping its extension
+    /// and the last 8 characters of its stem (the detail of Logbook section
+    /// 7.7, 1.6).
     #[test]
     fn long_paths_and_names_are_cut_where_they_stay_readable() {
-        use super::cut_name;
+        use super::{cut_folder, cut_name};
         use crate::fonts::layout_width;
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let base = egui::FontId::proportional(crate::theme::typeface::BASE);
+            let path = r"C:\Users\first.last\AppData\Local\Temp\airfoils\uiuc";
+            assert_eq!(cut_folder(ui, "Writing to ", path, " now", &base, 1000.0), format!("Writing to {path} now"), "it fits");
+            // Room for part of "Local": the cut goes on to the separator.
+            let width = layout_width(ui, r"Writing to …cal\Temp\airfoils\uiuc now", &base);
+            let cut = cut_folder(ui, "Writing to ", path, " now", &base, width);
+            assert_eq!(cut, r"Writing to …\Temp\airfoils\uiuc now");
+            assert!(layout_width(ui, &cut, &base) <= width, "{cut}");
             let name = "airfoil_library_2026_final.asfproj";
             let whole = format!("Reading {name}");
             assert_eq!(cut_name(ui, "Reading ", name, "", &base, 1000.0), whole);
