@@ -208,7 +208,7 @@ plots-use-auto-tolerance = Automatische Toleranz verwenden, { $tolerance }
 # $off ist max-near (mit $place), max oder rms; bei einer Suche auch back
 # (mit $place): Ihre Anpassung läuft um $deviation auf sich selbst zurück.
 plots-notice-search-missed =
-    Suche { $search } hat die Toleranz { $tolerance } nicht erreicht. Die Anpassung, mit der sie endete ({ $counts } Kontrollpunkte), { $off ->
+    Suche { $search } hat die Toleranz { $tolerance } nicht erreicht. Ihre genaueste Anpassung ({ $counts } Kontrollpunkte) { $off ->
         [back] läuft um { $deviation } auf sich selbst zurück ({ $place })
         [max-near] weicht um { $deviation } ab ({ $place })
         [max] weicht um { $deviation } ab
@@ -290,7 +290,7 @@ plots-what-search-ended =
 plots-what-search-cancelled = Toleranzsuche { $search } wurde bei dieser Anpassung abgebrochen.
 plots-what-search-cancelled-fewest = Toleranzsuche { $search } wurde abgebrochen. Von ihren abgeschlossenen Anpassungen hat diese die wenigsten Kontrollpunkte innerhalb von { $tolerance }.
 plots-what-search-cancelled-closest = Toleranzsuche { $search } wurde abgebrochen. Von ihren abgeschlossenen Anpassungen kommt diese { $tolerance } am nächsten.
-plots-what-search-not-reached = Toleranzsuche { $search } endete mit dieser Anpassung, ohne { $tolerance } zu erreichen.
+plots-what-search-not-reached = Die genaueste Anpassung der Toleranzsuche { $search }, die { $tolerance } nicht erreicht hat.
 plots-what-search-one-of = Eine der Anpassungen der Toleranzsuche { $search }: { $counts } Kontrollpunkte.
 plots-what-tolerance-fit =
     { $metric ->

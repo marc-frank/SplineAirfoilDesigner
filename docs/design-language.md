@@ -950,9 +950,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   3-point alert bar at its left (`NOTICE_BAR`), its text in Reading ink,
   the buttons under it in whole rows. The notices:
   - a missed tolerance, where the verdict's lamp is for it; the
-    search's sentence is of the fit it ended on alone (`ended_on`), and
-    its other fits have no notice of a tolerance: "Search 3 did not reach 2e-06. The fit it ended
-    on, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
+    search's sentence is of the fit it ended on alone (`ended_on`, the
+    closest of them all where none reached the tolerance), and
+    its other fits have no notice of a tolerance: "Search 3 did not reach 2e-06. The closest
+    of its fits, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
     side.", or, where that is why the search did not reach it, "runs
     back on itself by 1.13e-05 near the nose.", and what stopped the
     search; [Show the point] picks the worst point (the first of the two
