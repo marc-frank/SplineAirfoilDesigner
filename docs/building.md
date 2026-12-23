@@ -6,7 +6,8 @@ the browser version. The app itself is described in the
 
 ## Building and running
 
-Requires a Rust toolchain (1.80 or later).
+Requires a Rust toolchain (1.95 or later, `rust-version` in
+[`Cargo.toml`](../Cargo.toml)).
 
 ```bash
 cargo run --release -p spline-airfoil-designer-gui
