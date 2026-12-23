@@ -395,10 +395,10 @@ fn light_theme_and_dialogs() {
     }
     // A click on a point selects its run and shows that fit.
     {
-        let app = h.state_mut();
-        let last = app.comparison.points.len() - 1;
-        let point = app.comparison.points[last];
-        app.click_plotted_run(last);
+        let last = h.state().comparison.points.len() - 1;
+        let point = h.state().comparison.points[last];
+        click_chart_point(&mut h, last);
+        let app = h.state();
         let selected: Vec<Row> = app.projects.selected.iter().copied().collect();
         let [Row::Run(number)] = selected[..] else { panic!("one run selected: {selected:?}") };
         assert_eq!(app.shown_run(), Some(number));
@@ -520,6 +520,16 @@ pub(crate) fn click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
         h.run_steps(1);
     }
     h.run_steps(2);
+}
+
+/// Clicks with the pointer the dot of the run chart's point `i`, in the
+/// log's Chart view, which it opens.
+fn click_chart_point(h: &mut Harness<'static, App>, i: usize) {
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    let drawn = &h.state().comparison.drawn_points;
+    let at = drawn.iter().find(|(point, _)| *point == i).unwrap_or_else(|| panic!("no dot of point {i}: {drawn:?}")).1;
+    click_at(h, at.x, at.y);
 }
 
 /// The comb's settings choose what the comb shows: another quantity is
@@ -2950,8 +2960,9 @@ fn the_column_order_is_kept_by_name() {
     assert!(names.starts_with("Max deviation,RMS deviation,") && names.ends_with(",Date,Run,Airfoil"), "{names}");
 }
 
-/// The run table pages with its scroll bar, and a click on a point of the
-/// runs plot brings that run's row into view.
+/// The run table pages with its scroll bar. A click on a point of the runs
+/// plot selects and shows that run, gives the log the keys, and has the
+/// run's row in view back in Rows.
 #[test]
 fn the_run_table_pages_and_follows_the_runs_plot() {
     let mut h = harness();
@@ -2986,10 +2997,15 @@ fn the_run_table_pages_and_follows_the_runs_plot() {
     }
     assert!(in_run_column(&h, &runs), "paged down to the last run");
     // The fewest control points, run 1, is now out of view; a click on its
-    // point brings it back.
+    // point selects and shows it, and brings it back.
     assert!(!in_run_column(&h, "1"), "run 1 is out of view");
     assert_eq!(h.state().comparison.points[0][0], 10.0);
-    h.state_mut().click_plotted_run(0);
+    assert_ne!(h.state().shown_run(), Some(1));
+    click_chart_point(&mut h, 0);
+    assert_eq!(h.state().projects.selected.iter().collect::<Vec<_>>(), [&Row::Run(1)]);
+    assert_eq!(h.state().shown_run(), Some(1));
+    assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the log has the keys");
+    h.state_mut().set_log_view(0);
     h.run_steps(3);
     assert!(in_run_column(&h, "1"), "run 1 brought into view");
 }
@@ -9281,8 +9297,7 @@ fn the_runs_plot_plots_any_column_and_sorted() {
     }
     shot(&mut h, "y_sorted");
     // A click on its first point selects the run of the smallest value.
-    h.state_mut().click_plotted_run(0);
-    h.run_steps(2);
+    click_chart_point(&mut h, 0);
     {
         let app = h.state();
         let best = app.projects.runs().iter().min_by(|a, b| a.result.rms_deviation().total_cmp(&b.result.rms_deviation())).unwrap();
