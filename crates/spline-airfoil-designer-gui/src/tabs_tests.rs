@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
 use crate::mixing::Mode;
-use crate::test_support::{finish_held, fit_new_naca, menu_item, start_held_fit, step_until};
+use crate::test_support::{drop_file, finish_held, fit_new_naca, menu_item, start_held_fit, step_until};
 use crate::theme::size;
 use crate::ui_tests::{answer, browser_save, click_at, finish, harness, harness_of, key, shot};
 
@@ -369,4 +369,72 @@ fn a_mix_comes_back_with_its_project() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen.iter().map(|c| c.weight).collect::<Vec<_>>(), weights);
     step_until(&mut h, "the measures", |h| h.state().measuring.is_none());
+}
+
+/// Projects dropped together open in a tab each, by name, the last shown;
+/// one open already keeps its tab. One that cannot be read keeps none of the
+/// others from it, and is said at the end. Read behind the dialog, they
+/// come one after the other, and Cancel gives up those still to come.
+#[test]
+fn projects_dropped_together_open_in_a_tab_each() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(two_projects(dir.path()));
+    let at = |name: &str| dir.path().join(name);
+    std::fs::copy(at("one.splineairfoil"), at("three.asfproj")).unwrap();
+    std::fs::write(at("broken.splineairfoil"), "{").unwrap();
+    std::fs::write(at("wing.dat"), "").unwrap();
+    let dropped = |h: &mut Window, names: &[&str]| {
+        for name in names {
+            drop_file(h, at(name));
+        }
+        h.run_steps(3);
+    };
+    let mut h = harness();
+    dropped(&mut h, &["two.splineairfoil"]);
+    dropped(&mut h, &["wing.dat", "two.splineairfoil", "three.asfproj", "broken.splineairfoil", "one.splineairfoil"]);
+    assert_eq!(tabs(&h), [">two.splineairfoil", "one.splineairfoil", "three.asfproj"], "{}", h.state().status);
+    assert!(h.state().status.starts_with("Cannot open broken.splineairfoil: "), "{}", h.state().status);
+
+    // Read a step a frame.
+    for cancelled in [false, true] {
+        let mut h = harness();
+        h.state_mut().file_slice = std::time::Duration::ZERO;
+        dropped(&mut h, &["two.splineairfoil", "one.splineairfoil"]);
+        assert!(matches!(h.state().dialog, Some(Dialog::Working(_))));
+        if cancelled {
+            step_until(&mut h, "the first", |h| h.state().projects.file.is_some());
+            h.run_steps(2);
+            answer(&mut h, "Cancel");
+            assert_eq!((tabs(&h), h.state().status.as_str()), (vec![">one.splineairfoil".to_string()], "Open cancelled"));
+        } else {
+            step_until(&mut h, "both", |h| h.state().dialog.is_none());
+            h.run_steps(2);
+            assert_eq!(tabs(&h), ["one.splineairfoil", ">two.splineairfoil"]);
+        }
+    }
+}
+
+/// The app's name stands after its icon on Windows, where the bar is the
+/// title bar, unless the projects' tabs need the room.
+#[cfg(windows)]
+#[test]
+fn the_bar_names_the_app_where_the_tabs_leave_room() {
+    let file = |h: &Window| h.get_all_by_label("File").map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap().left();
+    let mut h = harness_of(1500.0, 700.0);
+    h.run_steps(3);
+    let named = file(&h);
+    shot(&mut h, "bar_named");
+    for code in ["2412", "0012", "4412", "6409", "2312", "4415", "2415"] {
+        h.state_mut().begin_project();
+        h.state_mut().new_naca_airfoil(code, 41, true);
+        h.run_steps(3);
+    }
+    let left = file(&h);
+    assert!(left + 100.0 < named, "{left} {named}");
+    shot(&mut h, "bar_not_named");
+    // It stands still from frame to frame.
+    for _ in 0..4 {
+        h.run_steps(1);
+        assert_eq!(file(&h), left);
+    }
 }

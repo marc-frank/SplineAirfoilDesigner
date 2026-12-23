@@ -82,12 +82,16 @@ window-drop-file = Drop to open the file
 window-drop-unnamed = Drop to open { $count ->
         [one] { $count } file
        *[other] { $count } files
-    }: a project opens alone, else every airfoil (.dat) loads
+    }: every project in a tab of its own, else every airfoil (.dat)
 window-drop-name = Drop to open { $name }
-window-drop-project-of = Drop to open { $count ->
-        [one] { $count } file
-       *[other] { $count } files
-    }: the project, { $name }, opens alone
+# $others: other files are dropped with the projects, which do not open.
+window-drop-projects = Drop to open { $count ->
+        [one] { $count } project
+       *[other] { $count } projects
+    }{ $others ->
+        [yes] , not the other files
+       *[no] {""}
+    }
 window-drop-airfoils = Drop to open { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils

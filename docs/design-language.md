@@ -920,8 +920,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   "Or drop .dat files ..." (where that is in view), so no button is
   covered: "Drop to open e387.dat", "Drop
   to open 12 airfoils", "Drop to open the airfoils in uiuc", "Drop to
-  open 3 files: the project, library.splineairfoil, opens alone", "Cancel the fit first (Esc) to
-  open a file", or the type refused ("Cannot open .txt files. ..."). A
+  open 3 projects", "Drop to open 1 project, not the other files",
+  "Cancel the fit first (Esc) to open a file", or the type refused ("Cannot open .txt files. ..."). A
   drop is never ignored silently: refused, the status line says why.
 - **Progress has one home, the Fit area.** The status line announces a job
   and says how it ended, in the action's own words: "Fitting e387: 2 × 11
@@ -1083,7 +1083,8 @@ action, measured and drawn by `Menu::show`.
   hold the window by, the longest names cut first. Under 96 each
   (`PROJECT_TAB_MIN`) as many stand there as have room, the one shown
   among them, and a chevron lists them all. An empty window has none. **On Windows it is the title bar
-  too**: the app's icon (16) before the menus, and in the right corner
+  too**: the app's icon (16) and its name in pencil before the menus (the
+  name only where it leaves the tabs their whole width), and in the right corner
   Minimize, Maximize or Restore, and Close, 46 wide and as high as the
   bar, their glyphs in ink, raised under the pointer, `selected` pressed,
   Close as the others: red is for what needs the user. The bar's empty

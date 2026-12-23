@@ -1,6 +1,6 @@
 //! The bar at the top of the window: the menus, the commands used most as
 //! icons, the open projects as tabs, and the version. On Windows it is the window's title
-//! bar too, with the app's icon and the window's buttons
+//! bar too, with the app's icon and name and the window's buttons
 //! (`windows_frame.rs`); macOS, Linux and the browser keep their own above
 //! it.
 
@@ -42,8 +42,8 @@ fn widest(whole: &[f32], mut room: f32) -> f32 {
 }
 
 impl App {
-    /// The bar, from the left: the app's icon (where the bar is the
-    /// window's title bar), the menus, Save, Undo and Redo, the open
+    /// The bar, from the left: the app's icon and name (where the bar is
+    /// the window's title bar), the menus, Save, Undo and Redo, the open
     /// projects; from the right the window's buttons, the version of this
     /// copy and, left of it, a newer release that is known.
     pub(super) fn title_bar(&mut self, ui: &mut Ui) {
@@ -62,7 +62,12 @@ impl App {
         egui::MenuBar::new().style(style).config(egui::containers::menu::MenuConfig::new().style(menu::style())).ui(ui, |ui| {
             ui.add_space(size::CONTROL_GAP);
             #[cfg(windows)]
-            self.app_icon(ui);
+            let named = {
+                self.app_icon(ui);
+                self.app_name(ui, &p)
+            };
+            #[cfg(not(windows))]
+            let named = 0.0;
             for (title, menu) in Self::MENUS {
                 let (button, act) = menu::bar_menu(ui, &p, s(title), || menu(self));
                 controls.push(button.rect);
@@ -81,6 +86,7 @@ impl App {
                 ui.add_space(size::CONTROL_GAP);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.project_tabs(ui, &p, &mut controls));
             });
+            self.bar_spare += named;
         });
         // Under test each window would say its own.
         #[cfg(all(windows, not(test)))]
@@ -179,6 +185,7 @@ impl App {
     /// room stand there, the one shown among them, and a chevron lists them
     /// all. Without a project there is none.
     fn project_tabs(&mut self, ui: &mut Ui, p: &Palette, controls: &mut Vec<egui::Rect>) {
+        self.bar_spare = ui.available_width() - size::BAR_HOLD;
         if self.projects.file.is_none() && !self.several_projects() {
             return;
         }
@@ -189,6 +196,7 @@ impl App {
         // Beside them: the rule, New project, and a place to hold the
         // window by.
         let room = ui.available_width() - 2.0 * gap - (size::CONTROL_HEIGHT + gap) - size::BAR_HOLD;
+        self.bar_spare = room - whole.iter().sum::<f32>();
         let shown = names.iter().position(|(id, ..)| *id == self.projects.id).unwrap_or(0);
         let mut tabs = 0..names.len();
         let mut width = widest(&whole, room);
@@ -274,6 +282,19 @@ impl App {
         let Some(icon) = &self.icon else { return };
         ui.add_space(size::CONTROL_GAP);
         ui.add(egui::Image::new((icon.id(), egui::Vec2::splat(size::GLYPH))));
+    }
+
+    /// The app's name after its icon, and the width it takes: none where the
+    /// projects' tabs need the room (as the last frame left it).
+    fn app_name(&mut self, ui: &mut Ui, p: &Palette) -> f32 {
+        let galley = ui.painter().layout_no_wrap(spline_airfoil_designer::APP_NAME.into(), egui::FontId::proportional(typeface::BASE), p.pencil);
+        let width = galley.size().x + size::CONTROL_GAP;
+        if width + ui.spacing().item_spacing.x > self.bar_spare {
+            return 0.0;
+        }
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, galley.size().y), egui::Sense::hover());
+        ui.painter().galley(rect.min, galley, p.pencil);
+        width + ui.spacing().item_spacing.x
     }
 
     /// The window's buttons, from the right: Close, Maximize (Restore while

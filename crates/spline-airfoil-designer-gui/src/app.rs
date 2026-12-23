@@ -303,6 +303,9 @@ pub struct App {
     /// The app's icon in the title bar, made for the screen's scale.
     #[cfg(windows)]
     icon: Option<egui::TextureHandle>,
+    /// The room the window's bar has beside all it holds, the app's name
+    /// aside: the name stands there where it leaves the projects' tabs theirs.
+    bar_spare: f32,
     /// The display choices last written to the settings file or read from it.
     saved_display: Vec<(&'static str, serde_json::Value)>,
     /// The sidebar settings last written to the settings file.
@@ -474,6 +477,7 @@ impl App {
             title_set: None,
             #[cfg(windows)]
             icon: None,
+            bar_spare: 0.0,
             saved_display: Vec::new(),
             saved_settings,
             preparing: None,
@@ -1190,8 +1194,8 @@ impl App {
         }
     }
 
-    /// Files and folders dropped on the window: a project among them
-    /// opens alone; else every airfoil file, and those of each folder,
+    /// Files and folders dropped on the window: the projects among them
+    /// open, a tab each; else every airfoil file, and those of each folder,
     /// waits in the load window (one alone as it always did). A drop is
     /// never ignored silently: while a fit runs, or when none of them is
     /// one the app opens, the status line says why.
@@ -1242,28 +1246,28 @@ impl App {
             };
             return (line, true);
         }
-        let (mut project, mut folders, mut airfoils) = (None, vec![], 0);
+        let (mut projects, mut folders, mut airfoils) = (0, vec![], 0);
         for &path in &paths {
             if path.is_dir() {
                 folders.push(path);
             } else if crate::actions::is_project(path) {
-                project = project.or(Some(path));
+                projects += 1;
             } else if crate::actions::extension(path) == ".dat" {
                 airfoils += 1;
             }
         }
-        let line = match (project, &folders[..], airfoils) {
-            (Some(p), _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
-            (Some(p), _, _) => tf("window-drop-project-of", &[("count", crate::i18n::count(files.len())), ("name", name(p).into())]),
+        let line = match (projects, &folders[..], airfoils) {
+            (1, _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
+            (n @ 1.., _, _) => tf("window-drop-projects", &[("count", crate::i18n::count(n)), ("others", if n < files.len() { "yes" } else { "no" }.into())]),
             // The type of the first by name, which the drop says too.
-            (None, [], 0) => {
+            (0, [], 0) => {
                 let first = paths.iter().min_by_key(|p| name(p)).map_or_else(String::new, |p| crate::actions::extension(p));
                 return (crate::actions::cannot_open_type(&first), false);
             }
-            (None, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
-            (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
-            (None, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
-            (None, _, _) => tf("window-drop-mixed", &[("count", crate::i18n::count(files.len()))]),
+            (0, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
+            (0, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
+            (0, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
+            (0, _, _) => tf("window-drop-mixed", &[("count", crate::i18n::count(files.len()))]),
         };
         (line, true)
     }
