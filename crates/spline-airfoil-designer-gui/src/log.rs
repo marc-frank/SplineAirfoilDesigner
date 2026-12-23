@@ -734,7 +734,7 @@ impl App {
     /// which sums up those of its runs that pass ([`Self::summed_up`]),
     /// sorted by its own cells, and below an open one those rows of its
     /// airfoil; an airfoil shows when one of its rows does, or, without
-    /// runs, when its name passes the filters.
+    /// runs, when its name and alignment pass them.
     pub(crate) fn build_rows(&self) -> Built {
         let filters = &self.explorer.grid.filters;
         let matcher = self.explorer.grid.matcher(None);

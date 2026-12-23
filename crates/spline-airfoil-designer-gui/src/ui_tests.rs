@@ -7855,10 +7855,10 @@ fn airfoil_rows_are_said_as_airfoils() {
     assert!(egui_kittest::kittest::NodeT::accesskit_node(&load).is_disabled());
 }
 
-/// Phase 10 review: an airfoil not fitted is filtered by its name alone,
-/// the words of the text and the Airfoil column's filter, whose popup
-/// lists it, and by its alignment the same; a condition on another column (of values it has none of)
-/// leaves it shown, as leaving out that column's values does.
+/// Phase 10 review: an airfoil not fitted is filtered by its name, with the
+/// words of the text and the Airfoil column's filter, whose popup lists it,
+/// and by its alignment the same; a condition on another column (of values it
+/// has none of) leaves it shown.
 #[test]
 fn an_airfoil_not_fitted_is_filtered_by_its_name() {
     use crate::runs::{AIRFOIL_COLUMN, MAX_DEVIATION_COLUMN};
