@@ -103,15 +103,14 @@ pub struct Adopted {
 }
 
 /// The [`JunctionSize`] at each junction of consecutive curves, where one
-/// ends and the next starts, on a chord of `chord` (in the units of the
-/// curves; [`ChordFrame::length`]).
-pub fn junction_sizes(curves: &[BSpline], chord: f64) -> Vec<JunctionSize> {
-    junctions(curves).iter().map(|j| JunctionSize::of(j, chord)).collect()
+/// ends and the next starts, on a unit chord ([`ChordFrame::junction`]).
+pub fn junction_sizes(curves: &[BSpline], chord: &ChordFrame) -> Vec<JunctionSize> {
+    junctions(curves).iter().map(|j| JunctionSize::of(&chord.junction(j))).collect()
 }
 
 impl JunctionSize {
-    fn of(j: &JunctionMeasure, chord: f64) -> Self {
-        JunctionSize { curvature: j.curvature * chord, curvature_slope: j.curvature_slope * (chord * chord) }
+    fn of(j: &JunctionMeasure) -> Self {
+        JunctionSize { curvature: j.curvature, curvature_slope: j.curvature_slope }
     }
 }
 
@@ -237,7 +236,7 @@ pub fn fit_report_for(
         .map(|points| points.iter().map(|&i| distance[i]).fold(0.0, f64::max))
         .collect();
     let degree = fit.degree;
-    let fairness = fairness_report(&curves, degree, frame.length);
+    let fairness = fairness_report(&curves, degree, &frame);
     let max_deviation = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
         max_deviation,
@@ -284,35 +283,34 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
 }
 
 /// The curvature measures of a fitted chain of `degree`, `None` below
-/// degree 2: with the inflections, and each junction with its size, on a
-/// chord of `chord` (in the units of the curves; [`ChordFrame::length`]):
-/// κ and its jumps times the chord, dκ/ds and its jumps times its square,
-/// the roughness times its cube, the gaps and the leading-edge radius
-/// divided by it. A chord of 1 leaves every value as measured.
-pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<FairnessReport> {
+/// degree 2: with the inflections, and each junction with its size, all on
+/// a unit chord: κ, dκ/ds and the roughness times their
+/// [`ChordFrame::curvature_factor`], the junctions as
+/// [`ChordFrame::junction`] gives them, the leading-edge radius in chords.
+/// A chord of 1 leaves every value as measured.
+pub fn fairness_report(curves: &[BSpline], degree: usize, chord: &ChordFrame) -> Option<FairnessReport> {
     (degree >= 2).then(|| {
         let profile = CurvatureProfile::of(curves);
         let f = profile.fairness();
-        let unit = chord != 1.0;
-        let times = |v: f64, power: i32| if unit { v * chord.powi(power) } else { v };
         FairnessReport {
             version: FAIRNESS_VERSION,
             curvature_extrema: f.curvature_extrema,
             inflections: Some(profile.inflections().len()),
-            roughness: times(f.roughness, 3),
-            max_curvature_slope: times(f.max_curvature_slope, 2),
-            max_curvature: times(f.max_curvature, 1),
+            roughness: f.roughness * chord.curvature_factor(2),
+            max_curvature_slope: f.max_curvature_slope * chord.curvature_factor(1),
+            max_curvature: f.max_curvature * chord.curvature_factor(0),
             junctions: junctions(curves)
                 .iter()
+                .map(|j| chord.junction(j))
                 .map(|j| JunctionReport {
-                    gap: times(j.gap, -1),
+                    gap: j.gap,
                     tangent_angle_deg: j.tangent_angle.to_degrees(),
-                    curvature_jump: times(j.curvature_jump, 1),
-                    curvature_slope_jump: times(j.curvature_slope_jump, 2),
-                    size: Some(JunctionSize::of(j, chord)),
+                    curvature_jump: j.curvature_jump,
+                    curvature_slope_jump: j.curvature_slope_jump,
+                    size: Some(JunctionSize::of(&j)),
                 })
                 .collect(),
-            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()).map(|r| times(r, -1)),
+            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()).map(|r| chord.per_chord(r)),
         }
     })
 }
@@ -458,16 +456,16 @@ impl Report {
             self.worst_point = worst_point(outline, curves);
         }
         self.run_back.get_or_insert_with(|| run_back(outline, curves));
-        let chord = || ChordFrame::of(outline).length;
+        let chord = || ChordFrame::of(outline);
         match &mut self.fairness {
-            None => self.fairness = fairness_report(curves, degree, chord()),
-            Some(f) if f.version < FAIRNESS_VERSION => self.fairness = fairness_report(curves, degree, chord()),
+            None => self.fairness = fairness_report(curves, degree, &chord()),
+            Some(f) if f.version < FAIRNESS_VERSION => self.fairness = fairness_report(curves, degree, &chord()),
             Some(f) => {
                 if f.inflections.is_none() {
                     f.inflections = Some(curvature_inflections(curves).len());
                 }
                 if f.junctions.iter().any(|j| j.size.is_none()) {
-                    for (j, size) in f.junctions.iter_mut().zip(junction_sizes(curves, chord())) {
+                    for (j, size) in f.junctions.iter_mut().zip(junction_sizes(curves, &chord())) {
                         j.size.get_or_insert(size);
                     }
                 }
@@ -805,6 +803,26 @@ mod tests {
         }
     }
 
+    /// Two curves that meet with a gap and jumps, drawn at a chord of 250,
+    /// measure as they do at a unit chord: every length divided by the
+    /// chord, κ, dκ/ds and the roughness times its powers.
+    #[test]
+    fn curvature_measures_are_on_a_unit_chord() {
+        let at = |scale: f64| {
+            let curve = |points: [(f64, f64); 4]| BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y) * scale).collect()).unwrap();
+            let curves = [curve([(1.0, 0.0), (0.7, 0.2), (0.3, 0.1), (0.0, 0.0)]), curve([(0.0, -0.01), (0.3, -0.05), (0.7, -0.2), (1.0, 0.0)])];
+            let frame = ChordFrame::of(&[Vec2::new(scale, 0.0), Vec2::zeros(), Vec2::new(scale, 0.0)]);
+            assert_eq!(frame.length, scale);
+            let f = fairness_report(&curves, 3, &frame).unwrap();
+            let j = f.junctions[0];
+            let size = j.size.unwrap();
+            [f.roughness, f.max_curvature_slope, f.max_curvature, j.gap, j.tangent_angle_deg, j.curvature_jump, j.curvature_slope_jump, size.curvature, size.curvature_slope]
+        };
+        for (k, (unit, large)) in at(1.0).into_iter().zip(at(250.0)).enumerate() {
+            assert!(unit > 0.0 && (large - unit).abs() <= 1e-9 * unit, "{k}: {unit:e} {large:e}");
+        }
+    }
+
     /// The sizes at a junction are the larger of its two sides', measured
     /// where the curves meet.
     #[test]
@@ -813,7 +831,7 @@ mod tests {
         // A bend, then a curve almost straight on from where it ends.
         let bend = BSpline::uniform(3, vec![Vec2::new(0.0, 0.0), Vec2::new(0.3, 0.2), Vec2::new(0.6, 0.1), Vec2::new(1.0, 0.0)]).unwrap();
         let flat = BSpline::uniform(3, vec![Vec2::new(1.0, 0.0), Vec2::new(1.4, -0.1), Vec2::new(1.8, -0.2), Vec2::new(2.2, -0.3)]).unwrap();
-        let sizes = super::junction_sizes(&[bend.clone(), flat.clone()], 1.0);
+        let sizes = super::junction_sizes(&[bend.clone(), flat.clone()], &ChordFrame::UNIT);
         assert_eq!(sizes.len(), 1);
         let (ka, sa) = bend.curvature_and_slope(bend.domain().1);
         let (kb, sb) = flat.curvature_and_slope(flat.domain().0);
@@ -952,7 +970,7 @@ mod tests {
             let airfoil = crate::geometry::AirfoilData::new(side, 1, "", "", 6).unwrap();
             let config = SplineConfig { num_sections: 1, num_control_points: count, ..Default::default() };
             let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
-            let f = fairness_report(&fit.curves(), config.degree, 1.0).unwrap();
+            let f = fairness_report(&fit.curves(), config.degree, &ChordFrame::UNIT).unwrap();
             assert_eq!((f.curvature_extrema, f.inflections), (0, Some(0)), "{count} {scale} {shift}: {:e}", f.max_curvature);
         }
     }
@@ -993,7 +1011,7 @@ mod tests {
                 ..c.clone()
             })
             .collect();
-        let (same, other) = (fairness_report(&curves, degree, 1.0).unwrap(), fairness_report(&reversed, degree, 1.0).unwrap());
+        let (same, other) = (fairness_report(&curves, degree, &ChordFrame::UNIT).unwrap(), fairness_report(&reversed, degree, &ChordFrame::UNIT).unwrap());
         for (a, b, exact) in [(&same, &other, true), (&f, &b, false)] {
             // The curves listed the other way measure to within rounding;
             // a fit of the file listed the other way to within the fit.

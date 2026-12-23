@@ -3,6 +3,7 @@
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::{largest_extent, one_point, shared_junctions};
 use bspline_varpro::corners::{clear_corners, farthest_place, rounding, smoothest_between};
+use bspline_varpro::diagnostics::JunctionMeasure;
 pub use bspline_varpro::airfoil::{orientation, Chord};
 pub use bspline_varpro::corners::{corners, split_at, Corner, Place};
 
@@ -150,6 +151,22 @@ impl ChordFrame {
     /// order 2.
     pub fn curvature_factor(&self, order: usize) -> f64 {
         self.length.powi(order as i32 + 1)
+    }
+
+    /// What a junction of curves in the units of the points measures, in
+    /// chords: its gap divided by the chord, its curvature and slope and
+    /// their jumps as on a unit chord ([`Self::curvature_factor`]). The
+    /// tangent angle has no unit.
+    pub fn junction(&self, j: &JunctionMeasure) -> JunctionMeasure {
+        let (curvature, slope) = (self.curvature_factor(0), self.curvature_factor(1));
+        JunctionMeasure {
+            gap: self.per_chord(j.gap),
+            tangent_angle: j.tangent_angle,
+            curvature_jump: j.curvature_jump * curvature,
+            curvature_slope_jump: j.curvature_slope_jump * slope,
+            curvature: j.curvature * curvature,
+            curvature_slope: j.curvature_slope * slope,
+        }
     }
 }
 
