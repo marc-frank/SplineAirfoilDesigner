@@ -1783,8 +1783,13 @@ impl App {
 
     /// Takes the name typed as a step of the mix's history, stored in the
     /// project: when the field lets go of the keys, and before any other
-    /// step or a save.
+    /// step or a save. The mix is brought up to date with the project first:
+    /// a change of it may have let the mix go, and its name with it.
     pub(crate) fn take_name(&mut self) {
+        if !self.name_pending() {
+            return;
+        }
+        self.refresh_mix();
         if !self.name_pending() {
             return;
         }
