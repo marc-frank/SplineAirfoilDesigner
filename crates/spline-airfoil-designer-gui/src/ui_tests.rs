@@ -432,6 +432,11 @@ fn light_theme_and_dialogs() {
     // The shape is a group of the report, with its chart.
     h.state_mut().store.set_bool("report/open/Shape", true);
     h.run_steps(4);
+    // Its chart stands between its head and the Solver group's.
+    let column = h.state().regions.report.unwrap();
+    wheel_into_view(&mut h, column, "Solver");
+    let chart = h.state().report_panel.as_ref().and_then(|r| r.view.drawn.frame).expect("the shape's chart");
+    assert!(column.contains_rect(chart), "{chart:?} in {column:?}");
     shot(&mut h, "6s_shape");
     assert!(h.state().report_panel.as_ref().is_some_and(|r| r.shape.is_some()));
     h.run_steps(2);
@@ -9218,6 +9223,7 @@ fn the_runs_plot_plots_any_column_and_sorted() {
     h.state_mut().on_fit();
     finish(&mut h);
     assert_eq!(h.state().projects.runs().len(), 7);
+    h.state_mut().set_log_view(2);
     let column = |name: &str| COLUMNS.iter().position(|c| c.name == name).unwrap();
     let plot = |h: &mut Harness<'static, App>, x: XAxis, y: &str| {
         let app = h.state_mut();
@@ -9225,6 +9231,8 @@ fn the_runs_plot_plots_any_column_and_sorted() {
         app.explorer.forget_points();
         app.refresh_comparison();
         h.run_steps(2);
+        let c = &h.state().comparison;
+        assert_eq!(c.drawn_points.len(), c.points.len(), "the chart shows every point");
     };
     // A column that is no result, up the y axis: whole numbers.
     plot(&mut h, XAxis::Column(column("Run")), "Degree");
