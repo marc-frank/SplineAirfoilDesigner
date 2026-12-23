@@ -13,7 +13,7 @@ pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::curve::right_normal;
-use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project, resolved_junctions, JunctionMeasure};
+use bspline_varpro::diagnostics::{curvature_inflections, junctions, project, resolved_junctions, CurvatureProfile, JunctionMeasure};
 use bspline_varpro::{interior_knots, BSpline};
 
 use crate::formatting::number;
@@ -291,13 +291,14 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
 /// divided by it. A chord of 1 leaves every value as measured.
 pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<FairnessReport> {
     (degree >= 2).then(|| {
-        let f = fairness(curves);
+        let profile = CurvatureProfile::of(curves);
+        let f = profile.fairness();
         let unit = chord != 1.0;
         let times = |v: f64, power: i32| if unit { v * chord.powi(power) } else { v };
         FairnessReport {
             version: FAIRNESS_VERSION,
             curvature_extrema: f.curvature_extrema,
-            inflections: Some(curvature_inflections(curves).len()),
+            inflections: Some(profile.inflections().len()),
             roughness: times(f.roughness, 3),
             max_curvature_slope: times(f.max_curvature_slope, 2),
             max_curvature: times(f.max_curvature, 1),

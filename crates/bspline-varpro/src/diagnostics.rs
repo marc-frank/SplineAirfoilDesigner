@@ -576,25 +576,176 @@ pub struct Fairness {
     pub max_curvature: f64,
 }
 
-/// Fairness of a chain. Curvature reversals smaller than 1e-5 of the
-/// largest curvature, or than what rounding can make of the curvature of
-/// one of the samples ([`rounding_at`]), are not counted.
-/// The largest curvature and the largest slope of the curvature are those
-/// of the whole curve, not of samples: [`extrema`] finds every place
-/// between the ends of the knot spans where they can be. Where a curve
-/// stops ([`Stop`]) the values are the limits there: infinite at a cusp.
-/// Of a curve that is no number (a diverged fit) they are no numbers either.
-pub fn fairness(curves: &[BSpline]) -> Fairness {
-    let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
-    let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
-    let roughness = curves.iter().map(roughness).sum();
-    let mut max_curvature_slope = f64::NAN;
-    for (curve, grid) in curves.iter().zip(&grids) {
-        let unit = control_point_rounding(std::slice::from_ref(curve), curves);
-        let largest = grid.iter().copied().chain(extrema(curve, Measure::Slope)).map(|x| slope_size(curve, x, unit));
-        max_curvature_slope = largest.fold(max_curvature_slope, f64::max);
+/// The curvature along a chain of curves, sampled once: the measures that
+/// read it ([`Self::fairness`], [`Self::extrema`] and
+/// [`Self::inflections`]) share its samples.
+///
+/// They are the curvature of every curve on a grid of 64 steps per knot span
+/// (with both limits at a knot where it or its slope may jump) and wherever
+/// between those samples it has a local extremum or the curve stops. An
+/// extremum within the rounding of the curvature there is left out. Where
+/// the curve stops the curvature is its limit there.
+pub struct CurvatureProfile<'a> {
+    curves: &'a [BSpline],
+    /// Per curve its samples ([`curvature_grid`], [`extrema`]).
+    grids: Vec<Vec<Sample>>,
+    /// And κ at each.
+    kappas: Vec<Vec<f64>>,
+    /// The smallest reversal that counts as an extremum: a 1e-5 part of the
+    /// largest curvature (of the largest number where that is infinite), or
+    /// the largest rounding of the curvature at a sample of the grid
+    /// ([`rounding_at`]) where that is more, as on a straight chain.
+    threshold: f64,
+    max_curvature: f64,
+}
+
+impl<'a> CurvatureProfile<'a> {
+    pub fn of(curves: &'a [BSpline]) -> Self {
+        const MIN_AMPLITUDE: f64 = 1e-5;
+        let unit = control_point_rounding(curves, curves);
+        let mut noise: f64 = 0.0;
+        let (grids, kappas): (Vec<Vec<Sample>>, Vec<Vec<f64>>) = curves
+            .iter()
+            .map(|c| {
+                let mut grid = curvature_grid(c, 64);
+                noise = grid.iter().map(|&x| rounding_at(c, x, unit)[1]).filter(|r| r.is_finite()).fold(noise, f64::max);
+                let own = control_point_rounding(std::slice::from_ref(c), curves);
+                let stops = extrema(c, Measure::Speed).into_iter().filter(|&x| Stop::at(c, x, own).is_some());
+                let turns = extrema(c, Measure::Curvature).into_iter().filter(|&x| curvature_at(c, x).abs() > rounding_at(c, x, own)[1]);
+                let between: Vec<Sample> = stops.chain(turns).filter(|x| grid.binary_search_by(|g| g.0.total_cmp(&x.0)).is_err()).collect();
+                grid.extend(between);
+                grid.sort_by(|a, b| a.0.total_cmp(&b.0));
+                grid.dedup();
+                let kappa = grid.iter().map(|&x| Stop::at(c, x, own).map_or_else(|| curvature_at(c, x), |stop| stop.curvature)).collect();
+                (grid, kappa)
+            })
+            .unzip();
+        let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NAN, f64::max);
+        let threshold = (MIN_AMPLITUDE * max_curvature.min(f64::MAX)).max(noise);
+        CurvatureProfile { curves, grids, kappas, threshold, max_curvature }
     }
-    Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
+
+    /// Fairness of a chain. Curvature reversals smaller than 1e-5 of the
+    /// largest curvature, or than what rounding can make of the curvature of
+    /// one of the samples ([`rounding_at`]), are not counted.
+    /// The largest curvature and the largest slope of the curvature are those
+    /// of the whole curve, not of samples: [`extrema`] finds every place
+    /// between the ends of the knot spans where they can be. Where a curve
+    /// stops ([`Stop`]) the values are the limits there: infinite at a cusp.
+    /// Of a curve that is no number (a diverged fit) they are no numbers either.
+    pub fn fairness(&self) -> Fairness {
+        let curves = self.curves;
+        let curvature_extrema = self.runs().iter().map(|run| count_turns(&run.1, self.threshold)).sum();
+        let roughness = curves.iter().map(roughness).sum();
+        let mut max_curvature_slope = f64::NAN;
+        for (curve, grid) in curves.iter().zip(&self.grids) {
+            let unit = control_point_rounding(std::slice::from_ref(curve), curves);
+            let largest = grid.iter().copied().chain(extrema(curve, Measure::Slope)).map(|x| slope_size(curve, x, unit));
+            max_curvature_slope = largest.fold(max_curvature_slope, f64::max);
+        }
+        Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature: self.max_curvature }
+    }
+
+    /// Where the curvature has the extrema [`Self::fairness`] counts: `(curve,
+    /// parameter, κ)` of each. κ is the value the curvature turns from: at a
+    /// knot where the curvature jumps, of the side the extremum is on, which
+    /// the parameter alone does not say.
+    ///
+    /// A junction belongs to both curves, so the curvature is one sequence
+    /// along the chain across every junction where the tangent is continuous
+    /// (G1 and up, C1 and up), and a peak on the junction is an extremum like
+    /// any other. Each curve's samples run to its end, so a junction is two
+    /// samples at one point: equal curvature at G2 and up, the jump at G1. A
+    /// corner (G0, C0), where the curvature does not go on, starts a new
+    /// sequence, as the ends of the chain do.
+    ///
+    /// Each extremum is at the arc-length middle of the samples that hold it
+    /// ([`turn_stretches`]), not at the first of them in travel order: where
+    /// the curvature is level, as on a straight stretch between two bends of
+    /// one sign, or level to within rounding noise, the first sample was at
+    /// one end of the level going one way and at the other end going the
+    /// other.
+    pub fn extrema(&self) -> Vec<(usize, f64, f64)> {
+        self.runs()
+            .into_iter()
+            .flat_map(|(at, kappa)| {
+                let arc = Arc::new(self.curves, &at);
+                let place = |(t, (first, last)): (usize, (usize, usize))| {
+                    let (s, u) = arc.middle(first, last);
+                    (s, u, kappa[t])
+                };
+                turns(&kappa, self.threshold).into_iter().zip(turn_stretches(&kappa, self.threshold)).map(place).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Where the signed curvature changes sign along the chain (inflections):
+    /// `(curve, parameter)` of each. A sign counts once `|κ|` exceeds the
+    /// threshold of [`Self::fairness`], so rounding noise around a straight stretch
+    /// is no inflection. Between two samples of opposite counted sign the
+    /// curvature runs within the threshold of zero, where rounding can flip
+    /// its raw sign many times, or is exactly zero, which has no sign; the
+    /// inflection is the raw flip nearest the middle of that run by arc length,
+    /// so that it is the same point whichever end the curve is traversed from.
+    /// The zero is found by bisection between the samples of that flip, or is
+    /// the middle of the exact zeros it crosses; a flip across a junction
+    /// (curvature jumping through zero there) is placed at the start of the
+    /// next curve.
+    pub fn inflections(&self) -> Vec<(usize, f64)> {
+        // The chain's samples in order: (curve, parameter, κ).
+        let samples: Vec<(usize, f64, f64)> =
+            self.grids.iter().zip(&self.kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&(u, _), &k)| (s, u, k))).collect();
+        let mut found = Vec::new();
+        // The last sample whose sign counted, and that sign.
+        let mut last: Option<(usize, f64)> = None;
+        for (i, &(_, _, k)) in samples.iter().enumerate() {
+            // Also a curvature that is no number (a diverged curve) has no sign.
+            if k.is_nan() || k.abs() <= self.threshold {
+                continue;
+            }
+            let sign = k.signum();
+            if let Some((from, was)) = last {
+                if sign != was {
+                    found.push(middle_flip(self.curves, &samples[from..=i]));
+                }
+            }
+            last = Some((i, sign));
+        }
+        found
+    }
+
+    /// The samples as the sequences extrema are counted on: `(curve,
+    /// parameter)` and `κ` of each sample, curve after curve, a new sequence
+    /// after each junction whose tangents turn (a corner).
+    #[allow(clippy::type_complexity)]
+    fn runs(&self) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
+        let corner: Vec<bool> = junctions(self.curves).iter().map(|j| !(j.tangent_angle <= TANGENT_CONTINUOUS)).collect();
+        let mut runs: Vec<(Vec<(usize, f64)>, Vec<f64>)> = Vec::new();
+        for (s, (grid, kappa)) in self.grids.iter().zip(&self.kappas).enumerate() {
+            if s == 0 || corner[s - 1] {
+                runs.push((Vec::new(), Vec::new()));
+            }
+            let (at, values) = runs.last_mut().unwrap();
+            at.extend(grid.iter().map(|&(u, _)| (s, u)));
+            values.extend_from_slice(kappa);
+        }
+        runs
+    }
+}
+
+/// [`CurvatureProfile::fairness`] of `curves`.
+pub fn fairness(curves: &[BSpline]) -> Fairness {
+    CurvatureProfile::of(curves).fairness()
+}
+
+/// [`CurvatureProfile::extrema`] of `curves`.
+pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64, f64)> {
+    CurvatureProfile::of(curves).extrema()
+}
+
+/// [`CurvatureProfile::inflections`] of `curves`.
+pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
+    CurvatureProfile::of(curves).inflections()
 }
 
 /// `|dκ/ds|` at a sample of a curve whose control points are known to
@@ -808,76 +959,6 @@ fn roughness_integrand(curve: &BSpline, u: f64) -> (f64, f64) {
     (slope * slope * m1, (2.0 * slope.abs() + noise) * noise * m1)
 }
 
-/// The curvature of every curve on a grid of 64 steps per knot span (with
-/// both limits at a knot where it or its slope may jump,
-/// [`curvature_grid`]) and wherever between those samples it has a local
-/// extremum or the curve stops ([`extrema`]), the smallest reversal that
-/// counts as an extremum and the largest curvature. An extremum within the
-/// rounding of the curvature there ([`rounding_at`]) is left out. Where the
-/// curve stops the curvature is its limit there ([`Stop`]). The smallest
-/// reversal is a 1e-5 part of the largest curvature (of the largest number
-/// where that is infinite), or the largest rounding of the curvature at a
-/// sample of the grid where that is more, as on a straight chain.
-#[allow(clippy::type_complexity)]
-fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
-    const MIN_AMPLITUDE: f64 = 1e-5;
-    let unit = control_point_rounding(curves, curves);
-    let mut noise: f64 = 0.0;
-    let (grids, kappas): (Vec<Vec<Sample>>, Vec<Vec<f64>>) = curves
-        .iter()
-        .map(|c| {
-            let mut grid = curvature_grid(c, 64);
-            noise = grid.iter().map(|&x| rounding_at(c, x, unit)[1]).filter(|r| r.is_finite()).fold(noise, f64::max);
-            let own = control_point_rounding(std::slice::from_ref(c), curves);
-            let stops = extrema(c, Measure::Speed).into_iter().filter(|&x| Stop::at(c, x, own).is_some());
-            let turns = extrema(c, Measure::Curvature).into_iter().filter(|&x| curvature_at(c, x).abs() > rounding_at(c, x, own)[1]);
-            let between: Vec<Sample> = stops.chain(turns).filter(|x| grid.binary_search_by(|g| g.0.total_cmp(&x.0)).is_err()).collect();
-            grid.extend(between);
-            grid.sort_by(|a, b| a.0.total_cmp(&b.0));
-            grid.dedup();
-            let kappa = grid.iter().map(|&x| Stop::at(c, x, own).map_or_else(|| curvature_at(c, x), |stop| stop.curvature)).collect();
-            (grid, kappa)
-        })
-        .unzip();
-    let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NAN, f64::max);
-    let threshold = (MIN_AMPLITUDE * max_curvature.min(f64::MAX)).max(noise);
-    (grids, kappas, threshold, max_curvature)
-}
-
-/// Where the curvature has the extrema [`fairness`] counts: `(curve,
-/// parameter, κ)` of each. κ is the value the curvature turns from: at a
-/// knot where the curvature jumps, of the side the extremum is on, which
-/// the parameter alone does not say.
-///
-/// A junction belongs to both curves, so the curvature is one sequence
-/// along the chain across every junction where the tangent is continuous
-/// (G1 and up, C1 and up), and a peak on the junction is an extremum like
-/// any other. Each curve's samples run to its end, so a junction is two
-/// samples at one point: equal curvature at G2 and up, the jump at G1. A
-/// corner (G0, C0), where the curvature does not go on, starts a new
-/// sequence, as the ends of the chain do.
-///
-/// Each extremum is at the arc-length middle of the samples that hold it
-/// ([`turn_stretches`]), not at the first of them in travel order: where
-/// the curvature is level, as on a straight stretch between two bends of
-/// one sign, or level to within rounding noise, the first sample was at
-/// one end of the level going one way and at the other end going the
-/// other.
-pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64, f64)> {
-    let (grids, kappas, threshold, _) = curvature_samples(curves);
-    curvature_runs(curves, &grids, &kappas)
-        .into_iter()
-        .flat_map(|(at, kappa)| {
-            let arc = Arc::new(curves, &at);
-            let place = |(t, (first, last)): (usize, (usize, usize))| {
-                let (s, u) = arc.middle(first, last);
-                (s, u, kappa[t])
-            };
-            turns(&kappa, threshold).into_iter().zip(turn_stretches(&kappa, threshold)).map(place).collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 /// The largest angle, in radians, between the tangents of two curves at a
 /// junction where the tangent is continuous: the square root of the
 /// machine epsilon, half the digits of a unit vector. The constraints of a
@@ -887,60 +968,6 @@ pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64, f64)> {
 /// edge on a junction, or on a knot inside a curve, that turns more than
 /// this is sharp ([`crate::airfoil::leading_edge_radius`]).
 pub(crate) const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
-
-/// The curvature samples of a chain as the sequences extrema are counted
-/// on: `(curve, parameter)` and `κ` of each sample, curve after curve, a
-/// new sequence after each junction whose tangents turn (a corner).
-#[allow(clippy::type_complexity)]
-fn curvature_runs(curves: &[BSpline], grids: &[Vec<Sample>], kappas: &[Vec<f64>]) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
-    let corner: Vec<bool> = junctions(curves).iter().map(|j| !(j.tangent_angle <= TANGENT_CONTINUOUS)).collect();
-    let mut runs: Vec<(Vec<(usize, f64)>, Vec<f64>)> = Vec::new();
-    for (s, (grid, kappa)) in grids.iter().zip(kappas).enumerate() {
-        if s == 0 || corner[s - 1] {
-            runs.push((Vec::new(), Vec::new()));
-        }
-        let (at, values) = runs.last_mut().unwrap();
-        at.extend(grid.iter().map(|&(u, _)| (s, u)));
-        values.extend_from_slice(kappa);
-    }
-    runs
-}
-
-/// Where the signed curvature changes sign along the chain (inflections):
-/// `(curve, parameter)` of each. A sign counts once `|κ|` exceeds the
-/// threshold of [`fairness`], so rounding noise around a straight stretch
-/// is no inflection. Between two samples of opposite counted sign the
-/// curvature runs within the threshold of zero, where rounding can flip
-/// its raw sign many times, or is exactly zero, which has no sign; the
-/// inflection is the raw flip nearest the middle of that run by arc length,
-/// so that it is the same point whichever end the curve is traversed from.
-/// The zero is found by bisection between the samples of that flip, or is
-/// the middle of the exact zeros it crosses; a flip across a junction
-/// (curvature jumping through zero there) is placed at the start of the
-/// next curve.
-pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
-    let (grids, kappas, threshold, _) = curvature_samples(curves);
-    // The chain's samples in order: (curve, parameter, κ).
-    let samples: Vec<(usize, f64, f64)> =
-        grids.iter().zip(&kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&(u, _), &k)| (s, u, k))).collect();
-    let mut found = Vec::new();
-    // The last sample whose sign counted, and that sign.
-    let mut last: Option<(usize, f64)> = None;
-    for (i, &(_, _, k)) in samples.iter().enumerate() {
-        // Also a curvature that is no number (a diverged curve) has no sign.
-        if k.is_nan() || k.abs() <= threshold {
-            continue;
-        }
-        let sign = k.signum();
-        if let Some((from, was)) = last {
-            if sign != was {
-                found.push(middle_flip(curves, &samples[from..=i]));
-            }
-        }
-        last = Some((i, sign));
-    }
-    found
-}
 
 /// The inflection of a run of samples whose first and last have opposite
 /// counted signs: the raw sign flip nearest the middle of the run by arc
