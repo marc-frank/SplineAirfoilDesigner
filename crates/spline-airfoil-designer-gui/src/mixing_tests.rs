@@ -45,6 +45,34 @@ pub(crate) fn three_mixed() -> Harness<'static, App> {
     h
 }
 
+/// How many allocations a frame makes, with nothing left to settle.
+fn frame_allocations(h: &mut Harness<'static, App>) -> usize {
+    h.run_steps(30);
+    crate::perf::allocations(|| h.step())
+}
+
+/// Export CAD open in Mixing makes the mix it writes once, as it opens, not
+/// on every frame for its chord: it adds no more to a frame, over the dialog
+/// of Save fitted airfoil, than it does in Fitting, where no mix is made.
+#[test]
+fn export_cad_does_not_make_the_mix_on_every_frame() {
+    let mut h = three_mixed();
+    let making = crate::perf::allocations(|| assert!(h.state_mut().mix_export().is_ok()));
+    let mut added = |mode: Mode| {
+        h.state_mut().set_mode(mode);
+        h.state_mut().dialog = Some(crate::dialogs::Dialog::points_per_side(41));
+        let other = frame_allocations(&mut h);
+        h.state_mut().dialog = None;
+        h.state_mut().on_export_cad();
+        assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(..))));
+        let cad = frame_allocations(&mut h);
+        h.state_mut().dialog = None;
+        cad.saturating_sub(other)
+    };
+    let (fitting, mixing) = (added(Mode::Fitting), added(Mode::Mixing));
+    assert!(mixing < fitting + making / 2, "{mixing} allocations a frame, {fitting} in Fitting, {making} to make the mix");
+}
+
 /// The tabs in the left column's head, Ctrl+1 and Ctrl+2 and View's
 /// items switch the mode; it is kept between sessions. In Mixing the
 /// settings column gives way to the mix column, the fitting body to the
@@ -926,7 +954,7 @@ fn ctrl_e_exports_the_weight_typed() {
     type_weight(&mut h, "naca2412", "0.5");
     assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-12, "still being typed");
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
-    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "{}", h.state().status);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(..))), "{}", h.state().status);
     assert!((chosen_weights(&h)[0] - 0.5).abs() < 1e-12, "{:?}", chosen_weights(&h));
 }
 
@@ -4134,7 +4162,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         h.state_mut().dialog = Some(Dialog::points_per_side(41));
         h.run_steps(3);
         assert!(says(h, save), "{save}");
-        h.state_mut().dialog = Some(Dialog::cad(&h.state().store));
+        h.state_mut().dialog = Some(Dialog::cad(&h.state().store, 1.0));
         h.run_steps(3);
         assert!(says(h, export), "{export}");
         h.state_mut().dialog = None;

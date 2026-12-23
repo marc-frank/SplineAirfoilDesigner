@@ -519,7 +519,10 @@ pub enum Dialog {
     /// The load window for several files.
     LoadMany(LoadMany),
     Naca(Naca),
-    Cad(CadChoice),
+    /// Export CAD: the choices, and the chord of the airfoil it writes, in
+    /// the units of its points. (Neither the airfoil nor the mix changes
+    /// while the dialog is open.)
+    Cad(CadChoice, f64),
     PointsPerSide { value: usize },
     /// About SplineAirfoilDesigner: whether its font licence is shown.
     About { licence: bool },
@@ -553,15 +556,16 @@ impl Dialog {
         })
     }
 
-    pub fn cad(store: &Store) -> Self {
+    pub fn cad(store: &Store, chord: f64) -> Self {
         let units = store.string("cad_units", "mm");
-        Dialog::Cad(CadChoice {
+        let choice = CadChoice {
             format: (store.int("cad_format", 0).clamp(0, 2)) as usize,
             units: CAD_UNITS.into_iter().find(|u| *u == units).unwrap_or("mm"),
             scale: store.float("cad_scale", 1.0).max(1e-6),
             merge: store.bool("cad_merge", false),
             close_te: store.bool("cad_close_te", true),
-        })
+        };
+        Dialog::Cad(choice, chord)
     }
 
     pub fn points_per_side(value: usize) -> Self {
@@ -1547,7 +1551,7 @@ impl App {
         let p = self.palette.clone();
         let keep = match &mut dialog {
             Dialog::Naca(naca) => self.naca_dialog(ctx, &p, naca),
-            Dialog::Cad(choice) => self.cad_dialog(ctx, &p, choice),
+            Dialog::Cad(choice, chord) => self.cad_dialog(ctx, &p, choice, *chord),
             Dialog::LoadMany(many) => self.load_many_dialog(ctx, &p, many),
             Dialog::Confirm(c) => {
                 let answer = open_dialog(ctx, &p, Spec::modal(&c.title, size::DIALOG_CONFIRM).focus_later(), |ui| {
@@ -1877,15 +1881,9 @@ impl App {
     }
 
     /// Export CAD (Logbook section 7.7): the format as a segmented choice,
-    /// what the scale makes of the chord.
-    fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice) -> bool {
+    /// what the scale makes of the `chord` of the airfoil written.
+    fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice, chord: f64) -> bool {
         let (name, run, mix) = self.exported_words();
-        // The chord the lengths of the airfoil written are given in.
-        let chord = if self.mode == crate::mixing::Mode::Mixing {
-            self.mix_export().ok().map(|(_, airfoil)| airfoil.chord_frame().length)
-        } else {
-            self.airfoil().map(|a| a.chord_frame().length)
-        };
         let what = match run {
             Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into()), mix]),
             None => i18n::tf("dialogs-cad-what", &[("name", name.into()), mix]),
@@ -1908,9 +1906,7 @@ impl App {
                 let f = Field::new(ui.available_width(), i18n::s("dialog-cad-scale-tip"));
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });
-            if let Some(chord) = chord {
-                note(ui, p, &i18n::tf("dialogs-cad-multiplied", &[("factor", number(choice.scale / chord, ".4g").into())]));
-            }
+            note(ui, p, &i18n::tf("dialogs-cad-multiplied", &[("factor", number(choice.scale / chord, ".4g").into())]));
             row(ui, p, i18n::s("dialogs-cad-sections"), |ui| {
                 widgets::checkbox(ui, p, &mut choice.merge, i18n::s("dialogs-cad-merge")).on_hover_text(i18n::s("dialogs-cad-merge-tip"));
             });

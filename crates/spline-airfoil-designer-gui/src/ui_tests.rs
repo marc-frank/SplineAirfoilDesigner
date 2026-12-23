@@ -469,7 +469,7 @@ fn dialogs() {
     shot(&mut h, "d_base");
     for (name, dialog) in [
         ("d_points", Dialog::points_per_side(81)),
-        ("d_cad", Dialog::cad(&h.state().store)),
+        ("d_cad", Dialog::cad(&h.state().store, 1.0)),
         ("d_about", Dialog::about()),
     ] {
         h.state_mut().dialog = Some(dialog);
@@ -3986,7 +3986,7 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     type_in_field(&mut h, "1,000");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(4);
-    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "the dialog stays open: {}", h.state().status);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(..))), "the dialog stays open: {}", h.state().status);
     assert_eq!(field_text(&h, field), ("1,000".to_string(), true), "the text stays, with the keys");
     assert!(h.query_by_label(THOUSANDS_OR_ONES).is_some(), "the reason under the field");
     shot(&mut h, "export_cad_scale_cannot_be_read");
@@ -3996,7 +3996,7 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     type_in_field(&mut h, "250 mm");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(4);
-    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "{}", h.state().status);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(..))), "{}", h.state().status);
     assert_eq!(field_text(&h, field), ("250 mm".to_string(), true));
     assert!(h.query_by_label(NOT_A_NUMBER).is_some());
     assert!(written().is_empty(), "nothing exported: {:?}", written());
@@ -4078,7 +4078,7 @@ fn enter_on_a_check_box_presses_the_default_and_on_a_chevron_steps() {
         files.len()
     };
     let cad = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(Dialog::Cad(c)) => Some(c.clone()),
+        Some(Dialog::Cad(c, _)) => Some(c.clone()),
         _ => None,
     };
     let mut h = harness();
@@ -4545,7 +4545,7 @@ fn tab_and_the_default_button_keep_a_number_that_cannot_be_read() {
     assert_eq!(field_text(&h, field), ("250 mm".to_string(), true), "Tab leaves the text and the keys");
     assert!(h.query_by_label(NOT_A_NUMBER).is_some(), "the reason under the field");
     click(&mut h, "Export...");
-    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(_))), "Export... exports nothing: {}", h.state().status);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Cad(..))), "Export... exports nothing: {}", h.state().status);
     assert_eq!(field_text(&h, field), ("250 mm".to_string(), true));
     assert!(h.query_by_label(NOT_A_NUMBER).is_some());
     assert_eq!(written(), 0);
@@ -4818,7 +4818,7 @@ fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     fit_new_naca(&mut h, "2412", 81);
     let scale = h.state().store.float("cad_scale", 1.0);
     let cad = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(crate::dialogs::Dialog::Cad(c)) => Some(c.scale),
+        Some(crate::dialogs::Dialog::Cad(c, _)) => Some(c.scale),
         _ => None,
     };
     h.state_mut().on_export_cad();
@@ -15576,7 +15576,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
                 h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
             }),
         ),
-        ("export_cad", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store)))),
+        ("export_cad", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store, 1.0)))),
         ("save_dat", Box::new(|h| h.state_mut().dialog = Some(Dialog::points_per_side(81)))),
         ("preferences", Box::new(|h| h.state_mut().open_preferences())),
         (
