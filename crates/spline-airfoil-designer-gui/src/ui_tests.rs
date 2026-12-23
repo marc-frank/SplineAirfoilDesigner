@@ -13576,7 +13576,11 @@ pub(crate) fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
             change(&mut run);
             file.runs.push(std::sync::Arc::new(run));
         };
-        add(&|r| r.options_mut().unwrap().tolerance = Some(1e-9));
+        // The settings and the report both hold a fit's tolerance.
+        add(&|r| {
+            r.options_mut().unwrap().tolerance = Some(1e-9);
+            r.result.report.as_mut().unwrap().tolerance = Some(1e-9);
+        });
         add(&|r| r.result.cancelled = true);
         add(&|r| r.result.converged = false);
         app.projects.touch();
@@ -16236,6 +16240,17 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     assert!(h.state().status.starts_with(&format!("Run {n} missed its tolerance: ")) && h.state().status.ends_with(" of 2 that need attention"), "{}", h.state().status);
     // A problem's message: the lamp of the row F8 went to.
     assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampMissed));
+    // The report's verdict says the miss, and the report, the profile and
+    // the trace have it in the alert colour.
+    let app = h.state();
+    assert_eq!(app.verdict().map(|v| v.short), Some("Missed 1e-09: 2.77e-05".to_string()));
+    let (_, callout) = app.main_plot.drawn.callout.clone().expect("the worst point's callout");
+    assert!(callout.starts_with("Max deviation 2.77e-05, ") && callout.ends_with(" times the tolerance"), "{callout}");
+    assert!(app.trace.drawn.beyond > 0, "stems beyond the tolerance");
+    let (colours, worst) = (painted_text_colors(&h), app.trace.drawn.worst.clone().expect("the trace's worst tag"));
+    for text in ["1e-09, not met", worst.as_str()] {
+        assert!(colours.contains(&(text.to_string(), app.palette.alert)), "{text}: {colours:?}");
+    }
     // The count's ", 2 need attention" counts what F8 walks and is a text
     // button that does what F8 does. Review finding 83.
     let other = seen.iter().copied().find(|r| *r != missed).unwrap();
