@@ -6853,10 +6853,26 @@ fn the_junctions_say_the_continuity_fitted() {
     assert!(!rows.is_empty(), "the Curve group's Continuity");
 }
 
+/// Which values of the first junction's block of the report are in alert,
+/// by their column of its row (3 the curvature jump, 4 that of its slope),
+/// with the block in view.
+fn junction_values_in_alert(h: &mut Harness<'static, App>) -> Vec<usize> {
+    h.state_mut().store.set_bool("report/open/Junctions", true);
+    h.set_size(egui::vec2(1500.0, 1800.0));
+    h.run_steps(4);
+    let fit = h.state().fit().unwrap();
+    let row = fit.report.as_ref().unwrap().junction_rows(&fit.curves())[0].clone();
+    let alert = h.state().palette.alert;
+    let colored = painted_text_colors(h);
+    assert!(row[1..].iter().all(|v| colored.iter().any(|(t, _)| t == v)), "{row:?} in {colored:?}");
+    (1..5).filter(|&k| colored.contains(&(row[k].clone(), alert))).collect()
+}
+
 /// A junction fitted G2 whose curvature jumps past what the solver
 /// settles: its chips on the profile and the trace get an alert border
 /// and say what was found, and its report block heads with the
-/// hollow-triangle lamp.
+/// hollow-triangle lamp and has the jump in alert, alone of its four values
+/// (review finding 366).
 #[test]
 fn a_jump_against_the_continuity_fitted_is_cautioned() {
     use egui_kittest::kittest::Queryable;
@@ -6890,6 +6906,7 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
     let fit = h.state().fit().unwrap();
     let measured = fit.report.as_ref().unwrap().junction_rows(&fit.curves())[0][3].clone();
     assert!(said.contains(&format!("jumps by {measured} here")), "{said} against {measured}");
+    assert_eq!(junction_values_in_alert(&mut h), [3], "the curvature jump");
     // The Junctions group closed keeps the caution in its head: its
     // values say it, and so does its tooltip.
     h.state_mut().store.set_bool("report/open/Junctions", false);
@@ -6960,6 +6977,7 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
     let (_, caution, jump, _) = measures(&h);
     let said = format!("Fitted G3, but the slope of the curvature, dκ/ds, jumps by {} here.", spline_airfoil_designer::formatting::number(jump, ".2e"));
     assert_eq!(caution, Some(said));
+    assert_eq!(junction_values_in_alert(&mut h), [4], "the slope's jump, not the curvature's");
 }
 
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and

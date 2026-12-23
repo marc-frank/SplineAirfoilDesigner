@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Report};
+use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Jump, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -356,6 +356,8 @@ pub(crate) struct JunctionFact {
     /// A jump measured there that the continuity fitted rules out, said:
     /// "Fitted G2, but the curvature jumps by 0.42 here."
     pub caution: Option<String>,
+    /// That jump.
+    pub jump: Option<Jump>,
 }
 
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
@@ -759,7 +761,6 @@ impl App {
     /// the report measured there, and a jump that contradicts the
     /// continuity fitted ([`spline_airfoil_designer::analysis::JunctionReport::contradicts`]).
     pub(crate) fn junction_facts(&self, fit: &spline_airfoil_designer::models::FitResult, run: Option<&Run>) -> Vec<JunctionFact> {
-        use spline_airfoil_designer::analysis::Jump;
         let sections = fit.section_control_points.len();
         let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
         let report = fit.report.as_ref();
@@ -775,14 +776,16 @@ impl App {
         (0..sections.saturating_sub(1))
             .map(|k| {
                 let fitted = fitted.get(k).copied();
-                let caution = fitted.zip(measures.get(k)).and_then(|(fitted, m)| {
-                    let m = spline_airfoil_designer::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m };
+                let jump = fitted.zip(measures.get(k)).and_then(|(fitted, m)| {
+                    spline_airfoil_designer::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m }.contradicts(fitted.order)
+                });
+                let caution = fitted.zip(jump).map(|(fitted, jump)| {
                     // In the readout's own form, as the measures under it.
-                    let (id, by) = match m.contradicts(fitted.order)? {
+                    let (id, by) = match jump {
                         Jump::Curvature(v) => ("plots-caution-curvature", v),
                         Jump::CurvatureSlope(v) => ("plots-caution-curvature-slope", v),
                     };
-                    Some(tf(id, &[("continuity", fitted.to_string().into()), ("jump", number(by, ".2e").into()), mix_arg(run)]))
+                    tf(id, &[("continuity", fitted.to_string().into()), ("jump", number(by, ".2e").into()), mix_arg(run)])
                 });
                 JunctionFact {
                     at: airfoil.and_then(|a| junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string()),
@@ -790,6 +793,7 @@ impl App {
                     corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
                     measured: rows.get(k).cloned(),
                     caution,
+                    jump,
                 }
             })
             .collect()
@@ -1332,9 +1336,15 @@ impl App {
                         None => tf("plots-junction-head", &[("place", j.at.as_str().into())]),
                     };
                     facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(head, "") });
-                    let labels = [s("plots-fact-gap"), s("plots-fact-tangent-angle"), s("plots-fact-curvature-jump"), s("plots-fact-curvature-slope-jump")];
-                    for (label, value) in labels.iter().zip(&j.measured.as_ref().unwrap()[1..]) {
-                        facts.push(fact(*label, value.clone()));
+                    // The value that contradicts it in alert, alone of the four.
+                    let rows = [
+                        (s("plots-fact-gap"), false),
+                        (s("plots-fact-tangent-angle"), false),
+                        (s("plots-fact-curvature-jump"), matches!(j.jump, Some(Jump::Curvature(_)))),
+                        (s("plots-fact-curvature-slope-jump"), matches!(j.jump, Some(Jump::CurvatureSlope(_)))),
+                    ];
+                    for ((label, alert), value) in rows.into_iter().zip(&j.measured.as_ref().unwrap()[1..]) {
+                        facts.push(Fact { alert, ..fact(label, value.clone()) });
                     }
                 }
                 let n = junctions.len();
