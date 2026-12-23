@@ -104,18 +104,6 @@ fn chord_share(a: Vec2, b: Vec2, q: Vec2) -> f64 {
     }
 }
 
-/// The largest number below `u`, a finite number: `f64::next_down`, which
-/// needs Rust 1.86, the workspace 1.85.
-fn below(u: f64) -> f64 {
-    if u > 0.0 {
-        f64::from_bits(u.to_bits() - 1)
-    } else if u < 0.0 {
-        f64::from_bits(u.to_bits() + 1)
-    } else {
-        -f64::from_bits(1)
-    }
-}
-
 /// An end of a piece of [`project`]'s search: its parameter, the curve's
 /// point there and the first and second derivatives of the span the piece
 /// lies in (from the left at the end of a span).
@@ -304,7 +292,7 @@ fn project_between(points: &[Vec2], curve: &BSpline, (lo, hi): (f64, f64)) -> Ve
     let ends: Vec<(f64, Vec2)> = (PER_SPAN..grid.len() - 1)
         .step_by(PER_SPAN)
         .map(|j| {
-            let u = below(grid[j]);
+            let u = grid[j].next_down();
             (u, curve.point(u))
         })
         .collect();
