@@ -176,10 +176,11 @@ pub(crate) struct Table {
     /// Where each row inside a closed row would stand: the closed row's
     /// place and its own place below it, from 1.
     closed_fits: HashMap<Row, (usize, usize)>,
-    /// The project the rows are of (when it was made) and its largest run
-    /// number: runs past it in the next table are new.
+    /// The project the rows are of (when it was made) and the number its
+    /// next run gets: runs from it on in the next table are new. (Not the
+    /// largest number in it, which goes down as the newest run is deleted.)
     project: Option<String>,
-    max_run: u32,
+    next_run: u32,
 }
 
 impl Table {
@@ -990,7 +991,7 @@ impl App {
         drop(build_span);
         let derive_span = crate::perf::span("table.derive");
         let project = self.projects.file.as_ref().map(|f| f.created.clone());
-        let max_run = self.projects.runs().iter().map(|r| r.number).max().unwrap_or(0);
+        let next_run = self.projects.file.as_ref().map_or(0, |f| f.next_run);
         // (An airfoil's row, blank but for what sums its runs up, is not
         // compared.)
         let mut list = List::new(&LOG, built.rows, built.tokens, |row| !matches!(row, Row::Airfoil(_)));
@@ -1043,7 +1044,7 @@ impl App {
             hidden_attention: built.hidden_attention,
             closed_fits,
             project,
-            max_run,
+            next_run,
         });
         drop(derive_span);
         let _unseen = crate::perf::span("table.unseen");
@@ -1054,9 +1055,9 @@ impl App {
         // each is brought into view as it comes (a frame later where the
         // runs grew), so the button would flash up for a frame.
         match self.explorer.table.as_ref() {
-            Some(old) if old.project == table.project && table.max_run > old.max_run && self.explorer.follow.state == Following::On => {}
-            Some(old) if old.project == table.project && table.max_run > old.max_run => {
-                for r in self.projects.runs().iter().filter(|r| r.number > old.max_run) {
+            Some(old) if old.project == table.project && table.next_run > old.next_run && self.explorer.follow.state == Following::On => {}
+            Some(old) if old.project == table.project && table.next_run > old.next_run => {
+                for r in self.projects.runs().iter().filter(|r| r.number >= old.next_run) {
                     let rows = [Some(Row::Run(r.number)), r.search.map(Row::Search), Some(Row::Airfoil(r.airfoil))];
                     if let Some(row) = rows.into_iter().flatten().find(|row| table.places.contains_key(row)) {
                         *self.explorer.unseen.entry(row).or_default() += 1;
