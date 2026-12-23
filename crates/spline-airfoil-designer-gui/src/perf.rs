@@ -1,6 +1,8 @@
 //! Named spans of the UI thread's work, summed per frame, for the frame
 //! time harness (`perf_tests`). Outside the tests a span is nothing: the
-//! app built for use measures nothing and keeps nothing.
+//! app built for use measures nothing and keeps nothing. For the tests it
+//! counts what a thread allocates too, which unlike its time is the same on
+//! a busy computer ([`allocations`]).
 
 #[cfg(test)]
 thread_local! {
@@ -63,4 +65,53 @@ pub fn take() -> Vec<(&'static str, f64)> {
         }
     }
     summed
+}
+
+/// The system's allocator, counting the allocations of each thread.
+#[cfg(test)]
+struct Counting;
+
+#[cfg(test)]
+thread_local! {
+    static ALLOCATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_allocation() {
+    // Not while the thread ends.
+    let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+}
+
+#[cfg(test)]
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        count_allocation();
+        std::alloc::System.alloc(layout)
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        count_allocation();
+        std::alloc::System.alloc_zeroed(layout)
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+        count_allocation();
+        std::alloc::System.realloc(at, layout, size)
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {
+        std::alloc::System.dealloc(at, layout)
+    }
+}
+
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// How many allocations `work` makes on this thread.
+#[cfg(test)]
+pub fn allocations(work: impl FnOnce()) -> usize {
+    let before = ALLOCATIONS.get();
+    work();
+    ALLOCATIONS.get() - before
 }

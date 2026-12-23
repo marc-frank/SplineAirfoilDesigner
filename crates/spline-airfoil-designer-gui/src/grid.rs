@@ -353,8 +353,8 @@ impl<R: RowKey> Grid<R> {
     /// The filters the rows are listed by, where those listed now are by
     /// `listed`: while the mouse button is down whose press closed a
     /// drop-down still those, so that the click ends on what it began on.
-    pub fn filters_listed(&self, listed: Option<&crate::runs::Filters>) -> crate::runs::Filters {
-        listed.filter(|_| self.closed_by_press.is_some()).unwrap_or(&self.filters).clone()
+    pub fn filters_listed<'a>(&'a self, listed: &'a crate::runs::Filters) -> &'a crate::runs::Filters {
+        if self.closed_by_press.is_some() { listed } else { &self.filters }
     }
 
     /// The filters ready to match rows, leaving out the filter of column
