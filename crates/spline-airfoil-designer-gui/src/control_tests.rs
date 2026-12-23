@@ -489,3 +489,28 @@ fn recent_files_say_the_end_of_their_folders() {
         assert!(said.starts_with("…/") && said.ends_with(&format!("/Library/{folder}")), "{said}");
     }
 }
+
+/// Every piece of a section's line in the junction chain is long enough to
+/// show its side's colour, or the numbers give up their gaps. Review
+/// finding 371.
+#[test]
+fn the_junction_chains_lines_stay_lines() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for (sections, numbered) in [(2, true), (3, true), (4, false)] {
+        h.state_mut().settings.sections.value.set(sections);
+        h.run_steps(4);
+        let chain = control(&h, "Per junction");
+        let lines: Vec<f32> = h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::LineSegment { points: [a, b], .. } if a.y == b.y && chain.contains(*a) && chain.contains(*b) => Some(b.x - a.x),
+                _ => None,
+            })
+            .collect();
+        assert!(!lines.is_empty() && lines.iter().all(|l| *l >= 6.0), "{sections} sections: {lines:?}");
+        assert_eq!(painted(&h, chain).iter().any(|t| t.0 == "1"), numbered, "{sections} sections: their numbers");
+        crate::ui_tests::shot(&mut h, &format!("chain_{sections}"));
+    }
+}
