@@ -585,15 +585,7 @@ impl App {
             menu = menu
                 .act(i18n::unmarked("mixing-menu-adjust"), "", move |app, _| app.adjust_mix(number))
                 .why_not((row == self.mix_row_shown()).then(|| i18n::s("mixing-adjust-why-open")))
-                .act(i18n::unmarked("mixing-menu-duplicate-selected"), "", move |app, _| app.duplicate_mix(number))
-                .act(i18n::s("mixing-show-in-project"), "", move |app, ctx| {
-                    // Not while a weight field keeps a text it cannot read,
-                    // as the column's button.
-                    if !app.holds_unreadable_weight(ctx) {
-                        app.show_in_project(number);
-                    }
-                })
-                .why_not(self.show_in_project_why_not());
+                .act(i18n::unmarked("mixing-menu-duplicate-selected"), "", move |app, _| app.duplicate_mix(number));
         }
         let why_not = self.delete_mixes_why_not(&rows);
         let copied = rows.iter().copied().collect();

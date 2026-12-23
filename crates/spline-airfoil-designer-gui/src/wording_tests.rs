@@ -753,7 +753,7 @@ fn f8_says_when_the_filters_hide_what_needs_attention() {
     assert!(f8(&mut h).starts_with(&format!("Run {missed} missed its tolerance: 1 of 1 ")), "{}", h.state().status);
     assert_eq!(f8(&mut h), "The filters hide 1 run that needs attention");
     // Without the filters it is listed.
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     h.run_steps(2);
     assert!(f8(&mut h).ends_with(" of 2 that need attention"), "{}", h.state().status);
 }

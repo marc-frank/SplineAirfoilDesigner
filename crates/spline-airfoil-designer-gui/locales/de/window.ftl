@@ -202,8 +202,6 @@ window-state-differs = Unterschiede zu { $reference }: { $fields }
 window-state-more = { $fields } und { $count } weitere
 window-state-fitting = Anpassung mit diesen Einstellungen läuft. Esc bricht ab.
 window-state-no-run = Kein Lauf angezeigt
-# Eine gespeicherte Mischung, aus keiner Anpassung: die Statuszeile, und warum „Einstellungen laden“ für sie nicht geht.
-window-state-mix = Lauf { $run } ist eine Mischung und hat keine Anpassungseinstellungen
 window-tick-run = Lauf { $run } verwendete { $value }
 window-tick-search = Suche { $search } verwendete { $value }
 
@@ -327,7 +325,6 @@ window-worst-fitting = Der ungünstigste Punkt erscheint, sobald die Anpassung f
 window-worst-failed = Die Anpassung ist fehlgeschlagen, daher gibt es keinen ungünstigsten Punkt
 window-worst-unfitted = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: zuerst das Profil anpassen
 window-worst-no-run = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: einen Lauf auswählen oder das Profil anpassen
-window-worst-mix = Eine Mischung wird nicht an Punkte angepasst und hat daher keinen ungünstigsten Punkt
 
 ## Bedienelemente (widgets.rs)
 

@@ -192,7 +192,7 @@ impl Command {
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Command::ExportRuns => unless(!app.projects.runs().is_empty(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
+            Command::ExportRuns => unless(app.projects.has_fits(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
             Command::Exit => super::WEB.then(|| s("window-browser-closes-page").to_string()),
             Command::Undo => app.step_waits(true).or(unless(if mixing { app.mix.can_undo() } else { app.history.can_undo() }, s("window-nothing-to-undo"))),
             Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix.can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),

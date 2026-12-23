@@ -112,8 +112,6 @@ pub enum NoticeAction {
     /// Mixes the newer fits of the airfoils whose fits are not joined as a
     /// mix keeps it ([`App::mix_smooth_fits`]).
     MixSmoothFits,
-    /// Opens the shown run, a stored mix, in Mixing ([`App::adjust_mix`]).
-    AdjustMix(u32),
 }
 
 impl NoticeAction {
@@ -125,7 +123,6 @@ impl NoticeAction {
             NoticeAction::Revert => Some(s("report-revert-tip")),
             NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
             NoticeAction::MixSmoothFits => Some(s("mixing-newer-fits-tip")),
-            NoticeAction::AdjustMix(_) => Some(s("plots-adjust-mix-tip")),
             _ => None,
         }
     }
@@ -179,12 +176,6 @@ fn fit_key(fit: &spline_airfoil_designer::models::FitResult) -> u64 {
     h.finish()
 }
 
-/// What tells the messages of a run's curve that it is a mix's, which was
-/// not fitted: the argument `$mix`, yes or no.
-pub(crate) fn mix_arg(run: Option<&Run>) -> (&'static str, crate::i18n::FluentValue<'static>) {
-    ("mix", if run.is_some_and(Run::is_mix) { "yes" } else { "no" }.into())
-}
-
 /// The curves the report of `fit`, the shown fit, was measured on, which
 /// say what of it is rounding ([`Report::resolved_junctions`]): as fitted,
 /// where `run`, the run it is of, shows it moved.
@@ -234,22 +225,6 @@ pub fn chord_off(chord: &Chord, within: f64) -> Option<String> {
 fn chord_angle(chord: &Chord) -> f64 {
     let d = chord.trailing - chord.leading;
     d.y.atan2(d.x).to_degrees().abs()
-}
-
-/// Where `chord`, the chord of a stored mix's curve, lies, as facts: its
-/// nose, its length and its angle (positive with the trailing edge above
-/// the nose). A mix has no data its curve could lie off, so this is no
-/// notice. What is within the rounding of the map that aligns it reads 0.
-fn chord_facts(chord: &Chord) -> [Fact; 3] {
-    let rounding = 1e-12 * chord.length().max(1.0);
-    let exact = |v: f64| if v.abs() <= rounding { 0.0 } else { v };
-    let d = chord.trailing - chord.leading;
-    let nose = [("x", number(exact(chord.leading.x), ".3g").into()), ("y", number(exact(chord.leading.y), ".3g").into())];
-    [
-        fact(t("plots-fact-nose"), tf("plots-nose-at", &nose)),
-        fact(t("plots-fact-chord-length"), number(chord.length(), ".6g")),
-        fact(t("plots-fact-chord-angle"), number(exact(d.y).atan2(d.x).to_degrees(), ".3g") + "°"),
-    ]
 }
 
 /// What the message log says of a run aligned to its curve, whose chord was
@@ -410,9 +385,6 @@ struct Content {
     title: String,
     sub: Vec<String>,
     what: Option<String>,
-    /// The run, where it is a stored mix: the report offers Adjust mix
-    /// under what it says of it.
-    mix: Option<u32>,
     verdict: Option<Verdict>,
     notices: Vec<Notice>,
     /// How the run lies to its curve's chord, where the report says it,
@@ -446,20 +418,6 @@ impl Content {
         }
         lines.join("\n") + "\n"
     }
-}
-
-/// The airfoils a report names of a stored mix, the heaviest.
-const MIX_NAMED: usize = 5;
-
-/// What a stored mix is made of: "A mix of 3 airfoils, 2 × 7 control
-/// points: naca2412 0.500, naca0012 0.300, naca4415 0.200." The heaviest
-/// first, [`MIX_NAMED`] of them, then how many more.
-fn mix_words(counts: &str, sources: &[spline_airfoil_designer::project::MixSource]) -> String {
-    let mut heaviest: Vec<_> = sources.iter().collect();
-    heaviest.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-    let parts = crate::mixing::made_of(heaviest.iter().take(MIX_NAMED).map(|m| (m.name.as_str(), m.weight))).join(", ");
-    let more = sources.len().saturating_sub(MIX_NAMED);
-    tf("plots-what-mix", &[("airfoils", count(sources.len())), ("counts", counts.into()), ("parts", parts.into()), ("more", count(more))])
 }
 
 /// A tolerance in its short form: "2e-06".
@@ -665,19 +623,9 @@ impl App {
         Some((search, run))
     }
 
-    /// Whether a stored mix is on screen, not a running or failed fit:
-    /// its points are points of its own curve, so nothing measured against
-    /// them is shown.
-    pub(crate) fn shows_mix(&self) -> bool {
-        !self.fitting() && self.shown().is_some_and(Run::is_mix)
-    }
-
     /// The tolerance the shown fit is measured against, with what it
-    /// limits: its own, or its search's; a mix has none.
+    /// limits: its own, or its search's.
     pub(crate) fn tolerance_of(&self, report: &Report, run: Option<&Run>) -> Option<(f64, ToleranceMetric)> {
-        if run.is_some_and(Run::is_mix) {
-            return None;
-        }
         if let Some(t) = report.tolerance.filter(|t| *t > 0.0) {
             return Some((t, report.tolerance_metric));
         }
@@ -737,7 +685,7 @@ impl App {
                         Jump::Curvature(v) => ("plots-caution-curvature", v),
                         Jump::CurvatureSlope(v) => ("plots-caution-curvature-slope", v),
                     };
-                    tf(id, &[("continuity", fitted.to_string().into()), ("jump", number(by, ".2e").into()), mix_arg(run)])
+                    tf(id, &[("continuity", fitted.to_string().into()), ("jump", number(by, ".2e").into())])
                 });
                 JunctionFact {
                     at: airfoil.and_then(|a| junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string()),
@@ -885,11 +833,9 @@ impl App {
     /// of their last decimal; 1e-12 is the map's own rounding). Only where
     /// the data lie at unit chord ([`ChordFrame::at_unit_chord`]): of
     /// points in their own units, the numbers would only say that the
-    /// outline is not aligned. Never of a mix, which has no data its curve
-    /// could lie off (its outline is points of that curve): where it lies
-    /// is a fact of the report ([`chord_facts`]).
+    /// outline is not aligned.
     pub fn align_offer(&self) -> Option<String> {
-        if self.fitting() || self.fit_failed().is_some() || self.shown().is_none_or(|r| r.transform.is_some() || r.is_mix()) {
+        if self.fitting() || self.fit_failed().is_some() || self.shown().is_none_or(|r| r.transform.is_some()) {
             return None;
         }
         let (fit, airfoil) = (self.fit().filter(|f| !f.cancelled)?, self.airfoil()?);
@@ -959,12 +905,10 @@ impl App {
             NoticeAction::Revert => self.revert_shown(),
             NoticeAction::RemoveUnfitted => self.change_mix(crate::mix::Mix::remove_unfitted),
             NoticeAction::MixSmoothFits => self.mix_smooth_fits(),
-            NoticeAction::AdjustMix(run) => self.adjust_mix(run),
         }
     }
 
-    /// The verdict of the shown fit; none without one or while fitting, and
-    /// none of a mix, which was not fitted. Its lamp is the log's
+    /// The verdict of the shown fit; none without one or while fitting. Its lamp is the log's
     /// ([`Self::attention`]). With a tolerance its words compare the
     /// deviation it limits, also of a search's other fits, without a lamp;
     /// that a curve runs back on itself between two points is the Deviation
@@ -982,9 +926,6 @@ impl App {
         let fit = self.fit()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
-        if run.is_some_and(Run::is_mix) {
-            return None;
-        }
         let attention = self.attention();
         let lamp = attention.map(Attention::glyph);
         // Also of a search's row, whose lamp is the search's.
@@ -1126,7 +1067,7 @@ impl App {
             // With nothing loaded the sheet's invitation is the one action
             // offered (design language, The frame): the column only says what it
             // is for.
-            let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", count(self.projects.runs().len()))]) } else { t("plots-report-empty") };
+            let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", count(self.projects.fits().count()))]) } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }
         let fit = self.fit().cloned().expect("a report has a fit");
@@ -1196,11 +1137,6 @@ impl App {
                 None => Some(tf("plots-what-fixed-count-fit", &[("counts", counts.as_str().into())])),
             },
         };
-        // A stored mix was not fitted: what it is made of.
-        if let Some((run, sources)) = run.filter(|_| search_row.is_none()).and_then(|r| Some((r, r.sources()?))) {
-            c.what = Some(mix_words(&counts, sources));
-            c.mix = Some(run.number);
-        }
         c.verdict = self.verdict();
         c.notices = self.notices();
         c.alignment = match self.shown().and_then(|r| r.aligned_to()) {
@@ -1226,8 +1162,7 @@ impl App {
             ];
             c.groups.push(Group { name: "Search", summary: result, facts, chart: Chart::None, lead: None, caution: None });
         }
-        // Deviation; none of a mix, which was fitted to no points. The one
-        // the tolerance limits with the figures that show a miss of it.
+        // Deviation. The one the tolerance limits with the figures that show a miss of it.
         let limit = |of: ToleranceMetric| tolerance.filter(|(_, metric)| *metric == of).map(|(t, _)| t);
         let (max_limit, rms_limit) = (limit(ToleranceMetric::MaxDeviation), limit(ToleranceMetric::RmsDeviation));
         let mut deviation = vec![Fact {
@@ -1278,16 +1213,14 @@ impl App {
             });
             caution
         });
-        if !run.is_some_and(Run::is_mix) {
-            c.groups.push(Group {
-                name: "Deviation",
-                summary: tf("plots-deviation-summary", &[("deviation", deviation_text(report.max_deviation, max_limit).into())]),
-                facts: deviation,
-                chart: Chart::None,
-                lead: None,
-                caution,
-            });
-        }
+        c.groups.push(Group {
+            name: "Deviation",
+            summary: tf("plots-deviation-summary", &[("deviation", deviation_text(report.max_deviation, max_limit).into())]),
+            facts: deviation,
+            chart: Chart::None,
+            lead: None,
+            caution,
+        });
         // Fairness and the junctions.
         if let Some(f) = &report.fairness {
             let summary = match f.inflections {
@@ -1307,11 +1240,10 @@ impl App {
                 let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
                 let mut facts = Vec::new();
                 for j in &junctions {
-                    // A block a junction: "Junction at the nose, fitted G3"
-                    // (of a mix "Junction at the nose, C3"), with the lamp
-                    // where a jump contradicts it.
+                    // A block a junction: "Junction at the nose, fitted G3",
+                    // with the lamp where a jump contradicts it.
                     let head = match &j.fitted {
-                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.to_string().into()), mix_arg(run)]),
+                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.to_string().into())]),
                         None => tf("plots-junction-head", &[("place", j.at.as_str().into())]),
                     };
                     facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(head, "") });
@@ -1337,14 +1269,9 @@ impl App {
                     (1, _) => "plots-junctions-summary-jumps",
                     (_, _) => "plots-junctions-summary-some-jump",
                 };
-                let how = match run {
-                    _ if fitted.is_empty() => "no",
-                    Some(r) if r.is_mix() => "mix",
-                    _ => "yes",
-                };
                 let args = [
                     ("count", count(n)),
-                    ("fitted", how.into()),
+                    ("fitted", if fitted.is_empty() { "no" } else { "yes" }.into()),
                     ("continuity", crate::sidebar::continuity_words(&fitted).into()),
                     ("jumped", count(cautioned.len())),
                 ];
@@ -1382,9 +1309,6 @@ impl App {
                 // run was set to.
                 curve.push(Fact { tip: s("core-column-per-junction-tip"), ..fact(t("core-column-per-junction"), junctions_text(&junctions, ", ")) });
             }
-            if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
-                curve.extend(chord_facts(&chord));
-            }
             if let Some(options) = r.options() {
                 curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
                 // Only where the fit read it: Direct LSQ fairs with a
@@ -1419,11 +1343,6 @@ impl App {
             ];
             let summary = tf("plots-shape-summary", &args);
             c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None, caution: None });
-        }
-        // Nothing solved a mix: it has no Solver group, as a fit without
-        // junctions has no Junctions group.
-        if run.is_some_and(Run::is_mix) {
-            return c;
         }
         // The solver: the convergence chart first, which with a search's row
         // selected is of the search's fits ([`App::history_of`]): so are
@@ -1585,13 +1504,6 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         ui.add(egui::Label::new(reading(what, p.ink)).wrap());
     }
     let mut chosen = None;
-    if let Some(run) = c.mix {
-        let action = NoticeAction::AdjustMix(run);
-        ui.add_space(size::CONTROL_GAP);
-        if widgets::push_button(ui, p, true, &crate::i18n::unmarked("mixing-menu-adjust")).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
-            chosen = Some(action);
-        }
-    }
     if let Some(v) = &c.verdict {
         ui.add_space(size::LABEL_GAP);
         ui.horizontal_top(|ui| {
@@ -1892,24 +1804,6 @@ mod tests {
         );
     }
 
-    /// Where a stored mix's curve lies, as facts: its nose by x and y, the
-    /// length and the angle of its chord, the angle up or down; one that
-    /// is aligned reads exactly so, whatever the map's rounding left.
-    #[test]
-    fn a_chord_is_said_as_facts() {
-        use spline_airfoil_designer::Vec2;
-        let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
-        let said = |le: (f64, f64), te: (f64, f64)| {
-            let facts = chord_facts(&Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) });
-            assert!(facts.iter().all(|f| !f.alert));
-            facts.map(|f| (f.label, f.value))
-        };
-        let named = |nose: &str, length: &str, angle: &str| [("Nose", nose), ("Chord length", length), ("Chord angle", angle)].map(|(l, v)| (l.to_string(), v.to_string()));
-        assert_eq!(said((-4.6e-4, 0.0043), (1.0, 0.0)), named("x -0.00046, y 0.0043", "1.00047", "-0.246°"));
-        assert_eq!(said((30.0, 8.0), (30.0, 258.0)), named("x 30, y 8", "250", "90°"));
-        assert_eq!(said((3e-17, -2e-17), (1.0 - 1e-16, 1e-17)), named("x 0, y 0", "1", "0°"));
-    }
-
     /// A group's key is its English name.
     #[test]
     fn a_group_s_key_is_its_english_name() {
@@ -1961,7 +1855,5 @@ mod tests {
             "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0,\u{a0}0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt und 250 lang)."
         );
         assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
-        let mix_of = |n: usize| mix_words("9", &vec![spline_airfoil_designer::project::MixSource { run: None, name: "a".into(), weight: 0.1, locked: false }; n]);
-        assert!(mix_of(6).ends_with(" und 1 weiteres.") && mix_of(7).ends_with(" und 2 weitere."), "{} {}", mix_of(6), mix_of(7));
     }
 }

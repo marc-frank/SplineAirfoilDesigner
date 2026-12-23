@@ -6965,7 +6965,7 @@ fn a_project_holds_several_airfoils() {
     again.run_steps(3);
     {
         let app = again.state();
-        assert_eq!(app.status, "Opened two.asfproj with 2 airfoils and 4 runs");
+        assert_eq!(app.status, "Opened two.asfproj: 2 airfoils, 4 runs");
         assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 runs");
         assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
         // The table's first row is selected, as by a click on it: 2412's
@@ -7494,7 +7494,7 @@ fn airfoils_are_folders_of_their_runs() {
     h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.run_steps(2);
     assert!(h.query_by_label(crate::i18n::s("runlog-no-airfoil-match-hint")).is_some());
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     h.run_steps(2);
     // The Columns view: a column an airfoil, 2412's runs after it while
     // open; its chevron in the head closes it, Down opens it again.
@@ -7984,17 +7984,17 @@ fn an_airfoil_not_fitted_is_filtered_by_its_name() {
         f.said.insert(MAX_DEVIATION_COLUMN, ">2e-06".into());
     }
     assert!(listed(&mut h), "a condition on Max deviation leaves it");
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     let values: Vec<String> = h.state().column_values(AIRFOIL_COLUMN).into_iter().map(|v| v.text).collect();
     assert!(values.contains(&"naca4415".to_string()), "{values:?}");
     h.state_mut().explorer.grid.filters.excluded.insert(AIRFOIL_COLUMN, ["naca4415".to_string()].into_iter().collect());
     assert!(!listed(&mut h), "left out by the Airfoil column");
     h.state_mut().explorer.grid.filters.invert = true;
     assert!(listed(&mut h), "and inverted, kept");
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     h.state_mut().explorer.grid.filters.text = "2412".into();
     assert!(!listed(&mut h), "the words of the text");
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     // Its alignment is a value it has.
     h.state_mut().align(crate::align::Scope::Row(Row::Airfoil(ids[2])), Some(spline_airfoil_designer::project::AlignTo::Data));
     let values: Vec<String> = h.state().column_values(crate::runs::ALIGNMENT_COLUMN).into_iter().map(|v| v.text).collect();
@@ -8262,7 +8262,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long.asfproj");
     save_project(h.state().projects.file.as_ref().unwrap(), &path);
-    const LOADED: &str = "Opened long.asfproj with 2 airfoils and 1 run";
+    const LOADED: &str = "Opened long.asfproj: 2 airfoils, 1 run";
 
     // Read within the first slice of time: open at once, no dialog.
     let mut at_once = harness();
@@ -22791,7 +22791,7 @@ fn leaving_the_column_popup_keeps_the_condition_typed() {
         assert!(!h.state().explorer.grid.popup_open(), "sort: {sort}");
         assert_eq!(said(&h).as_deref(), Some("<1e-12"), "sort: {sort}");
         assert_eq!(h.state_mut().table().passed, 0, "sort: {sort}");
-        h.state_mut().clear_filters();
+        h.state_mut().change_filters(|filters| filters.clear());
         h.run_steps(3);
     }
     assert_eq!(h.state().explorer.grid.sort, (column, false));
@@ -23626,7 +23626,7 @@ fn a_comparison_typed_leaves_an_airfoil_not_fitted() {
         (table.order.contains(&Row::Airfoil(ids[0])), table.order.contains(&Row::Airfoil(ids[2])))
     };
     for (typed, invert, fitted) in [(">1e-9", false, true), ("<1e-9", false, false), (">1e-9", true, false), ("<1e-9", true, true)] {
-        h.state_mut().clear_filters();
+        h.state_mut().change_filters(|filters| filters.clear());
         key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
         h.input_mut().events.push(egui::Event::Text(typed.into()));
         h.run_steps(2);
@@ -23642,7 +23642,7 @@ fn a_comparison_typed_leaves_an_airfoil_not_fitted() {
         h.run_steps(2);
     }
     // A word beside it still decides.
-    h.state_mut().clear_filters();
+    h.state_mut().change_filters(|filters| filters.clear());
     h.state_mut().explorer.grid.filters.text = ">1e-9 2412".into();
     assert_eq!(listed(&mut h), (true, false));
 }
@@ -23945,7 +23945,7 @@ fn a_menu_item_s_tooltip_covers_no_other_item() {
     h.state_mut().projects.selected.clear();
     key(&mut h, egui::Key::R, egui::Modifiers::ALT);
     h.run_steps(3);
-    let items: Vec<egui::Rect> = ["Clear all filters", "Invert filter", "Adjust mix", "Mix selected airfoils"].iter().map(|i| rects_of(&h, i)[0]).collect();
+    let items: Vec<egui::Rect> = ["Clear all filters", "Invert filter", "Mix selected airfoils"].iter().map(|i| rects_of(&h, i)[0]).collect();
     hover_at(&mut h, items[0].center());
     h.run_steps(60);
     shot(&mut h, "menu_tooltip");

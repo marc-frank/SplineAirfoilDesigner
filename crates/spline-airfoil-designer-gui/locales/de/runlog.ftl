@@ -10,25 +10,6 @@
 runlog-name = Laufprotokoll
 runlog-unsaved-project = Ungespeichertes Projekt
 runlog-no-project = Kein Projekt
-# Die zweite Zeile zum Projektnamen in der oberen Zeile des
-# Laufprotokolls (sein Tooltip): was das Projekt enthält.
-runlog-project-counts = { $airfoils } { $airfoils ->
-        [one] Profil
-       *[other] Profile
-    }, { $runs } { $runs ->
-        [one] Lauf
-       *[other] Läufe
-    }
-runlog-project-counts-searches = { $airfoils } { $airfoils ->
-        [one] Profil
-       *[other] Profile
-    }, { $runs } { $runs ->
-        [one] Lauf
-       *[other] Läufe
-    }, { $searches } { $searches ->
-        [one] Toleranzsuche
-       *[other] Toleranzsuchen
-    }
 # Die Zeile einer Toleranzsuche, in der Spalte „Lauf“.
 runlog-search-name = Suche { $search }
 
@@ -123,11 +104,6 @@ runlog-removed = { $what } aus dem Projekt entfernt. { actions-restore-hint }
 # mitnahm).
 runlog-deleted = { $what } gelöscht. { actions-restore-hint }
 runlog-restored = { $what } wiederhergestellt
-# Nach der Zeile darüber ($status), wo die Namen gespeicherter Mischungen vergeben waren: die Namen, die sie jetzt haben.
-runlog-restored-renamed = { $status }. Umbenannt in { $names }, da { $count ->
-        [one] ein anderes Profil den alten Namen hat
-       *[other] andere Profile die alten Namen haben
-    }
 runlog-taken-runs = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe

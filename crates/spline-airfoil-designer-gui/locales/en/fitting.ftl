@@ -208,8 +208,6 @@ fitting-sweep-too-few = Every combination of the sweep has too few control point
 
 # Fit all airfoils, Fit the selected airfoils.
 fitting-one-airfoil = The project holds one airfoil
-fitting-one-besides-mixes = The project holds one airfoil besides its mixes
-fitting-only-mixes = The project holds only mixes
 fitting-select-first = Select runs or airfoils in the log first
 fitting-fit-all = Fit &all airfoils
 fitting-fit-all-count = Fit &all { $count } airfoils

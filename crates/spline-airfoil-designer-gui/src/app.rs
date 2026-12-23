@@ -1410,11 +1410,10 @@ impl App {
             .why_not(self.fit_selected_why_not())
     }
 
-    /// Runs: the log's filter, the runs that need attention, the bridges
-    /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
-    /// its columns. In Mixing the filter, the Rows and Columns views and the
+    /// Runs: the log's filter, the runs that need attention, the bridge
+    /// to Mixing (Mix selected airfoils), the log's views and its columns. In Mixing the filter, the Rows and Columns views and the
     /// columns are the list of the mixes', New mix and Duplicate mix stand
-    /// in the bridges' place, and what only the log has is not available.
+    /// in the bridge's place, and what only the log has is not available.
     /// What acts on the table shows it where it is hidden.
     fn runs_menu(&mut self) -> Menu<Act> {
         let mixing = self.mode == Mode::Mixing;
@@ -1452,16 +1451,8 @@ impl App {
                 })
                 .why_not(unless(selected.is_some(), s("mixing-duplicate-why")))
         } else {
-            // The bridges to Mixing: the mix run shown or selected, adjusted;
-            // the selected airfoils, mixed.
-            menu.act(s("mixing-menu-adjust"), "", |app, _| {
-                if let Some(number) = app.mix_run_target() {
-                    app.adjust_mix(number);
-                }
-            })
-            .why_not(self.adjust_why_not())
-            .act(s("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils())
-            .why_not(self.mix_selected_why_not())
+            // The bridge to Mixing.
+            menu.act(s("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils()).why_not(self.mix_selected_why_not())
         };
         let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
         let show_view = |k: usize| {
@@ -1516,7 +1507,7 @@ impl App {
 
     /// Changes the filters of the log, in Mixing of the list of the mixes
     /// (which reads its own as it is drawn).
-    fn change_filters(&mut self, change: impl FnOnce(&mut Filters)) {
+    pub(crate) fn change_filters(&mut self, change: impl FnOnce(&mut Filters)) {
         if self.mode == Mode::Mixing {
             change(&mut self.mix_view.grid.filters);
         } else {

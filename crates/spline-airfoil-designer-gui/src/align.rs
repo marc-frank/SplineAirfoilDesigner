@@ -10,16 +10,18 @@
 //! in Mixing the mark of an airfoil off unit chord, for that airfoil.
 
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use spline_airfoil_designer::geometry::{Chord, Outline};
 use spline_airfoil_designer::io::scaled_precision;
-use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned, Transform};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned, ProjectAirfoil, Transform};
 
 use crate::app::{Act, App};
 use crate::explorer::Row;
 use crate::i18n;
 use crate::menu::Menu;
+use crate::mixing::Mode;
 use crate::theme::{size, Glyph, Palette};
 use crate::widgets;
 
@@ -102,6 +104,15 @@ impl App {
         self.transform_on_screen().map(|t| t.chord)
     }
 
+    /// The airfoils All aligns: in Fitting those it lists, in Mixing, whose
+    /// mixes are aligned as their sources are, every one of the project.
+    fn all_airfoils(&self) -> Vec<&Arc<ProjectAirfoil>> {
+        match self.mode {
+            Mode::Fitting => self.projects.airfoils_to_fit(),
+            Mode::Mixing => self.projects.airfoils().iter().collect(),
+        }
+    }
+
     /// The airfoils (each with all its runs) and the runs alone that
     /// `scope` names.
     fn to_align(&self, scope: Scope) -> (BTreeSet<AirfoilKey>, BTreeSet<u32>) {
@@ -109,7 +120,7 @@ impl App {
         let on_screen: BTreeSet<Row>;
         let selected = &self.projects.selected;
         let rows = match scope {
-            Scope::All => return (self.projects.airfoils().iter().map(|a| a.key).collect(), BTreeSet::new()),
+            Scope::All => return (self.all_airfoils().iter().map(|a| a.key).collect(), BTreeSet::new()),
             Scope::Airfoil(key) => return (BTreeSet::from([key]), BTreeSet::new()),
             Scope::Row(row) if !selected.contains(&row) => {
                 alone = BTreeSet::from([row]);
@@ -137,7 +148,7 @@ impl App {
         } else if self.projects.airfoils().is_empty() {
             Some(crate::app::no_project())
         } else if scope == Scope::Selected && self.selected_on_screen().is_empty() {
-            Some(i18n::s(if self.mode == crate::mixing::Mode::Mixing { "mixing-select-mixes-first" } else { "actions-align-select-first" }))
+            Some(i18n::s(if self.mode == Mode::Mixing { "mixing-select-mixes-first" } else { "actions-align-select-first" }))
         } else {
             None
         }
@@ -293,7 +304,7 @@ impl App {
 
     /// "All 12,000 airfoils", over the popover's first choice.
     fn align_all_label(&self) -> String {
-        i18n::tf("actions-align-all", &[("count", i18n::count(self.projects.airfoils().len()))])
+        i18n::tf("actions-align-all", &[("count", i18n::count(self.all_airfoils().len()))])
     }
 
     /// "Selected: 3 airfoils", over its second.

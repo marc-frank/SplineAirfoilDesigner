@@ -9,25 +9,6 @@
 runlog-name = Run log
 runlog-unsaved-project = Unsaved project
 runlog-no-project = No project
-# The second line of the project's name in the log's top row (its
-# tooltip): what the project holds.
-runlog-project-counts = { $airfoils } { $airfoils ->
-        [one] airfoil
-       *[other] airfoils
-    }, { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    }
-runlog-project-counts-searches = { $airfoils } { $airfoils ->
-        [one] airfoil
-       *[other] airfoils
-    }, { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    }, { $searches } tolerance { $searches ->
-        [one] search
-       *[other] searches
-    }
 # A tolerance search's row, in the Run column.
 runlog-search-name = Search { $search }
 
@@ -123,11 +104,6 @@ runlog-removed = Removed { $what } from the project. { actions-restore-hint }
 # airfoil and what it took along).
 runlog-deleted = Deleted { $what }. { actions-restore-hint }
 runlog-restored = Restored { $what }
-# After the line above ($status), where the names of stored mixes were taken: the names they have now.
-runlog-restored-renamed = { $status }. Renamed to { $names }, as { $count ->
-        [one] another airfoil has the old name
-       *[other] other airfoils have the old names
-    }
 runlog-taken-runs = { $runs } { $runs ->
         [one] run
        *[other] runs

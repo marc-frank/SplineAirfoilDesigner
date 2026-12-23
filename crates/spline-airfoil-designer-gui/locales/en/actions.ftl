@@ -86,20 +86,16 @@ actions-airfoil-status =
             }aligned
        *[none] {""}
     }: { $points }
+# $contents: what the project holds, "3 airfoils, 12 runs, 2 mixes".
 actions-opened-project =
-    Opened { $name } with { $airfoils ->
-        [one] { $airfoils } airfoil
-       *[other] { $airfoils } airfoils
-    } and { $runs ->
-        [one] { $runs } run
-       *[other] { $runs } runs
-    }{ $listed ->
-        [none] {""}
-        [all] . The message log lists { $changes ->
-            [one] the change
-           *[other] the changes
-        } its import made.
-       *[last] . The message log lists the last { $kept } of the { $changes } changes its import made.
+    { $listed ->
+        [all]
+            Opened { $name }: { $contents }. The message log lists { $changes ->
+                [one] the change
+               *[other] the changes
+            } its import made.
+        [last] Opened { $name }: { $contents }. The message log lists the last { $kept } of the { $changes } changes its import made.
+       *[none] Opened { $name }: { $contents }
     }
 
 ## Airfoils of the project

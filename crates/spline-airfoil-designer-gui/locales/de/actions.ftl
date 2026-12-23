@@ -85,20 +85,16 @@ actions-airfoil-status =
         [aligned] , ausgerichtet: { $points }
        *[none] : { $points }
     }
+# $contents: was das Projekt enthält, „3 Profile, 12 Läufe, 2 Mischungen“.
 actions-opened-project =
-    { $name } mit { $airfoils ->
-        [one] { $airfoils } Profil
-       *[other] { $airfoils } Profilen
-    } und { $runs ->
-        [one] { $runs } Lauf
-       *[other] { $runs } Läufen
-    } { $listed ->
-        [none] geöffnet
-        [all] geöffnet. Das Meldungsprotokoll führt die beim Import { $changes ->
-            [one] vorgenommene Änderung
-           *[other] vorgenommenen Änderungen
-        } auf.
-       *[last] geöffnet. Das Meldungsprotokoll führt die letzten { $kept } der { $changes } beim Import vorgenommenen Änderungen auf.
+    { $listed ->
+        [all]
+            { $name } geöffnet: { $contents }. Das Meldungsprotokoll führt die beim Import { $changes ->
+                [one] vorgenommene Änderung
+               *[other] vorgenommenen Änderungen
+            } auf.
+        [last] { $name } geöffnet: { $contents }. Das Meldungsprotokoll führt die letzten { $kept } der { $changes } beim Import vorgenommenen Änderungen auf.
+       *[none] { $name } geöffnet: { $contents }
     }
 
 ## Profile des Projekts

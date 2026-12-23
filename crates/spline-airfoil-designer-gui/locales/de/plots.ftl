@@ -145,18 +145,9 @@ plots-place-near =
        *[nose] nahe der Nase
     }
 
-# Ein Sprung an einem Übergang, den die angepasste Stetigkeit ausschließt, oder
-# die einer Mischung, die nicht angepasst wurde ($mix: yes).
-plots-caution-curvature =
-    { $mix ->
-        [yes] { $continuity }-stetig verbunden, aber die Krümmung springt hier um { $jump }.
-       *[no] { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
-    }
-plots-caution-curvature-slope =
-    { $mix ->
-        [yes] { $continuity }-stetig verbunden, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
-       *[no] { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
-    }
+# Ein Sprung an einem Übergang, den die angepasste Stetigkeit ausschließt.
+plots-caution-curvature = { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
+plots-caution-curvature-slope = { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
 
 # Der Hinweis „An Kurve ausrichten“; $case sagt, was an der Sehne abweicht.
 plots-align-to-curve-tip = Diesen Lauf samt Kurve und Daten so transformieren, dass die Nase der angepassten Kurve bei (0, 0) und ihre Hinterkante bei (1, 0) liegt. Andere Läufe und die Punkte des Profils bleiben unverändert.
@@ -293,16 +284,6 @@ plots-what-tolerance-fit =
 # Dasselbe von einer Anpassung, die ihre Toleranz nicht einhält.
 plots-what-tolerance-fit-missed = Eine Anpassung mit Toleranzvorgabe { $tolerance }: { $counts } Kontrollpunkte.
 plots-what-fixed-count-fit = Eine Anpassung mit fester Anzahl von { $counts } Kontrollpunkten.
-# Eine gespeicherte Mischung ($parts: die Profile mit dem größten Gewicht; $more: wie viele weitere).
-plots-what-mix = Eine Mischung von { $airfoils ->
-        [one] { $airfoils } Profil
-       *[other] { $airfoils } Profilen
-    }, { $counts } Kontrollpunkte: { $more ->
-        [0] { $parts }.
-        [one] { $parts } und { $more } weiteres.
-       *[other] { $parts } und { $more } weitere.
-    }
-plots-adjust-mix-tip = Diese Mischung mit ihren Profilen, Gewichten und Sperren in der Ansicht „Mischung“ öffnen, um sie zu ändern
 
 # Die Angaben der Gruppen und ihre Zusammenfassungen.
 plots-fact-evaluations = Auswertungen
@@ -349,19 +330,14 @@ plots-fairness-summary-uncounted =
 # Der Block eines Übergangs; $place ist „an der Nase“, „bei x 0,300, Oberseite“
 # (plots-place-at) oder seine Nummer.
 plots-junction-head = Übergang { $place }
-# $mix: yes bei einer Mischung, die nicht angepasst wurde.
-plots-junction-head-fitted =
-    { $mix ->
-        [yes] Übergang { $place }, { $continuity }-stetig
-       *[no] Übergang { $place }, { $continuity }-stetig angepasst
-    }
+plots-junction-head-fitted = Übergang { $place }, { $continuity }-stetig angepasst
 plots-junction-caution = Übergang { $place }: { $caution }
 plots-fact-gap = Spalt
 plots-fact-tangent-angle = Tangentenwinkel
 plots-fact-curvature-jump = Δκ
 plots-fact-curvature-slope-jump = Δ dκ/ds
-# Der Kopf der Gruppe Übergänge: wie viele und wie angepasst ($fitted: yes, mix
-# bei einer Mischung, die nicht angepasst wurde, oder no bei unbekannter Stetigkeit).
+# Der Kopf der Gruppe Übergänge: wie viele und wie angepasst ($fitted: yes
+# oder no bei unbekannter Stetigkeit).
 plots-junctions-summary =
     { $fitted ->
         [yes]
@@ -369,11 +345,6 @@ plots-junctions-summary =
                 [one] { $count } Übergang
                *[other] { $count } Übergänge
             }, { $continuity }-stetig angepasst
-        [mix]
-            { $count ->
-                [one] { $count } Übergang
-               *[other] { $count } Übergänge
-            }, { $continuity }-stetig
        *[no]
             { $count ->
                 [one] { $count } Übergang
@@ -384,7 +355,6 @@ plots-junctions-summary =
 plots-junctions-summary-jumps =
     { $fitted ->
         [yes] { $count } Übergang, { $continuity }-stetig angepasst, mit Sprung
-        [mix] { $count } Übergang, { $continuity }-stetig, mit Sprung
        *[no] { $count } Übergang, mit Sprung
     }
 # Mehrere Übergänge, von denen $jumped einen Sprung haben.
@@ -392,8 +362,6 @@ plots-junctions-summary-some-jump =
     { $fitted ->
         [yes]
             { $count } Übergänge, { $continuity }-stetig angepasst; { $jumped } mit Sprung
-        [mix]
-            { $count } Übergänge, { $continuity }-stetig; { $jumped } mit Sprung
        *[no]
             { $count } Übergänge; { $jumped } mit Sprung
     }
@@ -403,11 +371,6 @@ plots-fact-degree = Grad
 plots-fact-control-points = Kontrollpunkte
 plots-in-the-chain = { $count } in der Kette
 plots-fact-interior-knots = Innere Knoten
-# Wo die Kurve einer gespeicherten Mischung liegt: ihre Nase sowie Länge und Winkel ihrer Sehne.
-plots-fact-nose = Nase
-plots-nose-at = x { $x }, y { $y }
-plots-fact-chord-length = Sehnenlänge
-plots-fact-chord-angle = Sehnenwinkel
 plots-fact-g0-at-corners = G0 an Ecken
 plots-fact-smoothing = Glättung
 plots-curve-summary = Grad { $degree }, { $counts }

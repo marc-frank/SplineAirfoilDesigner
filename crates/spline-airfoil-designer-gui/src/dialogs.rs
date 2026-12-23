@@ -1866,18 +1866,17 @@ impl App {
     }
 
     /// The first sentence of the export dialogs: what they write, as
-    /// `App::exported` gives it. Message `of_run` where the curve is a
-    /// run's, else `id`, with the airfoil's name (in Mixing the mix's) and
-    /// whether the curve is a mix's, which was not fitted.
+    /// `App::exported` gives it. Message `of_run` where the curve is a fit's
+    /// that is a run, else `id`, with the airfoil's name (in Mixing the
+    /// mix's) and whether the curve is a mix's, which was not fitted.
     fn exported_sentence(&self, id: &str, of_run: &str) -> String {
         if self.mode == crate::mixing::Mode::Mixing {
             return i18n::tf(id, &[("name", self.mix_name().into()), ("mix", "yes".into())]);
         }
         let name = self.airfoil().map(|a| a.outline.display_name()).unwrap_or_default();
-        let mix = crate::report::mix_arg(self.shown());
         match self.shown_run() {
-            Some(run) => i18n::tf(of_run, &[("name", name.into()), ("run", run.to_string().into()), mix]),
-            None => i18n::tf(id, &[("name", name.into()), mix]),
+            Some(run) => i18n::tf(of_run, &[("name", name.into()), ("run", run.to_string().into())]),
+            None => i18n::tf(id, &[("name", name.into()), ("mix", "no".into())]),
         }
     }
 

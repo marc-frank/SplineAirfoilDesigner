@@ -183,8 +183,7 @@ impl App {
             let (Some(run), Some((kind, n, name))) = (self.run_of_row(row), said(row)) else { continue };
             let label = if run.result.cancelled { i18n::tf("actions-compared-cancelled", &[("name", name.as_str().into())]) } else { name.clone() };
             let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
-            // A mix was fitted to no points: it has no deviation to say.
-            let deviation = run.result.report.as_ref().filter(|_| !run.is_mix()).map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
+            let deviation = run.result.report.as_ref().map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
             let tooltip = i18n::tf(
                 "actions-compared-tip",
                 &[
@@ -202,7 +201,7 @@ impl App {
                     mapped.curves()
                 }
             };
-            let mut compared = ComparedRun { of_mix: run.is_mix(), ..ComparedRun::of(label, tooltip, curves, &data, density) };
+            let mut compared = ComparedRun::of(label, tooltip, curves, &data, density);
             // Curve off takes the curves from the profile, as the shown
             // run's; the trace measures them as before.
             if !self.main_plot.show_curve {
@@ -322,7 +321,7 @@ impl App {
         let mut others = c.other_airfoils;
         let plots = match (own, c.rows.len(), points_of) {
             ("none", 0, Some(airfoil)) => {
-                let fitted = self.projects.runs().iter().any(|r| r.airfoil == airfoil.key);
+                let fitted = self.projects.fits().any(|r| r.airfoil == airfoil.key);
                 i18n::tf("actions-plots-show-points", &[("name", airfoil.outline.display_name().into()), ("fitted", if fitted { "yes" } else { "no" }.into())])
             }
             ("none", 0, None) if all_others => {

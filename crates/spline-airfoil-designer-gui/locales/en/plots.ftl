@@ -143,18 +143,9 @@ plots-place-near =
        *[nose] near the nose
     }
 
-# A jump at a junction that the continuity fitted rules out, or a mix's,
-# which was not fitted ($mix: yes).
-plots-caution-curvature =
-    { $mix ->
-        [yes] Joined with { $continuity }, but the curvature jumps by { $jump } here.
-       *[no] Fitted { $continuity }, but the curvature jumps by { $jump } here.
-    }
-plots-caution-curvature-slope =
-    { $mix ->
-        [yes] Joined with { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
-       *[no] Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
-    }
+# A jump at a junction that the continuity fitted rules out.
+plots-caution-curvature = Fitted { $continuity }, but the curvature jumps by { $jump } here.
+plots-caution-curvature-slope = Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
 
 # The offer to align a run to its curve; $case says what of the chord is off.
 plots-align-to-curve-tip = Transform this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.
@@ -290,15 +281,6 @@ plots-what-tolerance-fit =
 # The same of a fit that does not keep to its tolerance.
 plots-what-tolerance-fit-missed = A tolerance fit of { $counts } control points, for { $tolerance }.
 plots-what-fixed-count-fit = A fixed-count fit of { $counts } control points.
-# A stored mix ($parts: the heaviest airfoils with their weights; $more: how many others).
-plots-what-mix = A mix of { $airfoils ->
-        [one] { $airfoils } airfoil
-       *[other] { $airfoils } airfoils
-    }, { $counts } control points: { $more ->
-        [0] { $parts }.
-       *[other] { $parts } and { $more } more.
-    }
-plots-adjust-mix-tip = Open this mix in Mixing with its airfoils, weights and locks, to change it
 
 # The facts of the groups and their summaries.
 plots-fact-evaluations = Evaluations
@@ -345,19 +327,14 @@ plots-fairness-summary-uncounted =
 # A junction's block; $place is "at the nose", "at x 0.300, upper side"
 # (plots-place-at) or its number.
 plots-junction-head = Junction { $place }
-# $mix: yes of a mix, which was not fitted.
-plots-junction-head-fitted =
-    { $mix ->
-        [yes] Junction { $place }, { $continuity }
-       *[no] Junction { $place }, fitted { $continuity }
-    }
+plots-junction-head-fitted = Junction { $place }, fitted { $continuity }
 plots-junction-caution = Junction { $place }: { $caution }
 plots-fact-gap = Gap
 plots-fact-tangent-angle = Tangent angle
 plots-fact-curvature-jump = Δκ
 plots-fact-curvature-slope-jump = Δ dκ/ds
-# The Junctions group's head: how many and as fitted ($fitted: yes, mix of a
-# mix, which was not fitted, or no where the continuity is not known).
+# The Junctions group's head: how many and as fitted ($fitted: yes, or no
+# where the continuity is not known).
 plots-junctions-summary =
     { $fitted ->
         [yes]
@@ -365,11 +342,6 @@ plots-junctions-summary =
                 [one] { $count } junction
                *[other] { $count } junctions
             }, fitted { $continuity }
-        [mix]
-            { $count ->
-                [one] { $count } junction
-               *[other] { $count } junctions
-            }, { $continuity }
        *[no]
             { $count ->
                 [one] { $count } junction
@@ -380,7 +352,6 @@ plots-junctions-summary =
 plots-junctions-summary-jumps =
     { $fitted ->
         [yes] { $count } junction, fitted { $continuity }, jumps
-        [mix] { $count } junction, { $continuity }, jumps
        *[no] { $count } junction, jumps
     }
 # Several junctions, $jumped of them jump.
@@ -388,11 +359,6 @@ plots-junctions-summary-some-jump =
     { $fitted ->
         [yes]
             { $count } junctions, fitted { $continuity }; { $jumped ->
-                [one] { $jumped } jumps
-               *[other] { $jumped } jump
-            }
-        [mix]
-            { $count } junctions, { $continuity }; { $jumped ->
                 [one] { $jumped } jumps
                *[other] { $jumped } jump
             }
@@ -408,11 +374,6 @@ plots-fact-degree = Degree
 plots-fact-control-points = Control points
 plots-in-the-chain = { $count } in the chain
 plots-fact-interior-knots = Interior knots
-# Where the curve of a stored mix lies: its nose, and the length and angle of its chord.
-plots-fact-nose = Nose
-plots-nose-at = x { $x }, y { $y }
-plots-fact-chord-length = Chord length
-plots-fact-chord-angle = Chord angle
 plots-fact-g0-at-corners = G0 at corners
 plots-fact-smoothing = Smoothing
 plots-curve-summary = degree { $degree }, { $counts }
