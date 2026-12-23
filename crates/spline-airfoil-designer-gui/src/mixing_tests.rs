@@ -1508,7 +1508,7 @@ fn the_mixing_view_keeps_the_rules() {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
                 // The trace's title is words that open its quantities, not
                 // a field (in Fitting, too).
-                if role == Role::ComboBox && crate::overlays::QUANTITIES.contains(&name.as_str()) {
+                if role == Role::ComboBox && crate::overlays::Quantity::ALL.iter().any(|q| q.name() == name) {
                     continue;
                 }
                 // The heads of the list's columns are the table's.

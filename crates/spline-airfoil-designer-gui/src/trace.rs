@@ -22,7 +22,7 @@ use spline_airfoil_designer::{BSpline, Vec2};
 
 use crate::overlays::{
     chain_orientation, comb_reference, comb_values, data_curvature, orientation, polyline_stations, shown_sign,
-    Stations,
+    Quantity, Stations,
 };
 use crate::menu::{self, Menu};
 use crate::plots::{pointed_at, MainPlot};
@@ -91,9 +91,6 @@ pub fn side_names() -> [&'static str; 3] {
     use crate::i18n::s;
     [s("plots-trace-upper-side"), s("plots-trace-nose"), s("plots-trace-lower-side")]
 }
-/// The quantities' symbols in the readout, as `overlays::QUANTITIES`.
-const SYMBOLS: [&str; 4] = ["κ", "dκ/ds", "d²κ/ds²", "d³κ/ds³"];
-
 /// The nose: where x/c is below this on both sides.
 const NOSE_XC: f64 = 0.05;
 /// Where on its side "Upper side" and "Lower side" stand: mid-chord.
@@ -316,7 +313,7 @@ pub struct Drawn {
     /// The profile's generation the stems are of, and the curvature
     /// channel's quantity.
     pub generation: u64,
-    pub quantity: usize,
+    pub quantity: Quantity,
 }
 
 /// The station axis of an outline: its ticks, where the leading edge is
@@ -497,7 +494,7 @@ fn leading_on_data(data: &[Vec2], station: &[f64]) -> (f64, Vec2) {
 /// What a measurement is of: the profile's generation, the comb's
 /// quantity, whether the curvature points are shown and whether the
 /// curvature channel is.
-type Key = (u64, usize, bool, bool);
+type Key = (u64, Quantity, bool, bool);
 
 /// What the trace measures of the profile's data and curves. The points
 /// (their stations and deviations) anew with every curve; the shape (the
@@ -641,13 +638,13 @@ impl Measured {
             None => comb_reference(&curves, quantity),
         };
         let turning = chain_orientation(&curves);
-        m.unit = if curvature { shown_sign(turning, quantity) } else { 1.0 } * chord.curvature_factor(quantity);
+        m.unit = if curvature { shown_sign(turning, quantity) } else { 1.0 } * chord.curvature_factor(quantity.order());
         m.reference = if reference.is_finite() && reference > 0.0 { reference } else { 1.0 };
         // The axis from the curve, sampled on the stations' grid; along
         // the data's own chord once the data are placed on it ([`Self::of`]).
         m.axis = axis_of(&curve_samples(&stations, &curves), leading_on_curves(&curves, &stations));
         m.junctions = stations.junctions();
-        if curvature && points_on && quantity == 0 {
+        if curvature && points_on && quantity == Quantity::Curvature {
             let profile = CurvatureProfile::of(&curves);
             m.extrema = profile.extrema().into_iter().map(|(k, u, kappa)| (k, stations.station(k, u), kappa * m.unit)).collect();
             m.inflections = profile.inflections().into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
@@ -683,7 +680,7 @@ impl Measured {
     }
 
     /// The value of the quantity on a unit chord at `station`.
-    fn value_at(&self, station: f64, quantity: usize) -> Option<f64> {
+    fn value_at(&self, station: f64, quantity: Quantity) -> Option<f64> {
         let (k, u) = self.stations.as_ref()?.parameter(station)?;
         comb_values(&self.curves[k], &[u], quantity).first().map(|v| v * self.unit)
     }
@@ -719,7 +716,7 @@ impl Measured {
 
     /// The curvature line over the stretch `lo..hi` drawn `width` wide: per
     /// section, (station, value on a unit chord), about two a pixel.
-    fn line(&self, quantity: usize, (lo, hi): (f64, f64), width: f32) -> Vec<(usize, Vec<(f64, f64)>)> {
+    fn line(&self, quantity: Quantity, (lo, hi): (f64, f64), width: f32) -> Vec<(usize, Vec<(f64, f64)>)> {
         let Some(stations) = &self.stations else { return vec![] };
         let mut out = vec![];
         for (k, (_, s)) in stations.sections.iter().enumerate() {
@@ -741,7 +738,7 @@ impl Measured {
 /// The curvature line as last measured, and for what: the shape's
 /// generation, the quantity, the stretch in view and the width.
 struct Sampled {
-    key: (u64, usize, u64, u64, u32),
+    key: (u64, Quantity, u64, u64, u32),
     line: Vec<(usize, Vec<(f64, f64)>)>,
 }
 
@@ -777,7 +774,7 @@ impl ComparedLines {
 /// in station `order`: (place in the order, share of the way to the next
 /// point, value in the units of the points). None where it is not measured
 /// against those points.
-fn values_of(run: &crate::plots::ComparedRun, order: &[usize], quantity: usize) -> Vec<(usize, f64, f64)> {
+fn values_of(run: &crate::plots::ComparedRun, order: &[usize], quantity: Quantity) -> Vec<(usize, f64, f64)> {
     if run.feet.len() != order.len() {
         return vec![];
     }
@@ -804,7 +801,7 @@ fn values_of(run: &crate::plots::ComparedRun, order: &[usize], quantity: usize) 
 struct ComparedValues {
     of: std::rc::Rc<Vec<crate::plots::ComparedRun>>,
     order: Vec<usize>,
-    quantity: usize,
+    quantity: Quantity,
     runs: Vec<Vec<(usize, f64, f64)>>,
 }
 
@@ -1132,7 +1129,7 @@ impl Trace {
     /// Even with the trace folded, the profile and table need the
     /// nearest point when a pinned station moves to a different curve.
     pub fn measure(&mut self, ui: &Ui, plot: &mut MainPlot, probe: &mut Probe, fitting: bool, curvature: bool) {
-        let quantity = plot.comb.quantity.min(SYMBOLS.len() - 1);
+        let quantity = plot.comb.quantity;
         let key = (plot.generation(), quantity, plot.show_extrema, curvature);
         // Measured anew with every curve; a shape kept while a fit runs, or
         // while a held key steps through the runs (a key repeating comes
@@ -1195,7 +1192,7 @@ impl Trace {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, p.sheet);
         let fitting = facts.state == State::Fitting;
-        let quantity = plot.comb.quantity.min(SYMBOLS.len() - 1);
+        let quantity = plot.comb.quantity;
         let curvature = channels.iter().any(|c| c.0 == Channel::Curvature);
         self.measure(ui, plot, probe, fitting || facts.live, curvature);
         // The rectangles: each channel's title line and plot area, then the
@@ -1372,7 +1369,7 @@ impl Trace {
         let provisional = fitting || cancelled;
         // Before a fit the data's own curvature is the one quantity there
         // is to show.
-        let quantity = if measured.data_only { 0 } else { quantity };
+        let quantity = if measured.data_only { Quantity::Curvature } else { quantity };
         drawn.quantity = quantity;
         drawn.generation = measured.key.0;
         let font = FontId::proportional(typeface::MICRO);
@@ -1413,7 +1410,7 @@ impl Trace {
                     self.paint_deviation(&painter, &clipped, p, (title, area, line), measured, facts, (ink, plot.compared_as_sources), to_x, &mut drawn);
                 }
                 Channel::Curvature => {
-                    let text = crate::overlays::quantity_names()[quantity];
+                    let text = quantity.name();
                     let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
                     lines.push(TitleLine::new(at.right() + size::GLYPH + size::LABEL_GAP, x1));
@@ -1421,8 +1418,8 @@ impl Trace {
                     // With a curve the title chooses the quantity, the
                     // comb's: changing it here changes both.
                     if !measured.data_only && !failed {
-                        if let Some(k) = quantity_menu(ui, p, id, title, at, quantity) {
-                            plot.comb.quantity = k;
+                        if let Some(chosen) = quantity_menu(ui, p, id, title, at, quantity) {
+                            plot.comb.quantity = chosen;
                             if plot.comb_on {
                                 plot.refresh_comb();
                             }
@@ -1442,7 +1439,7 @@ impl Trace {
                         message(ui, p, area, failed_line(), &mut drawn);
                         continue;
                     }
-                    let dots = measured.data_only || (self.data_curvature && quantity == 0);
+                    let dots = measured.data_only || (self.data_curvature && quantity == Quantity::Curvature);
                     let compared: Vec<&[(f64, f64)]> = self.compared.iter().flat_map(|(_, l)| l.iter().map(|l| l.curvature.as_slice())).collect();
                     let compared = (compared.as_slice(), (ink, plot.compared_as_sources));
                     paint_curvature(&painter, &clipped, p, area, measured, (line, compared), dots, provisional, (lo, hi), to_x, &mut drawn);
@@ -1519,7 +1516,7 @@ impl Trace {
                 measured.value_at(measured.station[i], quantity)
             };
             if let Some(v) = value {
-                parts.push(format!("{} {}", SYMBOLS[quantity], number(v, ".2g")));
+                parts.push(format!("{} {}", quantity.symbol(), number(v, ".2g")));
             }
             let place = crate::i18n::tf("plots-trace-place", &[("x", number(measured.x[i], ".3f").into()), ("side", side.into())]);
             let text = if parts.is_empty() { place } else { format!("{place}: {}", parts.join("; ")) };
@@ -2052,7 +2049,7 @@ fn keys_line(painter: &egui::Painter, p: &Palette, text: Rect, hit: Rect) {
 /// The curvature channel's title as a dropdown: the title (drawn at
 /// `text` in the title line `title`) with a chevron after it opens a menu
 /// of the quantities, the one shown checked. The one chosen.
-fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect, quantity: usize) -> Option<usize> {
+fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect, quantity: Quantity) -> Option<Quantity> {
     let chevron = Rect::from_center_size(Pos2::new(text.right() + size::GLYPH / 2.0, title.center().y), EVec2::splat(size::GLYPH));
     // A little room either side of the words, so the focus border on the
     // control's edge stays clear of them.
@@ -2061,19 +2058,18 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     if response.has_focus() {
         ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius(), p.sheet));
     }
-    let names = crate::overlays::quantity_names();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, names[quantity]));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, quantity.name()));
     let response = response.on_hover_text(crate::i18n::s("trace-quantity-tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::widgets::alt_down_opens(ui, &response);
-    let chosen = menu::popup(egui::Popup::menu(&response), p, || Menu::choice(names, Some(quantity)));
+    let chosen = menu::popup(egui::Popup::menu(&response), p, || Menu::choice(Quantity::ALL.map(Quantity::name), Some(quantity.order())));
     // The chevron once the menu is placed: egui's menu place, below, above
     // where there is no room.
     let popup_id = egui::Popup::default_response_id(&response);
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let place = crate::widgets::MenuPlace::below(crate::widgets::MenuPlace::menu_rows(crate::overlays::QUANTITIES.len()));
+    let place = crate::widgets::MenuPlace::below(crate::widgets::MenuPlace::menu_rows(Quantity::ALL.len()));
     let glyph = Glyph::drop_down(crate::widgets::menu_above(popup_id, open, &response, place), open);
     glyph.paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
-    chosen
+    chosen.map(|k| Quantity::ALL[k])
 }
 
 /// The compared runs' lines (each with its run's place among them) in a
@@ -2235,7 +2231,7 @@ mod tests {
         let mut plot = MainPlot::default();
         plot.set_data(&data);
         plot.show_curves(vec![BSpline::uniform(4, upper).unwrap(), BSpline::uniform(4, lower).unwrap()], false);
-        let (m, _) = Measured::of(&mut plot, (0, 0, false, true), None, false, 0.0);
+        let (m, _) = Measured::of(&mut plot, (0, Quantity::Curvature, false, true), None, false, 0.0);
         let nose = m.axis.leading.expect("two sides");
         assert!((nose - 0.5).abs() < 1e-6, "{nose}");
     }
@@ -2265,10 +2261,10 @@ mod tests {
         let back: Vec<Vec2> = legs.iter().rev().copied().collect();
         for (points, peak, dip) in [(legs, 0, 1), (back, 1, 0)] {
             let curve = BSpline::uniform(2, points).unwrap();
-            let m = Measured::shape_of_curves(vec![curve.clone()], &[], None, (0, 0, true, true), vec![]);
+            let m = Measured::shape_of_curves(vec![curve.clone()], &[], None, (0, Quantity::Curvature, true, true), vec![]);
             let pair = m.extrema.windows(2).find(|w| w[0].1 == w[1].1).expect("a peak and a dip at one knot");
             let u = m.stations.as_ref().unwrap().parameter_in(0, pair[0].1);
-            let limits = [comb_values(&curve, &[u - 1e-9], 0)[0] * m.unit, comb_values(&curve, &[u + 1e-9], 0)[0] * m.unit];
+            let limits = [comb_values(&curve, &[u - 1e-9], Quantity::Curvature)[0] * m.unit, comb_values(&curve, &[u + 1e-9], Quantity::Curvature)[0] * m.unit];
             assert!(limits[peak].abs() > 1.2 * limits[dip].abs(), "{limits:?}");
             for (extremum, limit) in pair.iter().zip(limits) {
                 assert!((extremum.2 - limit).abs() < 1e-6 * limit.abs(), "{pair:?} {limits:?}");
@@ -2342,7 +2338,7 @@ mod tests {
         assert!(data[i].norm() > 5e-3, "{:?}", data[i]);
         let mut plot = MainPlot::default();
         plot.set_data(&data);
-        let (m, _) = Measured::of(&mut plot, (1, 0, false, false), None, false, 0.0);
+        let (m, _) = Measured::of(&mut plot, (1, Quantity::Curvature, false, false), None, false, 0.0);
         assert_eq!(m.x[i], 0.0);
         assert_eq!(m.axis.leading, Some(m.station[i]));
         let trailing = ChordFrame::of(&data).along((data[0] + data[data.len() - 1]) / 2.0);
@@ -2381,7 +2377,7 @@ mod tests {
             })
             .collect();
         for curves in [chain, back] {
-            for quantity in 0..4 {
+            for quantity in Quantity::ALL {
                 let teeth = comb_teeth(&curves, quantity, 40);
                 let m = Measured::shape_of_curves(curves.clone(), &[], None, (0, quantity, false, true), vec![]);
                 let stations = m.stations.as_ref().unwrap();
@@ -2396,13 +2392,13 @@ mod tests {
                         let v = m.value_at(stations.station(k, u), quantity).unwrap();
                         assert!(
                             (v - tooth.value).abs() <= 1e-3 * tooth.value.abs().max(teeth.reference),
-                            "quantity {quantity}, section {k}, u {u}: trace {v}, comb {}",
+                            "quantity {quantity:?}, section {k}, u {u}: trace {v}, comb {}",
                             tooth.value
                         );
                         compared += 1;
                     }
                 }
-                assert!(compared > 40, "{quantity}: {compared}");
+                assert!(compared > 40, "{quantity:?}: {compared}");
             }
         }
     }
@@ -2435,7 +2431,7 @@ mod tests {
             chain.iter().enumerate().flat_map(|(k, c)| linspace(0.0, 1.0, 30).into_iter().skip(usize::from(k > 0)).map(|u| c.point(u))).collect();
         let data_back: Vec<Vec2> = data.iter().rev().copied().collect();
         let n = data.len();
-        for quantity in 0..4 {
+        for quantity in Quantity::ALL {
             let key = (0, quantity, true, true);
             let f = Measured::shape_of_curves(chain.clone(), &data, None, key, vec![]);
             let b = Measured::shape_of_curves(back.clone(), &data_back, None, key, vec![]);
@@ -2444,11 +2440,11 @@ mod tests {
             let mut compared = 0;
             for s in linspace(0.01, 0.99, 99).into_iter().filter(|s| (s - junction).abs() > 0.01) {
                 let (vf, vb) = (f.value_at(s, quantity).unwrap(), b.value_at(1.0 - s, quantity).unwrap());
-                assert!((vf - vb).abs() <= 1e-3 * vf.abs().max(f.reference), "quantity {quantity} at {s}: {vf} against {vb}");
+                assert!((vf - vb).abs() <= 1e-3 * vf.abs().max(f.reference), "quantity {quantity:?} at {s}: {vf} against {vb}");
                 compared += usize::from(vf.abs() > 1e-3 * f.reference);
             }
-            assert!(compared > 80, "{quantity}: {compared}");
-            if quantity > 0 {
+            assert!(compared > 80, "{quantity:?}: {compared}");
+            if quantity != Quantity::Curvature {
                 assert!(f.extrema.is_empty(), "the curvature points are of κ");
                 continue;
             }
@@ -2468,8 +2464,8 @@ mod tests {
                 assert!(*i == n - 1 - j && (kf - kb).abs() <= 1e-12 * kf.abs(), "{i}: {kf} against {kb}");
             }
             // Convex at the nose: positive, both ways round.
-            let nose = f.value_at(junction - 0.02, 0).unwrap();
-            assert!(nose > 0.0 && b.value_at(1.0 - junction + 0.02, 0).unwrap() > 0.0, "{nose}");
+            let nose = f.value_at(junction - 0.02, Quantity::Curvature).unwrap();
+            assert!(nose > 0.0 && b.value_at(1.0 - junction + 0.02, Quantity::Curvature).unwrap() > 0.0, "{nose}");
             let data_nose = f.data_kappa.iter().find(|(i, _)| *i == 29).map(|(_, k)| *k).unwrap();
             assert!(data_nose > 0.0, "{data_nose}");
         }
@@ -2488,7 +2484,7 @@ mod tests {
             cubic(&[(1.0, 0.0), (0.8, 0.05), (0.6, 0.1), (0.4, 0.13), (0.2, 0.12), (0.05, 0.07), (0.0, 0.03), (0.0, 0.0)]),
             cubic(&[(0.0, 0.0), (0.0, -0.02), (0.05, -0.04), (0.2, -0.05), (0.4, -0.04), (0.6, -0.02), (0.8, -0.01), (1.0, 0.0)]),
         ];
-        for quantity in 0..4 {
+        for quantity in Quantity::ALL {
             let m = Measured::shape_of_curves(chain.clone(), &[], None, (0, quantity, false, true), vec![]);
             let stations = m.stations.as_ref().unwrap();
             for (stretch, width) in [((0.0, 1.0), 300.0), ((0.0, 1.0), 1200.0), ((0.2, 0.3), 300.0), ((0.2, 0.3), 1200.0)] {
@@ -2496,16 +2492,16 @@ mod tests {
                 let mut places = vec![];
                 for (k, line) in m.line(quantity, stretch, width) {
                     for (s, v) in line {
-                        places.push((s, v, chain[k].curvature_and_derivatives(stations.parameter_in(k, s))[quantity] * m.unit));
+                        places.push((s, v, chain[k].curvature_and_derivatives(stations.parameter_in(k, s))[quantity.order()] * m.unit));
                         let (j, u) = stations.parameter(s).unwrap();
-                        places.push((s, m.value_at(s, quantity).unwrap(), chain[j].curvature_and_derivatives(u)[quantity] * m.unit));
+                        places.push((s, m.value_at(s, quantity).unwrap(), chain[j].curvature_and_derivatives(u)[quantity.order()] * m.unit));
                     }
                 }
                 let largest = places.iter().fold(0.0, |a: f64, p| a.max(p.2.abs()));
                 let (s, v, e) = places.into_iter().max_by(|a, b| (a.1 - a.2).abs().total_cmp(&(b.1 - b.2).abs())).unwrap();
                 assert!(
                     (v - e).abs() <= 1e-12 * largest,
-                    "quantity {quantity}, {stretch:?} at {width}: at {s} {v} against {e} (largest {largest})"
+                    "quantity {quantity:?}, {stretch:?} at {width}: at {s} {v} against {e} (largest {largest})"
                 );
             }
         }
@@ -2555,14 +2551,14 @@ mod tests {
         assert_eq!([not_fitted(), mix_line(), failed_line(), data_curvature_label()], [NOT_FITTED, MIX, FAILED, DATA_CURVATURE]);
         assert_eq!([show_on_profile_label(), whole_outline()], [SHOW_ON_PROFILE, WHOLE_OUTLINE]);
         assert_eq!(side_names(), SIDE_NAMES);
-        assert_eq!(crate::overlays::quantity_names(), crate::overlays::QUANTITIES);
+        assert_eq!(Quantity::ALL.map(Quantity::name), ["Curvature (κ)", "Gradient (dκ/ds)", "Acceleration (d²κ/ds²)", "Jerk (d³κ/ds³)"]);
         for (side, words) in [("upper", "x 0.300, upper side"), ("lower", "x 0.300, lower side"), ("nose", "x 0.300, nose"), ("none", "x 0.300")] {
             assert_eq!(tf("plots-trace-place", &[("x", "0.300".into()), ("side", side.into())]), words);
         }
         drop(english);
         let _german = ThreadLocale::new(Locale::De);
         assert_eq!(side_names(), ["Oberseite", "Nase", "Unterseite"]);
-        assert_eq!(crate::overlays::quantity_names()[3], "Ruck (d³κ/ds³)");
+        assert_eq!(Quantity::Jerk.name(), "Ruck (d³κ/ds³)");
         assert_eq!(tf("plots-trace-place", &[("x", "0.300".into()), ("side", "lower".into())]), "x 0.300, Unterseite");
         assert_eq!(deviation_title(State::Cancelled), "Abweichung des letzten Schritts");
     }

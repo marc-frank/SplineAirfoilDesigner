@@ -25,7 +25,7 @@ use spline_airfoil_designer::Vec2;
 use crate::actions::{Loading, Origin};
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
-use crate::overlays::quantity_names;
+use crate::overlays::Quantity;
 use crate::plain_table::{self, Checks, Column, PlainTable, Row};
 use crate::plots::{MainPlot, View};
 use crate::store::Store;
@@ -2785,7 +2785,7 @@ pub fn curve_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, s
 
 /// A popover's controls are all this wide: the widest of its fields.
 fn popover_width(ui: &Ui) -> f32 {
-    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &quantity_names()))
+    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &Quantity::ALL.map(Quantity::name)))
 }
 
 /// The most points a side a NACA airfoil is made with: as many as the
@@ -2818,7 +2818,9 @@ pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, sh
         let mut changed = false;
         let width = popover_width(ui);
         form_row(ui, p, i18n::s("dialogs-quantity"), true, |ui| {
-            changed |= widgets::named_combo(ui, p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &quantity_names(), width, "")
+            let mut order = settings.quantity.order();
+            changed |= widgets::named_combo(ui, p, "comb_quantity", i18n::s("dialogs-quantity"), &mut order, &Quantity::ALL.map(Quantity::name), width, "");
+            settings.quantity = Quantity::ALL[order];
         });
         form_row(ui, p, i18n::s("dialogs-law"), true, |ui| {
             let laws = [
