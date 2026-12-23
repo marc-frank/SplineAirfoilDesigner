@@ -257,7 +257,7 @@ fn a_fit_counts_its_evaluations_alone() {
     fit_new_naca(&mut h, "2412", 41);
     let facts = h.state_mut().report_facts("Solver").expect("the Solver group");
     assert_eq!(facts.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Evaluations", "Time", "Converged"]);
-    let records: Vec<usize> = h.state().projects.runs().last().expect("the run").loss_history.iter().map(|r| r.iteration).collect();
+    let records: Vec<usize> = h.state().projects.runs().last().expect("the run").history().iter().map(|r| r.iteration).collect();
     assert_eq!(facts[0].1, records.len().to_string());
     assert_eq!(records, (1..=records.len()).collect::<Vec<_>>());
     assert!(h.query_by_label("RMS error over Evaluations").is_some());

@@ -697,8 +697,11 @@ impl Settings {
     /// Sets the sidebar to a run's settings as they were set (19.10), not
     /// as fitted: a junction a corner joined with G0 keeps the continuity
     /// chosen for it. The next fit cuts the airfoil for the section count.
+    /// A mix has no settings to set it to.
     pub fn apply_run(&mut self, run: &Run) {
-        self.apply_configs(&run.spline_config, &run.optimization_config);
+        if let Some(options) = run.options() {
+            self.apply_configs(&run.spline_config, options);
+        }
     }
 
     /// Sets the sidebar to the settings `c` and `o` (a run's or a search's),

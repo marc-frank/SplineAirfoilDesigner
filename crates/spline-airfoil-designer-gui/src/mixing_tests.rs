@@ -468,7 +468,7 @@ fn two_airfoils_are_a_mix_in_the_project() {
     assert_eq!(holds(h.state()), after);
     let app = h.state();
     let run = app.projects.run(number).unwrap();
-    assert_eq!(run.mix.as_ref().map(|s| s.len()), Some(3));
+    assert_eq!(run.sources().map(<[_]>::len), Some(3));
     let blended = spline_airfoil_designer::mixing::blend_name(&["naca2412", "naca0012", "naca4415"], &app.mix_weights().iter().map(|m| m.2).collect::<Vec<_>>());
     assert_eq!((name_of(&h, number), h.state().mix_name()), (blended.clone(), blended), "its name follows");
     // The mix's airfoil is one more of the group, but not to mix itself.
@@ -478,7 +478,7 @@ fn two_airfoils_are_a_mix_in_the_project() {
     // One left: the project keeps the mix of the two.
     h.state_mut().remove_chosen(0);
     let two = h.state().projects.run(number).unwrap().clone();
-    assert_eq!(two.mix.as_ref().map(|s| s.len()), Some(2));
+    assert_eq!(two.sources().map(<[_]>::len), Some(2));
     h.state_mut().remove_chosen(0);
     h.run_steps(2);
     assert_eq!(h.state().projects.run(number), Some(&two));
@@ -512,12 +512,12 @@ fn every_change_is_in_the_project() {
     let outline = h.state().projects.airfoil_arc(key).unwrap().outline.coordinates.clone();
     assert!(h.state_mut().set_mix_weight(0, 0.6));
     assert_eq!(stored(&mut h), (number, key));
-    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].weight, 0.6);
+    assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap()[0].weight, 0.6);
     assert_ne!(h.state().projects.airfoil_arc(key).unwrap().outline.coordinates, outline, "the outline is the new mix's");
     assert!(h.query_by_label(&words(&h)).is_some());
     assert!(h.state_mut().set_mix_locked(0, true));
     assert_eq!(stored(&mut h), (number, key));
-    assert!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].locked);
+    assert!(h.state().projects.run(number).unwrap().sources().unwrap()[0].locked);
     // The name, once the field lets go of the keys.
     h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(2);
@@ -572,7 +572,7 @@ fn a_drag_is_stored_when_it_ends() {
         h.run_steps(1);
     }
     assert!(h.state().mix.dragging);
-    assert_ne!(h.state().mix_weights()[0].2, run.mix.as_ref().unwrap()[0].weight);
+    assert_ne!(h.state().mix_weights()[0].2, run.sources().unwrap()[0].weight);
     assert_eq!(h.state().projects.run(number), Some(&run), "not while it is dragged");
     assert!(h.query_by_label_contains(&format!("In the project as run {number}")).is_some() && h.query_by_label("Update mix").is_none());
     h.input_mut().events.push(button(at - egui::vec2(0.0, 40.0), false));
@@ -1019,7 +1019,7 @@ fn a_weight_typed_before_ctrl_1_stays_in_its_mix() {
     h.run_steps(4);
     let b = h.state().mix.entry.expect("the duplicate").run;
     assert_ne!(a, b);
-    let in_b = h.state().projects.run(b).unwrap().mix.clone();
+    let in_b = h.state().projects.run(b).unwrap().origin.clone();
     h.state_mut().adjust_mix(a);
     h.run_steps(4);
     type_weight(&mut h, "naca2412", "0.5");
@@ -1027,13 +1027,13 @@ fn a_weight_typed_before_ctrl_1_stays_in_its_mix() {
     h.run_steps(2);
     assert_eq!(h.state().mode, Mode::Fitting);
     let weight_of = |h: &Harness<'static, App>, run: u32| {
-        let sources = h.state().projects.run(run).and_then(|r| r.mix.clone()).unwrap_or_default();
+        let sources = h.state().projects.run(run).and_then(|r| r.sources()).unwrap_or_default().to_vec();
         sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight)
     };
     assert!(weight_of(&h, a).is_some_and(|w| (w - 0.5).abs() < 1e-9), "taken into its own mix: {:?}", weight_of(&h, a));
     h.state_mut().adjust_mix(b);
     h.run_steps(5);
-    assert_eq!(h.state().projects.run(b).unwrap().mix, in_b, "the other mix is as it was");
+    assert_eq!(h.state().projects.run(b).unwrap().origin, in_b, "the other mix is as it was");
     assert!((chosen_weights(&h)[0] - 1.0 / 3.0).abs() < 1e-9, "{:?}", chosen_weights(&h));
 }
 
@@ -1089,7 +1089,7 @@ fn a_weight_typed_is_asked_about_before_the_project_goes() {
         h.run_steps(3);
         assert!(question(&h).is_some_and(|(q, _)| q.starts_with("Save the changes to library.asfproj?")), "{way}: {}", h.state().status);
         answer(&mut h, "Save library.asfproj");
-        let sources = in_file(&path).run(number).unwrap().mix.clone().unwrap();
+        let sources = in_file(&path).run(number).unwrap().sources().unwrap().to_vec();
         let weight = sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight);
         assert!(weight.is_some_and(|w| (w - 0.5).abs() < 1e-9), "{way}: {weight:?}");
     }
@@ -1187,7 +1187,7 @@ fn the_mix_area_s_buttons_act_after_the_weight_typed() {
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(2);
     let weight_of = |h: &Harness<'static, App>, name: &str| {
-        let sources = h.state().projects.run(number).and_then(|r| r.mix.clone()).unwrap_or_default();
+        let sources = h.state().projects.run(number).and_then(|r| r.sources()).unwrap_or_default().to_vec();
         sources.iter().find(|s| s.name == name).map(|s| s.weight)
     };
     assert_eq!(stored(&mut h).0, number, "updated in place");
@@ -1372,10 +1372,10 @@ fn a_lock_in_another_group_leaves_the_weights() {
         assert_eq!(h.state().mix_weights()[0].3, on, "naca0012 on the sheet");
         h.state_mut().set_mix_group(first);
         h.run_steps(2);
-        let mut sources = run.mix.clone().unwrap();
+        let mut sources = run.sources().unwrap().to_vec();
         sources[1].locked = on;
         assert_eq!(h.state().mix.sources(&h.state().projects), sources, "the mix as it was, but for the lock");
-        assert_eq!(h.state().projects.run(number).unwrap().mix, Some(sources), "the run has the lock");
+        assert_eq!(h.state().projects.run(number).unwrap().sources(), Some(&sources[..]), "the run has the lock");
         assert_eq!(stored(&mut h), (number, key));
         assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
     }
@@ -1424,7 +1424,7 @@ fn a_lock_keeps_the_weights_of_the_own_group_with_an_airfoil_left_out() {
             h.state_mut().set_mix_group(first);
             assert_eq!(shown(&h), thirds, "{group:?}, {on}");
             assert_eq!(stored(&mut h), (number, key));
-            assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().filter(|s| s.locked).count(), usize::from(on));
+            assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap().iter().filter(|s| s.locked).count(), usize::from(on));
         }
         // From the weights as they were set again.
         while weights(h.state()) != start {
@@ -2206,7 +2206,7 @@ fn a_mix_is_duplicated() {
     let (copy, _) = stored(&mut h);
     assert_eq!(mixes(&h), [copy, other, first]);
     assert_eq!((name_of(&h, copy).as_str(), h.state().mix.name.as_str()), ("Root (2)", "Root (2)"));
-    assert_eq!(h.state().projects.run(copy).unwrap().mix, of_first.mix);
+    assert_eq!(h.state().projects.run(copy).unwrap().sources(), of_first.sources());
     assert!(h.state_mut().set_mix_weight(0, 0.8));
     assert_eq!(stored(&mut h).0, copy);
     assert_eq!(h.state().projects.run(first), Some(&of_first));
@@ -2248,7 +2248,7 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_run_is_gone() {
     assert_ne!(copy, number);
     let run = h.state().projects.run(copy).unwrap().clone();
     assert_eq!((&run.result.section_control_points, &run.result.section_knots), (&first.result.section_control_points, &first.result.section_knots), "the stored curve");
-    assert_eq!(run.mix, first.mix, "the sources as stored");
+    assert_eq!(run.sources(), first.sources(), "the sources as stored");
     assert_eq!(h.state().projects.airfoil_arc(run.airfoil).unwrap().outline.coordinates, points, "the stored outline");
     let name = name_of(&h, copy);
     assert_eq!(name, format!("{} (2)", name_of(&h, number)));
@@ -2279,7 +2279,7 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_airfoil_is_gone() {
         let copy = h.state().mix.entry.unwrap_or_else(|| panic!("no copy on the sheet: {}", h.state().status)).run;
         assert_eq!(mixes(&h), [vec![copy], before].concat());
         let run = h.state().projects.run(copy).unwrap();
-        assert_eq!((&run.result.section_control_points, &run.mix), (&first.result.section_control_points, &first.mix), "{left} left");
+        assert_eq!((&run.result.section_control_points, run.sources()), (&first.result.section_control_points, first.sources()), "{left} left");
         assert_eq!((h.state().mix.chosen.len(), h.state().mix.missing.len()), (left, 3 - left));
         assert_eq!(h.state().projects.run(number), Some(&first));
     }
@@ -2488,7 +2488,7 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     let mixed = weights(h.state());
     let runs: Vec<u32> = h.state().mix_active().iter().map(|&(_, n)| n).collect();
     let run = h.state().projects.run(number).unwrap().clone();
-    let sources = run.mix.clone().expect("a mix run");
+    let sources = run.sources().expect("a mix run").to_vec();
     assert_eq!(sources.iter().map(|s| s.run).collect::<Vec<_>>(), runs.iter().map(|&n| Some(n)).collect::<Vec<_>>());
     assert_eq!(sources.iter().map(|s| (s.weight, s.locked)).collect::<Vec<_>>(), mixed);
     // Saved: format 4, with the references.
@@ -2499,7 +2499,7 @@ fn a_stored_mix_is_saved_reopened_and_adjusted() {
     h.run_steps(2);
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("{\"format_version\":4,"), "{}", &text[..60]);
-    assert_eq!(in_file(&path).run(run.number).and_then(|r| r.mix.clone()), Some(sources.clone()));
+    assert_eq!(in_file(&path).run(run.number).and_then(|r| r.sources()), Some(&sources[..]));
     // Opened in another window, the mix run shown in Fitting: Runs >
     // Adjust mix.
     let mut h = crate::ui_tests::harness();
@@ -2673,7 +2673,7 @@ fn undo_names_the_step_taken_in_another_group() {
         step(h.state_mut());
         h.run_steps(2);
         assert_eq!(h.state().mix.undo_text(), format!("&Undo {words}"));
-        assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().len(), 2, "stored of this group");
+        assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap().len(), 2, "stored of this group");
         h.state_mut().mix_undo();
         h.run_steps(2);
         assert_eq!(h.state().mix.redo_text(), format!("&Redo {words}"));
@@ -2714,7 +2714,7 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
     key_enter(&mut h);
     assert_eq!(name_of(&h, number), "Root");
     kept(&h, &run);
-    assert_eq!(h.state().projects.run(number).unwrap().mix, run.mix, "its three sources");
+    assert_eq!(h.state().projects.run(number).unwrap().sources(), run.sources(), "its three sources");
     assert_eq!(h.state().mix.undo_text(), "&Undo name");
     assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
     // Restored, the mix is the stored one under its new name.
@@ -2730,9 +2730,9 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
     assert!(h.state_mut().set_mix_locked(2, true));
     h.run_steps(2);
     kept(&h, &run);
-    let mut sources = run.mix.clone().unwrap();
+    let mut sources = run.sources().unwrap().to_vec();
     sources[2].locked = true;
-    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources), "the lock alone");
+    assert_eq!(h.state().projects.run(number).unwrap().sources(), Some(&sources[..]), "the lock alone");
     assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].source.as_ref().and_then(|s| s.run)), (None, Some(source)), "the notice stays");
     assert_eq!(h.state_mut().mix_in_project(), None);
     // Update mix stores the mix as it is now.
@@ -2741,11 +2741,11 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
     assert_eq!(stored(&mut h), (number, key));
     let updated = h.state().projects.run(number).unwrap().clone();
     assert_ne!(updated.result, run.result);
-    assert_eq!(updated.mix.as_ref().unwrap()[0].run, h.state().mix_fit(0));
+    assert_eq!(updated.sources().unwrap()[0].run, h.state().mix_fit(0));
     h.state_mut().mix_undo();
     h.run_steps(3);
     kept(&h, &run);
-    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources));
+    assert_eq!(h.state().projects.run(number).unwrap().sources(), Some(&sources[..]));
 }
 
 /// A name or a lock written into a stored mix while another group is looked
@@ -2782,7 +2782,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     assert!(h.state_mut().choose_airfoil(added));
     assert_eq!(stored(&mut h), (number, key), "6409 is left out of the run's group");
     let run = h.state().projects.run(number).unwrap().clone();
-    let sources = run.mix.clone().unwrap();
+    let sources = run.sources().unwrap().to_vec();
     let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
     let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
     let words = |h: &Harness<'static, App>| format!("In the project as run {number}, {}", name_of(h, number));
@@ -2825,7 +2825,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     h.state_mut().take_name();
     let copy = h.state().mix.entry.unwrap().run;
     assert_ne!(copy, number);
-    assert_eq!((name_of(&h, copy), &h.state().projects.run(copy).unwrap().mix), (blend.clone(), &run.mix));
+    assert_eq!((name_of(&h, copy), h.state().projects.run(copy).unwrap().sources()), (blend.clone(), run.sources()));
     assert_eq!(h.state().status, format!("Added {blend} to the project as run {copy}. Run {number} stays as it was: Tip is being fitted."));
     finish(&mut h);
 }
@@ -2870,7 +2870,7 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     assert!(h.query_by_label(&words(&h)).is_some());
     // naca0012 and naca4415 removed, the name emptied: the blend of the
     // run's sources, which the mix is again once they are restored.
-    let sources = run.mix.clone().unwrap();
+    let sources = run.sources().unwrap().to_vec();
     let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
     let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
     h.state_mut().set_mode(Mode::Fitting);
@@ -2926,7 +2926,7 @@ fn fit_all_leaves_out_the_mixes() {
     h.run_steps(3);
     assert!(h.state_mut().set_mix_locked(0, false));
     assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
-    assert!(!h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].locked);
+    assert!(!h.state().projects.run(number).unwrap().sources().unwrap()[0].locked);
     h.state_mut().mix.name = "Tip".into();
     assert_eq!((stored(&mut h), mixes(&h)), ((number, key), listed.clone()));
     assert_eq!(name_of(&h, number), "Tip");
@@ -2991,7 +2991,7 @@ fn what_is_gone_from_the_project_comes_back() {
     h.get_by_role_and_label(Role::Button, "Update mix").click();
     h.run_steps(3);
     assert_eq!(stored(&mut h).0, number);
-    assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().len(), 2);
+    assert_eq!(h.state().projects.run(number).unwrap().sources().unwrap().len(), 2);
     assert_eq!(h.state().status, format!("Updated mix {number}, {}", name_of(&h, number)));
     assert_eq!(h.state().mix.undo_text(), format!("&Undo update mix {number}"));
     // The mix run deleted in Fitting: an empty draft, no row or notice of
@@ -3056,7 +3056,7 @@ fn undo_names_the_step_it_takes_back() {
     assert_eq!(weights(h.state()).iter().filter(|w| w.1).count(), 0, "the lock taken back");
     assert_eq!(h.state().mix.chosen.len(), 2, "4415 stays gone");
     assert_eq!(h.state().mix.missing.len(), 1);
-    assert!(!h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].locked, "in the project too");
+    assert!(!h.state().projects.run(number).unwrap().sources().unwrap()[0].locked, "in the project too");
 }
 
 /// The sources' lines on the mix's profile, as sampled.
@@ -3362,7 +3362,7 @@ fn the_exports_of_mixing_write_the_stored_run() {
     let fit = exported.shown_result().into_owned();
     let file = h.state().projects.file.as_ref().unwrap();
     let run = file.run(number).unwrap();
-    assert_eq!(run.mix.as_ref().map(Vec::len), Some(2), "updated");
+    assert_eq!(run.sources().map(<[_]>::len), Some(2), "updated");
     assert_eq!((fit.section_control_points, airfoil.outline.coordinates), (run.shown_result().section_control_points.clone(), file.sections_of(run).unwrap().outline.coordinates));
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
@@ -3551,7 +3551,7 @@ fn the_list_says_what_each_mix_is_and_measures() {
         let run = h.state().projects.run(*number_of).unwrap().clone();
         let curves = spline_airfoil_designer::mixing::as_it_lies(&run);
         let shape = thickness_and_camber(&curves).unwrap();
-        let weight = run.mix.as_ref().unwrap()[0].weight;
+        let weight = run.sources().unwrap()[0].weight;
         let made = format!("naca2412 {weight:.3}, naca0012 {:.3}", 1.0 - weight);
         for text in [made, percent(shape.max_thickness), percent(shape.max_thickness_x), percent(shape.max_camber), number(leading_edge_radius(&curves), ".4f")] {
             assert!(said.contains(&text), "{text}: {said:?}");
@@ -3585,7 +3585,7 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     assert_eq!((stored(&mut h).0, h.state().mix.undo_text()), (first, undo));
     click(&mut h, second);
     assert_eq!(stored(&mut h).0, second);
-    assert_eq!(h.state().projects.run(first).unwrap().mix.as_ref().unwrap()[0].weight, 0.8, "the change stays");
+    assert_eq!(h.state().projects.run(first).unwrap().sources().unwrap()[0].weight, 0.8, "the change stays");
     click(&mut h, first);
     assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9);
     // A right-click: Show in project.
@@ -4187,7 +4187,7 @@ fn a_mix_is_saved_with_the_project() {
     assert!(h.state().projects.file.is_none() && h.state().mix.is_empty());
     let saved = in_file(&path);
     let run = saved.run(number).unwrap();
-    assert_eq!(run.mix.as_ref().unwrap()[0].weight, 0.6);
+    assert_eq!(run.sources().unwrap()[0].weight, 0.6);
     assert_eq!(saved.airfoil(run.airfoil).unwrap().outline.display_name(), "Wing root");
 }
 
@@ -4596,7 +4596,7 @@ fn a_stored_mix_says_nothing_of_a_solver() {
     let mut run = h.state().projects.run(number).unwrap().clone();
     run.result.converged = false;
     assert_eq!(run_attention(&run), None);
-    run.mix = None;
+    run.origin = spline_airfoil_designer::project::Origin::Fit { options: Default::default(), history: vec![] };
     assert_eq!(run_attention(&run), Some(Attention::NotConverged));
 }
 
@@ -4798,7 +4798,7 @@ fn a_stored_mix_is_no_point_of_a_sweep() {
     h.state_mut().select_run(Row::Run(number));
     let points = |h: &Harness<'static, App>| {
         let run = h.state().projects.run(number).unwrap();
-        h.state().sweep_series(&run.spline_config, &run.optimization_config, &[Axis::ControlPoints], Axis::ControlPoints).len()
+        h.state().sweep_series(&run.spline_config, &spline_airfoil_designer::mixing::mix_options(&run.result), &[Axis::ControlPoints], Axis::ControlPoints).len()
     };
     assert_eq!(points(&h), 0);
     // Its outline fitted with these very settings is one.
@@ -5860,7 +5860,7 @@ fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
     menu_item(&mut h, "Runs", "Duplicate mix");
     let copy = h.state().mix.entry.expect("the copy is open").run;
     assert_eq!(h.state().projects.runs().len(), runs + 1);
-    let weights = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().mix.as_ref().unwrap().iter().map(|s| s.weight).collect::<Vec<_>>();
+    let weights = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().sources().unwrap().iter().map(|s| s.weight).collect::<Vec<_>>();
     assert_eq!(weights(&h, copy), weights(&h, numbers[1]), "a copy of the mix selected");
     h.state_mut().mix_view.selected = numbers[..2].iter().map(|&n| MixRow::Stored(n)).collect();
     h.run_steps(2);
@@ -6079,7 +6079,7 @@ fn a_corner_of_every_airfoil_is_one_of_the_mix() {
         assert!(h.state_mut().set_mix_weight(0, weight));
         h.state_mut().change_mix(|mix, work| mix.store_changed(work, crate::mix::Changed::Mix));
         let run = h.state().projects.run(entry).unwrap();
-        assert_eq!(run.mix.as_ref().unwrap()[0].weight, weight, "stored");
+        assert_eq!(run.sources().unwrap()[0].weight, weight, "stored");
         assert_eq!((run.cut.as_ref().unwrap().seams[0].corner, run.spline_config.split_at_corners), (corners == 3, corners == 3));
     }
 }
@@ -6426,7 +6426,7 @@ fn a_drag_held_as_the_column_is_hidden_is_stored() {
         h.run_steps(3);
         assert_eq!(chosen_weights(&h), held, "{way}");
         assert_eq!(stored(&mut h).0, number);
-        let stored_weights: Vec<f64> = h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().map(|s| s.weight).collect();
+        let stored_weights: Vec<f64> = h.state().projects.run(number).unwrap().sources().unwrap().iter().map(|s| s.weight).collect();
         assert_eq!(stored_weights, held, "{way}");
         undo_key(&mut h, true);
         assert_eq!(h.state().projects.run(number), Some(&start), "{way}: only the drag is taken back");
@@ -6633,7 +6633,7 @@ fn of_two_sources_of_one_name_the_one_gone_is_listed() {
     let weights = weights(h.state());
     assert!(h.state_mut().set_mix_locked(2, true));
     stored(&mut h);
-    let locks = |h: &Harness<'static, App>| h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().map(|s| s.locked).collect::<Vec<_>>();
+    let locks = |h: &Harness<'static, App>| h.state().projects.run(number).unwrap().sources().unwrap().iter().map(|s| s.locked).collect::<Vec<_>>();
     assert_eq!(locks(&h), [false, false, true]);
     assert!(h.state_mut().set_mix_locked(2, false));
     deleted_in_fitting(&mut h, &[Row::Airfoil(twin)]);

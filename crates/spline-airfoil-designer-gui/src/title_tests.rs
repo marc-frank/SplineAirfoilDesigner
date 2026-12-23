@@ -170,7 +170,7 @@ fn a_narrow_title_row_says_the_shortest_form_of_every_verdict() {
             let app = h.state_mut();
             *app.fit_mut().unwrap() = fit.clone();
             let run = std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().runs.last_mut().unwrap());
-            run.optimization_config.tolerance = fit.report.as_ref().unwrap().tolerance;
+            run.options_mut().unwrap().tolerance = fit.report.as_ref().unwrap().tolerance;
             run.result = fit;
             app.projects.touch();
         }

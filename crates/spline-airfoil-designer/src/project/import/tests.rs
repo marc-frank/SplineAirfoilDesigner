@@ -150,11 +150,12 @@ fn the_python_project_is_imported_on_its_cut() {
         };
         assert_eq!(outcome(r), outcome(o));
         assert_eq!(r.message, "");
-        assert_eq!((&run.spline_config, &run.optimization_config), (&old.spline_config, &old.optimization_config));
-        assert_eq!((&run.timestamp, &run.loss_history), (&old.timestamp, &old.loss_history));
+        assert_eq!((&run.spline_config, run.options()), (&old.spline_config, Some(&old.optimization_config)));
+        assert_eq!((&run.timestamp, run.history()), (&old.timestamp, &old.loss_history[..]));
         let (report, measured) = (r.report.as_ref().unwrap(), o.report.as_ref().unwrap());
         let mut echoed: Report = measured.clone();
-        echoed.echo(r, Some(6), 1.0, run.optimization_config.tolerance, run.optimization_config.tolerance_metric);
+        let (tolerance, metric) = p.tolerance_of(run);
+        echoed.echo(r, Some(6), 1.0, tolerance, metric);
         assert_eq!(report, &echoed);
         // The curvature measures and the shape the old version took are
         // left out, to be measured as this version measures them.
@@ -226,7 +227,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     // As set: run 3 keeps its G2, fitted G0 at the nose.
     assert_eq!((run(p, 3).spline_config.continuity, run(p, 3).fitted_continuity()), (Junction::G2, vec![Junction::G0]));
     // A tolerance run of before stays a run, with its tolerance.
-    assert_eq!((run(p, 4).search, run(p, 4).optimization_config.tolerance), (None, Some(0.0005)));
+    assert_eq!((run(p, 4).search, run(p, 4).options().unwrap().tolerance), (None, Some(0.0005)));
     // The first search: on the wedge with its fits 5 and 6, on their cut,
     // and without the fit it ended on, which was deleted.
     let first = p.search(1).unwrap();
@@ -248,9 +249,9 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     // its own; both the date of their search, and reports measured against
     // its tolerance.
     let derived =
-        |n: u32| first.derived_fit_settings(&run(p, n).result) == (run(p, n).spline_config.clone(), run(p, n).optimization_config.clone());
+        |n: u32| first.derived_fit_settings(&run(p, n).result) == (run(p, n).spline_config.clone(), run(p, n).options().unwrap().clone());
     assert!(derived(5) && !derived(6));
-    assert_eq!(run(p, 6).optimization_config.smoothing_weight, 0.002);
+    assert_eq!(run(p, 6).options().unwrap().smoothing_weight, 0.002);
     assert!(p.fits_of(1).all(|f| f.timestamp == first.timestamp && f.result.report.as_ref().unwrap().tolerance == Some(0.0005)));
     // The third search ended on its fit 10; its metric is the RMS deviation.
     let third = p.search(3).unwrap();
@@ -259,7 +260,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     let report = run(p, 10).result.report.as_ref().unwrap();
     assert_eq!((report.tolerance, report.tolerance_metric), (Some(0.001), ToleranceMetric::RmsDeviation));
     // A history counted from 0.
-    assert_eq!(run(p, 2).loss_history.iter().map(|h| h.iteration).collect::<Vec<_>>(), [0]);
+    assert_eq!(run(p, 2).history().iter().map(|h| h.iteration).collect::<Vec<_>>(), [0]);
     // Formats 1 and 2 do not say where the worst point is, and took the
     // curvature measures and the shape otherwise: a shape measured as none
     // (run 2), one never measured (run 11) and one measured (run 1) all
@@ -576,7 +577,7 @@ fn a_constrained_lsq_run_has_arc_length_parameters() {
             options.extend(given.map(|g| ("parameterization".to_string(), g.into())));
         })
         .unwrap();
-        let options = &run(&loaded.project, 2).optimization_config;
+        let options = run(&loaded.project, 2).options().unwrap();
         assert_eq!((options.optimizer, options.parameterization), (OptimizerType::DirectLsq, parameterization), "{stored} {given:?}");
     }
 }
@@ -610,7 +611,7 @@ fn a_run_of_another_degree_than_its_settings_has_that_of_its_curve() {
     let p = &loaded.project;
     let counts = |n: u32| (run(p, n).result.degree, run(p, n).spline_config.degree, run(p, n).spline_config.num_control_points);
     assert_eq!([counts(1), counts(2), counts(3)], [(3, 3, 4), (7, 7, 8), (5, 5, 6)]);
-    assert!(run(p, 2).spline_config.bezier && run(p, 2).optimization_config.tolerance == Some(1e-4));
+    assert!(run(p, 2).spline_config.bezier && run(p, 2).options().unwrap().tolerance == Some(1e-4));
     saved_and_read(p);
 }
 
@@ -694,7 +695,7 @@ fn a_retired_optimizer_is_said_once_with_its_runs() {
         ]
     );
     for number in [1, 2, 3, 4, 11] {
-        assert_eq!(project.options_of(run(&project, number)).optimizer, OptimizerType::VarPro, "{number}");
+        assert_eq!(run(&project, number).options().unwrap().optimizer, OptimizerType::VarPro, "{number}");
     }
     assert_eq!(of(&[(runs, 0, "Direct-LSQ"), (runs, 1, "GN-VarPro")]).0, Vec::<String>::new());
     let german = crate::i18n::with_locale(crate::i18n::Locale::De, || {
@@ -982,9 +983,9 @@ fn unlike_the_file(p: &ProjectFile, old: &legacy::ProjectFile) -> Vec<String> {
         let search = o.search.as_deref().and_then(|id| search_number.get(id)).map(|&n| n as u32);
         let same = r.airfoil == key[o.airfoil.as_str()]
             && r.search == search
-            && (&r.spline_config, &r.optimization_config) == (&o.spline_config, &o.optimization_config)
+            && (&r.spline_config, r.options().unwrap()) == (&o.spline_config, &o.optimization_config)
             && curve(&r.result) == curve(&o.result)
-            && history(&r.loss_history) == history(&o.loss_history)
+            && history(r.history()) == history(&o.loss_history)
             && (r.search.is_some() || r.timestamp == o.timestamp);
         if !same {
             changed.push(format!("run {}", o.number));

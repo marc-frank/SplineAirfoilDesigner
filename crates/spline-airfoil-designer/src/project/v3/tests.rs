@@ -214,21 +214,19 @@ fn golden() -> ProjectFile {
             name: "Wedge 10%".into(),
             precision: 4,
         }));
-    let plain = |number: u32, airfoil: &ProjectAirfoil, timestamp: &str, (spline_config, optimization_config): (SplineConfig, OptimizationConfig), cut: Cut| Run {
+    let plain = |number: u32, airfoil: &ProjectAirfoil, timestamp: &str, (spline_config, options): (SplineConfig, OptimizationConfig), cut: Cut, history: Vec<IterationRecord>| Run {
         number,
         airfoil: airfoil.key,
         search: None,
         timestamp: timestamp.into(),
         spline_config,
-        optimization_config,
+        origin: Origin::Fit { options, history },
         cut: Some(cut),
         result: curve(),
-        loss_history: vec![],
         transform: None,
-        mix: None,
     };
 
-    let mut run1 = plain(1, &naca, "2026-12-07T10:13:02.114502+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[]));
+    let mut run1 = plain(1, &naca, "2026-12-07T10:13:02.114502+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[]), history(&[0.0042, 0.00091, 0.00034, 0.00031472918830214], &[0.003, 0.011, 0.024, 0.0412]));
     run1.result = fitted(
         vec![
             points(&[1.0, 0.00126, 0.62, 0.0702, 0.18, 0.0815, 0.0, 0.0298, 0.0, 0.0]),
@@ -238,22 +236,20 @@ fn golden() -> ProjectFile {
         (0.00031472918830214, 4, 0.0412),
         "`ftol` termination condition is satisfied.",
     );
-    run1.loss_history = history(&[0.0042, 0.00091, 0.00034, 0.00031472918830214], &[0.003, 0.011, 0.024, 0.0412]);
     run1.result.report = Some(measured(
         &run1.result,
         (0.00071834, Some(3), 0.00030911, &[0.00071834, 0.00069915]),
         (2, Some(0), 41.27, 3120.5, 62.81, Some(0.01592), vec![[0.0, 0.0, 0.0, 812.4]]),
         [0.11934, 0.3012, 0.0, 0.0],
         5,
-        &run1.optimization_config,
+        run1.options().unwrap(),
     ));
     sized(&mut run1, &[[62.81, 3120.5]]);
 
     let (config, mut options) = settings(6, 1, Junction::G3, OptimizerType::DirectLsq);
     options.parameterization = Parameterization::ArcLength;
-    let mut run2 = plain(2, &naca, "2026-12-07T10:20:45.903311+01:00", (config, options), cut(&[], &[]));
+    let mut run2 = plain(2, &naca, "2026-12-07T10:20:45.903311+01:00", (config, options), cut(&[], &[]), history(&[0.0021173], &[0.0009]));
     run2.result = fitted(vec![points(&[1.0, 0.00126, 0.58, 0.0768, 0.02, 0.0496, 0.02, -0.0496, 0.58, -0.0768, 1.0, -0.00126])], None, (0.0021173, 1, 0.0009), "");
-    run2.loss_history = history(&[0.0021173], &[0.0009]);
     // Normalized and aligned on its curve's chord.
     run2.transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: Vec2::new(0.05499999999999998, 4.336808689942018e-19), trailing: Vec2::new(1.0, 0.0) } });
     run2.result.report = Some(measured(
@@ -262,27 +258,26 @@ fn golden() -> ProjectFile {
         (3, None, 88.4, 5408.2, 71.3, Some(0.01402), vec![]),
         [0.1187, 0.2911, 0.0, 0.0],
         5,
-        &run2.optimization_config,
+        run2.options().unwrap(),
     ));
 
     // Written before how far the curve runs back was kept.
     run2.result.report.as_mut().unwrap().run_back = None;
 
-    let mut run3 = plain(3, &wedge, "2026-12-07T10:35:51.020871+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[4]));
+    let mut run3 = plain(3, &wedge, "2026-12-07T10:35:51.020871+01:00", settings(5, 2, Junction::G2, OptimizerType::VarPro), cut(&[4], &[4]), history(&[0.0093, 0.0027, 0.00098, 0.00061, 0.00053, 0.00052107], &[0.004, 0.009, 0.015, 0.02, 0.025, 0.0301]));
     run3.result = fitted(
         vec![points(&[1.0, 0.0, 0.74, 0.0262, 0.5, 0.0538, 0.24, 0.0251, 0.0, 0.0]), points(&[0.0, 0.0, 0.24, -0.0251, 0.5, -0.0538, 0.74, -0.0262, 1.0, 0.0])],
         None,
         (0.00052107, 6, 0.0301),
         "",
     );
-    run3.loss_history = history(&[0.0093, 0.0027, 0.00098, 0.00061, 0.00053, 0.00052107], &[0.004, 0.009, 0.015, 0.02, 0.025, 0.0301]);
     run3.result.report = Some(measured(
         &run3.result,
         (0.0019, Some(5), 0.00061, &[0.0019, 0.0018]),
         (2, Some(0), 12.9, 210.7, 4.31, None, vec![[0.0, 11.73, 5.12, 64.9]]),
         [0.1036, 0.5, 0.0, 0.0],
         4,
-        &run3.optimization_config,
+        run3.options().unwrap(),
     ));
     sized(&mut run3, &[[4.31, 210.7]]);
     run3.result.report.as_mut().unwrap().run_back = Some(Some((5, 0.0021)));
@@ -311,20 +306,18 @@ fn golden() -> ProjectFile {
         },
         ended_on: Some(5),
     };
-    let fit = |number: u32, result: FitResult, loss_history: Vec<IterationRecord>| {
-        let (spline_config, optimization_config) = search.derived_fit_settings(&result);
+    let fit = |number: u32, result: FitResult, history: Vec<IterationRecord>| {
+        let (spline_config, options) = search.derived_fit_settings(&result);
         Run {
             number,
             airfoil: wedge.key,
             search: Some(1),
             timestamp: search.timestamp.clone(),
             spline_config,
-            optimization_config,
+            origin: Origin::Fit { options, history },
             cut: search.cut.clone(),
             result,
-            loss_history,
             transform: None,
-            mix: None,
         }
     };
     let mut result = fitted(vec![points(&[1.0, 0.0, -0.21, 0.0904, -0.21, -0.0904, 1.0, 0.0])], None, (0.0041, 3, 0.0228), "");
@@ -387,12 +380,10 @@ fn golden() -> ProjectFile {
         search: None,
         timestamp: "2026-12-07T10:58:30.512907+01:00".into(),
         spline_config: crate::mixing::mix_config(&result),
-        optimization_config: options,
+        origin: Origin::Mix(vec![source(Some(1), "naca0012", 0.5, true), source(Some(3), "wedge10", 0.3, false), source(None, "naca4412", 0.2, false)]),
         cut: Some(Cut::on_points(vec![4], vec![Seam { corner: false, layout: Some(0) }])),
         result,
-        loss_history: vec![],
         transform: None,
-        mix: Some(vec![source(Some(1), "naca0012", 0.5, true), source(Some(3), "wedge10", 0.3, false), source(None, "naca4412", 0.2, false)]),
     };
 
     ProjectFile {
@@ -482,10 +473,10 @@ fn curvature_measures_without_a_version_are_of_the_first_measuring() {
 #[test]
 fn a_mix_names_its_sources_runs() {
     let p = read(GOLDEN).unwrap();
-    let mix = p.run(7).unwrap().mix.clone().unwrap();
+    let mix = p.run(7).unwrap().sources().unwrap();
     let named = |m: &[MixSource]| m.iter().map(|s| (s.run, s.name.clone(), s.weight, s.locked)).collect::<Vec<_>>();
     assert_eq!(
-        named(&mix),
+        named(mix),
         [(Some(1), "naca0012".into(), 0.5, true), (Some(3), "wedge10".into(), 0.3, false), (None, "naca4412".into(), 0.2, false)]
     );
     // Run 6, deleted, and 99, not given yet: no run known.
@@ -497,11 +488,11 @@ fn a_mix_names_its_sources_runs() {
     // Run 1 deleted: the mix is as it was, and saved without its number.
     let mut q = p.clone();
     q.runs.retain(|r| r.number != 1);
-    assert_eq!(q.run(7).unwrap().mix.as_ref().unwrap()[0].run, Some(1));
+    assert_eq!(q.run(7).unwrap().sources().unwrap()[0].run, Some(1));
     let text = String::from_utf8(project_bytes(&q).unwrap()).unwrap();
     assert!(text.contains("\"mix\":[{\"name\":\"naca0012\",\"weight\":0.5,\"locked\":true},{\"run\":3,"), "{text}");
     let back = read(text.as_bytes()).unwrap();
-    assert_eq!(named(back.run(7).unwrap().mix.as_ref().unwrap())[0], (None, "naca0012".into(), 0.5, true));
+    assert_eq!(named(back.run(7).unwrap().sources().unwrap())[0], (None, "naca0012".into(), 0.5, true));
     assert_eq!(back.runs.len(), 5);
 }
 
@@ -516,7 +507,10 @@ fn saved_as_format_4(format_3: &str) -> String {
 
 /// A file of format 3 with a mix (written before format 4): its sources
 /// name no runs and none is locked; read by the same reader and written
-/// as format 4. Format 3 without a mix is the golden file of format 3
+/// as format 4. This one was a fit before the text made it a mix: the
+/// solver's settings and the history it has as a mix are not kept, and it
+/// is saved with the settings of every mix and no history. Format 3
+/// without a mix is the golden file of format 3
 /// ([`files_go_to_the_reader_of_their_format`]).
 #[test]
 fn a_mix_of_format_3_names_no_runs() {
@@ -528,10 +522,17 @@ fn a_mix_of_format_3_names_no_runs() {
     let p = read(text.as_bytes()).unwrap();
     assert_eq!(p.read_version.as_deref(), Some("3"));
     let sources = |n: f64, name: &str| MixSource { run: None, name: name.into(), weight: n, locked: false };
-    assert_eq!(p.run(3).unwrap().mix, Some(vec![sources(0.25, "NACA 2412"), sources(0.75, "NACA 0012")]));
+    assert_eq!(p.run(3).unwrap().origin, Origin::Mix(vec![sources(0.25, "NACA 2412"), sources(0.75, "NACA 0012")]));
+    assert_eq!((p.run(3).unwrap().options(), p.run(3).unwrap().history()), (None, &[][..]));
     let saved = String::from_utf8(project_bytes(&p).unwrap()).unwrap();
     assert!(saved.starts_with("{\"format_version\":4,\n"));
-    assert_eq!(saved, saved_as_format_4(&text));
+    let expected = saved_as_format_4(&text);
+    let (before, mixed) = expected.split_at(expected.find("{\"number\":3,").unwrap());
+    let (mixed, after) = mixed.split_at(mixed.find("\n]").unwrap());
+    let mixed = mixed.replace("\"smoothing\":0.001", "\"smoothing\":5e-12").replace("\"min_knot_gap\":0.2", "\"min_knot_gap\":0.05");
+    let (head, rest) = mixed.split_once("\"history\":{").unwrap();
+    let mixed = format!("{head}{}", rest.split_once("},").unwrap().1);
+    assert_eq!(saved, format!("{before}{mixed}{after}"));
     assert_eq!(read(saved.as_bytes()).unwrap(), ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..p });
 }
 
@@ -1029,24 +1030,28 @@ impl Dice {
         if tolerance {
             self.note("tolerance run");
         }
-        let (spline_config, optimization_config) = self.settings(tolerance);
+        let (spline_config, options) = self.settings(tolerance);
         let cut = self.cut(&airfoil.outline.coordinates, &spline_config);
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut result = self.curve(spline_config.degree, sections);
-        result.report = self.report(&result, &airfoil.outline, &optimization_config);
+        // A mix keeps no settings of a solver: the file says the defaults.
         let mix = self.one_in(8).then(|| self.mix());
+        let options = if mix.is_some() { OptimizationConfig::default() } else { options };
+        result.report = self.report(&result, &airfoil.outline, &options);
+        let origin = match mix {
+            Some(sources) => Origin::Mix(sources),
+            None => Origin::Fit { options, history: self.history() },
+        };
         Run {
             number,
             airfoil: airfoil.key,
             search: None,
             timestamp: self.text(),
             spline_config,
-            optimization_config,
+            origin,
             cut,
             result,
-            loss_history: self.history(),
             transform: self.transform(),
-            mix,
         }
     }
 
@@ -1069,7 +1074,7 @@ impl Dice {
         let numbers: Vec<u32> = p.runs.iter().map(|r| r.number).collect();
         for run in &mut p.runs {
             let own = run.number;
-            let Some(sources) = Arc::make_mut(run).mix.as_mut() else { continue };
+            let Some(sources) = Arc::make_mut(run).sources_mut() else { continue };
             for source in sources {
                 let others: Vec<u32> = numbers.iter().copied().filter(|&n| n != own).collect();
                 source.run = match self.one_in(4) || others.is_empty() {
@@ -1136,12 +1141,10 @@ impl Dice {
                 search: Some(number),
                 timestamp: search.timestamp.clone(),
                 spline_config: settings.0,
-                optimization_config: settings.1,
+                origin: Origin::Fit { options: settings.1, history: self.history() },
                 cut: search.cut.clone(),
                 result,
-                loss_history: self.history(),
                 transform: self.transform(),
-                mix: None,
             });
         }
         match self.one_in(4) {
@@ -1203,13 +1206,15 @@ impl Bits {
             b.points(&a.outline.coordinates);
         }
         for r in &p.runs {
-            b.options(&r.optimization_config);
+            if let Some(options) = r.options() {
+                b.options(options);
+            }
             b.result(&r.result);
-            for h in &r.loss_history {
+            for h in r.history() {
                 b.f(h.error);
                 b.f(h.elapsed_seconds);
             }
-            for source in r.mix.iter().flatten() {
+            for source in r.sources().unwrap_or_default() {
                 b.f(source.weight);
             }
             if let Some(t) = &r.transform {
@@ -1370,9 +1375,9 @@ fn a_nan_is_any_nan() {
     let run = Arc::make_mut(&mut p.runs[0]);
     run.result.final_error = negative;
     run.result.rms_error = f64::NAN;
-    let report = measured(&run.result, (negative, None, f64::from_bits(0x7ff0_0000_0000_0001), &[0.0, 0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![[0.0; 4]]), [0.0; 4], 6, &run.optimization_config);
+    let report = measured(&run.result, (negative, None, f64::from_bits(0x7ff0_0000_0000_0001), &[0.0, 0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![[0.0; 4]]), [0.0; 4], 6, run.options().unwrap());
     run.result.report = Some(report);
-    Arc::make_mut(&mut p.runs[1]).optimization_config.smoothing_weight = negative;
+    Arc::make_mut(&mut p.runs[1]).options_mut().unwrap().smoothing_weight = negative;
     Arc::make_mut(&mut p.searches[0]).optimization_config.smoothing_weight = f64::NAN;
     let bytes = project_bytes(&p).unwrap();
     let text = String::from_utf8(bytes.clone()).unwrap();
@@ -2208,13 +2213,10 @@ fn what_goes_without_saying_is_filled_as_fitting_fills_it() {
     let p = read(GOLDEN).unwrap();
     for run in &p.runs {
         let airfoil = p.airfoil(run.airfoil).unwrap();
-        let options = match run.search {
-            Some(search) => &p.search(search).unwrap().optimization_config,
-            None => &run.optimization_config,
-        };
+        let (tolerance, metric) = p.tolerance_of(run);
         // As it was fitted, whatever its transform.
         let sections = p.sections_of(&Run { transform: None, ..(**run).clone() }).unwrap().sections;
-        let fresh = fit_report_for(&sections, &run.result, Some(airfoil.outline.precision), options.tolerance, options.tolerance_metric);
+        let fresh = fit_report_for(&sections, &run.result, Some(airfoil.outline.precision), tolerance, metric);
         let read = run.result.report.as_ref().unwrap();
         let echoes = |r: &Report| {
             (r.control_points, r.section_control_points.clone(), r.section_interior_knots.clone(), r.degree, r.tolerance, r.tolerance_metric, r.precision_floor.map(f64::to_bits))
@@ -2240,11 +2242,11 @@ fn what_goes_without_saying_is_filled_as_fitting_fills_it() {
         let mut config = search.spline_config.clone();
         config.num_control_points = fit.result.section_control_points.iter().map(Vec::len).max().unwrap_or(0);
         config.degree = fit.result.degree;
-        assert_eq!((&fit.spline_config, &fit.optimization_config), (&config, &OptimizationConfig { tolerance: None, ..search.optimization_config.clone() }));
+        assert_eq!((&fit.spline_config, fit.options()), (&config, Some(&OptimizationConfig { tolerance: None, ..search.optimization_config.clone() })));
     }
     // Settings of its own are written, whole.
     let mut q = p.clone();
-    Arc::make_mut(&mut q.runs[3]).optimization_config.smoothing_weight = 0.002;
+    Arc::make_mut(&mut q.runs[3]).options_mut().unwrap().smoothing_weight = 0.002;
     let text = String::from_utf8(project_bytes(&q).unwrap()).unwrap();
     assert!(text.contains(&format!("{{\"number\":4,\"settings\":{},\"curve\"", FIT_SETTINGS.replace("0.001", "0.002"))));
     assert_eq!(read(text.as_bytes()).unwrap(), q);
@@ -2286,15 +2288,15 @@ fn the_writer_refuses_what_the_reader_would() {
     type Change = Box<dyn Fn(&mut ProjectFile)>;
     let cases: Vec<(Change, &str)> = vec![
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 0.5, locked: false }])),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).origin = Origin::Mix(vec![MixSource { run: None, name: "A".into(), weight: 0.5, locked: false }])),
             "Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
         ),
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 1.0, locked: false }])),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).origin = Origin::Mix(vec![MixSource { run: None, name: "A".into(), weight: 1.0, locked: false }])),
             "Airfoil 1 (naca0012), search 1, fit 2 mix: a fit of a search cannot be a mix.",
         ),
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: Some(1), name: "A".into(), weight: 1.0, locked: false }])),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).origin = Origin::Mix(vec![MixSource { run: Some(1), name: "A".into(), weight: 1.0, locked: false }])),
             "Airfoil 1 (naca0012), run 1 mix: it names its own run as a source.",
         ),
         (
@@ -2368,14 +2370,15 @@ fn the_writer_refuses_what_the_reader_would() {
         ),
         (
             Box::new(|p: &mut ProjectFile| {
-                Arc::make_mut(&mut p.runs[1]).loss_history = vec![IterationRecord { iteration: usize::MAX, error: 0.0, elapsed_seconds: 0.0 }]
+                let Origin::Fit { history, .. } = &mut Arc::make_mut(&mut p.runs[1]).origin else { unreachable!() };
+                *history = vec![IterationRecord { iteration: usize::MAX, error: 0.0, elapsed_seconds: 0.0 }];
             }),
             "Airfoil 1 (naca0012), search 1, fit 2 history: 'iteration' is 18446744073709551615, more than a file holds.",
         ),
         (
             Box::new(|p: &mut ProjectFile| {
                 let run = Arc::make_mut(&mut p.runs[0]);
-                let report = measured(&run.result, (0.0, None, 0.0, &[0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, &run.optimization_config);
+                let report = measured(&run.result, (0.0, None, 0.0, &[0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, run.options().unwrap());
                 run.result.report = Some(report);
             }),
             "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value, but the curve has 2 sections.",
@@ -2399,7 +2402,7 @@ fn the_writer_refuses_what_the_reader_would() {
     let text = String::from_utf8(project_bytes(&p).unwrap()).unwrap();
     let fit = &p.runs[1];
     let config = SplineConfig { split_at_corners: false, ..fit.spline_config.clone() };
-    let settings = serde_json::to_string(&settings_view(&config, &fit.optimization_config).unwrap()).unwrap();
+    let settings = serde_json::to_string(&settings_view(&config, fit.options().unwrap()).unwrap()).unwrap();
     let text = text.replacen("{\"number\":2,", &format!("{{\"number\":2,\"settings\":{settings},"), 1);
     assert_eq!(refusal(&text), "Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.");
 }
@@ -2410,7 +2413,7 @@ fn set_report(p: &mut ProjectFile, i: usize, change: &dyn Fn(&mut Report)) {
     let run = Arc::make_mut(&mut p.runs[i]);
     let sections = vec![0.0; run.result.section_control_points.len()];
     let fairness = (0, Some(0), 0.0, 0.0, 0.0, None, vec![[0.0; 4]; sections.len() - 1]);
-    let mut report = measured(&run.result, (0.0, Some(0), 0.0, &sections), fairness, [0.0; 4], 6, &run.optimization_config);
+    let mut report = measured(&run.result, (0.0, Some(0), 0.0, &sections), fairness, [0.0; 4], 6, run.options().unwrap());
     change(&mut report);
     run.result.report = Some(report);
 }
@@ -2471,7 +2474,7 @@ fn large_project() -> ProjectFile {
     // The mix's source of a run deleted with them names none, as it reads
     // back.
     for run in &mut large.runs {
-        for source in Arc::make_mut(run).mix.iter_mut().flatten() {
+        for source in Arc::make_mut(run).sources_mut().into_iter().flatten() {
             source.run = source.run.filter(|&n| n != 1 && n != 2);
         }
     }

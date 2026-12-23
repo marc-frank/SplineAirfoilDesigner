@@ -87,10 +87,7 @@ impl Attention {
 /// one step of it: its search's row says whether the search reached the
 /// tolerance, so the fit is not judged by it.
 pub fn run_attention(run: &Run) -> Option<Attention> {
-    if run.is_mix() {
-        return None;
-    }
-    let o = &run.optimization_config;
+    let o = run.options()?;
     fit_attention(&run.result, run.search.is_none().then_some(o.tolerance).flatten().map(|t| (t, o.tolerance_metric)))
 }
 
@@ -598,13 +595,11 @@ mod tests {
             airfoil: spline_airfoil_designer::project::AirfoilKey(1),
             timestamp: String::new(),
             spline_config: Default::default(),
-            optimization_config: Default::default(),
+            origin: spline_airfoil_designer::project::Origin::Fit { options: Default::default(), history: vec![] },
             cut: None,
             result,
-            loss_history: vec![],
             search: None,
             transform: None,
-            mix: None,
         };
         let mut at = |timestamp: &str| {
             run.timestamp = timestamp.into();
@@ -759,13 +754,11 @@ mod tests {
                 airfoil: spline_airfoil_designer::project::AirfoilKey(1),
                 timestamp: String::new(),
                 spline_config: Default::default(),
-                optimization_config: Default::default(),
+                origin: spline_airfoil_designer::project::Origin::Fit { options: Default::default(), history: vec![] },
                 cut: None,
                 result,
-                loss_history: vec![],
                 search: None,
                 transform: None,
-                mix: None,
             };
             let cell = column.cell(&run, Of::default());
             let text = column.text(&cell);

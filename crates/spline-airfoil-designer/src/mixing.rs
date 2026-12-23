@@ -20,7 +20,7 @@
 use crate::analysis::fit_report;
 use crate::geometry::{Cut, Outline, Seam};
 use crate::models::{FitResult, Junction, OptimizationConfig, SplineConfig};
-use crate::project::{date_instant, now_iso, AirfoilKey, MixSource, ProjectAirfoil, ProjectFile, Run};
+use crate::project::{date_instant, now_iso, AirfoilKey, MixSource, Origin, ProjectAirfoil, ProjectFile, Run};
 use crate::{BSpline, Error, Result};
 use bspline_varpro::KnotPlacement;
 
@@ -106,7 +106,7 @@ pub enum SourceFit {
     Missing,
 }
 
-/// Where the sources of stored mix `mix` ([`Run::mix`]) are in `project`
+/// Where the sources of stored mix `mix` ([`Run::sources`]) are in `project`
 /// now, one for each of its sources, in order (none for a run that is no
 /// mix), to adjust the mix with: the run a source names where the project
 /// holds it and it is of the mix's group ([`MixGroup`] of the mix's
@@ -118,7 +118,7 @@ pub enum SourceFit {
 /// without a fit, or nothing.
 pub fn resolve_sources(project: &ProjectFile, mix: &Run) -> Vec<SourceFit> {
     let group = MixGroup::of(&mix.result);
-    let Some(sources) = &mix.mix else { return vec![] };
+    let Some(sources) = mix.sources() else { return vec![] };
     let named = |source: &MixSource| source.run.filter(|&n| n != mix.number).and_then(|n| project.run(n));
     let held: Vec<Option<&Run>> = sources.iter().map(|s| named(s).filter(|r| MixGroup::of(&r.result) == group)).collect();
     let mut taken: Vec<AirfoilKey> = held.iter().flatten().map(|r| r.airfoil).chain([mix.airfoil]).collect();
@@ -279,9 +279,10 @@ pub fn mix_config(fit: &FitResult) -> SplineConfig {
     }
 }
 
-/// The options a stored mix says it has: the defaults, without a
-/// tolerance, its knots uniform where every section's are the open
-/// uniform knots of its count, else free.
+/// The options a project file says a stored mix has, whose settings it
+/// writes as every run's: the defaults, without a tolerance, its knots
+/// uniform where every section's are the open uniform knots of its count,
+/// else free.
 pub fn mix_options(fit: &FitResult) -> OptimizationConfig {
     OptimizationConfig {
         knot_placement: if fit.has_open_uniform_knots() { KnotPlacement::Uniform } else { KnotPlacement::Free },
@@ -294,16 +295,15 @@ pub fn mix_options(fit: &FitResult) -> OptimizationConfig {
 /// and its run, the exact mixed fit (as [`mix`] gives it), where it lies.
 /// The run has the cut on the junction points, those of `corners`
 /// ([`mixed_corners`]) marked as corners, the settings of [`mix_config`]
-/// (with `split_at_corners` where it has a corner) and [`mix_options`], its
-/// report measured on its outline (a deviation of rounding only), no
-/// history, and `sources` as its [`Run::mix`]. Its number and airfoil are
-/// given when it is added ([`crate::project::ProjectFile::add_mix`]).
+/// (with `split_at_corners` where it has a corner), its report measured on
+/// its outline (a deviation of rounding only), and `sources` as its
+/// [`Origin::Mix`]. Its number and airfoil are given when it is added
+/// ([`crate::project::ProjectFile::add_mix`]).
 pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side: usize, corners: &[bool]) -> Result<(Outline, Run)> {
     check_sources(&sources)?;
     let mut result = fit.clone();
     let (outline, cut) = mixed_outline(&result.curves(), per_side, name, corners)?;
     let spline_config = SplineConfig { split_at_corners: corners.contains(&true), ..mix_config(&result) };
-    let optimization_config = mix_options(&result);
     let data = outline.with_cut(&cut, spline_config.split())?;
     let report = fit_report(&data.sections, &result, Some(outline.precision), None);
     (result.final_error, result.rms_error) = (report.rms_deviation, report.rms_deviation);
@@ -314,12 +314,10 @@ pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side
         search: None,
         timestamp: now_iso(),
         spline_config,
-        optimization_config,
+        origin: Origin::Mix(sources),
         cut: Some(cut),
         result,
-        loss_history: vec![],
         transform: None,
-        mix: Some(sources),
     };
     Ok((outline, run))
 }
@@ -661,8 +659,9 @@ mod tests {
         assert_eq!(run.method_name(), "Mix");
         assert_eq!(fit.section_knots, run.result.section_knots);
         // Free knots of one fit: the mix's are not uniform.
-        assert_eq!(run.optimization_config.knot_placement, KnotPlacement::Free);
-        assert_eq!(run.optimization_config.optimizer, OptimizerType::VarPro);
+        assert_eq!((run.options(), run.history()), (None, &[][..]));
+        let options = mix_options(&run.result);
+        assert_eq!((options.knot_placement, options.optimizer), (KnotPlacement::Free, OptimizerType::VarPro));
         cut.check(&outline.coordinates, &run.spline_config).unwrap();
         let mut project = ProjectFile::default();
         let (key, number) = project.add_mix(outline.clone(), run.clone()).unwrap();
@@ -670,7 +669,7 @@ mod tests {
         let stored = project.run(number).unwrap();
         assert_eq!((stored.airfoil, stored.search, stored.is_mix()), (key, None, true));
         // A fit of the same settings does not take its place.
-        let fitted = Run { mix: None, ..stored.clone() };
+        let fitted = Run { origin: Origin::Fit { options, history: vec![] }, ..stored.clone() };
         assert!(!stored.same_fit(&fitted) && stored.same_fit(stored));
         // Its spline file is named by its curve, not by settings of a fit.
         let name = |run: &Run| crate::naming::run_output_name("x", run);
@@ -680,7 +679,7 @@ mod tests {
         let bytes = crate::project::v3::project_bytes(&project).unwrap();
         let back = crate::project::v3::project_of(bytes).unwrap();
         assert_eq!(back.runs, project.runs);
-        assert_eq!(back.run(number).unwrap().mix, Some(sources(&[0.6, 0.4])));
+        assert_eq!(back.run(number).unwrap().sources(), Some(&sources(&[0.6, 0.4])[..]));
     }
 
     /// A run of airfoil `key` with curve `fit`, of `date`.
@@ -800,10 +799,10 @@ mod tests {
         assert_eq!(number, 4);
         // The same mix again, a lock changed: the same airfoil and run.
         let mut relocked = run.clone();
-        relocked.mix.as_mut().unwrap()[1].locked = true;
+        relocked.sources_mut().unwrap()[1].locked = true;
         assert_eq!(project.add_mix(outline.clone(), relocked).unwrap(), (key, 4));
         assert_eq!((project.runs.len(), project.airfoils.len(), project.next_run), (4, 3, 5));
-        assert!(project.run(4).unwrap().mix.as_ref().unwrap()[1].locked);
+        assert!(project.run(4).unwrap().sources().unwrap()[1].locked);
         // Of other weights: another airfoil and run.
         let (other_outline, other_run) = store([0.5, 0.5], &sources);
         let (other_key, other) = project.add_mix(other_outline, other_run).unwrap();
@@ -846,7 +845,7 @@ mod tests {
         assert_eq!((project.runs.len(), project.airfoils.len(), project.next_run), (before.runs.len(), before.airfoils.len(), before.next_run));
         assert_eq!(project.airfoil(key).unwrap().outline, new_outline);
         let updated = project.run(4).unwrap();
-        assert_eq!((updated.airfoil, updated.search, &updated.result, &updated.mix), (key, None, &new_run.result, &new_run.mix));
+        assert_eq!((updated.airfoil, updated.search, &updated.result, &updated.origin), (key, None, &new_run.result, &new_run.origin));
         // Refused: of itself, of no mix, of a run not there, of an airfoil
         // with another run; the project unchanged.
         let own = vec![MixSource { run: Some(4), name: "Mix".into(), weight: 1.0, locked: false }];
@@ -951,7 +950,7 @@ mod tests {
         // A source of another mix.
         project = added.clone();
         let (of_it, mut mix_of_it) = store([0.2, 0.8], "Mix of the mix");
-        mix_of_it.mix.as_mut().unwrap()[0].run = Some(number);
+        mix_of_it.sources_mut().unwrap()[0].run = Some(number);
         project.add_mix(of_it, mix_of_it).unwrap();
         refused(&mut add, &mut project, true, "run 3 is a source of the mix Mix of the mix");
         // Its run deleted, its airfoil kept; then both.
@@ -989,16 +988,16 @@ mod tests {
         project.next_run = 5;
         let renamed = Outline { name: "Root".into(), ..outline.clone() };
         let mut relocked = run.clone();
-        relocked.mix.as_mut().unwrap()[0].locked = true;
-        assert_eq!(project.mix_update_refusal(number, &renamed, relocked.mix.as_deref().unwrap()), None);
+        relocked.sources_mut().unwrap()[0].locked = true;
+        assert_eq!(project.mix_update_refusal(number, &renamed, relocked.sources().unwrap()), None);
         let mut step = StoreStep::update(&mut project, number, renamed.clone(), relocked.clone()).unwrap();
         assert!(step.changes_airfoil() && !step.replaces_points());
         let (airfoil, mixed) = (project.airfoil(key).unwrap(), project.run(number).unwrap());
-        assert_eq!((&airfoil.outline, &mixed.mix, &mixed.result), (&renamed, &relocked.mix, &run.result));
+        assert_eq!((&airfoil.outline, &mixed.origin, &mixed.result), (&renamed, &relocked.origin, &run.result));
         assert!(project.run(4).is_some_and(|r| r.airfoil == key));
         let updated = project.clone();
         step.take(&mut project, true).unwrap();
-        assert_eq!((&project.airfoil(key).unwrap().outline, &project.run(number).unwrap().mix), (&outline, &run.mix));
+        assert_eq!((&project.airfoil(key).unwrap().outline, &project.run(number).unwrap().origin), (&outline, &run.origin));
         step.take(&mut project, false).unwrap();
         assert_eq!(project, updated);
         // Other points: refused, the project unchanged.
@@ -1020,7 +1019,7 @@ mod tests {
         let (outline, run) = store([0.6, 0.4], "Mix");
         let (key, number) = project.add_mix(outline, run).unwrap();
         let (of_it, mut mix_of_it) = store([0.2, 0.8], "Mix of the mix");
-        mix_of_it.mix.as_mut().unwrap()[0].run = Some(number);
+        mix_of_it.sources_mut().unwrap()[0].run = Some(number);
         project.add_mix(of_it, mix_of_it).unwrap();
         let added = project.clone();
         let mut delete = StoreStep::delete(&mut project, number).unwrap();
@@ -1058,7 +1057,7 @@ mod tests {
         }
         let (outline, mut run) = store([0.6, 0.4], "Mix");
         let source = |run, weight| MixSource { run, name: "naca0012".into(), weight, locked: false };
-        run.mix = Some(vec![source(Some(2), 0.3), source(Some(3), 0.3), MixSource { name: "naca2412".into(), ..source(Some(1), 0.4) }]);
+        run.origin = Origin::Mix(vec![source(Some(2), 0.3), source(Some(3), 0.3), MixSource { name: "naca2412".into(), ..source(Some(1), 0.4) }]);
         project.next_run = 5;
         let (own, number) = project.add_mix(outline, run).unwrap();
         let found = |p: &ProjectFile| resolve_sources(p, p.run(number).unwrap());
@@ -1076,7 +1075,7 @@ mod tests {
         assert_eq!(found(&project), [SourceFit::Fallback(4), SourceFit::Missing, SourceFit::Run(1)]);
         // A mix of this mix, on the airfoil of a source, does not stand in.
         project.runs.retain(|r| r.number != 1);
-        let of_mix = Run { mix: Some(vec![source(Some(number), 1.0)]), ..fitted(6, first, &fit, "2026-12-07T11:00:00.000000+01:00") };
+        let of_mix = Run { origin: Origin::Mix(vec![source(Some(number), 1.0)]), ..fitted(6, first, &fit, "2026-12-07T11:00:00.000000+01:00") };
         project.runs.push(Arc::new(of_mix));
         assert_eq!(found(&project)[2], SourceFit::NoFit(first));
     }
@@ -1093,7 +1092,7 @@ mod tests {
         let mut last = a;
         for (k, name) in ["B", "C"].into_iter().enumerate() {
             let (outline, run) = store([0.5 - 0.1 * k as f64, 0.5 + 0.1 * k as f64], name);
-            last = project.add_mix(outline, Run { mix: Some(of(last)), ..run }).unwrap().1;
+            last = project.add_mix(outline, Run { origin: Origin::Mix(of(last)), ..run }).unwrap().1;
         }
         let (other, _) = store([0.2, 0.8], "A");
         for source in [a, a + 1, last] {
@@ -1103,7 +1102,7 @@ mod tests {
         // A project that holds such mixes already: neither changed nor
         // kept from a name and a lock.
         let at = project.runs.iter().position(|r| r.number == a).unwrap();
-        Arc::make_mut(&mut project.runs[at]).mix = Some(of(last));
+        Arc::make_mut(&mut project.runs[at]).origin = Origin::Mix(of(last));
         let locked = vec![MixSource { locked: true, ..of(last).remove(0) }];
         assert_eq!(project.mix_update_refusal(a, &Outline { name: "Root".into(), ..outline }, &locked), None);
         assert!(project.mix_update_refusal(a, &other, &locked).is_some());

@@ -9,7 +9,7 @@ use eframe::egui::{self, Key, RichText, Sense, Ui};
 use spline_airfoil_designer::formatting::{number, tab_row};
 use spline_airfoil_designer::geometry::Cut;
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
-use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, ProjectFile, Run, Search};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Origin, ProjectAirfoil, ProjectFile, Run, Search};
 
 use crate::app::App;
 use crate::grid::Grid;
@@ -320,7 +320,7 @@ impl Projects {
         let mut run = self.search_result(search)?.clone();
         let outcome = &search.outcome;
         run.spline_config = if reached { search.derived_fit_settings(&run.result).0 } else { search.spline_config.clone() };
-        run.optimization_config = search.optimization_config.clone();
+        *run.options_mut()? = search.optimization_config.clone();
         run.timestamp = search.timestamp.clone();
         run.number = search.number;
         run.search = None;
@@ -1191,12 +1191,10 @@ impl App {
             search: None,
             timestamp: spline_airfoil_designer::project::now_iso(),
             spline_config: config.clone(),
-            optimization_config: opt.clone(),
+            origin: Origin::Fit { options: opt.clone(), history },
             cut,
             result: fit,
-            loss_history: history,
             transform: None,
-            mix: None,
         };
         let existing = file.runs.iter().position(|r| r.same_fit(&run));
         if let Some(i) = existing.filter(|&i| run.result.cancelled && !file.runs[i].result.cancelled) {
@@ -1235,9 +1233,9 @@ impl App {
     }
 
     /// Why `row` has no settings to load or to compare with: the run it
-    /// shows is a mix, which was made of other fits and not fitted. The
-    /// settings stored with it ([`spline_airfoil_designer::mixing::mix_config`])
-    /// describe its curve, with defaults for all that only a fit uses.
+    /// shows is a mix, which was made of other fits and not fitted: it has
+    /// no settings of an optimizer, and its spline settings
+    /// ([`spline_airfoil_designer::mixing::mix_config`]) describe its curve.
     /// None for a run that was fitted, a search and a row without a run.
     pub(crate) fn mix_without_settings(&self, row: Row) -> Option<String> {
         let run = self.run_of_row(row).filter(|r| r.is_mix())?;
@@ -1639,7 +1637,7 @@ impl App {
                     let o = &search.optimization_config;
                     o.tolerance.filter(|_| y == o.tolerance_metric.name())
                 }
-                None => run.optimization_config.tolerance.filter(|_| y == ToleranceMetric::MaxDeviation.name()),
+                None => run.options()?.tolerance.filter(|_| y == ToleranceMetric::MaxDeviation.name()),
             }
         };
         let tolerances: BTreeSet<u64> = xy.iter().map(|(number, _)| tolerance_of(*number).map_or(u64::MAX, f64::to_bits)).collect();

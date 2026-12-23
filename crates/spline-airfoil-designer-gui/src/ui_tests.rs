@@ -335,7 +335,7 @@ fn light_theme_and_dialogs() {
         assert_eq!((search.number, search.optimization_config.tolerance), (1, Some(2e-6)));
         let runs = app.projects.runs();
         assert!(runs.iter().all(|r| r.search == Some(search.number)));
-        assert!(runs.iter().all(|r| r.optimization_config.tolerance.is_none()));
+        assert!(runs.iter().all(|r| r.options().unwrap().tolerance.is_none()));
         let counts: Vec<usize> = runs.iter().map(|r| r.spline_config.num_control_points).collect();
         assert!(runs.iter().all(|r| r.result.section_counts() == vec![r.spline_config.num_control_points; 2]), "{counts:?}");
         assert!(counts.windows(2).all(|w| w[1] == w[0] + 1), "one more a fit: {counts:?}");
@@ -343,8 +343,8 @@ fn light_theme_and_dialogs() {
         assert_eq!(result.result.section_counts(), app.fit().unwrap().section_counts());
         assert_eq!(search.outcome.control_points, result.spline_config.num_control_points);
         // Each run keeps only its own evaluations.
-        assert!(runs.iter().all(|r| !r.loss_history.is_empty()));
-        let own: usize = runs.iter().map(|r| r.loss_history.len()).sum();
+        assert!(runs.iter().all(|r| !r.history().is_empty()));
+        let own: usize = runs.iter().map(|r| r.history().len()).sum();
         assert_eq!(own, search.outcome.evaluations);
         // In the table the search is one row, closed, in its airfoil's
         // folder.
@@ -1371,7 +1371,7 @@ fn a_sweep_ends_on_its_best_run() {
     let shown = app.shown().expect("a run is shown");
     assert_eq!(shown.number, runs[0].number, "the best run, not the last step");
     assert_eq!(app.fit(), Some(&shown.result));
-    assert_eq!(shown.optimization_config.smoothing_weight, 5e-12);
+    assert_eq!(shown.options().unwrap().smoothing_weight, 5e-12);
 }
 
 /// A sweep fits only settings that a fit and the project file take: a
@@ -8019,7 +8019,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
         let mut all = ids.clone();
         all.sort();
         assert_eq!(of, all, "a run of each");
-        assert!(app.projects.runs().iter().all(|r| !r.loss_history.is_empty() && r.result.report.is_some() && r.cut.is_some()));
+        assert!(app.projects.runs().iter().all(|r| !r.history().is_empty() && r.result.report.is_some() && r.cut.is_some()));
         // The airfoil on screen stays, with its new run.
         assert_eq!(app.projects.current, Some(ids[2]));
         let shown = app.shown().unwrap();
@@ -10802,7 +10802,7 @@ fn a_sections_sweep_from_one_keeps_the_junction_controls() {
     h.state_mut().on_fit();
     finish(&mut h);
     let two = h.state().projects.runs().iter().find(|r| r.spline_config.num_sections == 2).expect("the step of two sections");
-    assert!(two.optimization_config.optimize_le_position);
+    assert!(two.options().unwrap().optimize_le_position);
 }
 
 /// Up, Down and the wheel step from the number just typed, as a click on
@@ -13578,7 +13578,7 @@ pub(crate) fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
             change(&mut run);
             file.runs.push(std::sync::Arc::new(run));
         };
-        add(&|r| r.optimization_config.tolerance = Some(1e-9));
+        add(&|r| r.options_mut().unwrap().tolerance = Some(1e-9));
         add(&|r| r.result.cancelled = true);
         add(&|r| r.result.converged = false);
         app.projects.touch();
@@ -14289,7 +14289,7 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
             airfoil: id,
             timestamp: run.timestamp.clone(),
             spline_config: run.spline_config.clone(),
-            optimization_config: run.optimization_config.clone(),
+            optimization_config: run.options().unwrap().clone(),
             cut: run.cut.clone(),
             outcome: spline_airfoil_designer::project::SearchOutcomeStored { control_points: 10, max_deviation: 1e-4, deviation: None, met: true, cancelled: false, fits: 2, evaluations: 9, seconds: 0.1, message: String::new() },
             ended_on,
@@ -20008,7 +20008,7 @@ fn assert_sheet_shows_run(h: &Harness<'static, App>, number: u32) {
     let fit = app.fit().expect("a curve drawn");
     let of = |f: &spline_airfoil_designer::models::FitResult| (f.degree, f.section_counts(), f.cancelled, f.num_evaluations);
     assert_eq!(of(fit), of(&run.result), "the curve drawn is run {number}'s");
-    assert_eq!(app.loss().len(), run.loss_history.len(), "the convergence chart is run {number}'s");
+    assert_eq!(app.loss().len(), run.history().len(), "the convergence chart is run {number}'s");
 }
 
 /// A fit of a finished run's settings, cancelled on the way, is not kept:
@@ -20479,7 +20479,7 @@ fn a_direct_lsq_fit_is_reported_and_named_by_what_it_used() {
     finish(&mut h);
     let smoothing = |h: &mut Harness<'static, App>| h.state_mut().report_facts("Curve").unwrap().into_iter().find(|(l, _)| l == "Smoothing").map(|(_, v)| v);
     let name = |h: &Harness<'static, App>| spline_airfoil_designer::naming::run_output_name("naca2412", h.state().shown().unwrap());
-    assert_eq!(h.state().shown().unwrap().optimization_config.knot_placement, KnotPlacement::Free, "the run keeps its settings as set");
+    assert_eq!(h.state().shown().unwrap().options().unwrap().knot_placement, KnotPlacement::Free, "the run keeps its settings as set");
     assert_eq!(name(&h), "naca2412.deg5.n10.s2.C3.corners.lsq.centripetal.knots-uniform.spline.dat");
     assert_eq!(smoothing(&mut h), None);
     h.state_mut().settings.optimizer = OptimizerType::VarPro;
@@ -20710,7 +20710,7 @@ fn whether_one_sections_junctions_are_fitted_makes_no_second_run() {
     h.state_mut().on_fit();
     finish(&mut h);
     let runs = |h: &Harness<'static, App>| {
-        h.state().projects.runs().iter().map(|r| (r.number, r.spline_config.num_sections, r.optimization_config.optimize_le_position)).collect::<Vec<_>>()
+        h.state().projects.runs().iter().map(|r| (r.number, r.spline_config.num_sections, r.options().unwrap().optimize_le_position)).collect::<Vec<_>>()
     };
     assert_eq!(runs(&h), [(1, 1, true), (2, 2, true)], "the one-section step has the junction positions of the sweep's start");
     h.state_mut().load_settings(Row::Run(1));
@@ -23646,7 +23646,7 @@ fn the_verdict_has_the_lamp_the_log_gives_the_run() {
     };
     let verdict = change(&mut h, &|run| {
         run.result.converged = false;
-        run.optimization_config.tolerance = Some(1.0);
+        run.options_mut().unwrap().tolerance = Some(1.0);
         run.result.report.as_mut().unwrap().tolerance = Some(1.0);
     });
     assert_eq!((verdict.lamp, log(&h, own)), (Some(crate::theme::Glyph::LampNotConverged), Some(crate::theme::Glyph::LampNotConverged)));
@@ -23696,7 +23696,7 @@ fn a_notice_offers_a_tolerance_the_fit_meets() {
         let shown = h.state().shown_run().unwrap();
         let file = h.state_mut().projects.file.as_mut().unwrap();
         let run = std::sync::Arc::make_mut(file.runs.iter_mut().find(|r| r.number == shown).unwrap());
-        run.optimization_config.tolerance = Some(1e-9);
+        run.options_mut().unwrap().tolerance = Some(1e-9);
         let report = run.result.report.as_mut().unwrap();
         (report.tolerance, report.max_deviation, report.run_back) = (Some(1e-9), reached, Some(back.map(|back| (5, back))));
         let report = report.clone();
@@ -23892,7 +23892,7 @@ fn the_chart_joins_the_runs_that_differ_only_along_x() {
 
     // The optimizers have settings of their own, so they are not alike.
     let (mut h, _) = naca_airfoils(&["2412"]);
-    let direct = |r: &mut Run| r.optimization_config.optimizer = spline_airfoil_designer::models::OptimizerType::DirectLsq;
+    let direct = |r: &mut Run| r.options_mut().unwrap().optimizer = spline_airfoil_designer::models::OptimizerType::DirectLsq;
     changed_runs(&mut h, &[&|_| {}, &direct]);
     assert!(along(&mut h, "Optimizer").is_empty());
 

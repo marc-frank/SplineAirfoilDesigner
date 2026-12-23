@@ -33,7 +33,7 @@ impl Held {
 /// them since and what they are aligned to make no difference.
 fn same_run(a: &Run, b: &Run) -> bool {
     a.airfoil == b.airfoil
-        && a.mix == b.mix
+        && a.sources() == b.sources()
         && a.cut == b.cut
         && a.result.degree == b.result.degree
         && a.result.section_control_points == b.result.section_control_points
@@ -186,7 +186,7 @@ impl StoreStep {
             }
         }
         if to.run.is_none() && self.kind() != StoreKind::Deleted {
-            let names = |r: &&Arc<Run>| r.mix.iter().flatten().any(|s| s.run == Some(self.number));
+            let names = |r: &&Arc<Run>| r.sources().unwrap_or_default().iter().any(|s| s.run == Some(self.number));
             if let Some(mix) = project.runs.iter().find(names) {
                 let name = project.airfoil(mix.airfoil).map_or("", |a| a.outline.display_name());
                 return Some(crate::i18n::tf("core-mix-step-source", &[run, ("airfoil", name.into())]));

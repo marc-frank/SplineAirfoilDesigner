@@ -8,7 +8,7 @@ use crate::analysis::{jump_text, largest, FairnessReport, JunctionReport, Report
 use crate::bspline_varpro::KnotPlacement;
 use crate::formatting::{format_duration, number};
 use crate::geometry::Side;
-use crate::models::{OptimizerType, Parameterization};
+use crate::models::{OptimizationConfig, OptimizerType, Parameterization};
 use crate::project::{AlignTo, Run};
 use crate::Vec2;
 
@@ -144,7 +144,17 @@ fn deviates(r: &Run) -> bool {
 
 /// A fit of VarPro LM.
 fn varpro(r: &Run) -> bool {
-    r.optimization_config.optimizer == OptimizerType::VarPro && solved(r)
+    r.options().is_some_and(|o| o.optimizer == OptimizerType::VarPro)
+}
+
+/// A fit of VarPro LM to a tolerance.
+fn to_tolerance(r: &Run) -> bool {
+    varpro(r) && r.options().is_some_and(|o| o.tolerance.is_some())
+}
+
+/// The cell of a setting of the optimizer; a mix has none.
+fn setting(r: &Run, of: fn(&OptimizationConfig) -> Cell) -> Cell {
+    r.options().map_or(Cell::Empty, of)
 }
 
 fn always(_: &Run) -> bool {
@@ -264,7 +274,7 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(crate::i18n::t(if r.optimization_config.tolerance.is_some() { "core-cell-goal-tolerance" } else { "core-cell-goal-fixed" })),
+        value: |r, _| setting(r, |o| Cell::Text(crate::i18n::t(if o.tolerance.is_some() { "core-cell-goal-tolerance" } else { "core-cell-goal-fixed" }))),
         applies: varpro,
     },
     Column {
@@ -273,8 +283,8 @@ pub const COLUMNS: [Column; 36] = [
         log: true,
         format: Format::Spec(".3g"),
         kind: Kind::Real,
-        value: |r, _| opt_float(r.optimization_config.tolerance),
-        applies: |r| varpro(r) && r.optimization_config.tolerance.is_some(),
+        value: |r, _| setting(r, |o| opt_float(o.tolerance)),
+        applies: to_tolerance,
     },
     Column {
         name: "Target",
@@ -282,8 +292,8 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(r.optimization_config.tolerance_metric.label().into()),
-        applies: |r| varpro(r) && r.optimization_config.tolerance.is_some(),
+        value: |r, _| setting(r, |o| Cell::Text(o.tolerance_metric.label().into())),
+        applies: to_tolerance,
     },
     Column {
         name: "Knots",
@@ -292,10 +302,12 @@ pub const COLUMNS: [Column; 36] = [
         format: Format::Plain,
         kind: Kind::Text,
         value: |r, _| {
-            Cell::Text(crate::i18n::t(match r.optimization_config.knot_placement {
-                KnotPlacement::Uniform => "core-cell-knots-uniform",
-                KnotPlacement::Free => "core-cell-knots-free",
-            }))
+            setting(r, |o| {
+                Cell::Text(crate::i18n::t(match o.knot_placement {
+                    KnotPlacement::Uniform => "core-cell-knots-uniform",
+                    KnotPlacement::Free => "core-cell-knots-free",
+                }))
+            })
         },
         applies: varpro,
     },
@@ -305,8 +317,8 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Spec(".3g"),
         kind: Kind::Real,
-        value: |r, _| Cell::Float(r.optimization_config.min_knot_gap),
-        applies: |r| varpro(r) && r.optimization_config.knot_placement == KnotPlacement::Free,
+        value: |r, _| setting(r, |o| Cell::Float(o.min_knot_gap)),
+        applies: |r| varpro(r) && r.options().is_some_and(|o| o.knot_placement == KnotPlacement::Free),
     },
     Column {
         name: "Parameterization",
@@ -315,12 +327,14 @@ pub const COLUMNS: [Column; 36] = [
         format: Format::Plain,
         kind: Kind::Text,
         value: |r, _| {
-            Cell::Text(crate::i18n::t(match r.optimization_config.parameterization {
-                Parameterization::Centripetal => "core-cell-centripetal",
-                Parameterization::ArcLength => "core-cell-arc-length",
-            }))
+            setting(r, |o| {
+                Cell::Text(crate::i18n::t(match o.parameterization {
+                    Parameterization::Centripetal => "core-cell-centripetal",
+                    Parameterization::ArcLength => "core-cell-arc-length",
+                }))
+            })
         },
-        applies: |r| r.optimization_config.optimizer == OptimizerType::DirectLsq,
+        applies: |r| r.options().is_some_and(|o| o.optimizer == OptimizerType::DirectLsq),
     },
     Column {
         name: "Degree",
@@ -355,7 +369,10 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(crate::optimize::continuity_set(&r.spline_config, &r.optimization_config)),
+        value: |r, _| {
+            let config = &r.spline_config;
+            Cell::Text(r.options().map_or_else(|| config.continuity_set(), |o| crate::optimize::continuity_set(config, o)))
+        },
         applies: junctions,
     },
     Column {
@@ -392,7 +409,7 @@ Per junction of a run that had one says so",
         log: true,
         format: Format::Spec(".3g"),
         kind: Kind::Real,
-        value: |r, _| Cell::Float(r.optimization_config.smoothing_weight),
+        value: |r, _| setting(r, |o| Cell::Float(o.smoothing_weight)),
         applies: varpro,
     },
     Column {
@@ -401,7 +418,7 @@ Per junction of a run that had one says so",
         log: false,
         format: Format::Plain,
         kind: Kind::YesNo,
-        value: |r, _| Cell::Bool(r.optimization_config.optimize_le_position),
+        value: |r, _| setting(r, |o| Cell::Bool(o.optimize_le_position)),
         applies: |r| solved(r) && junctions(r),
     },
     Column {
@@ -769,7 +786,7 @@ mod tests {
         ];
         for (optimizer, geometric, listed, label) in cases {
             let mut run = (**run).clone();
-            run.optimization_config.optimizer = optimizer;
+            run.options_mut().unwrap().optimizer = optimizer;
             run.spline_config.continuity = Junction { order: 3, geometric };
             run.spline_config.junction_continuity = listed.to_vec();
             assert_eq!(column.cell(&run, Of::airfoil(None)), Cell::Text(label.into()), "{optimizer:?} {geometric} {listed:?}");
@@ -784,7 +801,8 @@ mod tests {
     fn a_mix_has_no_solver_values_and_no_deviation() {
         let project = crate::project::v3::project_of(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap();
         let mix = project.runs.iter().find(|r| r.is_mix()).expect("a stored mix");
-        let fit = Run { mix: None, ..(**mix).clone() };
+        let origin = crate::project::Origin::Fit { options: crate::mixing::mix_options(&mix.result), history: vec![] };
+        let fit = Run { origin, ..(**mix).clone() };
         let of = Of::airfoil(project.airfoil(mix.airfoil));
         let solver = ["Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
         let measured = ["Max deviation", "RMS deviation", "Worst point", "Runs back"];

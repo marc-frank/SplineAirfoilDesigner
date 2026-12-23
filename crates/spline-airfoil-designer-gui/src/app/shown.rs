@@ -261,14 +261,14 @@ impl App {
     /// after the other.
     pub(crate) fn history_of(&self, run: &Run) -> Vec<Record> {
         let Some((Some(search), _)) = self.reported_run() else {
-            return run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect();
+            return run.history().iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect();
         };
         let mut joined: Vec<Record> = Vec::new();
         let mut seconds = 0.0;
         // Each counted and timed from its own start.
         for fit in self.fits_of_search(search) {
             let at = joined.len();
-            joined.extend(fit.loss_history.iter().enumerate().map(|(i, r)| (at + i + 1, seconds + r.elapsed_seconds, r.error)));
+            joined.extend(fit.history().iter().enumerate().map(|(i, r)| (at + i + 1, seconds + r.elapsed_seconds, r.error)));
             seconds += fit.result.elapsed_seconds;
         }
         joined

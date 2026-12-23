@@ -33,12 +33,13 @@ use serde_json::error::Category;
 
 use super::import::Import;
 use super::legacy::{skip_space, value_end};
-use super::model::{AirfoilKey, AlignTo, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
+use super::model::{AirfoilKey, AlignTo, LoadedProject, MixSource, Origin, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
 use super::places::{self, Nth};
 use super::{now_iso, platform};
 use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{Chord, Cut, Outline, Place, Seam};
+use crate::mixing::mix_options;
 use crate::models::{
     FitResult, IterationRecord, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric,
 };
@@ -1008,16 +1009,9 @@ fn forget_gone_sources(project: &mut ProjectFile) {
     let held = |runs: &[Arc<Run>], n: u32| runs.binary_search_by_key(&n, |r| r.number).is_ok();
     for i in 0..project.runs.len() {
         let gone = |s: &MixSource| s.run.is_some_and(|n| !held(&project.runs, n));
-        if !project.runs[i].mix.as_deref().is_some_and(|m| m.iter().any(gone)) {
-            continue;
-        }
-        let sources: Vec<MixSource> = project.runs[i]
-            .mix
-            .iter()
-            .flatten()
-            .map(|s| MixSource { run: s.run.filter(|&n| held(&project.runs, n)), ..s.clone() })
-            .collect();
-        Arc::make_mut(&mut project.runs[i]).mix = Some(sources);
+        let Some(sources) = project.runs[i].sources().filter(|m| m.iter().any(gone)) else { continue };
+        let sources = sources.iter().map(|s| MixSource { run: s.run.filter(|&n| held(&project.runs, n)), ..s.clone() }).collect();
+        Arc::make_mut(&mut project.runs[i]).origin = Origin::Mix(sources);
     }
 }
 
@@ -1369,8 +1363,9 @@ fn history_of(h: HistoryDto) -> Said<Vec<IterationRecord>> {
 }
 
 /// A report of the file on `result`, a curve of an outline of `points`
-/// points, with what it echoes of the fit filled in as fitting fills it.
-fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline, options: &OptimizationConfig) -> Said<Report> {
+/// points, with what it echoes of the fit filled in as fitting fills it:
+/// measured against the tolerance given, with what it limits.
+fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline, (tolerance, metric): (Option<f64>, ToleranceMetric)) -> Said<Report> {
     let sections = result.section_control_points.len();
     let has = r.section_max_deviation.0.len();
     if has != sections {
@@ -1459,7 +1454,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
         }),
         shape_measured,
     };
-    report.echo(result, Some(outline.precision), outline.chord_frame().length, options.tolerance, options.tolerance_metric);
+    report.echo(result, Some(outline.precision), outline.chord_frame().length, tolerance, metric);
     Ok(report)
 }
 
@@ -1505,36 +1500,41 @@ fn check_mix(sources: &[MixSource], number: u32) -> Said {
     Ok(())
 }
 
-/// A run of its own of the file on `airfoil`, checked.
+/// A run of its own of the file on `airfoil`, checked. The solver's
+/// settings and the history the file gives a mix are checked as every
+/// run's and not kept: they say nothing of it ([`Origin::Mix`]).
 fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Checked<Run> {
     let number = dto.number.0;
     numbers.run(number)?;
     let points = airfoil.outline.coordinates.len();
-    let (spline_config, optimization_config) = settings_of(dto.settings, points).map_err(Wrong::of("settings"))?;
+    let (spline_config, options) = settings_of(dto.settings, points).map_err(Wrong::of("settings"))?;
     let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(Wrong::of("cut"))?;
-    let mut result = result_of(dto.curve, dto.outcome);
+    let result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let transform = dto.transform.map(transform_of).transpose().map_err(Wrong::of("transform"))?;
     let mix = dto.mix.map(|m| mix_of(m, number)).transpose().map_err(Wrong::of("mix"))?;
-    let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
-    result.report = dto
-        .report
-        .map(|r| report_of(r, &result, points, &airfoil.outline, &optimization_config))
-        .transpose()
-        .map_err(Wrong::of("report"))?;
-    Ok(Run {
+    let history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
+    let origin = match mix {
+        None => Origin::Fit { options, history },
+        Some(sources) => Origin::Mix(sources),
+    };
+    let mut run = Run {
         number,
         airfoil: airfoil.key,
         search: None,
         timestamp: dto.date,
         spline_config,
-        optimization_config,
+        origin,
         cut,
         result,
-        loss_history,
         transform,
-        mix,
-    })
+    };
+    run.result.report = dto
+        .report
+        .map(|r| report_of(r, &run.result, points, &airfoil.outline, run.tolerance_in(None)))
+        .transpose()
+        .map_err(Wrong::of("report"))?;
+    Ok(run)
 }
 
 /// A fit of the file of `search`, checked: with the search's cut, which
@@ -1551,13 +1551,13 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
     }
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, own.as_ref().map(|s| s.0.degree), sections_of(search.cut.as_ref())).map_err(Wrong::of("curve"))?;
-    let (spline_config, optimization_config) = own.unwrap_or_else(|| search.derived_fit_settings(&result));
+    let (spline_config, options) = own.unwrap_or_else(|| search.derived_fit_settings(&result));
     let transform = dto.transform.map(transform_of).transpose().map_err(Wrong::of("transform"))?;
-    let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
+    let history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     // Measured with its search's tolerance, as a search measures its fits.
     result.report = dto
         .report
-        .map(|r| report_of(r, &result, points, &airfoil.outline, &search.optimization_config))
+        .map(|r| report_of(r, &result, points, &airfoil.outline, (search.optimization_config.tolerance, search.optimization_config.tolerance_metric)))
         .transpose()
         .map_err(Wrong::of("report"))?;
     Ok(Run {
@@ -1566,12 +1566,10 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
         search: Some(search.number),
         timestamp: search.timestamp.clone(),
         spline_config,
-        optimization_config,
+        origin: Origin::Fit { options, history },
         cut: search.cut.clone(),
         result,
-        loss_history,
         transform,
-        mix: None,
     })
 }
 
@@ -2561,7 +2559,7 @@ struct MixSourceView<'a> {
 /// a run of a number `held` does not hold (sorted) is left out, as the
 /// reader would forget it ([`forget_gone_sources`]).
 fn mix_view<'a>(run: &'a Run, held: &[u32]) -> Checked<Option<Vec<MixSourceView<'a>>>> {
-    let Some(sources) = &run.mix else { return Ok(None) };
+    let Some(sources) = run.sources() else { return Ok(None) };
     check_mix(sources, run.number).map_err(Wrong::of("mix"))?;
     let view = |s: &'a MixSource| MixSourceView {
         run: s.run.filter(|n| held.binary_search(n).is_ok()),
@@ -2768,11 +2766,13 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
 type Parts<'a> = (CurveView<'a>, OutcomeView<'a>, Option<HistoryView<'a>>, Option<ReportView<'a>>);
 
 /// The settings of a run of its own, and its parts, on an outline of these
-/// points, checked as the reader checks them and viewed.
+/// points, checked as the reader checks them and viewed. The format gives
+/// every run the settings of a solver: a mix's are [`mix_options`].
 fn run_parts<'a>(run: &'a Run, points: &[Vec2]) -> Checked<(SettingsView, Parts<'a>)> {
-    let (config, options) = (&run.spline_config, &run.optimization_config);
-    check_settings(config, options, points.len()).map_err(Wrong::of("settings"))?;
-    let settings = settings_view(config, options).map_err(Wrong::of("settings"))?;
+    let config = &run.spline_config;
+    let options = run.options().map_or_else(|| Cow::Owned(mix_options(&run.result)), Cow::Borrowed);
+    check_settings(config, &options, points.len()).map_err(Wrong::of("settings"))?;
+    let settings = settings_view(config, &options).map_err(Wrong::of("settings"))?;
     if let Some(cut) = &run.cut {
         check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
     }
@@ -2780,9 +2780,12 @@ fn run_parts<'a>(run: &'a Run, points: &[Vec2]) -> Checked<(SettingsView, Parts<
 }
 
 /// The settings of a fit of `search`, where they are not those the search
-/// gives it, and its parts, as [`run_parts`].
+/// gives it, and its parts, as [`run_parts`]. A mix is a run of its own,
+/// never a fit of a search.
 fn search_fit_parts<'a>(search: &Search, fit: &'a Run, points: &[Vec2]) -> Checked<(Option<SettingsView>, Parts<'a>)> {
-    let (config, options) = (&fit.spline_config, &fit.optimization_config);
+    let (config, Some(options)) = (&fit.spline_config, fit.options()) else {
+        return Err(Wrong::new("mix", crate::i18n::t("core-check-mix-of-fit")));
+    };
     let derived = search.derived_fit_settings(&fit.result);
     let own = !same_settings((config, options), (&derived.0, &derived.1));
     let settings = match own {
@@ -2851,7 +2854,7 @@ fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>,
     check_curve(&run.result, settings_degree, sections).map_err(Wrong::of("curve"))?;
     let curve = curve_view(&run.result).map_err(Wrong::of("curve"))?;
     let outcome = outcome_view(&run.result).map_err(Wrong::of("outcome"))?;
-    let history = history_view(&run.loss_history).map_err(Wrong::of("history"))?;
+    let history = history_view(run.history()).map_err(Wrong::of("history"))?;
     let report = match &run.result.report {
         None => None,
         Some(report) => {
@@ -2941,7 +2944,7 @@ fn weight_of(run: &Run) -> u64 {
         let fairness = report.fairness.as_ref().map_or(0, |f| 5 + 6 * f.junctions.len());
         2 + report.section_max_deviation.len() + fairness + 4 * usize::from(report.shape.is_some())
     });
-    (2 * points + knots + 2 * run.loss_history.len() + report + 6 + 8) as u64
+    (2 * points + knots + 2 * run.history().len() + report + 6 + 8) as u64
 }
 
 /// The weight of a search with its fits: its settings' and outcome's
@@ -3242,10 +3245,6 @@ impl<S: Sink> ProjectWriter<S> {
         check_below(fit.number, self.head.next_run, "next_run")?;
         let (settings, (curve, outcome, history, report)) = search_fit_parts(search, fit, points)?;
         let transform = transform_view(fit)?;
-        // A mix is a run of its own; a fit of a search has none to write.
-        if fit.mix.is_some() {
-            return Err(Wrong::new("mix", crate::i18n::t("core-check-mix-of-fit")));
-        }
         Ok(FitView { number: fit.number, settings, curve, transform, outcome, history, report })
     }
 }

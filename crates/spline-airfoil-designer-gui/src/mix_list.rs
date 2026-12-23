@@ -203,7 +203,7 @@ impl Look<MixRow> for MixLook<'_> {
 
     fn items(&self, i: usize) -> Vec<String> {
         match self.order[i].number() {
-            Some(number) => self.projects.run_arc(number).and_then(|r| r.mix.as_deref()).map(composition).unwrap_or_default(),
+            Some(number) => self.projects.run_arc(number).and_then(|r| r.sources()).map(composition).unwrap_or_default(),
             None => self.draft.to_vec(),
         }
     }
@@ -239,7 +239,7 @@ impl App {
             let shape = Shape::of_run(&run);
             let of = || (Cell::Int(i64::from(*number)), number.to_string());
             self.mix_view.cells.of(*number, Made { run: &run, name }, || {
-                cells_of(of(), name, shape.as_ref(), &composition(run.mix.as_deref().unwrap_or_default()).join(", "))
+                cells_of(of(), name, shape.as_ref(), &composition(run.sources().unwrap_or_default()).join(", "))
             });
         }
         let numbers: BTreeSet<u32> = stored.iter().map(|m| m.0).collect();

@@ -19,7 +19,8 @@ use std::sync::Arc;
 
 use super::{now_iso, platform};
 use crate::geometry::{AirfoilData, Chord, Cut, Outline};
-use crate::models::{same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig};
+use crate::mixing::mix_options;
+use crate::models::{same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig, ToleranceMetric};
 use crate::optimize::fitted_junctions;
 use crate::{Error, Result};
 
@@ -108,7 +109,25 @@ impl Aligned {
     }
 }
 
-/// A fit: a run of its own, or a fit of a tolerance search.
+/// How a run got its curve.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Origin {
+    /// An optimizer fitted it to its airfoil's points.
+    Fit {
+        /// The settings as they were set.
+        options: OptimizationConfig,
+        history: Vec<IterationRecord>,
+    },
+    /// It is a mix of other airfoils' fits ([`crate::mixing`]): the exact
+    /// mix, which no optimizer fitted, so it has no settings of one and no
+    /// history. What it was mixed of, a source a fit, by its number where
+    /// known, with its airfoil's name, its weight and its lock, so that the
+    /// mix can be adjusted later ([`crate::mixing::resolve_sources`]).
+    Mix(Vec<MixSource>),
+}
+
+/// A curve of an airfoil of the project: a run of its own, fitted or mixed
+/// ([`Origin`]), or a fit of a tolerance search.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     /// Its id: unique among the runs and fits of the project, never given
@@ -120,16 +139,16 @@ pub struct Run {
     /// A fit's is its search's.
     pub timestamp: String,
     /// The settings as they were set, not as fitted: the continuity of
-    /// each junction is [`Run::fitted_continuity`].
+    /// each junction is [`Run::fitted_continuity`]. Of a mix, what its
+    /// curve is ([`crate::mixing::mix_config`]).
     pub spline_config: SplineConfig,
-    pub optimization_config: OptimizationConfig,
+    pub origin: Origin,
     /// The cut of the outline it was fitted on; None where an older file
     /// does not tell. A fit's is its search's.
     pub cut: Option<Cut>,
     /// The curve as fitted, in the units and place of the airfoil's
     /// points, whatever its transform.
     pub result: FitResult,
-    pub loss_history: Vec<IterationRecord>,
     /// What the run is aligned to ([`ProjectFile::align`]): the chord of
     /// the airfoil's points, or of its own curve ([`Self::curve_chord`]),
     /// in the units of the airfoil's points, on which the run is shown and
@@ -140,13 +159,6 @@ pub struct Run {
     /// stay as they are, so clearing it reverts the run exactly. None:
     /// shown as fitted.
     pub transform: Option<Transform>,
-    /// Of a run that is a mix of other airfoils' fits
-    /// ([`crate::mixing`]): what it was mixed of, a source a fit, by its
-    /// number where known, with its airfoil's name, its weight and its
-    /// lock, so that the mix can be adjusted later
-    /// ([`crate::mixing::resolve_sources`]). Its curve is the exact mix,
-    /// which no optimizer fitted. None: a fit.
-    pub mix: Option<Vec<MixSource>>,
 }
 
 /// A fit a mix was made of: the run by its number, its airfoil's name,
@@ -183,14 +195,10 @@ impl MixSource {
     }
 }
 
-/// Whether two runs' mixes are the same: both none, or the same sources
-/// ([`MixSource::same_source`]) in the same order.
-fn same_mix(a: Option<&[MixSource]>, b: Option<&[MixSource]>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b).all(|(s, t)| s.same_source(t)),
-        _ => false,
-    }
+/// Whether two mixes are of the same sources ([`MixSource::same_source`])
+/// in the same order.
+fn same_mix(a: &[MixSource], b: &[MixSource]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(s, t)| s.same_source(t))
 }
 
 /// How a tolerance search ended, as it measured it.
@@ -510,9 +518,9 @@ impl ProjectFile {
         let Some(run) = self.run(number) else {
             return Some(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())]));
         };
-        if !run.is_mix() || run.search.is_some() {
+        let Some(stored) = run.sources().filter(|_| run.search.is_none()) else {
             return Some(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())]));
-        }
+        };
         let Some(airfoil) = self.airfoil(run.airfoil) else {
             return Some(crate::i18n::clause(&crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])));
         };
@@ -521,7 +529,7 @@ impl ProjectFile {
         if others && other_points {
             return Some(crate::i18n::tf("core-mix-update-other-runs", &[("airfoil", airfoil.outline.display_name().into())]));
         }
-        let changed = other_points || !same_mix(run.mix.as_deref(), Some(sources));
+        let changed = other_points || !same_mix(stored, sources);
         if changed && sources.iter().filter_map(|s| s.run).any(|n| self.is_made_of(n, number)) {
             return Some(crate::i18n::t("core-mix-update-own-source"));
         }
@@ -537,7 +545,7 @@ impl ProjectFile {
                 return true;
             }
             if seen.insert(n) {
-                ahead.extend(self.run(n).and_then(|r| r.mix.as_deref()).unwrap_or_default().iter().filter_map(|s| s.run));
+                ahead.extend(self.run(n).and_then(Run::sources).unwrap_or_default().iter().filter_map(|s| s.run));
             }
         }
         false
@@ -551,7 +559,7 @@ impl ProjectFile {
     /// unchanged, where [`Self::mix_update_refusal`] gives a reason, and
     /// for a run that is no mix. Returns the airfoil's key.
     pub fn replace_mix(&mut self, number: u32, outline: Outline, run: Run) -> Result<AirfoilKey> {
-        let Some(sources) = run.mix.as_deref() else {
+        let Some(sources) = run.sources() else {
             return Err(Error::new(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())])));
         };
         if let Some(reason) = self.mix_update_refusal(number, &outline, sources) {
@@ -588,10 +596,10 @@ impl ProjectFile {
         })
     }
 
-    /// The settings a run was made with: of a fit of a search the search's,
-    /// whose tolerance its report is measured against.
-    pub fn options_of<'a>(&'a self, run: &'a Run) -> &'a OptimizationConfig {
-        run.search.and_then(|s| self.search(s)).map_or(&run.optimization_config, |s| &s.optimization_config)
+    /// The tolerance a run's report is measured against, and what it
+    /// limits: its search's of a fit of one, else its own. A mix has none.
+    pub fn tolerance_of(&self, run: &Run) -> (Option<f64>, ToleranceMetric) {
+        run.tolerance_in(run.search.and_then(|s| self.search(s)))
     }
 
     /// The airfoil a run fitted, cut as it was for the fit, whatever the
@@ -610,6 +618,51 @@ impl ProjectFile {
 }
 
 impl Run {
+    /// The settings its optimizer fitted it with; None of a mix.
+    pub fn options(&self) -> Option<&OptimizationConfig> {
+        match &self.origin {
+            Origin::Fit { options, .. } => Some(options),
+            Origin::Mix(_) => None,
+        }
+    }
+
+    /// What [`ProjectFile::tolerance_of`] gives this run, where its search
+    /// (None: a run of its own) is at hand.
+    pub(super) fn tolerance_in(&self, search: Option<&Search>) -> (Option<f64>, ToleranceMetric) {
+        let options = search.map(|s| &s.optimization_config).or(self.options());
+        options.map_or_else(Default::default, |o| (o.tolerance, o.tolerance_metric))
+    }
+
+    pub fn options_mut(&mut self) -> Option<&mut OptimizationConfig> {
+        match &mut self.origin {
+            Origin::Fit { options, .. } => Some(options),
+            Origin::Mix(_) => None,
+        }
+    }
+
+    /// The evaluations of its fit; none of a mix.
+    pub fn history(&self) -> &[IterationRecord] {
+        match &self.origin {
+            Origin::Fit { history, .. } => history,
+            Origin::Mix(_) => &[],
+        }
+    }
+
+    /// What it was mixed of; None of a fit.
+    pub fn sources(&self) -> Option<&[MixSource]> {
+        match &self.origin {
+            Origin::Fit { .. } => None,
+            Origin::Mix(sources) => Some(sources),
+        }
+    }
+
+    pub fn sources_mut(&mut self) -> Option<&mut Vec<MixSource>> {
+        match &mut self.origin {
+            Origin::Fit { .. } => None,
+            Origin::Mix(sources) => Some(sources),
+        }
+    }
+
     /// Its curve as it is shown, measured and exported: mapped by its
     /// transform ([`Self::transform`]) where it has one (its control
     /// points; knots, errors and report stay, a similarity keeping every
@@ -633,12 +686,14 @@ impl Run {
 
     /// The continuity of each junction of its curve, from the start of the
     /// outline on: what the fit gave it on its cut
-    /// ([`fitted_junctions`]), G0 (C0) at a corner. Of a run whose cut is
-    /// not known, what its settings give the junctions they place.
+    /// ([`fitted_junctions`]), or of a mix what its curve has there; G0 (C0)
+    /// at a corner. Of a run whose cut is not known, what its settings give
+    /// the junctions they place.
     pub fn fitted_continuity(&self) -> Vec<Junction> {
-        match &self.cut {
-            Some(cut) => fitted_junctions(&self.spline_config, &self.optimization_config, &cut.seams),
-            None => self.spline_config.junction_specs(),
+        match (&self.cut, self.options()) {
+            (Some(cut), Some(options)) => fitted_junctions(&self.spline_config, options, &cut.seams),
+            (Some(cut), None) => self.spline_config.seam_specs(&cut.seams),
+            (None, _) => self.spline_config.junction_specs(),
         }
     }
 
@@ -658,18 +713,18 @@ impl Run {
         self.transform.map(|t| t.to)
     }
 
-    /// Whether it is a mix of other airfoils' fits ([`Self::mix`]).
+    /// Whether it is a mix of other airfoils' fits ([`Origin::Mix`]).
     pub fn is_mix(&self) -> bool {
-        self.mix.is_some()
+        matches!(self.origin, Origin::Mix(_))
     }
 
     /// How its curve was made, as the run table and its info name it: the
     /// optimizer's name, or of a mix, which no optimizer fitted, "Mix" in
     /// the active language.
     pub fn method_name(&self) -> &'static str {
-        match self.mix {
-            Some(_) => crate::i18n::s("core-method-mix"),
-            None => self.optimization_config.optimizer.display_name(),
+        match &self.origin {
+            Origin::Mix(_) => crate::i18n::s("core-method-mix"),
+            Origin::Fit { options, .. } => options.optimizer.display_name(),
         }
     }
 
@@ -678,18 +733,24 @@ impl Run {
     /// same airfoil and cut, with settings that fit the same ([`Fitted`]);
     /// with a tolerance, also with as many control points per section. A
     /// mix is the same as a mix of the same sources and weights only
-    /// ([`MixSource::same_source`]): a fit never takes a mix's place, nor a
-    /// mix a fit's.
+    /// ([`MixSource::same_source`]), by the settings the file says it has
+    /// ([`mix_options`]): a fit never takes a mix's place, nor a mix a
+    /// fit's.
     pub fn same_fit(&self, fit: &Run) -> bool {
-        self.search.is_none()
-            && fit.search.is_none()
-            && same_mix(self.mix.as_deref(), fit.mix.as_deref())
-            && same_fit(self.fitted(), fit.fitted())
-            && (self.optimization_config.tolerance.is_none() || self.result.section_counts() == fit.result.section_counts())
+        if self.search.is_some() || fit.search.is_some() {
+            return false;
+        }
+        match (&self.origin, &fit.origin) {
+            (Origin::Fit { options: a, .. }, Origin::Fit { options: b, .. }) => {
+                same_fit(self.fitted(a), fit.fitted(b)) && (a.tolerance.is_none() || self.result.section_counts() == fit.result.section_counts())
+            }
+            (Origin::Mix(a), Origin::Mix(b)) => same_mix(a, b) && same_fit(self.fitted(&mix_options(&self.result)), fit.fitted(&mix_options(&fit.result))),
+            _ => false,
+        }
     }
 
-    fn fitted(&self) -> Fitted<'_> {
-        Fitted { airfoil: self.airfoil, cut: self.cut.as_ref(), config: &self.spline_config, options: &self.optimization_config }
+    fn fitted<'a>(&'a self, options: &'a OptimizationConfig) -> Fitted<'a> {
+        Fitted { airfoil: self.airfoil, cut: self.cut.as_ref(), config: &self.spline_config, options }
     }
 }
 
@@ -747,7 +808,7 @@ pub(crate) mod tests {
     use super::*;
     use bspline_varpro::KnotPlacement;
     use crate::geometry::{Place, Seam};
-    use crate::models::{OptimizerType, Parameterization, ToleranceMetric};
+    use crate::models::{OptimizerType, Parameterization};
     use crate::Vec2;
 
     /// A NACA 0012 of 21 points, 11 a side.
@@ -786,13 +847,19 @@ pub(crate) mod tests {
             search: None,
             timestamp: "2026-12-07T10:13:02.114502+01:00".into(),
             spline_config: SplineConfig { degree: 3, num_control_points: 4, continuity: Junction::G3, ..SplineConfig::default() },
-            optimization_config: OptimizationConfig::default(),
+            origin: Origin::Fit {
+                options: OptimizationConfig::default(),
+                history: vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.01 }],
+            },
             cut: Some(Cut::on_points(vec![5], vec![Seam { corner: false, layout: Some(0) }])),
             result: curve(),
-            loss_history: vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.01 }],
             transform: None,
-            mix: None,
         }
+    }
+
+    /// The settings of a fit.
+    fn options(run: &mut Run) -> &mut OptimizationConfig {
+        run.options_mut().expect("a fit")
     }
 
     /// A search of a tolerance on the same cut.
@@ -827,19 +894,17 @@ pub(crate) mod tests {
     /// A search's fit: of its airfoil, date and cut, with the settings it
     /// gives the curve.
     pub(crate) fn fit_of(s: &Search, number: u32, result: FitResult) -> Run {
-        let (spline_config, optimization_config) = s.derived_fit_settings(&result);
+        let (spline_config, options) = s.derived_fit_settings(&result);
         Run {
             number,
             airfoil: s.airfoil,
             search: Some(s.number),
             timestamp: s.timestamp.clone(),
             spline_config,
-            optimization_config,
+            origin: Origin::Fit { options, history: vec![] },
             cut: s.cut.clone(),
             result,
-            loss_history: vec![],
             transform: None,
-            mix: None,
         }
     }
 
@@ -935,7 +1000,7 @@ pub(crate) mod tests {
         assert_eq!(r.fitted_continuity(), [Junction::G3]);
         r.cut.as_mut().unwrap().seams[0].corner = true;
         assert_eq!(r.fitted_continuity(), [Junction::G0]);
-        r.optimization_config.optimizer = OptimizerType::DirectLsq;
+        options(&mut r).optimizer = OptimizerType::DirectLsq;
         assert_eq!(r.fitted_continuity(), [Junction::C0]);
         r.cut.as_mut().unwrap().seams[0].corner = false;
         r.spline_config.continuity = Junction::G2;
@@ -983,12 +1048,12 @@ pub(crate) mod tests {
         assert!(!same(&|b| b.cut = None));
         assert!(!same(&|b| b.cut.as_mut().unwrap().junctions = vec![Place::Point(4)]));
         assert!(!same(&|b| b.spline_config.num_control_points = 5));
-        assert!(!same(&|b| b.optimization_config.smoothing_weight = 0.0));
+        assert!(!same(&|b| options(b).smoothing_weight = 0.0));
         assert!(!same(&|b| b.search = Some(1)), "a fit of a search is replaced with its search");
         // Without free knots their gap, without a tolerance its metric and
         // Bezier, change nothing.
-        assert!(same(&|b| b.optimization_config.min_knot_gap = 0.3));
-        assert!(same(&|b| b.optimization_config.tolerance_metric = ToleranceMetric::RmsDeviation));
+        assert!(same(&|b| options(b).min_knot_gap = 0.3));
+        assert!(same(&|b| options(b).tolerance_metric = ToleranceMetric::RmsDeviation));
         assert!(same(&|b| b.spline_config.bezier = true));
         // At a corner, G3 and G2 are both G0.
         let mut corner = a.clone();
@@ -1007,33 +1072,33 @@ pub(crate) mod tests {
         // Nor whether the junction positions were to be fitted, which
         // count where the cut has a junction.
         let mut free = one.clone();
-        free.optimization_config.optimize_le_position = true;
+        options(&mut free).optimize_le_position = true;
         assert!(one.same_fit(&free));
-        assert!(!same(&|b| b.optimization_config.optimize_le_position = true));
+        assert!(!same(&|b| options(b).optimize_le_position = true));
         // Nor does a setting the optimizer does not read: VarPro LM's
         // parameterization, ...
-        assert!(same(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
+        assert!(same(&|b| options(b).parameterization = Parameterization::ArcLength));
         // ... Direct LSQ's smoothing weight, knots and type of continuity
         // (it joins with C of the order set, C0 on a corner); its
         // parameterization counts.
         let mut lsq = a.clone();
-        lsq.optimization_config.optimizer = OptimizerType::DirectLsq;
+        options(&mut lsq).optimizer = OptimizerType::DirectLsq;
         let same_lsq = |change: &dyn Fn(&mut Run)| {
             let mut b = Run { number: 2, ..lsq.clone() };
             change(&mut b);
             lsq.same_fit(&b)
         };
-        assert!(same_lsq(&|b| b.optimization_config.smoothing_weight = 0.0));
-        assert!(same_lsq(&|b| (b.optimization_config.knot_placement, b.optimization_config.min_knot_gap) = (KnotPlacement::Free, 0.3)));
+        assert!(same_lsq(&|b| options(b).smoothing_weight = 0.0));
+        assert!(same_lsq(&|b| (options(b).knot_placement, options(b).min_knot_gap) = (KnotPlacement::Free, 0.3)));
         assert!(same_lsq(&|b| b.spline_config.continuity = Junction::C3));
-        assert!(!same_lsq(&|b| b.optimization_config.parameterization = Parameterization::ArcLength));
+        assert!(!same_lsq(&|b| options(b).parameterization = Parameterization::ArcLength));
         assert!(!same_lsq(&|b| b.spline_config.continuity = Junction::G2));
         // With a tolerance: the metric counts, and so do the counts found.
         let mut t = a.clone();
-        t.optimization_config.tolerance = Some(1e-4);
+        options(&mut t).tolerance = Some(1e-4);
         let mut u = t.clone();
         assert!(t.same_fit(&u));
-        u.optimization_config.tolerance_metric = ToleranceMetric::RmsDeviation;
+        options(&mut u).tolerance_metric = ToleranceMetric::RmsDeviation;
         assert!(!t.same_fit(&u));
         let mut more = t.clone();
         more.result.section_control_points[0].push(Vec2::new(0.0, 0.0));

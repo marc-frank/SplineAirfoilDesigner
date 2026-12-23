@@ -10,7 +10,7 @@ use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
 use spline_airfoil_designer::models::{junctions_text, same_fit_settings, FitResult, IterationRecord, Junction, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::{fitted_junctions, SearchEnd};
-use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
+use spline_airfoil_designer::project::{AirfoilKey, Origin, Run, Search, SearchOutcomeStored};
 use spline_airfoil_designer::BSpline;
 
 use crate::app::{App, Show};
@@ -836,19 +836,17 @@ impl App {
             }
             // Its count and degree (a Bezier search's fits each have their
             // own); the search's date and cut.
-            let (spline_config, optimization_config) = search.derived_fit_settings(&fit);
+            let (spline_config, options) = search.derived_fit_settings(&fit);
             let fit = Run {
                 number: run,
                 airfoil,
                 search: Some(number),
                 timestamp: search.timestamp.clone(),
                 spline_config,
-                optimization_config,
+                origin: Origin::Fit { options, history: own },
                 cut: search.cut.clone(),
                 result: fit,
-                loss_history: own,
                 transform: None,
-                mix: None,
             };
             // Aligned as the fit whose place it takes, else as the fit the
             // replaced search's row stood for.
@@ -1218,11 +1216,11 @@ impl App {
     /// within another tolerance or metric is none of its points. A mix was
     /// not fitted with any settings, so it is no point of a sweep.
     pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<SweepPoint> {
-        let setting = |run: &Run, a: Axis| match a {
+        let setting = |run: &Run, options: &OptimizationConfig, a: Axis| match a {
             Axis::ControlPoints => AxisValue::Int(run.spline_config.num_control_points),
             Axis::Degree => AxisValue::Int(run.spline_config.degree),
             Axis::Sections => AxisValue::Int(run.spline_config.num_sections),
-            Axis::Smoothing => AxisValue::Float(run.optimization_config.smoothing_weight),
+            Axis::Smoothing => AxisValue::Float(options.smoothing_weight),
         };
         let mut points: HashMap<Vec<u64>, SweepPoint> = HashMap::new();
         // A tolerance sweep compares searches (each as its settings and the
@@ -1235,14 +1233,15 @@ impl App {
         } else {
             self.projects.runs().iter().map(|r| (r.number, &**r)).collect()
         };
-        for (number, run) in candidates.into_iter().filter(|(_, r)| self.projects.of_current(r.airfoil) && !r.is_mix()) {
-            let combo: Combination = swept.iter().map(|&a| (a, setting(run, a))).collect();
+        for (number, run) in candidates.into_iter().filter(|(_, r)| self.projects.of_current(r.airfoil)) {
+            let Some(options) = run.options() else { continue };
+            let combo: Combination = swept.iter().map(|&a| (a, setting(run, options, a))).collect();
             let (step, step_opt) = combination_configs(base, opt, &combo);
             let seams = run.cut.as_ref().map(|cut| cut.seams.as_slice());
-            if !same_fit_settings((&step, &step_opt), (&run.spline_config, &run.optimization_config), seams) {
+            if !same_fit_settings((&step, &step_opt), (&run.spline_config, options), seams) {
                 continue;
             }
-            let at = [setting(run, axis).as_f64(), run.result.rms_deviation()];
+            let at = [setting(run, options, axis).as_f64(), run.result.rms_deviation()];
             let point = SweepPoint { combo, at, run: number, counts: run.result.section_counts(), cancelled: run.result.cancelled };
             points.insert(value_key(&point.combo), point);
         }
