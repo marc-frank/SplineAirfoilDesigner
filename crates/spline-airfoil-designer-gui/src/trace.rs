@@ -28,65 +28,38 @@ use crate::menu::{self, Menu};
 use crate::plots::{pointed_at, MainPlot};
 use crate::theme::{nearest_on_segment, size, typeface, Line, Palette};
 
-// The trace's words, in English as the tests name them; the window shows
-// them in the active language (the functions below).
-
 /// The deviation channel's one line before the first fit.
-#[cfg(test)]
-pub const NOT_FITTED: &str = "Fit the airfoil to measure each point's deviation along the outline.";
-/// The deviation channel's one line of a stored mix.
-#[cfg(test)]
-pub const MIX: &str = "A mix was not fitted to points, so it has no deviation.";
-/// Each channel's one line after a failed fit.
-#[cfg(test)]
-pub const FAILED: &str = "The fit failed, so there is nothing to measure.";
-/// The option of the Curvature points popover; shown as
-/// [`data_curvature_label`].
-#[cfg(test)]
-pub const DATA_CURVATURE: &str = "Also show each point's own curvature in the trace";
-/// The context menu's entry.
-#[cfg(test)]
-pub const SHOW_ON_PROFILE: &str = "Show this place on the profile";
-/// The way back from a zoomed trace, at the axis row's right end.
-#[cfg(test)]
-pub const WHOLE_OUTLINE: &str = "Whole outline";
-/// The side names, which are the zoom presets 1 to 3 (0 is the whole
-/// outline).
-#[cfg(test)]
-pub const SIDE_NAMES: [&str; 3] = ["Upper side", "Nose", "Lower side"];
-
-/// [`NOT_FITTED`] in the active language.
 fn not_fitted() -> &'static str {
     crate::i18n::s("plots-trace-not-fitted")
 }
 
-/// [`MIX`] in the active language.
+/// The deviation channel's one line of a stored mix.
 fn mix_line() -> &'static str {
     crate::i18n::s("plots-trace-mix")
 }
 
-/// [`FAILED`] in the active language.
+/// Each channel's one line after a failed fit.
 fn failed_line() -> &'static str {
     crate::i18n::s("plots-trace-failed")
 }
 
-/// [`DATA_CURVATURE`] in the active language: the option of the
-/// Curvature points popover.
+/// The option of the Curvature points popover.
 pub fn data_curvature_label() -> &'static str {
     crate::i18n::s("plots-trace-data-curvature")
 }
 
-/// [`SHOW_ON_PROFILE`] in the active language.
+/// The context menu's entry.
 fn show_on_profile_label() -> &'static str {
     crate::i18n::s("plots-trace-show-on-profile")
 }
 
-/// [`WHOLE_OUTLINE`] in the active language.
+/// The way back from a zoomed trace, at the axis row's right end.
 fn whole_outline() -> &'static str {
     crate::i18n::s("plots-trace-whole-outline")
 }
 
-/// [`SIDE_NAMES`] in the active language.
+/// The side names, which are the zoom presets 1 to 3 (0 is the whole
+/// outline).
 pub fn side_names() -> [&'static str; 3] {
     use crate::i18n::s;
     [s("plots-trace-upper-side"), s("plots-trace-nose"), s("plots-trace-lower-side")]
@@ -324,7 +297,7 @@ struct Axis {
     /// Station, label and rank (the lower, the sooner its label is placed).
     ticks: Vec<(f64, String, usize)>,
     leading: Option<f64>,
-    /// The upper side's, the nose's and the lower side's ([`SIDE_NAMES`]).
+    /// The upper side's, the nose's and the lower side's ([`side_names`]).
     stretches: Option<[(f64, f64); 3]>,
     /// The station each side name stands at, in the order of `stretches`:
     /// a side's where it passes x/c 0.5 (the crossing nearest the leading
@@ -2542,15 +2515,12 @@ mod tests {
         assert!((hi - lo - LEAST_SPAN).abs() < 1e-12);
     }
 
-    /// The words the tests name in English are the catalog's English, and
-    /// German shows its own: the side names, the readout's place.
+    /// The quantities, the side names and the readout's place are said in
+    /// the active language.
     #[test]
     fn the_trace_speaks_the_active_language() {
         use crate::i18n::{tf, Locale, ThreadLocale};
         let english = ThreadLocale::new(Locale::En);
-        assert_eq!([not_fitted(), mix_line(), failed_line(), data_curvature_label()], [NOT_FITTED, MIX, FAILED, DATA_CURVATURE]);
-        assert_eq!([show_on_profile_label(), whole_outline()], [SHOW_ON_PROFILE, WHOLE_OUTLINE]);
-        assert_eq!(side_names(), SIDE_NAMES);
         assert_eq!(Quantity::ALL.map(Quantity::name), ["Curvature (κ)", "Gradient (dκ/ds)", "Acceleration (d²κ/ds²)", "Jerk (d³κ/ds³)"]);
         for (side, words) in [("upper", "x 0.300, upper side"), ("lower", "x 0.300, lower side"), ("nose", "x 0.300, nose"), ("none", "x 0.300")] {
             assert_eq!(tf("plots-trace-place", &[("x", "0.300".into()), ("side", side.into())]), words);

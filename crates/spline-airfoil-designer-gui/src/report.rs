@@ -35,20 +35,13 @@ pub struct ReportPanel {
     pub chord: Option<Chord>,
 }
 
-/// The report column's tabs, in English; shown as [`report_tabs`].
-pub const REPORT_TABS: [&str; 2] = ["Report", "Points"];
-
-/// [`REPORT_TABS`] in the active language.
+/// The report column's tabs.
 pub fn report_tabs() -> [&'static str; 2] {
     [s("tab-report"), s("tab-points")]
 }
 
 /// The Points tab's choice: the airfoil's points or the fit's control
-/// points, in English; shown as [`point_kinds`].
-pub const POINT_KINDS: [&str; 2] = ["Data", "Control points"];
-
-/// [`POINT_KINDS`] in the active language.
-#[allow(dead_code)] // For the Points tab's choice (explorer.rs).
+/// points.
 pub fn point_kinds() -> [&'static str; 2] {
     [s("tab-data"), s("tab-control-points")]
 }
@@ -138,30 +131,6 @@ impl NoticeAction {
         }
     }
 }
-
-// The words of the offer to align a run and of an aligned run's report,
-// in English as the tests name them; the window shows them in the active
-// language (`actions-align-menu-curve`, `plots-align-to-curve-tip`, `plots-shown-aligned`,
-// `plots-revert`, `report-revert-tip`).
-
-/// The button of the offer ([`App::align_offer`]).
-#[cfg(test)]
-pub const ALIGN_TO_CURVE: &str = "Align to curve";
-
-/// Its tooltip.
-#[cfg(test)]
-pub const ALIGN_TO_CURVE_TIP: &str = "Transform this run, its curve and its data together, so the fitted curve's nose lies at (0,\u{a0}0) and its trailing edge at (1,\u{a0}0). Other runs and the airfoil's points stay as they are.";
-
-/// What the report of a run aligned to its curve says of it, where the
-/// offer was.
-#[cfg(test)]
-pub const SHOWN_ON_CURVE: &str = "Aligned to its curve. The airfoil's points are unchanged; this run shows them transformed with it.";
-
-/// The button under it, which reverts the run, and its tooltip.
-#[cfg(test)]
-pub const REVERT: &str = "Revert";
-#[cfg(test)]
-pub const REVERT_TIP: &str = "Revert this run to its original coordinates";
 
 /// A notice of the shown run (design language, Notices and adjustment notes): a
 /// problem in Reading text after an alert bar, and its actions as secondary
@@ -593,13 +562,13 @@ impl App {
 
     /// Chooses the report's tab, kept between sessions.
     pub fn set_report_tab(&mut self, tab: usize) {
-        self.report_tab = tab.min(REPORT_TABS.len() - 1);
+        self.report_tab = tab.min(report_tabs().len() - 1);
         self.store.set_int("report/tab", self.report_tab as i64);
     }
 
     /// Chooses the Points tab's table, kept between sessions.
     pub fn set_point_kind(&mut self, kind: usize) {
-        self.point_kind = kind.min(POINT_KINDS.len() - 1);
+        self.point_kind = kind.min(point_kinds().len() - 1);
         self.store.set_int("report/points", self.point_kind as i64);
     }
 
@@ -1938,15 +1907,10 @@ mod tests {
         assert_eq!(said((3e-17, -2e-17), (1.0 - 1e-16, 1e-17)), named("x 0, y 0", "1", "0°"));
     }
 
-    /// The words the tests name in English are the catalog's English.
+    /// A group's key is its English name.
     #[test]
-    fn the_notice_words_are_the_catalogs() {
+    fn a_group_s_key_is_its_english_name() {
         let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
-        assert_eq!(crate::i18n::unmarked("actions-align-menu-curve"), ALIGN_TO_CURVE);
-        assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
-        assert_eq!(NoticeAction::Revert.tooltip(), Some(REVERT_TIP));
-        assert_eq!((tf("plots-shown-aligned", &[("to", "curve".into())]).as_str(), s("plots-revert")), (SHOWN_ON_CURVE, REVERT));
-        assert_eq!((report_tabs(), point_kinds()), (REPORT_TABS, POINT_KINDS));
         for (name, _) in GROUPS {
             assert_eq!(group_label(name), name);
         }

@@ -19,14 +19,6 @@ use crate::widgets;
 
 use crate::i18n;
 
-// The texts the tests name, in English; the window says them in the
-// active language (`window-invitation`, `window-hide-trace`,
-// `window-show-trace`, the `tab-` messages).
-
-/// The empty window's one line.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const INVITATION: &str = "Start with an airfoil";
-
 /// The title row of a sheet, of either view: the frame's fill, the icons
 /// and the tabs of the right `end` first, from the right, so that they
 /// stand where they are whatever the texts at the left say and those take
@@ -80,7 +72,7 @@ pub(crate) fn times_words(ratio: f64) -> String {
 }
 
 fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
-    tabs.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect()
+    tabs.iter().map(|id| i18n::s(SHEET_TABS[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect()
 }
 
 /// The profile, the legend strip under it and, where it has `channels`, the
@@ -137,13 +129,6 @@ pub(crate) fn invitation_block(ui: &mut Ui, p: &Palette, rect: Rect, heading: &s
 
 /// The recent files the empty window offers.
 const RECENT_SHOWN: usize = 5;
-
-/// The legend strip's chevron, which folds the trace under it and shows
-/// it again.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const HIDE_TRACE: &str = "Hide the trace";
-#[cfg_attr(not(test), allow(dead_code))]
-pub const SHOW_TRACE: &str = "Show the trace";
 
 /// Where the regions of the body were drawn on the last frame (the tests
 /// read them).
@@ -206,11 +191,8 @@ impl Default for Regions {
 
 /// The tabs of the sheet's title row, in their order: Profile, then
 /// Trace where the trace does not fit under the profile, then Report and
-/// Points while the report column is folded.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const SHEET_TABS: [&str; 4] = ["Profile", "Trace", "Report", "Points"];
-/// The names of `SHEET_TABS` as the window shows them.
-const SHEET_TAB_NAMES: [&str; 4] = ["tab-profile", "tab-trace", "tab-report", "tab-points"];
+/// Points while the report column is folded; the messages that name them.
+pub(crate) const SHEET_TABS: [&str; 4] = ["tab-profile", "tab-trace", "tab-report", "tab-points"];
 /// What `sheet_tab` holds for each tab (the report's tabs keep 1 and 2).
 pub const TAB_PROFILE: usize = 0;
 pub const TAB_REPORT: usize = 1;

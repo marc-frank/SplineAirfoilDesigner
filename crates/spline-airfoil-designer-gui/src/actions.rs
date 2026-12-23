@@ -683,12 +683,6 @@ pub(crate) fn exporting() -> &'static str {
     i18n::s("actions-exporting")
 }
 
-/// The status while closing waits for an export of the runs to write its
-/// file, in English ([`closing_after_export`] says it).
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const CLOSING_AFTER_EXPORT: &str = "The window closes once the runs are exported";
-
 /// The status while closing waits for an export of the runs.
 #[cfg(not(target_arch = "wasm32"))]
 fn closing_after_export() -> &'static str {
@@ -2930,10 +2924,6 @@ mod i18n_tests {
             could_not_save(Path::new("a/b.splineairfoil"), "The disk is full."),
             "Could not save b.splineairfoil: the disk is full. The project is not saved there. Choose another place with Save project as (Ctrl+Shift+S)."
         );
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            assert_eq!(closing_after_export(), CLOSING_AFTER_EXPORT);
-        }
     }
 
     /// Under the pseudo-locale every text of this module is a message.

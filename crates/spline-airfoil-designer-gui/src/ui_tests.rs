@@ -253,7 +253,7 @@ fn the_empty_window_says_how_to_start() {
     h.run_steps(3);
     shot(&mut h, "1e_empty_hints");
     let sheet = h.state().regions.profile;
-    for text in [crate::sheet::INVITATION, "Open an airfoil or a project", "Paste airfoil", "New NACA airfoil", "Or drop .dat files, a folder or a .splineairfoil file here."] {
+    for text in [crate::i18n::s("window-invitation"), "Open an airfoil or a project", "Paste airfoil", "New NACA airfoil", "Or drop .dat files, a folder or a .splineairfoil file here."] {
         let r = rects_of(&h, text);
         assert!(r.iter().any(|r| sheet.contains_rect(*r)), "{text} in the sheet");
     }
@@ -261,7 +261,7 @@ fn the_empty_window_says_how_to_start() {
     assert!(r.legend == egui::Rect::NOTHING && r.report.is_some(), "{r:?}");
     let hint = |h: &Harness<'static, App>| {
         let log = h.state().explorer.grid.table_rect;
-        rects_of(h, crate::log::NO_PROJECT_HINT).iter().any(|r| log.contains(r.center()))
+        rects_of(h, crate::i18n::s("runlog-no-project-hint")).iter().any(|r| log.contains(r.center()))
     };
     assert!(hint(&h), "the run table says what it will hold");
     // The NACA button opens its dialog, as Ctrl+N does.
@@ -4508,7 +4508,7 @@ fn fit_all_and_fit_selected_wait_for_a_number_that_can_be_read() {
         click_at(h, at.center().x, at.center().y);
         h.run_steps(3);
     };
-    let more = crate::sidebar::FIT_MORE;
+    let more = crate::i18n::s("window-fit-more");
     for (menu, item) in [("Fit", "Fit all 2 airfoils"), ("Fit", "Fit the 1 selected airfoil"), (more, "Fit all 2 airfoils"), (more, "Fit the 1 selected airfoil")] {
         open(&mut h, menu);
         choose(&mut h, item);
@@ -7379,7 +7379,7 @@ fn airfoils_are_folders_of_their_runs() {
     assert!(h.query_by_label("1 of 3 airfoils, 3 runs").is_some());
     h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.run_steps(2);
-    assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
+    assert!(h.query_by_label(crate::i18n::s("runlog-no-airfoil-match-hint")).is_some());
     h.state_mut().clear_filters();
     h.run_steps(2);
     // The Columns view: a column an airfoil, 2412's runs after it while
@@ -9842,7 +9842,7 @@ fn fit_all_keeps_each_runs_cut() {
 fn fit_spline_is_a_split_button_with_the_fits_of_several_airfoils() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::{NodeT, Queryable};
-    let more = crate::sidebar::FIT_MORE;
+    let more = crate::i18n::s("window-fit-more");
     let mut h = harness();
     h.run_steps(3);
     // No project: the chevron is not available either.
@@ -9901,8 +9901,8 @@ fn fit_spline_is_a_split_button_with_the_fits_of_several_airfoils() {
     key(&mut h, egui::Key::S, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(matches!(h.state().running, Some(crate::fitting::Running::Airfoils(..))), "Fit the selected airfoils started");
-    assert_eq!(h.state().fit_all_why_not(), Some(crate::app::BUSY));
-    assert_eq!(h.state().fit_selected_why_not(), Some(crate::app::BUSY));
+    assert_eq!(h.state().fit_all_why_not(), Some(crate::i18n::s("window-busy")));
+    assert_eq!(h.state().fit_selected_why_not(), Some(crate::i18n::s("window-busy")));
     key(&mut h, egui::Key::I, egui::Modifiers::ALT);
     h.run_steps(3);
     assert_eq!(item(&h, "Fit all 3 airfoils"), [true]);
@@ -9911,8 +9911,8 @@ fn fit_spline_is_a_split_button_with_the_fits_of_several_airfoils() {
     assert!(h.state().status.starts_with("Fitted 2 airfoils in "), "{}", h.state().status);
     // Without a project the items say so.
     let h = harness();
-    assert_eq!(h.state().fit_all_why_not(), Some(crate::app::NO_PROJECT));
-    assert_eq!(h.state().fit_selected_why_not(), Some(crate::app::NO_PROJECT));
+    assert_eq!(h.state().fit_all_why_not(), Some(crate::i18n::s("window-no-project")));
+    assert_eq!(h.state().fit_selected_why_not(), Some(crate::i18n::s("window-no-project")));
 }
 
 /// Logbook's one control height: every button, field, dropdown and icon
@@ -10440,7 +10440,7 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
 /// Fit spline, its chevron part too: the split button's whole rect.
 fn fit_spline_rect(h: &Harness<'static, App>) -> egui::Rect {
     use egui_kittest::kittest::Queryable;
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Fit spline").rect().union(h.get_by_label(crate::sidebar::FIT_MORE).rect())
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Fit spline").rect().union(h.get_by_label(crate::i18n::s("window-fit-more")).rect())
 }
 
 /// Fit spline is the settings column's last control, with Live preview
@@ -10926,11 +10926,11 @@ fn restore_default_settings_sets_every_field_back() {
     let derived = h.state().settings.tolerance;
     let disabled = |h: &Harness<'static, App>| h.get_by_label("Restore default settings").accesskit_node().is_disabled();
     // At the defaults it dims and says why.
-    assert_eq!(h.state().restore_defaults_why_not(), Some(crate::app::AT_DEFAULTS));
+    assert_eq!(h.state().restore_defaults_why_not(), Some(crate::i18n::s("window-at-defaults")));
     assert!(disabled(&h));
     h.get_by_label("Restore default settings").hover();
     h.run_steps(40);
-    assert!(h.query_by_label(crate::app::AT_DEFAULTS).is_some(), "the reason in its tooltip");
+    assert!(h.query_by_label(crate::i18n::s("window-at-defaults")).is_some(), "the reason in its tooltip");
     head_shot(&mut h, "restore_defaults_disabled_tooltip");
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
     h.run_steps(3);
@@ -10978,7 +10978,7 @@ fn restore_default_settings_sets_every_field_back() {
     assert!(!disabled(&h));
     h.get_by_label("Restore default settings").hover();
     h.run_steps(40);
-    assert!(h.query_by_label(crate::app::RESTORE_DEFAULTS_TIP).is_some(), "what it does in its tooltip");
+    assert!(h.query_by_label(crate::i18n::s("window-restore-defaults-tip")).is_some(), "what it does in its tooltip");
     head_shot(&mut h, "restore_defaults_enabled_tooltip");
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
     h.run_steps(3);
@@ -11035,11 +11035,11 @@ fn restore_default_settings_sets_every_field_back() {
     }
     h.run_steps(2);
     start_held_fit(&mut h);
-    assert_eq!(h.state().restore_defaults_why_not(), Some(crate::app::BUSY));
+    assert_eq!(h.state().restore_defaults_why_not(), Some(crate::i18n::s("window-busy")));
     assert!(disabled(&h));
     h.get_by_label("Restore default settings").hover();
     h.run_steps(40);
-    assert!(h.query_by_label(crate::app::BUSY).is_some(), "the busy reason in its tooltip");
+    assert!(h.query_by_label(crate::i18n::s("window-busy")).is_some(), "the busy reason in its tooltip");
     let fitted = h.state().settings.values();
     h.state_mut().restore_default_settings();
     assert_eq!(h.state().settings.values(), fitted, "nothing restored while fitting");
@@ -11520,7 +11520,7 @@ fn the_folded_title_row_drops_by_priority() {
         let r = h.state().regions;
         assert!(r.report.is_none(), "folded at {w}");
         let export = h.get_by_label("Export").rect();
-        for tab in crate::sheet::SHEET_TABS {
+        for tab in crate::sheet::SHEET_TABS.map(crate::i18n::s) {
             let t = rects_of(&h, tab).into_iter().find(|t| (t.center().y - r.title.center().y).abs() < 15.0).unwrap_or_else(|| panic!("{tab} at {w}"));
             assert!(r.title.contains_rect(t), "{tab} {t:?} in the title row {:?} at {w}", r.title);
             assert!(t.right() <= export.left(), "{tab} {t:?} clear of Export {export:?} at {w}");
@@ -11567,7 +11567,7 @@ fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
             assert!(pair[1].left() > pair[0].right() && pair[1].top() == pair[0].top(), "one row at {w}");
         }
         // The trace's chevron at the right end, after the last arrow.
-        let chevron = rects_of(&h, crate::sheet::HIDE_TRACE).into_iter().find(|r| strip.contains(r.center()));
+        let chevron = rects_of(&h, crate::i18n::s("window-hide-trace")).into_iter().find(|r| strip.contains(r.center()));
         let chevron = chevron.unwrap_or_else(|| panic!("the trace's chevron in the strip at {w}"));
         assert!(strip.contains_rect(chevron) && chevron.left() > rects[names.len() + 2].right(), "{chevron:?} at {w}");
         let at = rects[names.len() + 2];
@@ -12741,7 +12741,7 @@ fn the_trace_draws_a_fit() {
         assert!(labels.contains(&want), "{want} in {labels:?}");
     }
     assert!(d.labels.windows(2).all(|w| w[1].0 - w[0].0 >= 14.0), "{:?}", d.labels);
-    assert_eq!(d.names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>(), crate::trace::SIDE_NAMES);
+    assert_eq!(d.names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>(), crate::trace::side_names());
     assert!(d.names.iter().all(|n| !n.2), "whole outline: every name in pencil");
     assert!(d.whole.is_none());
     // The nose is stretched: about a third of the width between the 0.05
@@ -12876,7 +12876,7 @@ fn the_trace_follows_the_pointer() {
     let before = h.state().main_plot.view.shown.unwrap();
     press_right(&mut h, at);
     h.run_steps(1);
-    let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
+    let item = rects_of(&h, crate::i18n::s("plots-trace-show-on-profile")).into_iter().next().expect("the context menu");
     shot(&mut h, "t_context_menu");
     click_at(&mut h, item.center().x, item.center().y);
     h.run_steps(3);
@@ -12970,7 +12970,7 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
     // nose's on the "0" tick.
     let names = |h: &Harness<'static, App>, when: &str| {
         let d = &h.state().trace.drawn;
-        assert_eq!(d.names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>(), crate::trace::SIDE_NAMES, "{when}");
+        assert_eq!(d.names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>(), crate::trace::side_names(), "{when}");
         let centres: Vec<f32> = d.names.iter().map(|n| n.0.center().x).collect();
         for (c, a) in centres.iter().zip(&d.anchors) {
             assert!((c - a).abs() < 0.5, "{when}: a name at {c}, its anchor at {a}");
@@ -13131,7 +13131,7 @@ fn the_trace_states() {
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     let d = h.state().trace.drawn.clone();
-    assert_eq!(d.messages, [crate::trace::NOT_FITTED]);
+    assert_eq!(d.messages, [crate::i18n::s("plots-trace-not-fitted")]);
     assert!(d.data_dots > 100 && d.curvature_points == 0 && d.junctions.is_empty());
     assert_eq!(d.names.len(), 3, "the data's own side names");
     shot(&mut h, "t_not_fitted");
@@ -13159,7 +13159,7 @@ fn the_trace_states() {
     h.state_mut().show(crate::app::Show::Failed("section 1 has 4 points, too few for its end conditions".into(), Vec::new()));
     h.run_steps(3);
     let d = h.state().trace.drawn.clone();
-    assert_eq!(d.messages, [crate::trace::FAILED, crate::trace::FAILED]);
+    assert_eq!(d.messages, [crate::i18n::s("plots-trace-failed"), crate::i18n::s("plots-trace-failed")]);
     assert!(d.stems == 0 && d.curvature_points == 0);
     assert_eq!(h.state().verdict().map(|v| v.short), Some("Failed".to_string()));
     assert!(h.query_all_by_label_contains("The fit failed: section 1 has 4 points").next().is_some());
@@ -13301,6 +13301,7 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     let r = h.state().regions;
     assert!(r.trace.is_none() && r.trace_tab);
     let tabs: Vec<f32> = crate::sheet::SHEET_TABS
+        .map(crate::i18n::s)
         .iter()
         .map(|t| rects_of(&h, t).into_iter().find(|q| r.title.contains_rect(*q)).unwrap_or_else(|| panic!("{t} in the title row")).left())
         .collect();
@@ -13328,7 +13329,7 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     let at = area.center();
     press_right(&mut h, at);
     h.run_steps(1);
-    let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
+    let item = rects_of(&h, crate::i18n::s("plots-trace-show-on-profile")).into_iter().next().expect("the context menu");
     click_at(&mut h, item.center().x, item.center().y);
     h.run_steps(3);
     assert_eq!(h.state().sheet_tab, crate::sheet::TAB_PROFILE, "the profile shows the place");
@@ -13468,11 +13469,11 @@ fn the_trace_folds_and_unfolds() {
     h.run_steps(3);
     let r = h.state().regions;
     let (trace, log, profile) = (r.trace.unwrap().height(), r.log.unwrap().height(), r.profile.height());
-    let chevron = h.get_by_label(crate::sheet::HIDE_TRACE).rect();
+    let chevron = h.get_by_label(crate::i18n::s("window-hide-trace")).rect();
     assert!(r.legend.contains_rect(chevron), "{chevron:?} in the strip {:?}", r.legend);
     let arrow = rects_of(&h, "Deviation settings").into_iter().find(|q| r.legend.contains(q.center())).unwrap();
     assert!(chevron.left() > arrow.right(), "after the last arrow");
-    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-hide-trace")).click();
     h.run_steps(3);
     let r = h.state().regions;
     assert!(r.trace.is_none() && !r.trace_tab && r.trace_rule.is_none());
@@ -13483,7 +13484,7 @@ fn the_trace_folds_and_unfolds() {
     assert!(h.state().trace.drawn.id.is_none(), "F6 and Z skip it");
     assert!(h.state().trace.deviation && h.state().trace.curvature, "View > Trace keeps its channels");
     shot(&mut h, "t_folded");
-    h.get_by_label(crate::sheet::SHOW_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-show-trace")).click();
     h.run_steps(3);
     let r = h.state().regions;
     assert_eq!((r.trace.unwrap().height(), r.profile.height(), r.log.unwrap().height()), (trace, profile, log));
@@ -13491,7 +13492,7 @@ fn the_trace_folds_and_unfolds() {
     assert!(!h.state().store.bool("panels/trace_folded", true));
     // Folded, a channel turned on in View > Trace unfolds it.
     h.state_mut().trace.set(Channel::Curvature, false);
-    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-hide-trace")).click();
     h.run_steps(2);
     key(&mut h, egui::Key::V, egui::Modifiers::ALT);
     key(&mut h, egui::Key::A, egui::Modifiers::NONE);
@@ -13504,13 +13505,13 @@ fn the_trace_folds_and_unfolds() {
     h.state_mut().trace.set(Channel::Deviation, false);
     h.state_mut().trace.set(Channel::Curvature, false);
     h.run_steps(2);
-    assert!(h.query_by_label(crate::sheet::HIDE_TRACE).is_none() && h.query_by_label(crate::sheet::SHOW_TRACE).is_none());
+    assert!(h.query_by_label(crate::i18n::s("window-hide-trace")).is_none() && h.query_by_label(crate::i18n::s("window-show-trace")).is_none());
     // At 911 x 512, where the trace is a tab, folded it is not.
     let mut h = harness_of(911.0, 512.0);
     h.state_mut().new_naca_airfoil("2412", 61, true);
     h.run_steps(3);
     assert!(h.state().regions.trace_tab);
-    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.get_by_label(crate::i18n::s("window-hide-trace")).click();
     h.run_steps(3);
     let r = h.state().regions;
     assert!(!r.trace_tab && r.trace.is_none());
@@ -13715,7 +13716,7 @@ fn the_log_in_its_views_and_states() {
     h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.run_steps(3);
     shot(&mut h, "log_empty_filtered");
-    assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
+    assert!(h.query_by_label(crate::i18n::s("runlog-no-airfoil-match-hint")).is_some());
     h.get_by_label("Clear all filters").click();
     h.run_steps(3);
     assert!(!h.state().explorer.grid.filters.is_set() && !h.state().explorer.grid.filters.invert);
@@ -13737,7 +13738,7 @@ fn the_log_says_what_will_be_there() {
         h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
         h.run_steps(3);
         shot(&mut h, &format!("log_empty_no_project_{w}"));
-        assert!(h.query_by_label(crate::log::NO_PROJECT_HINT).is_some());
+        assert!(h.query_by_label(crate::i18n::s("runlog-no-project-hint")).is_some());
         h.state_mut().new_naca_airfoil("2412", 61, true);
         h.run_steps(3);
         shot(&mut h, &format!("log_empty_no_runs_{w}"));
@@ -13888,7 +13889,7 @@ fn a_column_condition_is_the_filter() {
     h.state_mut().explorer.grid.filters.text.clear();
     h.run_steps(3);
     assert_eq!(h.state_mut().table().passed, 0);
-    assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some(), "no airfoil's folder holds a run that passes");
+    assert!(h.query_by_label(crate::i18n::s("runlog-no-airfoil-match-hint")).is_some(), "no airfoil's folder holds a run that passes");
     // And so is a run added later.
     append_runs(&mut h, 1);
     h.run_steps(3);
@@ -14029,7 +14030,7 @@ fn batch_adds(h: &mut Harness<'static, App>, count: usize) {
 fn follow_button(h: &Harness<'static, App>) -> Option<egui::Rect> {
     let explorer = &h.state().explorer;
     let new_runs = crate::log::new_runs_text(&explorer.unseen, explorer.grid.columns_view);
-    rects_of(h, &new_runs).into_iter().chain(rects_of(h, crate::log::FOLLOW_TIP)).next()
+    rects_of(h, &new_runs).into_iter().chain(rects_of(h, crate::i18n::s("runlog-follow-tip"))).next()
 }
 
 /// Scrolls the rows (or in the Columns view, the runs sideways) to `offset`,
@@ -14130,7 +14131,7 @@ fn the_log_follows_a_batchs_runs() {
     h.run_steps(3);
     assert_eq!(h.state().explorer.grid.scrolled, at, "no batch: the view keeps its place");
     // The button counts them still, and shows them without following.
-    assert!(rects_of(&h, crate::log::FOLLOW_TIP).is_empty());
+    assert!(rects_of(&h, crate::i18n::s("runlog-follow-tip")).is_empty());
     let button = follow_button(&h).expect("the round button, for the new runs below");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(3);
@@ -14657,8 +14658,8 @@ fn the_chart_rings_the_shown_run_and_says_what_is_there() {
     let mut h = harness_of(1500.0, 950.0);
     h.state_mut().set_log_view(2);
     h.run_steps(3);
-    assert!(h.query_by_label(crate::log::NO_PROJECT_HINT).is_some());
-    assert!(h.query_by_label(crate::log::CHART_EMPTY_HINT).is_none());
+    assert!(h.query_by_label(crate::i18n::s("runlog-no-project-hint")).is_some());
+    assert!(h.query_by_label(crate::i18n::s("runlog-chart-empty-hint")).is_none());
     let mut h = small_project(1500.0, 950.0);
     h.state_mut().select_run(Row::Run(5));
     h.state_mut().set_log_view(2);
@@ -14947,7 +14948,9 @@ fn outline(points: Vec<spline_airfoil_designer::Vec2>, filename: &str, name: &st
 /// as fitted again, and the offer is back.
 #[test]
 fn align_to_curve_aligns_the_shown_run_alone() {
-    use crate::report::{NoticeAction, ALIGN_TO_CURVE, ALIGN_TO_CURVE_TIP, REVERT, SHOWN_ON_CURVE};
+    use crate::report::NoticeAction;
+    let align_to_curve = crate::i18n::unmarked("actions-align-menu-curve");
+    let shown_on_curve = crate::i18n::tf("plots-shown-aligned", &[("to", "curve".into())]);
     use egui_kittest::kittest::Queryable;
     use spline_airfoil_designer::geometry::Chord;
     use spline_airfoil_designer::project::{AlignTo, Transform};
@@ -14989,10 +14992,10 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert!(offer.starts_with("On the fitted curve, the nose is ") && offer.ends_with(". Align to curve transforms this run only."), "{offer}");
     assert!(h.query_by_label(&offer).is_some());
     assert_eq!(h.state().notices(), []);
-    assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
-    assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
+    assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(crate::i18n::s("plots-align-to-curve-tip")));
+    assert!(h.query_by_label(&shown_on_curve).is_none());
     shot(&mut h, "align_to_curve_offer");
-    h.get_by_label(ALIGN_TO_CURVE).click();
+    h.get_by_label(&align_to_curve).click();
     h.run_steps(3);
     let app = h.state();
     let run = app.projects.run(3).unwrap().clone();
@@ -15026,7 +15029,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let said = crate::report::aligned_words(3, &chord);
     assert!(said.starts_with("Run 3 aligned to its fitted curve (nose "), "{said}");
     assert!(app.messages.text(false).contains(&said));
-    assert!(h.query_by_label(SHOWN_ON_CURVE).is_some());
+    assert!(h.query_by_label(&shown_on_curve).is_some());
     // The profile and the trace draw the points as the run shows them.
     assert_eq!(app.main_plot.data(), airfoil.outline.coordinates.as_slice());
     shot(&mut h, "align_to_curve_applied");
@@ -15052,7 +15055,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!(app.airfoil().unwrap().outline.precision, 6);
     h.state_mut().show_run(&second);
     h.run_steps(3);
-    h.get_by_label(REVERT).click();
+    h.get_by_label(crate::i18n::s("plots-revert")).click();
     h.run_steps(3);
     let app = h.state();
     assert_eq!(app.projects.run(3).unwrap(), &stored, "the run as it was");
@@ -15060,7 +15063,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!(app.airfoil().unwrap().outline.coordinates, data);
     assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are");
     assert_eq!(app.align_offer(), Some(offer));
-    assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
+    assert!(h.query_by_label(&shown_on_curve).is_none());
 }
 
 /// Align to curve is offered of a curve whose chord is off by more than the
@@ -16439,7 +16442,7 @@ fn f8_with_no_run_that_needs_attention_says_so() {
     let mut h = harness();
     fit_new_naca(&mut h, "0012", 41);
     key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
-    assert_eq!(h.state().status, crate::log::NO_ATTENTION);
+    assert_eq!(h.state().status, crate::i18n::s("runlog-no-attention"));
 }
 
 /// Moves the pointer to `at` and lets a frame see it.
@@ -17327,7 +17330,7 @@ fn a_box_select_only_completes_the_drag_it_saw() {
         .expect("room without runs");
     drag_to(&mut h, empty.min, empty.max, egui::Modifiers::SHIFT, 3);
     release_at(&mut h, empty.max, egui::Modifiers::SHIFT);
-    assert_eq!(h.state().status, crate::log::NO_RUN_IN_BOX);
+    assert_eq!(h.state().status, crate::i18n::s("runlog-no-run-in-box"));
     assert_eq!(h.state().projects.selected, selected, "the selection stays");
     // A sweep's chart: Shift-drag pans, as a drag does.
     {
@@ -17701,12 +17704,12 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
     };
     let mut h = harness();
     h.run_steps(2);
-    assert_eq!(said(&mut h, Key::S, ctrl), crate::app::NO_PROJECT);
-    assert_eq!(said(&mut h, Key::S, shift), crate::app::NO_PROJECT);
+    assert_eq!(said(&mut h, Key::S, ctrl), crate::i18n::s("window-no-project"));
+    assert_eq!(said(&mut h, Key::S, shift), crate::i18n::s("window-no-project"));
     assert_eq!(said(&mut h, Key::N, shift), "Project is already empty");
     assert_eq!(said(&mut h, Key::Z, ctrl), "Nothing to undo");
     assert_eq!(said(&mut h, Key::Y, ctrl), "Nothing to redo");
-    assert_eq!(said(&mut h, Key::Delete, none), crate::app::NO_PROJECT);
+    assert_eq!(said(&mut h, Key::Delete, none), crate::i18n::s("window-no-project"));
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
     assert_eq!(said(&mut h, Key::E, ctrl), "Fit a spline first (Ctrl+Enter)");
@@ -17728,15 +17731,15 @@ fn a_key_that_cannot_act_says_why_as_its_menu_item_does() {
     start_held_fit(&mut h);
     h.get_by_label("Open...").hover();
     h.run_steps(40);
-    assert!(h.query_by_label(crate::app::BUSY).is_some(), "the busy reason in the Open icon's tooltip");
+    assert!(h.query_by_label(crate::i18n::s("window-busy")).is_some(), "the busy reason in the Open icon's tooltip");
     for (k, modifiers) in [(Key::O, ctrl), (Key::O, shift), (Key::N, ctrl), (Key::N, shift), (Key::E, ctrl), (Key::Z, ctrl), (Key::Y, ctrl), (Key::Delete, none), (Key::Enter, ctrl)] {
-        assert_eq!(said(&mut h, k, modifiers), crate::app::BUSY, "{modifiers:?} {k:?}");
+        assert_eq!(said(&mut h, k, modifiers), crate::i18n::s("window-busy"), "{modifiers:?} {k:?}");
         assert!(h.state().dialog.is_none() && h.state().fitting(), "{modifiers:?} {k:?} changes nothing");
     }
     h.state_mut().status.clear();
     h.input_mut().events.push(egui::Event::Paste("0 0\n1 0\n0.5 0.1\n0.2 0.05\n0.7 0.02\n".into()));
     h.run_steps(2);
-    assert_eq!(h.state().status, crate::app::BUSY, "Ctrl+V");
+    assert_eq!(h.state().status, crate::i18n::s("window-busy"), "Ctrl+V");
     assert!(h.state().dialog.is_none());
     h.state_mut().cancel_now();
     finish(&mut h);
@@ -17756,7 +17759,7 @@ fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
     start_held_fit(&mut h);
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
     assert!(h.state().dialog.is_none(), "no Export CAD dialog while fitting");
-    assert_eq!(h.state().status, crate::app::BUSY);
+    assert_eq!(h.state().status, crate::i18n::s("window-busy"));
     h.state_mut().on_cancel();
     finish(&mut h);
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
@@ -18953,7 +18956,7 @@ fn the_runs_export_as_parquet() {
 /// meanwhile is not lost without a question.
 #[test]
 fn closing_while_exporting_waits_for_the_file() {
-    use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
+    use crate::actions::Exporting;
     const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
     let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
     let close = |h: &mut Harness<'static, App>| {
@@ -18990,10 +18993,10 @@ fn closing_while_exporting_waits_for_the_file() {
     let (exporting, go) = held(&h, &out, false);
     h.state_mut().exporting = Some(exporting);
     assert!(close(&mut h), "the window stays while the runs are exported");
-    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
     assert!(h.state().dialog.is_none());
     assert!(close(&mut h), "told again, it still waits");
-    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
     h.run_steps(2);
     assert!(!out.exists());
     go.send(()).unwrap();
@@ -19028,7 +19031,7 @@ fn closing_while_exporting_waits_for_the_file() {
     h.state_mut().close_now = true;
     h.step();
     assert!(!has(&h, &egui::ViewportCommand::Close));
-    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
     assert!(h.state().close_after_export);
     // The export fails: the window stays, with the error.
     go.send(()).unwrap();
@@ -19058,7 +19061,7 @@ fn closing_while_exporting_waits_for_the_file() {
     let (exporting, go) = held(&h, &out, false);
     h.state_mut().exporting = Some(exporting);
     assert!(close(&mut h), "the window stays while the runs are exported");
-    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
     h.state_mut().settings.control_points.value.set(14);
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -19207,7 +19210,7 @@ fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
 /// Don't save is pressed.
 #[test]
 fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
-    use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
+    use crate::actions::Exporting;
     use egui_kittest::kittest::Queryable;
     const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
     let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
@@ -19282,7 +19285,7 @@ fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
     let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
     h.state_mut().exporting = Some(Exporting { path: dir.path().join("runs.parquet"), thread });
     assert!(!dont_save(&mut h), "it waits for the file");
-    assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
     measured(&mut h, measuring);
     go.send(()).unwrap();
     let mut told = false;
@@ -19307,7 +19310,7 @@ fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
 /// any close does.
 #[test]
 fn a_close_behind_a_dialog_while_the_window_waits_for_the_export_asks_nothing_again() {
-    use crate::actions::{Exporting, CLOSING_AFTER_EXPORT};
+    use crate::actions::Exporting;
     use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
@@ -19341,7 +19344,7 @@ fn a_close_behind_a_dialog_while_the_window_waits_for_the_export_asks_nothing_ag
             }
         }
         assert!(h.state().close_after_export && h.state().dialog.is_none(), "Don't save: the window waits for the file");
-        assert_eq!(h.state().status, CLOSING_AFTER_EXPORT);
+        assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
         go
     };
     // The file written: whether the window was told to close then.
@@ -19531,7 +19534,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     h.run_steps(2);
     key(&mut h, egui::Key::F, egui::Modifiers::ALT);
     h.run_steps(2);
-    let item = crate::app::SAVE_SPLINES;
+    let item = &crate::i18n::unmarked("menu-save-splines");
     assert!(h.get_by_label(item).accesskit_node().is_disabled(), "nothing selected");
     h.get_by_label(item).hover();
     h.run_steps(40);
@@ -19859,7 +19862,7 @@ fn drop_down_chevrons_point_by_their_menus() {
         h.run_steps(2);
     }
     h.run_steps(2);
-    let (fit, arrow) = (h.get_by_role_and_label(Role::Button, "Fit spline").rect(), h.get_by_label(crate::sidebar::FIT_MORE).rect());
+    let (fit, arrow) = (h.get_by_role_and_label(Role::Button, "Fit spline").rect(), h.get_by_label(crate::i18n::s("window-fit-more")).rect());
     let menu = |h: &Harness<'static, App>| h.query_by_label("Fit all 2 airfoils").map(|n| n.rect());
     check(&mut h, "Fit spline's chevron", fit.union(arrow), arrow, &menu, true, "dropdown_fit_spline");
     // Log view: its list below, with the log tall and at its least.

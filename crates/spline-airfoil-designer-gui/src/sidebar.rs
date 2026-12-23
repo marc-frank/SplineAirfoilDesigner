@@ -1396,11 +1396,6 @@ const FIT_MORE_PLACE: widgets::MenuPlace = widgets::MenuPlace {
     estimate: widgets::MenuPlace::menu_rows(2),
 };
 
-/// The name of Fit spline's chevron for assistive tools, in English as the
-/// tests name it ([`fit_more`] in the active language).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const FIT_MORE: &str = "Fit all the airfoils or the selected ones";
-
 /// The name of Fit spline's chevron for assistive tools.
 fn fit_more() -> &'static str {
     i18n::s("window-fit-more")

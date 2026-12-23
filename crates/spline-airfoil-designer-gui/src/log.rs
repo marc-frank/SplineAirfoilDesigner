@@ -30,31 +30,6 @@ use crate::runs::{
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
-// The texts below are the English ones, as the tests find them; the window
-// shows each in the user's language (`runlog.ftl`, the functions after them).
-
-/// What the log says without a project, or without runs and an airfoil to
-/// fit (design language, The log: Empty).
-#[allow(dead_code)]
-pub const NO_PROJECT_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project.";
-/// What it says where the filters hide every run.
-#[allow(dead_code)]
-pub const NO_MATCH_HINT: &str = "No run matches these filters.";
-/// The same, where the airfoils are rows (the Rows and the Columns views).
-#[allow(dead_code)]
-pub const NO_AIRFOIL_MATCH_HINT: &str = "No airfoil matches these filters.";
-/// What the empty chart says.
-#[allow(dead_code)]
-pub const CHART_EMPTY_HINT: &str = "Each run is a point here. Fit the airfoil to plot the first.";
-/// The chart's choices while it follows a sweep.
-#[allow(dead_code)]
-pub const SWEEP_CHART_TIP: &str = "The chart follows the sweep and returns to your columns when it ends";
-/// F8 with no row that needs attention, and with none but the current.
-#[allow(dead_code)]
-pub const NO_ATTENTION: &str = "No run needs attention";
-#[allow(dead_code)]
-pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
-
 /// A column's name as the window shows it, in the user's language: in
 /// heads, tokens, the clipboard's heads, the Shown columns menu and the
 /// chart's axes. `COLUMNS[c].name` is its key (kept settings, Parquet,
@@ -413,10 +388,6 @@ impl RowCells {
     }
 }
 
-/// What a box in the chart round no run says.
-#[allow(dead_code)]
-pub const NO_RUN_IN_BOX: &str = "No run is inside the box: the selection stays";
-
 /// Rows as the statuses count them: "3 runs", "2 runs and 1 search",
 /// "2 airfoils".
 pub(crate) fn rows_words(rows: &BTreeSet<Row>) -> String {
@@ -465,23 +436,18 @@ pub(crate) fn new_runs_text(unseen: &BTreeMap<Row, usize>, columns: bool) -> Str
     i18n::tf(id, &[("count", i18n::count(runs)), ("inside", i18n::count(inside)), ("rows", rows.into())])
 }
 
-/// The round button's tooltip, and its name for a screen reader, where no
-/// new runs are past the view's end (`new_runs_text` says those).
-#[allow(dead_code)]
-pub const FOLLOW_TIP: &str = "Show the newest run and follow the runs as they are added";
-
 /// What the log says where its rows end, if anything ([`App::empty_log`]).
 #[derive(Clone, PartialEq)]
 enum Empty {
-    /// No project, or no runs and no airfoil: [`NO_PROJECT_HINT`].
+    /// No project, or no runs and no airfoil.
     NoProject,
     /// No runs yet, with an airfoil to fit (its name).
     Fit(String),
     /// The same while the first runs (the name of the airfoil fitted).
     Fitting(String),
-    /// The filters hide every run: [`NO_MATCH_HINT`].
+    /// The filters hide every run.
     NoMatch,
-    /// They hide every airfoil: [`NO_AIRFOIL_MATCH_HINT`].
+    /// They hide every airfoil (the Rows and the Columns views).
     NoAirfoilMatch,
     /// The chart has no point to draw.
     NoValues,
@@ -1294,10 +1260,10 @@ impl App {
     /// after the button is first asked for has it. Shown while new runs are
     /// past the view's end or a batch's newest run, followed, is scrolled
     /// out of view (`away`, the arrow pointing to it). Its arrow points the
-    /// way to them, its tooltip says how many new runs there are (`new_runs_text`), or else
-    /// `FOLLOW_TIP`. A click brings them into view: following again where
-    /// the newest run is away, else to the end (`end`, as Ctrl+End); the
-    /// count cleared and the keys back with the log. Where the newest run
+    /// way to them, its tooltip says how many new runs there are
+    /// (`new_runs_text`), or else that it shows and follows the newest run.
+    /// A click brings them into view: following again where the newest run
+    /// is away, else to the end (`end`, as Ctrl+End); the count cleared and the keys back with the log. Where the newest run
     /// is away the other way (the sort puts it above, or left), the button
     /// is for it alone: the follow tip, and the runs below stay counted,
     /// the button showing them once the newest is in view.
@@ -2227,24 +2193,6 @@ mod i18n_tests {
         rows.extend((0..searches).map(Row::Search));
         rows.extend((0..airfoils).map(|k| Row::Airfoil(AirfoilKey(k))));
         rows
-    }
-
-    #[test]
-    fn the_english_texts_the_tests_find_are_the_messages() {
-        let _en = ThreadLocale::new(Locale::En);
-        for (id, text) in [
-            ("runlog-no-project-hint", NO_PROJECT_HINT),
-            ("runlog-no-match-hint", NO_MATCH_HINT),
-            ("runlog-no-airfoil-match-hint", NO_AIRFOIL_MATCH_HINT),
-            ("runlog-chart-empty-hint", CHART_EMPTY_HINT),
-            ("runlog-sweep-chart-tip", SWEEP_CHART_TIP),
-            ("runlog-no-attention", NO_ATTENTION),
-            ("runlog-no-other-attention", NO_OTHER_ATTENTION),
-            ("runlog-no-run-in-box", NO_RUN_IN_BOX),
-            ("runlog-follow-tip", FOLLOW_TIP),
-        ] {
-            assert_eq!(i18n::t(id), text, "{id}");
-        }
     }
 
     #[test]
