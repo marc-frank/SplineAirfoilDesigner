@@ -387,9 +387,11 @@ impl App {
         // The fit, where there is one to choose.
         if fits.len() > 1 {
             let fit_name = i18n::tf("mixing-fit-name", &[("name", c.name.as_str().into())]);
-            let button = place(ui, at.fit, ("mix_fit", key), |ui| widgets::named_icon_button(ui, &on_row, Glyph::ChevronDown, true, &fit_name, i18n::s("mixing-fit-tip")));
             let choice = || Menu::choice(self.fit_items(i).into_iter().map(|(_, text)| text), fits.iter().position(|run| Some(*run) == fit));
-            if let Some(k) = menu::popup(egui::Popup::menu(&button), &p, choice) {
+            let chosen = place(ui, at.fit, ("mix_fit", key), |ui| {
+                widgets::menu_icon_button(ui, &on_row, &fit_name, i18n::s("mixing-fit-tip"), fits.len(), |button| menu::popup(egui::Popup::menu(button), &p, choice))
+            });
+            if let Some(k) = chosen {
                 self.set_mix_runs(&[(i, fits[k])]);
             }
         }

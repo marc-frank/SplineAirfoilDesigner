@@ -18472,7 +18472,7 @@ fn the_requests_of_2026_12_09() {
 
 /// The way the chevron in `arrow` points, as the last frame painted it:
 /// up or down (`None` without one).
-fn chevron_points_up(h: &Harness<'static, App>, arrow: egui::Rect) -> Option<bool> {
+pub(crate) fn chevron_points_up(h: &Harness<'static, App>, arrow: egui::Rect) -> Option<bool> {
     let mut out: Vec<bool> = leaves(&h.output().shapes)
         .into_iter()
         .filter_map(|(shape, _)| match shape {

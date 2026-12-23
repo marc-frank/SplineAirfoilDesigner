@@ -7171,3 +7171,50 @@ fn the_view_choice_is_a_dropdown_only_where_the_count_shows() {
     shot(&mut h, "mixes_bar");
     assert!(dropdowns > 0, "a width where only a dropdown leaves the count its room");
 }
+
+/// The chevron of an airfoil's fits is a drop-down's: it points the way the
+/// menu will open, down or, at the window's foot, up, and back toward the
+/// button while it is open. Review finding 356.
+#[test]
+fn the_fits_chevron_points_the_way_its_menu_opens() {
+    use crate::ui_tests::chevron_points_up;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut h = three_mixed();
+    // Twelve fits: a menu that has no room below in a lower window.
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        for _ in 0..10 {
+            let (number, run) = (file.take_run_number().unwrap(), (*file.runs[0]).clone());
+            file.runs.push(std::sync::Arc::new(spline_airfoil_designer::project::Run { number, ..run }));
+        }
+        app.projects.touch();
+    }
+    let label = "Fit of naca2412";
+    for height in (330..950).step_by(20).rev() {
+        h.set_size(egui::vec2(1500.0, height as f32));
+        h.run_steps(4);
+        let column = h.state().regions.body;
+        let Some(button) = rects_of(&h, label).into_iter().next().filter(|r| r.right() <= column.left() && r.bottom() < height as f32 - size::STATUS_HEIGHT) else { continue };
+        let closed = chevron_points_up(&h, button);
+        if closed.is_none() {
+            // Scrolled out of its column's view.
+            continue;
+        }
+        click_at(&mut h, button.center().x, button.center().y);
+        h.run_steps(3);
+        if !egui::Popup::is_any_open(&h.ctx) {
+            // The button's middle is under the foot of its list.
+            continue;
+        }
+        let menu = h.ctx.memory(|m| m.areas().visible_layer_ids()).into_iter().filter(|l| l.order == egui::Order::Foreground).filter_map(|l| h.ctx.memory(|m| m.area_rect(l.id))).last().expect("the menu");
+        let above = menu.center().y < button.center().y;
+        assert_eq!((closed, chevron_points_up(&h, button)), (Some(above), Some(!above)), "{height}");
+        if seen.insert(above) {
+            shot(&mut h, &format!("mix_fits_{above}"));
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(3);
+    }
+    assert_eq!(seen.len(), 2, "below and above, {seen:?}");
+}

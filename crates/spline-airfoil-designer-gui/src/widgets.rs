@@ -307,11 +307,8 @@ pub fn split_primary_button(
     }
     // The menu, then the chevron that points by it.
     menu(ui, &more_response);
-    let popup_id = egui::Popup::default_response_id(&more_response);
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let above = menu_above(popup_id, open, &more_response, place);
     let (_, glyph, _) = fills(&more_response, more_enabled);
-    Glyph::drop_down(above, open).paint(ui.painter(), chevron.center(), size::GLYPH, glyph);
+    drop_down_glyph(&more_response, place).paint(ui.painter(), chevron.center(), size::GLYPH, glyph);
     // Painted, not widgets of egui's: named for a screen reader here.
     main_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     more_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, more_enabled, more));
@@ -984,7 +981,7 @@ impl IconLook {
 /// there and while it is on, `selected` pressed and while the popover it
 /// opens is open; with the keys the focus border. Named `name` for a
 /// screen reader (and the tests), `tooltip` on hover.
-fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, look: IconLook, name: &str, tooltip: &str) -> Response {
+fn icon_button(ui: &mut Ui, p: &Palette, glyph: impl Into<Option<Glyph>>, look: IconLook, name: &str, tooltip: &str) -> Response {
     let enabled = look.enabled && ui.is_enabled();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let side = size::CONTROL_HEIGHT;
@@ -1006,7 +1003,9 @@ fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, look: IconLook, name: &st
         }
     }
     let centre = egui::pos2(rect.left() + side / 2.0, rect.center().y);
-    glyph.paint(ui.painter(), centre, size::GLYPH, if enabled { p.ink } else { p.disabled });
+    if let Some(glyph) = glyph.into() {
+        glyph.paint(ui.painter(), centre, size::GLYPH, if enabled { p.ink } else { p.disabled });
+    }
     response.widget_info(|| match look.on {
         Some(on) => egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name),
         None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, name),
@@ -1023,6 +1022,16 @@ pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -
 /// "Load settings", "Delete". Not available, its tooltip says why.
 pub fn named_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, name: &str, tooltip: &str) -> Response {
     icon_button(ui, p, glyph, IconLook::action(enabled), name, tooltip)
+}
+
+/// An icon button whose glyph is the chevron of the menu of `rows` items
+/// that `menu` shows below it: painted once the menu is placed, so that it
+/// points by it ([`drop_down_glyph`]).
+pub fn menu_icon_button<R>(ui: &mut Ui, p: &Palette, name: &str, tooltip: &str, rows: usize, menu: impl FnOnce(&Response) -> R) -> R {
+    let response = icon_button(ui, p, None, IconLook::action(true), name, tooltip);
+    let done = menu(&response);
+    drop_down_glyph(&response, MenuPlace::below(MenuPlace::menu_rows(rows))).paint(ui.painter(), response.rect.center(), size::GLYPH, p.ink);
+    done
 }
 
 /// An icon button that is a state (a sweep toggle, the filter's Invert, a
@@ -2387,6 +2396,14 @@ impl MenuPlace {
 pub fn menu_above(popup_id: egui::Id, open: bool, control: &Response, place: MenuPlace) -> bool {
     let last = egui::AreaState::load(&control.ctx, popup_id).and_then(|s| s.size);
     menu_above_at(popup_id, open, control, place, last)
+}
+
+/// The chevron of the control `control` of a menu that egui keeps by the
+/// control's id; asked once the menu is placed ([`menu_above`]).
+pub fn drop_down_glyph(control: &Response, place: MenuPlace) -> Glyph {
+    let popup_id = egui::Popup::default_response_id(control);
+    let open = egui::Popup::is_id_open(&control.ctx, popup_id);
+    Glyph::drop_down(menu_above(popup_id, open, control, place), open)
 }
 
 /// [`menu_above`] for a menu that opens at `size` (`None`: `place`'s
