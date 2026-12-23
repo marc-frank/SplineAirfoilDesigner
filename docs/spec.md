@@ -1218,7 +1218,7 @@ The project file is a nested document and stays JSON (15); its runs table is a d
 | run number | `Run` | INT32, UINT_32 (unsigned 32-bit), required |
 | count | `Degree`, `Sections`, `Evaluations`, `Curvature extrema`, `Inflections` | INT64, signed 64-bit |
 | real | `Tolerance`, `Knot spacing`, `Smoothing`, `Max deviation`, `RMS deviation`, `Runs back`, `Time` (seconds), `Max curvature`, `Roughness`, `Junction gap`, `Junction angle` (degrees), `Junction Δκ`, `Junction Δ dκ/ds` | DOUBLE, the value the run keeps bit for bit (lengths per chord as in the table, 12.3) |
-| text | `Airfoil`, `Optimizer`, `Goal`, `Target`, `Knots`, `Parameterization`, `Continuity`, `Type`, `Per junction` | BYTE_ARRAY, UTF8 (String) |
+| text | `Airfoil`, `Optimizer`, `Goal`, `Target`, `Knots`, `Parameterization`, `Continuity`, `Type`, `Per junction`, `Alignment` (`Original`, `Data`, `Curve`) | BYTE_ARRAY, UTF8 (String) |
 | yes or no | `G0 at corners`, `Optimize junctions`, `Converged`, `Junction caution` | BOOLEAN |
 | control points | `Control points` | LIST of INT64: each section's count from the start of the outline on |
 | date | `Date` | INT64, TIMESTAMP(MICROS, adjusted to UTC): the instant of the run's date (15.4; a date without an offset, of an older file, as local time) |
@@ -1748,50 +1748,50 @@ In the log Ctrl+C copies the selected rows: the heads of the columns in the orde
 
 #### 19.17.1 Columns
 
-| # | Name | Value | Format | Log | Metric | Blank unless | Tooltip |
-|---|---|---|---|---|---|---|---|
-| 1 | `Run` | run number [Rust: a search's row `Search {n}`, which sorts by its number among the searches (`Search 2` before `Search 10`), after the runs' numbers in ascending order; a number is never given twice (15.6)] | | | | | `Order in which the runs were done; a number stays when other runs are deleted` |
-| 2 | `Optimizer` | display name | | | | | |
-| 3 | `Goal` | `Tolerance` / `Fixed count` | | | | VarPro | |
-| 4 | `Tolerance` | tolerance [Rust: in chords of the airfoil, as every length of the table (12.3 [Rust])] | `.3g` | yes | | VarPro with tolerance | `Max deviation the tolerance goal had to meet` |
-| 5 | `Knots` | placement capitalized (`Uniform`, `Free`) | | | | VarPro | |
-| 6 | `Knot spacing` `[D22]` | `min_knot_gap` | `.3g` | | | VarPro with free knots | `Smallest spacing of the free knots, as a fraction of a section` |
-| 7 | `Parameterization` | the stored value with `_` replaced by a space, then Python `str.capitalize()` (`Centripetal`, `Arc length`) | | | | Direct LSQ | |
-| 8 | `Grow points` | bool | | | | VarPro | [Rust: no such column; the table has 36, 26 to 37 below.] |
-| 9 | `Degree` | degree | | | | | [Rust: a search's row: of the fit it ended on, as its control points are; a search of Bézier sections changes both] |
-| 10 | `Control points` | configured count | | | | | `Control points per section as set (the start count of a tolerance goal)` |
-| 11 | `Sections` | sections | | | | | |
-| 12 | `Continuity` | `G0`..`G3` (enum name) [Rust: the label as set: `C0`..`C3` where the type is parametric and for every Direct LSQ run; of junctions set one by one theirs, one label where all have it, else joined by `, `] | | | | sections > 1 | |
-| 13 | `Type` | `Geometric` / `Parametric` | | | | VarPro and sections > 1 | |
-| 14 | `Per junction` | entries joined by `", "` [Rust: the continuity the curve has at each junction (15.4), joined by `, `: `G0` (`C0`) at a corner, Direct LSQ runs with `C` labels (`C2` for a G2 setting); empty for one section, and for a run whose cut is not known where its settings place another number of junctions than its curve has] | | | | VarPro [Rust: every run] | [Rust: `The continuity the curve has at each junction, from the start of the outline on:` / `G0 (C0) where a junction sits on a corner of the data; Direct LSQ joins with C continuity`] |
-| 14a | `G0 at corners` [Rust] | bool, `split_at_corners` | | | | [Rust: not a mix] | `A junction that sits on a corner of the data is joined with G0:` / `the Continuity of a run that had one says so` |
-| 15 | `Smoothing` | smoothing weight | `.3g` | yes | | VarPro without tolerance [Rust: VarPro] | |
-| 16 | `Optimize junctions` | bool | | | | sections > 1 [Rust: and not a mix] | |
-| 17 | `Error` | `comparison_error` | `.3e` | yes | yes | | `RMS distance of the points to the curve, the same measure for every run` | [Rust: no such column. The method is `rms_deviation`; the runs are compared by Max deviation and RMS deviation, the RMS deviation column is the runs plot's default y axis and the column a numeric filter term compares.]
-| 18 | `Max deviation` | report value | `.3e` | yes | yes | [Rust: not a mix] | |
-| 19 | `RMS deviation` | report value | `.3e` | yes | yes | [Rust: not a mix] | |
-| 20 | `Fitted control points` | `result.num_control_points` | | | yes | | `Distinct control points of the fitted chain, junction points counted once` | [Rust: gone; `Control points` (9) is the fit's count per section written as the count where every section has it, else each section's (`13, 12`: a section at a corner takes of the count what its points determine); sorted by the total of the sections, and as a number (a condition, the runs plot) the most of any section (`result.control_points_per_section`); a metric, tooltip `Control points per section of the curve (a tolerance search: of the fit it ended on).` and lines on sections that differ and on the sort.]
-| 21 | `Iterations` | `num_iterations` | | | yes | | [Rust: no such column: `Evaluations` is the one count.] |
-| 22 | `Evaluations` | `num_evaluations` | | | yes | [Rust: not a mix] | |
-| 23 | `Time` | elapsed seconds | duration | yes | yes | [Rust: not a mix] | |
-| 24 | `Converged` | bool | | | | [Rust: not a mix; a search's row: of the fit it ended on, whether or not the search met its tolerance, which its lamp says] | |
-| 25 | `Date` | `timestamp[:16]` with `T` replaced by a space [Rust: sorted by the instant the date names, by its UTC offset where it has one, else as local time (15.6)] | | | | | |
-| 26 | `Worst point` [Rust] | where `max_deviation` is (12.3): the x/c of `points[worst_point]` along the chord (12.3 [Rust]; `.3f`) and its side, `0.570, upper` / `0.570, lower`, or `nose`; sorted by the x/c | | | | not a mix | `Where the max deviation is: the x/c of the point farthest from the curve, along the chord, and its side` |
-| 27 | `Curvature extrema` [Rust] | report value (12.2) | | | | degree >= 2 | `The peaks and dips of the curvature along the curve (wiggles)` |
-| 28 | `Inflections` [Rust] | report value | | | | degree >= 2 | `Where the curvature changes sign along the curve` |
-| 29 | `Max curvature` [Rust] | report value (times the chord, 12.3 [Rust]) | `.3e` | yes | | degree >= 2 | `The largest curvature of the curve, on the airfoil scaled to a unit chord` |
-| 30 | `Roughness` [Rust] | report value | `.3e` | yes | | degree >= 2 | `The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds` |
-| 31 | `Junction gap` [Rust] | the largest of the junctions' that is a number | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest gap between the ends of two sections at a junction`. Of this column and the next three the text is `0` where the measure is zero to rounding, as the report says it (12.2 `resolved_junctions`); the cell keeps what was measured, for sorting, number filters, the runs plot and the Parquet file |
-| 32 | `Junction angle` [Rust] | likewise, `tangent_angle_deg` | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest angle between the tangents of two sections at a junction, in degrees` |
-| 33 | `Junction Δκ` [Rust] | likewise, `curvature_jump` | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest jump of the curvature at a junction` |
-| 34 | `Junction Δ dκ/ds` [Rust] | likewise, `curvature_slope_jump` | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest jump of the curvature's slope at a junction` |
-| 35 | `Junction caution` [Rust] | bool: a junction jumps against the continuity fitted, as the report's junction caution judges it (19.15.4), from the stored jumps and sizes on the airfoil's chord | | | | degree >= 2 and sections > 1, the fitted continuity known | `Whether a junction's curvature, or its slope, jumps where the junction's continuity rules that out:` / `the report's caution on that junction` |
-| 36 | `Alignment` [Rust] | the run's alignment (19.16): `Original`, `Data` or `Curve`; an airfoil's row has the airfoil's, fitted or not | | | | | `What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0) by the chord of its airfoil's points (Data) or of its own curve (Curve)` |
-| 37 | `Runs back` [Rust] | the report's `run_back` (12.1, 15.4): how far the curve runs back on itself between two neighbouring points at most, in chords; `0` where it runs forward; after `Worst point` in the first order | `.2e` | yes | | not a mix | `How far the curve runs back on itself between two neighbouring points at most, in chords (0: it runs forward), which the deviations at the points do not show` |
+The columns are those of `runs_table::COLUMNS`, 36 of them. The name is the one files, settings and filters keep; the window shows name and tooltip as `core.ftl` has them (`core-column-*`, `core-column-*-tip`). Where the condition of the last column does not hold, the cell is an en dash.
 
-[Rust: columns 18, 19, 26 to 35 and 37 are the stored report's (15.4), never measured for the table. A measure not measured yet (a run of an older file, while the background measuring takes it) is a blank cell, which sorts last in either order, as an en dash does, and which a condition rules out; an en dash is a measure the run has none of. The measuring begins after the opened project's first three frames, so they are drawn as fast as without it, on as many threads as the processor has cores less one (not its hardware threads: the window keeps a core of its own). It measures copies of each run's curve and report, so the project's runs take their measures in place, none of them copied (a run whose row the log has written moves to another place in memory, uncopied, as the log holds what it wrote it from by its place; one that took only its shape keeps its row); a run deleted meanwhile takes them where it waits for Edit > Restore deleted runs. It hands the project its measures at the end of the curvature pass and every 5 s of the shape pass; only the curvature measures, worst points and run-backs make the table's cells again, as the shape is in no column: with the library, one frame of 0.5 to 0.9 s (the log alone is made again in about 0.35 to 0.45 s, its new texts measured besides) at the end of the curvature pass, 23 s after the opening beside another busy program, the whole measuring ending at 86 s (6 cores, 5 threads; times of the curvature measures of version 1, 12.2); since each row's cells are kept by what they are made of, that frame takes 0.38 to 0.44 s in the frame time harness (`perf_tests`, 0.54 to 0.60 s before), and the shape pass's deliveries write no cells again. Before, the project's runs were copied whole at that delivery, a frame of 1.7 to 1.9 s, and every delivery of the shape pass copied thousands of them. Cell widths are measured per shape of text, its digits as 0 (B612's digits share one advance and are not kerned): with every measure in the library's runs, 39,380 texts are 2,260 shapes, and the log is made in about 0.3 s (0.2 s before, with 25 columns, every text laid out). The library imported opens to its first frame in 2.2 s, as before; saved with every measure (format 3, 57.8 MB) in 1.1 s (1.2 s before, 56.6 MB).]
+| Name | Value | Format | Log | Only for |
+|---|---|---|---|---|
+| `Run` | the run number; of a search's row `Search {n}`, which sorts by its number among the searches (`Search 2` before `Search 10`), after the runs' numbers in ascending order; a number is never given twice (15.6) | | | |
+| `Airfoil` | the airfoil's name as the window shows it | | | |
+| `Optimizer` | display name (5.3); of a stored mix `Mix` | | | |
+| `Goal` | `Tolerance` / `Fixed count` | | | VarPro |
+| `Tolerance` | the tolerance, in chords, as every length of the table (12.3 [Rust]), for the deviation Target names | `.3g` | yes | VarPro with a tolerance |
+| `Target` | what the tolerance limits: `Max deviation` / `RMS deviation` | | | VarPro with a tolerance |
+| `Knots` | `Uniform` / `Free` | | | VarPro |
+| `Knot spacing` `[D22]` | `min_knot_gap` | `.3g` | | VarPro with free knots |
+| `Parameterization` | `Centripetal` / `Arc length` | | | Direct LSQ |
+| `Degree` | as set; of a search's row that of the fit it ended on, as its control points are: a search of Bézier sections changes both | | | |
+| `Control points` | the fit's count per section, written as the count where every section has it, else each section's (`13, 12`: a section at a corner takes of the count what its points determine); sorted by the total of the sections; as a number (a condition, the runs chart) the most of any section | | | |
+| `Sections` | sections | | | |
+| `Continuity` | the label as set: `C0`..`C3` where the type is parametric and for every Direct LSQ run, else `G0`..`G3`; of junctions set one by one theirs, one label where all have it, else joined by `, ` | | | more than one section |
+| `Type` | `Geometric` / `Parametric` | | | VarPro and more than one section |
+| `Per junction` | the continuity the curve has at each junction (15.4), joined by `, `: `G0` (`C0`) at a corner, Direct LSQ runs with `C` labels | | | a curve with junctions whose continuity is known: not a run whose cut is not known where its settings place another number of junctions than its curve has |
+| `G0 at corners` | `split_at_corners` | yes/no | | not a mix |
+| `Smoothing` | smoothing weight | `.3g` | yes | VarPro |
+| `Optimize junctions` | `optimize_le_position` | yes/no | | more than one section, not a mix |
+| `Max deviation` | report value | `.3e` | yes | not a mix |
+| `RMS deviation` | report value | `.3e` | yes | not a mix |
+| `Evaluations` | `num_evaluations` | | | not a mix |
+| `Time` | elapsed seconds | duration | yes | not a mix |
+| `Converged` | of a search's row that of the fit it ended on, whether or not the search met its tolerance, which its lamp says | yes/no | | not a mix |
+| `Date` | the minute as the clock where it was fitted showed it; sorted by the instant the date names, by its UTC offset where it has one, else as local time (15.6) | | | |
+| `Worst point` | where the largest deviation is (12.3): the x/c of `points[worst_point]` along the chord (12.3 [Rust]; `.3f`) and its side, `0.570, upper` / `0.570, lower`, or `nose`; sorted by the x/c | | | not a mix |
+| `Curvature extrema` | report value (12.2) | | | degree >= 2 |
+| `Inflections` | report value | | | degree >= 2 |
+| `Max curvature` | report value (times the chord, 12.3 [Rust]) | `.3e` | yes | degree >= 2 |
+| `Roughness` | report value | `.3e` | yes | degree >= 2 |
+| `Junction gap` | the largest of the junctions' that is a number. Of this column and the next three the text is `0` where the measure is zero to rounding, as the report says it (12.2 `resolved_junctions`); the cell keeps what was measured, for sorting, number filters, the runs chart and the Parquet file | `.2e` | yes | degree >= 2 and more than one section |
+| `Junction angle` | likewise, `tangent_angle_deg` | `.2e` | yes | degree >= 2 and more than one section |
+| `Junction Δκ` | likewise, `curvature_jump` | `.2e` | yes | degree >= 2 and more than one section |
+| `Junction Δ dκ/ds` | likewise, `curvature_slope_jump` | `.2e` | yes | degree >= 2 and more than one section |
+| `Junction caution` | whether a junction jumps against the continuity fitted, as the report's junction caution judges it (19.15.4), from the stored jumps and sizes on the airfoil's chord | yes/no | | degree >= 2 and more than one section, the fitted continuity known |
+| `Alignment` | the run's alignment (19.16): `Original`, `Data` or `Curve`; of an airfoil's row the airfoil's, fitted or not | | | |
+| `Runs back` | the report's `run_back` (12.1, 15.4): how far the curve runs back on itself between two neighboring points at most, in chords; `0` where it runs forward | `.2e` | yes | not a mix |
 
-Cell text: `None` -> empty; bool -> `yes`/`no`; duration -> `format_duration`; float with a format -> `number(v, spec)`; else `str(v)`.
+[Rust: the deviations, `Worst point`, `Runs back`, the curvature measures and those of the junctions are the stored report's (15.4), never measured for the table. A measure not measured yet (a run of an older file, while the background measuring takes it) is a blank cell, which sorts last in either order, as an en dash does, and which a condition rules out; an en dash is a measure the run has none of. The measuring begins after the opened project's first three frames, so they are drawn as fast as without it, on as many threads as the processor has cores less one (not its hardware threads: the window keeps a core of its own). It measures copies of each run's curve and report, so the project's runs take their measures in place, none of them copied (a run whose row the log has written moves to another place in memory, uncopied, as the log holds what it wrote it from by its place; one that took only its shape keeps its row); a run deleted meanwhile takes them where it waits for Edit > Restore deleted runs. It hands the project its measures at the end of the curvature pass and every 5 s of the shape pass; only the curvature measures, worst points and run-backs make the table's cells again, as the shape is in no column: with the library, one frame of 0.5 to 0.9 s (the log alone is made again in about 0.35 to 0.45 s, its new texts measured besides) at the end of the curvature pass, 23 s after the opening beside another busy program, the whole measuring ending at 86 s (6 cores, 5 threads; times of the curvature measures of version 1, 12.2); since each row's cells are kept by what they are made of, that frame takes 0.38 to 0.44 s in the frame time harness (`perf_tests`, 0.54 to 0.60 s before), and the shape pass's deliveries write no cells again. Before, the project's runs were copied whole at that delivery, a frame of 1.7 to 1.9 s, and every delivery of the shape pass copied thousands of them. Cell widths are measured per shape of text, its digits as 0 (B612's digits share one advance and are not kerned): with every measure in the library's runs, 39,380 texts are 2,260 shapes, and the log is made in about 0.3 s (0.2 s before, with 25 columns, every text laid out). The library imported opens to its first frame in 2.2 s, as before; saved with every measure (format 3, 57.8 MB) in 1.1 s (1.2 s before, 56.6 MB).]
+
+Cell text: a yes/no `yes` or `no`; a duration `format_duration`; a number with a format `number(v, spec)`; else as it is.
 
 #### 19.17.2 Filter syntax
 
