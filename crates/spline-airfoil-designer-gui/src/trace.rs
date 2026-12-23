@@ -1521,8 +1521,7 @@ impl Trace {
             let place = crate::i18n::tf("plots-trace-place", &[("x", number(measured.x[i], ".3f").into()), ("side", side.into())]);
             let text = if parts.is_empty() { place } else { format!("{place}: {}", parts.join("; ")) };
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
-            let pad = EVec2::new(size::CONTROL_GAP, 1.0);
-            let box_size = galley.size() + 2.0 * pad;
+            let box_size = crate::widgets::halo_size(&galley);
             // In the first title line, over the hairline or as near it as
             // the words there leave room, so it covers no stem; else beside
             // the hairline at the channel's top or its bottom, where it
@@ -1538,8 +1537,7 @@ impl Trace {
                     if covered(&below) < covered(&above) { below } else { above }
                 }
             };
-            painter.rect_filled(tag, 0.0, p.sheet);
-            painter.galley(tag.min + pad, galley, p.ink);
+            crate::widgets::halo_label(&painter, p, tag.min, galley);
             drawn.readout = Some(text);
             drawn.readout_at = Some(tag);
         }
@@ -1757,8 +1755,7 @@ impl Trace {
             let color = if beyond(d) { p.alert } else { p.ink };
             let text = crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(d.abs(), ".2e").into()), ("x", number(m.x[w], ".3f").into())]);
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
-            let pad = EVec2::new(size::CONTROL_GAP, 1.0);
-            let box_size = galley.size() + 2.0 * pad;
+            let box_size = EVec2::new(crate::widgets::plot_chip_width(&galley), size::TRACE_CHIP_HEIGHT);
             let in_line = line.place(x - box_size.x / 2.0, box_size.x);
             let corner = match in_line {
                 Some(left) => Pos2::new(left, title.center().y - box_size.y / 2.0),
@@ -1780,8 +1777,7 @@ impl Trace {
             if !tag.contains(tip) {
                 painter.line_segment([from, tip], Stroke::new(thin, p.edge));
             }
-            painter.rect(tag, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
-            painter.galley(tag.min + pad, galley, color);
+            crate::widgets::plot_chip(painter, p, tag, galley, false);
             drawn.worst = Some(text);
             drawn.worst_tag = Some(tag);
             drawn.worst_stem = Some(x);
@@ -2015,14 +2011,11 @@ fn paint_chips(
             continue;
         }
         let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(typeface::MICRO), p.ink);
-        let w = galley.size().x + 2.0 * size::CONTROL_GAP;
+        let w = crate::widgets::plot_chip_width(&galley);
         let Some(left) = line.place(to_x(*s).round() + 0.5 - w / 2.0, w) else { continue };
-        let h = size::CHIP_HEIGHT - 1.0;
-        let chip = Rect::from_min_size(Pos2::new(left, title.center().y - h / 2.0), EVec2::new(w, h));
+        let chip = Rect::from_min_size(Pos2::new(left, title.center().y - size::TRACE_CHIP_HEIGHT / 2.0), EVec2::new(w, size::TRACE_CHIP_HEIGHT));
         // An alert border where a jump contradicts the continuity fitted.
-        let border = if *caution { p.alert } else { p.rule };
-        painter.rect(chip, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(Line::Thin.width(), border), egui::StrokeKind::Inside);
-        painter.galley(Pos2::new(chip.left() + size::CONTROL_GAP, chip.center().y - galley.size().y / 2.0), galley, p.ink);
+        crate::widgets::plot_chip(painter, p, chip, galley, *caution);
         let r = ui.interact(chip, egui::Id::unique("trace").with(("chip", k)), Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
         r.on_hover_text(tip);

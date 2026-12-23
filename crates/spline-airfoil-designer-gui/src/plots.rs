@@ -828,12 +828,11 @@ pub fn show_plot(
         }
         response
     });
-    const HALO: EVec2 = EVec2::new(2.0, 1.0);
     let readout = readout.filter(|_| !view.follow).map(|text| {
         let galley = ui.painter().layout_no_wrap(text, egui::FontId::proportional(typeface::MICRO), p.pencil);
         let icon = autoscale_rect(frame);
-        let at = egui::pos2(icon.right() + size::ZOOM_READOUT_GAP, icon.center().y - galley.size().y / 2.0);
-        (Rect::from_min_size(at, galley.size()).expand2(HALO), galley)
+        let at = egui::pos2(icon.right() + size::ZOOM_READOUT_GAP - size::HALO, icon.center().y - galley.size().y / 2.0);
+        (Rect::from_min_size(at, crate::widgets::halo_size(&galley)), galley)
     });
     let corner = button.iter().map(|b| b.rect).chain(readout.iter().map(|(r, _)| *r)).fold(Rect::NOTHING, Rect::union);
     #[cfg(test)]
@@ -893,9 +892,7 @@ pub fn show_plot(
         paint_autoscale(ui, p, frame, response);
     }
     if let Some((rect, galley)) = readout {
-        let painter = ui.painter_at(frame);
-        painter.rect_filled(rect, 0.0, p.sheet);
-        painter.galley(rect.min + HALO, galley, p.pencil);
+        crate::widgets::halo_label(&ui.painter_at(frame), p, rect.min, galley);
     }
 
     // Axis lines, tick labels and axis labels.
@@ -2286,8 +2283,8 @@ impl MainPlot {
         // 13 apart above where it ends, right-aligned to it, in the log's
         // order from the top; either way moved together into the plot area.
         let galleys: Vec<_> = labels.iter().map(|(_, _, text, color)| c.painter.layout_no_wrap(text.clone(), font.clone(), *color)).collect();
-        let pad = 2.0;
-        let fits = labels.iter().zip(&galleys).all(|((x, ..), g)| x + g.size().x + 2.0 * pad <= frame.right() - 1.0);
+        let width = |g: &std::sync::Arc<egui::Galley>| crate::widgets::halo_size(g).x;
+        let fits = labels.iter().zip(&galleys).all(|((x, ..), g)| x + width(g) <= frame.right() - 1.0);
         let half = galleys.iter().map(|g| g.size().y / 2.0).fold(0.0f32, f32::max);
         let n = labels.len();
         let mut places: Vec<(f32, f32, bool)> = vec![];
@@ -2302,7 +2299,7 @@ impl MainPlot {
         } else if n > 0 {
             let end = labels.iter().map(|l| l.0 - size::COMPARED_LABEL_OUT).fold(f32::INFINITY, f32::min).min(frame.right() - 1.0);
             // Clear of what is in view of every curve and point under them.
-            let widest = galleys.iter().map(|g| g.size().x + 2.0 * pad).fold(0.0f32, f32::max);
+            let widest = galleys.iter().map(width).fold(0.0f32, f32::max);
             let under = Rect::from_x_y_ranges((end - widest)..=end, frame.y_range());
             let lines = drawn.curve.iter().chain(drawn.compared.iter().flatten()).flat_map(|line| inside(line, under));
             let points = drawn.data.iter().copied().filter(|q| under.contains(*q));
@@ -2312,12 +2309,9 @@ impl MainPlot {
         }
         let (first, last) = (places.first().map_or(0.0, |q| q.1), places.last().map_or(0.0, |q| q.1));
         let into = (frame.bottom() - 1.0 - half - last).min(0.0).max(frame.top() + 1.0 + half - first);
-        for (((_, _, text, color), galley), (x, y, right_aligned)) in labels.into_iter().zip(galleys).zip(places) {
-            let width = galley.size().x + 2.0 * pad;
-            let left = if right_aligned { (x - width).max(frame.left() + 1.0) } else { x };
-            let rect = Rect::from_min_size(Pos2::new(left, y + into - galley.size().y / 2.0), EVec2::new(width, galley.size().y));
-            c.painter.rect_filled(rect, 0.0, p.sheet);
-            c.painter.galley(rect.min + EVec2::new(pad, 0.0), galley, color);
+        for (((_, _, text, _), galley), (x, y, right_aligned)) in labels.into_iter().zip(galleys).zip(places) {
+            let left = if right_aligned { (x - width(&galley)).max(frame.left() + 1.0) } else { x };
+            let rect = crate::widgets::halo_label(&c.painter, p, Pos2::new(left, y + into - galley.size().y / 2.0), galley);
             drawn.compared_labels.push((rect, text));
         }
     }
@@ -2352,7 +2346,7 @@ impl MainPlot {
             let Some(JunctionChip { text, tip: tooltip, caution }) = facts.junctions.get(k).filter(|j| !j.text.is_empty()) else { continue };
             let font = egui::FontId::proportional(typeface::MICRO);
             let galley = c.painter.layout_no_wrap(text.clone(), font, p.ink);
-            let chip_size = EVec2::new(galley.size().x + 2.0 * size::CONTROL_GAP, size::CHIP_HEIGHT);
+            let chip_size = EVec2::new(crate::widgets::plot_chip_width(&galley), size::CHIP_HEIGHT);
             // The curve on screen on both sides of the junction, from it.
             let path = |curve: &BSpline, from_end: bool| -> Vec<Pos2> {
                 let mut u = linspace(0.0, 1.0, 200);
@@ -2412,12 +2406,9 @@ impl MainPlot {
     /// with a rule border, alert where a jump contradicts the continuity
     /// fitted.
     fn paint_chips(c: &Canvas, p: &Palette, chips: &[(Rect, String, String, bool)]) {
-        let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
         for (rect, text, _, caution) in chips {
             let galley = c.painter.layout_no_wrap(text.clone(), egui::FontId::proportional(typeface::MICRO), p.ink);
-            c.painter.rect_filled(*rect, radius, p.sheet);
-            c.painter.rect_stroke(*rect, radius, Stroke::new(Line::Thin.width(), if *caution { p.alert } else { p.rule }), egui::StrokeKind::Inside);
-            c.painter.galley(rect.center() - galley.size() / 2.0, galley, p.ink);
+            crate::widgets::plot_chip(&c.painter, p, *rect, galley, *caution);
         }
     }
 
@@ -2429,8 +2420,7 @@ impl MainPlot {
     /// finds. `drawn` keeps where it stands.
     fn callout(&self, painter: &egui::Painter, p: &Palette, frame: Rect, target: Pos2, text: &str, drawn: &mut Drawn) {
         let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
-        let pad = EVec2::new(size::CONTROL_GAP, 2.0);
-        let box_size = galley.size() + 2.0 * pad;
+        let box_size = crate::widgets::halo_size(&galley);
         let off = size::WORST_RING / 2.0 + size::WORST_TICK + size::LABEL_GAP;
         // Over it (`down` below 0), beside it (0) or under it.
         let place = |across: f32, down: f32| {
@@ -2452,8 +2442,7 @@ impl MainPlot {
         let near = rect.clamp(target);
         let ring = target + (near - target).normalized() * (size::WORST_RING / 2.0);
         painter.line_segment([ring, near], Stroke::new(Line::Thin.width(), p.pencil));
-        painter.rect_filled(rect, 0.0, p.sheet);
-        painter.galley(rect.min + pad, galley, p.ink);
+        crate::widgets::halo_label(painter, p, rect.min, galley);
         drawn.callout = Some((rect, text.to_string()));
     }
 
@@ -2464,11 +2453,13 @@ impl MainPlot {
     /// drawn, with no corner free: the toggles say its lines then
     /// ([`Self::comb_tip`]).
     fn paint_key(&self, painter: &egui::Painter, p: &Palette, frame: Rect, drawn: &Drawn, zoomed: bool) -> Option<Rect> {
-        let font = egui::FontId::proportional(typeface::MICRO);
-        let galleys: Vec<_> = drawn.key.iter().map(|l| painter.layout_no_wrap(l.clone(), font.clone(), p.pencil)).collect();
-        let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
-        let pad = EVec2::new(size::CONTROL_GAP, 2.0);
-        let size = EVec2::new(width, typeface::MICRO_LINE * galleys.len() as f32) + 2.0 * pad;
+        // Right-aligned in a right corner, left-aligned in a left one.
+        let lines = |align: egui::Align| {
+            let format = egui::TextFormat { line_height: Some(typeface::MICRO_LINE), ..egui::TextFormat::simple(egui::FontId::proportional(typeface::MICRO), p.pencil) };
+            painter.layout_job(egui::text::LayoutJob { halign: align, ..egui::text::LayoutJob::single_section(drawn.key.join("\n"), format) })
+        };
+        let left = lines(egui::Align::LEFT);
+        let size = crate::widgets::halo_size(&left);
         let inset = frame.shrink(size::CONTROL_GAP);
         let corners = [
             Rect::from_min_size(Pos2::new(inset.right() - size.x, inset.top()), size),
@@ -2479,13 +2470,8 @@ impl MainPlot {
         let corners = if zoomed { &corners[..3] } else { &corners[..] };
         let (i, _) = drawn.clearest(corners, self.notice).filter(|(_, under)| *under == 0.0)?;
         let rect = corners[i];
-        painter.rect_filled(rect, 0.0, p.sheet);
-        for (k, galley) in galleys.into_iter().enumerate() {
-            // Right-aligned in a right corner, left-aligned in a left one.
-            let x = if rect.center().x > frame.center().x { rect.right() - pad.x - galley.size().x } else { rect.left() + pad.x };
-            painter.galley(Pos2::new(x, rect.top() + pad.y + k as f32 * typeface::MICRO_LINE), galley, p.pencil);
-        }
-        Some(rect)
+        let galley = if rect.center().x > frame.center().x { lines(egui::Align::RIGHT) } else { left };
+        Some(crate::widgets::halo_label(painter, p, rect.min, galley))
     }
 
     /// The hover: of the marks within their reach the nearest wins (a ring
@@ -3378,12 +3364,9 @@ fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
     paint_ring(&c.painter, at, size::BEST_RING, stroke);
     let galley = c.painter.layout_no_wrap(best_label().to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
     let off = size::BEST_RING / 2.0 + size::BEST_LABEL_GAP;
-    let halo = EVec2::new(2.0, 1.0);
-    let right = Rect::from_min_size(Pos2::new(at.x + off, at.y - galley.size().y / 2.0), galley.size()).expand2(halo);
+    let right = Rect::from_min_size(Pos2::new(at.x + off - size::HALO, at.y - galley.size().y / 2.0), crate::widgets::halo_size(&galley));
     let rect = if right.right() <= c.frame().right() { right } else { right.translate(EVec2::new(-(right.width() + 2.0 * off), 0.0)) };
-    c.painter.rect_filled(rect, 0.0, p.sheet);
-    c.painter.galley(rect.min + halo, galley, p.ink);
-    Some(rect)
+    Some(crate::widgets::halo_label(&c.painter, p, rect.min, galley))
 }
 
 /// The shape chart's key: the thickness and the camber, as their lines.

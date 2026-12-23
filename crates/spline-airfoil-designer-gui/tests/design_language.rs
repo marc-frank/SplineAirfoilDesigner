@@ -381,7 +381,6 @@ fn sizes_come_from_the_theme() {
         ("plots.rs", "LABEL_EXTENT"),
         ("plots.rs", "TICK_OFFSET"),
         ("plots.rs", "LABEL_GAP"),
-        ("plots.rs", "HALO"),
         ("plots.rs", "BOX_FILL"),
         ("axes.rs", "FILL_LIMITS"),
         ("actions.rs", "AT_ONCE"),
