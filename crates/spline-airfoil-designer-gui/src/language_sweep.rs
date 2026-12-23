@@ -1150,12 +1150,8 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     act(h, s, "Adjust mix", move |app| app.adjust_mix(entry.run));
     {
         let app = h.state_mut();
-        app.mix.chosen[0].gone = Some(entry.run);
-        // A name the sweep knows as an airfoil's (data, not a message).
-        let name = app.mix.chosen[1].name.clone();
-        let source = spline_airfoil_designer::project::MixSource { run: None, name, weight: 0.1, locked: false };
-        app.mix.missing.push(source);
-        app.mix.chosen.pop();
+        app.mix.chosen[0].run = None;
+        app.mix.missing.extend(app.mix.chosen.pop());
     }
     s.screen(h, "the Mixing view with a fit and an airfoil gone", false);
     act(h, s, "Update mix", App::update_mix);

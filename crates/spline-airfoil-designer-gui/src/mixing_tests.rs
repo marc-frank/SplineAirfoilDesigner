@@ -2206,7 +2206,7 @@ fn a_duplicate_keeps_the_stored_curve_where_a_source_s_run_is_gone() {
     let name = name_of(&h, copy);
     assert_eq!(name, format!("{} (2)", name_of(&h, number)));
     assert_eq!(h.state().projects.run(number), Some(&first), "the first stays");
-    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].gone), (None, Some(old)));
+    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].source.as_ref().and_then(|s| s.run)), (None, Some(old)));
     assert!(h.query_by_label_contains(&format!("that run {copy} mixed is no longer in the project")).is_some(), "the notice");
     assert_eq!(h.state().status, format!("Added {name} to the project as run {copy}"));
     assert_eq!(h.state().mix_undo_text(), "&Undo duplicate mix");
@@ -2686,7 +2686,7 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
     let mut sources = run.mix.clone().unwrap();
     sources[2].locked = true;
     assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref(), Some(&sources), "the lock alone");
-    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].gone), (None, Some(source)), "the notice stays");
+    assert_eq!((h.state().mix.chosen[0].run, h.state().mix.chosen[0].source.as_ref().and_then(|s| s.run)), (None, Some(source)), "the notice stays");
     assert_eq!(h.state_mut().mix_in_project(), None);
     // Update mix stores the mix as it is now.
     h.get_by_role_and_label(Role::Button, "Update mix").click();
@@ -2927,7 +2927,7 @@ fn what_is_gone_from_the_project_comes_back() {
             assert_eq!(app.mix.chosen.len(), 2);
             shot(&mut h, "mixing_source_gone");
         } else {
-            assert_eq!((app.mix.chosen[0].run, app.mix.chosen[0].gone), (None, Some(source)));
+            assert_eq!((app.mix.chosen[0].run, app.mix.chosen[0].source.as_ref().and_then(|s| s.run)), (None, Some(source)));
         }
         assert_eq!(h.state().projects.run(number), Some(&run), "the stored mix stays");
         assert_eq!(h.state_mut().mix_in_project(), None);
@@ -3117,7 +3117,7 @@ fn adjusting_notes_what_is_gone() {
     h.run_steps(3);
     let app = h.state();
     assert_eq!(app.mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0], keys[2]]);
-    assert_eq!((app.mix.chosen[0].gone, app.mix_fit(0)), (Some(older), Some(newest)));
+    assert_eq!((app.mix.chosen[0].fit_gone(), app.mix_fit(0)), (true, Some(newest)));
     assert_eq!(app.mix.missing.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["naca0012"]);
     assert!((mixed_sum(app) - 1.0).abs() < 1e-12);
     let gone = format!("The fit of naca2412 that run {number} mixed is no longer in the project: its newest fit of the group is mixed in its place");
@@ -6082,7 +6082,7 @@ fn a_search_run_again_keeps_the_mixes_of_its_fits() {
     assert_eq!(h.state().projects.searches()[0].ended_on, ended_on);
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    assert!(h.state().mix.chosen.iter().all(|c| c.gone.is_none()));
+    assert!(h.state().mix.chosen.iter().all(|c| !c.fit_gone()));
     assert_eq!(h.state_mut().mix_in_project(), Some(number));
     assert_eq!(h.state().projects.run(number), Some(&run));
 }
@@ -6287,7 +6287,7 @@ fn a_deleted_fit_without_another_is_not_said_to_be_replaced() {
     let only = h.state().mix_fit(2).unwrap();
     h.state_mut().delete_rows(&[Row::Run(only)].into(), false);
     h.run_steps(3);
-    assert_eq!(h.state().mix.chosen[2].gone, Some(only));
+    assert!(h.state().mix.chosen[2].fit_gone());
     assert!(h.query_by_label_contains("1 of 3 airfoils has no fit with degree ").is_some());
     assert!(h.query_by_label_contains("mixed in its place").is_none(), "nothing is");
     // The airfoil with another fit is.
@@ -6379,6 +6379,187 @@ fn the_foot_of_a_mix_that_differs_is_true_of_every_cause() {
     h.run_steps(3);
     assert!(h.query_by_label(&differs).is_some());
     assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
+}
+
+/// Deletes `rows` in Fitting, airfoils from the project, and goes back to
+/// Mixing.
+fn deleted_in_fitting(h: &mut Harness<'static, App>, rows: &[Row]) {
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().delete_rows(&rows.iter().copied().collect(), rows.iter().any(|r| matches!(r, Row::Airfoil(_))));
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+}
+
+/// The airfoils in the list of the mix on the sheet, and the names of its
+/// sources that are gone.
+fn listed_sources(h: &Harness<'static, App>) -> (Vec<AirfoilKey>, Vec<String>) {
+    let mix = &h.state().mix;
+    (mix.chosen.iter().map(|c| c.airfoil).collect(), mix.missing.iter().map(|m| m.name.clone()).collect())
+}
+
+/// A source that is itself a mix, renamed since, is listed as gone under
+/// the name it had last when it is deleted, and is back in its place when it
+/// is restored, also under another name (review finding 157).
+#[test]
+fn a_renamed_source_deleted_is_listed_and_comes_back() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (first, first_key) = {
+        let run = another(&mut h, &keys[..2]);
+        (run, h.state().projects.run(run).unwrap().airfoil)
+    };
+    let second = another(&mut h, &[first_key, keys[2]]);
+    let stored_name = name_of(&h, first);
+    h.state_mut().adjust_mix(first);
+    h.state_mut().mix.name = "Root".into();
+    assert_eq!(stored(&mut h).0, first);
+    assert_ne!(stored_name, "Root");
+    h.state_mut().adjust_mix(second);
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), (vec![first_key, keys[2]], vec![]));
+    h.state_mut().delete_mix(first);
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), (vec![keys[2]], vec!["Root".to_string()]));
+    assert!(h.query_by_label_contains("Root is no longer in the project: left out of the mix").is_some());
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), (vec![first_key, keys[2]], vec![]));
+    // Deleted in Fitting, its name taken by another meanwhile.
+    deleted_in_fitting(&mut h, &[Row::Airfoil(first_key)]);
+    assert_eq!(listed_sources(&h), (vec![keys[2]], vec!["Root".to_string()]));
+    another(&mut h, &keys[1..]);
+    h.state_mut().mix.name = "Root".into();
+    stored(&mut h);
+    h.state_mut().adjust_mix(second);
+    h.run_steps(3);
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(name_of(&h, first), "Root (2)");
+    assert_eq!(listed_sources(&h), (vec![first_key, keys[2]], vec![]), "found by its run");
+}
+
+/// Of two sources whose airfoils have one name, the one that is gone is the
+/// one listed, and its lock is its own (review finding 157).
+#[test]
+fn of_two_sources_of_one_name_the_one_gone_is_listed() {
+    let (mut h, keys) = three_airfoils();
+    fit_new_naca(&mut h, "0012", 61);
+    let twin = h.state().projects.airfoils().last().unwrap().key;
+    assert_eq!(h.state().projects.airfoil_name(twin), h.state().projects.airfoil_name(keys[1]));
+    h.state_mut().set_mode(Mode::Mixing);
+    another(&mut h, &[keys[0], keys[1], twin]);
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    assert!(h.state_mut().set_mix_weight(1, 0.2));
+    let (number, _) = stored(&mut h);
+    let weights = weights(h.state());
+    assert!(h.state_mut().set_mix_locked(2, true));
+    stored(&mut h);
+    let locks = |h: &Harness<'static, App>| h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().map(|s| s.locked).collect::<Vec<_>>();
+    assert_eq!(locks(&h), [false, false, true]);
+    assert!(h.state_mut().set_mix_locked(2, false));
+    deleted_in_fitting(&mut h, &[Row::Airfoil(twin)]);
+    assert_eq!(listed_sources(&h), (keys[..2].to_vec(), vec!["naca0012".to_string()]));
+    assert_eq!(h.state().mix.missing[0].weight, weights[2].0, "the second of the two");
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), (vec![keys[0], keys[1], twin], vec![]));
+    assert_eq!(stored(&mut h).0, number);
+}
+
+/// A source's airfoil removed and made again is the mix's again by its name,
+/// on the sheet as in the mix opened anew; the one removed, restored, takes
+/// its place back (review finding 157).
+#[test]
+fn an_airfoil_made_again_is_the_mix_s_again() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    let chosen = h.state().mix.chosen.clone();
+    deleted_in_fitting(&mut h, &[Row::Airfoil(keys[1])]);
+    assert_eq!(listed_sources(&h), (vec![keys[0], keys[2]], vec!["naca0012".to_string()]));
+    h.state_mut().set_mode(Mode::Fitting);
+    fit_new_naca(&mut h, "0012", 41);
+    let again = h.state().projects.airfoils().last().unwrap().key;
+    assert_ne!(again, keys[1]);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let on_sheet = listed_sources(&h);
+    assert_eq!(on_sheet, (vec![keys[0], again, keys[2]], vec![]));
+    let gone = format!("The fit of naca0012 that run {number} mixed is no longer in the project");
+    assert!(h.query_by_label_contains(&gone).is_some());
+    h.state_mut().new_mix();
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), on_sheet, "opened anew");
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen, chosen);
+    assert_eq!(stored(&mut h).0, number);
+}
+
+/// The notice that a source's fit is gone and its newest is mixed stands
+/// also after the project is saved and opened again (review finding 161).
+#[test]
+fn a_fit_gone_is_noted_after_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let key = h.state().mix.chosen[0].airfoil;
+    let older = h.state().mix_fits_of(key)[1];
+    h.state_mut().set_mix_runs(&[(0, older)]);
+    let (number, _) = stored(&mut h);
+    deleted_in_fitting(&mut h, &[Row::Run(older)]);
+    let notice = format!("The fit of naca2412 that run {number} mixed is no longer in the project: its newest fit of the group is mixed in its place");
+    assert!(h.query_by_label_contains(&notice).is_some());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    let mut h = harness();
+    crate::test_support::open_and_wait(&mut h, &path);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains(&notice).is_some(), "after the reopen");
+    // Its fit chosen, the notice goes.
+    let newest = h.state().mix_fit(0).unwrap();
+    h.state_mut().set_mix_runs(&[(0, newest)]);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(&notice).is_none());
+}
+
+/// A source whose fit is gone does not take the airfoil of another source
+/// that has its name: it is listed, left out of the mix, with the notice
+/// that says why, as while the mix stays on the sheet; that its newest fit is
+/// mixed is not said where it has none (review finding 162).
+#[test]
+fn a_source_does_not_take_another_s_airfoil_of_its_name() {
+    let (mut h, keys) = three_airfoils();
+    fit_new_naca(&mut h, "0012", 61);
+    let twin = h.state().projects.airfoils().last().unwrap().key;
+    h.state_mut().set_mode(Mode::Mixing);
+    let sources = vec![keys[0], keys[1], twin];
+    let number = another(&mut h, &sources);
+    let other = another(&mut h, &[keys[0], twin]);
+    let fit = h.state().mix_fits_of(keys[1])[0];
+    deleted_in_fitting(&mut h, &[Row::Run(fit)]);
+    let left_out = |h: &Harness<'static, App>| {
+        assert_eq!(listed_sources(h), (sources.clone(), vec![]));
+        assert_eq!(h.state().mix_unfitted(), [1]);
+        assert!(h.query_by_label_contains("1 of 3 airfoils has no fit with degree").is_some());
+        assert!(h.query_by_label_contains("is mixed in its place").is_none());
+    };
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    left_out(&h);
+    // The fit deleted while the mix is on the sheet.
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert!(h.state().mix_unfitted().is_empty());
+    deleted_in_fitting(&mut h, &[Row::Run(fit)]);
+    left_out(&h);
+    // Its airfoil gone too: listed as gone.
+    h.state_mut().adjust_mix(other);
+    deleted_in_fitting(&mut h, &[Row::Airfoil(keys[1])]);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    assert_eq!(listed_sources(&h), (vec![keys[0], twin], vec!["naca0012".to_string()]));
 }
 
 /// A mix made of the one on the sheet, also by another mix, cannot be added

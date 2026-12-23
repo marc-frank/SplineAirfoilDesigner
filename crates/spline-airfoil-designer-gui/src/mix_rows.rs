@@ -176,8 +176,7 @@ impl App {
     fn mix_notices(&mut self, ui: &mut Ui, left: f32, right: f32) {
         let p = self.palette.clone();
         let mut notices = Vec::new();
-        let gone: Vec<String> =
-            self.mix.chosen.iter().enumerate().filter(|(i, c)| c.gone.is_some() && self.mix_fit(*i).is_some()).map(|(_, c)| c.name.clone()).collect();
+        let gone: Vec<String> = self.mix_active().iter().map(|&(i, _)| &self.mix.chosen[i]).filter(|c| c.fit_gone()).map(|c| c.name.clone()).collect();
         if let (false, Some(a)) = (gone.is_empty(), self.mix.entry) {
             let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
             notices.push(Notice { text, actions: vec![] });

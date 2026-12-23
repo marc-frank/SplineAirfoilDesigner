@@ -103,6 +103,10 @@ impl Mode {
     }
 }
 
+/// The key of a source whose airfoil is gone: a project gives its first
+/// airfoil the key 1.
+const NO_AIRFOIL: AirfoilKey = AirfoilKey(0);
+
 /// An airfoil chosen for the mix.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chosen {
@@ -120,10 +124,19 @@ pub struct Chosen {
     /// another group, which leaves other airfoils out, changes nothing.
     pub weight: f64,
     pub locked: bool,
-    /// The run the stored mix names for it, which is gone: its newest fit
-    /// of the group is mixed in its place, and a notice says so until
-    /// another fit is chosen, the mix is stored, or the run is back.
-    pub gone: Option<u32>,
+    /// The source of the stored mix it is, as the project holds it; none in
+    /// a draft, and for an airfoil the mix was not stored with.
+    pub source: Option<MixSource>,
+}
+
+impl Chosen {
+    /// Whether the fit the stored mix was made of is gone: its airfoil's
+    /// newest of the group, where it has one, is mixed in its place, and a
+    /// notice says so until a fit is chosen, the mix is stored, or the fit
+    /// is back.
+    pub fn fit_gone(&self) -> bool {
+        self.run.is_none() && self.source.is_some()
+    }
 }
 
 /// The mix on the sheet as the project holds it: its run and its airfoil,
@@ -163,7 +176,7 @@ pub struct Snapshot {
     chosen: Vec<Chosen>,
     group: Option<MixGroup>,
     entry: Option<Entry>,
-    missing: Vec<MixSource>,
+    missing: Vec<Chosen>,
     name: String,
     /// Which mix it is: another one with each mix opened, duplicated or
     /// begun.
@@ -210,8 +223,8 @@ pub struct MixState {
     /// The mix as the project holds it; none, a draft it does not hold yet.
     pub entry: Option<Entry>,
     /// The sources of the stored mix whose airfoil the project no longer
-    /// holds: listed, left out of the mix.
-    pub missing: Vec<MixSource>,
+    /// holds: listed without one, left out of the mix.
+    pub missing: Vec<Chosen>,
     /// The undo history of the mix.
     pub history: MixHistory,
     /// The name the user typed for the mix; empty, the name blended from
@@ -653,6 +666,19 @@ fn numbered_of(base: &str, name: &str) -> bool {
     name.strip_prefix(before).and_then(|n| n.strip_suffix(after)).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 2))
 }
 
+/// The places of `chosen` among a stored mix's `sources`
+/// ([`Chosen::source`]): each source is one airfoil's.
+fn source_places<'a>(chosen: impl IntoIterator<Item = &'a Chosen>, sources: &[MixSource]) -> Vec<Option<usize>> {
+    let mut used = vec![false; sources.len()];
+    let place = |c: &Chosen| {
+        let source = c.source.as_ref()?;
+        let k = (0..sources.len()).find(|&k| !used[k] && sources[k].same_source(source))?;
+        used[k] = true;
+        Some(k)
+    };
+    chosen.into_iter().map(place).collect()
+}
+
 /// Whether the step from `from` to `to` did no more than open a stored mix.
 fn opens(from: &Snapshot, to: &Snapshot) -> bool {
     to.named != from.named && to.stored == from.stored && to.entry.is_some()
@@ -719,9 +745,11 @@ impl App {
 
     /// Brings the mix up to date with the project: the index of its fits
     /// once per change. The airfoils gone from it are let go (of a stored
-    /// mix: listed, missing), the fits gone give way to their airfoil's
-    /// newest of the group, and both come back with them. A stored mix
-    /// that is gone leaves an empty draft.
+    /// mix: listed, missing) and the fits gone give way to their airfoil's
+    /// newest of the group. Where the sources of a stored mix are is then
+    /// asked as when it is opened ([`core::resolve_sources`]): a fit that is
+    /// back is mixed again, and a missing source whose airfoil is found is
+    /// back in its place. A stored mix that is gone leaves an empty draft.
     pub fn refresh_mix(&mut self) {
         let stamp = self.projects.stamp;
         if self.mix.index.as_ref().is_some_and(|i| i.stamp == stamp) {
@@ -732,37 +760,50 @@ impl App {
             return self.empty_mix();
         }
         let projects = &self.projects;
-        let entry = self.mix.entry;
-        let sources = entry.and_then(|e| projects.run(e.run)).and_then(|r| r.mix.clone()).unwrap_or_default();
         let (chosen, missing) = (&mut self.mix.chosen, &mut self.mix.missing);
-        let before = chosen.len();
-        chosen.retain(|c| {
-            let held = projects.airfoil_arc(c.airfoil).is_some_and(|a| a.outline.display_name() == c.name);
-            if !held {
-                missing.extend(sources.iter().find(|s| s.name == c.name).cloned());
+        let before: Vec<AirfoilKey> = chosen.iter().map(|c| c.airfoil).collect();
+        chosen.retain_mut(|c| {
+            c.run = c.run.filter(|&n| projects.run(n).is_some_and(|r| r.airfoil == c.airfoil));
+            match projects.airfoil_arc(c.airfoil) {
+                Some(airfoil) => c.name = airfoil.outline.display_name().to_string(),
+                None if c.source.is_some() => missing.push(Chosen { airfoil: NO_AIRFOIL, ..c.clone() }),
+                None => {}
             }
-            held
+            projects.airfoil_arc(c.airfoil).is_some()
         });
-        for c in chosen.iter_mut() {
-            let holds = |n: u32| projects.run_arc(n).is_some_and(|r| r.airfoil == c.airfoil);
-            match (c.run, c.gone) {
-                (Some(n), _) if !holds(n) => (c.run, c.gone) = (None, entry.map(|_| n)),
-                (None, Some(n)) if holds(n) => (c.run, c.gone) = (Some(n), None),
-                _ => {}
+        if let Some((file, run)) = projects.file.as_ref().zip(self.mix.entry.and_then(|e| projects.run(e.run))) {
+            let found = core::resolve_sources(file, run);
+            // The airfoil of source `k`, and the run it names where that is held.
+            let at = |k: usize| match found[k] {
+                SourceFit::Run(n) => file.run(n).map(|r| (r.airfoil, Some(n))),
+                SourceFit::Fallback(n) => file.run(n).map(|r| (r.airfoil, None)),
+                SourceFit::NoFit(key) => Some((key, None)),
+                SourceFit::Missing => None,
+            };
+            let mut places = source_places(chosen.iter().chain(&*missing), run.mix.as_deref().unwrap_or_default());
+            let mut of_missing = places.split_off(chosen.len()).into_iter();
+            for (i, place) in places.iter().enumerate().filter(|&(i, _)| chosen[i].fit_gone()).collect::<Vec<_>>() {
+                let Some((airfoil, Some(n))) = place.and_then(at) else { continue };
+                // (Another airfoil of its name may stand in for its own.)
+                if airfoil == chosen[i].airfoil || chosen.iter().all(|c| c.airfoil != airfoil) {
+                    let c = &mut chosen[i];
+                    (c.airfoil, c.name, c.run) = (airfoil, projects.airfoil_name(airfoil).to_string(), Some(n));
+                }
             }
+            missing.retain(|c| {
+                let place = of_missing.next().flatten();
+                let Some((airfoil, run)) = place.and_then(at) else { return true };
+                if chosen.iter().any(|c| c.airfoil == airfoil) {
+                    // A second fit of one airfoil is left out.
+                    return run.is_none();
+                }
+                let i = places.iter().position(|p| *p > place).unwrap_or(chosen.len());
+                places.insert(i, place);
+                chosen.insert(i, Chosen { airfoil, name: projects.airfoil_name(airfoil).to_string(), run, ..c.clone() });
+                false
+            });
         }
-        missing.retain(|s| {
-            let Some(run) = s.run.and_then(|n| projects.run(n)) else { return true };
-            if projects.airfoil_name(run.airfoil) != s.name || chosen.iter().any(|c| c.airfoil == run.airfoil) {
-                return true;
-            }
-            // Back in its place among the sources.
-            let place = |name: &str| sources.iter().position(|s| s.name == name);
-            let at = chosen.iter().position(|c| place(&c.name) > place(&s.name)).unwrap_or(chosen.len());
-            chosen.insert(at, Chosen { airfoil: run.airfoil, name: s.name.clone(), run: s.run, weight: s.weight, locked: s.locked, gone: None });
-            false
-        });
-        if chosen.len() != before {
+        if !chosen.iter().map(|c| c.airfoil).eq(before) {
             self.mix.hovered = None;
         }
     }
@@ -1256,9 +1297,9 @@ impl App {
         match changed {
             Changed::Name => outline.name = self.entry_name(entry.airfoil, &self.run_base_name(&run)),
             Changed::Lock(airfoil, on) => {
-                let name = &self.mix.chosen.iter().find(|c| c.airfoil == airfoil)?.name;
                 let sources = run.mix.as_mut()?;
-                let k = sources.iter().position(|s| s.name == *name)?;
+                let i = self.mix.chosen.iter().position(|c| c.airfoil == airfoil)?;
+                let k = source_places(&self.mix.chosen, sources)[i]?;
                 let mut locked: Vec<bool> = sources.iter().map(|s| s.locked).collect();
                 if radar::set_locked(&mut locked, k, on) {
                     sources[k].locked = on;
@@ -1313,6 +1354,7 @@ impl App {
             outline.name = if kept { self.free_name(&self.run_base_name(&run), None) } else { self.free_mix_name(None) };
         }
         let name = outline.name.clone();
+        let sources = run.mix.clone().unwrap_or_default();
         let file = self.projects.file.as_mut()?;
         let stored = match over {
             Some(entry) => StoreStep::update(file, entry.run, outline, run),
@@ -1327,15 +1369,21 @@ impl App {
             }
         };
         let ((key, number), kind, replaced) = (step.place(), step.kind(), step.replaces_points());
-        if !kept {
+        if kept {
+            let places = source_places(&self.mix.chosen, &sources);
+            for (c, k) in self.mix.chosen.iter_mut().zip(places) {
+                c.source = k.map(|k| sources[k].clone()).or(c.source.take());
+            }
+        } else {
             // The mix names the fits it was stored of: a newer one made
             // since is no change of it.
-            for (i, n) in self.mix_active() {
-                self.mix.chosen[i].run = Some(n);
-            }
+            let active = self.mix_active();
             self.mix.group = self.mix_group();
             let m = &mut self.mix;
-            m.chosen.iter_mut().for_each(|c| c.gone = None);
+            m.chosen.iter_mut().for_each(|c| c.source = None);
+            for ((i, n), source) in active.into_iter().zip(sources) {
+                (m.chosen[i].run, m.chosen[i].source) = (Some(n), Some(source));
+            }
             m.missing.clear();
         }
         let m = &mut self.mix;
@@ -1477,45 +1525,25 @@ impl App {
     }
 
     /// Puts stored mix `number` on the sheet, its sources, weights and
-    /// locks restored ([`core::resolve_sources`]): a source whose run is
-    /// gone takes its airfoil's newest fit of the group (the notice says
-    /// so); one whose airfoil is gone is listed, missing, left out of the
-    /// mix.
+    /// locks restored: its sources are listed as missing, of which
+    /// [`Self::refresh_mix`] finds those that the project holds. A source
+    /// whose run is gone takes its airfoil's newest fit of the group (the
+    /// notice says so); one whose airfoil is gone stays missing, left out of
+    /// the mix.
     fn load_mix(&mut self, number: u32) {
-        let Some(file) = self.projects.file.as_ref() else { return };
-        let Some(run) = file.run(number).filter(|r| r.is_mix()).cloned() else { return };
-        let sources = run.mix.clone().unwrap_or_default();
-        let resolved = core::resolve_sources(file, &run);
-        let mut chosen: Vec<Chosen> = Vec::new();
-        let mut missing = Vec::new();
-        for (source, fit) in sources.iter().zip(resolved) {
-            let (airfoil, run, gone) = match fit {
-                SourceFit::Run(n) => (file.run(n).map(|r| r.airfoil), Some(n), None),
-                SourceFit::Fallback(n) => (file.run(n).map(|r| r.airfoil), None, source.run),
-                SourceFit::NoFit(key) => (Some(key), None, None),
-                SourceFit::Missing => (None, None, None),
-            };
-            let Some(airfoil) = airfoil.and_then(|k| file.airfoil(k)) else {
-                missing.push(source.clone());
-                continue;
-            };
-            if chosen.iter().any(|c| c.airfoil == airfoil.key) {
-                continue;
-            }
-            let name = airfoil.outline.display_name().to_string();
-            chosen.push(Chosen { airfoil: airfoil.key, name, run, weight: source.weight, locked: source.locked, gone });
-        }
-        let name = file.airfoil(run.airfoil).map(|a| a.outline.display_name().to_string()).unwrap_or_default();
+        let Some(run) = self.projects.run_arc(number).filter(|r| r.is_mix()).cloned() else { return };
+        let sources = run.mix.as_deref().unwrap_or_default();
         self.empty_mix();
-        self.mix.chosen = chosen;
-        self.mix.missing = missing;
+        let missing = |s: &MixSource| Chosen { airfoil: NO_AIRFOIL, name: s.name.clone(), run: None, weight: s.weight, locked: s.locked, source: Some(s.clone()) };
+        self.mix.missing = sources.iter().map(missing).collect();
         self.mix.group = Some(MixGroup::of(&run.result));
         self.mix.entry = Some(Entry { run: number, airfoil: run.airfoil });
         self.mix.index = None;
         self.refresh_mix();
         // A blended name goes on blending; another is the user's.
-        if !numbered_of(&self.blended_mix_name(), &name) {
-            self.mix.name = name;
+        let name = self.projects.airfoil_name(run.airfoil);
+        if !numbered_of(&self.blended_mix_name(), name) {
+            self.mix.name = name.to_string();
         }
     }
 
@@ -1686,7 +1714,7 @@ impl App {
             .map(|&k| {
                 let key = airfoils[k];
                 let run = runs.get(&key).and_then(|list| list.iter().find(|r| Some(MixGroup::of(&r.result)) == group)).map(|r| r.number);
-                Chosen { airfoil: key, name: self.projects.airfoil_name(key).to_string(), run, weight, locked: false, gone: None }
+                Chosen { airfoil: key, name: self.projects.airfoil_name(key).to_string(), run, weight, locked: false, source: None }
             })
             .collect();
         drop(runs);
@@ -2029,7 +2057,7 @@ impl App {
         if entry.is_some_and(|e| !self.holds_mix(e)) {
             self.mix.entry = None;
             self.mix.missing.clear();
-            self.mix.chosen.iter_mut().for_each(|c| c.gone = None);
+            self.mix.chosen.iter_mut().for_each(|c| c.source = None);
         }
         self.refresh_mix();
         self.mix_quietly();
@@ -2125,7 +2153,7 @@ impl App {
             } else {
                 1.0 / (active.len() + 1) as f64
             };
-            app.mix.chosen.push(Chosen { airfoil, name, run: None, weight, locked: false, gone: None });
+            app.mix.chosen.push(Chosen { airfoil, name, run: None, weight, locked: false, source: None });
             app.mix.changed = true;
             app.refresh_mix();
         });
@@ -2275,15 +2303,14 @@ impl App {
         true
     }
 
-    /// Mixes fit `run` of each chosen airfoil `i` of `fits`. The notice of a
-    /// run gone is let go for it: the fit is chosen.
+    /// Mixes fit `run` of each chosen airfoil `i` of `fits`.
     pub fn set_mix_runs(&mut self, fits: &[(usize, u32)]) {
         let differs = |&&(i, run): &&(usize, u32)| self.mix.chosen.get(i).is_some_and(|c| c.run != Some(run));
         let Some(&(first, _)) = fits.iter().find(differs) else { return };
         self.mix_change(Changed::Fit(self.mix.chosen[first].airfoil), |app| {
             for &(i, run) in fits {
                 if let Some(c) = app.mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
-                    (c.run, c.gone) = (Some(run), None);
+                    c.run = Some(run);
                     app.mix.changed = true;
                 }
             }
@@ -2666,7 +2693,7 @@ mod tests {
     /// locks stay, and come back whole with the airfoils left out.
     #[test]
     fn the_weights_mixed_are_settled() {
-        let chosen = |w: f64, locked: bool| Chosen { airfoil: AirfoilKey(0), name: String::new(), run: None, weight: w, locked, gone: None };
+        let chosen = |w: f64, locked: bool| Chosen { airfoil: AirfoilKey(0), name: String::new(), run: None, weight: w, locked, source: None };
         let c = vec![chosen(0.5, true), chosen(0.3, false), chosen(0.2, false)];
         // The third is left out: with one unlocked left the lock goes, and
         // the two share the whole in their proportions.
