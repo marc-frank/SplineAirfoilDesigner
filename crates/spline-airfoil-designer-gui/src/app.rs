@@ -1688,9 +1688,9 @@ impl App {
         });
         Menu::new()
             // The modes, the one shown checked.
-            .item(Mode::Fitting.menu_item(), crate::keys::shown("Ctrl+1"), mode(Mode::Fitting))
+            .item(Mode::Fitting.menu_item(), "Ctrl+1", mode(Mode::Fitting))
             .check(!mixing)
-            .item(Mode::Mixing.menu_item(), crate::keys::shown("Ctrl+2"), mode(Mode::Mixing))
+            .item(Mode::Mixing.menu_item(), "Ctrl+2", mode(Mode::Mixing))
             .check(mixing)
             .rule()
             // The report is Fitting's: Mixing has none.

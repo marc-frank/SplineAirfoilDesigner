@@ -23,7 +23,8 @@ pub(crate) struct Menu<A> {
 struct Entry<A> {
     /// Its text, the access key marked by `&`.
     text: Text,
-    /// Its key, in English; "" for none.
+    /// Its key, in English; "" for none, and where the browser keeps the
+    /// key ([`crate::keys::shown`]).
     key: &'static str,
     /// Checked or not, of an item that is a choice.
     check: Option<bool>,
@@ -48,7 +49,7 @@ impl<A> Menu<A> {
     }
 
     fn with(mut self, text: Text, key: &'static str, does: Does<A>) -> Self {
-        self.entries.push(Entry { text, key, check: None, why_not: None, tip: None, does });
+        self.entries.push(Entry { text, key: crate::keys::shown(key), check: None, why_not: None, tip: None, does });
         self
     }
 
