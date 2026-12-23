@@ -129,10 +129,23 @@ fn locked_id() -> egui::Id {
 /// are disabled, and draw so that their values stay readable (section 8.2
 /// of the design) rather than as not available.
 pub fn lock_form<R>(ui: &mut Ui, locked: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    marked_locked(ui, !locked, |before| before || locked, add)
+}
+
+/// Runs `add` with its controls available where `available`, the rule of
+/// the control itself. Where it says no they look not available also while
+/// the form round them is locked: the running fit does not use them.
+pub fn available_ui<R>(ui: &mut Ui, available: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    marked_locked(ui, available, |before| before && available, add)
+}
+
+/// Runs `add` enabled or not, its controls marked as locked where `mark`
+/// says so of whether those round them are.
+fn marked_locked<R>(ui: &mut Ui, enabled: bool, mark: impl FnOnce(bool) -> bool, add: impl FnOnce(&mut Ui) -> R) -> R {
     let id = locked_id();
     let before = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    ui.ctx().data_mut(|d| d.insert_temp(id, before || locked));
-    let inner = ui.add_enabled_ui(!locked, add).inner;
+    ui.ctx().data_mut(|d| d.insert_temp(id, mark(before)));
+    let inner = ui.add_enabled_ui(enabled, add).inner;
     ui.ctx().data_mut(|d| d.insert_temp(id, before));
     inner
 }
