@@ -244,10 +244,8 @@ fn a_fit_of_one_section_names_no_continuity() {
 
 /// The empty window says how to start: the invitation (section 11 of the
 /// design) takes the place of the profile and its legend strip, "Start
-/// with an airfoil" over the three ways with their keys, the drop line and
-/// the recent files, which the keys 1 to 5 open; the run table says what
-/// it will hold. The title row and the report column stay, the column's
-/// tabs saying what they will hold.
+/// with an airfoil" over the three ways and the drop line; the run table
+/// says what it will hold, until it holds a run. The report column stays.
 #[test]
 fn the_empty_window_says_how_to_start() {
     use egui_kittest::kittest::Queryable;
@@ -261,7 +259,11 @@ fn the_empty_window_says_how_to_start() {
     }
     let r = h.state().regions;
     assert!(r.legend == egui::Rect::NOTHING && r.report.is_some(), "{r:?}");
-    assert!(h.state().projects.runs().is_empty());
+    let hint = |h: &Harness<'static, App>| {
+        let log = h.state().explorer.grid.table_rect;
+        rects_of(h, crate::log::NO_PROJECT_HINT).iter().any(|r| log.contains(r.center()))
+    };
+    assert!(hint(&h), "the run table says what it will hold");
     // The NACA button opens its dialog, as Ctrl+N does.
     h.get_by_label("New NACA airfoil").click();
     h.run_steps(2);
@@ -269,7 +271,7 @@ fn the_empty_window_says_how_to_start() {
     h.state_mut().dialog = None;
     h.run_steps(1);
     fit_new_naca(&mut h, "2412", 41);
-    assert_eq!(h.state().projects.runs().len(), 1, "the table's hint gives way to the run");
+    assert!(!hint(&h) && run_cell(&h, "1").is_some(), "the table's hint gives way to the run");
 }
 
 #[test]
@@ -458,36 +460,6 @@ fn light_theme_and_dialogs() {
     assert_eq!(h.state().airfoil().unwrap().num_sections(), 3);
 }
 
-/// Every dialog, for screenshots (the dialogs are windows of their own;
-/// under test they show inside the main window).
-#[test]
-fn dialogs() {
-    use crate::dialogs::Dialog;
-    let mut h = harness();
-    h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
-    h.run_steps(3);
-    shot(&mut h, "d_naca");
-    h.state_mut().dialog = None;
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.state_mut().on_fit();
-    finish(&mut h);
-    shot(&mut h, "d_base");
-    for (name, dialog) in [
-        ("d_points", Dialog::points_per_side(81)),
-        ("d_cad", Dialog::cad(&h.state().store, 1.0)),
-        ("d_about", Dialog::about()),
-    ] {
-        h.state_mut().dialog = Some(dialog);
-        h.run_steps(3);
-        shot(&mut h, name);
-        h.state_mut().dialog = None;
-    }
-    h.state_mut().on_report();
-    h.run_steps(4);
-    shot(&mut h, "d_report");
-    assert!(h.state().regions.report.is_some() && h.state().report_tab == 0);
-}
-
 /// Where the nodes named `label` are (those with a place on screen).
 pub(crate) fn rects_of(h: &Harness<'static, App>, label: &str) -> Vec<egui::Rect> {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -548,33 +520,6 @@ pub(crate) fn click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
         h.run_steps(1);
     }
     h.run_steps(2);
-}
-
-/// The File menu, a column's filter drop-down and the comb settings.
-#[test]
-fn popups() {
-    let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.state_mut().on_fit();
-    finish(&mut h);
-    click_at(&mut h, 18.0, 12.0);
-    shot(&mut h, "p_file_menu");
-    h.input_mut().events.push(egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Default::default(),
-    });
-    h.run_steps(3);
-    h.state_mut().explorer.grid.open_popup(5, egui::Rect::from_min_max(egui::pos2(1290.0, 140.0), egui::pos2(1406.0, 165.0)));
-    h.run_steps(3);
-    shot(&mut h, "p_column_popup");
-    h.state_mut().explorer.grid.close_popup();
-    h.run_steps(3);
-    egui_kittest::kittest::Queryable::get_by_label(&h, "Curvature comb settings").click();
-    h.run_steps(3);
-    shot(&mut h, "p_comb_panel");
 }
 
 /// The comb's settings choose what the comb shows: another quantity is
@@ -7468,26 +7413,6 @@ fn airfoils_are_folders_of_their_runs() {
     assert!(h.query_by_label("Group by airfoil").is_none());
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-}
-
-/// Delete on an airfoil's row asks; Remove there removes the airfoil and
-/// its runs; Restore brings them back.
-#[test]
-fn deleting_an_airfoil_row_removes_the_airfoil() {
-    let (mut h, ids) = three_airfoils();
-    h.state_mut().select_run(Row::Airfoil(ids[1]));
-    h.run_steps(2);
-    h.state_mut().confirm_delete_runs();
-    h.run_steps(2);
-    answer(&mut h, "Remove naca0012");
-    {
-        let app = h.state();
-        assert_eq!(app.status, "Removed naca0012 and its run from the project. Edit > Restore undoes this.");
-        assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (2, 2));
-    }
-    h.state_mut().restore_deleted_runs();
-    h.run_steps(3);
-    assert_eq!(h.state().projects.airfoils().len(), 3);
 }
 
 /// Phase 10 review: Delete on airfoil rows says what goes as it goes. One
