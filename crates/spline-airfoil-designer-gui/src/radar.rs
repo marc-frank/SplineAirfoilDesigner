@@ -28,7 +28,7 @@ use std::f64::consts::{LN_2, TAU};
 use eframe::egui;
 use spline_airfoil_designer::formatting::number;
 
-use crate::theme::{size, typeface, Line, Palette};
+use crate::theme::{nearest_on_segment, size, typeface, Line, Palette};
 use crate::widgets::{self, Tip};
 
 /// Weights (and sums of them) at or below this are none.
@@ -662,10 +662,7 @@ impl Disc {
 
     /// The distance from `pos` to spoke `i`, from the middle to its tip.
     fn off_spoke(&self, i: usize, pos: egui::Pos2) -> f32 {
-        let tip = self.vertex(i, 1.0);
-        let along = tip - self.center;
-        let t = ((pos - self.center).dot(along) / along.length_sq()).clamp(0.0, 1.0);
-        (self.center + along * t - pos).length()
+        nearest_on_segment(pos, self.center, self.vertex(i, 1.0)).distance(pos)
     }
 }
 
@@ -2311,13 +2308,6 @@ mod tests {
         h.output().shapes.iter().filter_map(text).collect()
     }
 
-    /// How far `q` is from the segment from `a` to `b`.
-    fn from_segment(q: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
-        let d = b - a;
-        let t = ((q - a).dot(d) / d.length_sq()).clamp(0.0, 1.0);
-        (a + t * d - q).length()
-    }
-
     /// The rings' values name one ring each, for two, three and more
     /// spokes, in a disc of the least radius and in a large one, whatever
     /// the weights: each stands centred on its own ring, farther from every
@@ -2357,7 +2347,7 @@ mod tests {
                         let digits = t.galley.mesh_bounds.translate(t.pos.to_vec2());
                         let off = |w: f64| {
                             let line = disc.ring(w);
-                            line.windows(2).map(|ab| from_segment(digits.center(), ab[0], ab[1])).fold(f32::INFINITY, f32::min)
+                            line.windows(2).map(|ab| nearest_on_segment(digits.center(), ab[0], ab[1]).distance(digits.center())).fold(f32::INFINITY, f32::min)
                         };
                         assert!(off(ring) < 1.0, "{said}: {ring} stands {} from its ring", off(ring));
                         for other in disc.rings().into_iter().filter(|o| *o != ring) {
