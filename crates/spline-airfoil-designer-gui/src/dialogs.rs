@@ -2179,10 +2179,11 @@ impl App {
     }
 }
 
-/// The decoded airfoil's profile, 280 by 60, drawn as the log draws its
-/// profiles (the outline in a thin ink line, 1.5 times as tall as true),
-/// the chord as a thin chain line in the rule grey. Without four digits
-/// the room stays with only the chord across it, so nothing below it moves.
+/// The decoded airfoil's profile, as large as fits in 280 by 60, true to
+/// scale so that its thickness and camber are seen as they are: the outline
+/// in a thin ink line, the chord as a thin chain line in the rule grey.
+/// Without four digits the room stays with only the chord across it, so
+/// nothing below it moves.
 fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     let [w, h] = size::NACA_PROFILE;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
@@ -2196,7 +2197,7 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
         // At most 200 points a side, whatever the field says: the drawing
         // is 280 wide.
         let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(&naca.code, naca.closed).map(|n| n.points(200)).unwrap_or_default();
-        naca.outline = Some((key, crate::profiles::fitted(&points, egui::vec2(w, h))));
+        naca.outline = Some((key, crate::profiles::fitted(&points, egui::vec2(w, h), 1.0)));
     }
     let Some((_, outline)) = &naca.outline else { return };
     if outline.len() < 2 {
@@ -2892,6 +2893,28 @@ mod tests {
         }
         assert_eq!(decode("2412"), "NACA 2412: 2% camber at 40% chord, 12% thick.");
         assert_eq!(decode("241"), "Type four digits: the camber, its position and the thickness.");
+    }
+
+    /// The New NACA airfoil dialog's profile is as thick as the section is:
+    /// its height over its chord is the thickness the last two digits say,
+    /// also where the section is so thick that its height is what fits
+    /// (review finding 297).
+    #[test]
+    fn the_naca_preview_is_true_to_scale() {
+        use crate::theme::size;
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx, 0);
+        for (code, thickness) in [("0006", 0.06), ("0012", 0.12), ("0024", 0.24), ("0040", 0.4)] {
+            let store = crate::store::Store::open();
+            let super::Dialog::Naca(mut naca) = super::Dialog::naca(&store) else { panic!("the NACA dialog") };
+            naca.code = code.into();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| super::naca_profile(ui, &crate::theme::Palette::new(false, 0), &mut naca, true));
+            output.textures_delta.clear();
+            let outline = egui::Rect::from_points(&naca.outline.as_ref().expect("drawn").1);
+            let [w, h] = size::NACA_PROFILE;
+            assert!((outline.height() / outline.width() - thickness).abs() < 0.003, "{code}: {outline:?}");
+            assert!((outline.width() - w).abs() < 0.5 || (outline.height() - h).abs() < 0.5, "{code} fills its room: {outline:?}");
+        }
     }
 
     /// A file name too long for its place is cut in the middle, keeping its
