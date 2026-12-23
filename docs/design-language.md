@@ -570,6 +570,9 @@ The least sidebar width is their sum, **342**; in every language it is
 within the column's widest, 420, and leaves the report column its place
 beside the profile at 1366 (`every_language_leaves_room_for_the_report_column`),
 so a language shortens a label that is too long ("Max. Abweichung"). The
+widths here are those of the English texts: the grid is measured for the
+language in use, and one that needed more than 420 would have it, as the
+column grows rather than cut a label (`SettingsGrid::sidebar_max`). The
 grid is computed, not
 typed: `SettingsGrid::of` measures it once, when the fonts are in place,
 from `SETTINGS_LABELS` and `SETTINGS_CHOICES`, and the dialogs' form rows
