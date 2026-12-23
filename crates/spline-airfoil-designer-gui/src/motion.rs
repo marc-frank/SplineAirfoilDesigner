@@ -155,21 +155,12 @@ pub fn set_scroll_ms(ctx: &egui::Context, scroll_ms: u64) {
     let _ = ctx.with_plugin::<ScrollMotion, _>(|m| m.scroll_ms = scroll_ms);
 }
 
-pub fn cancel_scroll(ctx: &egui::Context) {
+/// Ends the glides of the window's scroll: across and down, or down alone.
+pub fn cancel_scroll(ctx: &egui::Context, down_only: bool) {
     let id = ctx.viewport_id();
     let _ = ctx.with_plugin::<ScrollMotion, _>(|m| {
         if let Some(vp) = m.viewports.get_mut(&id) {
-            vp.axes[0].clear();
-            vp.axes[1].clear();
-        }
-    });
-}
-
-pub fn cancel_scroll_y(ctx: &egui::Context) {
-    let id = ctx.viewport_id();
-    let _ = ctx.with_plugin::<ScrollMotion, _>(|m| {
-        if let Some(vp) = m.viewports.get_mut(&id) {
-            vp.axes[1].clear();
+            vp.axes[usize::from(down_only)..].iter_mut().for_each(GlideAxis::clear);
         }
     });
 }
@@ -208,11 +199,7 @@ impl egui::Plugin for ScrollMotion {
             vp.taken.push(event.clone());
             if let Event::MouseWheel { unit, delta, modifiers, .. } = event {
                 if !modifiers.matches_any(zoom_mod) {
-                    let mut pts = match unit {
-                        MouseWheelUnit::Line => *delta * line_speed,
-                        MouseWheelUnit::Page => *delta * page_height,
-                        MouseWheelUnit::Point => *delta,
-                    };
+                    let mut pts = *delta * if *unit == MouseWheelUnit::Page { page_height } else { line_speed };
                     let is_h = modifiers.matches_any(horiz_mod);
                     let is_v = modifiers.matches_any(vert_mod);
                     if is_h && !is_v {

@@ -757,7 +757,7 @@ pub fn show_plot(
                     if notches != 0.0 {
                         Glide::push(glide, notches, plot_ui.pointer_coordinate().unwrap_or(middle));
                         if !in_page {
-                            crate::motion::cancel_scroll_y(plot_ui.ctx());
+                            crate::motion::cancel_scroll(plot_ui.ctx(), true);
                         }
                         user_moved = true;
                     }

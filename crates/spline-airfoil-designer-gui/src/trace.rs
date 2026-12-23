@@ -1220,7 +1220,7 @@ impl Trace {
                 let at = ui.ctx().input(|i| i.pointer.hover_pos()).map_or((lo + hi) / 2.0, |q| station_at(q.x));
                 let factor = crate::widgets::wheel_log_zoom(notches).exp();
                 self.go(zoomed(self.target(), at, factor), motion_ms);
-                crate::motion::cancel_scroll_y(ui.ctx());
+                crate::motion::cancel_scroll(ui.ctx(), true);
             }
             if touch.is_none() {
                 let dx = crate::widgets::wheel_pan(ui.ctx());

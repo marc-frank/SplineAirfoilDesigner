@@ -1805,7 +1805,7 @@ fn number_body(
                 ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
                 refused = false;
             }
-            crate::motion::cancel_scroll_y(ui.ctx());
+            crate::motion::cancel_scroll(ui.ctx(), true);
             ui.ctx().input_mut(|i| {
                 i.smooth_scroll_delta = Vec2::ZERO;
                 i.events.retain(|e| !matches!(e, egui::Event::MouseWheel { .. }));
