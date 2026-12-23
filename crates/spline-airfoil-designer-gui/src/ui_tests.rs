@@ -11480,7 +11480,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     h.run_steps(3);
     let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
     let decimals = h.state().airfoil().unwrap().precision;
-    let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::format_error(floor));
+    let rounding = format!("{}, {decimals} decimals", spline_airfoil_designer::formatting::number(floor, ".3e"));
     assert!(h.query_by_label(&rounding).is_some(), "{rounding}");
     // A tolerance below the rounding.
     let below = floor / 10.0;
@@ -21623,7 +21623,15 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Runs back") && texts.iter().any(|t| t.starts_with("after the point at x")), "{texts:?}");
     // In alert, and the caution over it.
-    let value = spline_airfoil_designer::formatting::format_error(distance);
+    // The deviations in powers of ten above 1e-3 too, as the sections'
+    // are (review finding 365).
+    let report = run.result.report.as_ref().unwrap();
+    assert!(report.max_deviation > 1e-3, "{}", report.max_deviation);
+    for v in [report.max_deviation, report.rms_deviation] {
+        let said = spline_airfoil_designer::formatting::number(v, ".3e");
+        assert!(texts.contains(&said), "{said}: {texts:?}");
+    }
+    let value = spline_airfoil_designer::formatting::number(distance, ".3e");
     let alert = h.state().palette.alert;
     let colored = painted_text_colors(&h);
     assert!(colored.iter().any(|(t, c)| *t == value && *c == alert), "{value} in alert: {colored:?}");

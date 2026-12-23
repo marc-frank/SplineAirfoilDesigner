@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
-use spline_airfoil_designer::formatting::{format_duration, format_error, number, tab_row};
+use spline_airfoil_designer::formatting::{format_duration, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
 use spline_airfoil_designer::models::{junctions_text, Junction, ToleranceMetric};
 use spline_airfoil_designer::optimize::SearchEnd;
@@ -1251,11 +1251,11 @@ impl App {
         let mut deviation = vec![Fact {
             note: self.worst_place(&report),
             tip: s("report-max-dev-tip"),
-            ..fact(t("plots-fact-max-deviation"), format_error(report.max_deviation))
+            ..fact(t("plots-fact-max-deviation"), number(report.max_deviation, ".3e"))
         }];
         deviation.push(Fact {
             tip: s("report-rms-dev-tip"),
-            ..fact(t("plots-fact-rms-deviation"), format_error(report.rms_deviation))
+            ..fact(t("plots-fact-rms-deviation"), number(report.rms_deviation, ".3e"))
         });
         if report.section_max_deviation.len() > 1 {
             deviation.push(fact(
@@ -1273,7 +1273,7 @@ impl App {
             deviation.push(Fact { alert: !met && missed, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
-            let value = tf("plots-rounding-decimals", &[("rounding", format_error(floor).into()), ("decimals", self.file_decimals().into())]);
+            let value = tf("plots-rounding-decimals", &[("rounding", number(floor, ".3e").into()), ("decimals", self.file_decimals().into())]);
             // A tolerance below it asks the curve to follow the rounding.
             let below = tolerance.map(|(tol, _)| tol).filter(|tol| *tol < floor);
             deviation.push(Fact {
@@ -1291,7 +1291,7 @@ impl App {
                 note: Some(tf("plots-runs-back-after", &[("place", spot.at().into())])),
                 alert: true,
                 caution: Some(caution.clone()),
-                ..fact(t("plots-fact-runs-back"), format_error(distance))
+                ..fact(t("plots-fact-runs-back"), number(distance, ".3e"))
             });
             caution
         });
