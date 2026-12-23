@@ -884,7 +884,7 @@ fn a_weight_field_with_the_keys_leaves_the_chart_s_drag() {
 #[test]
 fn a_press_on_a_track_takes_the_number_typed_first() {
     let mut h = three_mixed();
-    let centre = rect_of(&h, "Centre of the mix").center();
+    let centre = rect_of(&h, "Center of the mix").center();
     let handle = rect_of(&h, "Weight of naca0012 on the chart").center();
     // naca0012's spoke, half as far again from the middle as its handle.
     let track = centre + (handle - centre) * 1.5;
@@ -922,7 +922,7 @@ fn a_press_on_a_track_takes_the_number_typed_first() {
 #[test]
 fn a_tap_within_a_frame_on_a_track_is_one_step() {
     let mut h = three_mixed();
-    let centre = rect_of(&h, "Centre of the mix").center();
+    let centre = rect_of(&h, "Center of the mix").center();
     let handle = rect_of(&h, "Weight of naca0012 on the chart").center();
     let track = centre + (handle - centre) * 1.5;
     let tap = |h: &mut Harness<'static, App>, pos: egui::Pos2| {
@@ -5795,7 +5795,7 @@ fn a_handle_taken_with_the_pointer_has_the_arrow_keys() {
     h.run_steps(2);
     assert!((weight(&h, 1) - before + 0.01).abs() < 1e-12, "{before} -> {}", weight(&h, 1));
     // The centre handle: Home gives equal weights.
-    let at = rect_of(&h, "Centre of the mix").center();
+    let at = rect_of(&h, "Center of the mix").center();
     click_at(&mut h, at.x, at.y);
     key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -5985,7 +5985,7 @@ fn a_locked_spoke_is_lit_and_a_handle_s_tip_is_beside_it() {
     h.run_steps(3);
     let active = h.state().mix_weights();
     let row = active.iter().find(|m| h.state().mix.chosen[m.0].name == "naca2412").unwrap().0;
-    let centre = rect_of(&h, "Centre of the mix").center();
+    let centre = rect_of(&h, "Center of the mix").center();
     let (locked, moving) = (rect_of(&h, "Weight of naca2412 on the chart"), rect_of(&h, "Weight of naca0012 on the chart"));
     let beside = |tip: egui::Rect, handle: egui::Rect| tip.distance_to_pos(handle.center()) <= 2.0 * size::RADAR_HIT;
     let (text, tip) = tooltip_at(&mut h, locked.center());

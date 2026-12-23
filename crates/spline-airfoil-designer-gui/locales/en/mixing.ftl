@@ -213,7 +213,7 @@ mixing-remove-tip = Take this airfoil out of the mix
 mixing-handle = Weight of { $name } on the chart
 mixing-handle-tip = Drag along the spoke, or use the arrow keys
 mixing-handle-locked-tip = Locked: unlock its weight to move it
-mixing-centre = Centre of the mix
+mixing-centre = Center of the mix
 mixing-centre-tip = Drag to move every unlocked weight at once
 # The notice of chosen airfoils without a fit of the group ($names: theirs; $m: the airfoils listed).
 mixing-unfitted =

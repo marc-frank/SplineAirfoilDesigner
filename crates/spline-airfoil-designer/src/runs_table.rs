@@ -582,7 +582,7 @@ Per junction of a run that had one says so",
     },
     Column {
         name: "Runs back",
-        tooltip: "How far the curve runs back on itself between two neighbouring points at most, in chords (0: it runs forward), which the deviations at the points do not show",
+        tooltip: "How far the curve runs back on itself between two neighboring points at most, in chords (0: it runs forward), which the deviations at the points do not show",
         log: true,
         format: Format::OrZero(".2e"),
         kind: Kind::Real,

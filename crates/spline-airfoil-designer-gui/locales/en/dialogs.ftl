@@ -240,12 +240,12 @@ dialogs-copied-version = Copied the version
 dialogs-copied-mistake = Copied the mistake
 # About's link did not open; $address is its address.
 dialogs-page-failed = The page did not open: { $reason }. Its address is { $address }.
-dialogs-licence = Licence
+dialogs-licence = License
 dialogs-source = Source
 dialogs-fonts = Fonts
 dialogs-fonts-b612 = B612, under the SIL Open Font License 1.1
-dialogs-show-licence = Show the licence
-dialogs-hide-licence = Hide the licence
+dialogs-show-licence = Show the license
+dialogs-hide-licence = Hide the license
 
 ## Update
 

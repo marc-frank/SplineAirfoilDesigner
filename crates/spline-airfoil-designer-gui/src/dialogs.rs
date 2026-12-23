@@ -1530,7 +1530,7 @@ fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(address).clicked()
 }
 
-/// A text button with a disclosure chevron ("Show the licence"): pencil,
+/// A text button with a disclosure chevron ("Show the license"): pencil,
 /// ink under the pointer; true when clicked.
 fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
     let font = egui::FontId::proportional(typeface::BASE);
