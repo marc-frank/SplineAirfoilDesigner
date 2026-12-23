@@ -3,7 +3,7 @@
 #
 # Exports:
 #   ROOT              workspace root
-#   VERSION           the app's version, from crates/spline-airfoil-designer-gui/Cargo.toml
+#   VERSION           the app's version, from [workspace.package] in Cargo.toml
 #                     (override: SPLINE_AIRFOIL_DESIGNER_VERSION)
 #   DIST              output directory for release artifacts (default: $ROOT/dist/release)
 #   CARGO_TARGET_DIR  cargo's target dir (default: $ROOT/target)
@@ -15,17 +15,17 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT
 
-# The version lives in one place: [package] version of the GUI crate.
+# The version lives in one place: [workspace.package] version, which the app's crates take.
 app_version() {
   awk '
-    /^\[/ { in_pkg = ($0 == "[package]"); next }
+    /^\[/ { in_pkg = ($0 ~ /^\[workspace\.package\]/); next }
     in_pkg && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }
-  ' "$ROOT/crates/spline-airfoil-designer-gui/Cargo.toml"
+  ' "$ROOT/Cargo.toml"
 }
 
 VERSION="${SPLINE_AIRFOIL_DESIGNER_VERSION:-$(app_version)}"
 if [ -z "$VERSION" ]; then
-  echo "error: could not read the version from crates/spline-airfoil-designer-gui/Cargo.toml" >&2
+  echo "error: could not read [workspace.package] version from Cargo.toml" >&2
   exit 1
 fi
 export VERSION

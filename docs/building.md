@@ -92,6 +92,11 @@ tests have passed, attaches them to a draft GitHub release:
 Twelve files with the checksums; the browser version is not one of them (it
 is published on GitHub Pages, see below).
 
+The version is `version` under `[workspace.package]` in
+[`Cargo.toml`](../Cargo.toml): the app shows it, and the files and the
+release are named after it. One with a suffix (`2.1.0-rc.1`) makes a
+pre-release, which the app offers nobody as an update.
+
 Each package can also be built locally with its script in
 [`packaging/`](../packaging), for example
 `powershell -File packaging/windows/package.ps1 -Arch x64` (needs WiX 5) or
