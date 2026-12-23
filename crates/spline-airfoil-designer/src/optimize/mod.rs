@@ -899,6 +899,30 @@ pub(crate) mod tests {
         assert!(up.earlier.iter().chain([&up]).all(|f| f.degree >= 3));
     }
 
+    /// Where every section ends at a corner, a search for Bezier sections
+    /// that misses its tolerance goes up to one control point fewer than the
+    /// longest section has points, as the ordinary search does. The shorter
+    /// section takes as many, filled up with points between its own.
+    #[test]
+    fn a_bezier_search_at_a_corner_ends_with_the_longest_section() {
+        // A sharp nose between curved sides of 21 and of 17 points.
+        let side = |n: usize, y: f64| (0..n).map(move |i| i as f64 / (n - 1) as f64).map(move |x| Vec2::new(x, y * x / (1.0 + x)));
+        let points: Vec<Vec2> = side(21, 0.1).rev().chain(side(17, -0.1).skip(1)).collect();
+        let config = SplineConfig { degree: 14, num_control_points: 15, bezier: true, ..Default::default() };
+        let airfoil = AirfoilData::new(points, config.split(), "", "", 16).unwrap();
+        assert_eq!((airfoil.section_sizes(), airfoil.at_corner()), (vec![21, 17], vec![true, true]));
+        let options = OptimizationConfig { tolerance: Some(1e-300), ..Default::default() };
+        let ended = |config: &SplineConfig| {
+            let search = run_optimization(config, &options, &airfoil, &mut Unmonitored).unwrap();
+            assert!(!search.search.as_ref().unwrap().met);
+            search.earlier.iter().chain([&search]).map(counts).max().unwrap()
+        };
+        assert_eq!(ended(&config), [20, 20]);
+        // The ordinary search ends there too, each section with the control
+        // points its own points determine.
+        assert_eq!(ended(&SplineConfig { degree: 5, bezier: false, ..config }), [20, 16]);
+    }
+
     /// Without corners in the data the setting changes nothing.
     #[test]
     fn airfoils_without_corners_are_fitted_as_before() {
