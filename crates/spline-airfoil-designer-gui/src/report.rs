@@ -150,12 +150,12 @@ pub const ALIGN_TO_CURVE: &str = "Align to curve";
 
 /// Its tooltip.
 #[cfg(test)]
-pub const ALIGN_TO_CURVE_TIP: &str = "Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.";
+pub const ALIGN_TO_CURVE_TIP: &str = "Transform this run, its curve and its data together, so the fitted curve's nose lies at (0,\u{a0}0) and its trailing edge at (1,\u{a0}0). Other runs and the airfoil's points stay as they are.";
 
 /// What the report of a run aligned to its curve says of it, where the
 /// offer was.
 #[cfg(test)]
-pub const SHOWN_ON_CURVE: &str = "Aligned to its curve. The airfoil's points are unchanged; this run shows them moved with it.";
+pub const SHOWN_ON_CURVE: &str = "Aligned to its curve. The airfoil's points are unchanged; this run shows them transformed with it.";
 
 /// The button under it, which reverts the run, and its tooltip.
 #[cfg(test)]
@@ -1873,33 +1873,33 @@ mod tests {
         assert_eq!(chord_off(&chord((0.0, 0.0), (1.0 + 4e-7, 4e-7)), rounding), None);
         assert_eq!(
             chord_off(&chord((0.0, 6e-7), (1.0, 6e-7)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 6e-07 from (0, 0). Align to curve moves this run only.")
+            Some("On the fitted curve, the nose is 6e-07 from (0,\u{a0}0). Align to curve transforms this run only.")
         );
         assert_eq!(
             chord_off(&chord((-4.6e-4, 0.0043), (1.0, 0.0)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 0.00432 from (0, 0), the chord is 0.246 degrees off level and 0.000469 too long. Align to curve moves this run only.")
+            Some("On the fitted curve, the nose is 0.00432 from (0,\u{a0}0), the chord is 0.246 degrees off level and 0.000469 too long. Align to curve transforms this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.001), (1.5, 0.001)), rounding).as_deref(),
-            Some("On the fitted curve, the nose is 0.001 from (0, 0) and the chord is 0.5 too long. Align to curve moves this run only.")
+            Some("On the fitted curve, the nose is 0.001 from (0,\u{a0}0) and the chord is 0.5 too long. Align to curve transforms this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (1.000002, 0.0)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 2e-06 too long. Align to curve moves this run only.")
+            Some("On the fitted curve, the chord is 2e-06 too long. Align to curve transforms this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (0.996, 0.0)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 0.004 too short. Align to curve moves this run only.")
+            Some("On the fitted curve, the chord is 0.004 too short. Align to curve transforms this run only.")
         );
         assert_eq!(chord_off(&chord((0.0, 0.0), (0.996, 0.0)), 0.005), None);
         let (sin, cos) = 2f64.to_radians().sin_cos();
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (cos, sin)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 2 degrees off level. Align to curve moves this run only.")
+            Some("On the fitted curve, the chord is 2 degrees off level. Align to curve transforms this run only.")
         );
         assert_eq!(
             chord_off(&chord((0.0, 0.0), (2.0 * cos, 2.0 * sin)), rounding).as_deref(),
-            Some("On the fitted curve, the chord is 2 degrees off level and 1 too long. Align to curve moves this run only.")
+            Some("On the fitted curve, the chord is 2 degrees off level and 1 too long. Align to curve transforms this run only.")
         );
         assert_eq!(
             aligned_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
@@ -1974,7 +1974,7 @@ mod tests {
         let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
         assert_eq!(
             chord_off(&chord((0.0, 0.001), (1.5, 0.001)), 5e-7).as_deref(),
-            Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt und die Sehne ist 0.5 zu lang. An Kurve ausrichten verschiebt nur diesen Lauf.")
+            Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0,\u{a0}0) entfernt und die Sehne ist 0.5 zu lang. An Kurve ausrichten transformiert nur diesen Lauf.")
         );
         assert_eq!(
             aligned_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
