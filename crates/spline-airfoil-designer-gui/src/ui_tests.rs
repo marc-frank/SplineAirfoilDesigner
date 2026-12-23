@@ -6040,6 +6040,29 @@ fn the_heads_of_the_small_tables_are_regular_and_over_their_numbers() {
     regular(&h, &["Point", "x", "y"], h.state().explorer.points_rect);
 }
 
+/// The filter of Keyboard shortcuts has the cross that empties it, as every
+/// search field; pressed by Enter it does only that (review finding 380).
+#[test]
+fn the_shortcuts_filter_has_a_cross_that_empties_it() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().shortcuts_to_front();
+    h.run_steps(4);
+    assert!(h.query_by_label("Clear the text").is_none(), "nothing to empty");
+    for by_key in [false, true] {
+        h.state_mut().shortcuts.as_mut().unwrap().filter = "zoom".into();
+        h.run_steps(3);
+        if by_key {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        } else {
+            h.get_by_label("Clear the text").click();
+        }
+        h.run_steps(3);
+        assert_eq!(h.state().shortcuts.as_ref().map(|s| s.filter.as_str()), Some(""), "by key: {by_key}");
+    }
+}
+
 /// An airfoil with too few points for the Sections value in the settings
 /// column loads all the same, among several files, alone and pasted: it
 /// shows in one section, and the fit says why it cannot cut it. Points

@@ -2192,7 +2192,10 @@ impl App {
         let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, i18n::s("dialogs-shortcuts-title"), size::DIALOG_DOCUMENT).raised(raise), |ui| {
             // F1 in its own window closes it too.
             toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
-            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"));
+            let (_, cleared) = widgets::clearable_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"));
+            if cleared {
+                window.filter.clear();
+            }
             group_gap(ui);
             let found = crate::keys::matching(&window.filter);
             let below = size::INSET + size::CONTROL_HEIGHT;
