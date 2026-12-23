@@ -19,7 +19,7 @@ use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
-use crate::test_support::{drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, start_held_fit, text_rect, wheel_event};
+use crate::test_support::{drop_file, fit_new_naca, leaves, menu_item, painted_text_shapes, press_right, shots_folder, start_held_fit, text_rect, wheel_event};
 use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
@@ -1835,7 +1835,9 @@ fn every_group_fits_the_spline_dropdown() {
 /// airfoils, a row under the pointer, a new mix and a narrow window
 /// (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
 #[test]
+#[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn mixing_view_shots() {
+    shots_folder();
     use crate::theme::ThemeMode;
     let mut h = three_mixed();
     for (mode, name) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {

@@ -17,7 +17,7 @@
 //!
 //! Both print their leaks as "leak text | where", sorted, and fail while
 //! there are any. Run them with
-//! `cargo test -p spline-airfoil-designer-gui --bin SplineAirfoilDesigner language_sweep -- --include-ignored --nocapture`;
+//! `cargo test -p spline-airfoil-designer-gui --bin SplineAirfoilDesigner language_sweep -- --nocapture`;
 //! with `SPLINE_AIRFOIL_DESIGNER_SWEEP_TEXTS` naming a file, the walk
 //! writes every text it read there, with where.
 //!

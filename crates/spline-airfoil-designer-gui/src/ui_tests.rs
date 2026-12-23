@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, popup_layers, press_right, right_click_at, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, popup_layers, press_right, right_click_at, shots_folder, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -7205,7 +7205,7 @@ fn the_library_closed() {
     shot(&mut h, "p10_library_grouped_1500");
 }
 
-/// Phase 10's screenshots, at 1500 x 950 in light and dark, 1366 x 768 and
+/// Screenshots, at 1500 x 950 in light and dark, 1366 x 768 and
 /// 911 x 512: the airfoils' rows (an airfoil not fitted, a row open to its
 /// runs, the shown run's bar, a closed row whose run inside needs
 /// attention), a run cut at a junction inserted at the nose (the tick, the
@@ -7213,7 +7213,9 @@ fn the_library_closed() {
 /// jumps against its fitted G2 (the chip's alert border and tooltip, the
 /// report block's lamp, the closed Junctions group's head).
 #[test]
-fn phase_10_shots() {
+#[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
+fn airfoil_rows_and_junctions_on_screen() {
+    shots_folder();
     use egui_kittest::kittest::Queryable;
     for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
         let tag = format!("{}_{}", w as u32, if dark { "dark" } else { "light" });
@@ -11680,7 +11682,9 @@ fn a_very_narrow_page_draws_the_report() {
 /// fit and the empty window, at 1500 x 950 light and dark, 1366 x 768 and
 /// 911 x 512.
 #[test]
+#[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn the_frame_at_the_design_sizes() {
+    shots_folder();
     for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
         let name = format!("{}_{}_{}", if dark { "dark" } else { "light" }, w, ht);
         let mut h = harness_of(w, ht);
@@ -11698,16 +11702,12 @@ fn the_frame_at_the_design_sizes() {
             app.settings.control_points.value.set(12);
         }
         h.run_steps(2);
-        h.state_mut().on_fit();
-        for _ in 0..6 {
-            h.step();
-            std::thread::sleep(Duration::from_millis(30));
-        }
-        if h.state().fitting() {
-            h.run_steps(2);
-            shot(&mut h, &format!("frame_{name}_running"));
-        }
-        finish(&mut h);
+        start_held_fit(&mut h);
+        // (The trace, which the smallest window has in a tab, is not asked.)
+        step_until(&mut h, "a step on the profile", |h| !h.state().fitting() || h.state().main_plot.has_curve());
+        assert!(h.state().fitting());
+        shot(&mut h, &format!("frame_{name}_running"));
+        finish_held(&mut h);
         h.run_steps(4);
         assert!(h.state().projects.searches().len() == 1);
         shot(&mut h, &format!("frame_{name}_fitted"));
@@ -11715,11 +11715,12 @@ fn the_frame_at_the_design_sizes() {
 }
 
 /// The library project, opened from a copy in a temporary folder, at
-/// 1500 x 950: `SPLINE_AIRFOIL_DESIGNER_LIBRARY=<project> cargo test -- --ignored
-/// the_frame_with_a_library`.
+/// 1500 x 950: `SPLINE_AIRFOIL_DESIGNER_LIBRARY=<project> SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder>
+/// cargo test -- --ignored the_frame_with_a_library`.
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn the_frame_with_a_library() {
+    shots_folder();
     let (mut h, _dir) = library_harness();
     shot(&mut h, "frame_library_1500");
 }
@@ -13475,7 +13476,9 @@ fn the_trace_folds_and_unfolds() {
 /// fixed count and a search run, fitted, cancelled and failed; at 911 x
 /// 512 in its tab.
 #[test]
+#[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn the_trace_at_the_design_sizes() {
+    shots_folder();
     for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
         let name = format!("{}_{w}", if dark { "dark" } else { "light" });
         let mut h = harness_of(w, ht);
@@ -16162,6 +16165,7 @@ fn every_dialog_in_its_states() {
 #[test]
 #[ignore = "for its screenshots: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn every_dialog_light_and_small() {
+    shots_folder();
     use crate::theme::ThemeMode;
     dialog_states(1500.0, 950.0, ThemeMode::Light, "1500_light", None);
     dialog_states(1366.0, 768.0, ThemeMode::Dark, "1366_dark", None);
@@ -16174,6 +16178,7 @@ fn every_dialog_light_and_small() {
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn a_dialog_over_a_library() {
+    shots_folder();
     let (mut h, _dir) = library_harness();
     h.state_mut().open_preferences();
     h.run_steps(6);
@@ -17419,13 +17424,14 @@ fn the_fit_area_grows_with_its_plan_line_at_once() {
     assert_eq!(h.ctx.cumulative_pass_nr() - passes, h.ctx.cumulative_frame_nr() - frames, "one pass a frame");
 }
 
-/// Phase 9 on the library project, opened from a copy in a temporary
+/// The library project, opened from a copy in a temporary
 /// folder, at 1500 x 950: F8, Z, compared runs, the Chart view and a
 /// pinned probe. `SPLINE_AIRFOIL_DESIGNER_LIBRARY=<project> SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder>
-/// cargo test -- --ignored phase_9_with_a_library`.
+/// cargo test -- --ignored attention_and_comparison_in_a_library`.
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
-fn phase_9_with_a_library() {
+fn attention_and_comparison_in_a_library() {
+    shots_folder();
     let (mut h, _dir) = library_harness();
     h.state_mut().set_motion(0, 0);
     h.run_steps(2);
@@ -17461,14 +17467,14 @@ fn phase_9_with_a_library() {
     shot(&mut h, "p9_library_chart_1500");
 }
 
-/// Phase 10 on the library project, opened from a copy in a temporary
+/// The library project, opened from a copy in a temporary
 /// folder, at 1500 x 950: the airfoils' rows with the shown run's airfoil
 /// open and closed, and the time the rows take to build.
 /// `SPLINE_AIRFOIL_DESIGNER_LIBRARY=<project> SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder> cargo test
-/// --release -- --ignored phase_10_with_a_library --nocapture`.
+/// --release -- --ignored the_airfoil_rows_of_a_library --nocapture`.
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
-fn phase_10_with_a_library() {
+fn the_airfoil_rows_of_a_library() {
     let (mut h, _dir) = library_harness();
     h.state_mut().set_motion(0, 0);
     let t = std::time::Instant::now();
@@ -18309,10 +18315,11 @@ fn a_dialogs_choices_are_written_once() {
 /// Rows with every airfoil closed, the Chart, the report column with every group
 /// open, Preferences, and the 911 x 512 window.
 /// `SPLINE_AIRFOIL_DESIGNER_LIBRARY=<project> SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder> cargo test
-/// --release -- --ignored final_shots_with_a_library --nocapture`.
+/// --release -- --ignored the_window_with_a_library --nocapture`.
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
-fn final_shots_with_a_library() {
+fn the_window_with_a_library() {
+    shots_folder();
     let (mut h, _dir) = library_harness();
     h.state_mut().set_motion(0, 0);
     for (mode, name) in [(crate::theme::ThemeMode::Light, "light"), (crate::theme::ThemeMode::Dark, "dark")] {
@@ -18352,6 +18359,7 @@ fn final_shots_with_a_library() {
 #[test]
 #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn the_profiles_of_thin_thick_and_cambered_sections() {
+    shots_folder();
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0)] {
         let mut h = harness_of(w, ht);
         for code in ["0012", "0021", "4415", "6409", "2412"] {
@@ -18381,6 +18389,7 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
 #[test]
 #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn the_requests_of_2026_12_09() {
+    shots_folder();
     use egui_kittest::kittest::Queryable;
     let arrows = [
         ("curve", "Curve settings", "curve_settings"),
@@ -18516,8 +18525,7 @@ fn the_legend_arrows_point_the_way_their_popovers_open() {
 #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn every_tab_stop_on_screen() {
     use egui_kittest::kittest::Queryable;
-    let Some(dir) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS") else { return };
-    let dir = std::path::PathBuf::from(dir);
+    let dir = shots_folder();
     std::fs::create_dir_all(&dir).unwrap();
     let mut index = String::new();
     let save = |h: &mut Harness<'static, App>, name: &str, index: &mut String| -> bool {
@@ -18586,6 +18594,7 @@ fn every_tab_stop_on_screen() {
 #[test]
 #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn a_sweep_of_searches_on_screen() {
+    shots_folder();
     use crate::log::Following;
     let mut h = small_project(1500.0, 950.0);
     append_runs(&mut h, 30);
@@ -19751,10 +19760,9 @@ fn a_searched_lists_chevron_points_by_the_whole_list() {
 #[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS=docs/media"]
 fn readme_media() {
     use crate::theme::{size, ThemeMode};
-    let Some(dir) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS") else { return };
     // A relative folder is of the workspace's root, where the command runs
     // (cargo runs the test in the crate's folder).
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(dir);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(shots_folder());
     std::fs::create_dir_all(&dir).unwrap();
     let shot = |h: &mut Harness<'static, App>, name: &str| {
         h.render().expect("the window renders").save(dir.join(format!("{name}.png"))).unwrap();
