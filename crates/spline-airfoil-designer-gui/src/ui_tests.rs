@@ -15664,6 +15664,20 @@ pub(crate) fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::
     leaves(&h.output().shapes).into_iter().filter_map(stroke).collect()
 }
 
+/// Whether the control at `at` shows that it has the keys: a 1-point border
+/// in the edge grey or in ink on it, inside it (a check box's box, the
+/// temperature slider's round handle) or round it no taller than a control
+/// (a field's frame round its text); of a dialog's button the default's
+/// border, in ink or alert.
+fn shows_the_keys(h: &Harness<'static, App>, at: egui::Rect) -> bool {
+    use crate::theme::size;
+    let (edge, ink, alert) = (h.state().palette.edge, h.state().palette.ink, h.state().palette.alert);
+    let on = |r: egui::Rect| at.expand(0.5).contains_rect(r) || (r.expand(0.5).contains_rect(at) && r.height() <= size::CONTROL_HEIGHT + 0.5);
+    let border = |(r, width, color)| (width == 1.0 && (color == edge || color == ink) && on(r)) || (width == size::DEFAULT_BORDER && (color == ink || color == alert) && r == at);
+    let handle = |(shape, _): (&egui::Shape, _)| matches!(shape, egui::Shape::Circle(c) if c.stroke.width == 1.0 && c.stroke.color == edge && at.contains(c.center));
+    strokes(h).into_iter().any(border) || leaves(&h.output().shapes).into_iter().any(handle)
+}
+
 /// The condition field has the keys as its column popup opens: it shows
 /// them by its caret and its edge border, with no ring, so nothing covers
 /// the example under it. Tabbing on through the popup, every control shows
@@ -15674,7 +15688,6 @@ pub(crate) fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::
 fn the_focus_is_shown_as_a_fields() {
     use egui_kittest::kittest::Queryable;
     let mut h = small_project(1500.0, 950.0);
-    let (edge, ink) = (h.state().palette.edge, h.state().palette.ink);
     let column = crate::runs::column_named("Max deviation").unwrap();
     let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
     h.state_mut().explorer.grid.open_popup(column, head);
@@ -15688,13 +15701,7 @@ fn the_focus_is_shown_as_a_fields() {
         assert!(thick.is_empty(), "rings drawn: {thick:?}");
     };
     no_ring(&h);
-    let own = |h: &Harness<'static, App>, at: egui::Rect| {
-        // On the control: inside it (a check box's box), or round it no
-        // taller than a control (a field's frame round its text).
-        let on = |r: egui::Rect| at.expand(0.5).contains_rect(r) || (r.expand(0.5).contains_rect(at) && r.height() <= crate::theme::size::CONTROL_HEIGHT + 0.5);
-        strokes(h).into_iter().any(|(r, width, color)| width == 1.0 && (color == edge || color == ink) && on(r))
-    };
-    assert!(own(&h, field), "the field's edge border");
+    assert!(shows_the_keys(&h, field), "the field's edge border");
     assert!(!field.intersects(hint), "the example under the field stays clear");
     let mut stops = 0;
     for _ in 0..12 {
@@ -15702,7 +15709,7 @@ fn the_focus_is_shown_as_a_fields() {
         // As far as the keys stay in the popup.
         let Some((id, at)) = focused(&h).filter(|(id, _)| h.ctx.read_response(*id).is_some_and(|r| r.layer_id == popup)) else { break };
         no_ring(&h);
-        assert!(own(&h, at), "the control at {at:?} ({id:?}) shows the keys by a border of its own");
+        assert!(shows_the_keys(&h, at), "the control at {at:?} ({id:?}) shows the keys by a border of its own");
         stops += 1;
     }
     assert!(stops > 2, "the popup's controls take the keys in turn");
@@ -15896,13 +15903,66 @@ fn the_temperature_slider_takes_its_keys() {
     assert!(h.state().preferences.is_some(), "the arrows did not move the keys out");
 }
 
+/// The dialog titled `title` is open, and its controls keep the rules of
+/// the main window's: a name a screen reader can say, each row of a table
+/// and each check box its own; the height of their kind; and, as Tab goes
+/// through them, a border that shows which has the keys.
+fn check_dialog(h: &mut Harness<'static, App>, state: &str, title: &str) {
+    use crate::theme::size;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    // A dialog keeps its place by its title (dialogs.rs, `Spec`).
+    let id = egui::Id::unique(("dialog", title));
+    let layer = h.ctx.memory(|m| m.areas().visible_layer_ids()).into_iter().find(|l| l.id == id);
+    let layer = layer.unwrap_or_else(|| panic!("{state}: no dialog {title:?}: {}", h.state().status));
+    let own: std::collections::HashSet<_> = h.ctx.viewport(|v| v.this_pass.widgets.layers().filter(|(l, _)| **l == layer).flat_map(|(_, w)| w).map(|w| w.id.accesskit_id()).collect());
+    let mut named = std::collections::HashSet::new();
+    for node in h.root().children_recursive() {
+        let node = node.accesskit_node();
+        let role = node.role();
+        if !own.contains(&node.locate().0) || !matches!(role, Role::Button | Role::CheckBox | Role::ComboBox | Role::Link | Role::ListItem | Role::Slider | Role::TextInput) {
+            continue;
+        }
+        let name = node.label().unwrap_or_default();
+        assert!(!name.trim().is_empty(), "{state}: a {role:?} has no name");
+        if matches!(role, Role::CheckBox | Role::ListItem) {
+            assert!(named.insert((role, name.clone())), "{state}: two {role:?} are named {name:?}");
+        }
+        let height = node.bounding_box().map(|b| (b.y1 - b.y0) as f32).unwrap_or_else(|| panic!("{state}: {name:?} has no place"));
+        let expected = match role {
+            Role::CheckBox => size::CHECK_BOX,
+            Role::ListItem => size::ROW_HEIGHT,
+            // The two share a field's height.
+            _ if ["Increase", "Decrease"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
+            _ => size::CONTROL_HEIGHT,
+        };
+        assert!((height - expected).abs() < 0.01, "{state}: {role:?} {name:?} is {height} tall, not {expected}");
+    }
+    // Tab from the control that has the keys as it opens, until it has them
+    // again, they leave the dialog, or its work ends.
+    let first = focused(h).map(|(id, _)| id);
+    let mut stops = 0;
+    while let Some((id, at)) = focused(h).filter(|(id, _)| h.ctx.read_response(*id).is_some_and(|r| r.layer_id == layer)) {
+        if stops > 0 && Some(id) == first {
+            break;
+        }
+        assert!(shows_the_keys(h, at), "{state}: the control at {at:?} does not show that it has the keys");
+        stops += 1;
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+    }
+    assert!(stops > 0, "{state}: no control of the dialog has the keys as it opens");
+}
+
 /// Every dialog in its states (Logbook section 7.7), as screenshots into
-/// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`; `only` picks states.
+/// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`, each checked by
+/// [`check_dialog`]; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
     use crate::dialogs::{Confirm, Dialog, Reply};
     use crate::update::{Failure, Kind, Release, ReleaseFile, UpdateDialog};
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness_of(width, height);
+    // Files are read and written by the window itself, a slice a frame.
+    h.state_mut().work_threads = 0;
     h.state_mut().set_theme(Some(mode), Some(0));
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(2);
@@ -15921,12 +15981,15 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         notes: notes.into(),
         file: Some(ReleaseFile { name: "SplineAirfoilDesigner-9.9.9-windows-x64.msi".into(), url: "https://example.invalid/9.9.9.msi".into(), size: 4_700_000, kind: Kind::Msi }),
     };
+    let (_folder, several) = airfoil_folder();
+    let (many, splines) = (many_airfoils(24), tempfile::tempdir().unwrap());
     let mistakes = "e387 typed by hand\n1 0\n0.75 0.03\n0.5 0.05\n0.25 0.055\n0.1 0.04\n0 0\n0 0\n0.1 -0.04\n0.25 -0.055\n0.5 -0.05\n0.75 -0.03\n1 0\n0 0\n";
     type Setup = Box<dyn Fn(&mut Harness<'static, App>)>;
-    let states: Vec<(&str, Setup)> = vec![
-        ("naca_typed", Box::new(|h| h.state_mut().dialog = Some(Dialog::naca(&h.state().store)))),
+    let states: Vec<(&str, &str, Setup)> = vec![
+        ("naca_typed", "New NACA airfoil", Box::new(|h| h.state_mut().dialog = Some(Dialog::naca(&h.state().store)))),
         (
             "naca_empty",
+            "New NACA airfoil",
             Box::new(|h| {
                 h.state_mut().store.set_string("naca_code", "");
                 h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
@@ -15934,16 +15997,18 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         (
             "naca_2012",
+            "New NACA airfoil",
             Box::new(|h| {
                 h.state_mut().store.set_string("naca_code", "2012");
                 h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
             }),
         ),
-        ("export_cad", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store, 1.0)))),
-        ("save_dat", Box::new(|h| h.state_mut().dialog = Some(Dialog::points_per_side(81)))),
-        ("preferences", Box::new(|h| h.state_mut().open_preferences())),
+        ("export_cad", "Export CAD", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store, 1.0)))),
+        ("save_dat", "Save fitted airfoil", Box::new(|h| h.state_mut().dialog = Some(Dialog::points_per_side(81)))),
+        ("preferences", "Preferences", Box::new(|h| h.state_mut().open_preferences())),
         (
             "delete_runs",
+            "Delete runs",
             Box::new(|h| {
                 let numbers: Vec<_> = h.state().projects.runs().iter().map(|r| r.number).collect();
                 h.state_mut().projects.selected = numbers.into_iter().map(Row::Run).collect();
@@ -15952,6 +16017,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         (
             "remove_airfoil",
+            "Remove airfoil",
             Box::new(|h| {
                 let first = h.state().projects.runs()[0].number;
                 h.state_mut().select_run(Row::Run(first));
@@ -15961,6 +16027,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         (
             "replace_file",
+            "Save project as",
             Box::new(|h| {
                 let replace = Reply::new("Replace library.asfproj".into()).destructive();
                 h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
@@ -15972,16 +16039,18 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         (
             "unsaved_changes",
+            "Unsaved changes",
             Box::new(move |h| {
                 h.state_mut().projects.path = Some(project.clone());
                 h.state_mut().projects.modified = true;
                 h.state_mut().confirm_discard("New project cancelled", |_| {});
             }),
         ),
-        ("mistakes", Box::new(move |h| h.state_mut().open_read_files(vec![read_file("e387_typed.dat", mistakes.as_bytes())], &[]))),
-        ("load", Box::new(|h| h.state_mut().open_read_files(vec![read_file("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes())], &[]))),
+        ("mistakes", "Mistakes in the airfoil", Box::new(move |h| h.state_mut().open_read_files(vec![read_file("e387_typed.dat", mistakes.as_bytes())], &[]))),
+        ("load", "Open airfoil", Box::new(|h| h.state_mut().open_read_files(vec![read_file("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes())], &[]))),
         (
             "load_placed",
+            "Open airfoil",
             Box::new(|h| {
                 h.state_mut().store.set_bool("load/align", true);
                 h.state_mut().open_read_files(vec![read_file("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes())], &[]);
@@ -15989,6 +16058,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         (
             "opening",
+            "Open project",
             Box::new(|h| {
                 let saved = h.state().projects.path.clone().unwrap();
                 h.state_mut().file_slice = Duration::ZERO;
@@ -15996,16 +16066,10 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
                 assert!(h.state_mut().open_project(&saved));
             }),
         ),
-        (
-            "saving",
-            Box::new(|h| {
-                h.state_mut().file_slice = Duration::ZERO;
-                h.state_mut().on_save_project();
-            }),
-        ),
-        ("update", Box::new(move |h| h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release: release.clone(), download: None, failed: None })))),
+        ("update", "Update", Box::new(move |h| h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release: release.clone(), download: None, failed: None })))),
         (
             "update_failed",
+            "Update",
             Box::new({
                 let release = h.state().updates.latest.clone();
                 move |h| {
@@ -16015,26 +16079,74 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
                 }
             }),
         ),
-        ("about", Box::new(|h| h.state_mut().dialog = Some(Dialog::about()))),
-        ("about_licence", Box::new(|h| h.state_mut().dialog = Some(Dialog::About { licence: true }))),
-        ("shortcuts", Box::new(|h| h.state_mut().shortcuts_to_front())),
+        ("about", "About SplineAirfoilDesigner", Box::new(|h| h.state_mut().dialog = Some(Dialog::about()))),
+        ("about_licence", "About SplineAirfoilDesigner", Box::new(|h| h.state_mut().dialog = Some(Dialog::About { licence: true }))),
+        ("shortcuts", "Keyboard shortcuts", Box::new(|h| h.state_mut().shortcuts_to_front())),
+        ("load_many", "Open airfoils", Box::new(move |h| h.state_mut().open_airfoil_paths(&several))),
+        (
+            "reading_airfoils",
+            "Opening airfoils",
+            Box::new(move |h| {
+                h.state_mut().file_slice = Duration::ZERO;
+                h.state_mut().open_airfoil_paths(&[many.path().to_path_buf()]);
+            }),
+        ),
+        (
+            "saving_splines",
+            "Save splines",
+            Box::new(move |h| {
+                select_copies_of_the_first_run(h, 30);
+                h.state_mut().file_slice = Duration::ZERO;
+                let plan = h.state_mut().spline_plan();
+                h.state_mut().save_splines_to(plan, splines.path().to_path_buf());
+            }),
+        ),
+        (
+            "saving",
+            "Save project",
+            Box::new(|h| {
+                h.state_mut().file_slice = Duration::ZERO;
+                h.state_mut().on_save_project();
+            }),
+        ),
+        (
+            "cancel_job",
+            "Cancel sweep",
+            Box::new(|h| {
+                h.state_mut().settings.control_points.value.set(60);
+                h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+                let s = &mut h.state_mut().settings;
+                s.degree.value.set(3);
+                s.degree.toggle(true);
+                s.degree.end.set(9);
+                h.run_steps(2);
+                h.state_mut().on_fit();
+                h.run_steps(2);
+                h.state_mut().on_cancel();
+            }),
+        ),
     ];
-    for (name, setup) in states {
+    for (name, title, setup) in states {
         if only.is_some_and(|only| !only.contains(&name)) {
             continue;
         }
         setup(&mut h);
-        // A small project is written in a few frames: shown on its way.
-        h.run_steps(if name == "saving" { 2 } else { 6 });
+        h.run_steps(6);
         shot(&mut h, &format!("p8_{prefix}_{name}"));
+        check_dialog(&mut h, name, title);
         let app = h.state_mut();
         app.file_slice = FILE_WORK;
         (app.dialog, app.preferences, app.shortcuts) = (None, None, None);
+        if h.state().fitting() {
+            h.state_mut().cancel_now();
+            finish(&mut h);
+        }
         h.run_steps(2);
     }
 }
 
-/// The dialogs open in every state, dark, in the reference window.
+/// The dialogs open in every state, dark, in the reference window, and
+/// keep the rules for controls ([`check_dialog`]).
 #[test]
 fn every_dialog_in_its_states() {
     dialog_states(1500.0, 950.0, crate::theme::ThemeMode::Dark, "1500_dark", None);
@@ -16043,7 +16155,7 @@ fn every_dialog_in_its_states() {
 /// The dialogs light, and in the smaller windows: the largest ones at the
 /// least window.
 #[test]
-#[ignore = "screenshots only: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
+#[ignore = "for its screenshots: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn every_dialog_light_and_small() {
     use crate::theme::ThemeMode;
     dialog_states(1500.0, 950.0, ThemeMode::Light, "1500_light", None);
@@ -19405,6 +19517,20 @@ fn a_folder_that_cannot_be_listed_is_asked_for_each_spline_file() {
     assert!(c.message.contains("is already in") && c.message.ends_with("Replace it, or skip it and save the other one?"), "{}", c.message);
 }
 
+/// Copies the project's first run until it holds `count` runs, and selects
+/// them all in the log.
+fn select_copies_of_the_first_run(h: &mut Harness<'static, App>, count: usize) {
+    let file = h.state_mut().projects.file.as_mut().unwrap();
+    let run = file.runs[0].as_ref().clone();
+    while file.runs.len() < count {
+        let number = file.take_run_number().unwrap();
+        file.runs.push(std::sync::Arc::new(spline_airfoil_designer::project::Run { number, ..run.clone() }));
+    }
+    h.state_mut().projects.touch();
+    h.state_mut().projects.selected = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
+    h.run_steps(2);
+}
+
 /// Many spline files are written behind a progress bar, as a project is
 /// saved (the dialog "Save splines": "Writing 30 spline files to ...",
 /// the bar, what Cancel leaves, Cancel); written within a second they are
@@ -19420,17 +19546,7 @@ fn many_splines_are_saved_behind_a_progress_bar() {
     let (mut h, _) = naca_airfoils(&["2412"]);
     h.state_mut().on_fit();
     finish(&mut h);
-    {
-        let file = h.state_mut().projects.file.as_mut().unwrap();
-        let run = file.runs[0].as_ref().clone();
-        for _ in 1..30 {
-            let number = file.take_run_number().unwrap();
-            file.runs.push(std::sync::Arc::new(spline_airfoil_designer::project::Run { number, ..run.clone() }));
-        }
-    }
-    h.state_mut().projects.touch();
-    h.state_mut().projects.selected = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
-    h.run_steps(2);
+    select_copies_of_the_first_run(&mut h, 30);
     let written = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count();
     let share = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::SavingSplines(saving)) => Some(saving.progress()),
