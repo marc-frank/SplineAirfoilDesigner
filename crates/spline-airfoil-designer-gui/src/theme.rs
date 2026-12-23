@@ -424,6 +424,9 @@ pub mod size {
     /// A section of the junction chain is drawn at least this long; where
     /// the chips leave less, the last chip lists the rest.
     pub const CHAIN_SECTION_MIN: f32 = 16.0;
+    /// Each piece of a section's line beside its number is at least this
+    /// long; where one would be shorter, the chain has no numbers.
+    pub const CHAIN_LINE_MIN: f32 = 6.0;
 
     /// The least width of a field (the label column of a form is measured:
     /// [`super::SettingsGrid`]).

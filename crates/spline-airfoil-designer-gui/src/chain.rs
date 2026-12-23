@@ -130,24 +130,29 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Joint], editable
     // The section numbers and the junctions' places, laid out in their
     // colour: a galley keeps the colour it was laid out in.
     let quiet = if ui.is_enabled() { p.pencil } else { p.disabled };
+    // The numbers of all sections or of none: where one would leave a side
+    // of its line shorter than a line, the lines have the room.
+    let widest = crate::fonts::layout_width(ui, &(shown + 1).to_string(), &micro);
+    let numbered = (stretch - widest) / 2.0 - gap >= size::CHAIN_LINE_MIN;
     let mut edit = None;
     let mut x = rect.left();
     for section in 0..=shown {
-        // The section's line, its number in a gap at its middle.
+        // The section's line, its number in a gap at its middle where
+        // there is the room.
         let line = egui::Rect::from_min_max(egui::pos2(x, middle), egui::pos2(x + stretch, middle));
         let color = if live { p.section(section) } else { p.rule };
-        let number = (section + 1).to_string();
-        let galley = ui.painter().layout_no_wrap(number, micro.clone(), quiet);
-        let hole = galley.size().x + 2.0 * gap;
-        let centre = line.center().x;
         let stroke = egui::Stroke::new(Line::Medium.width(), color);
-        for (from, to) in [(line.left(), centre - hole / 2.0), (centre + hole / 2.0, line.right())] {
-            if to > from {
-                ui.painter().hline(from..=to, middle, stroke);
-            }
+        if numbered {
+            let galley = ui.painter().layout_no_wrap((section + 1).to_string(), micro.clone(), quiet);
+            let hole = galley.size().x + 2.0 * gap;
+            let centre = line.center().x;
+            ui.painter().hline(line.left()..=centre - hole / 2.0, middle, stroke);
+            ui.painter().hline(centre + hole / 2.0..=line.right(), middle, stroke);
+            let at = egui::pos2(centre - galley.size().x / 2.0, middle - galley.size().y / 2.0);
+            ui.painter().galley(at, galley, quiet);
+        } else {
+            ui.painter().hline(line.x_range(), middle, stroke);
         }
-        let at = egui::pos2(centre - galley.size().x / 2.0, middle - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, quiet);
         x += stretch + gap;
         if section == shown {
             break;

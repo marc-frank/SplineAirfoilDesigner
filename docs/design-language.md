@@ -690,7 +690,9 @@ the window, at 342 and at 420 with every kind of row showing, and
   segmented choice is one stop too, with Left and Right.
 - **The junction chain** (`chain.rs`): a line for each section, in its
   side's colour (sky, earth, as the plots), its number in a gap at its
-  middle; between them a 26-tall chip a junction with the continuity the
+  middle (none has a number where one would leave a piece of its line
+  shorter than 6, `CHAIN_LINE_MIN`, as with 4 sections in the narrowest
+  column); between them a 26-tall chip a junction with the continuity the
   next fit gives it (a 1.5 ink border where it is set apart from
   Continuity; G0 in pencil, set by the rule, where Corners joins a
   junction on a corner of the data, which its tooltip says), a gap of 4
