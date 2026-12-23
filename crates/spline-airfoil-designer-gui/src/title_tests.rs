@@ -10,6 +10,7 @@ use crate::explorer::Row;
 use crate::i18n::Language;
 use crate::key_owner_tests::{compare_three, long_fit};
 use crate::mixing_tests::{three_mixed, tooltips_at};
+use crate::test_support::{painted_text_shapes, text_rect};
 use crate::ui_tests::{click_at, finish, harness_of, rects_of, shot};
 
 /// A text painted in the title row.
@@ -26,23 +27,15 @@ struct Word {
 
 /// The texts painted in the title row, from left to right.
 fn words(h: &Harness<'static, App>) -> Vec<Word> {
-    fn walk(shape: &egui::Shape, title: egui::Rect, out: &mut Vec<Word>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, title, out)),
-            egui::Shape::Text(t) => {
-                let at = t.galley.rect.translate(t.pos.to_vec2());
-                let Some((row, glyph)) = t.galley.rows.first().and_then(|r| r.glyphs.first().map(|g| (r.pos.y, g.pos.y))) else { return };
-                if title.contains(at.center()) {
-                    // A text is painted from a whole pixel.
-                    let baseline = t.pos.y.round() + row + glyph;
-                    out.push(Word { text: t.galley.text().to_string(), cut: t.galley.elided, left: at.left(), right: at.right(), baseline });
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, h.state().regions.title, &mut out));
+    let title = h.state().regions.title;
+    let word = |t: &egui::epaint::TextShape| {
+        let at = text_rect(t);
+        let (row, glyph) = t.galley.rows.first().and_then(|r| r.glyphs.first().map(|g| (r.pos.y, g.pos.y)))?;
+        // A text is painted from a whole pixel.
+        let baseline = t.pos.y.round() + row + glyph;
+        title.contains(at.center()).then(|| Word { text: t.galley.text().to_string(), cut: t.galley.elided, left: at.left(), right: at.right(), baseline })
+    };
+    let mut out: Vec<Word> = painted_text_shapes(h).filter_map(word).collect();
     out.sort_by(|a, b| a.left.total_cmp(&b.left));
     out
 }

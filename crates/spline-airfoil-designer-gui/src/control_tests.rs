@@ -11,6 +11,7 @@ use crate::mixing_tests::tooltips_at;
 use crate::log::column_label;
 use crate::runs::{column_named, XAxis};
 use crate::theme::size;
+use crate::test_support::{painted_text_shapes, text_rect, wheel_event};
 use crate::ui_tests::{click_at, double_click_at, drag, finish, harness_of, key, naca_airfoils, rects_of, three_airfoils};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -300,7 +301,7 @@ fn an_open_list_shows_the_item_chosen() {
         let search = h.ctx.read_response(keys_at(&h).expect("the search has the keys")).unwrap().rect;
         // Scrolled away: the search stays.
         h.input_mut().events.push(egui::Event::PointerMoved(rows.center()));
-        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, if name == last { 20.0 } else { -20.0 }), modifiers: NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, if name == last { 20.0 } else { -20.0 })));
         h.run_steps(40);
         assert_eq!(h.ctx.read_response(keys_at(&h).unwrap()).unwrap().rect, search, "{name}: the search field stays");
         assert!(!in_view(&h, label, rows), "{name}: the rows scrolled");
@@ -457,18 +458,11 @@ fn enter_in_the_add_airfoil_list_leaves_its_search_the_keys() {
 
 /// The texts painted in `rect`, each with its place and colour.
 fn painted(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect, egui::Color32)> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect, egui::Color32)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => {
-                let laid_out = t.galley.job.sections.first().map(|s| s.format.color).filter(|c| *c != egui::Color32::PLACEHOLDER);
-                out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()), laid_out.unwrap_or(t.fallback_color)));
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    let color = |t: &egui::epaint::TextShape| {
+        let laid_out = t.galley.job.sections.first().map(|s| s.format.color).filter(|c| *c != egui::Color32::PLACEHOLDER);
+        laid_out.unwrap_or(t.fallback_color)
+    };
+    let mut out: Vec<_> = painted_text_shapes(h).map(|t| (t.galley.text().to_string(), text_rect(t), color(t))).collect();
     out.retain(|(text, at, _)| !text.is_empty() && rect.contains(at.center()));
     out
 }

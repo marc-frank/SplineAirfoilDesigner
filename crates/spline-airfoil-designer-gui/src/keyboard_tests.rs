@@ -9,6 +9,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::mixing::Mode;
+use crate::test_support::{fit_new_naca, leaves};
 use crate::ui_tests::{append_runs, copied, drag, finish, harness, key, rects_of, small_project, three_airfoils};
 use egui::accesskit::{Role, Toggled};
 
@@ -45,19 +46,6 @@ fn walk(h: &mut Harness<'static, App>) -> Vec<(Role, String)> {
         stops.push(spoken(h).unwrap_or((Role::Unknown, String::new())));
     }
     panic!("Tab does not come round: {stops:?}");
-}
-
-/// Every shape painted last, in the order painted.
-fn shapes(h: &Harness<'static, App>) -> Vec<egui::Shape> {
-    fn flat(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| flat(s, out)),
-            other => out.push(other.clone()),
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| flat(&c.shape, &mut out));
-    out
 }
 
 /// F1, F8, undo and paste act while a button has the keys, which uses none
@@ -138,9 +126,9 @@ fn the_preview_tells_points_left_out_by_shape() {
     let (alert, pencil) = (h.state().palette.alert, h.state().palette.pencil);
     let mark = |stroke: &egui::Stroke, color| stroke.width == 1.5 && stroke.color == color;
     let marks = |h: &Harness<'static, App>, color| {
-        let shapes = shapes(h);
-        let rings = shapes.iter().filter(|s| matches!(s, egui::Shape::Circle(c) if mark(&c.stroke, color))).count();
-        let strokes = shapes.iter().filter(|s| matches!(s, egui::Shape::LineSegment { stroke, .. } if mark(stroke, color))).count();
+        let shapes = leaves(&h.output().shapes);
+        let rings = shapes.iter().filter(|(s, _)| matches!(s, egui::Shape::Circle(c) if mark(&c.stroke, color))).count();
+        let strokes = shapes.iter().filter(|(s, _)| matches!(s, egui::Shape::LineSegment { stroke, .. } if mark(stroke, color))).count();
         (rings, strokes)
     };
     assert_eq!(marks(&h, alert), (0, 2), "one cross of two strokes on the point left out");
@@ -155,10 +143,7 @@ fn the_preview_tells_points_left_out_by_shape() {
 /// naca2412 of 161 points, fitted, its Points tab shown beside the profile.
 fn points_tab() -> Harness<'static, App> {
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     h.state_mut().set_report_tab(1);
     h.state_mut().set_point_kind(0);
     h.run_steps(3);
@@ -270,9 +255,9 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
     h.run_steps(2);
     let (_, row, _) = focused(&h).unwrap();
     let (edge, selected) = (h.state().palette.edge, h.state().palette.selected);
-    let shapes = shapes(&h);
-    let border = shapes.iter().position(|s| matches!(s, egui::Shape::Rect(r) if r.stroke.color == edge && r.stroke.width == 1.0 && r.rect == row)).expect("the border");
-    let fill = shapes.iter().rposition(|s| matches!(s, egui::Shape::Rect(r) if r.fill == selected && row.expand(0.1).contains_rect(r.rect))).expect("the selected cells");
+    let shapes = leaves(&h.output().shapes);
+    let border = shapes.iter().position(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.stroke.color == edge && r.stroke.width == 1.0 && r.rect == row)).expect("the border");
+    let fill = shapes.iter().rposition(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.fill == selected && row.expand(0.1).contains_rect(r.rect))).expect("the selected cells");
     assert!(border > fill, "the border is painted {border}, the fill {fill}");
 }
 

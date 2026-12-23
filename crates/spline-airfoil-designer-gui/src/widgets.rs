@@ -2853,13 +2853,6 @@ mod tests {
     /// and the zoom.
     #[test]
     fn a_hint_is_cut_where_it_is_whole_on_hover() {
-        fn elided_texts(shape: &egui::Shape, out: &mut Vec<(String, bool)>) {
-            match shape {
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| elided_texts(s, out)),
-                egui::Shape::Text(t) if !t.galley.text().is_empty() => out.push((t.galley.text().to_string(), t.galley.elided)),
-                _ => {}
-            }
-        }
         let name = "wing_root of the long glider_wing_tip";
         for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
             let ctx = egui::Context::default();
@@ -2881,7 +2874,12 @@ mod tests {
                         });
                         out.textures_delta.clear();
                         texts.clear();
-                        out.shapes.iter().for_each(|s| elided_texts(&s.shape, &mut texts));
+                        for (shape, _) in crate::test_support::leaves(&out.shapes) {
+                            match shape {
+                                egui::Shape::Text(t) if !t.galley.text().is_empty() => texts.push((t.galley.text().to_string(), t.galley.elided)),
+                                _ => {}
+                            }
+                        }
                     }
                     assert_eq!(texts, [(hint.to_string(), too_long)], "{width} wide at zoom {zoom}");
                     cut += usize::from(too_long);

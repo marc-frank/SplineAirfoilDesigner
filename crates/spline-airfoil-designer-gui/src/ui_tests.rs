@@ -11,6 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
+use crate::test_support::{drop_file, fit_new_naca, leaves, library_copy, library_harness, open_and_wait, painted_text_shapes, press_right, right_click_at, step_until, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -267,10 +268,7 @@ fn the_empty_window_says_how_to_start() {
     assert!(h.state().dialog.is_some());
     h.state_mut().dialog = None;
     h.run_steps(1);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     assert_eq!(h.state().projects.runs().len(), 1, "the table's hint gives way to the run");
 }
 
@@ -514,13 +512,7 @@ fn wheel_into_view(h: &mut Harness<'static, App>, area: egui::Rect, label: &str)
         }
         h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
         h.run_steps(1);
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, -1.0),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, -1.0)));
         h.run_steps(12);
     }
     panic!("{label} not in view in {area:?}");
@@ -623,10 +615,7 @@ fn the_x_axis_choice_is_at_the_right() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().set_log_view(2);
     h.run_steps(3);
     let combo = |h: &Harness<'static, App>, name: &str| h.get_by_role_and_label(Role::ComboBox, name).rect();
@@ -759,10 +748,7 @@ fn the_version_stands_at_the_right_end_of_the_menu_bar() {
     assert!(h.state().updates.asked, "the answer will be said");
     assert_eq!(h.state().status, "Checking for updates");
     // It is there with an airfoil, a fit and a project too.
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     assert_eq!(h.get_by_label(&text).rect(), version);
 }
 
@@ -906,10 +892,7 @@ fn a_run_that_is_no_curve_fails_to_load() {
 #[test]
 fn a_saved_report_is_shown_as_saved_and_gets_what_it_lacks() {
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("0012", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0012", 41);
     let report = |h: &Harness<'static, App>| h.state().fit().unwrap().report.clone().unwrap();
     let measured = report(&h);
     assert!(!measured.lacks_curvature() && !measured.lacks_shape() && measured.worst_point.is_some());
@@ -1214,17 +1197,6 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
 #[test]
 fn nothing_happens_behind_a_dialog() {
     use crate::dialogs::Dialog;
-    /// A file dropped on the window, by its path.
-    #[derive(Debug)]
-    struct Dropped(std::path::PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            std::fs::read(&self.0).map_err(|e| e.to_string())
-        }
-    }
     let dir = tempfile::tempdir().unwrap();
     let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
     let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
@@ -1242,7 +1214,7 @@ fn nothing_happens_behind_a_dialog() {
     assert!(h.state().sidebar_visible);
     assert!(matches!(h.state().dialog, Some(Dialog::About { .. })));
     // A file dropped on the window.
-    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(dropped.clone())));
+    drop_file(&mut h, dropped.clone());
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().len(), 1, "the dropped file is not opened");
     assert_eq!(h.state().airfoil().unwrap().name, "NACA 2412");
@@ -1250,7 +1222,7 @@ fn nothing_happens_behind_a_dialog() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
-    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(dropped)));
+    drop_file(&mut h, dropped);
     load_offered(&mut h);
     assert_eq!(h.state().projects.airfoils().len(), 2);
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
@@ -1573,10 +1545,7 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     use crate::actions::SaveAnswer;
     let made = || {
         let mut h = harness();
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, "2412", 41);
         assert!(h.state().projects.modified);
         h
     };
@@ -1614,10 +1583,7 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
 fn a_late_answer_counts_for_its_own_save_and_project() {
     use crate::actions::{SaveAnswer, SavedLater};
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     // Saved, but given up for a new project before the browser answered:
     // the answer gives the new project no file, leaves its changes
     // unsaved and does not go on with what waited for the save.
@@ -1680,10 +1646,7 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
 fn a_save_that_left_a_file_empty_leaves_the_project_unsaved() {
     use crate::actions::SaveAnswer;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     let saved = |h: &mut Harness<'static, App>, number| {
         browser_save(h, number, None);
         h.state_mut().save_answered(number, SaveAnswer::Written("fsa/1/wing.asfproj".into()));
@@ -2479,10 +2442,7 @@ fn a_name_typed_without_its_extension_gets_it() {
     h.state_mut().save_airfoil(21);
     h.state_mut().on_save_spline();
     h.state_mut().on_export_runs();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while h.state().exporting.is_some() && std::time::Instant::now() < deadline {
-        h.step();
-    }
+    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
     assert_eq!(files(), ["wing 1.2.dat", "wing 1.2.igs", "wing 1.2.parquet", "wing 1.2.spline.dat", "wing 1.2.step"]);
     // The other extension of the format is kept, in any case.
     typed("a.STP");
@@ -3044,10 +3004,7 @@ fn a_missed_tolerance_is_not_a_solver_failure() {
 fn the_curvature_points_are_marked() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("0012", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0012", 41);
     assert!(h.state().main_plot.extrema.is_empty(), "off by default");
     h.get_by_label("Curvature points").click();
     h.run_steps(3);
@@ -3061,10 +3018,7 @@ fn the_curvature_points_are_marked() {
     // A concave stretch, in a window of its own.
     let mut h = harness();
     h.state_mut().main_plot.show_extrema = true;
-    h.state_mut().new_naca_airfoil("6412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "6412", 41);
     // NACA 6412's lower surface turns concave near 20 % chord and stays so.
     let inflections = &h.state().main_plot.inflections;
     assert_eq!(inflections.len(), 1, "{inflections:?}");
@@ -3281,13 +3235,7 @@ fn plots_autoscale() {
     let zoom = |h: &mut Harness<'static, App>| {
         h.input_mut().events.push(egui::Event::PointerMoved(centre));
         h.run_steps(1);
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, 3.0),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
         h.run_steps(30);
     };
     zoom(&mut h);
@@ -3377,13 +3325,7 @@ fn rapid_wheel_zoom_moves_on_every_frame() {
     h.state_mut().zoom_ms = 650;
     let mut width = h.state().main_plot.view.shown.unwrap().width();
     for _ in 0..15 {
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, 3.0),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
         h.run_steps(1);
         let next = h.state().main_plot.view.shown.unwrap().width();
         assert!(next < width * 0.99, "a visible zoom during continuous input: {width} to {next}");
@@ -3405,11 +3347,7 @@ fn trace_wheel_zoom_advances_during_a_burst() {
     h.run_steps(1);
     let mut width = 1.0;
     for _ in 0..8 {
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 0.5),
-            modifiers: Default::default(), phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, 0.5)));
         h.step();
         let (lo, hi) = h.state().trace.drawn.view;
         assert!(hi - lo < width, "the trace moves on the input frame");
@@ -3521,11 +3459,7 @@ fn the_thumb_wheel_pans_the_profile_and_trace_without_affecting_zoom() {
     let at = h.state().regions.profile.center();
     h.input_mut().events.push(egui::Event::PointerMoved(at));
     h.run_steps(1);
-    let wheel = |x, y| egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line, delta: egui::vec2(x, y),
-        modifiers: Default::default(), phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    };
+    let wheel = |x, y| wheel_event(egui::vec2(x, y));
     let before = h.state().main_plot.view.shown.unwrap();
     h.input_mut().events.push(wheel(-1.0 / 120.0, 0.0));
     h.run_steps(2);
@@ -3602,11 +3536,7 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(x, table.center().y)));
         h.run_steps(1);
         for _ in 0..count {
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, notches),
-                modifiers: Default::default(), phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event(egui::vec2(0.0, notches)));
             h.run_steps(1);
         }
         h.run_steps(40);
@@ -3649,11 +3579,7 @@ fn the_thumb_wheel_scrolls_across_pinned_names_headers_and_cells() {
             h.run_steps(2);
             let down = offsets(h.state()).1;
             for _ in 0..count {
-                h.input_mut().events.push(egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line, delta: egui::vec2(notches, 0.0),
-                    modifiers: Default::default(), phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Wheel,
-                });
+                h.input_mut().events.push(wheel_event(egui::vec2(notches, 0.0)));
                 h.run_steps(1);
             }
             h.run_steps(40);
@@ -4051,10 +3977,7 @@ fn enter_on_a_number_that_cannot_be_read_presses_no_button() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
     let written = || std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>();
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     let scale = h.state().store.float("cad_scale", 1.0);
     h.state_mut().on_export_cad();
     h.run_steps(4);
@@ -4607,10 +4530,7 @@ fn tab_and_the_default_button_keep_a_number_that_cannot_be_read() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
     let written = || std::fs::read_dir(dir.path()).unwrap().count();
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     let scale = h.state().store.float("cad_scale", 1.0);
     let click = |h: &mut Harness<'static, App>, label: &str| {
         let at = rects_of(h, label).into_iter().next().unwrap_or_else(|| panic!("no {label:?}"));
@@ -4895,10 +4815,7 @@ fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     assert_eq!(h.state().scroll_ms, 0);
     // Export CAD: a scale typed, then the X, exports nothing and keeps
     // nothing for the next opening.
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     let scale = h.state().store.float("cad_scale", 1.0);
     let cad = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(crate::dialogs::Dialog::Cad(c)) => Some(c.scale),
@@ -4971,13 +4888,7 @@ fn the_wheel_steps_a_number_field() {
         let field = settings_control(h, "Max deviation");
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(field.left() + 30.0, field.center().y)));
         h.run_steps(1);
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, notches),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, notches)));
         h.run_steps(2);
     };
     wheel(&mut h, 1.0);
@@ -5054,10 +4965,7 @@ fn the_log_view_is_kept() {
 fn questions_are_dialogs_of_the_app() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     assert!(h.state().projects.modified);
     // A new project would lose the unsaved run: asked first.
     h.state_mut().on_new_project();
@@ -6314,27 +6222,17 @@ fn files_on_the_clipboard_are_pasted() {
 /// window for several files.
 #[test]
 fn dropping_several_files_or_a_folder_opens_them_together() {
-    #[derive(Debug)]
-    struct Dropped(std::path::PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            std::fs::read(&self.0).map_err(|e| e.to_string())
-        }
-    }
     let (dir, [a, b, _]) = airfoil_folder();
     let mut h = harness();
     h.run_steps(2);
     for path in [a, b] {
-        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(path)));
+        drop_file(&mut h, path);
     }
     h.run_steps(3);
     assert_eq!(load_many_window(&h).files.len(), 2);
     h.state_mut().dialog = None;
     h.run_steps(2);
-    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(dir.path().to_path_buf())));
+    drop_file(&mut h, dir.path().to_path_buf());
     h.run_steps(3);
     assert_eq!(load_many_window(&h).files.len(), 3);
 }
@@ -7713,13 +7611,7 @@ fn airfoil_rows_are_said_as_airfoils() {
     // The row menu on 4415, not fitted.
     let cell = run_cell(&h, "not fitted").expect("4415's row");
     let pos = cell.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(&mut h, pos);
     let load = h.query_all_by_label("Load settings").find(|n| n.rect().center().y > 0.0).expect("the menu's Load settings");
     assert!(egui_kittest::kittest::NodeT::accesskit_node(&load).is_disabled());
 }
@@ -8011,10 +7903,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
     let dir = tempfile::tempdir().unwrap();
@@ -8133,10 +8022,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     // `slow`: a frame writes one step only, so the saving takes many frames.
     let made = |name: &str, slow: bool| {
         let mut h = harness();
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, "2412", 41);
         for code in ["0012", "4415", "0009", "2415"] {
             h.state_mut().new_naca_airfoil(code, 41, true);
             h.run_steps(2);
@@ -8353,12 +8239,7 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     assert_eq!(before.len(), 2);
     assert!(before.iter().all(|row| row.iter().all(|c| *c == Cell::Blank)), "{before:?}");
     // Measured, they show.
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while h.state().measuring.is_some() {
-        assert!(std::time::Instant::now() < deadline, "measured in time");
-        std::thread::sleep(Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    wait_measured(&mut h);
     h.run_steps(2);
     let after = cells(&mut h);
     assert!(after.iter().all(|row| row.iter().all(|c| *c != Cell::Blank)), "{after:?}");
@@ -8421,12 +8302,7 @@ fn a_run_deleted_while_measured_is_restored_with_its_measures() {
     h.state_mut().projects.selected = [Row::Run(number)].into();
     h.state_mut().delete_selected_runs();
     assert!(h.state().projects.run(number).is_none(), "deleted");
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while h.state().measuring.is_some() {
-        assert!(std::time::Instant::now() < deadline, "measured in time");
-        std::thread::sleep(Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    wait_measured(&mut h);
     h.state_mut().restore_deleted_runs();
     h.run_steps(2);
     let report = h.state().projects.run(number).expect("restored").result.report.clone().unwrap();
@@ -8807,9 +8683,7 @@ fn leaving_would_lose_work_while_changes_are_unsaved_a_fit_runs_or_the_runs_are_
     h.state_mut().exporting = Some(crate::actions::Exporting { path: dir.path().join("runs.parquet"), thread });
     assert!(h.state().leaving_loses_work(), "the runs being exported");
     go.send(()).unwrap();
-    while h.state().exporting.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
     assert!(!h.state().leaving_loses_work(), "exported");
 }
 
@@ -8919,10 +8793,8 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     use std::time::Instant;
-    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
+    let path = library_copy(&dir);
     let mut h = harness();
     h.state_mut().file_slice = crate::actions::FILE_SLICE;
     h.run_steps(2);
@@ -9056,13 +8928,7 @@ fn the_columns_view_scrolls_through_its_runs() {
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
         h.input_mut().events.push(egui::Event::PointerMoved(table.center()));
         h.run_steps(1);
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta,
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(delta));
         h.run_steps(40);
         h.state().explorer.grid.scrolled
     };
@@ -9221,13 +9087,7 @@ fn sorting_leaves_the_columns_in_place() {
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
         h.input_mut().events.push(egui::Event::PointerMoved(table.center()));
         h.run_steps(1);
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta,
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(delta));
         h.run_steps(40);
     };
     // Scrolled sideways to later columns and down the runs.
@@ -9307,13 +9167,7 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     let centre = h.state().regions.profile.center();
     h.input_mut().events.push(egui::Event::PointerMoved(centre));
     h.run_steps(1);
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 3.0),
-        modifiers: Default::default(),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
     h.run_steps(30);
     assert!(!h.state().main_plot.view.follow, "zoomed");
     let other = h.state().projects.runs()[0].number;
@@ -10012,10 +9866,7 @@ fn a_submenu_entry_not_available_looks_as_an_item_not_available() {
 fn the_column_popup_s_buttons_keep_their_places_when_not_available() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     let column = crate::runs::column_named("Control points").unwrap();
     let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
     h.state_mut().explorer.grid.open_popup(column, head);
@@ -10045,10 +9896,7 @@ fn egui_s_own_controls_not_available_draw_the_disabled_grey() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = sharp_window();
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), None);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     sweep_counts(&mut h, 8, 12);
     h.state_mut().set_log_view(2);
     h.run_steps(4);
@@ -10168,10 +10016,7 @@ fn the_frame_follows_the_window() {
 fn a_folded_report_is_a_tab_of_the_sheet() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = harness_of(911.0, 512.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.run_steps(3);
     let r = h.state().regions;
     assert!(r.report.is_none());
@@ -10197,10 +10042,7 @@ fn a_folded_report_is_a_tab_of_the_sheet() {
 fn the_convergence_chart_stays_in_the_report_after_a_fit() {
     for (w, ht) in [(1500.0, 950.0), (911.0, 512.0)] {
         let mut h = harness_of(w, ht);
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, "2412", 41);
         h.state_mut().on_report();
         h.run_steps(3);
         assert!(h.state().group_open("Solver"), "Solver is open by default");
@@ -10218,13 +10060,7 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
             }
             h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
             h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, -1.0),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event(egui::vec2(0.0, -1.0)));
             h.run_steps(12);
         }
         assert!(seen.height() >= whole - 0.5 && area.contains_rect(seen), "{seen:?} in {area:?} at {w}");
@@ -10235,13 +10071,7 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
             h.input_mut().events.push(egui::Event::PointerMoved(at));
             h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
             h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, 1.0),
-                modifiers,
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event_holding(egui::vec2(0.0, 1.0), modifiers));
             h.run_steps(12);
             h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
             h.run_steps(1);
@@ -10264,10 +10094,7 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
 fn the_run_title_scrolls_away_with_the_report() {
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0)] {
         let mut h = harness_of(w, ht);
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, "2412", 41);
         h.state_mut().on_report();
         h.run_steps(3);
         let column = h.state().regions.report.expect("the report column");
@@ -10281,13 +10108,7 @@ fn the_run_title_scrolls_away_with_the_report() {
         for _ in 0..3 {
             h.input_mut().events.push(egui::Event::PointerMoved(column.center()));
             h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, -1.0),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event(egui::vec2(0.0, -1.0)));
             h.run_steps(12);
         }
         let (moved_title, moved_group) = (in_column(&h, "Run 1"), in_column(&h, "Deviation"));
@@ -10330,10 +10151,7 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
     };
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (911.0, 512.0)] {
         let mut h = harness_of(w, ht);
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, "2412", 41);
         h.state_mut().on_report();
         h.state_mut().store.set_bool("report/open/Shape", true);
         h.run_steps(4);
@@ -10359,13 +10177,7 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
                 }
                 h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
                 h.run_steps(1);
-                h.input_mut().events.push(egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -1.0),
-                    modifiers: Default::default(),
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Wheel,
-                });
+                h.input_mut().events.push(wheel_event(egui::vec2(0.0, -1.0)));
                 h.run_steps(12);
             }
             shot(&mut h, &format!("f_report_{name}_{w}"));
@@ -10790,13 +10602,7 @@ fn keys_and_wheel_step_from_the_number_typed() {
         assert_eq!(field_text(&h, field.left_center() + egui::vec2(30.0, 0.0)), (want.to_string(), true));
     }
     type_over(&mut h, "Control points", "40");
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 1.0),
-        modifiers: Default::default(),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, 1.0)));
     h.run_steps(2);
     assert_eq!(count(&h), 41, "the wheel");
     // The number typed is one step with the key's.
@@ -11226,9 +11032,9 @@ fn every_control_shows_the_keys_as_a_field_does() {
     );
     h.run();
     let strokes = |h: &Harness<'_, (bool, bool, usize, i32, String)>| {
-        fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
+        let mut out = Vec::new();
+        for (shape, _) in leaves(&h.output().shapes) {
             match shape {
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
                 egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
                 // A fill, as a stroke of no width.
                 egui::Shape::Rect(r) if r.fill.a() > 0 => out.push((r.rect, 0.0, r.fill)),
@@ -11238,8 +11044,6 @@ fn every_control_shows_the_keys_as_a_field_does() {
                 _ => {}
             }
         }
-        let mut out = Vec::new();
-        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
         out
     };
     let before = strokes(&h);
@@ -11475,10 +11279,7 @@ fn fit_report_shows_the_column_or_the_tab() {
 fn the_run_keys_work_in_every_log_view() {
     use crate::dialogs::Dialog;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.run_steps(3);
     let cell = run_cell(&h, "1").expect("run 1 in the Run column");
     click_at(&mut h, cell.center().x, cell.center().y);
@@ -11524,10 +11325,7 @@ fn the_run_keys_work_in_every_log_view() {
 fn the_report_says_what_the_tolerance_and_rounding_mean() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().on_report();
     h.run_steps(3);
     let floor = h.state().fit().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
@@ -11576,10 +11374,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
 #[test]
 fn a_very_narrow_page_draws_the_report() {
     let mut h = harness_of(300.0, 200.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().set_sheet_tab(1);
     h.run_steps(3);
     assert_eq!(h.state().sheet_tab, 1);
@@ -11630,52 +11425,8 @@ fn the_frame_at_the_design_sizes() {
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn the_frame_with_a_library() {
-    use crate::dialogs::Dialog;
-    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
-    let mut h = harness();
-    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
-    h.run_steps(2);
-    assert!(h.state_mut().open_project(&path));
-    let mut frames = 0;
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
-        h.step();
-        frames += 1;
-        assert!(frames < 10_000, "the reading ends");
-    }
-    h.run_steps(4);
-    if let Some((row, _)) = h.state_mut().first_row() {
-        h.state_mut().select_run(row);
-    }
-    h.run_steps(6);
+    let (mut h, _dir) = library_harness();
     shot(&mut h, "frame_library_1500");
-}
-
-/// The library opened from a temporary copy, its first row shown.
-pub(crate) fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
-    use crate::dialogs::Dialog;
-    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
-    let mut h = harness();
-    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
-    h.run_steps(2);
-    assert!(h.state_mut().open_project(&path));
-    let mut frames = 0;
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
-        h.step();
-        frames += 1;
-        assert!(frames < 10_000, "the reading ends");
-    }
-    h.run_steps(4);
-    if let Some((row, _)) = h.state_mut().first_row() {
-        h.state_mut().select_run(row);
-    }
-    h.run_steps(6);
-    (h, dir)
 }
 
 /// The library opened (an import of format 2, whose runs lack the curvature
@@ -11689,10 +11440,8 @@ pub(crate) fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn the_library_is_measured_in_the_background() {
     use crate::dialogs::Dialog;
-    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
+    let path = library_copy(&dir);
     let mut h = harness_of(1500.0, 950.0);
     // Opened as the app opens it, a slice a frame.
     h.state_mut().file_slice = crate::actions::FILE_SLICE;
@@ -11700,9 +11449,7 @@ fn the_library_is_measured_in_the_background() {
     h.run_steps(2);
     let opened = std::time::Instant::now();
     assert!(h.state_mut().open_project(&path));
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
-        h.step();
-    }
+    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
     let read_at = opened.elapsed();
     h.step();
     let first_frame = opened.elapsed();
@@ -11727,6 +11474,7 @@ fn the_library_is_measured_in_the_background() {
     println!("A run's report shown before measuring: {:.1?}", report_time(&mut h, first));
     let mut slow = Vec::new();
     while h.state().measuring.is_some() {
+        assert!(opened.elapsed() < Duration::from_secs(1800), "the measuring ends");
         let t = std::time::Instant::now();
         h.step();
         let frame = t.elapsed();
@@ -11763,9 +11511,7 @@ fn the_library_is_measured_in_the_background() {
         again.run_steps(2);
         let opened = std::time::Instant::now();
         assert!(again.state_mut().open_project(&saved));
-        while matches!(again.state().dialog, Some(Dialog::Opening(_))) {
-            again.step();
-        }
+        step_until(&mut again, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
         let read_at = opened.elapsed();
         again.step();
         println!("Saved measured ({:.1} MB), opened again in {read_at:.2?}, its first frame at {:.2?}", std::fs::metadata(&saved).unwrap().len() as f64 / 1e6, opened.elapsed());
@@ -12147,37 +11893,13 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
 
 /// The texts the last frame painted with the colour of their first part.
 pub(crate) fn painted_text_colors(h: &Harness<'static, App>) -> Vec<(String, egui::Color32)> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => {
-                let color = t.galley.job.sections.first().map_or(t.fallback_color, |s| s.format.color);
-                out.push((t.galley.text().to_string(), color));
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
+    let color = |t: &egui::epaint::TextShape| t.galley.job.sections.first().map_or(t.fallback_color, |s| s.format.color);
+    painted_text_shapes(h).map(|t| (t.galley.text().to_string(), color(t))).collect()
 }
 
 /// The texts the last frame painted (those that are no widget's label).
 pub(crate) fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
+    painted_text_shapes(h).map(|t| t.galley.text().to_string()).collect()
 }
 
 /// An airfoil drawn in millimetres, turned and moved (NACA 2412, a chord of
@@ -12425,13 +12147,7 @@ fn the_profile_while_fitting_and_zoomed() {
     h.input_mut().events.push(egui::Event::PointerMoved(nose));
     h.run_steps(1);
     for _ in 0..6 {
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, 1.0),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, 1.0)));
         h.run_steps(2);
     }
     h.run_steps(60);
@@ -12734,13 +12450,7 @@ fn the_trace_follows_the_pointer() {
     // returns to the whole outline.
     h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
     h.run_steps(1);
-    h.input_mut().events.push(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 3.0),
-        modifiers: Default::default(),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
     h.run_steps(2);
     let zoomed = h.state().trace.drawn.view;
     assert!(zoomed.1 - zoomed.0 < 0.5, "{zoomed:?}");
@@ -12752,10 +12462,7 @@ fn the_trace_follows_the_pointer() {
     assert_eq!(h.state().trace.drawn.view, (0.0, 1.0));
     // The context menu: the profile zooms to a tenth of the chord there.
     let before = h.state().main_plot.view.shown.unwrap();
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
+    press_right(&mut h, at);
     h.run_steps(1);
     let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
     shot(&mut h, "t_context_menu");
@@ -12805,18 +12512,9 @@ fn a_very_narrow_page_draws_no_trace() {
     assert!(h.state().trace.drawn.id.is_none(), "not drawn");
     for at in [place.center(), egui::pos2(place.center().x, place.bottom() - 10.0)] {
         h.input_mut().events.push(egui::Event::PointerMoved(at));
-        h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, 3.0),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
         h.run_steps(2);
-        for pressed in [true, false] {
-            h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-            h.run_steps(1);
-        }
+        press_right(&mut h, at);
     }
     assert_eq!(h.state().trace.drawn.view, (0.0, 0.0), "nothing drawn, nothing zoomed");
 }
@@ -12928,13 +12626,7 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
         for _ in 0..3 {
             h.input_mut().events.push(egui::Event::PointerMoved(at));
             h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, 3.0),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event(egui::vec2(0.0, 3.0)));
             h.run_steps(3);
         }
         h.run_steps(3);
@@ -13001,13 +12693,7 @@ fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zoo
         for delta in [2.0, 2.0, 2.0, 2.0, 2.0, -3.0, -3.0, -3.0, -3.0] {
             h.input_mut().events.push(egui::Event::PointerMoved(at));
             h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, delta),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            h.input_mut().events.push(wheel_event(egui::vec2(0.0, delta)));
             h.run_steps(2);
             let d = &h.state().trace.drawn;
             let mut texts: Vec<egui::Rect> = d.names.iter().map(|n| n.0).collect();
@@ -13246,10 +12932,7 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     // "Show this place on the profile" turns the sheet to the profile.
     let (_, _, area) = d.channels[0];
     let at = area.center();
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
+    press_right(&mut h, at);
     h.run_steps(1);
     let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
     click_at(&mut h, item.center().x, item.center().y);
@@ -14403,17 +14086,6 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     }
 }
 
-/// A right-click at a point.
-pub(crate) fn right_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
-    h.run_steps(2);
-}
-
 /// Clicks at a point with Ctrl held.
 fn ctrl_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
     let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
@@ -14610,25 +14282,7 @@ fn the_chart_rings_the_shown_run_and_says_what_is_there() {
 #[test]
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn the_log_with_a_library() {
-    use crate::dialogs::Dialog;
-    let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
-    std::fs::copy(&source, &path).unwrap();
-    let mut h = harness();
-    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
-    h.run_steps(2);
-    assert!(h.state_mut().open_project(&path));
-    let mut frames = 0;
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
-        h.step();
-        frames += 1;
-        assert!(frames < 10_000, "the reading ends");
-    }
-    h.run_steps(4);
-    if let Some((row, _)) = h.state_mut().first_row() {
-        h.state_mut().select_run(row);
-    }
+    let (mut h, _dir) = library_harness();
     for (view, what) in [(0, "rows"), (1, "columns"), (2, "chart")] {
         h.state_mut().set_log_view(view);
         let started = web_time::Instant::now();
@@ -15246,13 +14900,7 @@ fn align_is_in_the_edit_and_row_menus() {
     // The row menu of an airfoil outside the selection: it alone.
     let cell = run_cell(&h, "naca0012").or_else(|| rects_of(&h, "naca0012").into_iter().find(|r| h.state().explorer.grid.table_rect.contains(r.center()))).expect("naca0012's row");
     let pos = cell.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(&mut h, pos);
     h.get_by_label("Align").click();
     h.run_steps(4);
     shot(&mut h, "align_row_menu");
@@ -15646,18 +15294,11 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
 
 /// The rectangles the last frame stroked: where, how thick, in what colour.
 pub(crate) fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, &mut out);
-    }
-    out
+    let stroke = |(shape, _)| match shape {
+        &egui::Shape::Rect(ref r) if r.stroke.width > 0.0 => Some((r.rect, r.stroke.width, r.stroke.color)),
+        _ => None,
+    };
+    leaves(&h.output().shapes).into_iter().filter_map(stroke).collect()
 }
 
 /// The condition field has the keys as its column popup opens: it shows
@@ -16098,9 +15739,13 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     assert_eq!(h.state().explorer.grid.current, Some(seen[0]));
     // The missed run, with the status line.
     let missed = seen.iter().copied().find(|r| matches!(r, Row::Run(n) if h.state().projects.run(*n).is_some_and(|r| crate::runs::run_attention(r) == Some(crate::runs::Attention::Missed)))).unwrap();
-    while h.state().explorer.grid.current != Some(missed) {
+    for _ in 0..h.state().projects.runs().len() {
+        if h.state().explorer.grid.current == Some(missed) {
+            break;
+        }
         key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
     }
+    assert_eq!(h.state().explorer.grid.current, Some(missed), "F8 comes to it");
     h.run_steps(4);
     let Row::Run(n) = missed else { unreachable!() };
     assert!(h.state().status.starts_with(&format!("Run {n} missed its tolerance: ")) && h.state().status.ends_with(" of 2 that need attention"), "{}", h.state().status);
@@ -16182,10 +15827,7 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
 #[test]
 fn f8_with_no_run_that_needs_attention_says_so() {
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("0012", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0012", 41);
     key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
     assert_eq!(h.state().status, crate::log::NO_ATTENTION);
 }
@@ -17069,13 +16711,7 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
     h.run_steps(4);
     let cell = run_cell(&h, "2").expect("run 2's row");
     let pos = cell.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(&mut h, pos);
     assert_eq!(h.state().shown_run(), Some(1), "a right-click shows no other run");
     for item in ["Load settings", "Copy", "Delete..."] {
         assert!(!rects_of(&h, item).is_empty(), "the menu has {item}");
@@ -17090,13 +16726,7 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
     // A run of another airfoil is not offered.
     let cell = run_cell(&h, "4").expect("run 4's row");
     let pos = cell.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+    right_click_at(&mut h, pos);
     assert!(rects_of(&h, "Compare with run 4").is_empty());
 }
 
@@ -17366,18 +16996,6 @@ fn fitted(count: usize) -> Harness<'static, App> {
     h
 }
 
-/// Opens the project file at `path` and waits for its reading to end.
-fn open_and_wait(h: &mut Harness<'static, App>, path: &std::path::Path) {
-    assert!(h.state_mut().open_project(path));
-    let mut frames = 0;
-    while matches!(h.state().dialog, Some(crate::dialogs::Dialog::Opening(_))) {
-        h.step();
-        frames += 1;
-        assert!(frames < 10_000, "the reading ends");
-    }
-    h.run_steps(3);
-}
-
 /// The trace's channel narrower than its title and the worst point's tag
 /// (a narrow window, or a zoomed one) draws the tag at the channel's end
 /// instead of ending the app.
@@ -17580,10 +17198,7 @@ fn the_log_s_keys_work_while_it_is_hidden() {
 fn a_word_selected_while_the_log_is_hidden_is_what_ctrl_c_copies() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness_of(1500.0, 1200.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().store.set_bool("report/open/Curve", true);
     h.state_mut().projects.selected.clear();
     h.run_steps(3);
@@ -17627,10 +17242,7 @@ fn alt_down_opens_a_dropdown() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().set_log_view(2);
     h.run_steps(3);
     h.get_by_role_and_label(Role::ComboBox, "X axis").focus();
@@ -17697,16 +17309,6 @@ fn live_preview_is_a_segmented_choice() {
 /// (Logbook section 11).
 #[test]
 fn a_drop_says_what_it_does() {
-    #[derive(Debug)]
-    struct Dropped(std::path::PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            std::fs::read(&self.0).map_err(|e| e.to_string())
-        }
-    }
     let hover = |h: &mut Harness<'static, App>, names: &[&str]| {
         h.input_mut().hovered_files = names.iter().map(|n| egui::HoveredFile { path: Some(std::path::PathBuf::from(n)), ..Default::default() }).collect();
         h.run_steps(1);
@@ -17734,7 +17336,7 @@ fn a_drop_says_what_it_does() {
     let dir = tempfile::tempdir().unwrap();
     let notes = dir.path().join("notes.txt");
     std::fs::write(&notes, "not an airfoil").unwrap();
-    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(notes)));
+    drop_file(&mut h, notes);
     h.run_steps(2);
     assert_eq!(h.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
 
@@ -17751,7 +17353,7 @@ fn a_drop_says_what_it_does() {
     h.input_mut().hovered_files.clear();
     let other = dir.path().join("other.dat");
     std::fs::write(&other, "x").unwrap();
-    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(other)));
+    drop_file(&mut h, other);
     h.run_steps(1);
     assert_eq!(h.state().status, "Cancel the fit first (Esc) to open a file");
     h.state_mut().on_cancel();
@@ -17853,9 +17455,7 @@ fn a_question_s_answer_waits_until_its_window_is_gone() {
         h.run_steps(2);
         h.get_by_label(button).click();
         h.run_steps(1);
-        while h.state().dialog.is_some() {
-            h.run_steps(1);
-        }
+        step_until(h, "the dialog to close", |h| h.state().dialog.is_none());
         assert!(!saved.exists(), "{button}: the picker waits for the window to go");
         assert!(h.state().after_dialog.is_some() && h.state().modal_open(), "{button}");
         h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
@@ -17949,12 +17549,7 @@ fn a_run_without_a_report_is_measured() {
         assert!(h.state_mut().ensure_report_panel());
         assert!(h.state().report_panel.as_ref().unwrap().report.same(full), "run {}", run.number);
     }
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while h.state().measuring.is_some() {
-        assert!(std::time::Instant::now() < deadline, "measured in time");
-        std::thread::sleep(Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    wait_measured(&mut h);
     assert!(!h.state().projects.modified);
     for (run, full) in h.state().projects.runs().iter().zip(&full) {
         assert!(run.result.report.as_ref().unwrap().same(full), "run {}", run.number);
@@ -17975,10 +17570,7 @@ fn a_run_without_a_report_is_measured() {
 fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
     let mut h = window(Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0));
     for (code, points) in [("2412", 61), ("0012", 31)] {
-        h.state_mut().new_naca_airfoil(code, points, true);
-        h.run_steps(2);
-        h.state_mut().on_fit();
-        finish(&mut h);
+        fit_new_naca(&mut h, code, points);
     }
     {
         let app = h.state_mut();
@@ -18131,10 +17723,7 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0)] {
         let mut h = harness_of(w, ht);
         for code in ["0012", "0021", "4415", "6409", "2412"] {
-            h.state_mut().new_naca_airfoil(code, 61, true);
-            h.run_steps(2);
-            h.state_mut().on_fit();
-            finish(&mut h);
+            fit_new_naca(&mut h, code, 61);
         }
         h.run_steps(4);
         shot(&mut h, &format!("profiles_rows_{w}"));
@@ -18170,10 +17759,7 @@ fn the_requests_of_2026_12_09() {
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (880.0, 420.0)] {
         let mut h = harness_of(w, ht);
         for code in ["2412", "0012", "4415"] {
-            h.state_mut().new_naca_airfoil(code, 61, true);
-            h.run_steps(2);
-            h.state_mut().on_fit();
-            finish(&mut h);
+            fit_new_naca(&mut h, code, 61);
         }
         h.run_steps(3);
         let window = h.ctx.content_rect();
@@ -18226,19 +17812,13 @@ fn the_requests_of_2026_12_09() {
 /// The way the chevron in `arrow` points, as the last frame painted it:
 /// up or down (`None` without one).
 fn chevron_points_up(h: &Harness<'static, App>, arrow: egui::Rect) -> Option<bool> {
-    fn walk(shape: &egui::Shape, arrow: egui::Rect, out: &mut Vec<bool>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, arrow, out)),
-            egui::Shape::Path(path) if path.points.len() == 3 && path.points.iter().all(|q| arrow.contains(*q)) => {
-                out.push(path.points[1].y < path.points[0].y);
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        walk(&clipped.shape, arrow, &mut out);
-    }
+    let mut out: Vec<bool> = leaves(&h.output().shapes)
+        .into_iter()
+        .filter_map(|(shape, _)| match shape {
+            egui::Shape::Path(path) if path.points.len() == 3 && path.points.iter().all(|q| arrow.contains(*q)) => Some(path.points[1].y < path.points[0].y),
+            _ => None,
+        })
+        .collect();
     assert!(out.len() <= 1, "one chevron in {arrow:?}: {out:?}");
     out.pop()
 }
@@ -18262,10 +17842,7 @@ fn the_legend_arrows_point_the_way_their_popovers_open() {
     ];
     let mut h = harness_of(880.0, 420.0);
     h.state_mut().log_height = Some(10_000.0);
-    h.state_mut().new_naca_airfoil("2412", 61, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 61);
     h.run_steps(3);
     let check = |h: &mut Harness<'static, App>, downward: &str| {
         let strip = h.state().regions.legend;
@@ -18432,19 +18009,14 @@ fn a_sweep_of_searches_on_screen() {
 /// charts, which no key works, are no stops.
 #[test]
 fn every_tab_stop_of_the_window_shows_the_keys() {
-    fn marks(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
-        fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
-            match shape {
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-                egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
-                egui::Shape::LineSegment { points, stroke } => out.push((egui::Rect::from_two_pos(points[0], points[1]), stroke.width, stroke.color)),
-                _ => {}
-            }
-        }
-        let mut out = Vec::new();
-        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
-        out
-    }
+    let marks = |h: &Harness<'static, App>| -> Vec<(egui::Rect, f32, egui::Color32)> {
+        let mark = |(shape, _): (&egui::Shape, egui::Rect)| match shape {
+            egui::Shape::Rect(r) if r.stroke.width > 0.0 => Some((r.rect, r.stroke.width, r.stroke.color)),
+            egui::Shape::LineSegment { points, stroke } => Some((egui::Rect::from_two_pos(points[0], points[1]), stroke.width, stroke.color)),
+            _ => None,
+        };
+        leaves(&h.output().shapes).into_iter().filter_map(mark).collect()
+    };
     let mut h = small_project(1500.0, 950.0);
     let (edge, ink) = (h.state().palette.edge, h.state().palette.ink);
     let regions = h.state().regions;
@@ -18509,9 +18081,7 @@ fn the_runs_export_as_parquet() {
     let project = dir.path().join("golden.asfproj");
     std::fs::write(&project, GOLDEN).unwrap();
     assert!(h.state_mut().open_project(&project));
-    while h.state().dialog.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
     h.run_steps(3);
     key(&mut h, egui::Key::F, egui::Modifiers::ALT);
     h.run_steps(2);
@@ -18536,9 +18106,7 @@ fn the_runs_export_as_parquet() {
     assert_eq!(h.state().status, format!("Exporting {runs} runs to {}", out.display()));
     h.state_mut().export_runs(&out);
     assert_eq!(h.state().status, "The runs are still being exported");
-    while h.state().exporting.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
     assert_eq!(h.state().status, format!("Exported {runs} runs to {}", out.display()));
     let reader = SerializedFileReader::new(std::fs::File::open(&out).unwrap()).unwrap();
     let meta = reader.metadata().file_metadata();
@@ -18587,9 +18155,7 @@ fn closing_while_exporting_waits_for_the_file() {
     let mut h = harness();
     h.run_steps(2);
     assert!(h.state_mut().open_project(&project));
-    while h.state().dialog.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
     h.run_steps(2);
     assert!(!h.state().projects.modified);
 
@@ -18622,9 +18188,7 @@ fn closing_while_exporting_waits_for_the_file() {
     let mut h = harness();
     h.run_steps(2);
     assert!(h.state_mut().open_project(&project));
-    while h.state().dialog.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
     h.run_steps(2);
     h.state_mut().projects.modified = true;
     let (exporting, go) = held(&h, &out, true);
@@ -18641,11 +18205,10 @@ fn closing_while_exporting_waits_for_the_file() {
     // The export fails: the window stays, with the error.
     go.send(()).unwrap();
     let mut closed = false;
-    while h.state().exporting.is_some() {
-        h.step();
-        closed |= has(&h, &egui::ViewportCommand::Close);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    step_until(&mut h, "the export", |h| {
+        closed |= has(h, &egui::ViewportCommand::Close);
+        h.state().exporting.is_none()
+    });
     h.run_steps(2);
     closed |= has(&h, &egui::ViewportCommand::Close);
     assert!(!closed, "a failed export keeps the window");
@@ -18660,15 +18223,10 @@ fn closing_while_exporting_waits_for_the_file() {
     let saved = dir.path().join("b.splineairfoil");
     let mut h = harness();
     h.run_steps(2);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().projects.path = Some(saved.clone());
     h.state_mut().on_save_project();
-    while h.state().dialog.is_some() || h.state().projects.modified {
-        h.step();
-    }
+    step_until(&mut h, "the project to be saved", |h| h.state().dialog.is_none() && !h.state().projects.modified);
     let (exporting, go) = held(&h, &out, false);
     h.state_mut().exporting = Some(exporting);
     assert!(close(&mut h), "the window stays while the runs are exported");
@@ -18683,11 +18241,10 @@ fn closing_while_exporting_waits_for_the_file() {
     assert!(h.state().has_unsaved(), "the run fitted meanwhile is not saved");
     go.send(()).unwrap();
     let mut told = false;
-    while h.state().exporting.is_some() || !told {
-        h.step();
-        told |= has(&h, &egui::ViewportCommand::Close);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    step_until(&mut h, "the export", |h| {
+        told |= has(h, &egui::ViewportCommand::Close);
+        h.state().exporting.is_none() && told
+    });
     assert!(told, "once the file is written the window is told to close again");
     assert!(close(&mut h), "the window stays for the question");
     assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
@@ -18843,9 +18400,7 @@ fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
         assert!(h.state_mut().open_project(&project));
         let measuring = h.state_mut().measuring.take();
         assert!(measuring.is_some(), "its runs are measured in the background");
-        while h.state().dialog.is_some() {
-            h.step();
-        }
+        step_until(h, "the dialog to close", |h| h.state().dialog.is_none());
         h.state_mut().new_naca_airfoil("2412", 41, true);
         h.run_steps(2);
         assert!(h.state().has_unsaved());
@@ -19076,9 +18631,7 @@ fn a_search_the_browser_cancels_keeps_its_fits_and_is_saved() {
     let path = dir.path().join("browser.splineairfoil");
     h.state_mut().projects.path = Some(path.clone());
     h.state_mut().on_save_project();
-    while h.state().dialog.is_some() {
-        h.step();
-    }
+    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
     h.run_steps(2);
     assert!(!h.state().projects.modified, "saved: {:?}", h.state().status);
     let opened = spline_airfoil_designer::project::v3::open(std::fs::read(&path).unwrap()).unwrap().finish().unwrap().project;
@@ -19098,10 +18651,7 @@ fn with_a_fit_the_traces_zero_is_the_datas_nose() {
     let mut h = harness_of(1500.0, 950.0);
     h.state_mut().settings.continuity.geometric = true;
     h.run_steps(2);
-    h.state_mut().new_naca_airfoil("4424", 18, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "4424", 18);
     let data = h.state().airfoil().unwrap().coordinates.clone();
     let Ok(Place::Point(i)) = leading_edge(&data) else { panic!("a nose point") };
     assert_eq!(ChordFrame::of(&data).along(data[i]), 0.0);
@@ -19500,10 +19050,7 @@ fn a_searched_lists_chevron_points_by_the_whole_list() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let mut h = harness_of(1366.0, 768.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().set_log_view(2);
     h.run_steps(3);
     let combo = h.get_by_role_and_label(Role::ComboBox, "Y axis").rect();
@@ -19683,6 +19230,7 @@ fn readme_media() {
     let interval = Duration::from_millis(40);
     let mut next = Duration::ZERO;
     while h.state().fitting() {
+        assert!(start.elapsed() < Duration::from_secs(600), "the search ends");
         h.step();
         let fitting = start.elapsed().saturating_sub(saving);
         if fitting >= next {
@@ -19716,16 +19264,14 @@ fn scroll_bars(h: &mut Harness<'static, App>, what: &str) -> Vec<egui::Rect> {
     // As long as egui takes to grow a bar that has just come.
     h.run_steps(30);
     shot(h, &format!("bar_{}", what.replace(' ', "_")));
-    fn walk(shape: &egui::Shape, clip: egui::Rect, color: egui::Color32, out: &mut Vec<(egui::Rect, egui::CornerRadius)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, color, out)),
-            egui::Shape::Rect(r) if r.fill == color && clip.expand(0.1).contains_rect(r.rect) => out.push((r.rect, r.corner_radius)),
-            _ => {}
-        }
-    }
-    let mut thumbs = Vec::new();
     let color = h.state().palette.scroll_thumb;
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, c.clip_rect, color, &mut thumbs));
+    let thumbs: Vec<(egui::Rect, egui::CornerRadius)> = leaves(&h.output().shapes)
+        .into_iter()
+        .filter_map(|(shape, clip)| match shape {
+            egui::Shape::Rect(r) if r.fill == color && clip.expand(0.1).contains_rect(r.rect) => Some((r.rect, r.corner_radius)),
+            _ => None,
+        })
+        .collect();
     let bars: Vec<egui::Rect> = h
         .query_all_by_role(egui::accesskit::Role::ScrollBar)
         .filter_map(|n| n.accesskit_node().bounding_box())
@@ -19924,10 +19470,7 @@ fn the_report_names_the_airfoil_on_screen() {
     finish(&mut h);
     h.state_mut().select_run(Row::Run(1));
     h.run_steps(2);
-    h.state_mut().new_naca_airfoil("0018", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0018", 41);
     assert_eq!(h.state().projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(1)], "the selection stayed");
     assert_sheet_shows_run(&h, 2);
     let sub = h.state_mut().report_sub();
@@ -20698,13 +20241,7 @@ fn shown_columns_ends_inside_a_low_window() {
             let over = last(&h).center() - egui::vec2(0.0, 3.0 * crate::theme::size::CONTROL_HEIGHT);
             hover_at(&mut h, over);
             for _ in 0..30 {
-                h.input_mut().events.push(egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -3.0),
-                    modifiers: Default::default(),
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Wheel,
-                });
+                h.input_mut().events.push(wheel_event(egui::vec2(0.0, -3.0)));
                 h.run_steps(2);
             }
             h.run_steps(30);
@@ -21456,12 +20993,12 @@ fn the_plan_line_says_the_fit_that_is_made() {
         h.run_steps(2);
         h.state_mut().on_fit();
         let mut doing = String::new();
-        while h.state().fitting() {
-            h.step();
+        step_until(&mut h, "the sweep", |h| {
             if h.state().running.is_some() {
                 doing = h.state().plan_line();
             }
-        }
+            !h.state().fitting()
+        });
         finish(&mut h);
         let run = h.state().shown().expect("a run").clone();
         let counts = crate::sidebar::count_text(&run.result.section_counts());
@@ -21644,10 +21181,7 @@ fn auto_takes_no_coarse_spacing_for_noise() {
 fn an_opened_project_has_its_curvature_measured_again() {
     use crate::dialogs::Dialog;
     let mut h = harness_of(1500.0, 950.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     let mut project = h.state().projects.file.clone().unwrap();
     let fresh = project.runs[0].result.report.clone().unwrap();
     let exact = fresh.fairness.as_ref().unwrap().roughness;
@@ -21662,9 +21196,7 @@ fn an_opened_project_has_its_curvature_measured_again() {
     let mut h = harness_of(1500.0, 950.0);
     h.run_steps(2);
     assert!(h.state_mut().open_project(&path));
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
-        h.step();
-    }
+    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
     assert_eq!(h.state().projects.runs()[0].result.report.as_ref().unwrap().fairness.as_ref().unwrap().roughness, 1e-3 * exact, "as stored");
     // Shown in the first frame, before the measuring begins (from the
     // project's third frame).
@@ -21678,9 +21210,7 @@ fn an_opened_project_has_its_curvature_measured_again() {
     if let Some(m) = h.state_mut().measuring.as_mut() {
         m.wait();
     }
-    while h.state().measuring.is_some() {
-        h.step();
-    }
+    wait_measured(&mut h);
     assert_eq!(h.state().projects.runs()[0].result.report.as_ref(), Some(&fresh));
     assert!(!h.state().projects.modified);
 }
@@ -21769,10 +21299,7 @@ fn the_report_says_where_the_curve_runs_back_on_itself() {
     let back = format!("Runs back\t{} (after the point at x", value);
     assert!(copied.lines().any(|l| l.starts_with(&back)), "{back} in {copied}");
     // NACA 2412 with the same settings runs forward: nothing said.
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     h.run_steps(4);
     let forward = h.state().projects.runs().last().cloned().unwrap();
     assert_eq!(forward.result.report.as_ref().unwrap().run_back, Some(None));
@@ -21968,10 +21495,7 @@ fn a_search_and_the_fit_it_ended_on_are_compared_once() {
         assert_eq!(app.compared_ink(), lit, "{row:?}");
     }
     // Both selected beside a run of another airfoil: one run not drawn.
-    h.state_mut().new_naca_airfoil("0012", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "0012", 41);
     h.state_mut().projects.selected = [Row::Search(search), Row::Run(ended_on)].into();
     h.run_steps(2);
     assert_eq!((h.state().comparing.total, h.state().comparing.other_airfoils), (0, 1));
@@ -22240,9 +21764,7 @@ fn a_finished_fit_of_a_cancelled_search_is_no_cancelled_fit() {
     // it is still searching when it is cancelled.
     let cancel_after = |h: &mut Harness<'static, App>, refits: usize| {
         h.state_mut().on_fit();
-        while h.state().running.as_ref().is_none_or(|r| r.live().refits().len() < refits) {
-            h.step();
-        }
+        step_until(h, "the refits of the search", |h| h.state().running.as_ref().is_some_and(|r| r.live().refits().len() >= refits));
         h.state_mut().cancel_now();
         finish(h);
     };
@@ -22884,10 +22406,7 @@ fn the_traces_axis_rule_leaves_the_curvature_scale_clear() {
 fn no_label_of_the_traces_axis_is_left_out_that_has_room() {
     let mut h = harness_of(1500.0, 950.0);
     h.state_mut().set_motion(0, 0);
-    h.state_mut().new_naca_airfoil("2412", 61, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 61);
     let gap = crate::theme::size::TRACE_LABEL_GAP;
     for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (1200.0, 900.0)] {
         h.set_size(egui::vec2(w, ht));
@@ -23085,10 +22604,7 @@ fn the_probes_readout_covers_no_stem() {
 #[test]
 fn the_junctions_line_and_the_worst_points_leader_look_like_no_stem() {
     let mut h = harness_of(1500.0, 950.0);
-    h.state_mut().new_naca_airfoil("4415", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "4415", 41);
     h.run_steps(3);
     shot(&mut h, "trace_leader_and_junction");
     let p = h.state().palette.clone();
@@ -23761,12 +23277,7 @@ fn a_run_not_measured_yet_is_left_out_of_the_chart_until_it_is() {
     let shown = h.state().comparison.view.shown.unwrap();
     h.state_mut().start_measuring();
     assert!(h.state().measuring.is_some());
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while h.state().measuring.is_some() {
-        assert!(std::time::Instant::now() < deadline, "measured in time");
-        std::thread::sleep(Duration::from_millis(20));
-        h.run_steps(1);
-    }
+    wait_measured(&mut h);
     let points = &h.state().comparison.points;
     assert_eq!(points.len(), 3);
     assert!(points.iter().all(|p| (p[0] - largest(&h)).abs() <= 1e-9 * p[0]), "{points:?}");

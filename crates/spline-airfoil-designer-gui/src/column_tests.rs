@@ -8,6 +8,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::mixing::Mode;
+use crate::test_support::{fit_new_naca, wheel_event};
 use crate::ui_tests::{copied_report, double_click_at, drag, finish, harness, harness_of, key, painted_text_colors, painted_texts, three_airfoils};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -61,7 +62,7 @@ fn a_look_at_mixing_leaves_the_settings_scrolled_where_they_were() {
     let goal = |h: &Harness<'static, App>| h.state().settings_rows.iter().find(|(l, _)| l == "Goal").expect("the Goal row").1.label.top();
     let at_top = goal(&h);
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
-    h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -3.0), modifiers: NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+    h.input_mut().events.push(wheel_event(egui::vec2(0.0, -3.0)));
     h.run_steps(60);
     let scrolled = goal(&h);
     assert!(scrolled < at_top - 20.0, "{scrolled} from {at_top}");
@@ -143,10 +144,7 @@ fn has_fact(text: &str, (label, value): &(String, String)) -> bool {
 #[test]
 fn copy_writes_the_report_column() {
     let mut h = harness();
-    h.state_mut().new_naca_airfoil("2412", 81, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 81);
     for sharp in [false, true] {
         if sharp {
             let mut report = h.state().fit().unwrap().report.clone().unwrap();
@@ -257,10 +255,7 @@ fn the_charts_choices_fit_the_narrowest_report_column() {
     use crate::i18n::Language;
     use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = harness_of(1500.0, 1900.0);
-    h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
+    fit_new_naca(&mut h, "2412", 41);
     h.state_mut().report_width = Some(crate::theme::size::REPORT_MIN);
     if !h.state().group_open("Solver") {
         h.state_mut().set_group_open("Solver", true);
