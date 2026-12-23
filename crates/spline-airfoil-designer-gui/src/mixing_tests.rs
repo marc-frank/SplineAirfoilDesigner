@@ -2302,7 +2302,7 @@ fn a_duplicate_takes_the_name_typed_first() {
     h.run_steps(2);
     let copy = h.state().mix.entry.expect("the copy on the sheet").run;
     assert_ne!(copy, first);
-    assert_eq!((name_of(&h, first).as_str(), name_of(&h, copy).as_str()), ("Root (2)", "Root (2) (2)"));
+    assert_eq!((name_of(&h, first).as_str(), name_of(&h, copy).as_str()), ("Root (2)", "Root (3)"));
     let names: Vec<String> = h.state().projects.airfoils().iter().map(|a| a.outline.display_name().to_string()).collect();
     let mut unique = names.clone();
     unique.sort();
@@ -6495,6 +6495,24 @@ fn an_airfoil_made_again_is_the_mix_s_again() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen, chosen);
     assert_eq!(stored(&mut h).0, number);
+}
+
+/// A copy of a copy takes the next number, not a second one, whether the
+/// name is typed or blended (review finding 158).
+#[test]
+fn a_copy_of_a_copy_takes_the_next_number() {
+    for name in ["Root", ""] {
+        let mut h = three_mixed();
+        h.state_mut().mix.name = name.into();
+        let (first, _) = stored(&mut h);
+        let name = name_of(&h, first);
+        h.state_mut().duplicate_mix(first);
+        for k in 2..4 {
+            let (copy, _) = stored(&mut h);
+            assert_eq!(name_of(&h, copy), format!("{name} ({k})"));
+            h.state_mut().duplicate_mix(copy);
+        }
+    }
 }
 
 /// The notice that a source's fit is gone and its newest is mixed stands
