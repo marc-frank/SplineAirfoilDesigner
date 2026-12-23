@@ -1211,10 +1211,8 @@ impl App {
             ui.painter().galley(egui::pos2(at, middle - galley.size().y / 2.0), galley, p.ink);
             let room = row.right() - (at + name_width + size::LABEL_GAP);
             if room > 0.0 && !folder.is_empty() {
-                let mut job = egui::text::LayoutJob::simple_singleline(folder, font, p.pencil);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                let galley = ui.painter().layout_job(job);
-                ui.painter().galley(egui::pos2(at + name_width + size::LABEL_GAP, middle - galley.size().y / 2.0), galley, p.pencil);
+                let folder = widgets::cut_path(&ui, &folder, &font, room);
+                ui.painter().text(egui::pos2(at + name_width + size::LABEL_GAP, middle), egui::Align2::LEFT_CENTER, folder, font, p.pencil);
             }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             let response = response.on_hover_text(shown).on_hover_cursor(egui::CursorIcon::PointingHand);
