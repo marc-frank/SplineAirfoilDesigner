@@ -143,7 +143,6 @@ dialogs-writing-splines =
         [one] { $count } spline file
        *[other] { $count } spline files
     } to { $folder }
-dialogs-open-leaves = Cancel leaves the open project as it was.
 dialogs-project-leaves = Cancel leaves the project as it was.
 dialogs-save-leaves = Cancel leaves { $name } as it was.
 dialogs-splines-leave-none = Cancel saves none of them.
@@ -271,7 +270,6 @@ dialogs-prefs-scroll-ms-tip = Smooth-scroll glide duration in lists, tables, and
 dialogs-prefs-zoom-ms-tip = Smooth-zoom glide duration on plots; Off jumps immediately
 dialogs-prefs-profiles = Profiles
 dialogs-prefs-profiles-show = Show each airfoil's outline in the log
-dialogs-prefs-profiles-tip = Miniature airfoil outline scaled to fit its cell (1.5x vertical stretch)
 
 ## Keyboard shortcuts
 

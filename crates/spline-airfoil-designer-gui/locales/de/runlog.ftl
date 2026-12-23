@@ -78,7 +78,10 @@ runlog-question-one = { $hidden ->
         [0] { $own ->
             [one] Den Lauf
            *[other] Die { $own } Läufe
-        } von { $name } löschen und das Profil behalten oder { $name } mit seinen Läufen aus dem Projekt entfernen?
+        } von { $name } löschen und das Profil behalten oder { $name } mit { $own ->
+            [one] seinem Lauf
+           *[other] seinen Läufen
+        } aus dem Projekt entfernen?
        *[other] { $own ->
             [one] Den Lauf von { $name }, der zu den Filtern passt,
            *[other] Die { $own } Läufe von { $name }, die zu den Filtern passen,
@@ -88,7 +91,10 @@ runlog-question-many = { $hidden ->
         [0] { $own ->
             [one] Den Lauf
            *[other] Die { $own } Läufe
-        } der { $airfoils } Profile löschen und die Profile behalten oder die { $airfoils } Profile mit ihren Läufen aus dem Projekt entfernen?
+        } der { $airfoils } Profile löschen und die Profile behalten oder die { $airfoils } Profile mit { $own ->
+            [one] ihrem Lauf
+           *[other] ihren Läufen
+        } aus dem Projekt entfernen?
        *[other] { $own ->
             [one] Den Lauf der { $airfoils } Profile, der zu den Filtern passt,
            *[other] Die { $own } Läufe der { $airfoils } Profile, die zu den Filtern passen,

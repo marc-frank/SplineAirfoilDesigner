@@ -261,7 +261,7 @@ log-sort-asc-tip = Sort ascending (smallest first)
 log-condition-tip =
     Uncheck values that do not match. Enter applies; Shift+Enter adds matches instead.
     Every word must match. Comparisons filter numeric values (>1e-5, <=12, =5, !=3); =free matches an exact cell.
-log-profiles-tip = Miniature airfoil outline scaled to fit its cell (1.5x vertical stretch)
+log-profiles-tip = Miniature airfoil outline scaled to fit its cell (1.5 × vertical stretch)
 
 ## Junction chain
 

@@ -135,7 +135,6 @@ dialogs-writing-splines =
         [one] { $count } Spline-Datei wird in { $folder } geschrieben
        *[other] { $count } Spline-Dateien werden in { $folder } geschrieben
     }
-dialogs-open-leaves = „Abbrechen“ lässt das geöffnete Projekt unverändert.
 dialogs-project-leaves = „Abbrechen“ lässt das Projekt unverändert.
 dialogs-save-leaves = „Abbrechen“ lässt { $name } unverändert.
 dialogs-splines-leave-none = Bei „Abbrechen“ wird keine der Dateien gespeichert.
@@ -260,7 +259,6 @@ dialogs-prefs-scroll-ms-tip = Dauer des weichen Scrollens in Listen, Tabellen un
 dialogs-prefs-zoom-ms-tip = Dauer des weichen Zoomens in Diagrammen; bei „Aus“ springt die Ansicht sofort
 dialogs-prefs-profiles = Profilskizzen
 dialogs-prefs-profiles-show = Profilskizzen im Laufprotokoll einblenden
-dialogs-prefs-profiles-tip = Profilskizze, auf die Größe ihrer Zelle skaliert (senkrecht 1,5-fach gestreckt)
 
 ## Tastenkürzel
 

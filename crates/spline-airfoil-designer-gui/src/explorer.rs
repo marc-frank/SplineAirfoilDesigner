@@ -2007,11 +2007,12 @@ mod i18n_tests {
             );
             assert_eq!(
                 removal(1, 1, 3, 2).question("e387"),
-                "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its runs? 3 other runs and 2 tolerance searches go either way."
+                "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its run? 3 other runs and 2 tolerance searches go either way."
             );
-            assert_eq!(removal(1, 1, 0, 1).question("e387"), "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its runs? 1 tolerance search goes either way.");
+            assert_eq!(removal(1, 1, 0, 1).question("e387"), "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its run? 1 tolerance search goes either way.");
         }
         let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(removal(1, 1, 0, 0).question("e387"), "Den Lauf von e387 löschen und das Profil behalten oder e387 mit seinem Lauf aus dem Projekt entfernen?");
         assert_eq!(removal(1, 1, 3, 1).words("naca0012"), "naca0012 und seinen Lauf sowie 3 weitere Läufe und 1 Toleranzsuche");
         assert_eq!(
             removal(1, 2, 1, 0).question("naca0012"),

@@ -7413,7 +7413,7 @@ fn removing_airfoils_says_what_else_goes() {
     assert_eq!(c.title, "Delete runs or remove airfoil");
     assert_eq!(
         c.message,
-        "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore undoes this."
+        "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its run? 1 other run goes either way. Edit > Restore undoes this."
     );
     assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete 2 runs", Some("Remove naca0012")));
     answer(&mut h, "Remove naca0012");
@@ -7621,7 +7621,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         assert_eq!(c.title, "Delete runs or remove airfoil");
         assert_eq!(
             c.message,
-            "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? Edit > Restore undoes this."
+            "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its run? Edit > Restore undoes this."
         );
         assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str()), c.default), ("Delete 1 run", Some("Remove naca0012"), Choice::Accept));
         assert!(c.accept.destructive && c.other.as_ref().is_some_and(|r| r.destructive));
@@ -22210,7 +22210,7 @@ fn a_cell_has_its_tooltip_in_rows_and_in_columns() {
             false => egui::pos2(name.left() + crate::theme::size::CELL_PADDING + 6.0, name.center().y),
         };
         let tips = crate::mixing_tests::tooltips_at(&mut h, outline);
-        assert_eq!(tips, ["Miniature airfoil outline scaled to fit its cell (1.5x vertical stretch)"], "Columns: {columns}");
+        assert_eq!(tips, ["Miniature airfoil outline scaled to fit its cell (1.5 × vertical stretch)"], "Columns: {columns}");
     }
     let runs: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == current && r.search.is_none()).map(|r| r.number).collect();
     let table = h.state().explorer.grid.table_rect;
