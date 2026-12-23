@@ -73,15 +73,14 @@ fn history(error: &[f64], seconds: &[f64]) -> Vec<IterationRecord> {
 }
 
 /// A converged curve, on open uniform knots unless it has its own, of an
-/// outcome (error, iterations and as many evaluations, seconds).
-fn fitted(sections: Vec<Vec<Vec2>>, knots: Option<Vec<Vec<f64>>>, (error, iterations, seconds): (f64, usize, f64), message: &str) -> FitResult {
+/// outcome (error, evaluations, seconds).
+fn fitted(sections: Vec<Vec<Vec2>>, knots: Option<Vec<Vec<f64>>>, (error, evaluations, seconds): (f64, usize, f64), message: &str) -> FitResult {
     FitResult {
         section_knots: knots.unwrap_or_else(|| open_uniform_sections(3, &sections).unwrap()),
         section_control_points: sections,
         degree: 3,
         final_error: error,
-        num_iterations: iterations,
-        num_evaluations: iterations,
+        num_evaluations: evaluations,
         elapsed_seconds: seconds,
         converged: true,
         cancelled: false,
@@ -507,6 +506,15 @@ fn a_mix_names_its_sources_runs() {
     assert_eq!(back.runs.len(), 5);
 }
 
+/// The text a file of format 3 is saved as: format 4 at its head, and no
+/// `iterations`, which format 3 wrote beside each outcome's evaluations.
+fn saved_as_format_4(format_3: &str) -> String {
+    let text = format_3.replacen("{\"format_version\":3,", "{\"format_version\":4,", 1);
+    let mut parts = text.split("\"iterations\":");
+    let first = parts.next().unwrap().to_string();
+    parts.fold(first, |text, part| text + part.split_once(',').unwrap().1)
+}
+
 /// A file of format 3 with a mix (written before format 4): its sources
 /// name no runs and none is locked; read by the same reader and written
 /// as format 4. Format 3 without a mix is the golden file of format 3
@@ -524,7 +532,7 @@ fn a_mix_of_format_3_names_no_runs() {
     assert_eq!(p.run(3).unwrap().mix, Some(vec![sources(0.25, "NACA 2412"), sources(0.75, "NACA 0012")]));
     let saved = String::from_utf8(project_bytes(&p).unwrap()).unwrap();
     assert!(saved.starts_with("{\"format_version\":4,\n"));
-    assert_eq!(saved, text.replacen("{\"format_version\":3,", "{\"format_version\":4,", 1));
+    assert_eq!(saved, saved_as_format_4(&text));
     assert_eq!(read(saved.as_bytes()).unwrap(), ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..p });
 }
 
@@ -850,7 +858,6 @@ impl Dice {
             section_control_points,
             degree,
             final_error,
-            num_iterations: self.count(),
             num_evaluations: self.count(),
             elapsed_seconds: self.float(),
             converged: self.one_in(2),
@@ -1359,7 +1366,7 @@ fn empty_lists_stay_on_their_line() {
 ");
     let settings = r#"{"optimizer":"gn-varpro","degree":1,"control_points":2,"sections":1,"continuity":"G1","corners":false,"bezier":false,"smoothing":0.001,"optimize_junctions":false,"parameterization":"centripetal","tolerance":0.001,"tolerance_metric":"max_deviation","knots":"uniform","min_knot_gap":0.2}"#;
     let outcome = r#"{"met":true,"cancelled":false,"control_points":2,"max_deviation":0.0,"fits":1,"evaluations":1,"seconds":0.0}"#;
-    let fit = r#"{"number":1,"curve":{"degree":1,"points":[[1.0,0.0,0.0,0.0]]},"outcome":{"error":0.0,"iterations":1,"evaluations":1,"seconds":0.0,"converged":true,"cancelled":false}}"#;
+    let fit = r#"{"number":1,"curve":{"degree":1,"points":[[1.0,0.0,0.0,0.0]]},"outcome":{"error":0.0,"evaluations":1,"seconds":0.0,"converged":true,"cancelled":false}}"#;
     let airfoil = |name: &str| format!("{{\"name\":\"{name}\",\"file\":\"\",\"decimals\":4,\"points\":[1.0,0.0,0.0,0.0],\"runs\":[],\"searches\":[");
     let full = format!(
         "{head}\"airfoils\":[
@@ -1615,8 +1622,8 @@ fn every_refusal_names_its_place() {
         // Integers are whole numbers, without a fraction or an exponent.
         (golden_edit("\"next_run\"", "8", "8.0"), "Head next_run: invalid type: floating point `8.0`, expected a whole number."),
         (
-            golden_edit(first_run, "\"iterations\":4", "\"iterations\":4.0"),
-            "Airfoil 1 (naca0012), run 1 outcome.iterations: invalid type: floating point `4.0`, expected a whole number.",
+            golden_edit(first_run, "\"evaluations\":4", "\"evaluations\":4.0"),
+            "Airfoil 1 (naca0012), run 1 outcome.evaluations: invalid type: floating point `4.0`, expected a whole number.",
         ),
         (
             golden_edit("{\"number\":2,", "\"degree\":3", "\"degree\":3e0"),
@@ -2075,7 +2082,10 @@ fn files_go_to_the_reader_of_their_format() {
     // later minor version (its keys skipped).
     let golden3_text = std::str::from_utf8(GOLDEN3).unwrap();
     assert!(golden3_text.starts_with("{\"format_version\":3,\n"));
-    let as_format_4 = golden3_text.replacen("{\"format_version\":3,", "{\"format_version\":4,", 1);
+    // Its outcomes' iterations are skipped, and not written.
+    assert!(golden3_text.contains("\"iterations\":"));
+    let as_format_4 = saved_as_format_4(golden3_text);
+    assert!(!as_format_4.contains("\"iterations\":"));
     for version in ["3", "\"3.0.0\"", "\"3.7.2\""] {
         let before = golden3_text.replacen("{\"format_version\":3,", &format!("{{\"format_version\":{version},"), 1);
         let p = read(before.as_bytes()).unwrap();

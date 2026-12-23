@@ -199,7 +199,7 @@ sidebar-optimize-junctions-tip = Let each junction move to where the curve fits 
 
 sidebar-live-minimal-tip = Update plots only when the fit finishes
 sidebar-live-moderate-tip = Refresh plots once per second while fitting
-sidebar-live-detailed-tip = Refresh plots on every iteration while fitting (slower)
+sidebar-live-detailed-tip = Refresh plots on every evaluation while fitting (slower)
 sidebar-cancel-sweep-tip = Stop the sweep (Esc)
 sidebar-cancel-airfoils-tip = Stop fitting the airfoils (Esc)
 sidebar-cancel-search-tip = Stop the tolerance search (Esc)
@@ -232,7 +232,7 @@ report-copy-table-tip = Copy the table as tab-separated text for spreadsheets
 report-revert-tip = Revert this run to its original coordinates
 report-max-dev-tip = Largest orthogonal distance from any data point to the curve
 report-rms-dev-tip = Root mean square orthogonal distance of all data points to the curve
-report-loss-x-iter-tip = Plot solver iterations on the horizontal axis
+report-loss-x-evaluations-tip = Plot evaluations on the horizontal axis
 report-loss-x-time-tip = Plot elapsed fit time on the horizontal axis
 report-log-none-tip = Linear scale on both axes
 report-log-x-tip = Logarithmic horizontal axis, linear vertical axis

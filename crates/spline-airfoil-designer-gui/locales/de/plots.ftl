@@ -49,9 +49,9 @@ plots-point-readout-deviation =
 
 ## Konvergenzdiagramm und Formdiagramm (plots.rs)
 
-# Wie ein Diagramm für Bildschirmleser heißt, nach seinen Achsen: „RMS-Fehler über Iterationen“.
+# Wie ein Diagramm für Bildschirmleser heißt, nach seinen Achsen: „RMS-Fehler über Auswertungen“.
 plots-chart-name = { $y } über { $x }
-plots-loss-iterations = Iterationen
+plots-loss-evaluations = Auswertungen
 plots-loss-time = Zeit (s)
 plots-loss-rms-error = RMS-Fehler
 # An der Stelle des Konvergenzdiagramms: bei einer laufenden Anpassung,
@@ -108,7 +108,7 @@ plots-trace-readout-deviation = Abweichung { $value }
 
 plots-loss-x-axis = x-Achse
 plots-loss-log-scale = Logarithmisch
-plots-loss-x-iterations = Iterationen
+plots-loss-x-evaluations = Auswertungen
 plots-loss-x-time = Zeit
 plots-loss-log-none = Keine
 plots-loss-log-x = X
@@ -422,7 +422,6 @@ plots-at-chord = { $value } % bei { $x } % der Profiltiefe
 plots-shape-summary = { $thickness } % Dicke bei { $x } %, { $camber } % Wölbung
 
 plots-fact-fits = Anpassungen
-plots-fact-iterations = Iterationen
 plots-fact-converged = Konvergiert
 plots-solver-lead =
     { $evaluations ->

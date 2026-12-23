@@ -247,6 +247,23 @@ fn the_solver_group_counts_the_fits_its_chart_shows() {
     check(&mut h, all.len() - 1);
 }
 
+/// The Solver group of a fit gives one count, its evaluations, and the chart
+/// in it is over them; the log has a column of them and none of iterations,
+/// which were always as many. Review finding 631.
+#[test]
+fn a_fit_counts_its_evaluations_alone() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(1500.0, 1900.0);
+    fit_new_naca(&mut h, "2412", 41);
+    let facts = h.state_mut().report_facts("Solver").expect("the Solver group");
+    assert_eq!(facts.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Evaluations", "Time", "Converged"]);
+    let records: Vec<usize> = h.state().projects.runs().last().expect("the run").loss_history.iter().map(|r| r.iteration).collect();
+    assert_eq!(facts[0].1, records.len().to_string());
+    assert_eq!(records, (1..=records.len()).collect::<Vec<_>>());
+    assert!(h.query_by_label("RMS error over Evaluations").is_some());
+    assert!(crate::runs::column_named("Evaluations").is_some() && crate::runs::column_named("Iterations").is_none());
+}
+
 /// Each word of the two choices under the convergence chart fits its cell,
 /// with the report column at its least width, in both languages. Review
 /// finding 367.
@@ -265,7 +282,7 @@ fn the_charts_choices_fit_the_narrowest_report_column() {
         h.run_steps(4);
         let column = h.state().regions.report.expect("the report column");
         assert_eq!(column.width(), crate::theme::size::REPORT_MIN);
-        for choices in [&["plots-loss-x-iterations", "plots-loss-x-time"][..], &["plots-loss-log-none", "plots-loss-log-x", "plots-loss-log-y", "plots-loss-log-both"]] {
+        for choices in [&["plots-loss-x-evaluations", "plots-loss-x-time"][..], &["plots-loss-log-none", "plots-loss-log-x", "plots-loss-log-y", "plots-loss-log-both"]] {
             for name in choices {
                 let word = crate::i18n::t(name);
                 let cell = h

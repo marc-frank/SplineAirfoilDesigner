@@ -193,7 +193,7 @@ fn encode_fit_result(r: &FitResult, optimizer: OptimizerType) -> Json {
     };
     obj(vec![
         ("final_error", float(r.final_error)),
-        ("num_iterations", int(r.num_iterations)),
+        ("num_iterations", int(r.num_evaluations)),
         ("num_evaluations", int(r.num_evaluations)),
         ("elapsed_seconds", float(r.elapsed_seconds)),
         ("converged", Json::Bool(r.converged)),

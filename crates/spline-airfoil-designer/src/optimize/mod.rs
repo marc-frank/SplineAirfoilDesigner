@@ -68,8 +68,6 @@ pub struct RawResult {
     /// solve), in chords of the airfoil, as is `rms_error`.
     pub error: f64,
     pub rms_error: f64,
-    /// Iterations: the evaluations, or 1 for Direct LSQ.
-    pub iterations: usize,
     pub evaluations: usize,
     pub success: bool,
     /// Stopped part way by its monitor: its curves are its best step's. Of
@@ -114,7 +112,6 @@ impl RawResult {
             // Its own: a fit of a Bezier search has the degree of its count.
             degree: self.degree,
             final_error: self.error,
-            num_iterations: self.iterations,
             num_evaluations: self.evaluations,
             elapsed_seconds: elapsed,
             converged: self.success && !self.stopped,
@@ -1203,7 +1200,6 @@ pub(crate) mod tests {
             section_control_points: r.section_control_points.clone(),
             degree: config.degree,
             final_error: r.error,
-            num_iterations: 1,
             num_evaluations: 1,
             elapsed_seconds: 0.0,
             converged: true,
@@ -1377,14 +1373,14 @@ pub(crate) mod tests {
         let options = OptimizationConfig::default();
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
         assert!(close(r.error, 8.889e-7), "{}", r.error);
-        assert_eq!((r.iterations, r.evaluations), (REFERENCE_EVALUATIONS, REFERENCE_EVALUATIONS));
+        assert_eq!(r.evaluations, REFERENCE_EVALUATIONS);
         assert_eq!(r.message, "`ftol` termination condition is satisfied.");
 
         let config = SplineConfig { continuity: Junction::C2, ..reference_config() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..options };
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
         assert!(close(r.error, 1.897e-5), "{}", r.error);
-        assert_eq!((r.iterations, r.evaluations), (1, 1));
+        assert_eq!(r.evaluations, 1);
         assert_eq!(r.section_control_points.iter().map(Vec::len).collect::<Vec<_>>(), vec![25, 25]);
     }
 

@@ -48,9 +48,9 @@ plots-point-readout-deviation =
 
 ## Convergence chart and shape chart (plots.rs)
 
-# What a chart is called for a screen reader, by its axes: "RMS error over Iterations".
+# What a chart is called for a screen reader, by its axes: "RMS error over Evaluations".
 plots-chart-name = { $y } over { $x }
-plots-loss-iterations = Iterations
+plots-loss-evaluations = Evaluations
 plots-loss-time = Time (s)
 plots-loss-rms-error = RMS error
 # In place of the convergence chart: of a running fit whose steps the live
@@ -106,7 +106,7 @@ plots-trace-readout-deviation = deviation { $value }
 
 plots-loss-x-axis = X axis
 plots-loss-log-scale = Log scale
-plots-loss-x-iterations = Iterations
+plots-loss-x-evaluations = Evaluations
 plots-loss-x-time = Time
 plots-loss-log-none = None
 plots-loss-log-x = X
@@ -412,7 +412,6 @@ plots-at-chord = { $value }% at { $x }% chord
 plots-shape-summary = { $thickness }% thick at { $x }%, { $camber }% camber
 
 plots-fact-fits = Fits
-plots-fact-iterations = Iterations
 plots-fact-converged = Converged
 plots-solver-lead =
     { $evaluations } evaluations, { $converged ->

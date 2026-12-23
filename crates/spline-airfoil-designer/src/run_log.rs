@@ -24,13 +24,12 @@ fn log_dir_of(own: Option<OsString>, earlier: Option<OsString>) -> Option<PathBu
 
 #[derive(Debug, Clone, Copy)]
 struct Record {
-    iteration: usize,
     evaluation: usize,
     error: f64,
     elapsed: f64,
 }
 
-/// Records a fit's error per iteration and saves it as CSV.
+/// Records a fit's error per evaluation and saves it as CSV.
 #[derive(Debug, Clone)]
 pub struct ErrorLog {
     run_name: String,
@@ -48,17 +47,17 @@ impl ErrorLog {
         ErrorLog { dir: Some(dir), ..Self::new(run_name) }
     }
 
-    pub fn log(&mut self, iteration: usize, evaluation: usize, error: f64, elapsed: f64) {
-        self.records.push(Record { iteration, evaluation, error, elapsed });
+    pub fn log(&mut self, evaluation: usize, error: f64, elapsed: f64) {
+        self.records.push(Record { evaluation, error, elapsed });
     }
 
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
 
-    /// `(iteration, elapsed seconds, error)` of every record.
+    /// `(evaluation, elapsed seconds, error)` of every record.
     pub fn history(&self) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
-        self.records.iter().map(|r| (r.iteration, r.elapsed, r.error))
+        self.records.iter().map(|r| (r.evaluation, r.elapsed, r.error))
     }
 
     pub fn errors(&self) -> impl Iterator<Item = f64> + '_ {
@@ -81,16 +80,15 @@ impl ErrorLog {
         }
         let min = self.errors().fold(f64::INFINITY, f64::min);
         text += &format!(
-            "# Total Iterations: {}\n# Total Evaluations: {}\n# Final Error: {}\n# Min Error: {}\n# Total Time: {:.3}s\n#\n",
-            self.records.len(),
+            "# Total Evaluations: {}\n# Final Error: {}\n# Min Error: {}\n# Total Time: {:.3}s\n#\n",
             last.evaluation,
             bspline_varpro::numfmt::exponent(last.error, 12),
             bspline_varpro::numfmt::exponent(min, 12),
             last.elapsed
         );
-        text += "iteration,evaluation,error,elapsed_s\n";
+        text += "evaluation,error,elapsed_s\n";
         for r in &self.records {
-            text += &format!("{},{},{},{:.3}\n", r.iteration, r.evaluation, bspline_varpro::numfmt::exponent(r.error, 12), r.elapsed);
+            text += &format!("{},{},{:.3}\n", r.evaluation, bspline_varpro::numfmt::exponent(r.error, 12), r.elapsed);
         }
         for k in 1.. {
             let name = if k == 1 { format!("{stem}.csv") } else { format!("{stem}_{k}.csv") };
@@ -128,14 +126,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut log = ErrorLog::in_dir("NACA 2412", dir.path().to_path_buf());
         assert_eq!(log.save("gn-varpro", "").unwrap(), None);
-        log.log(1, 3, 0.5, 0.01);
-        log.log(2, 5, 0.25, 0.02);
+        log.log(1, 0.5, 0.01);
+        log.log(2, 0.25, 0.02);
         let path = log.save("gn-varpro", "continuity=G3, degree=5").unwrap().unwrap();
         assert!(path.file_name().unwrap().to_string_lossy().ends_with("_NACA_2412_gn-varpro.csv"));
         let second = log.save("gn-varpro", "").unwrap().unwrap();
         assert!(second.file_name().unwrap().to_string_lossy().ends_with("_gn-varpro_2.csv"));
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.contains("# Final Error: 2.500000000000e-01\n# Min Error: 2.500000000000e-01\n"));
-        assert!(text.ends_with("iteration,evaluation,error,elapsed_s\n1,3,5.000000000000e-01,0.010\n2,5,2.500000000000e-01,0.020\n"));
+        assert!(text.ends_with("evaluation,error,elapsed_s\n1,5.000000000000e-01,0.010\n2,2.500000000000e-01,0.020\n"));
     }
 }

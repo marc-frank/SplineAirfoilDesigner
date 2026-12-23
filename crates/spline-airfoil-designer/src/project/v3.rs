@@ -637,7 +637,6 @@ record! {
     /// How a run or fit ended.
     struct OutcomeDto {
         error: required F64,
-        iterations: required Whole<u32>,
         evaluations: required Whole<u32>,
         seconds: required F64,
         converged: required bool,
@@ -1332,7 +1331,6 @@ fn result_of(curve: CurveDto, outcome: OutcomeDto) -> FitResult {
         section_control_points,
         degree,
         final_error: outcome.error.0,
-        num_iterations: outcome.iterations.0 as usize,
         num_evaluations: outcome.evaluations.0 as usize,
         elapsed_seconds: outcome.seconds.0,
         converged: outcome.converged,
@@ -2468,7 +2466,6 @@ struct CurveView<'a> {
 #[derive(Serialize)]
 struct OutcomeView<'a> {
     error: F64,
-    iterations: u32,
     evaluations: u32,
     seconds: F64,
     converged: bool,
@@ -2719,7 +2716,6 @@ fn curve_view(result: &FitResult) -> Said<CurveView<'_>> {
 fn outcome_view(result: &FitResult) -> Said<OutcomeView<'_>> {
     Ok(OutcomeView {
         error: F64(result.final_error),
-        iterations: whole("iterations", result.num_iterations)?,
         evaluations: whole("evaluations", result.num_evaluations)?,
         seconds: F64(result.elapsed_seconds),
         converged: result.converged,

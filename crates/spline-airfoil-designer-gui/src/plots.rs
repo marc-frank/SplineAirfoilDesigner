@@ -2915,7 +2915,7 @@ pub fn centred_hint(painter: &egui::Painter, rect: Rect, text: &str, color: Colo
 #[derive(Default)]
 pub struct LossPlot {
     pub view: View,
-    /// 0: iterations, 1: time.
+    /// 0: evaluations, 1: time.
     pub x_axis: usize,
     /// 0: none, 1: x only, 2: y only, 3: both.
     pub log_mode: usize,
@@ -2937,7 +2937,7 @@ impl LossPlot {
         self.view.reset();
     }
 
-    /// `(iteration, seconds, error)` records; errors floored at 1e-12. A
+    /// `(evaluation, seconds, error)` records; errors floored at 1e-12. A
     /// view the user zoomed or panned is of the history it shows: it stays
     /// while that one goes on (a running fit's), and another one is fitted.
     pub fn set_data(&mut self, data: Vec<(usize, f64, f64)>) {
@@ -2972,11 +2972,11 @@ impl LossPlot {
             .collect()
     }
 
-    /// Its axes: iterations or time along x, either of them or both on a
+    /// Its axes: evaluations or time along x, either of them or both on a
     /// log scale.
     fn axes(&self) -> Axes<'static> {
         let (log_x, log_y) = (self.log_mode == 1 || self.log_mode == 3, self.log_mode >= 2);
-        let x_label = if self.x_axis == 0 { crate::i18n::s("plots-loss-iterations") } else { crate::i18n::s("plots-loss-time") };
+        let x_label = if self.x_axis == 0 { crate::i18n::s("plots-loss-evaluations") } else { crate::i18n::s("plots-loss-time") };
         let marker_pad = marker_pad(size::RUN_DOT, 0.0);
         Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: None, whole_x: self.x_axis == 0, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
     }

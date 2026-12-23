@@ -200,7 +200,7 @@ sidebar-optimize-junctions-tip = Jeden Übergang dorthin verschieben lassen, wo 
 
 sidebar-live-minimal-tip = Diagramme erst nach Abschluss der Anpassung aktualisieren
 sidebar-live-moderate-tip = Diagramme während der Anpassung einmal pro Sekunde aktualisieren
-sidebar-live-detailed-tip = Diagramme während der Anpassung bei jeder Iteration aktualisieren (langsamer)
+sidebar-live-detailed-tip = Diagramme während der Anpassung bei jeder Auswertung aktualisieren (langsamer)
 sidebar-cancel-sweep-tip = Parametervariation abbrechen (Esc)
 sidebar-cancel-airfoils-tip = Anpassung der Profile abbrechen (Esc)
 sidebar-cancel-search-tip = Toleranzsuche abbrechen (Esc)
@@ -233,7 +233,7 @@ report-copy-table-tip = Tabelle als tabulatorgetrennten Text für Tabellenkalkul
 report-revert-tip = Diesen Lauf auf seine ursprünglichen Koordinaten zurücksetzen
 report-max-dev-tip = Größter orthogonaler Abstand eines Datenpunkts zur Kurve
 report-rms-dev-tip = Quadratischer Mittelwert der orthogonalen Abstände aller Datenpunkte zur Kurve
-report-loss-x-iter-tip = Iterationen des Lösers auf der waagerechten Achse auftragen
+report-loss-x-evaluations-tip = Auswertungen auf der waagerechten Achse auftragen
 report-loss-x-time-tip = Rechenzeit der Anpassung auf der waagerechten Achse auftragen
 report-log-none-tip = Lineare Skala auf beiden Achsen
 report-log-x-tip = Logarithmische waagerechte Achse, lineare senkrechte Achse

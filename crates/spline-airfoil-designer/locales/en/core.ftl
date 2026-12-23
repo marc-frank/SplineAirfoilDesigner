@@ -185,7 +185,6 @@ core-column-smoothing = Smoothing
 core-column-optimize-junctions = Optimize junctions
 core-column-max-deviation = Max deviation
 core-column-rms-deviation = RMS deviation
-core-column-iterations = Iterations
 core-column-evaluations = Evaluations
 core-column-time = Time
 core-column-converged = Converged

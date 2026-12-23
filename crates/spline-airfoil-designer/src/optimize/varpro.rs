@@ -122,7 +122,6 @@ pub(super) fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawRe
     RawResult {
         error: rms,
         rms_error: rms,
-        iterations: evaluations.max(result.nfev),
         evaluations,
         success: result.success,
         stopped: result.stopped,

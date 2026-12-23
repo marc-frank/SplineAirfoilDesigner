@@ -1079,8 +1079,9 @@ pub fn mark_copied(ctx: &egui::Context, button: &Response) {
     ctx.request_repaint();
 }
 
-/// A segmented choice of two to four options: cells of equal width that
-/// share `width`, in a 1-point edge outline with rules between them. The
+/// A segmented choice of two to four options: cells that share `width`,
+/// equal or, where a label is wider than that, each with the same room
+/// around its label, in a 1-point edge outline with rules between them. The
 /// chosen one is ink with its label in the sheet colour; the others have
 /// no fill. Not available, the outline is a rule, the labels dim and the
 /// chosen cell stays readable in the edge grey. True when the choice
@@ -1118,7 +1119,15 @@ fn label_cells<'a>(ui: &Ui, labels: impl Iterator<Item = &'a str>) -> Vec<f32> {
 pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
     let n = items.len();
     let width = width.round();
-    let cells: Vec<f32> = (0..=n).map(|i| cell_edge(width, i, n)).collect();
+    let mut cells: Vec<f32> = (0..=n).map(|i| cell_edge(width, i, n)).collect();
+    let font = FontId::proportional(typeface::BASE);
+    let labels: Vec<f32> = items.iter().map(|i| crate::fonts::layout_width(ui, i.1, &font)).collect();
+    if labels.iter().any(|&label| label > width / n as f32) {
+        let room = (width - labels.iter().sum::<f32>()) / n as f32;
+        for i in 1..n {
+            cells[i] = (labels[..i].iter().sum::<f32>() + room * i as f32).round();
+        }
+    }
     segmented_cells(ui, p, value, items, &cells, why_not)
 }
 

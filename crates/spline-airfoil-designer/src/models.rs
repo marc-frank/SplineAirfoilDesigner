@@ -493,7 +493,6 @@ pub struct FitResult {
     pub section_control_points: Vec<Vec<Vec2>>,
     pub degree: usize,
     pub final_error: f64,
-    pub num_iterations: usize,
     pub num_evaluations: usize,
     pub elapsed_seconds: f64,
     pub converged: bool,
@@ -605,6 +604,8 @@ impl FitResult {
 /// One record of a fit's error history.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IterationRecord {
+    /// The evaluation it is of, counted from 1 (the Python application
+    /// counted some from 0).
     pub iteration: usize,
     pub error: f64,
     pub elapsed_seconds: f64,

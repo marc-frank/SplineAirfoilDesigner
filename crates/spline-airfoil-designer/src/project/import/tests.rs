@@ -142,7 +142,6 @@ fn the_python_project_is_imported_on_its_cut() {
                 r.degree,
                 r.final_error.to_bits(),
                 r.rms_error.to_bits(),
-                r.num_iterations,
                 r.num_evaluations,
                 r.elapsed_seconds.to_bits(),
                 r.converged,
@@ -278,7 +277,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
         ("2026-11-28T09:14:03.512877", "2026-12-01T17:40:22.093311", Some("2.0.0"))
     );
     // Saved as format 3: a fit's settings only where they are its own, a
-    // history's iterations where they are not 1, 2, ..., and no shape.
+    // history's evaluations where they are not 1, 2, ..., and no shape.
     let text = String::from_utf8(project_bytes(p).unwrap()).unwrap();
     let line = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no {start} in {text}"));
     assert!(line("{\"number\":6,").contains("\"settings\":") && !line("{\"number\":5,").contains("\"settings\":"));
@@ -499,8 +498,8 @@ fn what_no_save_could_write_is_not_imported() {
     let huge = "more than a file holds";
     let cases: [(Change, &str); 9] = [
         (|j| j["optimization_runs"][0]["spline_config"]["num_control_points"] = 0.into(), "Airfoil 1 (naca0012), run 1 settings: 'control_points' must be at least 1, got 0."),
-        (|j| j["optimization_runs"][0]["result"]["num_iterations"] = 5_000_000_000_u64.into(), "Airfoil 1 (naca0012), run 1 outcome: 'iterations' is 5000000000, more than a file holds."),
-        (|j| j["optimization_runs"][6]["result"]["num_iterations"] = 5_000_000_000_u64.into(), "Airfoil 2 (wedge10), search 1, fit 6 outcome: 'iterations' is 5000000000, more than a file holds."),
+        (|j| j["optimization_runs"][0]["result"]["num_evaluations"] = 5_000_000_000_u64.into(), "Airfoil 1 (naca0012), run 1 outcome: 'evaluations' is 5000000000, more than a file holds."),
+        (|j| j["optimization_runs"][6]["result"]["num_evaluations"] = 5_000_000_000_u64.into(), "Airfoil 2 (wedge10), search 1, fit 6 outcome: 'evaluations' is 5000000000, more than a file holds."),
         (|j| j["tolerance_searches"][0]["spline_config"]["num_control_points"] = 0.into(), "Airfoil 2 (wedge10), search 1 settings: 'control_points' must be at least 1, got 0."),
         (|j| j["tolerance_searches"][0]["evaluations"] = 5_000_000_000_u64.into(), "Airfoil 2 (wedge10), search 1: 'evaluations' is 5000000000, more than a file holds."),
         // More sections than an outline of 9 points can be cut into, also
@@ -955,7 +954,7 @@ fn unlike_the_file(p: &ProjectFile, old: &legacy::ProjectFile) -> Vec<String> {
     let curve = |r: &FitResult| {
         let points: Vec<Vec<(u64, u64)>> = r.section_control_points.iter().map(|s| s.iter().map(|p| (p.x.to_bits(), p.y.to_bits())).collect()).collect();
         let knots: Vec<Vec<u64>> = r.section_knots.iter().map(|s| s.iter().map(|k| k.to_bits()).collect()).collect();
-        let outcome = (r.final_error.to_bits(), r.num_iterations, r.num_evaluations, r.elapsed_seconds.to_bits(), r.converged, r.cancelled);
+        let outcome = (r.final_error.to_bits(), r.num_evaluations, r.elapsed_seconds.to_bits(), r.converged, r.cancelled);
         (r.degree, points, knots, outcome)
     };
     let history = |h: &[IterationRecord]| h.iter().map(|h| (h.iteration, h.error.to_bits(), h.elapsed_seconds.to_bits())).collect::<Vec<_>>();
