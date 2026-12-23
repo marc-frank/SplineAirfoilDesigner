@@ -113,16 +113,33 @@ impl Build {
 /// folder it recorded in the registry is the program's.
 fn installed_on_windows(exe: &Path) -> bool {
     let Some(folder) = exe.parent() else { return false };
-    let asked = quiet("reg").args(["query", r"HKLM\Software\SplineAirfoilDesigner", "/v", "InstallDir"]).output();
-    let Ok(output) = asked else { return false };
-    recorded_folder(&String::from_utf8_lossy(&output.stdout)).is_some_and(|recorded| same_folder(&recorded, &folder.to_string_lossy()))
+    registry_text(r"Software\SplineAirfoilDesigner", "InstallDir").is_some_and(|recorded| same_folder(&recorded, &folder.to_string_lossy()))
 }
 
-/// The folder in what `reg query ... /v InstallDir` prints.
-fn recorded_folder(printed: &str) -> Option<String> {
-    let line = printed.lines().find(|l| l.contains("InstallDir"))?;
-    let (_, value) = line.split_once("REG_SZ")?;
-    Some(value.trim().to_string()).filter(|v| !v.is_empty())
+/// A text the registry keeps for every user of the computer (under
+/// `HKEY_LOCAL_MACHINE`): the value `name` of `key`.
+#[cfg(windows)]
+fn registry_text(key: &str, name: &str) -> Option<String> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(root: isize, key: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut u16, bytes: *mut u32) -> i32;
+    }
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 2;
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (key, name) = (wide(key), wide(name));
+    // Longer than any path of Windows.
+    let mut text = vec![0u16; 32_768];
+    let mut bytes = 2 * text.len() as u32;
+    // SAFETY: both names end in a null, and the buffer is as long as the
+    // call is told.
+    let error = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr(), &mut bytes) };
+    (error == 0).then(|| String::from_utf16_lossy(text.split(|&c| c == 0).next().unwrap_or_default()))
+}
+
+#[cfg(not(windows))]
+fn registry_text(_: &str, _: &str) -> Option<String> {
+    None
 }
 
 /// Two Windows folders, however they are written.
@@ -830,22 +847,31 @@ mod tests {
         assert_eq!(newer_release(&path, "0.2.0", Some(WINDOWS)).unwrap().unwrap().file, None);
     }
 
+    /// A text of the registry has every character it was written with,
+    /// whatever the code page of the system. Windows itself keeps one with
+    /// a character no such page need have, the name of a keyboard layout.
+    #[cfg(windows)]
     #[test]
-    fn the_installed_folder_is_read_from_the_registry() {
-        let printed = "\r\nHKEY_LOCAL_MACHINE\\Software\\SplineAirfoilDesigner\r\n    InstallDir    REG_SZ    C:\\Program Files\\SplineAirfoilDesigner\\\r\n\r\n";
-        let folder = recorded_folder(printed).unwrap();
-        assert_eq!(folder, "C:\\Program Files\\SplineAirfoilDesigner\\");
-        assert!(same_folder(&folder, "c:/program files/SplineAirfoilDesigner"));
-        assert!(same_folder(&folder, r"\\?\C:\Program Files\SplineAirfoilDesigner"));
-        assert!(!same_folder(&folder, r"C:\Users\someone\Downloads"));
-        assert_eq!(recorded_folder("ERROR: The system was unable to find the specified registry key or value."), None);
+    fn a_text_of_the_registry_is_read_whole() {
+        let layout = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts\00090c00";
+        assert_eq!(registry_text(layout, "Layout Text").as_deref(), Some("N\u{2019}Ko"));
+        assert_eq!(registry_text(layout, "No such value"), None);
+        assert_eq!(registry_text(r"Software\No such key", "InstallDir"), None);
+    }
+
+    #[test]
+    fn a_folder_is_the_same_however_it_is_written() {
+        let folder = "C:\\Fl\u{fc}gelprofile\\SplineAirfoilDesigner\\";
+        assert!(same_folder(folder, "c:/FL\u{dc}GELPROFILE/SplineAirfoilDesigner"));
+        assert!(same_folder(folder, "\\\\?\\C:\\Fl\u{fc}gelprofile\\SplineAirfoilDesigner"));
+        assert!(!same_folder(folder, r"C:\Users\someone\Downloads"));
     }
 
     /// The tools are started from the system's own folders, not by a name
     /// the folder of the app could answer to.
     #[test]
     fn tools_are_the_system_s() {
-        for name in ["curl", "reg", "msiexec", "explorer", "open"] {
+        for name in ["curl", "msiexec", "explorer", "open"] {
             let path = tool(name);
             if cfg!(target_os = "windows") {
                 assert!(path.is_absolute(), "{path:?}");
