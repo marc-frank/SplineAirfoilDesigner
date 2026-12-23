@@ -218,7 +218,6 @@ actions-dialog-save-spline = Save spline control points
 actions-dialog-save-splines = Save splines of the selected runs
 actions-dialog-save-project-as = Save project as
 actions-dialog-export-cad = Export CAD
-actions-dialog-export-runs = Export runs as Parquet
 actions-saved = Saved { $path }
 actions-downloaded = Downloaded { $path }
 actions-save-cancelled = Save cancelled
@@ -266,19 +265,6 @@ actions-splines-failed = { $count } failed: { $name }: { $reason }.
 actions-export-cancelled = Export cancelled
 actions-exported = Exported { $path }
 actions-could-not-export = Could not export { $name }: { $reason }
-actions-no-runs-to-export = No runs to export
-actions-exporting = The runs are still being exported
-actions-closing-after-export = The window closes once the runs are exported
-actions-exporting-runs = Exporting { $count ->
-        [one] { $count } run
-       *[other] { $count } runs
-    } to { $path }
-actions-exported-runs = Exported { $count ->
-        [one] { $count } run
-       *[other] { $count } runs
-    } to { $path }
-actions-could-not-export-runs = Could not export the runs: { $reason }
-actions-export-runs-crashed = Could not export the runs: the export failed
 
 ## Projects
 

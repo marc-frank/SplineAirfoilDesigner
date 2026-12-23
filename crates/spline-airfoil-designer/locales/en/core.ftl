@@ -228,12 +228,6 @@ core-cell-align-curve = Curve
 core-cell-yes = yes
 core-cell-no = no
 
-## The runs table as a Parquet file (runs_parquet.rs)
-
-core-parquet-columns-once = The columns of the runs table are not each named once.
-core-parquet-no-number = A run has no number.
-core-parquet-fewer-columns = The runs table has fewer columns than its schema.
-
 ## Fits and tolerance searches (optimize)
 
 core-chain-continuity-entries = Expected { $expected ->

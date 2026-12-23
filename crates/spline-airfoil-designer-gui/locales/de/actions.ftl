@@ -218,7 +218,6 @@ actions-dialog-save-spline = Kontrollpunkte des Splines speichern
 actions-dialog-save-splines = Splines der ausgewählten Läufe speichern
 actions-dialog-save-project-as = Projekt speichern unter
 actions-dialog-export-cad = CAD exportieren
-actions-dialog-export-runs = Läufe als Parquet exportieren
 actions-saved = { $path } gespeichert
 actions-downloaded = { $path } heruntergeladen
 actions-save-cancelled = Speichern abgebrochen
@@ -266,19 +265,6 @@ actions-splines-failed = { $count } fehlgeschlagen: { $name }: { $reason }.
 actions-export-cancelled = Export abgebrochen
 actions-exported = { $path } exportiert
 actions-could-not-export = { $name } konnte nicht exportiert werden: { $reason }
-actions-no-runs-to-export = Keine Läufe zum Exportieren
-actions-exporting = Die Läufe werden noch exportiert
-actions-closing-after-export = Das Fenster schließt sich, sobald die Läufe exportiert sind
-actions-exporting-runs = { $count ->
-        [one] { $count } Lauf wird nach { $path } exportiert
-       *[other] { $count } Läufe werden nach { $path } exportiert
-    }
-actions-exported-runs = { $count ->
-        [one] { $count } Lauf
-       *[other] { $count } Läufe
-    } nach { $path } exportiert
-actions-could-not-export-runs = Die Läufe konnten nicht exportiert werden: { $reason }
-actions-export-runs-crashed = Die Läufe konnten nicht exportiert werden: Der Export ist fehlgeschlagen
 
 ## Projekte
 

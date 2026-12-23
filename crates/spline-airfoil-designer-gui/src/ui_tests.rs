@@ -2534,7 +2534,6 @@ fn each_file_picker_starts_where_it_was_last_used() {
     assert_eq!(starts(&h, Picker::ExportCad), airfoils, "each its own");
     h.state_mut().projects.path = Some(projects.join("a.splineairfoil"));
     assert_eq!(starts(&h, Picker::SaveProject), projects);
-    assert_eq!(starts(&h, Picker::ExportRuns), airfoils);
     h.state_mut().on_save_project_as();
     assert_eq!(starts(&h, Picker::SaveProject), splines);
     assert_eq!(starts(&h, Picker::OpenProject), splines, "the project's file is there now");
@@ -2590,9 +2589,7 @@ fn a_name_typed_without_its_extension_gets_it() {
     h.state_mut().export_cad(cad(1));
     h.state_mut().save_airfoil(21);
     h.state_mut().on_save_spline();
-    h.state_mut().on_export_runs();
-    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
-    assert_eq!(files(), ["wing 1.2.dat", "wing 1.2.igs", "wing 1.2.parquet", "wing 1.2.spline.dat", "wing 1.2.step"]);
+    assert_eq!(files(), ["wing 1.2.dat", "wing 1.2.igs", "wing 1.2.spline.dat", "wing 1.2.step"]);
     // The other extension of the format is kept, in any case.
     typed("a.STP");
     h.state_mut().export_cad(cad(0));
@@ -8966,13 +8963,6 @@ fn leaving_would_lose_work_while_changes_are_unsaved_a_fit_runs_or_the_runs_are_
     h.state_mut().on_save_project();
     h.run_steps(3);
     assert!(!h.state().leaving_loses_work(), "saved again");
-    let (go, wait) = std::sync::mpsc::channel::<()>();
-    let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
-    h.state_mut().exporting = Some(crate::actions::Exporting { path: dir.path().join("runs.parquet"), thread });
-    assert!(h.state().leaving_loses_work(), "the runs being exported");
-    go.send(()).unwrap();
-    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
-    assert!(!h.state().leaving_loses_work(), "exported");
 }
 
 /// Saving over a file of an older format asks first: format 4 is what
@@ -18978,198 +18968,6 @@ fn every_tab_stop_of_the_window_shows_the_keys() {
     assert!(seen.len() > 80, "{} stops", seen.len());
 }
 
-/// File > Export runs as Parquet writes the log's table: a row a run, every
-/// column (a hidden one too) in the log's order, named as the log names it.
-/// Without runs the entry is unavailable and the action says why. The file
-/// is written off the window's thread.
-#[test]
-fn the_runs_export_as_parquet() {
-    use egui_kittest::kittest::Queryable;
-    use parquet::file::reader::{FileReader, SerializedFileReader};
-    const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("runs.parquet");
-    let mut h = harness();
-    h.run_steps(2);
-    h.state_mut().export_runs(&out);
-    assert_eq!(h.state().status, "No runs to export");
-    assert!(!out.exists());
-
-    let project = dir.path().join("golden.asfproj");
-    std::fs::write(&project, GOLDEN).unwrap();
-    assert!(h.state_mut().open_project(&project));
-    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
-    h.run_steps(3);
-    key(&mut h, egui::Key::F, egui::Modifiers::ALT);
-    h.run_steps(2);
-    assert!(h.query_by_label("Export runs as Parquet...").is_some(), "File lists Export runs as Parquet...");
-    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    h.run_steps(2);
-
-    // Max deviation moved to the end and Date hidden: written all the same,
-    // in the order shown.
-    let named = |n: &str| crate::runs::column_named(n).unwrap();
-    let (max, date) = (named("Max deviation"), named("Date"));
-    h.state_mut().explorer.grid.order.retain(|&c| c != max);
-    h.state_mut().explorer.grid.order.push(max);
-    h.state_mut().explorer.grid.hidden.insert(date);
-    let order = h.state().explorer.grid.table_order();
-    assert_eq!(order.len(), crate::runs::COLUMNS.len());
-    assert_eq!((order[0], order[1], order[order.len() - 1]), (crate::runs::RUN_COLUMN, crate::runs::AIRFOIL_COLUMN, max));
-    // It writes on a thread of its own, one export at a time, and the
-    // status says when it is done.
-    h.state_mut().export_runs(&out);
-    let runs = h.state().projects.runs().len();
-    assert_eq!(h.state().status, format!("Exporting {runs} runs to {}", out.display()));
-    h.state_mut().export_runs(&out);
-    assert_eq!(h.state().status, "The runs are still being exported");
-    step_until(&mut h, "the export", |h| h.state().exporting.is_none());
-    assert_eq!(h.state().status, format!("Exported {runs} runs to {}", out.display()));
-    let reader = SerializedFileReader::new(std::fs::File::open(&out).unwrap()).unwrap();
-    let meta = reader.metadata().file_metadata();
-    assert_eq!(meta.num_rows() as usize, runs);
-    let names: Vec<String> = meta.schema_descr().root_schema().get_fields().iter().map(|f| f.name().to_string()).collect();
-    assert_eq!(names, spline_airfoil_designer::runs_parquet::file_columns(&order));
-    assert!(names.contains(&"Date".to_string()) && names.last().map(String::as_str) == Some("Max deviation"));
-}
-
-/// Closing the window while the runs are being exported waits for the
-/// file: the export's thread would end with the process. The window stays
-/// (also when told to close again, and after the unsaved-changes question
-/// is answered Don't save) and closes once the file is written; an export
-/// that fails keeps the window, with the error. Work done while it waits
-/// and not saved is asked about when the file is written: a run fitted
-/// meanwhile is not lost without a question.
-#[test]
-fn closing_while_exporting_waits_for_the_file() {
-    use crate::actions::Exporting;
-    const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
-    let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
-    let close = |h: &mut Harness<'static, App>| {
-        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
-        h.step();
-        let cancelled = has(h, &egui::ViewportCommand::CancelClose);
-        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
-        cancelled
-    };
-    // An export held until `go` says, so the close comes while it runs.
-    let held = |h: &Harness<'static, App>, out: &std::path::Path, fails: bool| {
-        let (file, order, to) = (h.state().projects.file.clone().unwrap(), h.state().explorer.grid.table_order(), out.to_path_buf());
-        let (go, wait) = std::sync::mpsc::channel::<()>();
-        let thread = std::thread::spawn(move || {
-            wait.recv().unwrap();
-            if fails {
-                return Err(spline_airfoil_designer::Error::new("the disk is full"));
-            }
-            spline_airfoil_designer::runs_parquet::save(&file, &order, &to)
-        });
-        (Exporting { path: out.to_path_buf(), thread }, go)
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("runs.parquet");
-    let project = dir.path().join("golden.asfproj");
-    std::fs::write(&project, GOLDEN).unwrap();
-    let mut h = harness();
-    h.run_steps(2);
-    assert!(h.state_mut().open_project(&project));
-    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
-    h.run_steps(2);
-    assert!(!h.state().projects.modified);
-
-    let (exporting, go) = held(&h, &out, false);
-    h.state_mut().exporting = Some(exporting);
-    assert!(close(&mut h), "the window stays while the runs are exported");
-    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-    assert!(h.state().dialog.is_none());
-    assert!(close(&mut h), "told again, it still waits");
-    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-    h.run_steps(2);
-    assert!(!out.exists());
-    go.send(()).unwrap();
-    let mut closed = false;
-    for _ in 0..500 {
-        h.step();
-        if has(&h, &egui::ViewportCommand::Close) {
-            closed = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(closed, "the window closes once the file is written");
-    assert!(h.state().exporting.is_none());
-    assert!(out.exists(), "the file is written");
-    // Told to close again, it closes: nothing was done since.
-    assert!(!close(&mut h), "it closes on what it was told to leave");
-
-    // Unsaved changes are asked about first; Don't save then waits too.
-    let mut h = harness();
-    h.run_steps(2);
-    assert!(h.state_mut().open_project(&project));
-    step_until(&mut h, "the dialog to close", |h| h.state().dialog.is_none());
-    h.run_steps(2);
-    h.state_mut().projects.modified = true;
-    let (exporting, go) = held(&h, &out, true);
-    h.state_mut().exporting = Some(exporting);
-    assert!(close(&mut h));
-    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
-    // Don't save: what its answer does.
-    h.state_mut().dialog = None;
-    h.state_mut().close_now = true;
-    h.step();
-    assert!(!has(&h, &egui::ViewportCommand::Close));
-    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-    assert!(h.state().close_after_export);
-    // The export fails: the window stays, with the error.
-    go.send(()).unwrap();
-    let mut closed = false;
-    step_until(&mut h, "the export", |h| {
-        closed |= has(h, &egui::ViewportCommand::Close);
-        h.state().exporting.is_none()
-    });
-    h.run_steps(2);
-    closed |= has(&h, &egui::ViewportCommand::Close);
-    assert!(!closed, "a failed export keeps the window");
-    assert_eq!(h.state().status, "Could not export the runs: the disk is full");
-    assert!(!h.state().close_after_export);
-    // The window stayed: closing it again asks again.
-    assert!(close(&mut h), "the unsaved changes keep the window");
-    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
-
-    // A saved project, closed while its runs are exported: a run fitted
-    // while the window waits is asked about once the file is written.
-    let saved = dir.path().join("b.splineairfoil");
-    let mut h = harness();
-    h.run_steps(2);
-    fit_new_naca(&mut h, "2412", 41);
-    h.state_mut().projects.path = Some(saved.clone());
-    h.state_mut().on_save_project();
-    step_until(&mut h, "the project to be saved", |h| h.state().dialog.is_none() && !h.state().projects.modified);
-    let (exporting, go) = held(&h, &out, false);
-    h.state_mut().exporting = Some(exporting);
-    assert!(close(&mut h), "the window stays while the runs are exported");
-    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-    h.state_mut().settings.control_points.value.set(14);
-    h.run_steps(2);
-    h.state_mut().on_fit();
-    finish(&mut h);
-    h.run_steps(2);
-    let runs = h.state().projects.runs().len();
-    assert_eq!(runs, 2);
-    assert!(h.state().has_unsaved(), "the run fitted meanwhile is not saved");
-    go.send(()).unwrap();
-    let mut told = false;
-    step_until(&mut h, "the export", |h| {
-        told |= has(h, &egui::ViewportCommand::Close);
-        h.state().exporting.is_none() && told
-    });
-    assert!(told, "once the file is written the window is told to close again");
-    assert!(close(&mut h), "the window stays for the question");
-    assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Unsaved changes"));
-    assert_eq!(h.state().projects.runs().len(), runs, "the run is kept");
-    let file = spline_airfoil_designer::project::v3::project_of(std::fs::read(&saved).unwrap()).unwrap();
-    assert_eq!(file.runs.len(), 1, "the file holds the run saved before");
-}
-
 /// Closed while a fit runs and answered Don't save, the window closes: the
 /// fit is let go, and its end adds no run to the project being left, about
 /// which the window would ask again (review finding 181).
@@ -19289,13 +19087,11 @@ fn a_change_made_while_a_closing_project_is_saved_is_asked_about() {
 /// A close answered Don't save goes ahead without a second question when
 /// only the background measuring changed the project since: the curvature
 /// measures it hands the project move its stamp (`tick_measuring`) but do
-/// not make it unsaved. So also while the window waits for the runs'
-/// export: once the file is written, it closes. The measuring of a project
-/// of an older format, whose runs lack those measures, is held here until
-/// Don't save is pressed.
+/// not make it unsaved. The measuring of a project of an older format,
+/// whose runs lack those measures, is held here until Don't save is
+/// pressed.
 #[test]
 fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
-    use crate::actions::Exporting;
     use egui_kittest::kittest::Queryable;
     const GOLDEN: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
     let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
@@ -19362,117 +19158,6 @@ fn a_close_answered_dont_save_closes_also_after_the_measuring_adds_measures() {
     measured(&mut h, measuring);
     assert!(!close(&mut h), "the window closes without a second question");
     assert!(h.state().dialog.is_none());
-
-    // Closed while the runs are exported, the window waits for the file.
-    let mut h = harness();
-    let measuring = opened(&mut h);
-    let (go, wait) = std::sync::mpsc::channel::<()>();
-    let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
-    h.state_mut().exporting = Some(Exporting { path: dir.path().join("runs.parquet"), thread });
-    assert!(!dont_save(&mut h), "it waits for the file");
-    assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-    measured(&mut h, measuring);
-    go.send(()).unwrap();
-    let mut told = false;
-    for _ in 0..1000 {
-        h.step();
-        told |= has(&h, &egui::ViewportCommand::Close);
-        if told && h.state().exporting.is_none() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(told, "once the file is written the window is told to close again");
-    assert!(!close(&mut h), "and it closes without a second question");
-    assert!(h.state().dialog.is_none());
-}
-
-/// A window that waits for the runs' export to close, told to close again
-/// behind a dialog meanwhile, brings the dialog to the front and keeps the
-/// close it accepted: once the file is written it closes without asking a
-/// second time about the changes Don't save left. A dialog still open when
-/// the file is written keeps the window, and its next close asks again, as
-/// any close does.
-#[test]
-fn a_close_behind_a_dialog_while_the_window_waits_for_the_export_asks_nothing_again() {
-    use crate::actions::Exporting;
-    use crate::dialogs::Dialog;
-    use egui_kittest::kittest::Queryable;
-    let has = |h: &Harness<'static, App>, c: &egui::ViewportCommand| h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(c));
-    let close = |h: &mut Harness<'static, App>| {
-        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
-        h.step();
-        let cancelled = has(h, &egui::ViewportCommand::CancelClose);
-        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
-        cancelled
-    };
-    let dir = tempfile::tempdir().unwrap();
-    // An airfoil added, not saved; the runs' export held until the sender
-    // says; the close asked about and answered Don't save, so that the
-    // window waits for the file.
-    let waiting = |h: &mut Harness<'static, App>| {
-        h.run_steps(2);
-        h.state_mut().new_naca_airfoil("2412", 41, true);
-        h.run_steps(2);
-        assert!(h.state().has_unsaved(), "an airfoil added, not saved");
-        let (go, wait) = std::sync::mpsc::channel::<()>();
-        let thread = std::thread::spawn(move || wait.recv().map(|()| 0).map_err(|e| spline_airfoil_designer::Error::new(e.to_string())));
-        h.state_mut().exporting = Some(Exporting { path: dir.path().join("runs.parquet"), thread });
-        assert!(close(h), "the window stays for the question");
-        assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes"));
-        h.run_steps(2);
-        h.get_by_label("Don't save").click();
-        for _ in 0..10 {
-            h.step();
-            if h.state().close_after_export {
-                break;
-            }
-        }
-        assert!(h.state().close_after_export && h.state().dialog.is_none(), "Don't save: the window waits for the file");
-        assert_eq!(h.state().status, crate::i18n::s("actions-closing-after-export"));
-        go
-    };
-    // The file written: whether the window was told to close then.
-    let written = |h: &mut Harness<'static, App>, go: std::sync::mpsc::Sender<()>| {
-        go.send(()).unwrap();
-        let mut told = false;
-        for _ in 0..1000 {
-            h.step();
-            told |= has(h, &egui::ViewportCommand::Close);
-            if told && h.state().exporting.is_none() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        told
-    };
-
-    let mut h = harness();
-    let go = waiting(&mut h);
-    // A dialog opened while the window waits, and a close behind it.
-    h.state_mut().dialog = Some(Dialog::About { licence: false });
-    h.run_steps(2);
-    assert!(close(&mut h), "the dialog keeps the window");
-    assert!(matches!(h.state().dialog, Some(Dialog::About { .. })), "and comes to the front");
-    h.state_mut().dialog = None;
-    h.run_steps(2);
-    assert!(h.state().has_unsaved(), "as unsaved as when Don't save was pressed");
-    assert!(written(&mut h, go), "once the file is written the window is told to close again");
-    assert!(!close(&mut h), "and it closes without a second question");
-    assert!(h.state().dialog.is_none());
-
-    // A dialog still open when the file is written keeps the window.
-    let mut h = harness();
-    let go = waiting(&mut h);
-    h.state_mut().dialog = Some(Dialog::About { licence: false });
-    h.run_steps(2);
-    assert!(written(&mut h, go), "once the file is written the window is told to close again");
-    assert!(close(&mut h), "the dialog keeps the window");
-    assert!(matches!(h.state().dialog, Some(Dialog::About { .. })), "and comes to the front");
-    h.state_mut().dialog = None;
-    h.run_steps(2);
-    assert!(close(&mut h), "its next close asks again");
-    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes"));
 }
 
 /// Cancel in the browser ends the worker mid-search and keeps what it

@@ -55,7 +55,6 @@ const PROPER_NAMES: &[&str] = &[
     "XFOIL",
     "Selig",
     "Lednicer",
-    "Parquet",
     "B612",
     "STEP",
     "IGES",
@@ -562,7 +561,7 @@ fn without_word(text: &str, name: &str) -> String {
 /// Whether a word left outside the markers is data, a symbol or a proper
 /// name, not text.
 fn is_data(word: &str) -> bool {
-    const FILES: [&str; 12] = [".dat", ".txt", ".splineairfoil", ".asfproj", ".parquet", ".csv", ".step", ".stp", ".igs", ".iges", ".dxf", ".json"];
+    const FILES: [&str; 11] = [".dat", ".txt", ".splineairfoil", ".asfproj", ".csv", ".step", ".stp", ".igs", ".iges", ".dxf", ".json"];
     // A file, with the mark of unsaved changes after it.
     if FILES.iter().any(|e| word.trim_end_matches(['*', '.', ',']).to_ascii_lowercase().ends_with(e)) {
         return true;
@@ -852,7 +851,7 @@ fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) 
             use crate::dialogs::Dialog;
             matches!(d, Dialog::Working(_))
         });
-        if !busy && h.state().exporting.is_none() {
+        if !busy {
             break;
         }
         s.steps(h, 1);
@@ -875,7 +874,6 @@ fn the_empty_window(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::pat
     act(h, s, "Save spline with no fit", App::on_save_spline);
     act(h, s, "Save splines with no runs", App::on_save_selected_splines);
     act(h, s, "Export CAD with no fit", App::on_export_cad);
-    act(h, s, "Export runs with no runs", App::on_export_runs);
     act(h, s, "Save project as with nothing", App::on_save_project_as);
     let missing = dir.join("missing.dat");
     act(h, s, "opening a file that is not there", |app| app.open_path(&missing));
@@ -1304,8 +1302,7 @@ fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: 
     h.state_mut().settings.tolerance_goal = false;
     s.steps(h, 2);
 
-    // Files written: the project, the splines, the runs as Parquet, each
-    // a frame a step.
+    // Files written: the project and the splines, each a frame a step.
     h.state_mut().file_slice = Duration::ZERO;
     h.state_mut().work_threads = 0;
     h.state_mut().projects.path = Some(dir.join("saved.asfproj"));
@@ -1324,12 +1321,6 @@ fn the_project_and_its_files(h: &mut Harness<'static, App>, s: &mut Sweep, dir: 
             escape(h, s);
         }
         through_progress(h, s, time);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let parquet = dir.join("runs.parquet");
-        h.state_mut().export_runs(&parquet);
-        through_progress(h, s, "exporting the runs");
     }
     // Airfoil files read a frame a file: the folder.
     h.state_mut().open_airfoil_paths(&[dir.to_path_buf()]);

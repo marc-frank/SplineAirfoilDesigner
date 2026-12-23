@@ -85,6 +85,6 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           . "$RUNNER_TEMP/venv/bin/activate"
-          python -m pip install maturin pytest numpy pyarrow
+          python -m pip install maturin pytest numpy
           maturin develop --release --locked
           python -m pytest -q tests

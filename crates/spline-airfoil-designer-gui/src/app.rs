@@ -331,13 +331,6 @@ pub struct App {
     pub splines_waiting: Option<crate::actions::SplinePlan>,
     /// The measuring of what the open project's runs lack.
     pub measuring: Option<crate::measuring::Measuring>,
-    /// File > Export runs as Parquet, writing on its thread.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub exporting: Option<crate::actions::Exporting>,
-    /// The window was told to close while the runs were being exported:
-    /// it closes once the file is written.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub close_after_export: bool,
     /// The check for a newer release, and the one it found.
     #[cfg(not(target_arch = "wasm32"))]
     pub updates: crate::update::Updates,
@@ -491,10 +484,6 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             splines_waiting: None,
             measuring: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            exporting: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            close_after_export: false,
             #[cfg(not(target_arch = "wasm32"))]
             updates: Default::default(),
         };
@@ -1328,7 +1317,7 @@ impl App {
     /// starting anew, the project, what is written out of it, Exit.
     fn file_menu(&mut self) -> Menu<Act> {
         let recent = self.fitting().then_some(busy()).or(unless(keeps_files(), no_files()));
-        let menu = Menu::new()
+        Menu::new()
             .commands(self, &[Command::Open, Command::OpenFolder])
             .submenu(s("menu-open-recent"), self.recent_menu())
             .why_not(recent)
@@ -1338,11 +1327,9 @@ impl App {
             .commands(self, &[Command::SaveProject, Command::SaveProjectAs])
             .rule()
             .commands(self, Command::EXPORTS)
-            .commands(self, &[Command::SaveSplines]);
-        // The browser has no Export runs as Parquet: it leaves the entry out.
-        #[cfg(not(target_arch = "wasm32"))]
-        let menu = menu.commands(self, &[Command::ExportRuns]);
-        menu.rule().commands(self, &[Command::Exit])
+            .commands(self, &[Command::SaveSplines])
+            .rule()
+            .commands(self, &[Command::Exit])
     }
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
@@ -1918,8 +1905,6 @@ impl eframe::App for App {
         self.tick_measuring(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_updates();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.tick_export(ctx);
         if self.fitting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -2032,16 +2017,8 @@ impl App {
         }
         let stays = if self.modal_open() {
             crate::dialogs::raise_modal(ctx);
-            // A close accepted before the dialog opened is not this one: it
-            // is dropped, unless the window still waits to make it once the
-            // runs are exported.
-            #[cfg(not(target_arch = "wasm32"))]
-            let waits = self.close_after_export;
-            #[cfg(target_arch = "wasm32")]
-            let waits = false;
-            if !waits {
-                self.close_accepted = None;
-            }
+            // A close accepted before the dialog opened is not this one.
+            self.close_accepted = None;
             true
         } else if shown_again && widgets::number_typed(ctx) {
             widgets::give_up_keys(ctx);

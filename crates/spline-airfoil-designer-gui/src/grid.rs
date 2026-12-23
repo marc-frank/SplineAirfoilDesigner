@@ -300,18 +300,6 @@ impl<R: RowKey> Grid<R> {
         self.keep_order(store);
     }
 
-    /// Every column of the table, hidden ones too, in the order it shows
-    /// them: Run and Airfoil, then the others in their order (what Export
-    /// runs as Parquet writes).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn table_order(&self) -> Vec<usize> {
-        let pinned = [RUN_COLUMN, AIRFOIL_COLUMN];
-        let mut order: Vec<usize> = pinned.to_vec();
-        order.extend(self.order.iter().copied().filter(|c| !pinned.contains(c)));
-        order.extend((self.spec.order)().into_iter().filter(|c| !pinned.contains(c) && !self.order.contains(c)));
-        order
-    }
-
     /// The columns shown, in their order: the pinned ones (Run, then
     /// Airfoil unless hidden), and the others.
     pub fn shown_columns(&self) -> (Vec<usize>, Vec<usize>) {

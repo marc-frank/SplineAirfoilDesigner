@@ -1,7 +1,6 @@
 //! The table of runs: the run explorer's columns (one a setting or a
 //! measure of a run), the cell of each run in each, and the text the log
-//! writes it with. The window's log (`spline-airfoil-designer-gui`), the Parquet
-//! export ([`crate::runs_parquet`]) and the Python module all take their
+//! writes it with. The window's log (`spline-airfoil-designer-gui`) takes its
 //! columns from here.
 
 use crate::analysis::{jump_text, largest, FairnessReport, JunctionReport, Report};
@@ -89,11 +88,10 @@ impl<'a> Of<'a> {
     }
 }
 
-/// What a column's cells hold, as a typed table stores them
-/// ([`crate::runs_parquet`]): the log writes them all as text.
+/// What a column's cells hold: the log writes them all as text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The run's number ([`Cell::Int`]), an unsigned 32-bit integer.
+    /// The run's number ([`Cell::Int`]).
     Number,
     /// A count ([`Cell::Int`]).
     Integer,
@@ -113,15 +111,14 @@ pub enum Kind {
 
 /// A column of the run table.
 pub struct Column {
-    /// Its name in English, as files (Parquet), settings and saved filters
-    /// keep it; the window shows [`Column::label`].
+    /// Its name in English, as settings and saved filters keep it; the window shows [`Column::label`].
     pub name: &'static str,
     /// Its tooltip in English; the window shows [`Column::help`].
     pub tooltip: &'static str,
     /// Plotted on a log axis.
     pub log: bool,
     format: Format,
-    /// What its cells hold, as a typed table (Parquet) stores them.
+    /// What its cells hold.
     pub kind: Kind,
     /// Of a run and its airfoil.
     value: fn(&Run, Of) -> Cell,
@@ -199,7 +196,7 @@ fn joined(r: &Run) -> bool {
 /// run's own cut, by the outline's orientation
 /// ([`crate::geometry::side_on_cut`]). None where the run has no worst
 /// point measured, or `of` lacks it.
-pub fn worst_point(r: &Run, of: Of) -> Option<(f64, Side)> {
+fn worst_point(r: &Run, of: Of) -> Option<(f64, Side)> {
     let i = r.result.report.as_ref()?.worst_point.filter(|&i| i < of.points.len())?;
     let x = crate::geometry::ChordFrame::of(of.points).along(of.points[i]);
     let place = crate::geometry::Place::Point(i);
@@ -829,8 +826,7 @@ mod tests {
         }
     }
 
-    /// Every column's cells are of its kind: the Parquet export writes a
-    /// column of one type.
+    /// Every column's cells are of its kind.
     #[test]
     fn cells_are_of_their_columns_kind() {
         let fixtures = [&include_bytes!("../tests/fixtures/format4.splineairfoil")[..], &include_bytes!("../tests/fixtures/format3.asfproj")[..], &include_bytes!("../tests/fixtures/python.asfproj")[..]];

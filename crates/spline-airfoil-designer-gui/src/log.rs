@@ -32,7 +32,7 @@ use crate::widgets;
 
 /// A column's name as the window shows it, in the user's language: in
 /// heads, tokens, the clipboard's heads, the Shown columns menu and the
-/// chart's axes. `COLUMNS[c].name` is its key (kept settings, Parquet,
+/// chart's axes. `COLUMNS[c].name` is its key (kept settings,
 /// filters), and stays English.
 pub(crate) fn column_label(column: usize) -> &'static str {
     COLUMNS[column].label()
