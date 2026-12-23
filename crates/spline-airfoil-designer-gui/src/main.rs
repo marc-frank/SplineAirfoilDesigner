@@ -164,7 +164,12 @@ fn open_window() -> eframe::Result {
     if let Some(icon) = icon() {
         viewport = viewport.with_icon(icon);
     }
-    let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    // An AppImage has a menu entry of its own (packaging/linux/AppRun), which
+    // names the window's id. Set as the window is made, it leaves eframe's
+    // state in the folder of the app's id.
+    let entry = std::env::var("SPLINE_AIRFOIL_DESIGNER_WINDOW_ID").ok();
+    let window_builder = entry.map(|id| -> eframe::WindowBuilderHook { Box::new(move |window| window.with_app_id(id)) });
+    let options = eframe::NativeOptions { viewport, window_builder, persist_window: false, ..Default::default() };
     eframe::run_native(
         spline_airfoil_designer::APP_NAME,
         options,
