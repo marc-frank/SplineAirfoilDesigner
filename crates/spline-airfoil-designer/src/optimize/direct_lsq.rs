@@ -73,7 +73,7 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
     // determines, so the system is regular at any count.
     let weight = if config.degree >= 2 { FAIRING } else { STRETCHING };
     let settings = ChainOptions { regularization: 0.0, ..varpro::chain_options(chain, options, weight) };
-    let result = fit_at_spacing(&chain.sections, &chain.counts(config.num_control_points), config.degree, exponent, &settings)?;
+    let result = fit_at_spacing(&chain.sections, &chain.counts_to_fit(config.num_control_points)?, config.degree, exponent, &settings)?;
     let raw = varpro::raw(chain, result, 1);
     monitor.update(&Update {
         kind: UpdateKind::Evaluation,

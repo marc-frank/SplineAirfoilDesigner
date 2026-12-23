@@ -421,6 +421,11 @@ pub fn continuity_set(config: &SplineConfig, options: &OptimizationConfig) -> St
     }
 }
 
+/// The most control points of a fit, those of all its sections together. The
+/// memory a fit takes grows with their square: with free knots 2.4 GB here,
+/// for 161 points.
+pub const MOST_CONTROL_POINTS: usize = 3000;
+
 impl Chain {
     pub fn new(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Self> {
         if options.optimizer == OptimizerType::VarPro {
@@ -462,6 +467,18 @@ impl Chain {
     /// Control points of every section for a configured count.
     pub fn counts(&self, count: usize) -> Vec<usize> {
         self.need.iter().zip(&self.most).map(|(&need, most)| most.map_or(count, |most| count.clamp(need, most))).collect()
+    }
+
+    /// [`Self::counts`] for a fit, which refuses more than
+    /// [`MOST_CONTROL_POINTS`].
+    pub fn counts_to_fit(&self, count: usize) -> Result<Vec<usize>> {
+        let counts = self.counts(count);
+        let all = counts.iter().fold(0, |sum: usize, n| sum.saturating_add(*n));
+        if all > MOST_CONTROL_POINTS {
+            let whole = |n: usize| crate::formatting::whole(n as u64);
+            bail!("{}", crate::i18n::tf("core-chain-too-many-control-points", &[("count", whole(all)), ("most", whole(MOST_CONTROL_POINTS))]));
+        }
+        Ok(counts)
     }
 
     /// The fewest control points a count can be: what the end conditions of
@@ -552,6 +569,21 @@ pub(crate) mod tests {
     /// measured at.
     pub fn reference_config() -> SplineConfig {
         SplineConfig { num_control_points: 25, continuity: Junction::G3, ..SplineConfig::default() }
+    }
+
+    /// A fit of more control points than memory is sure to hold is refused
+    /// with both numbers, by either method, before it takes any (review
+    /// finding 880).
+    #[test]
+    fn a_fit_of_too_many_control_points_is_refused() {
+        let airfoil = naca2412();
+        for optimizer in OptimizerType::ALL {
+            let options = OptimizationConfig { optimizer, ..Default::default() };
+            let config = SplineConfig { num_control_points: 1501, ..SplineConfig::default() };
+            let error = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap_err();
+            assert_eq!(error.0, "3002 control points in all sections together are more than a fit can have: at most 3000.");
+            assert_eq!(Chain::new(&config, &options, &airfoil).unwrap().counts_to_fit(1500).unwrap(), [1500, 1500]);
+        }
     }
 
     /// Evaluations of the reference G3 fit (specification 21, item 11: 33

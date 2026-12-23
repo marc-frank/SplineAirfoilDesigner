@@ -244,6 +244,7 @@ core-chain-continuity-entries = { $expected ->
     [one] 1 Stetigkeitsangabe
    *[other] { $expected } Stetigkeitsangaben
 } erwartet, { $got } erhalten.
+core-chain-too-many-control-points = { $count } Kontrollpunkte in allen Abschnitten zusammen sind mehr, als eine Anpassung haben kann: höchstens { $most }.
 core-search-tolerance-positive = Die Toleranz muss positiv sein.
 core-search-section-too-short = Abschnitt { $section } hat { $points } Punkte, zu wenige für seine Endbedingungen: Diese benötigen { $count } Kontrollpunkte und damit mindestens { $least } Punkte.
 core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-Kurven, die ihre Endbedingungen erfüllen.

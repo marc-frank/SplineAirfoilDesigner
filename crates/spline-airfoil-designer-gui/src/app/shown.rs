@@ -141,7 +141,7 @@ impl App {
                 self.projects.current = Some(key);
                 (self.fit, self.shown_run, self.failed) = (None, None, None);
                 self.quiet = true;
-                self.settings.sections.value.set_max(airfoil.outline.coordinates.len().saturating_sub(1).max(1));
+                self.settings.sections.value.set_max(airfoil.outline.coordinates.len().saturating_sub(1).clamp(1, crate::settings::LARGEST_COUNT));
                 self.main_plot.set_data(&airfoil.outline.coordinates);
                 self.loss.reset();
                 self.airfoil = Some(airfoil);
