@@ -698,6 +698,13 @@ pub fn set_menu_letters(letters: &[String]) {
     }
 }
 
+/// The title of the page, which its tab shows.
+pub fn set_title(title: &str) {
+    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+        document.set_title(title);
+    }
+}
+
 /// Whether leaving the page loses work ([`crate::leaving`]):
 /// the page then asks first (index.html listens for `beforeunload`).
 pub fn set_unsaved(unsaved: bool) {
