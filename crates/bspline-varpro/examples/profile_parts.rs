@@ -4,7 +4,7 @@
 //!
 //! cargo run --release -p bspline-varpro --example profile_parts
 
-use web_time::Instant;
+use std::time::Instant;
 
 use bspline_varpro::airfoil::Naca4;
 use bspline_varpro::{open_uniform_knots, ChainOptions, Continuity, Junction, Vec2};

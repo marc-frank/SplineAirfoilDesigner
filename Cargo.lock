@@ -510,7 +510,6 @@ dependencies = [
  "nalgebra",
  "thiserror 2.0.21",
  "unicode-normalization",
- "web-time",
 ]
 
 [[package]]
