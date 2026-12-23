@@ -49,22 +49,24 @@ pub fn mix_weights(weights: &[f64]) -> Result<Vec<f64>> {
 /// last (largest), so that the ends stay where they are. Two values of one
 /// vector are never made one (they are its own knots, not rounding of
 /// another's): a knot within `tolerance` of an end, or of another knot of
-/// its vector, stays a knot of its own. [`snap_knots`] puts a vector on
-/// these values.
+/// its vector, stays a knot of its own.
 pub fn knot_union(vectors: &[&[f64]], tolerance: f64) -> Vec<f64> {
-    let groups = groups(vectors, tolerance);
+    union_of(vectors, &groups(vectors, tolerance))
+}
+
+/// [`knot_union`] of `vectors` by their [`groups`].
+fn union_of(vectors: &[&[f64]], groups: &[(f64, Vec<f64>)]) -> Vec<f64> {
     let mut union = Vec::new();
-    for (value, members) in &groups {
+    for (value, members) in groups {
         let most = vectors.iter().map(|v| v.iter().filter(|t| members.iter().any(|m| m == *t)).count()).max().unwrap_or(0);
         union.extend(std::iter::repeat_n(*value, most));
     }
     union
 }
 
-/// `knots` with every value replaced by the value of its group among
-/// `vectors` ([`knot_union`]); `knots` must be one of them.
-pub fn snap_knots(knots: &[f64], vectors: &[&[f64]], tolerance: f64) -> Vec<f64> {
-    let groups = groups(vectors, tolerance);
+/// `knots`, one of the vectors of `groups`, with every value replaced by
+/// the value of its group.
+fn snapped(knots: &[f64], groups: &[(f64, Vec<f64>)]) -> Vec<f64> {
     knots.iter().map(|t| groups.iter().find(|(_, members)| members.contains(t)).map_or(*t, |(value, _)| *value)).collect()
 }
 
@@ -125,12 +127,12 @@ pub fn mix<C: AsRef<[BSpline]>>(chains: &[C], weights: &[f64]) -> Result<Vec<BSp
             let curves: Vec<&BSpline> = mixed.iter().map(|(c, _)| &c[k]).collect();
             let vectors: Vec<&[f64]> = curves.iter().map(|c| c.knots.as_slice()).collect();
             let length = curves.iter().map(|c| c.domain().1 - c.domain().0).fold(0.0, f64::max);
-            let tolerance = KNOT_SNAP * length;
-            let union = knot_union(&vectors, tolerance);
+            let groups = groups(&vectors, KNOT_SNAP * length);
+            let union = union_of(&vectors, &groups);
             let on_union: Vec<BSpline> = curves
                 .iter()
                 .map(|c| {
-                    let snapped = BSpline::new(degree, snap_knots(&c.knots, &vectors, tolerance), c.control_points.clone())?;
+                    let snapped = BSpline::new(degree, snapped(&c.knots, &groups), c.control_points.clone())?;
                     if snapped.domain() != curves_domain(&union, degree) {
                         bail!("Section {} does not have the same parameter domain in every chain.", k + 1);
                     }
