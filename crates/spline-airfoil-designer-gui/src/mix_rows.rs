@@ -311,11 +311,8 @@ impl App {
             x += size::LAMP + size::CONTROL_GAP;
         }
         let color = if active { p.ink } else { p.disabled };
-        let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), egui::FontId::proportional(typeface::BASE), color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((room.right() - x).max(0.0));
-        let galley = ui.painter().layout_job(job);
+        let galley = widgets::line_in(ui.painter(), egui::pos2(x, room.center().y), room.right() - x, name, egui::FontId::proportional(typeface::BASE), color);
         let rect = Rect::from_min_size(egui::pos2(x, room.center().y - galley.size().y / 2.0), galley.size());
-        ui.painter().galley(rect.min, galley, color);
         let response = ui.interact(rect, id, Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
         response

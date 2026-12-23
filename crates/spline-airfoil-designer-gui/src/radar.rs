@@ -1365,12 +1365,7 @@ impl Label {
             room.width()
         };
         let font = egui::FontId::proportional(typeface::BASE);
-        let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), font.clone(), p.ink);
-        job.wrap.max_width = width.max(0.0);
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        job.wrap.overflow_character = Some('…');
-        let name = painter.layout_job(job);
+        let name = widgets::cut_line(painter, width, name, font.clone(), p.ink);
         let weight = painter.layout_no_wrap(number(weight, ".3f"), font, p.pencil);
         let cut = name.elided;
         let size = egui::vec2(name.size().x.max(weight.size().x), 2.0 * typeface::BASE_LINE);

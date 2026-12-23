@@ -395,11 +395,7 @@ impl App {
         let right = row.right() - size::CELL_PADDING;
         ui.painter().text(egui::pos2(right, row.center().y), egui::Align2::RIGHT_CENTER, &count, font.clone(), if enabled { p.pencil } else { p.disabled });
         let at = x + w + size::LABEL_GAP;
-        let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), font, color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width((right - count_width - size::LABEL_GAP - at).max(0.0));
-        let galley = ui.painter().layout_job(job);
-        let cut = galley.elided;
-        ui.painter().galley(egui::pos2(at, row.center().y - galley.size().y / 2.0), galley, color);
+        let cut = widgets::line_in(ui.painter(), egui::pos2(at, row.center().y), right - count_width - size::LABEL_GAP - at, name, font, color).elided;
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
         let mut response = if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response };
         // The whole name where it was cut, and why it cannot be added.
