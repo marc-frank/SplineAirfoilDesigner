@@ -299,6 +299,7 @@ pub struct MixState {
     pub chart_rects: Option<(Rect, Rect)>,
     index: Option<Index>,
     live: Option<Live>,
+    pub(crate) smooth: Option<Smooth>,
     /// The shapes measured of the fits mixed ([`App::mixed_shape`]), by
     /// run, each with the curves on their chord it was measured of (a run
     /// fitted again under its number may have others).
@@ -356,6 +357,7 @@ impl MixState {
             chart_rects: None,
             index: None,
             live: None,
+            smooth: None,
             shapes: HashMap::new(),
             found: None,
             forget_typed: false,
@@ -415,6 +417,13 @@ impl Index {
     fn fits_of(&self, airfoil: AirfoilKey, group: MixGroup) -> impl Iterator<Item = u32> + '_ {
         self.fits.get(&airfoil).into_iter().flatten().filter(move |(g, _)| *g == group).map(|(_, n)| *n)
     }
+}
+
+/// The fits [`App::smooth_fits`] found last, by airfoil, and what for: the
+/// project's stamp, the group and the airfoils whose fits are not smooth.
+pub(crate) struct Smooth {
+    pub of: (u64, Option<MixGroup>, Vec<AirfoilKey>),
+    pub fits: Vec<(AirfoilKey, u32)>,
 }
 
 /// The mix as last computed, and what it was computed from.
@@ -784,8 +793,10 @@ impl App {
     /// is still of the group, else its newest of the group; none without.
     pub fn mix_fit(&self, i: usize) -> Option<u32> {
         let c = self.mix.chosen.get(i)?;
-        let fits = self.mix_fits_of(c.airfoil);
-        c.run.filter(|n| fits.contains(n)).or(fits.first().copied())
+        let (index, group) = (self.mix_index()?, self.mix_group()?);
+        let mut fits = index.fits_of(c.airfoil, group);
+        let newest = fits.next()?;
+        c.run.filter(|&n| n == newest || fits.any(|m| m == n)).or(Some(newest))
     }
 
     /// The chosen airfoils that have a fit of the group, each with the fit
@@ -887,8 +898,8 @@ impl App {
         let tips: Vec<String> = active
             .iter()
             .zip(&names)
-            .map(|(&(i, n), name)| {
-                let fit = self.fit_items(i).into_iter().find(|(m, _)| *m == n).map(|(_, t)| t).unwrap_or_default();
+            .map(|(&(_, n), name)| {
+                let fit = self.fit_text(n).unwrap_or_default();
                 i18n::tf("mixing-source-tip", &[("name", name.as_str().into()), ("fit", fit.into())])
             })
             .collect();
