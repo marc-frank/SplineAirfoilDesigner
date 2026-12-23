@@ -715,7 +715,7 @@ mod tests {
             .collect();
         let coords = foot.iter().zip(&normal).map(|(f, n)| f + n * offset).collect();
         let n = u.len();
-        (coords, FootPoints { distance: vec![offset; n], foot, normal, section: vec![0; n], curve: vec![0; n], parameter: u })
+        (coords, FootPoints { distance: vec![offset; n], foot, normal, curve: vec![0; n], parameter: u })
     }
 
     fn longest_whisker(d: &Deviation) -> f64 {

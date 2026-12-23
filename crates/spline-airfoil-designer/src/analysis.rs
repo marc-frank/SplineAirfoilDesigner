@@ -642,8 +642,6 @@ pub struct FootPoints {
     /// of the direction of travel: the curve's normal where the foot is
     /// inside a curve.
     pub normal: Vec<Vec2>,
-    /// The nearest section of every point (nondecreasing along the chain).
-    pub section: Vec<usize>,
     /// The curve each foot lies on and its parameter there.
     pub curve: Vec<usize>,
     pub parameter: Vec<f64>,
@@ -665,7 +663,9 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     let per_curve: Vec<Vec<(f64, f64)>> = curves.iter().map(|c| project(points, c)).collect();
     let parameters: Vec<Vec<f64>> = (0..n).map(|i| per_curve.iter().map(|feet| feet[i].0).collect()).collect();
     let tie = 1e-9 * largest_extent(points).max(1e-300);
-    let mut result = FootPoints { distance: vec![], foot: vec![], normal: vec![], section: vec![], curve: vec![], parameter: vec![] };
+    let mut result = FootPoints { distance: vec![], foot: vec![], normal: vec![], curve: vec![], parameter: vec![] };
+    // The curve the chain has reached: the nearest section of the points so
+    // far, nondecreasing.
     let mut running = 0;
     for (i, point) in points.iter().enumerate() {
         let candidates: Vec<(Vec2, f64)> = curves
@@ -699,7 +699,6 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
         result.distance.push(signed);
         result.foot.push(foot);
         result.normal.push(normal);
-        result.section.push(running);
         result.curve.push(on);
         result.parameter.push(parameters[i][on]);
     }
