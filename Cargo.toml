@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 # The app's version: its three crates take it from here, and the packages and the release are
 # named after it. The library and the Python module have versions of their own.
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version = "1.95"

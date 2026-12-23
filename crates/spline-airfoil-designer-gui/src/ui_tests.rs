@@ -20008,7 +20008,7 @@ fn a_searched_lists_chevron_points_by_the_whole_list() {
 /// 1e-5 at the default settings otherwise, light and dark (`fit-*`); the
 /// same run at the nose with the report's junctions (`leading-edge-*`);
 /// three airfoils each fitted over a sweep of control points, the log in
-/// Chart view (`compare-*`); and that search with Live preview, from the
+/// Chart view (`compare-*`); three airfoils mixed (`mixing-*`); and that search with Live preview, from the
 /// loaded airfoil to the verdict (`video/`). Each shown run is normalized
 /// and aligned to its curve at the end, as the report offers for a
 /// cambered section (whose curve's nose is not quite on (0, 0)), so the
@@ -20106,6 +20106,26 @@ fn readme_media() {
         h.run_steps(6);
         align(&mut h);
         shot(&mut h, &format!("compare-{tag}"));
+    }
+
+    // Mixing: three airfoils, each with its fit, by weight.
+    for (mode, tag) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        let mut h = window(mode);
+        for code in ["0012", "4415", "2412"] {
+            h.state_mut().new_naca_airfoil(code, 81, true);
+            h.run_steps(2);
+        }
+        h.state_mut().fit_airfoils(false);
+        finish(&mut h);
+        let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+        h.state_mut().set_mode(crate::mixing::Mode::Mixing);
+        for key in keys {
+            assert!(h.state_mut().choose_airfoil(key));
+        }
+        assert!(h.state_mut().set_mix_weight(0, 0.2) && h.state_mut().set_mix_locked(0, true) && h.state_mut().set_mix_weight(2, 0.5));
+        h.state_mut().set_mix_locked(0, false);
+        h.run_steps(6);
+        shot(&mut h, &format!("mixing-{tag}"));
     }
 
     // The video's frames: the search with Live preview (Detailed, which

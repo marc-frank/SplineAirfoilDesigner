@@ -29,6 +29,7 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 - **Controlled junction continuity** — joins sections with G0–G3 or C0–C3 continuity, and with G0 where a junction sits on a sharp corner of the data, such as a sharp nose.
 - **Fairness and deviation inspection** — curvature comb, curvature extrema and inflections, and an unrolled deviation and curvature trace linked to the profile and Points table.
 - **Multi-airfoil projects and sweeps** — keeps every fit as a run in a `.splineairfoil` project, runs parameter sweeps and batch fits across airfoils, and compares runs in a filterable table or chart.
+- **Exact mixing of airfoils** — blends the fits of several airfoils by weights on a radar chart into one spline whose control points are their weighted sum; fits joined with C1 to C3 stay so in the mix.
 - **Exact CAD export** — writes B-spline curves (not polylines) to STEP AP214, IGES 5.3 and DXF R2000, per section or merged into one curve.
 - **Desktop, browser and Python** — native app for Windows, macOS and Linux, a zero-install WebAssembly browser version, and the `bspline_varpro` Python module.
 
@@ -52,6 +53,15 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
   <em>Comparing control-point sweeps across three airfoils in the run log's Chart view.</em>
 </p>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/mixing-dark.png">
+  <img alt="Mixing: the weights of three airfoils on a radar chart, and the mix's profile over those of its airfoils with its curvature trace" src="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/mixing-light.png">
+</picture>
+
+<p align="center">
+  <em>Mixing three airfoils by weight: the mix over its sources, and its curvature trace.</em>
+</p>
+
 ## Get it
 
 | Platform | Download |
@@ -64,6 +74,8 @@ Fit airfoil coordinates with smooth B-spline curves using the fewest control poi
 The desktop binaries are unsigned. On Windows, choose **More info → Run anyway** if SmartScreen prompts; on macOS, try to open the app once, then allow it under **System Settings → Privacy & Security → Open Anyway** (on macOS 14 and earlier: **right-click → Open**).
 
 *Upgrading from Airfoil Spline Fitter (≤ 0.2.1):* existing settings carry over automatically, `.msi` and `.deb` packages replace the old installation, and older `.asfproj` files still open directly (new projects save as `.splineairfoil`).
+
+*Upgrading from 0.3:* 0.4 opens the projects of earlier versions and saves them in a new format, which 0.3 cannot open. Keep a copy of a project you still need in 0.3.
 
 ## Python
 

@@ -14,6 +14,7 @@ that asks nothing more of the user.
 | `fit-light.png`, `fit-dark.png` | NACA 2412, 81 points a side, after a tolerance search of 1e-5 (the default settings otherwise; the airfoil's own 1e-6 is missed by a little at 2 x 44 control points): the curve, the curvature comb, the deviation trace and the report's verdict |
 | `leading-edge-light.png`, `leading-edge-dark.png` | The same run zoomed to the nose, the report's junctions open |
 | `compare-dark.png`, `compare-light.png` | NACA 0012, 4415 and 2412, each fitted over a sweep of control points, the log in Chart view, 2412's fit of 2 x 12 shown |
+| `mixing-light.png`, `mixing-dark.png` | Mixing: NACA 0012, 4415 and 2412, each fitted with the default settings, mixed by weights of 0.2, 0.3 and 0.5 |
 | `video/` (not committed) | The frames of the fit video: the same search with Live preview (Detailed), a frame every 40 ms of the fit as the window shows it, the report column folded while it runs (its clock would count the time spent saving frames), then the result |
 
 ## Making them again
