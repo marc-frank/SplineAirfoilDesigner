@@ -67,6 +67,17 @@ pub(crate) fn sheet_tabs(trace_tab: bool, folded: bool) -> Vec<usize> {
     if tabs.len() > 1 { tabs } else { vec![] }
 }
 
+/// How many times the tolerance a deviation is, in the worst point's
+/// callout: two figures, more where they would read 1 and the ratio is
+/// not, and whole numbers from 10 on.
+pub(crate) fn times_words(ratio: f64) -> String {
+    if ratio >= 10.0 {
+        return format!("{ratio:.0}");
+    }
+    let mut figures = (2..=17).map(|n| number(ratio, &format!(".{n}g")));
+    figures.find(|text| text != "1" || ratio == 1.0).unwrap_or_else(|| number(ratio, ".2g"))
+}
+
 fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
     tabs.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect()
 }
@@ -1053,9 +1064,7 @@ impl App {
             let md = number(report.max_deviation, ".2e");
             let callout = match tolerance {
                 Some(t) => {
-                    // Two figures, and whole numbers from 10 on.
-                    let ratio = report.max_deviation / t;
-                    let times = if ratio < 10.0 { number(ratio, ".2g") } else { format!("{ratio:.0}") };
+                    let times = times_words(report.max_deviation / t);
                     i18n::tf("window-callout-times", &[("deviation", md.into()), ("times", times.into())])
                 }
                 None => i18n::tf("window-callout", &[("deviation", md.into())]),
