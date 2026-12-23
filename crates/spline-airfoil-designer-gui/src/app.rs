@@ -1258,12 +1258,9 @@ impl App {
         (line, true)
     }
 
-    /// The drop overlay while files are dragged over the window: a 2-point
-    /// inset frame round the body (ink; pencil while a fit runs, when a
-    /// drop opens nothing) and one line centred on the sheet, on a level-1
-    /// box so the plots under it do not cross it. What it says is worked out
-    /// once for the files dragged, and again when a fit starts or ends.
-    fn drop_overlay(&mut self, ctx: &egui::Context) {
+    /// Works out what the drop overlay says of the files dragged over the
+    /// window: once for the files, and again when a fit starts or ends.
+    fn say_drop(&mut self, ctx: &egui::Context) {
         if self.modal_open() {
             self.drop_said = None;
             return;
@@ -1275,13 +1272,24 @@ impl App {
             let (line, opens) = (!files.is_empty()).then(|| self.drop_line(&files))?;
             Some(DropSaid { files, fitting, line, opens })
         });
+    }
+
+    /// The drop overlay while files are dragged over the window: a 2-point
+    /// inset frame round the body (ink; pencil while a fit runs, when a
+    /// drop opens nothing) and one line centred on the profile, else on the
+    /// sheet, on a level-1 box so the plots under it do not cross it. The
+    /// empty window's invitation says the line itself, in place of its own.
+    fn drop_overlay(&self, ctx: &egui::Context) {
         let Some(said) = &self.drop_said else { return };
         let p = &self.palette;
         let (line, color) = (said.line.clone(), if said.opens { p.ink } else { p.pencil });
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay")));
         let body = self.regions.body;
         painter.rect_stroke(body, 0.0, egui::Stroke::new(2.0, color), egui::StrokeKind::Inside);
-        let sheet = if self.regions.sheet.is_positive() { self.regions.sheet } else { body };
+        if self.regions.drop_said {
+            return;
+        }
+        let sheet = [self.regions.profile, self.regions.sheet].into_iter().find(|r| r.is_positive()).unwrap_or(body);
         let font = egui::FontId::proportional(typeface::BASE);
         let galley = painter.layout(line, font, p.ink, (sheet.width() - 4.0 * size::INSET).max(size::NOTICE_MIN_WIDTH));
         let pad = egui::vec2(2.0 * size::CONTROL_GAP, size::CONTROL_GAP);
@@ -1842,6 +1850,7 @@ impl eframe::App for App {
         if mixing {
             self.begin_mix_frame();
         }
+        self.say_drop(&ctx);
         let sidebar = crate::perf::span("sidebar");
         match (self.sidebar_visible, mixing) {
             (true, false) => self.sidebar(ui),

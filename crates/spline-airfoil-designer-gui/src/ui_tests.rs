@@ -17938,6 +17938,45 @@ fn a_drop_says_what_it_does() {
     finish(&mut h);
 }
 
+/// While files are dragged over the window, what a drop would do is said in
+/// the middle of the profile, clear of the report column; in the empty
+/// window in place of the invitation's own line, which it stands on, so
+/// that no button is covered. Review finding 339.
+#[test]
+fn the_drop_line_covers_no_button_and_stands_on_the_profile() {
+    let drag = |h: &mut Harness<'static, App>, files: &[&str]| {
+        h.input_mut().hovered_files = files.iter().map(|n| egui::HoveredFile { path: Some(std::path::PathBuf::from(n)), ..Default::default() }).collect();
+        h.run_steps(2);
+    };
+    let at = |h: &Harness<'static, App>, text: &str| painted_text_shapes(h).filter(|t| t.galley.text() == text).map(crate::test_support::text_rect).collect::<Vec<_>>();
+    let invited = "Or drop .dat files, a folder or a .splineairfoil file here.";
+    let mut h = harness();
+    let recent = tempfile::tempdir().unwrap();
+    h.state_mut().store.add_recents([recent.path().join("e387.dat").as_path()]);
+    h.run_steps(3);
+    let (before, below) = (at(&h, invited)[0], at(&h, "e387.dat")[0]);
+    for files in [&["C:/a/e205.dat"][..], &["C:/a/e205.dat", "C:/a/notes.txt", "C:/a/b.splineairfoil"], &["C:/a/notes.txt"]] {
+        drag(&mut h, files);
+        let line = h.state().drop_said.as_ref().expect("the files are dragged").line.clone();
+        let said = at(&h, &line);
+        assert_eq!(said.len(), 1, "{line:?}");
+        assert!((said[0].top() - before.top()).abs() <= 1.0, "{line:?} at {:?}, the invitation's at {before:?}", said[0]);
+        assert!(at(&h, invited).is_empty(), "in place of the invitation's own");
+        assert_eq!(at(&h, "e387.dat")[0], below, "the recent files stay where they are");
+        shot(&mut h, "drop_overlay_empty_window");
+    }
+    drag(&mut h, &[]);
+    assert_eq!(at(&h, invited), [before]);
+    // With an airfoil open: in the middle of the profile.
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    drag(&mut h, &["C:/a/e205.dat"]);
+    let regions = h.state().regions;
+    assert!(regions.report.is_some());
+    let said = at(&h, "Drop to open e205.dat")[0];
+    assert!((said.center() - regions.profile.center()).length() <= 1.0, "{said:?} in {:?}", regions.profile);
+}
+
 /// Looking whether the log's rows, or the list of the mixes, are still
 /// those of the filters copies nothing: a condition such as <2e-06 on a
 /// library's deviations rules out thousands of values, and both views look
