@@ -554,9 +554,10 @@ enum Grab {
     /// first moves picks one of them.
     Pending { candidates: Vec<Target>, origin: egui::Pos2 },
     /// Pressed on spoke `i`'s track, off its handle, as the press took the
-    /// keys from a field: the handle goes to the pointer in the next pass,
-    /// once the field has taken what was typed into it.
-    Jump(usize),
+    /// keys from a field, or tapped there (the place of the tap, of which
+    /// the next pass has no pointer): the handle goes to the pointer in the
+    /// next pass, once the field has taken what was typed into it.
+    Jump(usize, Option<egui::Pos2>),
 }
 
 impl Grab {
@@ -566,7 +567,7 @@ impl Grab {
     fn kept(self, moves: impl Fn(&Target) -> bool) -> Option<Grab> {
         match self {
             Grab::Held(target, ..) if !moves(&target) => None,
-            Grab::Jump(i) if !moves(&Target::Vertex(i)) => None,
+            Grab::Jump(i, _) if !moves(&Target::Vertex(i)) => None,
             Grab::Pending { candidates, origin } => {
                 let candidates: Vec<Target> = candidates.into_iter().filter(|t| moves(t)).collect();
                 (!candidates.is_empty()).then_some(Grab::Pending { candidates, origin })
@@ -854,17 +855,31 @@ impl RadarChart<'_> {
             let near = (0..n).filter(|&i| among(&Target::Vertex(i))).map(|i| (i, disc.off_spoke(i, pos))).filter(|&(_, d)| d <= reach / 2.0);
             near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
         };
+        // A press and its release in one frame are no drag to the toolkit: a
+        // tap, taken here as a drag that starts and stops at once, where it
+        // was let go (the pointer may have moved on in a long frame).
+        let released = |i: &egui::InputState| {
+            i.events.iter().rev().find_map(|e| match *e {
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(pos),
+                _ => None,
+            })
+        };
+        let mut tap = ui.input(|i| released(i).filter(|_| i.pointer.primary_pressed() && !i.pointer.primary_down()));
+        tap = tap.filter(|_| chart.hovered() && !chart.dragged() && !chart.drag_stopped());
+        let tapped = tap.is_some();
         let mut jumped = false;
         // A press on a track held back a pass (below) takes its handle now,
         // while the press lasts or as it ends.
-        if let Some(Grab::Jump(i)) = grab {
-            jumped = chart.dragged() || chart.drag_stopped();
+        if let Some(Grab::Jump(i, at)) = grab {
+            tap = tap.or(at);
+            jumped = chart.dragged() || chart.drag_stopped() || at.is_some();
             grab = Some(Grab::Held(Target::Vertex(i), egui::Vec2::ZERO, None));
         }
+        let pointer = chart.interact_pointer_pos().or(tap);
         let mut took = false;
         // Only the primary button takes a handle: another moves nothing.
-        if chart.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(pos) = chart.interact_pointer_pos() {
+        if chart.drag_started_by(egui::PointerButton::Primary) || tapped {
+            if let Some(pos) = pointer {
                 let hits = handles_at(weights, pos, &still);
                 grab = match hits.as_slice() {
                     [] => track_at(pos, &still).map(|i| {
@@ -891,13 +906,15 @@ impl RadarChart<'_> {
                     None => false,
                 });
             }
-            if let (true, Some(Grab::Held(Target::Vertex(i), ..))) = (took && jumped, &grab) {
-                grab = Some(Grab::Jump(*i));
+            // (By the pass of a tap, a click, the field may have given up the
+            // keys already: a tap on a track always waits.)
+            if let (true, Some(Grab::Held(Target::Vertex(i), ..))) = ((took || tapped) && jumped, &grab) {
+                grab = Some(Grab::Jump(*i, tap));
                 jumped = false;
                 ui.ctx().request_repaint();
             }
         }
-        if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
+        if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab.clone(), pointer) {
             let moved = pos - origin;
             if moved.length() >= size::CONTROL_GAP {
                 let way = moved.normalized();
@@ -922,7 +939,7 @@ impl RadarChart<'_> {
                 grab = Some(Grab::Held(target, at - origin, None));
             }
         }
-        if let (Some(Grab::Held(target, offset, from)), Some(pos)) = (grab.as_mut(), chart.interact_pointer_pos()) {
+        if let (Some(Grab::Held(target, offset, from)), Some(pos)) = (grab.as_mut(), pointer) {
             // (Not in the pass the chart took the keys: the handle follows
             // the pointer from the next pass on.)
             if !took && (jumped || (chart.dragged() && chart.drag_delta() != egui::Vec2::ZERO)) {
@@ -946,12 +963,14 @@ impl RadarChart<'_> {
         }
         let taken = match &grab {
             Some(Grab::Held(target, ..)) => Some(*target),
-            Some(Grab::Jump(i)) => Some(Target::Vertex(*i)),
+            Some(Grab::Jump(i, _)) => Some(Target::Vertex(*i)),
             _ => None,
         };
-        // Let go (or a drag the chart no longer sees): nothing is held.
-        out.drag_stopped = chart.drag_stopped() && grab.is_some();
-        if !chart.dragged() {
+        // Let go (or a drag the chart no longer sees): nothing is held, but
+        // a tap held back a pass, which ends in the next.
+        let waits = matches!(grab, Some(Grab::Jump(_, Some(_))));
+        out.drag_stopped = (chart.drag_stopped() || tap.is_some()) && grab.is_some() && !waits;
+        if !chart.dragged() && !waits {
             grab = None;
         }
         out.dragging = grab.is_some();
@@ -2169,6 +2188,50 @@ mod tests {
         drag(&mut h, tip + egui::vec2(-12.0, 0.0), egui::vec2(-6.0, 0.0));
         assert!(h.state().weights[3] > moved[3], "{:?}", h.state().weights);
         assert_weights(&h.state().weights);
+    }
+
+    /// A press and a release that come in one frame on a spoke's track take
+    /// its handle there in the next, as one drag that starts and stops; on a
+    /// handle, on a locked spoke, off the spokes and with another button
+    /// they move nothing (review finding 167).
+    #[test]
+    fn a_tap_within_a_frame_takes_the_handle() {
+        let mut h = harness(mix(vec![0.4, 0.3, 0.2, 0.1], vec![false, false, true, false], false), [480.0, 400.0]);
+        h.run_steps(2);
+        // (The pointer moves on in the same frame.)
+        let tap = |h: &mut Harness<'static, Mix>, pos: egui::Pos2, button| {
+            forget(h);
+            let press = |pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+            let on = egui::Event::PointerMoved(pos + egui::vec2(-15.0, 5.0));
+            h.input_mut().events.extend([egui::Event::PointerMoved(pos), press(true), press(false), on]);
+            h.step();
+            let m = h.state();
+            (m.changed, m.started, m.dragging, m.stopped)
+        };
+        let before = h.state().weights.clone();
+        let (handle_at, centre) = (handle(&h, "Weight of Clark Y"), handle(&h, "Centre of the mix"));
+        let track = handle_at + egui::vec2(-40.0, 0.0);
+        use egui::PointerButton::{Primary, Secondary};
+        assert_eq!(tap(&mut h, track, Secondary), (false, false, false, false));
+        assert_eq!(tap(&mut h, track + egui::vec2(0.0, 60.0), Primary), (false, false, false, false), "off the spokes");
+        let locked = handle(&h, "Weight of E387") + egui::vec2(0.0, 40.0);
+        assert_eq!(tap(&mut h, locked, Primary), (false, false, false, false), "a locked spoke");
+        assert_eq!(h.state().weights, before);
+        assert!((handle_at - centre).length() > size::RADAR_HIT);
+        assert_eq!(tap(&mut h, track, Primary), (false, true, true, false));
+        forget(&mut h);
+        h.step();
+        let m = h.state();
+        assert_eq!((m.changed, m.started, m.stopped), (true, false, true));
+        let after = h.state().weights.clone();
+        assert!(after[3] > before[3] && after[2] == before[2], "{before:?} to {after:?}");
+        assert_weights(&after);
+        h.run_steps(2);
+        assert!((handle(&h, "Weight of Clark Y") - track).length() < 1.0, "the handle is where the tap was");
+        assert!(h.get_by_label("Weight of Clark Y").is_focused(), "and has the keys");
+        // On the handle: taken and let go where it is.
+        assert_eq!(tap(&mut h, track, Primary), (false, true, false, true));
+        assert_eq!(h.state().weights, after);
     }
 
     /// The centre handle of four airfoils, dragged up to one, to another
