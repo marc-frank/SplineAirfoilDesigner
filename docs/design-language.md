@@ -749,7 +749,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   While a fit runs, Fit spline's place holds the
   busy button (`widgets::busy_button`): Cancel on a raised track with how
   far the job is at its right ("12 evaluations", "searching, fit 4",
-  "5 of 23"; a sweep or the fits of several airfoils fill the track with
+  "fit 5 of 23"; a sweep or the fits of several airfoils fill the track with
   ink as their fits end), "Cancelling..." once cancelled; its tooltip
   names what it stops ("Stop fitting the airfoils (Esc)"). Esc cancels
   too. A single fit stops at once; a job of several fits (a sweep, the

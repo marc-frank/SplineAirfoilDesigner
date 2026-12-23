@@ -1095,6 +1095,20 @@ pub(crate) fn naca_airfoils(codes: &[&str]) -> (Harness<'static, App>, Vec<splin
     (h, ids)
 }
 
+/// The question before a job of several fits is cancelled counts what is
+/// finished, and its verb is of that number, in both languages.
+#[test]
+fn the_cancel_questions_verb_is_of_the_finished_number() {
+    use crate::i18n::{count, tf, with_locale, Locale};
+    let said = |id: &'static str, done: usize| tf(id, &[("done", count(done)), ("count", count(36))]).split_once(". ").unwrap().0.to_string();
+    let runs = |done| said("fitting-cancel-sweep-question", done);
+    assert_eq!([runs(0), runs(1), runs(2)], ["0 of 36 runs are fitted", "1 of 36 runs is fitted", "2 of 36 runs are fitted"]);
+    assert_eq!(said("fitting-cancel-airfoil-runs-question", 1), "1 of 36 runs is fitted");
+    assert_eq!(said("fitting-cancel-airfoils-question", 1), "1 of 36 airfoils is fitted");
+    let german = with_locale(Locale::De, || [said("fitting-cancel-airfoils-question", 1), said("fitting-cancel-airfoils-question", 2)]);
+    assert_eq!(german, ["1 von 36 Profilen ist angepasst", "2 von 36 Profilen sind angepasst"]);
+}
+
 /// Fitting several airfoils asks before Cancel ends it ("Cancel
 /// fitting", counting the airfoils), and goes on while it asks; when it
 /// ends meanwhile, the question closes. Cancel fitting ends it, the runs
@@ -1173,6 +1187,9 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
     let progress = h.state().running.as_ref().map(|r| r.progress());
     assert!(matches!(progress, Some(crate::fitting::Progress::Steps { of: 36, .. })), "{progress:?}");
     assert!(h.state().running.as_ref().unwrap().doing().starts_with("Fitting naca0012, the 1st of 3 airfoils: 10 control points."), "{}", h.state().running.as_ref().unwrap().doing());
+    // The busy button says which fit runs; the question how many are done.
+    let Some(crate::fitting::Progress::Steps { done, .. }) = progress else { unreachable!() };
+    assert!(painted_texts(&h).contains(&format!("fit {} of 36", done + 1)), "{progress:?}");
     h.state_mut().on_cancel();
     h.run_steps(2);
     if h.state().fitting() {
@@ -7747,7 +7764,7 @@ fn fitting_the_one_selected_airfoil_counts_it_in_the_singular() {
     assert_eq!(h.state().fit_selected_label(), "Fit the 1 &selected airfoil");
     h.state_mut().fit_airfoils(true);
     let question = h.state().running.as_ref().and_then(|r| r.cancel_question()).map(|(_, text)| text);
-    assert_eq!(question.as_deref(), Some("0 of 1 airfoil is fitted. Cancelling stops the others; the runs fitted so far are kept."));
+    assert_eq!(question.as_deref(), Some("0 of 1 airfoil are fitted. Cancelling stops the others; the runs fitted so far are kept."));
     finish(&mut h);
     // With a sweep it keeps running long enough to read the Fit area.
     {
