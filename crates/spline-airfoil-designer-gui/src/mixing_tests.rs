@@ -470,6 +470,8 @@ fn two_airfoils_are_a_mix_in_the_project() {
     let run = app.projects.run(number).unwrap();
     assert_eq!(run.sources().map(<[_]>::len), Some(3));
     let blended = spline_airfoil_designer::mixing::blend_name(&["naca2412", "naca0012", "naca4415"], &app.mix_weights().iter().map(|m| m.2).collect::<Vec<_>>());
+    // The status line names it as it is called now (review finding 666).
+    assert_eq!(h.state().status, format!("Updated mix {number}, {blended}"));
     assert_eq!((name_of(&h, number), h.state().mix_name()), (blended.clone(), blended), "its name follows");
     // The mix's airfoil is one more of the group, but not to mix itself.
     assert_eq!(h.state().mix_groups()[0].1, 4);

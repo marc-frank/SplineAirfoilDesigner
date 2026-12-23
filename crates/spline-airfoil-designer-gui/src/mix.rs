@@ -1097,7 +1097,14 @@ impl Mix {
         self.quietly();
         let kind = self.store(work, &Changed::Mix);
         self.step_taken();
-        if let (Some(StoreKind::Updated), Some(entry)) = (kind, self.entry) {
+        if kind == Some(StoreKind::Updated) {
+            self.say_updated(work);
+        }
+    }
+
+    /// Says that the entry was updated, under which name.
+    fn say_updated(&self, work: &mut Work) {
+        if let Some(entry) = self.entry {
             let name = work.projects.airfoil_name(entry.airfoil).to_string();
             work.say(i18n::tf("mixing-status-updated", &[("name", name.into()), ("run", entry.run.into())]));
         }
@@ -1387,7 +1394,13 @@ impl Mix {
     /// is another than the history's last step.
     pub fn store_changed(&mut self, work: &mut Work, changed: Changed) {
         if self.snapshot() != *self.history.current() {
-            self.store(work, &changed);
+            let name = |mix: &Self, work: &Work| mix.entry.map(|e| work.projects.airfoil_name(e.airfoil).to_string());
+            let before = name(self, work);
+            // The name follows what is mixed: stored over an entry of
+            // another name, the status line says which the mix is now.
+            if self.store(work, &changed) == Some(StoreKind::Updated) && name(self, work) != before {
+                self.say_updated(work);
+            }
             self.last = Some((self.last.as_ref().map_or(1, |(n, _)| n + 1), changed));
         }
     }
