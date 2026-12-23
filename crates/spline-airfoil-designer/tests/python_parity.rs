@@ -1,9 +1,8 @@
 //! Outputs of the Python implementation (frozen in `fixtures/`) reproduced:
-//! the airfoil reader on fuzzed files, and the CAD, spline and airfoil
-//! files byte for byte (timestamps aside).
+//! the airfoil reader on fuzzed files, and the spline and airfoil files
+//! byte for byte. (The library's tests compare the CAD files.)
 
 use serde_json::Value;
-use spline_airfoil_designer::bspline_varpro::export::{merge_curves, to_dxf, to_iges, to_step, Units};
 use spline_airfoil_designer::geometry::Chord;
 use spline_airfoil_designer::io::{airfoil_data_text, parse_airfoil_text, spline_data_text, LoadFrame, Mistake, SplineFile};
 use spline_airfoil_designer::{BSpline, Vec2};
@@ -154,41 +153,9 @@ fn close(a: &[Vec2], b: &[Vec2]) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).norm() <= 1e-12 * (1.0 + b.norm()))
 }
 
-fn exports() -> Value {
-    serde_json::from_str(include_str!("fixtures/exports.json")).unwrap()
-}
-
-fn without_stamps(text: &str) -> String {
-    let re = regex::Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d|\d{8}\.\d{6}").unwrap();
-    re.replace_all(text, "STAMP").into_owned()
-}
-
-#[test]
-fn cad_files_match_python() {
-    let data = exports();
-    let curves: Vec<BSpline> = data["curves"].as_array().unwrap().iter().map(curve).collect();
-    for (name, units) in [("mm", Units::Millimetre), ("m", Units::Metre), ("inch", Units::Inch)] {
-        let step = without_stamps(&to_step(&curves, "NACA 2412 é", 1.5, units).unwrap());
-        assert_eq!(step, data[format!("step_{name}")].as_str().unwrap(), "STEP {name}");
-        let iges = without_stamps(&to_iges(&curves, "NACA 2412 é", 1.5, units).unwrap());
-        assert_eq!(iges, data[format!("iges_{name}")].as_str().unwrap(), "IGES {name}");
-        let dxf = to_dxf(&curves, 1.5, "Profil Ä", units).unwrap();
-        assert_eq!(dxf, data[format!("dxf_{name}")].as_str().unwrap(), "DXF {name}");
-    }
-    let merged = merge_curves(&curves).unwrap();
-    let expected = curve(&data["merged"]);
-    assert_eq!(merged.knots.len(), expected.knots.len());
-    for (a, b) in merged.knots.iter().zip(&expected.knots) {
-        assert!((a - b).abs() < 1e-12);
-    }
-    for (a, b) in merged.control_points.iter().zip(&expected.control_points) {
-        assert!((a - b).norm() < 1e-9);
-    }
-}
-
 #[test]
 fn spline_and_airfoil_files_match_python() {
-    let data = exports();
+    let data: Value = serde_json::from_str(include_str!("fixtures/exports.json")).unwrap();
     let curves: Vec<BSpline> = data["curves"].as_array().unwrap().iter().map(curve).collect();
     let spline = SplineFile {
         name: "#NACA 2412".into(),
