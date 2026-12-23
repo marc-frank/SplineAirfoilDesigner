@@ -2043,7 +2043,11 @@ Every dialog is built from one kit:
 
 The wording of every text is that of the message catalogs
 (`crates/*/locales/en/*.ftl`); a text quoted in this document says which one
-is meant.
+is meant. `i18n::text_problems` holds the rules on sentence case,
+abbreviations, colons, emoji and bullets as far as a test can read them;
+the tests of the catalogs (`i18n::copy_rule_problems`) apply it to every
+message in both languages, and `tests/design_language.rs` to the texts in the
+sources.
 
 - **Sentence case** everywhere ("Fit spline", "Optimization runs"); only
   the product name, SplineAirfoilDesigner, keeps its capitals and is one

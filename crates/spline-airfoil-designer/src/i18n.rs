@@ -494,13 +494,69 @@ pub fn parse_errors(source: &str) -> Vec<String> {
     }
 }
 
-/// The copy rules every message of both languages obeys (Logbook):
-/// spelled out, no bullets or middle dots, no emoji, and no line break in
-/// mid-sentence, as it stays on screen beside the lines the tooltip wraps;
+/// The copy rules every whole text of the window obeys, whatever its
+/// language and wherever it is written (Logbook): spelled out, no colon at
+/// its end, several words not all in capitals, no bullets or middle dots, no
+/// emoji. What `text` breaks; for the tests of the catalogs and the sources.
+pub fn text_problems(text: &str) -> Vec<&'static str> {
+    let abbreviation = |word: &str| ["pts", "num", "cfg", "opt", "pkt"].iter().any(|a| word.eq_ignore_ascii_case(a));
+    let capitals = || text.chars().filter(|c| c.is_alphabetic()).count() >= 4 && !text.chars().any(char::is_lowercase);
+    [
+        (text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(abbreviation), "abbreviation"),
+        (text.trim_end().ends_with(':'), "trailing colon"),
+        (text.trim().contains(char::is_whitespace) && capitals(), "capitals"),
+        (text.contains(['·', '•']), "bullet or middle dot"),
+        (text.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)), "emoji"),
+    ]
+    .into_iter()
+    .filter_map(|(broken, problem)| broken.then_some(problem))
+    .collect()
+}
+
+/// The texts of a message's `pattern`, each choice of a select one of its
+/// own; `…` stands for a value, and for what follows a choice (`followed`).
+fn texts_of(pattern: &fluent_syntax::ast::Pattern<&str>, followed: bool) -> Vec<String> {
+    use fluent_syntax::ast::{Expression, PatternElement};
+    let (mut whole, mut choices) = (String::new(), Vec::new());
+    for (k, element) in pattern.elements.iter().enumerate() {
+        match element {
+            PatternElement::TextElement { value } => whole.push_str(value),
+            PatternElement::Placeable { expression } => {
+                whole.push('…');
+                if let Expression::Select { variants, .. } = expression {
+                    let followed = followed || k + 1 < pattern.elements.len();
+                    choices.extend(variants.iter().flat_map(|v| texts_of(&v.value, followed)));
+                }
+            }
+        }
+    }
+    if followed {
+        whole.push('…');
+    }
+    choices.push(whole);
+    choices
+}
+
+/// The copy rules every message of both languages obeys (Logbook): those of
+/// [`text_problems`], and no line break in mid-sentence, as it stays on
+/// screen beside the lines the tooltip wraps;
 /// English is spelled as in America; German addresses nobody and quotes
-/// with „…“. The problems of one `.ftl` source, each as `line: problem: text`.
+/// with „…“. The problems of one `.ftl` source, each as `id: problem: text`
+/// or `line: problem: text`.
 pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
+    use fluent_syntax::ast::Entry;
     let mut problems = Vec::new();
+    let resource = fluent_syntax::parser::parse(source).unwrap_or_else(|(resource, _)| resource);
+    for entry in &resource.body {
+        let (id, value) = match entry {
+            Entry::Message(m) => (m.id.name, m.value.as_ref()),
+            Entry::Term(t) => (t.id.name, Some(&t.value)),
+            _ => continue,
+        };
+        for text in value.iter().flat_map(|value| texts_of(value, false)) {
+            problems.extend(text_problems(&text).into_iter().map(|what| format!("{id}: {what}: {text}")));
+        }
+    }
     // The braces open before a line, and the text of the message's line
     // before it, empty within braces.
     let (mut depth, mut above) = (0, "");
@@ -520,15 +576,6 @@ pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
         }
         depth += value.matches('{').count() as i32 - value.matches('}').count() as i32;
         above = if depth == 0 { value } else { "" };
-        if value.contains(" pts") || value.contains("Ctrl pts") || value.contains("Pkt.") {
-            problem("abbreviation");
-        }
-        if value.contains('·') || value.contains('•') {
-            problem("bullet or middle dot");
-        }
-        if value.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)) {
-            problem("emoji");
-        }
         // A coordinate pair ("(0, 0)") and a German number and its percent
         // sign stay on one line; the library's errors read in English as the
         // library writes them.
@@ -717,6 +764,27 @@ mod tests {
         assert_eq!(none, "no file");
         assert_eq!(one, "1 file");
         assert_eq!(many, "1,600 files");
+    }
+
+    /// A message breaks the rules on whole texts in each of its choices, not
+    /// at a line break or before a value. Review finding 761.
+    #[test]
+    fn a_message_obeys_the_rules_on_whole_texts() {
+        let of = |value: &str| copy_rule_problems(Locale::De, &format!("a-b = {value}\n"));
+        for (value, problem) in [
+            ("Ziel:", "a-b: trailing colon: Ziel:"),
+            ("{ $n ->\n    [one] Ziel:\n   *[other] Ziele\n}", "a-b: trailing colon: Ziel:"),
+            ("Lauf { $n }:", "a-b: trailing colon: Lauf …:"),
+            ("ALLE LÄUFE { $n }", "a-b: capitals: ALLE LÄUFE …"),
+            ("12 Pkt. je Seite", "a-b: abbreviation: 12 Pkt. je Seite"),
+            ("eins • zwei", "a-b: bullet or middle dot: eins • zwei"),
+            ("\u{1F600}", "a-b: emoji: \u{1F600}"),
+        ] {
+            assert_eq!(of(value), [problem]);
+        }
+        for value in ["\n    Die Übergänge:\n    G0 bis G3", "Fehler: { $why }", "{ $n ->\n    [one] Lauf:\n   *[other] Läufe:\n} { $why }", "NACA"] {
+            assert_eq!(of(value), [""; 0], "{value}");
+        }
     }
 
     /// English texts are in American spelling. Review finding 645.
