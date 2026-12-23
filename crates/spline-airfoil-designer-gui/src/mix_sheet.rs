@@ -13,9 +13,11 @@ use crate::app::App;
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix::{Mix, Shape};
+use crate::plots::ProfileFacts;
 use crate::radar::{RadarChart, RadarTexts};
 use crate::sheet::Regions;
 use crate::theme::{size, typeface, Palette};
+use crate::trace::{State, TraceFacts};
 use crate::widgets::{self, Tip};
 
 /// The measures of a mix and of a fit: the max thickness, where it is, the
@@ -71,108 +73,65 @@ impl App {
         self.change_mix(Mix::store_draft);
     }
 
-    /// The body in Mixing, split as Fitting's: the mix's sheet over the
-    /// list of the mixes, past the rule the two views share (the
-    /// list hidden with the log, Ctrl+Shift+E). The fitting body's
-    /// per-frame resets happen here too (its readouts and the log's row
-    /// under the pointer are not on screen).
+    /// The body in Mixing, as Fitting's ([`App::view_body`]): the mix's
+    /// sheet over the list of the mixes. What the fitting body resets each
+    /// frame is reset here too (its readouts and the log's row under the
+    /// pointer are not on screen).
     pub fn mix_body(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
-            let body = ui.max_rect();
-            let window = ui.ctx().content_rect().width();
-            let mut regions = Regions { body, ..Default::default() };
-            self.convergence_seen = None;
-            self.explorer.grid.hovered_row = None;
-            self.explorer.follow.frame_done(false);
-            self.explorer.points_rect = Rect::NOTHING;
-            self.explorer.points_have_keys = false;
-            self.probe.settle();
-            let probed = (self.mix_view.probe.pinned(), self.mix_view.probe.hover);
-            let column_add = self.mix_view.add_button.take();
-            let sheet = self.split_body(ui, body, &mut regions, |app, ui, rect| app.mixes_table(ui, rect));
-            let invitation_add = self.mix_sheet(ui, sheet, &mut regions);
+        self.explorer.follow.frame_done(false);
+        self.explorer.points_rect = Rect::NOTHING;
+        self.explorer.points_have_keys = false;
+        self.probe.settle();
+        // (No table of points to select a chosen one in.)
+        self.view_body(ui, Self::mixes_table, |app, ui, rect, regions| {
+            let column_add = app.mix_view.add_button.take();
+            let invitation_add = app.mix_sheet(ui, rect, regions);
             // One Add airfoil list, under the button that opened it (the
             // invitation's, or the column's once an airfoil is chosen).
             if invitation_add.as_ref().is_some_and(|b| b.clicked()) {
-                self.mix_view.add_from_invitation = true;
+                app.mix_view.add_from_invitation = true;
             } else if column_add.as_ref().is_some_and(|b| b.clicked()) {
-                self.mix_view.add_from_invitation = false;
+                app.mix_view.add_from_invitation = false;
             }
             // Neither on screen (the invitation gone with the first airfoil
             // chosen, the column hidden): where the list was, while open.
-            let button = if self.mix_view.add_from_invitation { invitation_add.or(column_add) } else { column_add.or(invitation_add) };
-            self.add_list(ui, button.as_ref());
-            // Where the body is, for what reads it in either mode (the drop
-            // overlay, View > Report column): the report column would fit
-            // as it would in Fitting.
-            regions.column_fits = self.report_column_width(regions.sheet.width(), window).is_some();
-            self.regions = regions;
-            self.mix_view.probe.settle();
-            // A pin keeps its place along the outline also with no trace open.
-            if self.mix_view.probe.pinned().is_some() && regions.trace.is_none() && self.mix_view.plot.has_data() {
-                self.mix_view.trace.measure(ui, &mut self.mix_view.plot, &mut self.mix_view.probe, false, false);
-            }
-            if !self.mix_view.plot.has_data() {
-                self.mix_view.probe.pin = None;
-            }
-            // (No table of points to select a chosen one in.)
-            let chosen = self.mix_view.probe.take_selection().is_some();
-            if chosen || probed != (self.mix_view.probe.pinned(), self.mix_view.probe.hover) {
-                ui.ctx().request_repaint();
-            }
-            if self.mix_view.hover_now != self.mix_view.hovered {
-                self.mix_view.hovered = self.mix_view.hover_now;
-                ui.ctx().request_repaint();
-            }
+            let button = if app.mix_view.add_from_invitation { invitation_add.or(column_add) } else { column_add.or(invitation_add) };
+            app.add_list(ui, button.as_ref());
         });
+        if self.mix_view.hover_now != self.mix_view.hovered {
+            self.mix_view.hovered = self.mix_view.hover_now;
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The sheet: the title row, then the profile of the mix over the
     /// legend strip and the trace (a tab where it does not fit), as
     /// Fitting's, or the invitation while nothing is chosen (its Add
-    /// airfoil button, which opens the list).
+    /// airfoil button, which opens the list). The mix is the profile's
+    /// curve, the fits mixed lie under it, the one lit (its row or spoke
+    /// under the pointer, or its own line) in ink.
     fn mix_sheet(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions) -> Option<egui::Response> {
-        let p = self.palette.clone();
         regions.sheet = rect;
-        let title = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
-        regions.title = title;
+        // The report column would fit as it would in Fitting, for what asks
+        // in either mode (View > Report column).
+        regions.column_fits = self.report_column_width(rect.width(), ui.ctx().content_rect().width()).is_some();
         let empty = self.mix.chosen.is_empty() && self.mix.missing.is_empty();
-        let (channels, sized) = if empty { (vec![], 0) } else { self.sheet_trace(rect.height(), regions) };
-        self.mix_title_row(ui, title, regions.trace_tab);
-        ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-        let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
+        let channels = if empty { (vec![], 0) } else { self.sheet_trace(rect.height(), regions) };
         // Also where it is not drawn: of an empty mix the plot holds nothing.
         self.plot_mix();
-        let folded = below.height() < 1.0;
-        if folded || empty {
-            // Nothing drawn that F6 could give the keys to.
+        let trace_tab = regions.trace_tab;
+        let below = self.sheet_title(ui, rect, regions, |app, ui, title| app.mix_title_row(ui, title, trace_tab))?;
+        if empty {
             self.mix_view.plot.not_drawn();
             self.mix_view.trace.hide();
-            if folded {
-                return None;
-            }
             regions.profile = below;
             return Some(self.mix_invitation(ui, below));
         }
         let active = self.mix_active();
         self.mix_view.plot.compared_ink = self.mix_view.hovered.and_then(|key| active.iter().position(|&(i, _)| self.mix.chosen[i].airfoil == key));
-        let facts = crate::trace::TraceFacts { state: crate::trace::State::Fitted, of_mix: true, junctions: self.mix_junctions(), live: self.mix.dragging, ..Default::default() };
-        if self.sheet_tab == crate::sheet::TAB_TRACE {
-            self.trace_tab(ui, below, facts, regions);
-            // The quantity chosen there is the comb's, Fitting's too.
-            self.main_plot.take_display(&self.mix_view.plot);
-            return None;
-        }
-        let (profile, legend, trace) = crate::sheet::profile_rects(below, &channels, regions);
-        self.mix_profile(ui, profile, &crate::plots::ProfileFacts { junctions: facts.junctions.clone(), ..Default::default() });
-        ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
-        self.legend_strip(ui, legend, true, false);
-        if let Some(trace) = trace {
-            self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
-        } else {
-            self.mix_view.trace.hide();
-        }
+        let facts = ProfileFacts { junctions: self.mix_junctions(), ..Default::default() };
+        let trace_facts = |app: &mut Self, facts: ProfileFacts| TraceFacts { state: State::Fitted, of_mix: true, junctions: facts.junctions, live: app.mix.dragging, ..Default::default() };
+        self.sheet_plots(ui, below, rect.height(), channels, facts, trace_facts, regions);
         // The toggles' choices are Fitting's too, and the trace's quantity.
         self.main_plot.take_display(&self.mix_view.plot);
         None
@@ -208,23 +167,6 @@ impl App {
         if !words.is_empty() {
             left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate());
         }
-    }
-
-    /// The profile of the mix: the Fitting view's profile, the mix as its
-    /// curve and the fits mixed under it, the one lit (its row or spoke
-    /// under the pointer, or its own line) in ink. A source line under the
-    /// pointer lights its row and its spoke. The curve under the pointer
-    /// moves the probe, a click there pins it, as in Fitting. `facts`: the
-    /// mix's junctions, for their chips.
-    fn mix_profile(&mut self, ui: &mut Ui, rect: Rect, facts: &crate::plots::ProfileFacts) {
-        let p = self.palette.clone();
-        if rect.height() < 1.0 {
-            return;
-        }
-        ui.painter().rect_filled(rect, 0.0, p.sheet);
-        let crate::mixing::MixView { plot, probe, trace, .. } = &mut self.mix_view;
-        crate::sheet::show_profile(ui, &p, rect, (plot, probe, trace), self.zoom_ms, facts);
-        self.compared_under_pointer(self.mix_view.plot.drawn.compared_hover, None);
     }
 
     /// The radar chart of the weights of the airfoils mixed, in `rect` of

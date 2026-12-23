@@ -2605,11 +2605,9 @@ impl MainPlot {
                 // A mix's source is no run to show: no click to offer.
                 if !self.compared_as_sources {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    drawn.compared_clicked = Some(k).filter(|_| response.clicked());
                 }
                 let tip = self.compared[k].tooltip.clone();
-                if response.clicked() {
-                    drawn.compared_clicked = Some(k);
-                }
                 response.clone().on_hover_text_at_pointer(tip);
                 // Its line in ink over the rest while hovered.
                 for section in &drawn.compared[k] {
