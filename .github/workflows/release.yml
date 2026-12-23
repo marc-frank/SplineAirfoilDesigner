@@ -14,6 +14,10 @@
 # and attached once. The browser version is not a file of the release: GitHub Pages publishes
 # the site after this workflow (pages.yml), but not for a pre-release.
 #
+# A tool downloaded from a release of its project has a fixed version and its SHA-256 beside it,
+# here and in packaging/linux/package.sh, and an action that is not GitHub's own is named by its
+# commit: another file or commit under the same name does not run.
+#
 # A dry run: Actions > Release > Run workflow with draft off (the default) builds everything,
 # runs the tests and keeps the files as the run's `release-assets` artifact.
 name: Release
@@ -74,8 +78,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-22.04, deb: amd64 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm, deb: arm64 }
+          - { arch: x86_64, runner: ubuntu-22.04, deb: amd64, nfpm: 3f1cf344bd0b57373ca55636a78c08b0491f7293d609a456a9ac3b0b150fda97 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm, deb: arm64, nfpm: 27419eb382695a7942be8ad52259f3ec1854fad001b3ae4baed34ce39a223b97 }
     env:
       SPLINE_AIRFOIL_DESIGNER_VERSION: ${{ needs.version.outputs.version }}
       NFPM_VERSION: 2.47.0
@@ -88,9 +92,12 @@ jobs:
             desktop-file-utils imagemagick
           curl -fsSL -o "$RUNNER_TEMP/nfpm.deb" \
             "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_${{ matrix.deb }}.deb"
+          echo "${{ matrix.nfpm }}  $RUNNER_TEMP/nfpm.deb" | sha256sum --check
           sudo dpkg -i "$RUNNER_TEMP/nfpm.deb"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-linux-${{ matrix.arch }}
       - name: Build and package (AppImage, deb)
@@ -131,10 +138,11 @@ jobs:
       SPLINE_AIRFOIL_DESIGNER_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-macos-${{ matrix.arch }}
       - name: Build
@@ -189,10 +197,11 @@ jobs:
       SPLINE_AIRFOIL_DESIGNER_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-windows-${{ matrix.arch }}
       - name: Install WiX
