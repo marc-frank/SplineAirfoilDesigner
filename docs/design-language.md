@@ -514,7 +514,10 @@ against 1e-08.
   Windows the regional format's, not the display language's; in the
   browser its locale's) and no group separators: format with
   `spline_airfoil_designer::formatting::number`, never a bare
-  `format!`. A number field reads a point and a comma alike as the
+  `format!`. The one exception is a number of things in a sentence
+  ("1,600 points", "12,407 runs"), which has thousands separators:
+  `i18n::count` in a message, `formatting::grouped` beside one. A name
+  ("run 1600") and the value of a setting have none. A number field reads a point and a comma alike as the
   decimal sign. Small or large values are written in e-notation
   (`1.23e-05`).
   A junction's gap, angle and jumps that cannot be told from zero in double
@@ -672,7 +675,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   settings, compared or not.
 - **Airfoil block**: its head (30) with Open (a folder icon, named
   "Open...") in the slot; the name in Title Bold on an 18 line, the
-  file's first line and "1,161 points, 6 decimals" (`format_count`) in
+  file's first line and "1,161 points, 6 decimals" (`i18n::count`) in
   Base pencil on 15 lines, each one line. Empty: "No airfoil loaded" and
   "Open a .dat file or a project (Ctrl+O)".
 - **Sections Goal, Curve and Solver**: a head (30) with the chevron and

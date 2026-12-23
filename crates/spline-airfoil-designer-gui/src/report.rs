@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Jump, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
-use spline_airfoil_designer::formatting::{format_duration, number, tab_row};
+use spline_airfoil_designer::formatting::{format_duration, grouped, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
 use spline_airfoil_designer::models::{junctions_text, Junction, ToleranceMetric};
 use spline_airfoil_designer::optimize::SearchEnd;
@@ -14,7 +14,7 @@ use spline_airfoil_designer::project::{AlignTo, Run};
 
 use crate::app::App;
 use crate::explorer::Row;
-use crate::i18n::{s, t, tf};
+use crate::i18n::{count, s, t, tf};
 use crate::mixing::{radius_text, share_at_chord};
 use crate::plots::{shape_plot, View};
 use crate::runs::{fit_attention, run_attention, search_attention, Attention};
@@ -291,8 +291,8 @@ pub fn aligned_words(run: u32, chord: &Chord) -> String {
 /// shown as stored.
 fn search_reason(message: &str) -> Option<String> {
     match SearchEnd::parse(message) {
-        Some(SearchEnd::FitsUsed { fits, .. }) => return Some(tf("plots-search-stopped-after-fits", &[("count", fits.into())])),
-        Some(SearchEnd::AtLimit { limit, .. }) => return Some(tf("plots-search-reason-section-limit", &[("count", limit.into())])),
+        Some(SearchEnd::FitsUsed { fits, .. }) => return Some(tf("plots-search-stopped-after-fits", &[("count", count(fits))])),
+        Some(SearchEnd::AtLimit { limit, .. }) => return Some(tf("plots-search-reason-section-limit", &[("count", count(limit))])),
         Some(SearchEnd::Stopped | SearchEnd::Within { .. }) => return None,
         Some(other) => return other.reason(),
         None => {}
@@ -305,12 +305,12 @@ fn search_reason(message: &str) -> Option<String> {
     let number_before = |text: &str, tail: &str| text.strip_suffix(tail).and_then(|n| n.parse::<usize>().ok());
     if let Some(fits) = rest.strip_prefix("in ") {
         return Some(match number_before(fits, " fits") {
-            Some(n) => tf("plots-search-stopped-after-fits", &[("count", n.into())]),
+            Some(n) => tf("plots-search-stopped-after-fits", &[("count", count(n))]),
             None => tf("plots-search-stopped-after", &[("fits", fits.into())]),
         });
     }
     if let Some(n) = number_before(rest, " control points are as many as the points of a section allow") {
-        return Some(tf("plots-search-reason-section-limit", &[("count", n.into())]));
+        return Some(tf("plots-search-reason-section-limit", &[("count", count(n))]));
     }
     if let Some(limit) = rest.strip_prefix("the next refinement takes more control points than the limit allows (").and_then(|r| r.strip_suffix(')')) {
         return Some(tf("plots-search-reason-limit", &[("limit", limit.into())]));
@@ -508,7 +508,7 @@ fn mix_words(counts: &str, sources: &[spline_airfoil_designer::project::MixSourc
     heaviest.sort_by(|a, b| b.weight.total_cmp(&a.weight));
     let parts = crate::mixing::made_of(heaviest.iter().take(MIX_NAMED).map(|m| (m.name.as_str(), m.weight))).join(", ");
     let more = sources.len().saturating_sub(MIX_NAMED);
-    tf("plots-what-mix", &[("airfoils", sources.len().into()), ("counts", counts.into()), ("parts", parts.into()), ("more", more.into())])
+    tf("plots-what-mix", &[("airfoils", count(sources.len())), ("counts", counts.into()), ("parts", parts.into()), ("more", count(more))])
 }
 
 /// A tolerance in its short form: "2e-06".
@@ -1168,7 +1168,7 @@ impl App {
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
             // offered (section 11): the column only says what it is for.
-            let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", self.projects.runs().len().into())]) } else { t("plots-report-empty") };
+            let what = if self.airfoil().is_some() { tf("plots-report-empty-airfoil", &[("runs", count(self.projects.runs().len()))]) } else { t("plots-report-empty") };
             return Content { what: Some(what), ..Default::default() };
         }
         let fit = self.fit().cloned().expect("a report has a fit");
@@ -1329,8 +1329,8 @@ impl App {
         // Fairness and the junctions.
         if let Some(f) = &report.fairness {
             let summary = match f.inflections {
-                Some(i) => tf("plots-fairness-summary", &[("extrema", f.curvature_extrema.into()), ("inflections", i.into())]),
-                None => tf("plots-fairness-summary-uncounted", &[("extrema", f.curvature_extrema.into())]),
+                Some(i) => tf("plots-fairness-summary", &[("extrema", count(f.curvature_extrema)), ("inflections", count(i))]),
+                None => tf("plots-fairness-summary-uncounted", &[("extrema", count(f.curvature_extrema))]),
             };
             let inflections = f.inflections.map_or_else(|| t("plots-not-counted"), |i| i.to_string());
             let facts = vec![
@@ -1381,10 +1381,10 @@ impl App {
                     _ => "yes",
                 };
                 let args = [
-                    ("count", n.into()),
+                    ("count", count(n)),
                     ("fitted", how.into()),
                     ("continuity", crate::sidebar::continuity_words(&fitted).into()),
-                    ("jumped", cautioned.len().into()),
+                    ("jumped", count(cautioned.len())),
                 ];
                 let summary = tf(id, &args);
                 let caution = match cautioned.as_slice() {
@@ -1408,7 +1408,7 @@ impl App {
             curve.push(fact(t("plots-fact-optimizer"), optimizer));
         }
         curve.push(fact(t("plots-fact-degree"), fit.degree.to_string()));
-        let chain = (fit.section_counts().len() > 1).then(|| tf("plots-in-the-chain", &[("count", report.control_points.into())]));
+        let chain = (fit.section_counts().len() > 1).then(|| tf("plots-in-the-chain", &[("count", count(report.control_points))]));
         curve.push(Fact { note: chain, ..fact(t("plots-fact-control-points"), counts.clone()) });
         if !report.section_interior_knots.is_empty() {
             let knots = report.section_interior_knots.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
@@ -1474,13 +1474,13 @@ impl App {
         };
         let args = [
             ("optimizer", optimizer.into()),
-            ("evaluations", evaluations.into()),
+            ("evaluations", count(evaluations)),
             ("converged", if fit.converged { "yes" } else { "no" }.into()),
         ];
         let lead = tf(if optimizer.is_empty() { "plots-solver-lead" } else { "plots-solver-lead-optimizer" }, &args);
-        let mut facts: Vec<Fact> = fits.map(|n| fact(t("plots-fact-fits"), n.to_string())).into_iter().collect();
+        let mut facts: Vec<Fact> = fits.map(|n| fact(t("plots-fact-fits"), grouped(n))).into_iter().collect();
         facts.extend([
-            fact(t("plots-fact-evaluations"), evaluations.to_string()),
+            fact(t("plots-fact-evaluations"), grouped(evaluations)),
             fact(t("plots-fact-time"), format_duration(seconds)),
             fact(t("plots-fact-converged"), yes_no(fit.converged)),
         ]);

@@ -23,7 +23,7 @@ use spline_airfoil_designer::i18n::{self as core, Catalog, FtlFile, CORE_FILES};
 // The whole API, for every module of the window, used or not yet.
 #[allow(unused_imports)]
 pub use spline_airfoil_designer::i18n::{
-    active, and_all, and_list, carry, clause, count, english, grouped, lower_first, outside_markers, with_locale, FluentValue, Locale,
+    active, and_all, and_list, carry, clause, count, english, lower_first, outside_markers, with_locale, FluentValue, Locale,
     ThreadLocale, PSEUDO_CLOSE, PSEUDO_OPEN,
 };
 

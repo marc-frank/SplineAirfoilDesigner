@@ -117,7 +117,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Joint], editable
         *sum += c + 2.0 * gap;
         Some(*sum)
     })).collect();
-    let more_text = |rest: usize| i18n::tf("window-chain-more", &[("count", rest.into())]);
+    let more_text = |rest: usize| i18n::tf("window-chain-more", &[("count", i18n::count(rest))]);
     let taken = |shown: usize| {
         let rest = junctions.len() - shown;
         taken_by[shown] + if rest > 0 { widgets::chip_width(ui, &more_text(rest)) + gap } else { 0.0 }

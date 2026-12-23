@@ -90,16 +90,12 @@ pub fn format_duration(seconds: f64) -> String {
     }
 }
 
-/// `1 point`, `2.500 points` (the thousands separator follows the decimal
-/// point: `.` with a decimal comma, else `,`).
-pub fn format_count(v: usize, singular: &str) -> String {
-    format_count_with(v, singular, &format!("{singular}s"))
-}
-
-pub fn format_count_with(v: usize, singular: &str, plural: &str) -> String {
-    let noun = if v == 1 { singular } else { plural };
+/// A count with thousands separators, `12,407`: `.` where the decimal point
+/// is a comma, else `,`. In a message a count goes in as
+/// [`crate::i18n::count`], which shows it so.
+pub fn grouped(n: usize) -> String {
     let separator = if decimal_point() == ',' { '.' } else { ',' };
-    let digits = v.to_string();
+    let digits = n.to_string();
     let mut grouped = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i) % 3 == 0 {
@@ -107,7 +103,7 @@ pub fn format_count_with(v: usize, singular: &str, plural: &str) -> String {
         }
         grouped.push(c);
     }
-    format!("{grouped} {noun}")
+    grouped
 }
 
 /// Control points per section as one text: the count where every section
@@ -119,11 +115,6 @@ pub fn section_counts(counts: &[usize]) -> String {
         [first, ..] if counts.iter().all(|c| c == first) => first.to_string(),
         _ => counts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "),
     }
-}
-
-/// `12.3%`.
-pub fn format_percentage(v: f64, precision: usize) -> String {
-    number(100.0 * v, &format!(".{precision}f")) + "%"
 }
 
 /// `text` on one line without tabs: each run of control characters and of
@@ -185,9 +176,7 @@ mod tests {
         assert_eq!(sanitize_filename("a b/c"), "a_b_c");
         assert_eq!(file_stem("NACA 2412 t/c 12%", "airfoil"), "NACA 2412 t_c 12%");
         assert_eq!(file_stem("", "airfoil"), "airfoil");
-        assert_eq!(format_count(1, "point"), "1 point");
-        assert_eq!(format_count(12345, "point"), "12,345 points");
-        assert_eq!(format_percentage(0.12004, 1), "12.0%");
+        assert_eq!([0, 999, 1000, 12345, 1234567].map(grouped), ["0", "999", "1,000", "12,345", "1,234,567"]);
     }
 
     /// Sections alike give their count once; sections that differ, each

@@ -506,7 +506,7 @@ fn what_no_save_could_write_is_not_imported() {
         // where the fewest control points are asked for on the way.
         (
             |j| j["optimization_runs"][0]["spline_config"]["num_sections"] = u32::MAX.into(),
-            "Airfoil 1 (naca0012), run 1 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
+            "Airfoil 1 (naca0012), run 1 settings: Need at least 4,294,967,296 points for 4294967295 sections, got 9.",
         ),
         (
             |j| {
@@ -514,7 +514,7 @@ fn what_no_save_could_write_is_not_imported() {
                 run["spline_config"]["num_sections"] = u32::MAX.into();
                 run["optimization_config"]["grow_control_points"] = true.into();
             },
-            "Airfoil 1 (naca0012), run 4 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
+            "Airfoil 1 (naca0012), run 4 settings: Need at least 4,294,967,296 points for 4294967295 sections, got 9.",
         ),
         (|j| j["airfoils"][0]["junction_indices"][0] = 1.8446744073709552e19.into(), "Airfoil 1: 'junction_indices' is not a count."),
         (|j| j["airfoils"][0]["junction_indices"][0] = i64::MAX.into(), "Airfoil 1: the junction indices do not split the coordinates."),

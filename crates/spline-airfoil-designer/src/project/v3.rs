@@ -925,7 +925,7 @@ fn check_cut(cut: &Cut, points: &[Vec2], config: &SplineConfig) -> Said {
 fn not_of_the_layout(junctions: usize, sections: usize) -> String {
     crate::i18n::tf(
         "core-check-not-of-layout",
-        &[("junctions", junctions.into()), ("sections", sections.into()), ("layout", (sections - 1).into())],
+        &[("junctions", crate::i18n::count(junctions)), ("sections", sections.into()), ("layout", crate::i18n::count(sections - 1))],
     )
 }
 
@@ -982,7 +982,7 @@ pub(super) fn check_report(report: &Report, sections: usize, points: usize) -> S
         if has != junctions {
             return Err(crate::i18n::tf(
                 "core-check-values-junctions",
-                &[("key", "fairness.junctions".into()), ("has", has.into()), ("junctions", junctions.into())],
+                &[("key", "fairness.junctions".into()), ("has", has.into()), ("junctions", crate::i18n::count(junctions))],
             ));
         }
     }
@@ -994,7 +994,7 @@ pub(super) fn check_report(report: &Report, sections: usize, points: usize) -> S
 fn check_report_points(worst: Option<usize>, run_back: Option<Option<(usize, f64)>>, points: usize) -> Said {
     for (key, point) in [("worst_point", worst), ("run_back.point", run_back.flatten().map(|(i, _)| i))] {
         if let Some(i) = point.filter(|&i| i >= points) {
-            return Err(crate::i18n::tf("core-check-report-point", &[("key", key.into()), ("point", i.into()), ("points", points.into())]));
+            return Err(crate::i18n::tf("core-check-report-point", &[("key", key.into()), ("point", i.into()), ("points", crate::i18n::count(points))]));
         }
     }
     Ok(())
@@ -1265,7 +1265,7 @@ fn settings_of(s: SettingsDto, points: usize) -> Said<(SplineConfig, Optimizatio
     if listed.is_some_and(|l| l.is_empty()) && sections > 1 {
         return Err(crate::i18n::tf(
             "core-settings-continuity-entries",
-            &[("sections", sections.into()), ("junctions", (sections - 1).into()), ("entries", 0.into())],
+            &[("sections", sections.into()), ("junctions", crate::i18n::count(sections - 1)), ("entries", 0.into())],
         ));
     }
     Ok((config, options))
@@ -1289,7 +1289,7 @@ fn cut_of(c: CutDto, config: &SplineConfig, points: &[Vec2]) -> Said<Cut> {
             if layout.len() != junctions.len() {
                 return Err(crate::i18n::tf(
                     "core-check-layout-entries",
-                    &[("junctions", junctions.len().into()), ("entries", layout.len().into())],
+                    &[("junctions", crate::i18n::count(junctions.len())), ("entries", crate::i18n::count(layout.len()))],
                 ));
             }
             layout.into_iter().map(|k| k.map(|k| k.0 as usize)).collect()
@@ -1348,14 +1348,14 @@ fn history_of(h: HistoryDto) -> Said<Vec<IterationRecord>> {
     if h.seconds.0.len() != n {
         return Err(crate::i18n::tf(
             "core-check-history-lengths",
-            &[("key", "seconds".into()), ("has", h.seconds.0.len().into()), ("errors", n.into())],
+            &[("key", "seconds".into()), ("has", crate::i18n::count(h.seconds.0.len())), ("errors", crate::i18n::count(n))],
         ));
     }
     if let Some(List(iteration)) = &h.iteration {
         if iteration.len() != n {
             return Err(crate::i18n::tf(
                 "core-check-history-lengths",
-                &[("key", "iteration".into()), ("has", iteration.len().into()), ("errors", n.into())],
+                &[("key", "iteration".into()), ("has", crate::i18n::count(iteration.len())), ("errors", crate::i18n::count(n))],
             ));
         }
     }
@@ -1406,7 +1406,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
                 if list.0.len() != junctions {
                     return Err(crate::i18n::tf(
                         "core-check-values-junctions",
-                        &[("key", format!("fairness.junctions.{name}").into()), ("has", list.0.len().into()), ("junctions", junctions.into())],
+                        &[("key", format!("fairness.junctions.{name}").into()), ("has", crate::i18n::count(list.0.len())), ("junctions", crate::i18n::count(junctions))],
                     ));
                 }
             }

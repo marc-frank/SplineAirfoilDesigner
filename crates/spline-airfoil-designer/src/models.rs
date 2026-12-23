@@ -155,8 +155,8 @@ impl SplineConfig {
                         "core-settings-continuity-entries",
                         &[
                             ("sections", crate::formatting::whole(s as u64)),
-                            ("junctions", crate::formatting::whole((s - 1) as u64)),
-                            ("entries", crate::formatting::whole(self.junction_continuity.len() as u64))
+                            ("junctions", crate::i18n::count(s - 1)),
+                            ("entries", crate::i18n::count(self.junction_continuity.len()))
                         ]
                     )
                 );

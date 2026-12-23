@@ -1505,8 +1505,7 @@ On the desktop every program error (a panic), of any thread, is added to `crash.
 - `number(v, spec="g") = format(v, spec).replace(".", decimal_point())`.
 - `format_error(v)`: not convertible to float -> `str(v)`; non-finite -> `str(float)` (`inf`, `nan`); `0 < |v| < 1e-3` or `|v| >= 1e4` -> `number(v, ".3e")`; else `number(v, ".6f")`.
 - `format_duration(s)`: `s < 1e-3` -> `f"{s·1e6:.0f} µs"`; `< 1` -> `f"{s·1e3:.0f} ms"`; `< 60` -> `number(s, ".2f") + " s"`; else `m, sec = divmod(s, 60)`: `m < 60` -> `f"{int(m)}m {int(sec)}s"`; else `h, m = divmod(int(m), 60)` -> `f"{h}h {m}m {int(sec)}s"`. The µs and ms forms do not localize.
-- `format_count(v, singular, plural=None)`: plural defaults to `singular + "s"`; noun singular iff `v == 1`; `f"{v:,} {noun}"` with `,` replaced by `.` when the decimal point is `,`.
-- `format_percentage(v, precision=1) = number(100·v, f".{precision}f") + "%"`.
+- [Rust: `grouped(n)`, in place of Python's `format_count` and `format_percentage`: `f"{n:,}"` with `,` replaced by `.` when the decimal point is `,`; the nouns and their plurals are the message catalogs'. Every number of things in a sentence (points, runs, airfoils, searches, files, mixes, fits) is written with it (`i18n::count`): `1,600 points`, `12,407 runs`. A name keeps plain digits (`run 1600`), and so does the value of a setting, as its field shows it.]
 - `sanitize_filename(s)`: every character not in `A-Z a-z 0-9 - _ .` becomes `_`.
 - `file_stem(s, default="airfoil")`: characters `< > : " / \ | ? *` and code points below 32 become `_`; then `strip()`, then strip trailing `.` and spaces; empty -> `default`.
 

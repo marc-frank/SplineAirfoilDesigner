@@ -218,9 +218,9 @@ fn search(
                 "core-search-section-too-short",
                 &[
                     ("section", crate::formatting::whole((s + 1) as u64)),
-                    ("points", crate::formatting::whole(points as u64)),
-                    ("count", crate::formatting::whole(n as u64)),
-                    ("least", crate::formatting::whole((n + 1) as u64))
+                    ("points", crate::i18n::count(points)),
+                    ("count", crate::i18n::count(n)),
+                    ("least", crate::i18n::count(n + 1))
                 ]
             )
         );

@@ -291,7 +291,7 @@ fn corners_found(outline: &Outline, junctions: &[Place]) -> (String, String) {
     let joined: Vec<&Corner> = clear.iter().copied().filter(|c| junctions.contains(&Place::Point(c.index))).collect();
     if !joined.is_empty() {
         let (places, count) = places(&joined);
-        return (i18n::tf("window-corner-at", &[("places", places.into()), ("count", count.into())]), i18n::t("window-corner-at-tip"));
+        return (i18n::tf("window-corner-at", &[("places", places.into()), ("count", i18n::count(count))]), i18n::t("window-corner-at-tip"));
     }
     if sparse.iter().any(|c| junctions.contains(&Place::Point(c.index))) {
         return (i18n::t("window-corner-sparse"), i18n::t("window-corner-sparse-tip"));
@@ -300,7 +300,7 @@ fn corners_found(outline: &Outline, junctions: &[Place]) -> (String, String) {
         return (String::new(), String::new());
     }
     let (places, count) = places(&clear);
-    (i18n::t("window-corner-none"), i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", count.into())]))
+    (i18n::t("window-corner-none"), i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", i18n::count(count))]))
 }
 
 /// Where each of `junctions` sits on `coords`: at the nose, or at x/c along
@@ -435,7 +435,7 @@ pub fn step_words(from: &Settings, to: &Settings) -> String {
             let names: Vec<String> = keys.iter().filter_map(|&k| name(k)).collect();
             i18n::and_list(&names)
         }
-        _ => i18n::tf("window-step-settings", &[("count", keys.len().into())]),
+        _ => i18n::tf("window-step-settings", &[("count", i18n::count(keys.len()))]),
     }
 }
 
@@ -447,7 +447,7 @@ fn state_sentence(reference: &str, names: &[String]) -> String {
         [] => return i18n::tf("window-state-same", &[("reference", reference.into())]),
         [a, b, c, rest @ ..] if !rest.is_empty() => {
             let first = [a, b, c].map(|n| n.as_str()).join(", ");
-            i18n::tf("window-state-more", &[("fields", first.into()), ("count", rest.len().into())])
+            i18n::tf("window-state-more", &[("fields", first.into()), ("count", i18n::count(rest.len()))])
         }
         names => i18n::and_list(names),
     };
@@ -496,7 +496,7 @@ fn ordinal(n: usize) -> String {
 /// The arguments of a message that says `n` as an ordinal: `n` and its
 /// English suffix's category.
 fn ordinal_args(n: usize) -> [(&'static str, i18n::FluentValue<'static>); 2] {
-    [("n", n.to_string().into()), ("nth", ordinal_category(n).into())]
+    [("n", i18n::count(n)), ("nth", ordinal_category(n).into())]
 }
 
 /// A value of an integer setting as its closed section names it: "5", or
@@ -1221,10 +1221,10 @@ impl App {
         if self.fitting() {
             // Busy: Cancel in its place, with how far the job is.
             let (progress, share) = match self.running.as_ref().map(|r| r.progress()) {
-                Some(Progress::Fit { evaluations }) => (i18n::tf("window-progress-evaluations", &[("count", evaluations.into())]), None),
-                Some(Progress::Search { fit }) => (i18n::tf("window-progress-search", &[("fit", fit.to_string().into())]), None),
+                Some(Progress::Fit { evaluations }) => (i18n::tf("window-progress-evaluations", &[("count", i18n::count(evaluations))]), None),
+                Some(Progress::Search { fit }) => (i18n::tf("window-progress-search", &[("fit", i18n::count(fit))]), None),
                 Some(Progress::Steps { done, of }) => {
-                    let args = [("fit", (done + 1).min(of).to_string().into()), ("of", of.to_string().into())];
+                    let args = [("fit", i18n::count((done + 1).min(of))), ("of", i18n::count(of))];
                     (i18n::tf("window-progress-steps", &args), Some(done as f32 / of.max(1) as f32))
                 }
                 None => (String::new(), None),
@@ -1341,7 +1341,7 @@ impl crate::fitting::Running {
             (Running::Fit(_), Progress::Search { fit }) => {
                 let refits = self.live().refits();
                 let sections = config.num_sections.max(1);
-                let fit: (&str, i18n::FluentValue) = ("fit", fit.to_string().into());
+                let fit: (&str, i18n::FluentValue) = ("fit", i18n::count(fit));
                 match refits.last() {
                     // As the readout writes them: "2 × 13", or "13, 12" where
                     // a section at a corner takes fewer.
@@ -1358,7 +1358,7 @@ impl crate::fitting::Running {
             (Running::Fit(job), _) => fitting(job.counts.as_deref()),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
                 let mut args = ordinal_args(done + 1).to_vec();
-                args.push(("of", of.to_string().into()));
+                args.push(("of", i18n::count(of)));
                 let said = match self.step_label() {
                     Some(step) => {
                         args.push(("step", step.into()));
@@ -1378,7 +1378,7 @@ impl crate::fitting::Running {
                 // The selection's one airfoil.
                 if of != 1 {
                     args.extend(ordinal_args(place));
-                    args.push(("of", of.to_string().into()));
+                    args.push(("of", i18n::count(of)));
                 }
                 let id = match (of, &step) {
                     (1, None) => "window-doing-airfoil",
@@ -1466,10 +1466,10 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], cont
         parts.push(i18n::tf(within, &[("tolerance", number(s.tolerance, ".3g").into())]));
     }
     let what = if searching { "window-sweep-searches" } else { "window-sweep-fits" };
-    let plan = i18n::tf(what, &[("count", fits.into()), ("parts", parts.join(", ").into())]);
+    let plan = i18n::tf(what, &[("count", i18n::count(fits)), ("parts", parts.join(", ").into())]);
     match left_out {
         0 => plan,
-        k => format!("{plan} {}", i18n::tf("window-sweep-left-out", &[("count", k.into())])),
+        k => format!("{plan} {}", i18n::tf("window-sweep-left-out", &[("count", i18n::count(k))])),
     }
 }
 
@@ -1569,7 +1569,7 @@ mod tests {
         assert_eq!(differences(&s, &then)[0].name, "RMS deviation");
         let doing = i18n::tf("window-doing-search-last-rms", &[("fit", 2.into()), ("counts", "2 × 11".into()), ("error", "2.1e-05".into())]);
         assert_eq!(doing, "Tolerance search: fit 2; the last fitted 2 × 11 control points with an RMS deviation of 2.1e-05.");
-        let tip = |places: &str, count: usize| i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", count.into())]);
+        let tip = |places: &str, count: usize| i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", i18n::count(count))]);
         assert_eq!(tip("x 0.400", 1), "The points have a corner at x 0.400, where the Sections setting places no junction: it is fitted like the rest of its side.");
         assert_eq!(
             tip("x 0.400 and x 0.570", 2),

@@ -24,11 +24,6 @@ use crate::explorer::Row;
 use crate::i18n::{self, count, FluentValue};
 use crate::plots::ComparedRun;
 
-/// A whole number as `format!("{n}")` writes it, choosing a plural.
-fn plain(n: usize) -> FluentValue<'static> {
-    FluentValue::from(n)
-}
-
 /// At most this many compared runs are drawn.
 pub const DRAWN: usize = 3;
 
@@ -70,11 +65,11 @@ impl Comparing {
             return None;
         }
         let long = if self.total > self.rows.len() {
-            i18n::tf("actions-compared-with-some", &[("drawn", plain(self.rows.len())), ("total", plain(self.total))])
+            i18n::tf("actions-compared-with-some", &[("drawn", count(self.rows.len())), ("total", count(self.total))])
         } else {
             i18n::tf("actions-compared-with", &[("names", self.drawn_names().into())])
         };
-        Some((long, i18n::tf("actions-compared-count", &[("count", plain(self.total))])))
+        Some((long, i18n::tf("actions-compared-count", &[("count", count(self.total))])))
     }
 
     /// The title row's tooltip: those drawn and why, and the selected runs
@@ -82,7 +77,7 @@ impl Comparing {
     pub fn title_tooltip(&self) -> String {
         let names = self.drawn_names();
         let mut text = if self.total > self.rows.len() {
-            let args = [("names", names.into()), ("count", plain(self.rows.len()))];
+            let args = [("names", names.into()), ("count", count(self.rows.len()))];
             match self.near {
                 Some(run) => i18n::tf("actions-drawn-nearest-run", &[&args[..], &[("run", run.to_string().into())]].concat()),
                 None => i18n::tf("actions-drawn-first", &args),
@@ -93,7 +88,7 @@ impl Comparing {
         // A sentence of its own.
         if self.other_airfoils > 0 {
             text += " ";
-            text += &i18n::tf("actions-drawn-others", &[("count", plain(self.other_airfoils))]);
+            text += &i18n::tf("actions-drawn-others", &[("count", count(self.other_airfoils))]);
         }
         text
     }
@@ -227,7 +222,7 @@ impl App {
             comparing.rows.push((row, name));
         }
         self.main_plot.compared_note = (comparing.total > comparing.rows.len())
-            .then(|| i18n::tf("actions-compared-note", &[("drawn", plain(comparing.rows.len())), ("total", plain(comparing.total))]));
+            .then(|| i18n::tf("actions-compared-note", &[("drawn", count(comparing.rows.len())), ("total", count(comparing.total))]));
         self.main_plot.compared = Rc::new(drawn);
         self.comparing = comparing;
     }
@@ -320,8 +315,8 @@ impl App {
             ("own", FluentValue::from(own)),
             ("run", run.into()),
             ("names", c.drawn_names().into()),
-            ("drawn", plain(c.rows.len())),
-            ("total", plain(c.total)),
+            ("drawn", count(c.rows.len())),
+            ("total", count(c.total)),
             ("nearest", nearest.into()),
         ];
         // With no run shown the plots show the airfoil's points; where it
@@ -396,7 +391,7 @@ mod i18n_tests {
         let c = comparing(&[2, 3, 24], 1004, 1200, None);
         assert_eq!(
             c.title_tooltip(),
-            "Drawn beside it: run 2, run 3 and run 24, the first 3 in the log. 1200 selected runs are of other airfoils and are not drawn."
+            "Drawn beside it: run 2, run 3 and run 24, the first 3 in the log. 1,200 selected runs are of other airfoils and are not drawn."
         );
         assert_eq!(row_name(Row::Search(3)), "search 3");
         let tip = |kind: &str, deviation: &str| {
@@ -415,8 +410,8 @@ mod i18n_tests {
                 ("own", FluentValue::from(own.to_string())),
                 ("run", "4".into()),
                 ("names", names.to_string().into()),
-                ("drawn", plain(3)),
-                ("total", plain(1200)),
+                ("drawn", count(3)),
+                ("total", count(1200)),
                 ("nearest", nearest.to_string().into()),
             ];
             i18n::tf(id, &args)
@@ -424,9 +419,9 @@ mod i18n_tests {
         assert_eq!(plots("actions-plots-show-own-alone", "fit", "", "none"), "the plots show the fit alone");
         assert_eq!(plots("actions-plots-show-own-alone", "unselected", "", "none"), "the plots show run 4 (not selected) alone");
         assert_eq!(plots("actions-plots-compare-own", "run", "run 7 and run 9", "none"), "the plots compare run 4 with run 7 and run 9");
-        assert_eq!(plots("actions-plots-compare-own", "run", "run 7, run 8 and run 9", "nearest"), "the plots compare run 4 with run 7, run 8 and run 9, the nearest 3 of 1200 in the log");
+        assert_eq!(plots("actions-plots-compare-own", "run", "run 7, run 8 and run 9", "nearest"), "the plots compare run 4 with run 7, run 8 and run 9, the nearest 3 of 1,200 in the log");
         assert_eq!(plots("actions-plots-compare", "none", "run 7 and run 9", "none"), "the plots compare run 7 and run 9");
-        assert_eq!(plots("actions-plots-compare", "none", "run 7, run 8 and run 9", "first"), "the plots compare run 7, run 8 and run 9, the first 3 of 1200 in the log");
+        assert_eq!(plots("actions-plots-compare", "none", "run 7, run 8 and run 9", "first"), "the plots compare run 7, run 8 and run 9, the first 3 of 1,200 in the log");
         assert_eq!(plots("actions-plots-show", "none", "run 7", "none"), "the plots show run 7");
         assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1))]), "1 of another airfoil is not drawn");
         assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1200))]), "1,200 of other airfoils are not drawn");

@@ -528,7 +528,7 @@ fn opens(from: &Snapshot, to: &Snapshot) -> bool {
 /// settles with it: storing the mix also names the fits, the group and the
 /// name it is stored with. Empty where the step made no such change.
 fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
-    let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", count.into())]);
+    let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", i18n::count(count))]);
     if to.named != from.named {
         return match (added, to.entry) {
             _ if to.chosen.is_empty() && to.missing.is_empty() => i18n::t("mixing-step-new"),
@@ -1251,7 +1251,7 @@ impl Mix {
         if deleted.len() == numbers.len() {
             work.say(match deleted.as_slice() {
                 [(number, name)] => i18n::tf("mixing-status-deleted", &[("name", name.as_str().into()), ("run", (*number).into())]),
-                several => i18n::tf("mixing-status-deleted-several", &[("count", several.len().into())]),
+                several => i18n::tf("mixing-status-deleted-several", &[("count", i18n::count(several.len()))]),
             });
         }
     }
@@ -1522,7 +1522,7 @@ impl Mix {
             (Some(why), _) => work.fail(why),
             (None, Some(_)) if deleted >= 2 => {
                 let id = if back { "mixing-status-delete-several-undone" } else { "mixing-status-deleted-several" };
-                work.say(i18n::tf(id, &[("count", deleted.into())]));
+                work.say(i18n::tf(id, &[("count", i18n::count(deleted))]));
             }
             (None, Some(words)) => work.say(words),
             (None, None) => {}
@@ -1589,7 +1589,7 @@ impl Mix {
         match deleted.as_slice() {
             [] => {}
             [step] => return i18n::tf("mixing-step-delete", &[("name", step.name().into())]),
-            several => return i18n::tf("mixing-step-delete-several", &[("count", several.len().into())]),
+            several => return i18n::tf("mixing-step-delete-several", &[("count", i18n::count(several.len()))]),
         }
         let words = mix_step_words(from, to, stores.iter().any(|s| s.kind() == StoreKind::Added));
         match stores.last() {
@@ -1597,7 +1597,7 @@ impl Mix {
             Some(step) if step.kind() == StoreKind::Added => i18n::tf("mixing-step-store", &[("name", step.name().into())]),
             Some(step) => i18n::tf("mixing-step-update", &[("run", step.place().1.into())]),
             // A source gone taken off a mix that is none without it.
-            None if to.missing.len() < from.missing.len() => i18n::tf("mixing-step-remove-several", &[("count", (from.missing.len() - to.missing.len()).into())]),
+            None if to.missing.len() < from.missing.len() => i18n::tf("mixing-step-remove-several", &[("count", i18n::count(from.missing.len() - to.missing.len()))]),
             None => words,
         }
     }

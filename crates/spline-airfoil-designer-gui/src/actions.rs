@@ -12,7 +12,7 @@ use spline_airfoil_designer::analysis::{default_tolerance_and_source, ToleranceS
 use spline_airfoil_designer::batch::Batch;
 use spline_airfoil_designer::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_airfoil_designer::bspline_varpro::export::{self, merge_curves, Units};
-use spline_airfoil_designer::formatting::file_stem;
+use spline_airfoil_designer::formatting::{file_stem, grouped};
 use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
 use spline_airfoil_designer::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use spline_airfoil_designer::models::{FitResult, Junction};
@@ -24,18 +24,7 @@ use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
 use crate::dialogs::{CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread};
-use crate::i18n::{self, clause, count, FluentValue};
-
-/// A message of `id` with its arguments, in the active language.
-fn tf(id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
-    i18n::tf(id, args)
-}
-
-/// A whole number as it is written without grouping ("1600"), choosing
-/// a plural as a number: what `format!("{n}")` gave.
-fn plain(n: usize) -> FluentValue<'static> {
-    FluentValue::from(n)
-}
+use crate::i18n::{self, clause, count, tf};
 
 /// The sentence after a question of removing or deleting rows.
 fn restore_hint() -> String {
@@ -89,8 +78,8 @@ fn airfoil_status(how: Loading, name: &str, points: &str) -> String {
             ("action", action.into()),
             ("name", name.into()),
             ("corrections", corrections.into()),
-            ("made", plain(how.made)),
-            ("all", plain(how.all)),
+            ("made", count(how.made)),
+            ("all", count(how.all)),
             ("placed", if how.aligned { "aligned" } else { "none" }.into()),
             ("points", points.into()),
         ],
@@ -440,14 +429,14 @@ pub(crate) fn file_name(path: &Path) -> String {
 /// 81", "160 points in 2 sections of 81 and 80", "61 points".
 pub(crate) fn points_words(a: &AirfoilData) -> String {
     let points = count(a.coordinates.len());
-    let sizes: Vec<String> = a.sections.iter().map(|s| i18n::grouped(s.len())).collect();
+    let sizes: Vec<String> = a.sections.iter().map(|s| grouped(s.len())).collect();
     match &sizes[..] {
         [] | [_] => tf("actions-points", &[("points", points)]),
         [first, rest @ ..] if rest.iter().all(|s| s == first) => tf(
             "actions-points-in-equal-sections",
-            &[("points", points), ("sections", plain(sizes.len())), ("size", first.as_str().into())],
+            &[("points", points), ("sections", count(sizes.len())), ("size", first.as_str().into())],
         ),
-        _ => tf("actions-points-in-sections", &[("points", points), ("sections", plain(sizes.len())), ("sizes", i18n::and_list(&sizes).into())]),
+        _ => tf("actions-points-in-sections", &[("points", points), ("sections", count(sizes.len())), ("sizes", i18n::and_list(&sizes).into())]),
     }
 }
 
@@ -505,7 +494,7 @@ fn no_airfoils_in(folder: &str) -> String {
 /// What `folders` (several) without airfoil files say: "No airfoils in
 /// the 2 folders: they hold no .dat files."
 fn no_airfoils_in_folders(folders: usize) -> String {
-    tf("actions-no-airfoils-in-folders", &[("count", plain(folders))])
+    tf("actions-no-airfoils-in-folders", &[("count", count(folders))])
 }
 
 /// Why a folder could not be read: "Cannot read the folder uiuc: access
@@ -1254,12 +1243,12 @@ impl App {
             return self.remove_current_airfoil();
         }
         let name = self.projects.airfoil_name(key).to_string();
-        let question = tf("actions-remove-airfoil-question", &[("name", name.as_str().into()), ("count", plain(k))]);
+        let question = tf("actions-remove-airfoil-question", &[("name", name.as_str().into()), ("count", count(k))]);
         self.ask_to_delete(
             i18n::t("actions-remove-airfoil-title"),
             format!("{question} {}", restore_hint()),
             Reply::naming(&name, "actions-remove-named", "actions-remove-airfoil"),
-            Some(Reply::new(tf("actions-delete-runs-button", &[("count", plain(k))]))),
+            Some(Reply::new(tf("actions-delete-runs-button", &[("count", count(k))]))),
             Choice::Accept,
             |app, choice| match choice {
                 Choice::Other => app.delete_runs_of_current_airfoil(),
@@ -2581,13 +2570,13 @@ impl App {
             // What goes, counted as the status counts it after: a search's
             // row stands for its fits, and the search goes with them.
             let (r, n) = (removal.other_runs, removal.other_searches);
-            let (runs, searches) = (plain(r), plain(n));
+            let (runs, searches) = (count(r), count(n));
             // One alone is named, so that the question says which.
             let one = self.only_one(&self.projects.selected);
             let (title, message, button) = match (one, r, n) {
                 (None, 0, 0) => return,
                 (Some(one), ..) => (
-                    tf(one.id("actions-delete-runs-title", "actions-delete-searches-title"), &[("count", plain(1))]),
+                    tf(one.id("actions-delete-runs-title", "actions-delete-searches-title"), &[("count", count(1))]),
                     one.said("actions-delete-run-question", "actions-delete-search-question"),
                     one.said("actions-delete-run-button", "actions-delete-search-button"),
                 ),
@@ -2614,7 +2603,7 @@ impl App {
         let a = removal.airfoils.len();
         let remove = match a {
             1 => Reply::naming(&name, "actions-remove-named", "actions-remove-airfoil"),
-            a => Reply::new(tf("actions-remove-airfoils", &[("count", plain(a))])),
+            a => Reply::new(tf("actions-remove-airfoils", &[("count", count(a))])),
         };
         let r = removal.runs();
         if r == 0 {
@@ -2623,14 +2612,14 @@ impl App {
             // Cancel is the default: Delete then Enter never removes an
             // airfoil, also not one a deletion just emptied of runs. What
             // else goes: the searches of other airfoils left without fits.
-            let title = tf("actions-remove-airfoils-title", &[("count", plain(a))]);
+            let title = tf("actions-remove-airfoils-title", &[("count", count(a))]);
             let message = removal.remove_prompt(&name);
             return self.ask_to_delete(title, message, remove, None, Choice::Cancel, |app, _| app.remove_selected_airfoils());
         }
         // What else is selected is said apart (Logbook detail 14.3).
-        let title = tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]);
+        let title = tf("actions-delete-runs-or-airfoils-title", &[("count", count(a))]);
         let message = removal.delete_prompt(&name);
-        let delete_runs = Reply::new(tf("actions-delete-runs-button", &[("count", plain(r))]));
+        let delete_runs = Reply::new(tf("actions-delete-runs-button", &[("count", count(r))]));
         self.ask_to_delete(title, message, delete_runs, Some(remove), Choice::Accept, |app, choice| match choice {
             Choice::Other => app.remove_selected_airfoils(),
             _ => app.delete_selected_runs(),
@@ -2875,7 +2864,7 @@ mod i18n_tests {
             (1, 1, " with its correction"),
             (2, 2, " with all 2 corrections"),
             (1, 3, " with 1 of 3 corrections"),
-            (12, 1600, " with 12 of 1600 corrections"),
+            (12, 1600, " with 12 of 1,600 corrections"),
         ];
         for (origin, action) in [(Origin::Loaded, "Loaded"), (Origin::Pasted, "Pasted"), (Origin::Created, "Created")] {
             for (made, all, said) in corrections {
@@ -2921,9 +2910,9 @@ mod i18n_tests {
         let plural = |k: usize| if k == 1 { "" } else { "s" };
         for r in [0usize, 1, 2, 1600] {
             for n in [0usize, 1, 3] {
-                let runs = format!("{r} run{}", plural(r));
+                let runs = format!("{} run{}", grouped(r), plural(r));
                 let searches = if n == 1 { "1 tolerance search".to_string() } else { format!("{n} tolerance searches") };
-                let (runs_v, searches_v) = (plain(r), plain(n));
+                let (runs_v, searches_v) = (count(r), count(n));
                 match (r, n) {
                     (0, 0) | (0, 1) | (1, 0) => {}
                     (0, _) => {
@@ -2944,13 +2933,13 @@ mod i18n_tests {
             }
         }
         for a in [1usize, 2, 5] {
-            assert_eq!(tf("actions-remove-airfoils-title", &[("count", plain(a))]), if a == 1 { "Remove airfoil" } else { "Remove airfoils" });
-            assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]), if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" });
+            assert_eq!(tf("actions-remove-airfoils-title", &[("count", count(a))]), if a == 1 { "Remove airfoil" } else { "Remove airfoils" });
+            assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", count(a))]), if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" });
         }
         for k in [1usize, 2, 1600] {
-            let its = if k == 1 { "its run".to_string() } else { format!("its {k} runs") };
+            let its = if k == 1 { "its run".to_string() } else { format!("its {} runs", grouped(k)) };
             assert_eq!(
-                tf("actions-remove-airfoil-question", &[("name", "e387".into()), ("count", plain(k))]),
+                tf("actions-remove-airfoil-question", &[("name", "e387".into()), ("count", count(k))]),
                 format!("Remove e387 and {its} from the project, or delete {its} and keep the airfoil?")
             );
         }
@@ -2966,7 +2955,7 @@ mod i18n_tests {
         assert_eq!(tf("actions-points", &[("points", count(1))]), "1 point");
         assert_eq!(tf("actions-points", &[("points", count(1600))]), "1,600 points");
         assert_eq!(
-            tf("actions-points-in-sections", &[("points", count(160)), ("sections", plain(3)), ("sizes", i18n::and_list(&["81", "40", "39"]).into())]),
+            tf("actions-points-in-sections", &[("points", count(160)), ("sections", count(3)), ("sizes", i18n::and_list(&["81", "40", "39"]).into())]),
             "160 points in 3 sections of 81, 40 and 39"
         );
         assert_eq!(tf("actions-loaded-airfoils", &[("count", count(3)), ("placed", "aligned".into())]), "Loaded 3 airfoils, aligned");

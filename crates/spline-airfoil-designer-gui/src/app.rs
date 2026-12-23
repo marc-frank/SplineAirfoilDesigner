@@ -1312,7 +1312,7 @@ impl App {
         if paths.len() < files.len() {
             let line = match files.len() {
                 1 => t("window-drop-file"),
-                n => tf("window-drop-unnamed", &[("count", n.into())]),
+                n => tf("window-drop-unnamed", &[("count", crate::i18n::count(n))]),
             };
             return (line, true);
         }
@@ -1328,13 +1328,13 @@ impl App {
         }
         let line = match (project, &folders[..], airfoils) {
             (Some(p), _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
-            (Some(p), _, _) => tf("window-drop-project-of", &[("count", files.len().into()), ("name", name(p).into())]),
+            (Some(p), _, _) => tf("window-drop-project-of", &[("count", crate::i18n::count(files.len())), ("name", name(p).into())]),
             (None, [], 0) => return (crate::actions::cannot_open_type(&crate::actions::extension(paths[0])), false),
             (None, [], 1) if files.len() == 1 => tf("window-drop-name", &[("name", name(paths[0]).into())]),
             (None, [], 1) => t("window-drop-one-airfoil"),
             (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
             (None, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
-            (None, _, _) => tf("window-drop-mixed", &[("count", files.len().into())]),
+            (None, _, _) => tf("window-drop-mixed", &[("count", crate::i18n::count(files.len()))]),
         };
         (line, true)
     }
