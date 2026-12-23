@@ -5375,3 +5375,24 @@ fn runs_in_mixing_has_new_mix_and_duplicate_mix() {
     assert!(h.state().mix.entry.is_none(), "a draft");
     assert!(!available(&mut h, "New mix"), "a draft is a new mix already");
 }
+
+/// The report copied of a stored mix names it as it is called now, also
+/// where the mix was renamed after its report was made. Review finding 42.
+#[test]
+fn a_renamed_mix_s_report_is_copied_under_its_new_name() {
+    let (mut h, numbers) = three_mixes();
+    let copied = |h: &mut Harness<'static, App>| {
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().select_run(Row::Run(numbers[1]));
+        h.run_steps(4);
+        assert_eq!(h.state().shown_run(), Some(numbers[1]));
+        crate::ui_tests::copied_report(h)
+    };
+    assert!(!copied(&mut h).contains("Wing root"));
+    h.state_mut().adjust_mix(numbers[1]);
+    h.run_steps(3);
+    h.state_mut().mix.name = "Wing root".into();
+    h.run_steps(4);
+    let text = copied(&mut h);
+    assert!(text.lines().take(2).any(|l| l.contains("Wing root")), "{text}");
+}
