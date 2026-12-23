@@ -1463,15 +1463,11 @@ impl App {
         self.explorer.grid.find_keys(ctx) || pressed
     }
 
-    /// The log's top row ([`grid::bar`]): the project's name, the filter,
+    /// The log's top row ([`grid::bar`]): its name, the filter,
     /// the count of its runs, the view, then Align, Load settings, Delete
     /// and Copy.
     fn log_top_row(&mut self, ui: &mut Ui, table: &Table) {
         let p = self.palette.clone();
-        let name = match &self.projects.file {
-            None => i18n::t("runlog-no-project"),
-            Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
-        };
         let filtered = self.explorer.grid.filters.is_set();
         let (airfoils, total) = (("airfoils", i18n::count(table.airfoils_total)), ("runs", i18n::count(table.total)));
         let text = match (table.grouped, filtered) {
@@ -1509,7 +1505,7 @@ impl App {
             (i18n::tf("runlog-count-attention", &[count(all)]), i18n::tf("runlog-count-tip-attention", &[count(all), ("kinds", kinds.join(", ").into())]))
         });
         let bar = grid::Bar {
-            name,
+            name: i18n::t("runlog-name"),
             name_tip: Some(self.projects.label()),
             count: grid::Count { text, tip, attention, selected: self.projects.selected.len() },
             tokens: &table.tokens,

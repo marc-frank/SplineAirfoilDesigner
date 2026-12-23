@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, popup_layers, press_right, right_click_at, shots_folder, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{bar_control_height, cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, popup_layers, press_right, right_click_at, shots_folder, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -718,7 +718,9 @@ fn the_version_stands_at_the_right_end_of_the_menu_bar() {
     h.run_steps(3);
     let text = format!("v{}", spline_airfoil_designer::VERSION);
     let (version, help) = (h.get_by_label(&text).rect(), h.get_by_label("Help").rect());
-    assert!(version.right() > 1500.0 - 12.0 && version.left() > help.right(), "{version:?}");
+    // Windows has the window's buttons beside it.
+    let end = 1500.0 - if cfg!(windows) { 3.0 * crate::theme::size::WINDOW_BUTTON } else { 0.0 };
+    assert!(version.right() > end - 12.0 && version.right() <= end && version.left() > help.right(), "{version:?}");
     assert!((version.center().y - help.center().y).abs() < 1.0, "{version:?} {help:?}");
     assert!(!h.state().updates.asked && h.state().dialog.is_none());
     shot(&mut h, "u_version");
@@ -729,6 +731,71 @@ fn the_version_stands_at_the_right_end_of_the_menu_bar() {
     // It is there with an airfoil, a fit and a project too.
     fit_new_naca(&mut h, "2412", 41);
     assert_eq!(h.get_by_label(&text).rect(), version);
+}
+
+/// The bar from left to right: the menus, Save, Undo and Redo, the
+/// project's name, a newer release, the version and, on Windows, the
+/// window's buttons in its corner. In the narrowest window, in German too,
+/// nothing covers another thing: the project's name is cut, then goes.
+#[test]
+fn the_bar_has_its_parts_in_order_in_every_width() {
+    use crate::theme::size;
+    use egui_kittest::kittest::Queryable;
+    for german in [false, true] {
+        for width in [1500.0, size::MIN_WINDOW[0]] {
+            let mut h = harness_of(width, 700.0);
+            if german {
+                crate::i18n::set_language(crate::i18n::Language::German);
+            }
+            h.state_mut().updates.latest = Some(crate::update::Release { version: "10.10.10".into(), notes: String::new(), file: None });
+            h.state_mut().new_naca_airfoil("2412", 41, true);
+            h.run_steps(3);
+            let s = crate::i18n::s;
+            let mut names: Vec<String> = App::MENUS.iter().map(|(title, _)| crate::menu::access_key(s(title)).0).collect();
+            names.push(crate::menu::access_key(s("menu-save-project")).0);
+            names.push(h.state().undo_text().replace('&', ""));
+            names.push(h.state().redo_text().replace('&', ""));
+            if width > 1000.0 {
+                names.push(h.state().projects.title());
+            }
+            names.push(crate::i18n::tf("window-update-button", &[("version", "10.10.10".into())]));
+            names.push(format!("v{}", spline_airfoil_designer::VERSION));
+            #[cfg(windows)]
+            names.extend(["window-minimize", "window-maximize", "window-close"].map(|id| s(id).to_string()));
+            let mut right = 0.0;
+            for name in &names {
+                let rect = h.query_all_by_label(name).map(|node| node.rect()).find(|r| r.top() < size::BAR_HEIGHT).unwrap_or_else(|| panic!("{name} at {width}"));
+                assert!(rect.left() >= right - 0.5 && rect.right() <= width + 0.5 && rect.bottom() <= size::BAR_HEIGHT, "{name} at {width}: {rect:?} after {right}");
+                right = rect.right();
+            }
+            if cfg!(windows) {
+                assert_eq!(right, width, "the corner closes the window");
+            }
+            shot(&mut h, &format!("bar_{}_{width}", if german { "de" } else { "en" }));
+        }
+    }
+}
+
+/// The bar's icons do what their menu items do, and are not available with
+/// the items' reason.
+#[test]
+fn the_bars_icons_are_their_menu_items() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(3);
+    let undo = |h: &Harness<'static, App>| h.state().undo_text().replace('&', "");
+    let name = undo(&h);
+    h.get_by_label(&name).hover();
+    h.run_steps(30);
+    assert!(h.query_by_label("Nothing to undo").is_some());
+    h.state_mut().settings.sections.value.set(3);
+    h.run_steps(3);
+    std::thread::sleep(Duration::from_millis(700));
+    h.run_steps(3);
+    let name = undo(&h);
+    h.get_by_label(&name).click();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.sections.value.value, 2);
 }
 
 /// A newer release is offered at the right end of the menu bar; its
@@ -1359,7 +1426,7 @@ fn the_logs_top_row_keeps_its_parts_apart_when_narrow() {
         let log = h.state().regions.log.unwrap();
         let top = egui::Rect::from_min_size(log.min, egui::vec2(log.width(), 30.0));
         let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
-        assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
+        assert_eq!(h.query_all_by_label("Run log").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
         let views: &[&str] = if segmented { &["Rows", "Columns", "Chart"] } else { &["Log view"] };
         let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy", "Hide the run log"]
             .iter()
@@ -6055,12 +6122,12 @@ fn a_low_page_scrolls_a_dialog_s_body_over_its_buttons() {
                 None => h.state_mut().open_preferences(),
             }
             h.run_steps(6);
-            let button = h.get_by_label(last).rect();
+            let button = menu_item(&h, last).unwrap().rect();
             assert!(page.contains_rect(button), "{last} at {button:?} in {page:?}");
             if height > 900.0 {
                 assert_eq!(bars(&h), before + usize::from(scrolls), "{last}: only a long text scrolls");
             }
-            h.get_by_label(last).click();
+            menu_item(&h, last).unwrap().click();
             h.run_steps(3);
             assert!(h.state().dialog.is_none() && h.state().preferences.is_none());
         }
@@ -9994,7 +10061,7 @@ fn every_control_is_control_height() {
                     continue;
                 }
                 let height = match () {
-                    _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
+                    _ if rect.top() < size::BAR_HEIGHT => bar_control_height(&name),
                     // The two share a field's height.
                     _ if ["Increase", "Decrease"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
                     _ => size::CONTROL_HEIGHT,
@@ -10243,9 +10310,9 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
     h.run_steps(2);
     let settles = |h: &mut Harness<'static, App>, what: &str| {
         h.run_steps(3);
-        let first = h.get_by_label("Close").rect();
+        let first = menu_item(h, "Close").unwrap().rect();
         h.run_steps(12);
-        assert_eq!(h.get_by_label("Close").rect(), first, "{what}");
+        assert_eq!(menu_item(h, "Close").unwrap().rect(), first, "{what}");
     };
     h.state_mut().dialog = Some(crate::dialogs::Dialog::about());
     h.run_steps(3);
@@ -10266,12 +10333,12 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
 fn the_frame_follows_the_window() {
     // (window, report column width or folded, log height, sheet height)
     let cases: [([f32; 2], Option<f32>, f32, f32); 6] = [
-        ([1500.0, 950.0], Some(320.0), 424.0, 471.0),
-        ([1366.0, 768.0], Some(280.0), 336.0, 377.0),
-        ([1262.0, 768.0], Some(280.0), 336.0, 377.0),
-        ([1261.0, 768.0], None, 336.0, 377.0),
-        ([911.0, 512.0], None, 204.0, 253.0),
-        ([880.0, 420.0], None, 160.0, 205.0),
+        ([1500.0, 950.0], Some(320.0), 424.0, 469.0),
+        ([1366.0, 768.0], Some(280.0), 336.0, 375.0),
+        ([1262.0, 768.0], Some(280.0), 336.0, 375.0),
+        ([1261.0, 768.0], None, 336.0, 375.0),
+        ([911.0, 512.0], None, 204.0, 251.0),
+        ([880.0, 420.0], None, 160.0, 203.0),
     ];
     for ([w, ht], column, log, sheet) in cases {
         let mut h = harness_of(w, ht);
@@ -10294,7 +10361,7 @@ fn the_frame_follows_the_window() {
         // The status line at the bottom, the log right above it.
         let content = h.ctx.content_rect();
         assert_eq!(r.log.unwrap().bottom(), content.bottom() - 26.0);
-        assert_eq!(r.body.top(), 28.0);
+        assert_eq!(r.body.top(), crate::theme::size::BAR_HEIGHT);
     }
     // The minimum window is 880 x 420.
     assert_eq!(crate::theme::size::MIN_WINDOW, [880.0, 420.0]);
@@ -12712,7 +12779,7 @@ pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) {
 /// profile, so it is a tab of the title row.
 #[test]
 fn the_trace_sits_under_the_profile() {
-    for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 253.0), (1366.0, 768.0, 52.0, 183.0), (1366.0, 689.0, 48.0, 156.0)] {
+    for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 251.0), (1366.0, 768.0, 52.0, 181.0), (1366.0, 689.0, 48.0, 154.0)] {
         let mut h = harness_of(w, ht);
         h.state_mut().new_naca_airfoil("2412", 61, true);
         h.run_steps(3);
@@ -14806,7 +14873,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     }
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    assert!(h.query_by_label("Undo control points 10 to 30").is_some(), "Undo names its step");
+    assert!(menu_item(&h, "Undo control points 10 to 30").is_some(), "Undo names its step");
     // Not available: the reason is the tooltip.
     let copy = h.get_by_label("Copy selected runs");
     assert!(copy.accesskit_node().is_disabled());
@@ -14822,7 +14889,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
     h.run_steps(2);
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    assert!(h.query_by_label("Redo control points 10 to 30").is_some(), "Redo names its step");
+    assert!(menu_item(&h, "Redo control points 10 to 30").is_some(), "Redo names its step");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     // Fit > Fit spline fits; the Fit menu while it runs.

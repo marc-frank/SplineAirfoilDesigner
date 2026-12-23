@@ -143,6 +143,15 @@ pub(crate) fn menu_item<'a>(h: &'a Harness<'static, App>, label: &'a str) -> Opt
     h.query_all_by_label(label).find(|n| inside.contains(&n.accesskit_node().locate().0))
 }
 
+/// How tall the control `name` of the window's bar is: a menu's title, the
+/// version and the window's buttons fill it down to its rule, and Save,
+/// Undo and Redo are icon buttons as everywhere.
+pub(crate) fn bar_control_height(name: &str) -> f32 {
+    use crate::theme::size;
+    let icon = ["Save project", "Undo", "Redo"].iter().any(|icon| name.starts_with(icon));
+    if icon { size::CONTROL_HEIGHT } else { size::BAR_HEIGHT - 1.0 }
+}
+
 /// A new NACA airfoil of `points` points a side, fitted with the settings
 /// as they are.
 pub(crate) fn fit_new_naca(h: &mut Harness<'static, App>, code: &str, points: usize) {

@@ -59,6 +59,11 @@ window-no-recent-files = Keine zuletzt geöffneten Dateien
 
 window-version-tip = { $name }. Klicken, um nach einer neueren Version zu suchen.
 window-version-tip-newer = { $name }. { $version } ist verfügbar. Klicken, um erneut zu suchen.
+# Die Fensterknöpfe in der Titelleiste (Windows).
+window-minimize = Minimieren
+window-maximize = Maximieren
+window-restore = Wiederherstellen
+window-close = Schließen
 window-update-button = Auf { $version } aktualisieren
 window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen und die neue Version herunterladen.
 

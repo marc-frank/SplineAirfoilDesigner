@@ -5,6 +5,8 @@
 
 ## The project (explorer.rs)
 
+# The name of the table of the runs, in its bar.
+runlog-name = Run log
 runlog-unsaved-project = Unsaved project
 runlog-no-project = No project
 # The second line of the project's name in the log's top row (its

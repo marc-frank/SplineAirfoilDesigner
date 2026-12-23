@@ -58,6 +58,11 @@ window-no-recent-files = No recent files
 
 window-version-tip = { $name }. Click to check for a newer release.
 window-version-tip-newer = { $name }. { $version } is available. Click to check again.
+# The window's buttons in its title bar (Windows).
+window-minimize = Minimize
+window-maximize = Maximize
+window-restore = Restore
+window-close = Close
 window-update-button = Update to { $version }
 window-update-tip = { $app } { $version } is available: see what changed and download it.
 

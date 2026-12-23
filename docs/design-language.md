@@ -555,8 +555,8 @@ of its own (`SECTION_END`, 10).
 
 **Heights.** `CONTROL_HEIGHT` 26: every button, field, dropdown, segmented
 choice, checkbox row, menu item and icon button (26 x 26). `BAR_HEIGHT`
-30: a bar row, one control and 2 above and below. Menu bar 28, status line
-26, table rows 22. A checkbox is a 14 box and its text, standing in a row
+30: a bar row, one control and 2 above and below, the window's bar with
+the menus too. Status line 26, table rows 22. A checkbox is a 14 box and its text, standing in a row
 26 tall; the box and text are its hit area, so it also fits
 a 22 table row. Glyphs sit on a 16 grid. The radar chart's handles,
 which are no buttons: a weight's dot 10 (a locked one 6), the centre's
@@ -789,7 +789,7 @@ the window, at 342 and at 420 with every kind of row showing, and
 
 ### The frame (`sheet.rs`, `report.rs`)
 
-From top to bottom: the menu bar (28); the body; the status line (26).
+From top to bottom: the bar (30); the body; the status line (26).
 In the body:
 
 - **The settings column** at the left, 342 by default and at least (more
@@ -1070,7 +1070,20 @@ Every menu, the bar's, a submenu, a context menu or a drop-down's, is a
 `Menu`: its items in order, each with its text, key, check, reason and
 action, measured and drawn by `Menu::show`.
 
-- **The menu bar** (28, frame): File, Edit, View, Fit, Runs, Help (the
+- **The window's bar** (30, frame; `app/title_bar.rs`), from the left: the
+  menus; Save, Undo and Redo, flat icons that do what their items do and
+  are not available with the items' reason; the project's name in Base
+  Bold ("*" while unsaved). From the right: the version; a newer release,
+  the one button of the bar with a border, as it is the one thing there
+  that is news. A rule stands between the groups. As the window narrows
+  the project's name is cut, then goes. **On Windows it is the title bar
+  too**: the app's icon (16) before the menus, and in the right corner
+  Minimize, Maximize or Restore, and Close, 46 wide and as high as the
+  bar, their glyphs in ink, raised under the pointer, `selected` pressed,
+  Close as the others: red is for what needs the user. The bar's empty
+  places hold the window. macOS, Linux and the browser keep their own
+  title bar above it.
+- **The menus**: File, Edit, View, Fit, Runs, Help (the
   three every desktop app has first, then the app's own), each
   with its access key underlined (Alt and the key opens it, also in
   place of a menu that is open; the key alone chooses an item of the open
@@ -1080,8 +1093,7 @@ action, measured and drawn by `Menu::show`.
   and Enter work the menu, not the table behind it, and closed it gives
   them up to what holds them by default (the log; in Mixing the list of
   the mixes). While a menu or a popover is open, the window's own letters
-  (Z, the log's R, P and C) and F8 are not the window's, nor with Alt. The version and a newer release stand at its
-  right end.
+  (Z, the log's R, P and C) and F8 are not the window's, nor with Alt.
 - **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
   the level-1 shadow), 4 above and below its items. Items are 26 tall:
   a check column of 16 at the left, the text in Base ink, the shortcut
@@ -1213,8 +1225,8 @@ track's height change. The chart's tooltips are written when hovered
 the window one frame of about 20 ms with the library open, where it
 cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
 
-- **Top row** (30, frame): the project's name in Base Bold ("*" while
-  unsaved; "No project"); the tokens, then the filter field, then the
+- **Top row** (30, frame): "Run log" in Base Bold, the project's name and
+  what it holds in its tooltip; the tokens, then the filter field, then the
   "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
   "Invert": raised while on, and a "Not" token leads the row); the count
   in pencil, in Rows and Columns "37 of 12,400 airfoils, 12,407 runs", in
