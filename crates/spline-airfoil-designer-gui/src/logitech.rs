@@ -380,28 +380,44 @@ impl Mouse {
     }
 }
 
-fn query(device: &HidDevice, reports: &Weak<Mutex<[Reports; 2]>>, request: [u8; 5]) -> Option<Reply> {
+/// The HID++ interface of a receiver or a mouse: Windows gives its long
+/// reports and its short ones each a device of their own.
+struct Interface {
+    long: HidDevice,
+    /// None where it has long reports only (Bluetooth).
+    short: Option<HidDevice>,
+}
+
+/// What `packet`, a report of the interface, says to `request`: its reply,
+/// or an error (none inside); none where it is something else.
+fn answer(request: &[u8; 5], packet: &[u8]) -> Option<Option<Reply>> {
+    let about = &request[1..3];
+    match packet {
+        [0x11, slot, function @ ..] if *slot == request[0] && function.starts_with(about) => Some(Some(packet.get(4..20)?.try_into().ok()?)),
+        // An error echoes the feature and the function. A mouse sends its
+        // own as a long report; the receiver answers for a number without a
+        // mouse, or whose mouse is off or asleep, with a short one.
+        [0x11, slot, 0xff, function @ ..] | [0x10, slot, 0x8f, function @ ..] if *slot == request[0] && function.starts_with(about) => Some(None),
+        _ => None,
+    }
+}
+
+fn query(interface: &Interface, reports: &Weak<Mutex<[Reports; 2]>>, request: [u8; 5]) -> Option<Reply> {
     reports.upgrade()?;
     let mut packet = [0; 20];
     packet[0] = 0x11;
     packet[1..6].copy_from_slice(&request);
-    device.write(&packet).ok()?;
+    interface.long.write(&packet).ok()?;
     let start = Instant::now();
     // The first reply can take over half a second as a mouse wakes.
     // Wait on the worker only, giving up promptly when the pointer leaves.
     let timeout = Duration::from_millis(if request[1] == 0 { 1500 } else { 180 });
     while reports.strong_count() > 0 && start.elapsed() < timeout {
-        let n = device.read_timeout(&mut packet, 30).ok()?;
-        if n < 5 || packet[0] != 0x11 || packet[1] != request[0] {
-            continue;
-        }
-        if n == packet.len() && packet[2..4] == request[1..3] {
-            return packet[4..].try_into().ok();
-        }
-        // HID++ errors echo the feature and function. Move straight to the
-        // next slot if this one has no responding device.
-        if packet[2] == 0xff && packet[3..5] == request[1..3] {
-            return None;
+        for device in std::iter::once(&interface.long).chain(&interface.short) {
+            let n = device.read_timeout(&mut packet, 5).ok()?;
+            if let Some(answer) = answer(&request, &packet[..n]) {
+                return answer;
+            }
         }
     }
     None
@@ -416,18 +432,21 @@ enum Probe {
 fn connect(reports: &Weak<Mutex<[Reports; 2]>>) -> Probe {
     let Ok(api) = HidApi::new() else { return Probe::NoDevice };
     let mut saw_interface = false;
-    for info in api
-        .device_list()
-        .filter(|info| info.vendor_id() == 0x046d && info.usage_page() == 0xff00 && info.usage() == 2)
-    {
+    // The devices of the long reports (usage 2) and of the short ones (1).
+    let of_usage = |usage| api.device_list().filter(move |info| info.vendor_id() == 0x046d && info.usage_page() == 0xff00 && info.usage() == usage);
+    for info in of_usage(2) {
         saw_interface = true;
-        let Ok(device) = info.open_device(&api) else { continue };
+        let Ok(long) = info.open_device(&api) else { continue };
+        let same = |other: &&hidapi::DeviceInfo| {
+            (other.product_id(), other.serial_number(), other.interface_number()) == (info.product_id(), info.serial_number(), info.interface_number())
+        };
+        let interface = Interface { long, short: of_usage(1).find(same).and_then(|other| other.open_device(&api).ok()) };
         for slot in [1, 2, 3, 4, 5, 6, 0xff] {
             if reports.upgrade().is_none() {
                 return Probe::NoDevice;
             }
-            if let Some(mouse) = Mouse::probe(slot, |request| query(&device, reports, request)) {
-                return Probe::Found(device, mouse);
+            if let Some(mouse) = Mouse::probe(slot, |request| query(&interface, reports, request)) {
+                return Probe::Found(interface.long, mouse);
             }
         }
     }
@@ -507,6 +526,35 @@ mod tests {
         }
         assert!(probe(0).is_none());
         assert!(probe(2).is_none());
+    }
+
+    /// A number without a mouse, or whose mouse is off, is answered at once:
+    /// by the receiver, in a short report. (Only long reports were read, so
+    /// each such number took the 1.5 seconds a waking mouse is given.) The
+    /// short reports are those of a Bolt receiver.
+    #[test]
+    fn a_number_without_a_mouse_is_an_answer() {
+        let request = [2, 0, 0x0d, 0x21, 0x21];
+        for error in [
+            // Nothing paired; off or asleep; the mouse has no such feature.
+            &[0x10, 2, 0x8f, 0, 0x0d, 9, 0][..],
+            &[0x10, 2, 0x8f, 0, 0x0d, 4, 0],
+            &[0x11, 2, 0xff, 0, 0x0d, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ] {
+            assert_eq!(answer(&request, error), Some(None), "{error:02x?}");
+        }
+        let mut reply = [0; 20];
+        reply[..5].copy_from_slice(&[0x11, 2, 0, 0x0d, 18]);
+        assert_eq!(answer(&request, &reply), Some(Some(reply[4..].try_into().unwrap())));
+        for other in [
+            &[][..],
+            // Of another number, of another function, and a wheel's report.
+            &[0x10, 3, 0x8f, 0, 0x0d, 9, 0],
+            &[0x10, 2, 0x8f, 18, 0x0d, 9, 0],
+            &[0x11, 2, 18, 0, 0x11, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ] {
+            assert_eq!(answer(&request, other), None, "{other:02x?}");
+        }
     }
 
     fn bolt_mouse(mode: u8, thumb_mode: u8, orientation: u8, invert: u8) -> Option<Mouse> {
