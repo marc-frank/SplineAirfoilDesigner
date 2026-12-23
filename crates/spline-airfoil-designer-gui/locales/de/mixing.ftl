@@ -55,8 +55,8 @@ mixing-in-project = Im Projekt als Lauf { $run }, { $name }
 mixing-show-in-project = Im Projekt zeigen
 mixing-show-in-project-tip = Lauf { $run } in der Anpassung zeigen, seine Zeile im Laufprotokoll ausgewählt
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
-# Anpassen > Alle Profile anpassen geht auch in der Mischung; Strg+Eingabe (Spline anpassen) nur in der Anpassung.
-mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Anpassen > Alle Profile anpassen)
+# „Anpassung“ ist die Ansicht: Nur dort wird angepasst.
+mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in der Ansicht „Anpassung“ anpassen
 mixing-why-fewer =
     Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt

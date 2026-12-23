@@ -1361,10 +1361,15 @@ impl App {
         self.projects.airfoils().len().saturating_sub(self.only_mixes().len())
     }
 
-    /// Why neither Fit all nor Fit the selected airfoils can start now: a
-    /// fit runs, there is no project, it holds one airfoil (Fit spline
-    /// fits that), or the sweep has too many combinations.
+    /// Why neither Fit all nor Fit the selected airfoils can start now: in
+    /// Mixing, which shows neither the settings they fit with nor the log's
+    /// selection, they are Fitting's alone; a fit runs, there is no project,
+    /// it holds one airfoil (Fit spline fits that), or the sweep has too
+    /// many combinations.
     fn fit_many_why_not(&self) -> Option<&'static str> {
+        if self.mode == crate::mixing::Mode::Mixing {
+            return Some(i18n::s("menu-fitting-only"));
+        }
         if self.fitting() {
             return Some(crate::app::busy());
         }
@@ -1387,12 +1392,10 @@ impl App {
     }
 
     /// Why Fit the selected airfoils cannot start now: as
-    /// [`Self::fit_many_why_not`], or nothing is selected; in Mixing, which
-    /// does not show the log's selection, it is Fitting's alone. A mix's
-    /// airfoil selected is fitted, as Fit spline fits it.
+    /// [`Self::fit_many_why_not`], or nothing is selected. A mix's airfoil
+    /// selected is fitted, as Fit spline fits it.
     pub(crate) fn fit_selected_why_not(&self) -> Option<&'static str> {
-        let mixing = (self.mode == crate::mixing::Mode::Mixing).then(|| i18n::s("menu-fitting-only"));
-        mixing.or_else(|| self.fit_many_why_not()).or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
+        self.fit_many_why_not().or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
     }
 
     /// Fit all's menu item: "Fit all 3 airfoils" (the access key marked),

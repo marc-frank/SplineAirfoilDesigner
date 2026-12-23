@@ -8,9 +8,10 @@ use eframe::egui;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::dialogs::Dialog;
 use crate::explorer::Row;
+use crate::mixing::Mode;
 use crate::test_support::right_click_at;
 use crate::ui_tests::{answer, click_at, drag, finish, harness, harness_of, key, naca_airfoils, rects_of, run_cell};
 
@@ -727,4 +728,37 @@ fn a_digit_with_a_menu_open_opens_no_recent_file() {
     assert_eq!(h.state().status, status, "with Alt");
     press(&mut h, egui::Key::Num1, NONE);
     assert_ne!(h.state().status, status, "alone it opens the file");
+}
+
+/// In Mixing, which shows neither the airfoil Fitting has on screen nor its
+/// settings, the Fit menu's three fits say that they are Fitting's, also
+/// while a fit runs. Review finding 833.
+#[test]
+fn the_fits_of_the_fit_menu_are_fitting_s_alone() {
+    let (mut h, _) = naca_airfoils(&["2412", "4415"]);
+    h.state_mut().projects.selected = [Row::Airfoil(h.state().projects.airfoils()[0].key)].into_iter().collect();
+    let whys = |h: &mut Harness<'static, App>| {
+        let app = h.state_mut();
+        [Command::FitSpline.why_not(app), app.fit_all_why_not().map(str::to_string), app.fit_selected_why_not().map(str::to_string)]
+    };
+    assert_eq!(whys(&mut h), [None, None, None], "in Fitting");
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let only = || Some("Only available in Fitting".to_string());
+    assert_eq!(whys(&mut h), [only(), only(), only()], "in Mixing");
+    // The menu's items: not available, and their letters fit nothing.
+    alt(&mut h, egui::Key::I);
+    h.run_steps(2);
+    for item in ["Fit spline", "Fit all 2 airfoils"] {
+        assert!(h.get_by_label(item).accesskit_node().is_disabled(), "{item}");
+    }
+    press(&mut h, egui::Key::F, NONE);
+    h.run_steps(2);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty(), "no fit started");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.state_mut().set_mode(Mode::Fitting);
+    long_fit(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    assert_eq!(whys(&mut h), [only(), only(), only()], "in Mixing while a fit runs");
 }

@@ -1138,7 +1138,8 @@ action, measured and drawn by `Menu::show`.
   (Ctrl+Enter), Fit all {n} airfoils and Fit the {k} selected airfoils
   (not available with "No project yet: open an airfoil first (Ctrl+O)",
   "The project holds one airfoil", "Select runs or airfoils in the log
-  first", or while a fit runs), Cancel (Esc), Load settings (Enter),
+  first", while a fit runs, or, as Fit spline, in Mixing: "Only available
+  in Fitting"), Cancel (Esc), Load settings (Enter),
   Restore default settings (R; not available with "These fields hold the
   default settings", or while a fit runs), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
