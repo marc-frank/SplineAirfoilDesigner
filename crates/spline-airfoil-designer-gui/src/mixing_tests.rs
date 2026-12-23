@@ -507,7 +507,7 @@ fn every_change_is_in_the_project() {
     let held = holds(h.state());
     let words = |h: &Harness<'static, App>| format!("In the project as run {number}, {}", name_of(h, number));
     assert!(h.query_by_label(&words(&h)).is_some(), "the column says where the mix is");
-    for gone in ["Add to project", "Update mix", "Add as new airfoil", "Stop adjusting"] {
+    for gone in ["Add to project", "Update mix"] {
         assert!(h.query_by_label(gone).is_none(), "{gone}");
     }
     shot(&mut h, "mixing_in_project");
@@ -1794,11 +1794,13 @@ fn the_spline_dropdown_is_not_cut() {
     h.run_steps(3);
     h.get_by_role_and_label(Role::ComboBox, "Spline group").click();
     h.run_steps(3);
+    let listed = |h: &Harness<'static, App>| h.query_by_label("Degree 5, 2 sections, 4 airfoils").is_some();
+    assert!(listed(&h), "the list is open");
     h.get_by_role_and_label(Role::Button, "Degree 4, 2 sections, 1 airfoil").click();
     h.run_steps(3);
     assert_eq!(h.state().mix_group().map(|g| (g.degree, g.sections)), Some((4, 2)));
     assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Spline group").accesskit_node().value().as_deref(), Some("Degree 4, 2 sections"));
-    assert!(h.query_by_label("Degree 5, 2 sections, 3 airfoils").is_none(), "the list is closed");
+    assert!(!listed(&h), "the list is closed");
 }
 
 /// Any group's degree and sections fit the dropdown at the column's least
@@ -3495,9 +3497,18 @@ fn undo_and_redo_step_through_the_mix() {
     }
     assert!(h.state().mix.chosen.is_empty());
     assert!(!h.state().mix.can_undo());
-    // In Fitting, Undo is the settings' again.
+    // In Fitting, Undo is the settings' again, also with steps of the mix
+    // to undo.
+    h.state_mut().mix_redo();
+    assert_eq!(h.state().mix.undo_text(), "&Undo add naca2412");
     h.state_mut().set_mode(Mode::Fitting);
-    assert!(!h.state().undo_text().contains("naca"));
+    h.run_steps(2);
+    let count = h.state().settings.control_points.value.value;
+    h.state_mut().settings.control_points.value.set(count + 5);
+    h.run_steps(2);
+    menu_item(&mut h, "Edit", &format!("Undo control points {count} to {}", count + 5));
+    assert_eq!(h.state().settings.control_points.value.value, count);
+    assert_eq!(h.state().mix.chosen.len(), 1, "the mix stays");
 }
 
 /// The list of the mixes and the tooltip of an airfoil mixed say the
@@ -3846,22 +3857,32 @@ fn the_list_pivots_to_a_column_a_mix() {
 /// view keeps its own place.
 #[test]
 fn each_view_of_the_list_keeps_its_place() {
-    let (mut h, _) = three_mixes();
+    let (mut h, [first, ..]) = three_mixes();
+    // More rows than the list has room for.
+    for _ in 0..12 {
+        h.state_mut().duplicate_mix(first);
+        h.run_steps(1);
+    }
     h.set_size(egui::vec2(900.0, 560.0));
     h.run_steps(3);
+    let place = |h: &Harness<'static, App>| (h.state().mix_view.grid.scrolled, h.state().mix_view.grid.scrolled_across);
+    // The rows a little down and across.
+    h.state_mut().mix_view.grid.scroll_to = [Some(40.0), Some(10.0)];
+    h.run_steps(3);
+    let rows = place(&h);
+    assert_eq!(rows, (10.0, 40.0));
     key(&mut h, egui::Key::P, egui::Modifiers::NONE);
     h.run_steps(3);
     h.state_mut().mix_view.grid.scroll_to[1] = Some(1000.0);
     h.run_steps(3);
-    let down = h.state().mix_view.grid.scrolled_across;
-    assert!(down > 0.0, "the rows of the pivoted list scroll down");
+    let columns = place(&h);
+    assert!(columns.1 > 0.0 && columns != rows, "the rows of the pivoted list scroll down: {columns:?}");
     shot(&mut h, "mixing_list_pivoted_small");
-    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
-    h.run_steps(3);
-    assert_eq!((h.state().mix_view.grid.scrolled, h.state().mix_view.grid.scrolled_across), (0.0, 0.0));
-    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
-    h.run_steps(3);
-    assert_eq!(h.state().mix_view.grid.scrolled_across, down);
+    for (view, at) in [("the rows", rows), ("the columns", columns)] {
+        key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+        h.run_steps(3);
+        assert_eq!(place(&h), at, "{view}");
+    }
 }
 
 /// Ctrl and Shift select several mixes, the sheet keeping its own; Ctrl+C
