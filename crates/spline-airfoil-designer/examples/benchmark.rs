@@ -11,7 +11,7 @@ use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::{Junction, OptimizationConfig, OptimizerType, SplineConfig};
-use spline_airfoil_designer::optimize::{run_optimization, Unmonitored};
+use spline_airfoil_designer::optimize::{continuity_set, run_optimization, Unmonitored};
 use spline_airfoil_designer::Vec2;
 
 fn airfoil(code: &str, per_side: usize) -> AirfoilData {
@@ -20,17 +20,19 @@ fn airfoil(code: &str, per_side: usize) -> AirfoilData {
 }
 
 fn main() {
-    let benchmark = SplineConfig { num_control_points: 20, continuity: Junction::C1, ..Default::default() };
+    let benchmark = SplineConfig { num_control_points: 20, continuity: Junction::G1, ..Default::default() };
     let cases = [
-        ("NACA0012 G1 20", "0012", 80, benchmark.clone()),
-        ("NACA2412 G1 20", "2412", 80, benchmark.clone()),
-        ("NACA4415 G1 20", "4415", 100, benchmark),
-        ("NACA2412 G3 10 (app default)", "2412", 81, SplineConfig::default()),
+        ("0012", 80, benchmark.clone(), ""),
+        ("2412", 80, benchmark.clone(), ""),
+        ("4415", 100, benchmark, ""),
+        ("2412", 81, SplineConfig::default(), " (app default)"),
     ];
-    for (name, code, per_side, config) in cases {
+    for (code, per_side, config, note) in cases {
         let data = airfoil(code, per_side);
         for optimizer in [OptimizerType::DirectLsq, OptimizerType::VarPro] {
             let options = OptimizationConfig { optimizer, ..Default::default() };
+            // The continuity as the optimizer reads it: Direct LSQ joins G1 as C1.
+            let name = format!("NACA{code} {} {}{note}", continuity_set(&config, &options), config.num_control_points);
             let mut times = Vec::new();
             let mut result = None;
             for _ in 0..7 {

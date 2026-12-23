@@ -1,5 +1,5 @@
 //! Prints the error of every evaluation of VarPro fits on NACA airfoils,
-//! marking the evaluations that are worse than the best before them.
+//! marking the evaluations more than twice as bad as the best before them.
 
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::AirfoilData;
