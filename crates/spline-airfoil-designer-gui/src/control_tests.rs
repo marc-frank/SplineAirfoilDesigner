@@ -473,6 +473,49 @@ fn painted(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Re
     out
 }
 
+/// The items of an ordinary dropdown's list and of a searchable one's are
+/// 26 tall with nothing between them, their texts as far in, a check
+/// before the current one and no fill. Review finding 377.
+#[test]
+fn every_dropdowns_list_looks_the_same() {
+    let mut h = charted();
+    // Where the names of the log's views do not fit, a dropdown has them.
+    h.set_size(egui::vec2(911.0, 700.0));
+    h.run_steps(4);
+    let mut looks = Vec::new();
+    for (name, items) in [("Log view", ["Rows", "Columns", "Chart"]), ("X axis", ["Degree", "Sections", "Control points"])] {
+        let at = axis(&h, name).center();
+        click_at(&mut h, at.x, at.y);
+        h.run_steps(3);
+        let place = list(&h);
+        let rows: Vec<egui::Rect> = h
+            .query_all_by_role(Role::Button)
+            .filter(|n| place.contains_rect(n.rect()) && n.accesskit_node().label().is_some_and(|l| items.contains(&l.as_str()) || name == "Log view"))
+            .map(|n| n.rect())
+            .collect();
+        assert!(rows.len() >= 3, "{name}: {rows:?}");
+        let texts: Vec<f32> = rows.iter().map(|r| painted(&h, *r).last().expect("its text").1.left() - r.left()).collect();
+        let fills = crate::ui_tests::fills(&h).into_iter().filter(|(r, c)| rows.contains(r) && *c == h.state().palette.selected).count();
+        looks.push((rows.iter().map(|r| r.height()).collect::<Vec<_>>()[..3].to_vec(), texts[0].round(), fills));
+        if name == "Log view" {
+            assert!(rows.windows(2).all(|w| (w[1].top() - w[0].top() - size::CONTROL_HEIGHT).abs() < 0.1), "{rows:?}");
+        }
+        crate::ui_tests::shot(&mut h, &format!("list_{}", name.replace(' ', "_")));
+        key(&mut h, egui::Key::Escape, NONE);
+        h.run_steps(2);
+    }
+    assert_eq!(looks[0], looks[1], "row heights, where a text begins, filled rows");
+    // A click still chooses and closes the list.
+    let at = axis(&h, "Log view").center();
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    let row = rects_of(&h, "Rows").into_iter().find(|r| list(&h).contains_rect(*r)).expect("Rows in the list").center();
+    click_at(&mut h, row.x, row.y);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert!(!h.state().explorer.chart && !h.state().explorer.grid.columns_view, "the rows");
+}
+
 /// The recent files of the empty window say the end of their folders,
 /// which tells files of one name apart, cut from the left at a separator.
 /// Review finding 370.

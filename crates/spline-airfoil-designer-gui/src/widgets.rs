@@ -2253,11 +2253,33 @@ fn menu_above_at(popup_id: egui::Id, open: bool, control: &Response, place: Menu
     }
 }
 
-/// About how tall a combo box's list of `rows` rows is: each 26, `gap`
-/// apart, scrolled past `cap`, in the popup frame's margins.
-fn combo_estimate(rows: usize, gap: f32, cap: f32) -> f32 {
-    let rows = rows.max(1) as f32;
-    (rows * size::CONTROL_HEIGHT + (rows - 1.0) * gap).min(cap) + 2.0 * size::CONTROL_GAP + 2.0
+/// About how tall a combo box's list of `rows` rows is: each 26, scrolled
+/// past `cap`, in the popup frame's margins.
+fn combo_estimate(rows: usize, cap: f32) -> f32 {
+    (rows.max(1) as f32 * size::CONTROL_HEIGHT).min(cap) + 2.0 * size::CONTROL_GAP + 2.0
+}
+
+/// Where an item's text begins in a dropdown's list, past its check.
+const ITEM_INSET: f32 = size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP;
+
+/// An item of a dropdown's list ([`list_row`]): a check before the one
+/// chosen (`current`), `text` and, at the right edge in pencil, its `note`.
+/// For assistive tools its name is both.
+fn list_item(ui: &mut Ui, p: &Palette, current: bool, text: &str, note: Option<&str>) -> Response {
+    let (row, item) = list_row(ui, p, true);
+    if current {
+        Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + size::CHECK_BOX / 2.0, row.center().y), size::CHECK_BOX, p.ink);
+    }
+    let font = FontId::proportional(typeface::BASE);
+    ui.painter().text(egui::pos2(row.left() + ITEM_INSET, row.center().y), egui::Align2::LEFT_CENTER, text, font.clone(), p.ink);
+    if let Some(note) = note {
+        ui.painter().text(egui::pos2(row.right() - size::CELL_PADDING, row.center().y), egui::Align2::RIGHT_CENTER, note, font, p.pencil);
+    }
+    item.widget_info(|| {
+        let name = note.map_or_else(|| text.to_string(), |note| format!("{text}, {note}"));
+        egui::WidgetInfo::selected(egui::Role::Button, true, current, name)
+    });
+    item
 }
 
 /// A dropdown with a name for assistive tools: that of the label drawn
@@ -2304,24 +2326,24 @@ pub fn noted_combo(
         // As wide as the longest item, its padding and the chevron.
         width: if width > 0.0 { width } else { combo_width(ui, items) },
         tooltip,
-        estimate: combo_estimate(items.len(), ui.spacing().item_spacing.y, ui.spacing().combo_height),
+        estimate: combo_estimate(items.len(), ui.spacing().combo_height),
     };
     let combo = egui::ComboBox::from_id_salt(id_salt);
     dropdown.show(ui, p, combo, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // As wide as its widest item.
+        let font = FontId::proportional(typeface::BASE);
+        let text_width = |text: &str| crate::fonts::layout_width(ui, text, &font);
+        let note_width = |i: usize| notes.get(i).map_or(0.0, |note| size::LABEL_GAP + text_width(note));
+        let widest = items.iter().enumerate().map(|(i, item)| text_width(item) + note_width(i)).fold(0.0, f32::max);
+        ui.set_min_width((ITEM_INSET + widest + size::CELL_PADDING).ceil());
         let opened = just_opened(ui, ui.make_persistent_id("list"));
         for (i, item) in items.iter().enumerate() {
-            let row = if let Some(note) = notes.get(i) {
-                // A gap before and one after what is left between them.
-                let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
-                let row = ui.add(row);
-                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
-                if row.clicked() {
-                    *selected = i;
-                }
-                row
-            } else {
-                ui.selectable_value(selected, i, *item)
-            };
+            let row = list_item(ui, p, i == current, item, notes.get(i).copied());
+            if row.clicked() {
+                *selected = i;
+                ui.close();
+            }
             if opened && i == current {
                 chosen_into_view(ui, row.rect);
             }
@@ -2661,7 +2683,7 @@ pub fn searchable_combo(
     let width = combo_width(ui, items);
     // The search field, the groups' captions and the items.
     let rows = 1 + groups.len() + groups.iter().map(|(_, m)| m.len()).sum::<usize>();
-    let estimate = combo_estimate(rows, 0.0, size::SEARCH_LIST) + size::CONTROL_GAP;
+    let estimate = combo_estimate(rows, size::SEARCH_LIST) + size::CONTROL_GAP;
     let dropdown = Dropdown { name, value: items.get(before).copied().unwrap_or(""), width, tooltip, estimate };
     let id = ui.make_persistent_id((id_salt, "search"));
     let combo = egui::ComboBox::from_id_salt(id_salt).height(size::SEARCH_LIST).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -2683,16 +2705,10 @@ pub fn searchable_combo(
                 let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
                 ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, caption, crate::fonts::bold_id(typeface::BASE), p.ink);
                 for i in members {
-                    let (row, item) = list_row(ui, p, true);
-                    if i == before {
-                        Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
-                        if opened {
-                            chosen_into_view(ui, row);
-                        }
+                    let item = list_item(ui, p, i == before, items[i], None);
+                    if opened && i == before {
+                        chosen_into_view(ui, item.rect);
                     }
-                    let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
-                    ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
-                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == before, items[i]));
                     if item.clicked() {
                         chosen = Some(i);
                     }
