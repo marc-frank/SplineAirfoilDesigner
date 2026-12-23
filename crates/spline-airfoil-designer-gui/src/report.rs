@@ -2011,7 +2011,7 @@ mod tests {
         assert_eq!(search_reason("Tolerance reached."), None);
         drop(english);
         let _german = ThreadLocale::new(Locale::De);
-        assert_eq!(search_reason(limit).as_deref(), Some("Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu."));
+        assert_eq!(search_reason(limit).as_deref(), Some("Die Punkte eines Abschnitts lassen höchstens 11 Kontrollpunkte zu."));
         assert_eq!(search_reason(fits).as_deref(), Some("Die Suche endete nach 200 Anpassungen."));
         assert_eq!(search_reason(other).as_deref(), Some("Something new."));
     }

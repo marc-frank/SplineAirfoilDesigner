@@ -1458,7 +1458,7 @@ pub(crate) mod tests {
             german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
             "Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt (Abschnitt 1: 12 von höchstens 10)."
         );
-        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into(), back: None }), "Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.");
+        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into(), back: None }), "Die Punkte eines Abschnitts lassen höchstens 11 Kontrollpunkte zu.");
         assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into(), back: None }), "Die Suche endete nach 200 Anpassungen.");
         assert_eq!(german(SearchEnd::FitsUsed { fits: 1, counts: "13".into(), x: "0.012".into(), back: Some("2.40e-05".into()) }), "Die Suche endete nach 1 Anpassung.");
         // A list of sections not as the library writes it is not read.
