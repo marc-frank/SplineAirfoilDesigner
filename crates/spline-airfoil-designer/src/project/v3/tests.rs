@@ -2292,19 +2292,14 @@ impl Sink for Kept {
 }
 
 /// The writer checks each unit with the reader's checks before it writes
-/// it: a project the reader would refuse is not saved, and nothing of it
-/// reaches the sink.
+/// it: a project the reader would refuse ends in the error, not in the sink
+/// ([`a_refused_save_leaves_the_file_as_it_was`]).
 #[test]
 fn the_writer_refuses_what_the_reader_would() {
     let refused = |change: &dyn Fn(&mut ProjectFile)| {
         let mut p = project();
         change(&mut p);
-        let mut kept = Kept::default();
-        let said = ProjectWriter::unstamped(&p, &mut kept).finish().err().map(|e| e.0);
-        if said.is_some() {
-            assert_eq!((kept.writes, kept.bytes.len()), (0, 0), "{said:?}");
-        }
-        said
+        project_bytes(&p).err().map(|e| e.0)
     };
     assert_eq!(refused(&|_| {}), None);
     type Change = Box<dyn Fn(&mut ProjectFile)>;
@@ -2559,6 +2554,29 @@ fn a_file_is_saved_in_chunks_and_replaced_at_the_end() {
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);
     std::fs::set_permissions(&path, permissions).unwrap();
+}
+
+/// A save refused at the project's last run, when chunks of it are written
+/// already, ends in the error: its sink is dropped, not committed, so the
+/// file there before stays as it was, and the temporary file is gone.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_refused_save_leaves_the_file_as_it_was() {
+    use crate::project::FileSink;
+    let mut large = large_project();
+    let last = Arc::make_mut(large.runs.last_mut().unwrap());
+    last.result.section_knots[0].reverse();
+    let refused = format!("run {} curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.).", last.number);
+    let mut kept = Kept::default();
+    let said = ProjectWriter::unstamped(&large, &mut kept).finish().err().unwrap().0;
+    assert!(said.ends_with(&refused) && kept.writes > 0, "{said}, {} writes", kept.writes);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.asfproj");
+    std::fs::write(&path, "as it was").unwrap();
+    let said = ProjectWriter::unstamped(&large, FileSink::create(&path).unwrap()).finish().err().unwrap().0;
+    assert!(said.ends_with(&refused), "{said}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "as it was");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 /// The temporary file of a target with a long name takes the start of the
