@@ -1130,7 +1130,7 @@ action, measured and drawn by `Menu::show`.
   spline's place. The browser's menus and its empty window name the
   shortcuts the page receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
-  (Ctrl+N, Ctrl+Shift+N). The Mac app names the Command key ("Cmd",
+  (Ctrl+N, Ctrl+Shift+N, Ctrl+1, Ctrl+2, Alt+F4). The Mac app names the Command key ("Cmd",
   German "Befehl") in every text where the others name Ctrl
   (`i18n::files`).
 - **Access keys**: one key per item of a menu, a letter (a key the

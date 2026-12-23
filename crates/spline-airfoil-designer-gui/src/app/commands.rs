@@ -124,16 +124,15 @@ impl Command {
         })
     }
 
-    /// Its key as the menus show it (in English; the menu says it in the
-    /// active language's key names), "" for none. Ctrl+Enter is a key of
-    /// Fitting: Mixing does not take it. The browser's menus leave out the
-    /// keys the browser keeps (a new window).
+    /// Its key (in English; the menu says it in the active language's key
+    /// names, and leaves out one the browser keeps), "" for none.
+    /// Ctrl+Enter is a key of Fitting: Mixing does not take it.
     pub(crate) fn key(self, mode: Mode) -> &'static str {
         match self {
             Command::Open => "Ctrl+O",
             Command::OpenProject => "Ctrl+Shift+O",
-            Command::NewNaca => crate::keys::shown("Ctrl+N"),
-            Command::NewProject => crate::keys::shown("Ctrl+Shift+N"),
+            Command::NewNaca => "Ctrl+N",
+            Command::NewProject => "Ctrl+Shift+N",
             Command::SaveProject => "Ctrl+S",
             Command::SaveProjectAs => "Ctrl+Shift+S",
             Command::ExportCad => "Ctrl+E",

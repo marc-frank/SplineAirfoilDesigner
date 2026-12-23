@@ -262,12 +262,6 @@ mod tests {
                 assert!(is_listed(key), "the menus' key {key:?} is not in the Keyboard shortcuts window");
             }
         }
-        for wrapped in menus.match_indices("keys::shown(\"") {
-            let rest = &menus[wrapped.0 + "keys::shown(\"".len()..];
-            let key = &rest[..rest.find('"').unwrap()];
-            seen += 1;
-            assert!(is_listed(key), "{key}");
-        }
         // The File and Edit menus', and Fit spline's, from their commands.
         for &command in crate::app::Command::ALL {
             for mode in [crate::mixing::Mode::Fitting, crate::mixing::Mode::Mixing] {
