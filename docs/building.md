@@ -30,10 +30,11 @@ named by environment variables (the files are only read):
 `SPLINE_AIRFOIL_DESIGNER_LIBRARY` names a project of format 1 or 2 (also opened and
 saved, as a copy, in the window) and `SPLINE_AIRFOIL_DESIGNER_AG25` one whose runs
 used retired optimizers; `SPLINE_AIRFOIL_DESIGNER_AIRFOILS` names a folder of `.dat`
-files for the zoom to every mistake in them.
+files for the zoom to every mistake in them. Give absolute paths: cargo
+runs a test in the folder of its crate, where a relative one is looked for.
 
 ```bash
-SPLINE_AIRFOIL_DESIGNER_LIBRARY=library.asfproj cargo test --release -p spline-airfoil-designer -p spline-airfoil-designer-gui -- --ignored real_project --nocapture
+SPLINE_AIRFOIL_DESIGNER_LIBRARY="$PWD/library.asfproj" cargo test --release -p spline-airfoil-designer -p spline-airfoil-designer-gui -- --ignored real_project --nocapture
 ```
 
 Building the workspace needs Python 3.9 or later installed, for the Python
@@ -46,8 +47,9 @@ file work over its frames behind a progress bar (the tests of the bar set
 a time of their own), so a busy computer does not put the bar in place of
 what a test waits for. It plays no sound: the chimes it asks for are kept
 for the tests to read. Set
-`SPLINE_AIRFOIL_DESIGNER_SHOTS` to a folder to save a screenshot of each step; the
-ignored test `readme_media` makes the README's pictures and video frames
+`SPLINE_AIRFOIL_DESIGNER_SHOTS` to a folder (an absolute path too) to save a screenshot of each step; the
+ignored test `readme_media` makes the README's pictures and video frames,
+and takes a relative folder from the workspace's root
 ([media/README.md](media/README.md)). The Python module's tests are run
 with pytest ([its README](../crates/bspline-varpro-py/README.md)).
 
