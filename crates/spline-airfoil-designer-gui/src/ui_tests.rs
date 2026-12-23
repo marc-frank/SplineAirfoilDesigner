@@ -4680,6 +4680,23 @@ fn own_window_field_text() -> Option<String> {
     })
 }
 
+/// Gives the dialogs' own windows the size each asks for.
+pub(crate) fn own_windows_as_asked() {
+    let outer = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0));
+    OWN_WINDOW.with(|w| w.borrow_mut().place = Some(OwnPlace { outer, asked: None, moves: Vec::new() }));
+}
+
+/// The width of the dialog's own window, and its buttons as last drawn,
+/// each with its name and its left and right end in it.
+pub(crate) fn own_window_buttons() -> (f32, Vec<(String, egui::Rangef)>) {
+    OWN_WINDOW.with(|w| {
+        let w = w.borrow();
+        let buttons = w.drawn.iter().flat_map(|t| &t.nodes).filter(|(_, n)| n.role() == egui::accesskit::Role::Button);
+        let placed = buttons.filter_map(|(_, n)| Some((n.label()?.to_string(), n.bounds().map(|b| egui::Rangef::new(b.x0 as f32, b.x1 as f32))?)));
+        (w.place.as_ref().expect("own_windows_as_asked").inner().width(), placed.collect())
+    })
+}
+
 /// Whether a text input has the keys in the dialog's own window, as last
 /// drawn.
 fn own_window_field_has_keys() -> bool {
@@ -4694,7 +4711,7 @@ fn own_window_field_has_keys() -> bool {
 fn a_dialog_s_window_stays_where_it_was_dragged() {
     let mut h = harness();
     dialogs_in_own_windows(&mut h);
-    OWN_WINDOW.with(|w| w.borrow_mut().place = Some(OwnPlace { outer: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 800.0)), asked: None, moves: Vec::new() }));
+    own_windows_as_asked();
     let main_at = |h: &mut Harness<'static, App>, at: egui::Pos2| {
         let outer = egui::Rect::from_min_size(at, egui::vec2(1516.0, 988.0));
         let main = h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default();

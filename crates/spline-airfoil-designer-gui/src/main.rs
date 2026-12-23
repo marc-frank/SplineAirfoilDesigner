@@ -85,6 +85,8 @@ mod update;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod widgets;
+#[cfg(test)]
+mod wording_tests;
 #[cfg(windows)]
 mod windows_session;
 #[cfg(windows)]
