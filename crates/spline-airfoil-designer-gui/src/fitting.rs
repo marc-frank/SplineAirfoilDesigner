@@ -2,7 +2,7 @@
 //! the selected airfoils), driven by the window: each fit runs on a
 //! worker; the window starts the next one when it ends.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use web_time::Instant;
 
@@ -282,6 +282,13 @@ pub(crate) struct SweepPoint {
     cancelled: bool,
 }
 
+/// The values of a sweep's combination, to find it among the sweep's
+/// others, which have the same axes.
+fn value_key<'a>(combo: impl IntoIterator<Item = &'a (Axis, AxisValue)>) -> Vec<u64> {
+    // (Adding 0 makes one zero of the two that are equal.)
+    combo.into_iter().map(|(_, v)| (v.as_f64() + 0.0).to_bits()).collect()
+}
+
 /// How far a running job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
@@ -551,6 +558,9 @@ impl App {
         let Some(shown) = self.airfoil() else {
             return self.set_status(i18n::s("fitting-open-airfoil-first"));
         };
+        if let Some(why) = self.settings.sweep_too_many() {
+            return self.set_status(why);
+        }
         // The airfoil's points as the project holds them, not as its
         // alignment shows them; so is the automatic tolerance, of their
         // decimals.
@@ -1054,13 +1064,16 @@ impl App {
     }
 
     /// The sweep switched on in the settings, for the airfoil on screen:
-    /// None with no sweep or nothing to fit.
+    /// None with no sweep, one of too many combinations or nothing to fit.
     fn sweep_settings(&self) -> Option<String> {
-        if !self.settings.sweeping() || self.airfoil().is_none() {
+        let s = &self.settings;
+        if !s.sweeping() || self.airfoil().is_none() || s.sweep_too_many().is_some() {
             return None;
         }
-        let (c, o) = (self.settings.spline_config().ok(), self.settings.optimization_config().ok());
-        Some(format!("{:?} {c:?} {o:?} {:?}", sweep_axes(&self.settings), self.projects.current))
+        let (c, o) = (s.spline_config().ok(), s.optimization_config().ok());
+        let ranges = [&s.degree, &s.control_points, &s.sections].map(|sweep| (sweep.active, sweep.range()));
+        let smoothing = s.smoothing.active.then_some((s.smoothing.value, s.smoothing.end, s.smoothing.step));
+        Some(format!("{ranges:?} {smoothing:?} {c:?} {o:?} {:?}", self.projects.current))
     }
 
     /// The sweep in the runs chart, on its own axes: RMS deviation (on a
@@ -1075,52 +1088,49 @@ impl App {
         let points: Vec<[f64; 2]> = runs.iter().map(|r| r.at).collect();
         // A line for each value of the settings swept beside the one along
         // x, none through a cancelled run or search.
-        let others = |i: usize| runs[i].combo.iter().filter(|(a, _)| *a != chart.x_axis);
         let mut series: Vec<Vec<usize>> = Vec::new();
+        let mut line_of: HashMap<Vec<u64>, usize> = HashMap::new();
         for i in (0..runs.len()).filter(|&i| !runs[i].cancelled) {
-            match series.iter_mut().find(|s| others(s[0]).eq(others(i))) {
-                Some(line) => line.push(i),
-                None => series.push(vec![i]),
-            }
+            let others = value_key(runs[i].combo.iter().filter(|(a, _)| *a != chart.x_axis));
+            let line = *line_of.entry(others).or_insert_with(|| {
+                series.push(Vec::new());
+                series.len() - 1
+            });
+            series[line].push(i);
         }
         // The sweep's own runs, in its order, as far as the project holds
         // them; the best is the first of the lowest.
-        let made: Vec<&SweepPoint> = chart.made.iter().filter_map(|c| runs.iter().find(|r| r.combo == *c && !r.cancelled)).collect();
+        let finished: HashMap<Vec<u64>, &SweepPoint> = runs.iter().filter(|r| !r.cancelled).map(|r| (value_key(&r.combo), r)).collect();
+        let made: Vec<&SweepPoint> = chart.made.iter().filter_map(|c| finished.get(&value_key(c)).copied()).collect();
         let best = made.iter().map(|r| r.at).reduce(|best, at| if best[1] <= at[1] { best } else { at });
         let x_of = |combo: &[(Axis, AxisValue)]| combo.iter().find(|(a, _)| *a == chart.x_axis).map_or(0.0, |(_, v)| v.as_f64());
-        let done = |combo: &Combination| chart.failed.contains(combo) || made.iter().any(|r| r.combo == *combo);
-        // A value along x is done when every fit there is.
-        let mut planned: Vec<(f64, bool)> = Vec::new();
-        for combo in &chart.planned {
-            let (x, done) = (x_of(combo), done(combo));
-            match planned.iter_mut().find(|q| q.0 == x) {
-                Some(q) => q.1 &= done,
-                None => planned.push((x, done)),
+        let done: HashSet<Vec<u64>> = chart.failed.iter().chain(made.iter().map(|r| &r.combo)).map(|c| value_key(c)).collect();
+        // Every combination by its value along x: whether it is fitted, else
+        // left out.
+        let mut along: Vec<(f64, bool, &Combination)> =
+            chart.planned.iter().map(|c| (x_of(c), true, c)).chain(chart.left_out.iter().map(|c| (x_of(c), false, c))).collect();
+        along.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // A value along x is done when every fit there is, and left out
+        // where it has none; and what each says: its fits to come or made,
+        // or why it is left out.
+        let (mut planned, mut left_out, mut said) = (Vec::new(), Vec::new(), Vec::new());
+        for at in along.chunk_by(|a, b| a.0 == b.0) {
+            let (x, _, combo) = at[0];
+            let fits = at.iter().filter(|c| c.1).count();
+            let to_come = at.iter().filter(|c| c.1 && !done.contains(&value_key(c.2))).count();
+            match fits {
+                0 => left_out.push(x),
+                _ => planned.push((x, to_come == 0)),
             }
-        }
-        let mut left_out: Vec<f64> = chart.left_out.iter().map(|c| x_of(c)).filter(|x| !planned.iter().any(|q| q.0 == *x)).collect();
-        left_out.sort_by(f64::total_cmp);
-        left_out.dedup();
-        // What each value along x says: its fits to come or made, or why it
-        // is left out.
-        let mut said: Vec<(f64, String)> = Vec::new();
-        for combo in chart.planned.iter().chain(&chart.left_out) {
-            let x = x_of(combo);
             let Some(value) = combo.iter().find(|(a, _)| *a == chart.x_axis).map(|(_, v)| v.label()) else { continue };
-            if said.iter().any(|q| q.0 == x) {
-                continue;
-            }
-            let at = |c: &&Combination| x_of(c) == x;
-            let fits: Vec<&Combination> = chart.planned.iter().filter(at).collect();
-            let to_come = fits.iter().filter(|c| !done(c)).count();
-            let (id, number) = match (fits.len(), to_come) {
+            let (id, number) = match (fits, to_come) {
                 (0, _) => ("fitting-plan-left-out", 0),
                 (made, 0) => ("fitting-plan-made", made),
                 _ => ("fitting-plan-to-come", to_come),
             };
             // Too low a degree is the reason whatever the count is.
             let refused = |c: &Combination| combination_configs(&chart.base, &chart.opt, c).0.validated().is_err();
-            let mut degrees = chart.left_out.iter().filter(at).map(refused);
+            let mut degrees = at.iter().filter(|c| !c.1).map(|c| refused(c.2));
             let first = degrees.next();
             let why = if first.is_some_and(|first| degrees.any(|d| d != first)) { "either" } else if first == Some(true) { "degree" } else { "count" };
             let what = if chart.opt.tolerance.is_some() { "searches" } else { "fits" };
@@ -1173,7 +1183,7 @@ impl App {
             Axis::Sections => AxisValue::Int(run.spline_config.num_sections),
             Axis::Smoothing => AxisValue::Float(run.optimization_config.smoothing_weight),
         };
-        let mut points: Vec<SweepPoint> = Vec::new();
+        let mut points: HashMap<Vec<u64>, SweepPoint> = HashMap::new();
         // A tolerance sweep compares searches (each as its settings and the
         // fit it ended on); a fixed-count sweep, runs.
         let searches: Vec<(u32, Run)>;
@@ -1193,12 +1203,10 @@ impl App {
             }
             let at = [setting(run, axis).as_f64(), run.result.rms_deviation()];
             let point = SweepPoint { combo, at, run: number, counts: run.result.section_counts(), cancelled: run.result.cancelled };
-            match points.iter_mut().find(|p| p.combo == point.combo) {
-                Some(earlier) => *earlier = point,
-                None => points.push(point),
-            }
+            points.insert(value_key(&point.combo), point);
         }
-        points.sort_by(|a, b| a.at[0].total_cmp(&b.at[0]).then(a.at[1].total_cmp(&b.at[1])));
+        let mut points: Vec<SweepPoint> = points.into_values().collect();
+        points.sort_by(|a, b| a.at[0].total_cmp(&b.at[0]).then(a.at[1].total_cmp(&b.at[1])).then(a.run.cmp(&b.run)));
         points
     }
 
@@ -1342,8 +1350,8 @@ impl App {
     }
 
     /// Why neither Fit all nor Fit the selected airfoils can start now: a
-    /// fit runs, there is no project, or it holds one airfoil (Fit spline
-    /// fits that).
+    /// fit runs, there is no project, it holds one airfoil (Fit spline
+    /// fits that), or the sweep has too many combinations.
     fn fit_many_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
             return Some(crate::app::busy());
@@ -1351,7 +1359,7 @@ impl App {
         match self.projects.airfoils().len() {
             0 => Some(crate::app::no_project()),
             1 => Some(i18n::s("fitting-one-airfoil")),
-            _ => None,
+            _ => self.settings.sweep_too_many(),
         }
     }
 

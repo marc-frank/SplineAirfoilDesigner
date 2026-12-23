@@ -161,6 +161,7 @@ fitting-plan-left-out = { $setting } { $value }: left out, { $why ->
        *[either] too few control points or too low a degree for the continuity
     }
 fitting-sweep-failed = { $count } failed.
+fitting-sweep-too-many = The sweep has more than 10,000 combinations: narrow its range
 fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions, or too low a degree for its continuity
 
 # Fit all airfoils, Fit the selected airfoils.

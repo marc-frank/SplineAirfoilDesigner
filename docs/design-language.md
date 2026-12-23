@@ -721,7 +721,9 @@ the window, at 342 and at 420 with every kind of row showing, and
   The plan line says what Fit spline will do (a sweep: how many fits or
   tolerance searches, every setting they use, the swept ones as ranges
   and the others as values, "23 fits: control points 8 to 30, degree 5,
-  2 sections, G3.", and how many the sweep's rule leaves out), or while
+  2 sections, G3.", and how many the sweep's rule leaves out; of more than
+  10,000 combinations, that it has too many, and Fit spline is not
+  available), or while
   running what the job does ("Tolerance search: fit 4; the last fitted
   2 × 23 control points with a max deviation of 1.20e-05.", "Fitting the
   5th of 23: degree 5, 12 control points. Lowest RMS deviation so far
@@ -1476,7 +1478,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   view does not pan under it. The sweep's own chart has no box, and a
   click on a point picks nothing there.
 - **The sweep in the chart**: while a sweep is switched on (an airfoil
-  open, no other fit running) and while it runs, the chart follows it on
+  open, no other fit running, at most 10,000 combinations) and while it runs, the chart follows it on
   its own axes: RMS deviation, on a log axis, against the swept setting
   with the most values, every run of the project with the sweep's other
   settings a point with a run's tooltip. A line (1.5 pencil) joins the

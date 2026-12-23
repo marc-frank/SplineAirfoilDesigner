@@ -172,6 +172,7 @@ fitting-sweep-failed = { $count ->
         [one] { $count } Anpassung ist
        *[other] { $count } Anpassungen sind
     } fehlgeschlagen.
+fitting-sweep-too-many = Die Parametervariation hat mehr als 10.000 Kombinationen: ihren Bereich verkleinern
 fitting-sweep-too-few = Keine Kombination der Parametervariation hat genug Kontrollpunkte für ihren Grad und ihre Übergänge und zugleich einen Grad, der für ihre Stetigkeit hoch genug ist
 
 fitting-one-airfoil = Das Projekt enthält ein Profil
