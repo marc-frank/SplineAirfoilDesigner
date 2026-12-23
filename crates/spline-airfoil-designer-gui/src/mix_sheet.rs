@@ -246,7 +246,7 @@ impl App {
             // With none, nothing is said here: the notice of those left out
             // says why, or the invitation asks for airfoils.
             if active.len() == 1 {
-                crate::plots::centred_hint(ui.painter(), rect, self.needs_two(), p.pencil, 0.0);
+                crate::plots::centred_hint(ui, rect, rect, self.needs_two(), p.pencil, 0.0);
             }
             return;
         }

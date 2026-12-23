@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Layout, Rect, Sense, Ui};
 
-use super::{hint, name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
+use super::{name_cell, row_chevron, row_fill, scroll_pinned, Draw, Grid, List, Look, Place, RowKey, RowsDrawn, RunInset, HEAD, HEAD_EXTRA, NOT_USED, ROW};
 use crate::i18n;
 use crate::menu;
 use crate::runs::{Cell, AIRFOIL_COLUMN, RUN_COLUMN};
@@ -376,7 +376,7 @@ impl<R: RowKey> Grid<R> {
             }
         }
         if *agree {
-            hint(ui, viewport, viewport, i18n::s(spec.texts.no_differences), p.pencil);
+            crate::plots::centred_hint(ui, viewport, viewport, i18n::s(spec.texts.no_differences), p.pencil, size::INSET);
         }
         let after = (viewport.left() + content.x - drawn.x).clamp(viewport.left(), viewport.right());
         RowsDrawn {

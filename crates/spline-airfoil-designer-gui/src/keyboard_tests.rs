@@ -31,6 +31,21 @@ fn spoken(h: &Harness<'static, App>) -> Option<(Role, String)> {
     Some((n.role(), n.label().or(n.value()).unwrap_or_default().to_string()))
 }
 
+/// Whether every place in `area` that `text` is painted at (one at least)
+/// has a label for a screen reader that says it.
+fn read_where_painted(h: &Harness<'static, App>, area: egui::Rect, text: &str) -> bool {
+    let labels: Vec<egui::Rect> = h.query_all_by_role(Role::Label).filter(|n| n.accesskit_node().value().as_deref() == Some(text)).map(|n| n.rect()).collect();
+    let painted: Vec<egui::Pos2> = leaves(&h.output().shapes)
+        .into_iter()
+        .filter_map(|(s, clip)| match s {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.visual_bounding_rect().intersect(clip)).filter(|r| r.is_positive() && area.contains_rect(*r)).map(|r| r.center()),
+            _ => None,
+        })
+        .collect();
+    assert!(!painted.is_empty(), "{text:?} is not on screen");
+    painted.iter().all(|at| labels.iter().any(|r| r.expand(1.0).contains(*at)))
+}
+
 /// Walks by Tab until it comes round: the role and name of each stop.
 fn walk(h: &mut Harness<'static, App>) -> Vec<(Role, String)> {
     h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
@@ -325,6 +340,33 @@ fn every_tab_stop_has_a_name() {
     let shortcuts = walk(&mut h);
     whole(&shortcuts, "Keyboard shortcuts");
     holds(&shortcuts, Role::TextInput, "Search shortcuts or actions");
+}
+
+/// The sentences of views with nothing to show, painted in their middle,
+/// are read by a screen reader: the Points table's, the trace's channels',
+/// the weights chart's and the Mix group's. Review finding 407.
+#[test]
+fn the_sentence_of_an_empty_view_is_read() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(1);
+    h.run_steps(4);
+    let hint = h.state_mut().point_table(2).hint;
+    assert!(read_where_painted(&h, h.ctx.content_rect(), hint), "{hint}");
+    let messages = h.state().trace.drawn.messages.clone();
+    assert!(!messages.is_empty());
+    for message in messages {
+        assert!(read_where_painted(&h, h.ctx.content_rect(), &message), "{message}");
+    }
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.state_mut().choose_airfoil(keys[0]);
+    h.run_steps(4);
+    for id in ["mixing-needs-another", "mixing-facts-none"] {
+        let text = crate::i18n::t(id);
+        assert!(read_where_painted(&h, h.ctx.content_rect(), &text), "{text}");
+    }
 }
 
 /// Tab goes through a list that scrolls to its last control and Shift+Tab

@@ -1530,7 +1530,7 @@ impl<R: RowKey> Grid<R> {
             return false;
         }
         let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
-        hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil);
+        crate::plots::centred_hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil, size::INSET);
         if clear {
             let label = &i18n::unmarked("menu-clear-filters");
             let width = widgets::push_button_width(ui, label);
@@ -2096,17 +2096,6 @@ pub(crate) fn row_chevron(ui: &Ui, painter: &egui::Painter, p: &Palette, id: egu
     }
     chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
     chevron.on_hover_text(tip)
-}
-
-/// The sentence of an empty table, in the middle of `rect`, cut at `clip`;
-/// named for a screen reader (and the tests).
-pub(crate) fn hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: egui::Color32) {
-    crate::plots::centred_hint(&ui.painter().with_clip_rect(clip.intersect(ui.clip_rect())), rect, text, color, size::INSET);
-    let at = Rect::from_center_size(rect.center(), egui::vec2(rect.width().min(clip.width()), typeface::BASE_LINE)).intersect(clip);
-    if at.width() > 0.0 && at.height() > 0.0 {
-        let response = ui.interact(at, ui.scope_id().with(("table_hint", text)), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    }
 }
 
 /// A head's text on up to two lines, broken where it is narrowest, and
