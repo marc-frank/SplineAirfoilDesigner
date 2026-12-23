@@ -113,7 +113,6 @@ fn strip_zeros(text: &str) -> &str {
     }
 }
 
-/// Sign, significant digits and decimal exponent of Rust's `{:e}` text.
 /// Python's choice between two shortest digit strings that are equally close
 /// to `v`: the one ending in an even digit (Rust takes the upper one).
 /// `1157348994281339.25` is `1157348994281339.2` in Python.
@@ -166,6 +165,7 @@ fn exact_tie_to_even(v: f64, digits: String, exponent: i32) -> String {
     }
 }
 
+/// Sign, significant digits and decimal exponent of Rust's `{:e}` text.
 fn decompose(text: &str) -> (bool, String, i32) {
     let (mantissa, exp) = text.split_once('e').unwrap();
     let negative = mantissa.starts_with('-');
