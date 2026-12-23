@@ -6,13 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use nalgebra::DMatrix;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::basis::{basis_matrix, distinct, linspace, runs};
+use crate::basis::runs;
 use crate::curve::BSpline;
-use crate::linalg::{matrix_to_points, CompleteOrthogonal};
 use crate::numfmt::{exponent_upper, shortest};
 use crate::quadrature::{gauss_legendre, on_interval};
 use crate::{bail, Error, Result, Vec2};
@@ -644,46 +642,55 @@ pub fn merge_curves(curves: &[BSpline]) -> Result<BSpline> {
     Ok(merged)
 }
 
-/// The curve without one occurrence of knot `u`, if it stays the same
-/// within 1e-10 relative.
+/// The curve without one occurrence of the interior knot `u`, if it stays
+/// the same within 1e-10 of its size (of 1 where it is smaller).
+///
+/// Only the control points whose basis functions the knot cuts change: with
+/// the knot `s` times in the curve, the `p - s + 1` from `r - p` to `r - s`,
+/// `r` the last index of the knot, become one fewer (The NURBS Book, A5.8).
+/// Inserting the knot would make each old point `P_i = a_i Q_i + (1 - a_i)
+/// Q_{i-1}` of the new, so the new ones follow from the unchanged neighbour
+/// on the left and from the one on the right, each half from its own side,
+/// and the curve allows it where the two meet. How far they miss each other
+/// bounds how far the curve moves.
 fn remove_knot(curve: &BSpline, u: f64) -> Option<BSpline> {
-    let k = curve.degree;
-    let t = &curve.knots;
-    let i = t.iter().position(|&v| v == u)?;
-    let mut new_t = t.clone();
-    new_t.remove(i);
-    let breaks = distinct(&new_t[k..new_t.len() - k]);
-    let nodes = crate::airfoil::cosine_spacing(2 * k + 3);
-    let mut x: Vec<f64> = breaks.windows(2).flat_map(|w| nodes.iter().map(move |f| w[0] + (w[1] - w[0]) * f)).collect();
-    x.sort_by(f64::total_cmp);
-    x.dedup();
-    let a = basis_matrix(&x, &new_t, k, 0);
-    let target = curve.points(&x);
-    let b = DMatrix::from_fn(x.len(), 2, |i, c| target[i][c]);
-    let cutoff = f64::EPSILON * a.nrows().max(a.ncols()) as f64;
-    let mut control = matrix_to_points(&CompleteOrthogonal::new(&a, cutoff).solve(&b));
-    let candidate = BSpline { degree: k, knots: new_t.clone(), control_points: control.clone() };
-    let check = linspace(new_t[0], new_t[new_t.len() - 1], 20 * new_t.len());
-    let scale = target.iter().fold(1.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
-    let error = check
-        .iter()
-        .map(|&v| {
-            let d = candidate.point(v) - curve.point(v);
-            d.x.abs().max(d.y.abs())
-        })
-        .fold(0.0, f64::max);
-    if error > 1e-10 * scale {
+    let (p, t, points) = (curve.degree, &curve.knots, &curve.control_points);
+    let r = t.iter().rposition(|&v| v == u)?;
+    let s = t.iter().filter(|&&v| v == u).count();
+    let (first, last) = (r - p, r - s);
+    let a = |i: usize| (u - t[i]) / (t[i + p + 1] - t[i]);
+    let (mut from_left, mut from_right) = (vec![points[first - 1]], vec![points[last + 1]]);
+    let (mut left, mut right) = (points[first - 1], points[last + 1]);
+    let (mut i, mut j) = (first, last);
+    while i < j {
+        left = (points[i] - left * (1.0 - a(i))) / a(i);
+        right = (points[j] - right * a(j)) / (1.0 - a(j));
+        from_left.push(left);
+        from_right.push(right);
+        (i, j) = (i + 1, j - 1);
+    }
+    // An old point is left between the two, or they are both the same new one.
+    let gap = if i == j { points[i] - (left * (1.0 - a(i)) + right * a(i)) } else { left - right };
+    let size = points.iter().fold(1.0f64, |m, q| m.max(q.amax()));
+    // A gap that is no number is no removal either.
+    if !(gap.amax() <= 1e-10 * size) {
         return None;
     }
-    let n = control.len();
-    control[0] = curve.control_points[0];
-    control[n - 1] = curve.control_points[t.len() - k - 2];
-    Some(BSpline { degree: k, knots: new_t, control_points: control })
+    if i > j {
+        from_left.pop();
+        from_right.pop();
+        from_left.push(0.5 * (left + right));
+    }
+    from_right.reverse();
+    let mut knots = t.clone();
+    knots.remove(r);
+    Some(BSpline { degree: p, knots, control_points: [&points[..first - 1], &from_left, &from_right, &points[last + 2..]].concat() })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::basis::linspace;
 
     #[test]
     fn step_reals() {
@@ -720,6 +727,33 @@ mod tests {
         for v in linspace(0.0, 1.0, 11) {
             let feet = crate::diagnostics::project(&[a.point(v), b.point(v)], &merged);
             assert!(feet.iter().all(|(_, d)| *d < 1e-9));
+        }
+    }
+
+    /// Merging moves only the control points beside a junction, at most
+    /// `degree` on either side: every other one is its section's, to the
+    /// last bit. And a chain listed from its other end gives the same
+    /// curve run the other way. (Each knot taken out solved for the whole
+    /// curve again.)
+    #[test]
+    fn merging_moves_only_the_control_points_beside_a_junction() {
+        let points = crate::airfoil::Naca4::new("2412", true).unwrap().points(61);
+        let sections = [points[..31].to_vec(), points[30..61].to_vec(), points[60..91].to_vec(), points[90..].to_vec()];
+        for (junction, left) in [(crate::Junction::C3, 2), (crate::Junction::G1, 4)] {
+            let chain = crate::ChainOptions { continuity: crate::Continuity::All(junction), ..Default::default() };
+            let options = crate::FitOptions { chain, ..Default::default() };
+            let curves = crate::fit(&sections, &[16; 4], 5, &options, &mut crate::Silent).unwrap().curves();
+            let merged = merge_curves(&curves).unwrap();
+            assert_eq!(merged.control_points.len(), 4 * 16 - 3 - 3 * (5 - left), "{junction}");
+            for (s, curve) in curves.iter().enumerate() {
+                let kept = &curve.control_points[5..11];
+                assert!(merged.control_points.windows(6).any(|w| w == kept), "{junction}: section {s}");
+            }
+            let other: Vec<BSpline> = curves.iter().rev().map(BSpline::reversed).collect();
+            let back = merge_curves(&other).unwrap().reversed();
+            assert_eq!(back.control_points.len(), merged.control_points.len());
+            let apart = merged.control_points.iter().zip(&back.control_points).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+            assert!(apart < 1e-12, "{junction}: {apart:e}");
         }
     }
 
