@@ -255,11 +255,7 @@ core-search-reason-fits =
     }
 core-search-reason-limit = Die Punkte eines Abschnitts lassen höchstens { $limit } Kontrollpunkte zu.
 # Was die eigene Toleranzsuche der Anpassungsbibliothek beendete (Projekte
-# der Python-Anwendung enthalten sie). $sections nennt jeden
-# zurückgehaltenen Abschnitt, wie core-search-section-held ihn nennt, durch
-# „; “ getrennt.
-core-search-section-held = Abschnitt { $section }: { $count } von höchstens { $limit }
-core-search-reason-refinement = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $sections }).
+# der Python-Anwendung enthalten sie).
 core-search-reason-knot-spacing = Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
 core-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.
 core-search-reason-rounds = Die Suche endete an ihrer Obergrenze für Iterationen.

@@ -6,18 +6,19 @@
 use crate::i18n::{outside_markers, with_locale, Locale};
 use crate::io::{Finding, Mistake};
 use crate::models::{Junction, OptimizerType, SplineConfig, ToleranceMetric};
-use crate::optimize::SearchEnd;
+use crate::optimize::{ClosestFit, SearchEnd};
 use crate::runs_table::COLUMNS;
 use crate::Vec2;
 
 fn ends() -> Vec<SearchEnd> {
+    let closest = |counts: &str, x: &str, back: Option<&str>| Some(ClosestFit { counts: counts.into(), x: x.into(), back: back.map(Into::into) });
     vec![
         SearchEnd::Stopped,
         SearchEnd::Within { tolerance: "0.0001".into() },
-        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: None },
-        SearchEnd::AtLimit { limit: 14, counts: "14".into(), x: "0.012".into(), back: None },
-        SearchEnd::FitsUsed { fits: 200, counts: "13, 12".into(), x: "0.570".into(), back: Some("4.47e-02".into()) },
-        SearchEnd::AtLimit { limit: 14, counts: "14".into(), x: "0.833".into(), back: Some("2.40e-05".into()) },
+        SearchEnd::FitsUsed { fits: 200, closest: closest("13, 12", "0.570", None) },
+        SearchEnd::AtLimit { limit: 14, closest: closest("14", "0.012", None) },
+        SearchEnd::FitsUsed { fits: 200, closest: closest("13, 12", "0.570", Some("4.47e-02")) },
+        SearchEnd::AtLimit { limit: 14, closest: closest("14", "0.833", Some("2.40e-05")) },
     ]
 }
 
@@ -63,7 +64,7 @@ fn a_number_has_its_words_form() {
         c.validated().unwrap_err().0
     };
     let outline = |points| Finding { mistake: Mistake::RepeatedOutline { points }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
-    let stopped = |fits| SearchEnd::FitsUsed { fits, counts: "13".into(), x: "0.570".into(), back: None }.reason().unwrap();
+    let stopped = |fits| SearchEnd::FitsUsed { fits, closest: None }.reason().unwrap();
     assert_eq!(config(1, 1), "1 section has 0 junctions, but 1 continuity entry was given");
     assert_eq!(config(2, 3), "2 sections have 1 junction, but 3 continuity entries were given");
     let too_few = |sections, points: usize| crate::geometry::split_into_sections(&vec![Vec2::new(0.0, 0.0); points], sections).unwrap_err().0;
@@ -94,6 +95,13 @@ fn search_messages_are_stored_in_english_and_read_back() {
         assert_eq!(SearchEnd::parse(message), Some(end));
     }
     assert_eq!(SearchEnd::parse("Something an older version said."), None);
+    // Older versions said the section limit without the closest fit, and
+    // the closest fit's place with its height.
+    let limit = "Tolerance not reached: 14 control points are as many as the points of a section allow.";
+    assert_eq!(SearchEnd::parse(limit), Some(SearchEnd::AtLimit { limit: 14, closest: None }));
+    assert_eq!(SearchEnd::AtLimit { limit: 14, closest: None }.stored(), limit);
+    let used = "Tolerance not reached in 200 fits; the closest fit, 13 control points, is farthest near (0.5700, 0.0121).";
+    assert_eq!(SearchEnd::parse(used), Some(SearchEnd::FitsUsed { fits: 200, closest: None }));
     assert_eq!(ends()[3].reason().as_deref(), Some("14 control points are as many as the points of a section allow."));
     assert_eq!(ends()[2].reason().as_deref(), Some("The search stopped after 200 fits."));
 }

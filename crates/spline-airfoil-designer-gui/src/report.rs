@@ -301,48 +301,16 @@ pub fn aligned_words(run: u32, chord: &Chord) -> String {
 /// a section allow; the closest fit, ..." gives "11 control points are as
 /// many as the points of a section allow."
 ///
-/// The message is stored in English (a project file keeps it so); what
-/// the core writes today is read by its structure ([`SearchEnd::parse`])
-/// and said in the active language. The reasons older versions wrote are
-/// read from their stored English; one this version does not know is
-/// shown as stored.
+/// The message is stored in English (a project file keeps it so); the
+/// core reads it ([`SearchEnd::parse`]) and says its reason in the active
+/// language. A reason this version does not know is shown as stored.
 fn search_reason(message: &str) -> Option<String> {
-    match SearchEnd::parse(message) {
-        Some(SearchEnd::FitsUsed { fits, .. }) => return Some(tf("plots-search-stopped-after-fits", &[("count", count(fits))])),
-        Some(SearchEnd::AtLimit { limit, .. }) => return Some(tf("plots-search-reason-section-limit", &[("count", count(limit))])),
-        Some(SearchEnd::Stopped | SearchEnd::Within { .. }) => return None,
-        Some(other) => return other.reason(),
-        None => {}
+    if let Some(end) = SearchEnd::parse(message) {
+        return end.reason();
     }
-    let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches(':').trim();
-    let rest = rest.split("; the closest fit").next().unwrap_or(rest).trim_end_matches('.').trim();
-    if rest.is_empty() {
-        return None;
-    }
-    let number_before = |text: &str, tail: &str| text.strip_suffix(tail).and_then(|n| n.parse::<usize>().ok());
-    if let Some(fits) = rest.strip_prefix("in ") {
-        return Some(match number_before(fits, " fits") {
-            Some(n) => tf("plots-search-stopped-after-fits", &[("count", count(n))]),
-            None => tf("plots-search-stopped-after", &[("fits", fits.into())]),
-        });
-    }
-    if let Some(n) = number_before(rest, " control points are as many as the points of a section allow") {
-        return Some(tf("plots-search-reason-section-limit", &[("count", count(n))]));
-    }
-    if let Some(limit) = rest.strip_prefix("the next refinement takes more control points than the limit allows (").and_then(|r| r.strip_suffix(')')) {
-        return Some(tf("plots-search-reason-limit", &[("limit", limit.into())]));
-    }
-    if let Some(spacing) = rest.strip_prefix("the worst knot spans are as narrow as the knot spacing ").and_then(|r| r.strip_suffix(" allows")) {
-        return SearchEnd::KnotSpacing { spacing: spacing.into() }.reason();
-    }
-    match rest {
-        "no knot span can be refined further" => return SearchEnd::NoRefinement.reason(),
-        "within max_iterations" => return SearchEnd::Rounds.reason(),
-        _ => {}
-    }
+    let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches([':', '.', ' ']);
     let mut chars = rest.chars();
-    let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
-    Some(format!("{sentence}."))
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect())
 }
 
 /// A fact of a group: its label, value, a note under the value, and whether
