@@ -64,20 +64,20 @@ fitting-cancel-airfoils-none = { $count ->
 # Ohne leere Varianten: jede endet mit der Rechenzeit.
 fitting-fitted = { $name } angepasst: { $counts } Kontrollpunkte{ $metric ->
         [rms] , RMS-Abweichung { $deviation }{ $check ->
-            [within] , innerhalb { $tolerance }, in { $duration }
+            [within] , innerhalb von { $tolerance }, in { $duration }
             [missed] , { $tolerance } verfehlt, in { $duration }
             [unconverged] , nicht konvergiert, in { $duration }
            *[none] , in { $duration }
         }
         [max] , maximale Abweichung { $deviation }{ $check ->
-            [within] , innerhalb { $tolerance }, in { $duration }
+            [within] , innerhalb von { $tolerance }, in { $duration }
             [missed] , { $tolerance } verfehlt, in { $duration }
             [unconverged] , nicht konvergiert, in { $duration }
            *[none] , in { $duration }
         }
         [back] , läuft um { $deviation } auf sich selbst zurück, { $tolerance } verfehlt, in { $duration }
        *[none] { $check ->
-            [within] , innerhalb { $tolerance }, in { $duration }
+            [within] , innerhalb von { $tolerance }, in { $duration }
             [missed] , { $tolerance } verfehlt, in { $duration }
             [unconverged] , nicht konvergiert, in { $duration }
            *[none] , in { $duration }

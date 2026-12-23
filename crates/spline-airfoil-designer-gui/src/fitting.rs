@@ -1771,7 +1771,7 @@ mod tests {
         assert_eq!(said("max", "unconverged"), "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, not converged, in 6 ms");
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         assert_eq!(said("max", "missed"), "e387 angepasst: 2 × 11 Kontrollpunkte, maximale Abweichung 8.24e-06, 2e-06 verfehlt, in 6 ms");
-        assert_eq!(said("rms", "within"), "e387 angepasst: 2 × 11 Kontrollpunkte, RMS-Abweichung 8.24e-06, innerhalb 2e-06, in 6 ms");
+        assert_eq!(said("rms", "within"), "e387 angepasst: 2 × 11 Kontrollpunkte, RMS-Abweichung 8.24e-06, innerhalb von 2e-06, in 6 ms");
         assert_eq!(said("none", "none"), "e387 angepasst: 2 × 11 Kontrollpunkte, in 6 ms");
         assert_eq!(said("none", "unconverged"), "e387 angepasst: 2 × 11 Kontrollpunkte, nicht konvergiert, in 6 ms");
     }
