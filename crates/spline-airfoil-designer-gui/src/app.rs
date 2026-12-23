@@ -128,6 +128,9 @@ pub struct App {
     pub tolerance_source: Option<spline_airfoil_designer::analysis::ToleranceSource>,
     /// The cut the next fit makes, as made last ([`App::next_cut`]).
     pub(crate) next_cut: std::cell::RefCell<Option<std::rc::Rc<crate::sidebar::NextCut>>>,
+    /// The fits and the combinations left out of the last sweep counted,
+    /// for the settings it is of ([`App::plan_line`]).
+    pub(crate) sweep_counted: std::cell::RefCell<Option<(Settings, (usize, usize))>>,
     /// The rows of the settings column as last drawn: each label and its
     /// parts of the grid (the tests find the fields by them).
     pub settings_rows: Vec<(String, crate::theme::GridRow)>,
@@ -379,6 +382,7 @@ impl App {
             quiet: false,
             tolerance_source: None,
             next_cut: Default::default(),
+            sweep_counted: Default::default(),
             settings_rows: Vec::new(),
             airfoil: None,
             fit: None,

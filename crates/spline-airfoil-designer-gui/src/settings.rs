@@ -13,6 +13,11 @@ use spline_airfoil_designer::Result;
 /// Maximum of integer fields without a limit.
 pub const UNLIMITED: usize = i32::MAX as usize;
 
+/// The most combinations of a sweep, those it leaves out counted: few
+/// enough to list and to draw. The message that refuses more
+/// (`fitting-sweep-too-many`) names the number.
+pub const MOST_COMBINATIONS: usize = 10_000;
+
 /// An integer field with its range; values are clamped into it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IntField {
@@ -113,10 +118,22 @@ impl IntSweep {
         }
     }
 
+    /// The smallest and the largest of the swept values.
+    pub fn range(&self) -> (usize, usize) {
+        let (a, b) = (self.value.value, if self.active { self.end.value } else { self.value.value });
+        (a.min(b), a.max(b))
+    }
+
+    /// How many values it sweeps.
+    fn count(&self) -> usize {
+        let (low, high) = self.range();
+        high - low + 1
+    }
+
     /// The swept values, ascending.
     pub fn values(&self) -> Vec<usize> {
-        let (a, b) = (self.value.value, if self.active { self.end.value } else { self.value.value });
-        (a.min(b)..=a.max(b)).collect()
+        let (low, high) = self.range();
+        (low..=high).collect()
     }
 }
 
@@ -154,21 +171,23 @@ impl FloatSweep {
         }
     }
 
-    /// The swept values: from the smaller end by the step, at most `limit`.
+    /// How many values it sweeps, at most 1000.
+    fn count(&self) -> usize {
+        if !self.active {
+            return 1;
+        }
+        // Limited before it is a whole number: that of a wide range can be
+        // more than a `usize` holds, which has 32 bits in the browser.
+        ((self.value - self.end).abs() / self.step * (1.0 + 1e-9)).floor().min(999.0) as usize + 1
+    }
+
+    /// The swept values: from the smaller end by the step.
     pub fn values(&self) -> Vec<f64> {
         if !self.active {
             return vec![self.value];
         }
-        let (low, high) = if self.value <= self.end { (self.value, self.end) } else { (self.end, self.value) };
-        // Limited before it is a whole number: that of a wide range can be
-        // more than a `usize` holds, which has 32 bits in the browser.
-        let count = ((high - low) / self.step * (1.0 + 1e-9)).floor().min(999.0) as usize + 1;
-        (0..count)
-            .map(|i| {
-                let v = low + i as f64 * self.step;
-                round12(v)
-            })
-            .collect()
+        let low = self.value.min(self.end);
+        (0..self.count()).map(|i| round12(low + i as f64 * self.step)).collect()
     }
 }
 
@@ -500,15 +519,16 @@ impl Settings {
         }
     }
 
-    /// Per-junction orders for `sections` sections, and whether a junction
+    /// The orders of the junctions of `sections` sections, and whether one
     /// among them has a continuity of its own: only for the section count
     /// set, as a sweep's step of another count joins every junction with
-    /// Continuity.
+    /// Continuity. Of junctions all alike two at most are given: they ask
+    /// for as much as any more, and the end of a sweep can be any number.
     pub fn junction_orders(&self, sections: usize) -> (Vec<usize>, bool) {
         if sections == self.sections.value.value && self.junction_overrides().contains(&true) {
             (self.junction_specs().iter().map(|j| j.order).collect(), true)
         } else {
-            (vec![self.continuity.order; sections.saturating_sub(1)], false)
+            (vec![self.continuity.order; sections.saturating_sub(1).min(2)], false)
         }
     }
 
@@ -823,6 +843,19 @@ impl Settings {
         self.smoothing.toggle(false);
     }
 
+    /// Why a sweep of these settings cannot be fitted: it has more than
+    /// [`MOST_COMBINATIONS`]. None is listed of one that has, so ask before
+    /// [`sweep_axes`].
+    pub fn sweep_too_many(&self) -> Option<&'static str> {
+        let combinations = swept(self).into_iter().map(|axis| match axis {
+            Axis::Degree => self.degree.count(),
+            Axis::ControlPoints => self.control_points.count(),
+            Axis::Sections => self.sections.count(),
+            Axis::Smoothing => self.smoothing.count(),
+        });
+        (combinations.fold(1, usize::saturating_mul) > MOST_COMBINATIONS).then(|| crate::i18n::s("fitting-sweep-too-many"))
+    }
+
     /// Whether any setting sweeps.
     pub fn sweeping(&self) -> bool {
         self.degree.active || self.control_points.active || self.sections.active || self.smoothing.active
@@ -910,24 +943,28 @@ impl AxisValue {
     }
 }
 
+/// The swept axes, in sidebar order.
+fn swept(s: &Settings) -> Vec<Axis> {
+    let axes = [
+        (Axis::Degree, s.degree.active),
+        // Bezier: the count goes with the degree, one axis for both.
+        (Axis::ControlPoints, s.control_points.active && !s.bezier),
+        (Axis::Sections, s.sections.active),
+        (Axis::Smoothing, s.smoothing.active),
+    ];
+    axes.into_iter().filter(|(_, active)| *active).map(|(axis, _)| axis).collect()
+}
+
 /// The swept axes with their values, in sidebar order.
 pub fn sweep_axes(s: &Settings) -> Vec<(Axis, Vec<AxisValue>)> {
-    let mut axes = Vec::new();
-    let ints = |w: &IntSweep| w.values().into_iter().map(AxisValue::Int).collect::<Vec<_>>();
-    if s.degree.active {
-        axes.push((Axis::Degree, ints(&s.degree)));
-    }
-    // Bezier: the count goes with the degree, one axis for both.
-    if s.control_points.active && !s.bezier {
-        axes.push((Axis::ControlPoints, ints(&s.control_points)));
-    }
-    if s.sections.active {
-        axes.push((Axis::Sections, ints(&s.sections)));
-    }
-    if s.smoothing.active {
-        axes.push((Axis::Smoothing, s.smoothing.values().into_iter().map(AxisValue::Float).collect()));
-    }
-    axes
+    let ints = |w: &IntSweep| w.values().into_iter().map(AxisValue::Int).collect();
+    let values = |axis: Axis| match axis {
+        Axis::Degree => ints(&s.degree),
+        Axis::ControlPoints => ints(&s.control_points),
+        Axis::Sections => ints(&s.sections),
+        Axis::Smoothing => s.smoothing.values().into_iter().map(AxisValue::Float).collect(),
+    };
+    swept(s).into_iter().map(|axis| (axis, values(axis))).collect()
 }
 
 /// The settings of one sweep combination.
@@ -971,6 +1008,7 @@ pub type Combination = Vec<(Axis, AxisValue)>;
 /// of its fewest sections alone (with Bézier the rule first compares it
 /// with those of its largest section count).
 pub fn sweep_fits(base: &SplineConfig, opt: &OptimizationConfig, axes: &[(Axis, Vec<AxisValue>)]) -> (Vec<Combination>, Vec<Combination>) {
+    let _s = crate::perf::span("sweep_fits");
     combinations(axes).into_iter().partition(|combo| {
         let (c, o) = combination_configs(base, opt, combo);
         c.num_control_points >= c.minimum_control_points() && c.validated().is_ok() && o.validated().is_ok()
@@ -1471,6 +1509,54 @@ mod tests {
         assert_eq!(notes[0], ("degree", "Für 2 Kontrollpunkte auf 1 gesenkt".to_string()));
         assert_eq!((Axis::Smoothing.name(), Axis::Smoothing.in_sentence(), Axis::Smoothing.column()), ("Glättungsgewicht", "Glättungsgewicht", "Smoothing"));
         assert_eq!((Axis::ControlPoints.name(), Axis::ControlPoints.column()), ("Kontrollpunkte", "Control points"));
+    }
+
+    /// The combinations of a sweep are counted without listing them, as
+    /// many as it lists, and an end of any size makes no list of its
+    /// length (review finding 438).
+    #[test]
+    fn a_sweep_is_counted_as_it_is_listed() {
+        let mut s = Settings::default();
+        let count = |s: &Settings| {
+            let axes = sweep_axes(s);
+            let listed = combinations(&axes).len();
+            assert_eq!(axes.iter().map(|(axis, _)| *axis).collect::<Vec<_>>(), swept(s));
+            assert_eq!(s.sweep_too_many().is_some(), listed > MOST_COMBINATIONS, "{listed}");
+            listed
+        };
+        assert_eq!(count(&s), 1);
+        s.smoothing.toggle(true);
+        s.smoothing.end = 1.0;
+        assert_eq!(count(&s), 1000);
+        s.control_points.toggle(true);
+        s.control_points.end.set(19);
+        assert_eq!(count(&s), 10_000, "10 to 19 control points");
+        s.control_points.end.set(20);
+        assert_eq!(count(&s), 11_000);
+        s.bezier = true;
+        s.smoothing.toggle(false);
+        s.degree.toggle(true);
+        assert_eq!(count(&s), 5, "degree 5 to 9, the count with it");
+        let sweeps: [fn(&mut Settings) -> &mut IntSweep; 3] = [|s| &mut s.degree, |s| &mut s.control_points, |s| &mut s.sections];
+        for sweep in sweeps {
+            let mut s = Settings::default();
+            s.control_points.toggle(true);
+            sweep(&mut s).toggle(true);
+            // The rules lift the end's limit, as beside a fixed count.
+            s.settle(&Settings::default());
+            let before = s.clone();
+            sweep(&mut s).end.set(UNLIMITED);
+            s.settle(&before);
+            assert_eq!(sweep(&mut s).end.value, UNLIMITED);
+            assert!(s.sweep_too_many().is_some());
+        }
+        // The most sections there are to list.
+        let mut s = Settings::default();
+        s.sections.value.set(1);
+        s.sections.toggle(true);
+        s.sections.end.set(MOST_COMBINATIONS);
+        let (fits, _) = sweep_fits(&s.spline_config().unwrap(), &s.optimization_config().unwrap(), &sweep_axes(&s));
+        assert_eq!(fits.len(), MOST_COMBINATIONS);
     }
 
     #[test]

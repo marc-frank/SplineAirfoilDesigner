@@ -23835,3 +23835,47 @@ fn the_chart_joins_the_runs_that_differ_only_along_x() {
     h.state_mut().projects.touch();
     assert_eq!(along(&mut h, "Control points"), [[1, 3], [2, 4]]);
 }
+
+/// A sweep has at most 10,000 combinations. Of more none is listed, whatever
+/// the end typed: the line above Fit spline and the button say why, the
+/// runs chart draws no plan, and neither Fit spline nor the fits of several
+/// airfoils start. Within it the fits are listed once for the settings, not
+/// on every frame (review finding 438).
+#[test]
+fn a_sweep_of_too_many_fits_is_refused_and_one_within_the_limit_counted_once() {
+    use crate::app::Command;
+    let (mut h, _) = three_airfoils();
+    h.state_mut().set_log_view(2);
+    sweep_counts(&mut h, 11, 5010);
+    let plan = h.state().plan_line();
+    assert!(plan.starts_with("5000 fits: control points 11 to 5010"), "{plan}");
+    crate::perf::take();
+    h.run_steps(5);
+    assert_eq!(crate::perf::count("sweep_fits"), 0, "counted before");
+    assert_eq!(h.state().comparison.plan.as_ref().map(|p| p.planned.len()), Some(5000));
+    let too_many = "The sweep has more than 10,000 combinations: narrow its range";
+    // (The largest is what a field makes of any longer number.)
+    for end in [10_011, i32::MAX as usize] {
+        h.state_mut().settings.control_points.end.set(end);
+        h.run_steps(3);
+        assert_eq!(h.state().plan_line(), too_many, "to {end}");
+        assert!(h.state().comparison.plan.is_none());
+        assert_eq!(Command::FitSpline.why_not(h.state_mut()).as_deref(), Some(too_many));
+        assert_eq!((h.state().fit_all_why_not(), h.state().fit_selected_why_not().is_some()), (Some(too_many), true));
+        let runs = h.state().projects.runs().len();
+        h.state_mut().on_fit();
+        h.state_mut().fit_airfoils(false);
+        h.run_steps(3);
+        assert!(!h.state().fitting() && h.state().projects.runs().len() == runs);
+        assert_eq!(h.state().status, too_many);
+    }
+    // Several axes count together; the limit itself is allowed.
+    h.state_mut().settings.control_points.end.set(5010);
+    h.state_mut().settings.sections.toggle(true);
+    h.state_mut().settings.sections.end.set(3);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.sweep_too_many(), None, "two times 5000");
+    h.state_mut().settings.sections.end.set(4);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.sweep_too_many(), Some(too_many));
+}

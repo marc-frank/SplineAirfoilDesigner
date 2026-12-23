@@ -188,7 +188,7 @@ impl Command {
             Command::RemoveAirfoil if mixing => Some(s("menu-fitting-only").to_string()),
             Command::RemoveAirfoil => busy.or(unless(app.projects.current.is_some(), s("window-no-airfoil-on-screen"))),
             Command::Preferences => None,
-            Command::FitSpline => busy.or(unless(app.airfoil.is_some(), s("window-open-airfoil-to-fit"))),
+            Command::FitSpline => busy.or(unless(app.airfoil.is_some(), s("window-open-airfoil-to-fit"))).or(app.settings.sweep_too_many().map(str::to_string)),
         }
     }
 

@@ -1245,15 +1245,10 @@ impl App {
         }
         let s = &self.settings;
         if s.sweeping() {
-            let axes = crate::settings::sweep_axes(s);
-            // The sweep's own count and rule of what it leaves out.
-            let (fits, left_out) = match (s.spline_config(), s.optimization_config()) {
-                (Ok(c), Ok(o)) => {
-                    let (fits, left_out) = crate::settings::sweep_fits(&c, &o, &axes);
-                    (fits.len(), left_out.len())
-                }
-                _ => (crate::settings::combinations(&axes).len(), 0),
-            };
+            if let Some(why) = s.sweep_too_many() {
+                return why.to_string();
+            }
+            let (fits, left_out) = self.sweep_counts();
             return sweep_plan(s, fits, left_out, &self.next_counts(), self.next_continuity());
         }
         if s.tolerance_mode() {
@@ -1267,6 +1262,27 @@ impl App {
         let (counts, degree) = (self.next_counts(), s.degree.value.value);
         let args = [("count", count_text(&counts).into()), ("degree", degree.to_string().into()), ("continuity", self.next_continuity().into())];
         i18n::tf(if counts.len() > 1 { "window-plan-fit-joined" } else { "window-plan-fit" }, &args)
+    }
+
+    /// How many fits the sweep in the settings makes and how many
+    /// combinations it leaves out, by its own rule: counted once for the
+    /// settings.
+    fn sweep_counts(&self) -> (usize, usize) {
+        let s = &self.settings;
+        let mut counted = self.sweep_counted.borrow_mut();
+        if let Some((_, counts)) = counted.as_ref().filter(|(of, _)| of == s) {
+            return *counts;
+        }
+        let axes = crate::settings::sweep_axes(s);
+        let counts = match (s.spline_config(), s.optimization_config()) {
+            (Ok(c), Ok(o)) => {
+                let (fits, left_out) = crate::settings::sweep_fits(&c, &o, &axes);
+                (fits.len(), left_out.len())
+            }
+            _ => (crate::settings::combinations(&axes).len(), 0),
+        };
+        *counted = Some((s.clone(), counts));
+        counts
     }
 }
 
@@ -1364,7 +1380,10 @@ fn fit_more() -> &'static str {
 /// combinations it leaves out.
 /// "23 fits: control points 8 to 30, degree 5, 2 sections, G3."
 fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], continuity: String) -> String {
-    let ends = |values: Vec<usize>| range_words(values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
+    let ends = |sweep: &crate::settings::IntSweep| {
+        let (low, high) = sweep.range();
+        range_words(low, high)
+    };
     let searching = s.tolerance_mode();
     let sections = s.sections.value.value.max(1);
     let count = s.control_points.value.value;
@@ -1375,16 +1394,16 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize, counts: &[usize], cont
     parts.push(if searching {
         i18n::tf("window-sweep-from-count", &[counted.clone()])
     } else if s.control_points.active {
-        i18n::tf("window-sweep-count-range", &[("range", ends(s.control_points.values()).into())])
+        i18n::tf("window-sweep-count-range", &[("range", ends(&s.control_points).into())])
     } else if s.sections.active {
         i18n::tf("window-sweep-count-per-section", &[counted.clone()])
     } else {
         i18n::tf("window-head-count", &[("count", count_text(counts).into())])
     });
-    let degree = if s.degree.active { ends(s.degree.values()) } else { s.degree.value.value.to_string() };
+    let degree = if s.degree.active { ends(&s.degree) } else { s.degree.value.value.to_string() };
     parts.push(i18n::tf("window-sweep-degree", &[("degree", degree.into())]));
     if s.sections.active {
-        parts.push(i18n::tf("window-sweep-sections-range", &[("range", ends(s.sections.values()).into())]));
+        parts.push(i18n::tf("window-sweep-sections-range", &[("range", ends(&s.sections).into())]));
     } else if sections > 1 && (searching || s.control_points.active) {
         parts.push(i18n::tf("window-head-sections", &[sections_arg]));
     }
