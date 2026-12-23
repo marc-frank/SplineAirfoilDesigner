@@ -5573,3 +5573,25 @@ fn a_change_of_the_project_elsewhere_makes_no_mix_again() {
     let refitted = keys(&mut h);
     assert!(refitted.0 != weighed.0 && refitted.1 != weighed.1, "{weighed:?} to {refitted:?}");
 }
+
+/// Undo of the deletion of several mixes, and Redo, bring the log and the
+/// runs chart up to date once, not once for each mix (review finding 435).
+#[test]
+fn several_mixes_come_back_with_one_refresh() {
+    let (mut h, numbers) = three_mixes();
+    h.state_mut().delete_mixes(&numbers, false);
+    h.run_steps(2);
+    assert_eq!(mixes(&h), Vec::<u32>::new());
+    let refreshes = |h: &mut Harness<'static, App>, step: fn(&mut App)| {
+        crate::perf::take();
+        step(h.state_mut());
+        crate::perf::count("refresh_comparison")
+    };
+    assert_eq!(refreshes(&mut h, App::mix_undo), 1, "Undo");
+    let mut back = mixes(&h);
+    back.sort();
+    assert_eq!(back, numbers);
+    assert_eq!(h.state().status, "Brought back 3 mixes");
+    assert_eq!(refreshes(&mut h, App::mix_redo), 1, "Redo");
+    assert_eq!(mixes(&h), Vec::<u32>::new());
+}
