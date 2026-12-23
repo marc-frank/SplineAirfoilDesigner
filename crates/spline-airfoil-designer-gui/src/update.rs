@@ -158,12 +158,20 @@ fn numbers(version: &str) -> Vec<u64> {
     plain.split(['-', '+']).next().unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
-/// Whether version `latest` is later than `current`.
+/// Whether a version is a pre-release (`1.2.3-rc.1`), which comes before the
+/// release of its numbers. What follows a `+` names a build.
+fn pre_release(version: &str) -> bool {
+    version.split('+').next().unwrap_or("").contains('-')
+}
+
+/// Whether version `latest` is later than `current`: by the numbers, and
+/// where they are equal a release is later than its pre-releases.
 pub fn newer(latest: &str, current: &str) -> bool {
     let (a, b) = (numbers(latest), numbers(current));
     let n = a.len().max(b.len());
     let padded = |v: &[u64]| (0..n).map(|i| v.get(i).copied().unwrap_or(0)).collect::<Vec<_>>();
-    padded(&a) > padded(&b)
+    let (a, b) = (padded(&a), padded(&b));
+    a > b || (a == b && pre_release(current) && !pre_release(latest))
 }
 
 /// The release GitHub answered with (`json`), when it is newer than
@@ -772,6 +780,12 @@ mod tests {
             ("v1.0", "1.0.0", false),
             ("v1.0.1", "1.0", true),
             ("v2.1.0-rc.1", "2.0.9", true),
+            ("v2.1.0", "2.1.0-rc.1", true),
+            ("v2.1.0", "2.1.0-rc.1+build", true),
+            ("v2.1.0", "2.1.0+build-2", false),
+            ("v2.1.0-rc.1", "2.1.0", false),
+            ("v2.1.0-rc.2", "2.1.0-rc.1", false),
+            ("v2.0.9", "2.1.0-rc.1", false),
             ("nonsense", "0.1.0", false),
         ] {
             assert_eq!(newer(latest, current), is, "{latest} after {current}");
