@@ -1113,19 +1113,7 @@ fn point_line(p: Vec2, d: usize) -> String {
     format!("{} {}\n", fixed(p.x, d), fixed(p.y, d))
 }
 
-fn write_file(path: &Path, text: &str) -> Result<()> {
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(crate::said::io_error)?;
-    }
-    std::fs::write(path, text).map_err(crate::said::io_error)
-}
-
-/// Writes coordinates in Selig format with an optional name line.
-pub fn export_airfoil_data(path: &Path, coords: &[Vec2], name: Option<&str>, precision: Option<i32>) -> Result<()> {
-    write_file(path, &airfoil_data_text(coords, name, precision)?)
-}
-
-/// The text [`export_airfoil_data`] writes.
+/// Coordinates in Selig format, with an optional name line.
 pub fn airfoil_data_text(coords: &[Vec2], name: Option<&str>, precision: Option<i32>) -> Result<String> {
     if coords.is_empty() {
         bail!("{}", i18n::t("core-export-no-coordinates"));
@@ -1157,14 +1145,9 @@ pub struct SplineFile {
     pub continuity: Option<Vec<String>>,
 }
 
-/// Writes the control points of all sections (each junction point once)
-/// with the degree, counts, knots and continuity in `#` comment lines, so
-/// the file still reads as a plain point list.
-pub fn export_spline_data(path: &Path, spline: &SplineFile, precision: Option<i32>) -> Result<()> {
-    write_file(path, &spline_data_text(spline, precision)?)
-}
-
-/// The text [`export_spline_data`] writes.
+/// A spline file's text: the control points of all sections (each junction
+/// point once) with the degree, counts, knots and continuity in `#` comment
+/// lines, so the file still reads as a plain point list.
 pub fn spline_data_text(spline: &SplineFile, precision: Option<i32>) -> Result<String> {
     let sections = &spline.control_points;
     if sections.iter().all(Vec::is_empty) {
@@ -1202,7 +1185,8 @@ pub fn spline_data_text(spline: &SplineFile, precision: Option<i32>) -> Result<S
     Ok(text)
 }
 
-/// Reads a file written by [`export_spline_data`]. Files from before the
+/// Reads a file of [`spline_data_text`]. No command of the application
+/// uses it: it is kept to check the written files. Files from before the
 /// header was written hold only points: one section, with the degree from
 /// a `.deg{N}.` part of the file name if there is one.
 pub fn parse_spline_data(path: &Path) -> Result<SplineFile> {
@@ -2155,7 +2139,7 @@ mod tests {
                     knots: Some(vec![open_uniform_knots(3, 4).unwrap()]),
                     continuity: None,
                 };
-                export_spline_data(&path, &spline, Some(6)).unwrap();
+                std::fs::write(&path, spline_data_text(&spline, Some(6)).unwrap()).unwrap();
                 assert_eq!(parse_spline_data(&path).unwrap(), spline);
             }
         }
@@ -2193,7 +2177,7 @@ mod tests {
             knots: Some(knots),
             continuity: Some(vec!["G2".into()]),
         };
-        export_spline_data(&path, &spline, Some(6)).unwrap();
+        std::fs::write(&path, spline_data_text(&spline, Some(6)).unwrap()).unwrap();
         assert_eq!(parse_spline_data(&path).unwrap(), spline);
     }
 }
