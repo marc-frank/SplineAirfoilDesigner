@@ -767,3 +767,24 @@ fn a_copy_is_said_only_where_the_clipboard_took_it() {
         h.state_mut().messages.set_open(false);
     }
 }
+
+/// In the message log a message's time and its first line stand on one
+/// baseline. Review finding 384.
+#[test]
+fn a_messages_time_stands_on_its_line() {
+    let mut h = crate::ui_tests::harness();
+    for text in ["The first message", "The second message"] {
+        h.state_mut().set_status(text);
+    }
+    h.state_mut().messages.set_open(true);
+    h.run_steps(4);
+    let texts: Vec<_> = painted_text_shapes(&h).map(|t| (t.galley.text().to_string(), text_rect(t))).collect();
+    let time = |s: &str| s.len() >= 4 && s.contains(':') && s.chars().all(|c| c.is_ascii_digit() || c == ':');
+    let times: Vec<_> = texts.iter().filter(|t| time(&t.0)).collect();
+    assert_eq!(times.len(), 2, "{texts:?}");
+    for text in ["The first message", "The second message"] {
+        // Not the status line's.
+        let line = texts.iter().filter(|t| t.0 == text).min_by(|a, b| a.1.top().total_cmp(&b.1.top())).expect("the message").1;
+        assert!(times.iter().any(|t| t.1.top() == line.top()), "{text:?} at {line:?}, the times at {times:?}");
+    }
+}
