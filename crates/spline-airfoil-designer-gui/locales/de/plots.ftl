@@ -179,7 +179,7 @@ plots-chord-off =
        *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length }. An Kurve ausrichten verschiebt nur diesen Lauf.
     }
 # Das Meldungsprotokoll nach „An Kurve ausrichten“.
-plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt, Profiltiefe { $length }).
+plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt und { $length } lang).
 
 # Was eine Toleranzsuche beendet hat, aus ihrer gespeicherten (englischen) Meldung.
 plots-search-stopped-after-fits =

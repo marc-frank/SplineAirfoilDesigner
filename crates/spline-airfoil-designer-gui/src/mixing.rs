@@ -2589,7 +2589,7 @@ mod tests {
             assert_eq!(i18n::tf("mixing-missing-notice", &[("n", 1.into()), ("names", "naca0012".into())]), "naca0012 is no longer in the project: left out of the mix");
         });
         with_locale(Locale::De, || {
-            assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen: die Mischung ist sofort im Projekt");
+            assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen: Die Mischung ist sofort im Projekt");
             assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 von 3 Profilen hat keine Anpassung vom Grad 5 mit 1 Abschnitt: naca4415");
             assert_eq!(group("mixing-popup-no-fit", 3, &[]), "Keine Anpassung vom Grad 5 mit 3 Abschnitten");
         });

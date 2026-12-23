@@ -74,7 +74,7 @@ core-cut-layout-order = die Übergänge seiner Aufteilung sind nicht in der rich
 
 core-optimizer-varpro-tip =
     Levenberg-Marquardt Variable Projection (bspline-varpro).
-    Toleranzmodus: möglichst wenige Kontrollpunkte innerhalb einer maximalen orthogonalen Abweichung, ungleichmäßige Knoten.
+    Toleranzmodus: möglichst wenige Kontrollpunkte innerhalb einer Toleranz, mit den eingestellten Knoten.
     Geometrische (G) oder parametrische (C) Stetigkeit je Übergang.
     Empfohlen für Ergebnisse in CAD-Qualität.
 core-optimizer-direct-lsq-tip =

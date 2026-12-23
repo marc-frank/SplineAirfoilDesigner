@@ -1562,6 +1562,8 @@ mod tests {
         assert_eq!((config.continuity, config.junction_continuity), (Junction::C2, vec![Junction::G3, Junction::C1]));
         let refused = read(r#""G2", "x9""#).unwrap_err().0;
         assert!(refused.contains("Invalid junction continuity 'X9'; use e.g. G2 or C1"), "{refused}");
+        let german = crate::i18n::with_locale(crate::i18n::Locale::De, || read(r#""G2", "x9""#).unwrap_err().0);
+        assert!(german.contains("Ungültige Stetigkeit 'X9' an einem Übergang; zum Beispiel G2 oder C1 verwenden"), "{german}");
     }
 
     #[test]

@@ -61,7 +61,7 @@ mixing-why-fewer =
     Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
        *[other] { $sections } Abschnitten
-    } wählen: die Mischung ist sofort im Projekt
+    } wählen: Die Mischung ist sofort im Projekt
 mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
 mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
 # Eine Änderung einer gespeicherten Mischung, die sich nicht an Ort und Stelle aktualisieren lässt, ergab eine neue ($old: der Lauf, der bleibt; $error: warum).

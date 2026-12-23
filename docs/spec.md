@@ -430,7 +430,7 @@ The members have no `is_algebraic` or `is_iterative_algebraic` property `[D6]` (
 Tooltips (shown on the optimizer segments, lines separated by `\n`):
 
 - Direct LSQ `[D10]`: `Direct LSQ: a single solve, no iteration.` / `One constrained least-squares solve on uniform knots, with the data parameters taken from the point spacing (Parameterization).` / `Parametric continuity; junctions fixed or free (Advanced).` / `Fastest, but less accurate than VarPro LM.`
-- VarPro LM: `Levenberg-Marquardt Variable Projection (bspline-varpro).` / `Tolerance mode: fewest control points within a maximum orthogonal deviation, non-uniform knots.` / `Geometric (G) or parametric (C) continuity per junction.` / `Recommended for CAD-quality results.`
+- VarPro LM: `Levenberg-Marquardt Variable Projection (bspline-varpro).` / `Tolerance mode: fewest control points within a tolerance, with the knots as set.` / `Geometric (G) or parametric (C) continuity per junction.` / `Recommended for CAD-quality results.`
 
 ### 5.4 `SplineConfig` (immutable)
 

@@ -1982,7 +1982,7 @@ mod tests {
         );
         assert_eq!(
             aligned_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
-            "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt, Profiltiefe 250)."
+            "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt und 250 lang)."
         );
         assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
     }

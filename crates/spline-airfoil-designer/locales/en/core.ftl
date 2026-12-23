@@ -74,7 +74,7 @@ core-cut-layout-order = its junctions of the layout are not in order
 
 core-optimizer-varpro-tip =
     Levenberg-Marquardt Variable Projection (bspline-varpro).
-    Tolerance mode: fewest control points within a maximum orthogonal deviation, non-uniform knots.
+    Tolerance mode: fewest control points within a tolerance, with the knots as set.
     Geometric (G) or parametric (C) continuity per junction.
     Recommended for CAD-quality results.
 core-optimizer-direct-lsq-tip =
@@ -153,7 +153,7 @@ core-column-airfoil-tip = The airfoil of the run
 core-column-optimizer = Optimizer
 core-column-goal = Goal
 core-column-tolerance = Tolerance
-core-column-tolerance-tip = The tolerance the search had to meet, of its target
+core-column-tolerance-tip = The tolerance the search had to meet, for the deviation its Target names
 core-column-target = Target
 core-column-target-tip = What the tolerance limits: the largest distance of a point to the curve, or their RMS
 core-column-knots = Knots
