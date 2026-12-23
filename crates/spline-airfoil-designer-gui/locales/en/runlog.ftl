@@ -191,8 +191,7 @@ runlog-y-axis = Y axis
 runlog-x-axis = X axis
 runlog-chart-y-tip = The column plotted up the y axis for each run
 runlog-chart-x-tip =
-    The column the runs are plotted along, or Sorted: the runs one after
-    the other, in the order of their y values.
+    The column the runs are plotted along, or Sorted: the runs one after the other, in the order of their y values.
     Only the runs that pass the log's filter are shown.
 runlog-sweep-chart-tip = The chart follows the sweep and returns to your columns when it ends
 runlog-no-run-in-box = No run is inside the box: the selection stays

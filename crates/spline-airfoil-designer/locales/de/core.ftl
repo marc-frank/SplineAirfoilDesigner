@@ -68,8 +68,7 @@ core-cut-layout-order = die Übergänge seiner Aufteilung sind nicht in der rich
 
 core-optimizer-varpro-tip =
     Levenberg-Marquardt Variable Projection (bspline-varpro).
-    Toleranzmodus: möglichst wenige Kontrollpunkte innerhalb einer maximalen
-    orthogonalen Abweichung, ungleichmäßige Knoten.
+    Toleranzmodus: möglichst wenige Kontrollpunkte innerhalb einer maximalen orthogonalen Abweichung, ungleichmäßige Knoten.
     Geometrische (G) oder parametrische (C) Stetigkeit je Übergang.
     Empfohlen für Ergebnisse in CAD-Qualität.
 core-optimizer-direct-lsq-tip =
@@ -205,8 +204,7 @@ core-column-junction-slope-jump = Δ dκ/ds am Übergang
 core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderung an einem Übergang
 core-column-alignment = Ausrichtung
 core-column-alignment-tip =
-    Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0)
-    nach der Sehne der Profilpunkte (Daten) oder seiner eigenen Kurve (Kurve)
+    Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0) nach der Sehne der Profilpunkte (Daten) oder seiner eigenen Kurve (Kurve)
 core-column-junction-caution = Warnung am Übergang
 core-column-junction-caution-tip =
     Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, obwohl die Stetigkeit des Übergangs das ausschließt:

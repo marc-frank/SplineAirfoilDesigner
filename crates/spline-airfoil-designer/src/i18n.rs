@@ -479,11 +479,15 @@ pub fn parse_errors(source: &str) -> Vec<String> {
 }
 
 /// The copy rules every message of both languages obeys (Logbook):
-/// spelled out, no bullets or middle dots, no emoji; German addresses the
-/// reader as "Sie" and quotes with „…“. The problems of one `.ftl` source,
-/// each as `line: problem: text`.
+/// spelled out, no bullets or middle dots, no emoji, and no line break in
+/// mid-sentence, as it stays on screen beside the lines the tooltip wraps;
+/// German addresses the reader as "Sie" and quotes with „…“. The problems
+/// of one `.ftl` source, each as `line: problem: text`.
 pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
     let mut problems = Vec::new();
+    // The braces open before a line, and the text of the message's line
+    // before it, empty within braces.
+    let (mut depth, mut above) = (0, "");
     for (idx, line) in source.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -492,6 +496,14 @@ pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
         let mut problem = |what: &str| problems.push(format!("{}: {what}: {trimmed}", idx + 1));
         // The value: after the id on a message's first line.
         let value = if line.starts_with([' ', '\t']) { trimmed } else { trimmed.split_once('=').map_or(trimmed, |(_, v)| v.trim()) };
+        if !line.starts_with([' ', '\t', '}']) {
+            (depth, above) = (0, "");
+        }
+        if !above.is_empty() && !above.ends_with(['.', ':', ';']) {
+            problem("line break in mid-sentence");
+        }
+        depth += value.matches('{').count() as i32 - value.matches('}').count() as i32;
+        above = if depth == 0 { value } else { "" };
         if value.contains(" pts") || value.contains("Ctrl pts") || value.contains("Pkt.") {
             problem("abbreviation");
         }

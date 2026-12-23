@@ -65,8 +65,7 @@ dialogs-make-one-tip = Diese Korrektur vornehmen
 dialogs-show-in-preview-tip = In der Vorschau anzeigen; erneut klicken, um wieder das ganze Profil zu sehen
 
 dialogs-preview-mistakes =
-    Die Linie verbindet die geladenen Punkte. Kreuze markieren die Punkte, die die aktivierten Korrekturen entfernen, Ringe
-    die verbliebenen Fehler. Eine Zeile anklicken, um dorthin zu zoomen; zum Zoomen scrollen, zum Verschieben ziehen.
+    Die Linie verbindet die geladenen Punkte. Kreuze markieren die Punkte, die die aktivierten Korrekturen entfernen, Ringe die verbliebenen Fehler. Eine Zeile anklicken, um dorthin zu zoomen; zum Zoomen scrollen, zum Verschieben ziehen.
 dialogs-preview-plain = Die Linie verbindet die Punkte so, wie sie geladen werden. Zum Zoomen scrollen, zum Verschieben ziehen.
 
 dialogs-no-chord = Die Punkte haben keine Sehne: Ihre Enden liegen am weitesten auseinander.
