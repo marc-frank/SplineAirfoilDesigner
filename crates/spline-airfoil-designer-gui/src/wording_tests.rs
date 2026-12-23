@@ -12,7 +12,10 @@ use crate::i18n::Language;
 use crate::key_owner_tests::{long_fit, three_fits};
 use crate::mixing_tests::{texts_in, tooltips_at};
 use crate::runs::XAxis;
-use crate::ui_tests::{dialogs_in_own_windows, finish, harness, naca_airfoils, own_window_buttons, own_windows_as_asked, rects_of, shot, sweep_counts, three_airfoils};
+use crate::messages::Kind;
+use crate::theme::Glyph;
+use crate::ui_tests::{dialogs_in_own_windows, finish, harness, key, naca_airfoils, own_window_buttons, own_windows_as_asked, rects_of, shot, small_project, sweep_counts, three_airfoils};
+use spline_airfoil_designer::project::AirfoilKey;
 
 fn select(h: &mut Harness<'static, App>, rows: impl IntoIterator<Item = Row>) {
     h.state_mut().projects.selected = rows.into_iter().collect();
@@ -474,4 +477,61 @@ fn a_button_is_named_as_the_menu_item_it_repeats() {
     drop(en);
     let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
     assert_eq!(crate::i18n::unmarked("menu-open"), "Öffnen...");
+}
+
+/// Adds an airfoil `name` with 3 points before its nose and 20 behind it
+/// (the nose in both), which can be cut into 5 sections, and into 7, but not
+/// into 6.
+fn add_lopsided(h: &mut Harness<'static, App>, name: &str) -> AirfoilKey {
+    let lower = (1..20).map(|k| f64::from(k) / 19.0).map(|x| [x, -0.2 * x * (1.0 - x)]);
+    let points = [[1.0, 0.0], [0.4, 0.05], [0.0, 0.0]].into_iter().chain(lower);
+    let outline = spline_airfoil_designer::geometry::Outline {
+        coordinates: points.map(|[x, y]| spline_airfoil_designer::Vec2::new(x, y)).collect(),
+        filename: name.into(),
+        name: name.into(),
+        precision: 6,
+    };
+    assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)));
+    h.run_steps(2);
+    h.state().projects.current.expect("on the sheet")
+}
+
+fn errors(h: &Harness<'static, App>) -> Vec<String> {
+    h.state().messages.shown(true).map(|m| m.text.clone()).collect()
+}
+
+/// An airfoil with too few points on one side for its sections is refused
+/// with a count that works, as is every count below it, by Fit spline and,
+/// in the airfoil's name, by a sweep of it. Review finding 609.
+#[test]
+fn too_few_points_on_a_side_come_with_the_sections_to_lower_to() {
+    let mut h = harness();
+    add_lopsided(&mut h, "lopsided");
+    h.state_mut().settings.control_points.value.set(6);
+    h.state_mut().settings.sections.value.set(8);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert_eq!(h.state().status, "lopsided has too few points on one side of its leading edge for 8 sections. Lower Sections to 5 or fewer.");
+    let outline = h.state().stored_outline().unwrap().clone();
+    assert!((1..=5).all(|count| outline.cut(count).is_ok()) && outline.cut(6).is_err());
+    h.state_mut().set_language(Language::German);
+    h.state_mut().on_fit();
+    assert_eq!(h.state().status, "lopsided hat auf einer Seite der Vorderkante zu wenige Punkte für 8 Abschnitte. „Abschnitte“ auf höchstens 5 verringern.");
+    h.state_mut().set_language(Language::English);
+    // A sweep of the sections.
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = false;
+        s.degree.value.set(2);
+        s.continuity.order = 1;
+        s.control_points.value.set(3);
+        s.sections.value.set(5);
+        s.sections.toggle(true);
+        s.sections.end.set(6);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let said = "6 sections: lopsided has too few points on one side of its leading edge for 6 sections. Lower Sections to 5 or fewer.";
+    assert!(errors(&h).iter().any(|e| e == said), "{:?}", errors(&h));
 }

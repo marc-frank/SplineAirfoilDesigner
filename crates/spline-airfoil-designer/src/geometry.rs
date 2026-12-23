@@ -539,6 +539,15 @@ impl Outline {
         AirfoilData::new(self.coordinates.clone(), split, &self.filename, &self.name, self.precision)
     }
 
+    /// The most sections it can be cut into so that it can be cut into any
+    /// number fewer too; 0 where it cannot be cut at all. (An even count
+    /// needs points on each side of the nose, an odd one in all: an outline
+    /// with 3 points on one side and 20 on the other can be cut into 5 and
+    /// 7 sections, but not into 6.)
+    pub fn most_sections(&self) -> usize {
+        (1..).take_while(|count| split_into_sections(&self.coordinates, *count).is_ok()).last().unwrap_or(0)
+    }
+
     /// The outline cut where `cut` says, as it was cut for `split`. The
     /// junctions are taken as they are: a cut that was stored is what the
     /// fit had, and is never placed again, which could move it.
@@ -1477,6 +1486,26 @@ pub(crate) mod tests {
         let back: Vec<Vec2> = pts.iter().rev().copied().collect();
         let reversed = Cut { junctions: vec![Place::Point(pts.len() - 1 - 79)], seams: cut.seams.clone() };
         assert_eq!(side_on_cut(&back, Some(&reversed), 2, &Place::Point(pts.len() - 1 - 80)), Side::Lower);
+    }
+
+    /// The most sections of an outline: any count up to it cuts it, and one
+    /// more does not.
+    #[test]
+    fn the_most_sections_leave_every_fewer_possible() {
+        // `upper` steps before the nose and `lower` after it.
+        let outline = |upper: i32, lower: i32| Outline {
+            coordinates: (-upper..=lower).map(|i| Vec2::new(f64::from(i.abs()) / f64::from(if i < 0 { upper } else { lower }), -0.02 * f64::from(i))).collect(),
+            filename: "wedge".into(),
+            name: "wedge".into(),
+            precision: 6,
+        };
+        for (upper, lower, most) in [(4, 4, 8), (2, 19, 5), (19, 2, 5), (1, 1, 2)] {
+            let o = outline(upper, lower);
+            assert_eq!(o.most_sections(), most, "{upper} and {lower}");
+            assert!((1..=most).all(|count| o.cut(count).is_ok()) && o.cut(most + 1).is_err());
+        }
+        assert!(outline(2, 19).cut(7).is_ok());
+        assert_eq!(Outline { coordinates: Vec::new(), ..outline(1, 1) }.most_sections(), 0);
     }
 
     /// Points that were turned, scaled or moved are cut where they were cut
