@@ -537,6 +537,22 @@ fn away_and_back(to: Vec2, line: &[Vec2]) -> bool {
     away && back
 }
 
+/// How many of the last `items` are its first ones again, the most there
+/// are (fewer than all): in one pass, by the prefix function of Knuth,
+/// Morris and Pratt.
+fn repeated_start<T: Copy>(items: &[T], same: impl Fn(T, T) -> bool) -> usize {
+    // Of the items up to each one, how many at their end are the first again.
+    let mut again = vec![0; items.len()];
+    for i in 1..items.len() {
+        let mut k: usize = again[i - 1];
+        while k > 0 && !same(items[i], items[k]) {
+            k = again[k - 1];
+        }
+        again[i] = k + usize::from(same(items[i], items[k]));
+    }
+    again.last().copied().unwrap_or(0)
+}
+
 /// Points without the mistakes airfoil files often hold, each of which makes
 /// a fitted curve loop: a point far off the outline (a line of prose or an
 /// end-of-data mark read as a point), a point written twice in a row (the
@@ -591,7 +607,8 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
 
     // The outline twice or more: the points from the first return to the start on repeat the start.
     let n = keep.len();
-    if let Some(p) = (2..n.saturating_sub(2)).find(|&p| same(keep[p], keep[0]) && (0..n - p).all(|i| same(keep[i + p], keep[i]))) {
+    let p = n - repeated_start(&keep, same);
+    if p + 3 <= n {
         // Where the copies share the point they meet at (a closed outline,
         // its seam merged above) the first one ends with it. An outline
         // whose ends differ is whole before it: the point there is the
@@ -657,12 +674,12 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     // The points next to the ends shape a blunt trailing edge and are kept.
     let spikes: Vec<usize> = (2..pts.len().saturating_sub(2)).filter(|&i| is_spike(i) && smooth_without(i)).collect();
     // Only lone ones: two spikes side by side are a feature of the shape.
-    let lone: Vec<usize> = spikes.iter().copied().filter(|i| !spikes.contains(&(i + 1)) && !spikes.contains(&(i.wrapping_sub(1)))).collect();
+    let lone: Vec<usize> = spikes.chunk_by(|a, b| a + 1 == *b).filter(|side_by_side| side_by_side.len() == 1).map(|one| one[0]).collect();
     if !lone.is_empty() {
         for &k in &lone {
             found(&mut report, Mistake::Spike, vec![keep[k]]);
         }
-        keep = keep.iter().enumerate().filter(|(k, _)| !lone.contains(k)).map(|(_, &i)| i).collect();
+        keep = keep.iter().enumerate().filter(|(k, _)| lone.binary_search(k).is_err()).map(|(_, &i)| i).collect();
         dedup(&mut keep, &mut report);
     }
     report.findings.sort_by_key(|f| f.index);
@@ -1634,6 +1651,44 @@ mod tests {
         // Lednicer files tell the lines too (upper surface read backwards).
         let l = parse("t\n3 3\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.05\n0.5 -0.05\n1 0\n");
         assert_eq!(l.cleanup.findings.iter().map(|f| f.line).collect::<Vec<_>>(), [Some(8)]);
+    }
+
+    /// The start of a list found again at its end is the longest there is, as
+    /// comparing the list with itself at every distance finds it.
+    #[test]
+    fn a_repeated_start_is_the_longest() {
+        for len in 1..=9u32 {
+            for code in 0..3usize.pow(len) {
+                let items: Vec<usize> = (0..len).map(|k| code / 3usize.pow(k) % 3).collect();
+                let n = items.len();
+                let longest = (1..n).find(|p| items[*p..] == items[..n - p]).map_or(0, |p| n - p);
+                assert_eq!(repeated_start(&items, |a, b| a == b), longest, "{items:?}");
+            }
+        }
+    }
+
+    /// The time to clean an outline grows with its points, not with their
+    /// square: of points that go to and fro between two places and end at a
+    /// third, and of an outline with thousands of mistyped points. The
+    /// bound is far above what either takes (review finding 439).
+    #[test]
+    fn a_long_outline_is_cleaned_in_step_with_its_points() {
+        let start = std::time::Instant::now();
+        let mut to_and_fro: Vec<Vec2> = (0..200_000).map(|i| p(f64::from(i % 2), 0.0)).collect();
+        to_and_fro.push(p(0.5, 0.5));
+        assert_eq!(clean_outline(to_and_fro.clone()).0.len(), to_and_fro.len());
+        let n = 80_000;
+        let round: Vec<Vec2> = (0..n)
+            .map(|i| {
+                let a = std::f64::consts::TAU * f64::from(i) / f64::from(n);
+                let r = if i % 8 == 4 { 0.45 } else { 0.5 };
+                p(0.5 + r * a.cos(), r * a.sin())
+            })
+            .collect();
+        let (kept, cleanup) = clean_outline(round);
+        assert_eq!((kept.len(), cleanup.removed_by(|m| *m == Mistake::Spike)), (70_000, 10_000));
+        let took = start.elapsed().as_secs_f64();
+        assert!(took < 5.0, "{took} s");
     }
 
     #[test]
