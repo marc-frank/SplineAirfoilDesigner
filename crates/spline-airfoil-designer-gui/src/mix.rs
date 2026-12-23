@@ -97,11 +97,15 @@ pub struct Entry {
 /// stored mix is stored with it ([`Mix::store`]) and names the step
 /// ([`mix_step_words`]). A draft that mixes is stored whole after any of
 /// them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Changed {
-    /// What it mixes or how: an airfoil or a weight; and Update mix. The
-    /// mix is stored as it is now.
+    /// The weights; and Update mix. The mix is stored as it is now.
     Mix,
+    /// An airfoil added, stored as [`Self::Mix`] is.
+    Added(AirfoilKey),
+    /// The airfoils of these names taken off the list, those the project
+    /// no longer holds too: stored as [`Self::Mix`] is.
+    Removed(Vec<String>),
     /// The fit mixed of an airfoil (of several, the first's), stored as
     /// [`Self::Mix`] is.
     Fit(AirfoilKey),
@@ -515,12 +519,11 @@ fn opens(from: &Snapshot, to: &Snapshot) -> bool {
 
 /// A step of the mix from `from` to `to` in words, as Edit > Undo and Redo
 /// name it, `added` where it stored a mix as a new one: another mix begun,
-/// opened or made, or what the user changed ([`Changed`]), of
-/// [`Changed::Mix`] the airfoils or the weights. Not what the program
-/// settles with it: storing the mix also names the fits, the group and the
-/// name it is stored with. Empty where the step made no such change.
+/// opened or made, or what the user changed ([`Changed`]), not what the
+/// program settles with it: storing the mix also names the fits, the group
+/// and the name it is stored with, and lets go of the sources gone. Empty
+/// where the step made no such change.
 fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
-    let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", i18n::count(count))]);
     if to.named != from.named {
         return match (added, to.entry) {
             _ if to.chosen.is_empty() && to.missing.is_empty() => i18n::t("mixing-step-new"),
@@ -529,26 +532,20 @@ fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
             _ => i18n::t("mixing-step-airfoils"),
         };
     }
-    let name = |s: &Snapshot, key: AirfoilKey| s.chosen.iter().find(|c| c.airfoil == key).map(|c| c.name.clone()).unwrap_or_default();
-    let keys = |s: &Snapshot| s.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>();
-    let (a, b) = (keys(from), keys(to));
-    if a != b {
-        let new: Vec<AirfoilKey> = b.iter().copied().filter(|k| !a.contains(k)).collect();
-        let removed: Vec<AirfoilKey> = a.iter().copied().filter(|k| !b.contains(k)).collect();
-        return match (new.as_slice(), removed.as_slice()) {
-            ([one], []) => i18n::tf("mixing-step-add", &[("name", name(to, *one).into())]),
-            ([], [one]) => i18n::tf("mixing-step-remove", &[("name", name(from, *one).into())]),
-            ([], all) if !all.is_empty() => several(all.len()),
-            _ => i18n::t("mixing-step-airfoils"),
-        };
-    }
-    match to.last.filter(|_| to.last != from.last).map(|(_, changed)| changed) {
-        Some(Changed::Group) => i18n::t("mixing-step-group"),
-        Some(Changed::Fit(key)) => i18n::tf("mixing-step-fit", &[("name", name(to, key).into())]),
-        Some(Changed::Lock(key, on)) => i18n::tf(if on { "mixing-step-lock" } else { "mixing-step-unlock" }, &[("name", name(to, key).into())]),
-        Some(Changed::Name) => i18n::t("mixing-step-name"),
-        Some(Changed::Mix) if from.chosen.iter().zip(&to.chosen).any(|(x, y)| (x.weight, x.locked) != (y.weight, y.locked)) => i18n::t("mixing-step-weights"),
-        Some(Changed::Mix) | None => String::new(),
+    let Some((_, changed)) = to.last.as_ref().filter(|_| to.last != from.last) else { return String::new() };
+    let of = |id: &str, name: &str| i18n::tf(id, &[("name", name.into())]);
+    let name = |key: &AirfoilKey| to.chosen.iter().find(|c| c.airfoil == *key).map(|c| c.name.as_str()).unwrap_or_default();
+    match changed {
+        Changed::Mix => i18n::t("mixing-step-weights"),
+        Changed::Added(key) => of("mixing-step-add", name(key)),
+        Changed::Removed(names) => match names.as_slice() {
+            [one] => of("mixing-step-remove", one),
+            several => i18n::tf("mixing-step-remove-several", &[("count", i18n::count(several.len()))]),
+        },
+        Changed::Group => i18n::t("mixing-step-group"),
+        Changed::Fit(key) => of("mixing-step-fit", name(key)),
+        Changed::Lock(key, on) => of(if *on { "mixing-step-lock" } else { "mixing-step-unlock" }, name(key)),
+        Changed::Name => i18n::t("mixing-step-name"),
     }
 }
 
@@ -962,13 +959,13 @@ impl Mix {
     /// ([`radar::set_locked`]). None where that is what the project holds
     /// (a lock of an airfoil the run does not name, or that its weights
     /// refuse).
-    fn labelled_entry(&self, projects: &Projects, entry: Entry, changed: Changed) -> Option<(Outline, Run)> {
+    fn labelled_entry(&self, projects: &Projects, entry: Entry, changed: &Changed) -> Option<(Outline, Run)> {
         let file = projects.file.as_ref()?;
         let (held, mut run) = (file.airfoil(entry.airfoil)?, file.run(entry.run)?.clone());
         let mut outline = held.outline.clone();
         match changed {
             Changed::Name => outline.name = self.entry_name_of(projects, entry.airfoil, &self.run_base_name(&run)),
-            Changed::Lock(airfoil, on) => {
+            &Changed::Lock(airfoil, on) => {
                 let sources = run.sources_mut()?;
                 let i = self.chosen.iter().position(|c| c.airfoil == airfoil)?;
                 let k = source_places(&self.chosen, sources)[i]?;
@@ -977,7 +974,7 @@ impl Mix {
                     sources[k].locked = on;
                 }
             }
-            Changed::Mix | Changed::Fit(_) | Changed::Group => return None,
+            Changed::Mix | Changed::Added(_) | Changed::Removed(_) | Changed::Fit(_) | Changed::Group => return None,
         }
         let same = outline == held.outline && file.run(entry.run).is_some_and(|r| *r == run);
         (!same).then_some((outline, run))
@@ -993,7 +990,7 @@ impl Mix {
     /// mix): a stored mix changes its curve only by a change of what it
     /// mixes or how, and by Update mix. What it did; none, nothing. Part of
     /// the step of the history it is called in ([`Self::change`]).
-    fn store(&mut self, work: &mut Work, changed: Changed) -> Option<StoreKind> {
+    fn store(&mut self, work: &mut Work, changed: &Changed) -> Option<StoreKind> {
         let entry = self.entry;
         let labelled = match (entry, changed) {
             (Some(_), Changed::Group) => return None,
@@ -1098,7 +1095,7 @@ impl Mix {
         }
         self.settle(work);
         self.quietly();
-        let kind = self.store(work, Changed::Mix);
+        let kind = self.store(work, &Changed::Mix);
         self.step_taken();
         if let (Some(StoreKind::Updated), Some(entry)) = (kind, self.entry) {
             let name = work.projects.airfoil_name(entry.airfoil).to_string();
@@ -1116,7 +1113,7 @@ impl Mix {
         let waits = draft && self.why_none(work.projects).is_some();
         let waited = std::mem::replace(&mut self.waits, waits);
         if draft && waited && !waits && !self.history.can_redo() {
-            self.store(work, Changed::Mix);
+            self.store(work, &Changed::Mix);
             self.quietly();
         }
     }
@@ -1279,7 +1276,7 @@ impl Mix {
             mix.empty();
             (mix.chosen, mix.group) = (chosen, group);
             mix.refresh(work.projects);
-            mix.store(work, Changed::Mix);
+            mix.store(work, &Changed::Mix);
         });
     }
 
@@ -1314,7 +1311,7 @@ impl Mix {
     fn snapshot(&self) -> Snapshot {
         let m = self;
         let (chosen, missing, name) = (m.chosen.clone(), m.missing.clone(), m.name.trim().to_string());
-        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, duplicated: m.duplicated, stored: m.stored, last: m.last }
+        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, duplicated: m.duplicated, stored: m.stored, last: m.last.clone() }
     }
 
     /// Lets the mix go with its project: its name and its history, with what
@@ -1378,8 +1375,8 @@ impl Mix {
     /// is another than the history's last step.
     pub fn store_changed(&mut self, work: &mut Work, changed: Changed) {
         if self.snapshot() != *self.history.current() {
-            self.last = Some((self.last.map_or(1, |(n, _)| n + 1), changed));
-            self.store(work, changed);
+            self.store(work, &changed);
+            self.last = Some((self.last.as_ref().map_or(1, |(n, _)| n + 1), changed));
         }
     }
 
@@ -1588,8 +1585,6 @@ impl Mix {
             _ if !words.is_empty() => words,
             Some(step) if step.kind() == StoreKind::Added => i18n::tf("mixing-step-store", &[("name", step.name().into())]),
             Some(step) => i18n::tf("mixing-step-update", &[("run", step.place().1.into())]),
-            // A source gone taken off a mix that is none without it.
-            None if to.missing.len() < from.missing.len() => i18n::tf("mixing-step-remove-several", &[("count", i18n::count(from.missing.len() - to.missing.len()))]),
             None => words,
         }
     }
@@ -1651,7 +1646,7 @@ impl Mix {
         }
         let Some(a) = work.projects.airfoil_arc(airfoil) else { return false };
         let name = a.outline.display_name().to_string();
-        self.change(work, Changed::Mix, |mix, work| {
+        self.change(work, Changed::Added(airfoil), |mix, work| {
             let active: Vec<usize> = mix.active(work.projects).into_iter().map(|(i, _)| i).collect();
             let fitted = !mix.fits_of(work.projects, airfoil).is_empty();
             let (mut w, mut l) = weights_of(&mix.chosen, &active);
@@ -1674,7 +1669,8 @@ impl Mix {
         if i >= self.chosen.len() {
             return;
         }
-        self.change(work, Changed::Mix, |mix, work| {
+        let removed = Changed::Removed(vec![self.chosen[i].name.clone()]);
+        self.change(work, removed, |mix, work| {
             let active: Vec<usize> = mix.active(work.projects).into_iter().map(|(k, _)| k).collect();
             if let Some(k) = active.iter().position(|&a| a == i) {
                 let (mut w, mut l) = weights_of(&mix.chosen, &active);
@@ -1691,8 +1687,9 @@ impl Mix {
     /// Takes source `k` of the stored mix, whose airfoil is gone, off the
     /// list.
     pub fn remove_missing(&mut self, work: &mut Work, k: usize) {
-        if k < self.missing.len() {
-            self.change(work, Changed::Mix, |mix, _| {
+        if let Some(source) = self.missing.get(k) {
+            let removed = Changed::Removed(vec![source.name.clone()]);
+            self.change(work, removed, |mix, _| {
                 mix.missing.remove(k);
                 mix.end_emptied();
             });
@@ -1706,7 +1703,8 @@ impl Mix {
         if unfitted.is_empty() && self.missing.is_empty() {
             return;
         }
-        self.change(work, Changed::Mix, |mix, work| {
+        let removed = unfitted.iter().map(|&i| &self.chosen[i]).chain(&self.missing).map(|c| c.name.clone()).collect();
+        self.change(work, Changed::Removed(removed), |mix, work| {
             let mut k = 0;
             mix.chosen.retain(|_| {
                 k += 1;
@@ -1937,6 +1935,28 @@ mod tests {
         mix.take_step(&mut work, false);
         assert_eq!((mix.entry, stored(work.projects, entry.run)), (Some(entry), vec![0.7, 0.3]));
         assert!(!mix.can_redo() && work.said.iter().all(Result::is_ok), "{:?}", work.said);
+    }
+
+    /// Undo names the group looked at and the fit picked, also of a draft
+    /// that had none of its own before (review finding 618), and airfoils
+    /// taken off by their names.
+    #[test]
+    fn undo_names_what_was_chosen_and_removed_in_a_draft() {
+        let mut projects = project(&["2412", "0012"], &[3, 4]);
+        let keys = keys(&projects);
+        let mut mix = Mix::default();
+        mix.refresh(&projects);
+        let mut work = Work::new(&mut projects, vec![]);
+        assert!(mix.choose(&mut work, keys[0]) && mix.group.is_none());
+        let other = mix.groups(work.projects)[1].0;
+        mix.set_group(&mut work, other);
+        assert_eq!(mix.undo_text(), "&Undo spline group");
+        assert!(mix.chosen[0].run.is_none());
+        let fit = mix.fits_of(work.projects, keys[0])[0];
+        mix.set_runs(&mut work, &[(0, fit)]);
+        assert_eq!(mix.undo_text(), "&Undo fit of 2412");
+        mix.remove(&mut work, 0);
+        assert_eq!(mix.undo_text(), "&Undo remove 2412");
     }
 
     /// A drag of the chart is one step, stored where it ends; one held as

@@ -3184,6 +3184,9 @@ fn adjusting_notes_what_is_gone() {
     h.get_by_role_and_label(Role::Button, "Remove them").click();
     h.run_steps(3);
     assert!(h.state().mix.missing.is_empty() && h.query_by_label_contains(missing).is_none());
+    // Undo names what was taken off, though the mix was stored with it
+    // (review finding 617).
+    assert_eq!(h.state().mix.undo_text(), "&Undo remove naca0012");
     // Its fit chosen, the fit gone is no longer noted.
     h.state_mut().set_mix_runs(&[(0, newest)]);
     h.run_steps(2);
