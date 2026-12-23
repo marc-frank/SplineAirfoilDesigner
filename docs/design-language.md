@@ -654,7 +654,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   step, with the rules after, as a run's settings are loaded; it asks
   nothing, since Undo takes it back ("Set every fit setting to its
   default (Ctrl+Z takes it back)"), and says "Restored the default
-  settings." It dims where the fields already hold the defaults ("These
+  settings". It dims where the fields already hold the defaults ("These
   fields hold the default settings") and while a fit runs ("Cancel the
   fit first (Esc)"). At the least width the name keeps its room left of
   both icons.
@@ -994,7 +994,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   they are."), shows that run alone on its curve's chord (its nose,
   the curve's point farthest from the midpoint of its ends, on (0, 0),
   that midpoint on (1, 0)), and the status line says what was done
-  ("Run 3 aligned to its fitted curve."). Points in
+  ("Run 3 aligned to its fitted curve"). Points in
   their own units get none: the numbers would only say the outline is
   not aligned. Nor does a stored mix, whose points are its own curve's:
   its Curve group says its Nose, Chord length and Chord angle as facts.
@@ -2025,6 +2025,8 @@ The design's section 7.7. Every dialog is built from one kit:
   asks for more before it acts end with an ellipsis ("Export CAD...",
   "Save project as..."); one that only shows a window (Keyboard shortcuts, About)
   does not.
+- **A status of one sentence has no full stop** ("Save cancelled"); where
+  whole sentences follow, it takes one (`i18n::followed_by`).
 - **No emoji, no bullets or middle dots** as separators: use a comma.
 - A name in bold that is cut (a title, the settings' airfoil, the
   project's in the log's top row) is whole in the first line of its

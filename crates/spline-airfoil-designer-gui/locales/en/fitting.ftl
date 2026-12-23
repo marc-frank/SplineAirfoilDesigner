@@ -155,8 +155,8 @@ fitting-sweep-done-best = Fitted { $count ->
         [one] { $count } run
        *[other] { $count } runs
     } in { $duration }{ $shortfalls }. Lowest RMS deviation { $rms } at { $combo }, now in the fit settings.
-fitting-sweep-cancelled-none = Cancelled the sweep before a fit finished.
-fitting-sweep-none = No fit of the sweep succeeded.
+fitting-sweep-cancelled-none = Cancelled the sweep before a fit finished
+fitting-sweep-none = No fit of the sweep succeeded
 fitting-sweep-left-out = Left out { $count ->
         [one] { $count } combination
        *[other] { $count } combinations

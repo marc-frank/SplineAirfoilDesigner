@@ -60,7 +60,7 @@ window-update-tip = { $app } { $version } is available: see what changed and dow
 
 # A rule adjusted a field: its name and the rule's note.
 window-adjusted = { $field }: { $note }
-window-restored-defaults = Restored the default settings.
+window-restored-defaults = Restored the default settings
 
 ## The drop overlay (app.rs): what a drop of the files dragged over the window does
 

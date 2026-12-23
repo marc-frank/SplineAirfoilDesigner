@@ -3845,7 +3845,7 @@ fn the_head_icons_act_after_the_number_typed() {
     h.run_steps(2);
     type_over(&mut h, "Control points", "33");
     click_in_column(&mut h, "Restore default settings");
-    assert_eq!(h.state().status, "Restored the default settings.");
+    assert_eq!(h.state().status, "Restored the default settings");
     assert_eq!((h.state().settings.degree.value.value, h.state().settings.control_points.value.value), (degree, count));
     click_at(&mut h, sheet.x, sheet.y);
     assert_eq!(h.state().settings.control_points.value.value, count, "nothing written back");
@@ -6183,7 +6183,7 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
     let name = crate::actions::file_name(empty.path());
     h.state_mut().open_airfoil_paths(&[empty.path().to_path_buf()]);
     h.run_steps(2);
-    assert_eq!(h.state().status, format!("No airfoils in {name}: the folder holds no .dat files."));
+    assert_eq!(h.state().status, format!("No airfoils in {name}: the folder holds no .dat files"));
     std::fs::copy(dir.path().join("a.dat"), empty.path().join("a.dat")).unwrap();
     h.state_mut().open_airfoil_paths(&[empty.path().to_path_buf()]);
     h.run_steps(3);
@@ -6219,10 +6219,10 @@ fn files_read_together_wait_in_one_load_window() {
     h.state_mut().dialog = None;
     h.state_mut().open_read_files(vec![], &["uiuc".into()]);
     h.run_steps(2);
-    assert_eq!(h.state().status, "No airfoils in uiuc: the folder holds no .dat files.");
+    assert_eq!(h.state().status, "No airfoils in uiuc: the folder holds no .dat files");
     h.state_mut().open_read_files(vec![], &["uiuc".into(), "selig".into()]);
     h.run_steps(2);
-    assert_eq!(h.state().status, "No airfoils in the 2 folders: they hold no .dat files.");
+    assert_eq!(h.state().status, "No airfoils in the 2 folders: they hold no .dat files");
     h.state_mut().open_read_files(vec![unread_folder("uiuc")], &["uiuc".into()]);
     h.run_steps(2);
     assert_eq!(h.state().status, "Cannot read the folder uiuc: access is denied");
@@ -10973,7 +10973,7 @@ fn restore_default_settings_sets_every_field_back() {
     assert_eq!(shown(&h.state().settings), defaults);
     assert!(!h.state().settings.sweeping() && h.state().settings.auto_tolerance);
     assert_eq!(h.state().settings.tolerance, derived);
-    assert_eq!(h.state().status, "Restored the default settings.");
+    assert_eq!(h.state().status, "Restored the default settings");
     assert!(disabled(&h), "it has nothing more to do");
 
     // Ctrl+Z brings the changed values back in one step.
@@ -14936,7 +14936,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!(read.run(2).unwrap().transform, None);
     // Said, and the offer gone; the report says how the run is shown.
     assert_eq!(app.align_offer(), None);
-    assert_eq!(app.status.as_str(), "Run 3 aligned to its fitted curve.");
+    assert_eq!(app.status.as_str(), "Run 3 aligned to its fitted curve");
     let said = crate::report::aligned_words(3, &chord);
     assert!(said.starts_with("Run 3 aligned to its fitted curve (nose "), "{said}");
     assert!(app.messages.text(false).contains(&said));
@@ -14972,7 +14972,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     assert_eq!(app.projects.run(3).unwrap(), &stored, "the run as it was");
     assert_eq!(app.fit(), Some(&stored.result));
     assert_eq!(app.airfoil().unwrap().outline.coordinates, data);
-    assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are.");
+    assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are");
     assert_eq!(app.align_offer(), Some(offer));
     assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
 }

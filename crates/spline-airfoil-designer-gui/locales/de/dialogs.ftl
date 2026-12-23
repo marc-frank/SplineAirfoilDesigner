@@ -141,8 +141,6 @@ dialogs-save-leaves = „Abbrechen“ lässt { $name } unverändert.
 dialogs-splines-leave-none = Bei „Abbrechen“ wird keine der Dateien gespeichert.
 dialogs-splines-leave-written = Bei „Abbrechen“ bleiben die bereits geschriebenen Dateien erhalten.
 dialogs-percent = { $percent } %
-dialogs-open-cancelled = Öffnen abgebrochen
-dialogs-save-cancelled = Speichern abgebrochen
 
 ## Angepasstes Profil speichern
 
@@ -212,7 +210,6 @@ dialogs-cad-merge = Abschnitte zu einer Kurve zusammenfassen
 dialogs-cad-merge-tip = Alle Abschnitte zu einer einzigen B-Spline-Kurve zusammenfassen (Übergänge werden zu inneren Knoten); ohne diese Option wird je Abschnitt eine eigene Kurve exportiert
 dialogs-cad-close-te = Stumpfe Hinterkante mit einer Linie schließen
 dialogs-cad-export = Exportieren...
-dialogs-export-cancelled = Export abgebrochen
 
 ## Einen Auftrag aus mehreren Anpassungen abbrechen
 

@@ -491,13 +491,13 @@ fn cannot_cut(outline: &Outline, why: &str) -> String {
 }
 
 /// What a folder without airfoil files says: "No airfoils in uiuc: the
-/// folder holds no .dat files."
+/// folder holds no .dat files"
 fn no_airfoils_in(folder: &str) -> String {
     tf("actions-no-airfoils-in", &[("folder", folder.into())])
 }
 
 /// What `folders` (several) without airfoil files say: "No airfoils in
-/// the 2 folders: they hold no .dat files."
+/// the 2 folders: they hold no .dat files"
 fn no_airfoils_in_folders(folders: usize) -> String {
     tf("actions-no-airfoils-in-folders", &[("count", count(folders))])
 }
@@ -2470,13 +2470,7 @@ impl App {
                 }
                 // Said after what the status line says of the save (it
                 // was cancelled, or why it failed), which stays.
-                let said = self.status.trim_end().to_string();
-                let text = match said.as_str() {
-                    "" => note,
-                    s if s.ends_with('.') => format!("{s} {note}"),
-                    s => format!("{s}. {note}"),
-                };
-                self.fail(text);
+                self.fail(i18n::followed_by(&self.status, &note));
             }
         }
     }
@@ -2900,7 +2894,7 @@ mod i18n_tests {
         }
         assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
         assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
-        assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files.");
+        assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files");
         assert_eq!(
             could_not_save(Path::new("a/b.splineairfoil"), "The disk is full."),
             "Could not save b.splineairfoil: the disk is full. The project is not saved there. Choose another place with Save project as (Ctrl+Shift+S)."

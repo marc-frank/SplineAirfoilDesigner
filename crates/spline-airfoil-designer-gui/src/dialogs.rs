@@ -1720,7 +1720,7 @@ impl App {
                         false
                     }
                     Answer::Reject => {
-                        self.set_status(i18n::s("dialogs-save-cancelled"));
+                        self.set_status(i18n::s("actions-save-cancelled"));
                         false
                     }
                     Answer::Open | Answer::Other => true,
@@ -1734,7 +1734,7 @@ impl App {
                 let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
                 match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), cut_name, (&before, &name, &after), leaves, opening.progress()) {
                     Answer::Reject => {
-                        self.set_status(i18n::s("dialogs-open-cancelled"));
+                        self.set_status(i18n::s("actions-open-cancelled"));
                         false
                     }
                     _ if more => {
@@ -1758,7 +1758,7 @@ impl App {
                 let leaves = (leaves_before.as_str(), name.as_str(), leaves_after.as_str());
                 match progress_dialog(ctx, &p, i18n::s("dialogs-save-project-title"), cut_name, doing, leaves, saving.progress()) {
                     Answer::Reject => {
-                        self.set_status(i18n::s("dialogs-save-cancelled"));
+                        self.set_status(i18n::s("actions-save-cancelled"));
                         false
                     }
                     _ if more => {
@@ -1972,7 +1972,7 @@ impl App {
                 false
             }
             Answer::Reject => {
-                self.set_status(i18n::s("dialogs-export-cancelled"));
+                self.set_status(i18n::s("actions-export-cancelled"));
                 false
             }
             Answer::Open | Answer::Other => true,

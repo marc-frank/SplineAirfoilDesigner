@@ -60,7 +60,7 @@ window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen un
 ## Statuszeile (app.rs)
 
 window-adjusted = { $field }: { $note }
-window-restored-defaults = Standardeinstellungen wiederhergestellt.
+window-restored-defaults = Standardeinstellungen wiederhergestellt
 
 ## Ablegen über dem Fenster (app.rs)
 
