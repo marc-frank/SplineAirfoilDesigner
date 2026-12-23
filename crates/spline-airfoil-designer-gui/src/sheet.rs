@@ -676,7 +676,7 @@ impl App {
             Some(t) => Corridor::Max(t),
             None => Corridor::None,
         };
-        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, ..Default::default() };
+        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
         facts.rounding = self.stored_outline().map(|o| o.chord_frame().per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(o.precision)));
         match state {
@@ -811,7 +811,8 @@ impl App {
     }
 
     /// The shown run in words for the title row: "run 17", "run 17 of
-    /// search 3", "fitting" or "not fitted yet".
+    /// search 3", "fitting", "not fitted yet", or "no run shown" where the
+    /// airfoil has other runs.
     fn run_words(&self) -> String {
         if self.fitting() {
             return i18n::t("window-run-fitting");
@@ -825,8 +826,14 @@ impl App {
                 None => i18n::tf("window-ref-run", &[("run", run.number.to_string().into())]),
             },
             None if self.fit().is_some() => String::new(),
+            None if self.has_runs() => i18n::t("window-no-run-shown"),
             None => i18n::t("window-not-fitted-yet"),
         }
+    }
+
+    /// Whether the airfoil on screen has a run, shown or not.
+    fn has_runs(&self) -> bool {
+        self.projects.current.is_some_and(|key| self.projects.last_run_of(key).is_some())
     }
 
     /// Chooses the sheet's tab: the profile, the report's Report or Points
@@ -1115,6 +1122,8 @@ impl App {
                 "window-worst-failed"
             } else if self.shows_mix() {
                 "window-worst-mix"
+            } else if self.has_runs() {
+                "window-worst-no-run"
             } else {
                 "window-worst-unfitted"
             };

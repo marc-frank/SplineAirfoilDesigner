@@ -280,6 +280,8 @@ window-no-airfoil = Kein Profil
 window-run-fitting = wird angepasst
 window-run-of-search = Lauf { $run } der Suche { $search }
 window-not-fitted-yet = noch nicht angepasst
+# Das angezeigte Profil hat Läufe, aber keiner wird angezeigt.
+window-no-run-shown = kein Lauf angezeigt
 window-chip-corner = { $label }, Ecke
 # $mix: yes bei einer Mischung, die nicht angepasst wurde.
 window-junction-fitted =
@@ -299,6 +301,7 @@ window-worst-no-airfoil = Es gibt keinen ungünstigsten Punkt: ein Profil öffne
 window-worst-fitting = Der ungünstigste Punkt erscheint, sobald die Anpassung fertig ist
 window-worst-failed = Die Anpassung ist fehlgeschlagen, daher gibt es keinen ungünstigsten Punkt
 window-worst-unfitted = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: zuerst das Profil anpassen
+window-worst-no-run = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: einen Lauf auswählen oder das Profil anpassen
 window-worst-mix = Eine Mischung wird nicht an Punkte angepasst und hat daher keinen ungünstigsten Punkt
 
 ## Bedienelemente (widgets.rs)

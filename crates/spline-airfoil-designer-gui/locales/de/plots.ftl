@@ -69,6 +69,8 @@ plots-shape-y = Prozent der Profiltiefe
 ## Verlauf (trace.rs)
 
 plots-trace-not-fitted = Das Profil anpassen, um die Abweichung jedes Punkts entlang der Kontur zu messen.
+# Das Profil hat Läufe, aber keiner wird angezeigt.
+plots-trace-no-run = Einen Lauf auswählen oder das Profil anpassen, um die Abweichung jedes Punkts entlang der Kontur zu messen.
 plots-trace-mix = Eine Mischung wird nicht an Punkte angepasst und hat daher keine Abweichung.
 plots-trace-failed = Die Anpassung ist fehlgeschlagen, daher gibt es nichts zu messen.
 plots-trace-data-curvature = Auch die Krümmung der Datenpunkte selbst im Verlauf einblenden
