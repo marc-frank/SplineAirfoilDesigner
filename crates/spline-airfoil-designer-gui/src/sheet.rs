@@ -544,7 +544,8 @@ impl App {
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         let legend_span = crate::perf::span("legend");
-        self.legend_strip(ui, legend, false);
+        let missed = facts.worst.as_ref().is_some_and(|w| w.beyond);
+        self.legend_strip(ui, legend, false, missed);
         drop(legend_span);
         if let Some(trace) = trace {
             let facts = self.trace_facts(facts);
@@ -867,7 +868,9 @@ impl App {
     /// data points for, with one that shows the airfoils mixed in its
     /// place; its trace is there with the curvature on. Fitting's strip of
     /// a stored mix has no Deviation either, the others staying as they are.
-    pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool) {
+    /// `missed`: the run shown misses its tolerance, which Deviation's
+    /// swatch shows.
+    pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool, missed: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
@@ -902,7 +905,7 @@ impl App {
         strip.set_clip_rect(inner.intersect(ui.clip_rect()));
         strip.spacing_mut().item_spacing.x = gap;
         for toggle in toggles {
-            self.plot_toggle(&mut strip, toggle, names, mixing);
+            self.plot_toggle(&mut strip, toggle, names, mixing, missed);
         }
     }
 
@@ -916,7 +919,7 @@ impl App {
 
     /// One of the plot's display toggles: of the mix's profile in Mixing,
     /// live while there is a mix to draw on.
-    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool, mixing: bool) {
+    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool, mixing: bool, missed: bool) {
         let p = self.palette.clone();
         let live = if mixing { self.mix.plot.has_curve() } else { self.overlays_live() };
         let plot = if mixing { &mut self.mix.plot } else { &mut self.main_plot };
@@ -941,7 +944,7 @@ impl App {
             }
             PlotToggle::Comb => crate::dialogs::comb_toggle(ui, &p, plot, live, names),
             PlotToggle::Extrema => crate::dialogs::extrema_toggle(ui, &p, plot, live, &mut self.trace.data_curvature, names, mixing),
-            PlotToggle::Deviation => crate::dialogs::deviation_toggle(ui, &p, plot, live, names),
+            PlotToggle::Deviation => crate::dialogs::deviation_toggle(ui, &p, plot, missed, live, names),
             PlotToggle::Sources => {
                 if plain(ui, Swatch::Sources, plot.show_compared, crate::i18n::s("sheet-sources-tip")) {
                     plot.show_compared = !plot.show_compared;

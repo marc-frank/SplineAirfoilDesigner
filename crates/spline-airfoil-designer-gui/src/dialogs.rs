@@ -2792,7 +2792,7 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
 
 /// The Deviation toggle and its scale: automatic (a deviation as large as
 /// the reference is 14 points long) or fixed (so many times its size).
-pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
+pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, missed: bool, live: bool, show_name: bool) {
     let mut scale = plot.deviation_scale;
     let mut auto = plot.deviation_auto;
     let tip = plot.deviation_tip(i18n::s("dialogs-overlay-deviation-tip"));
@@ -2801,7 +2801,7 @@ pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: boo
         tooltip: &tip,
         arrow_tooltip: i18n::s("dialogs-overlay-deviation-settings"),
         id: "deviation_settings",
-        swatch: crate::plots::Swatch::Deviation,
+        swatch: crate::plots::Swatch::Deviation { missed },
         show_name,
         live,
     };

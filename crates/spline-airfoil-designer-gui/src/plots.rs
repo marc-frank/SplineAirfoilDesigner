@@ -2798,7 +2798,8 @@ pub enum Swatch {
     Knots,
     Comb,
     Points,
-    Deviation,
+    /// `missed`: the run shown misses its tolerance.
+    Deviation { missed: bool },
     Sources,
 }
 
@@ -2864,21 +2865,20 @@ impl Swatch {
                     Line::Phantom.draw(painter, &arc(lift), Stroke::new(thin, pick(p.pencil)));
                 }
             }
-            Swatch::Deviation => {
+            Swatch::Deviation { missed } => {
                 let base = arc(2.0);
                 painter.add(egui::Shape::line(base.clone(), Stroke::new(Line::Medium.width(), pick(p.ink))));
                 for (k, (x, length)) in [(3.0f32, 4.0f32), (8.0, 6.0), (13.0, 9.0)].into_iter().enumerate() {
                     let foot = base[((x - 1.0) / 14.0 * 12.0).round() as usize];
                     let tip = Pos2::new(foot.x, foot.y - length);
-                    let last = k == 2;
-                    let color = pick(if last { p.alert } else { p.pencil });
-                    painter.line_segment([foot, tip], Stroke::new(if last { Line::Thick.width() } else { thin }, color));
-                    if k == 1 && on {
+                    let miss = missed && on && k == 2;
+                    let color = pick(if miss { p.alert } else { p.pencil });
+                    painter.line_segment([foot, tip], Stroke::new(if miss { Line::Thick.width() } else { thin }, color));
+                    if k == 1 || !on {
+                        // Filled, so that the whisker ends at its ring.
                         painter.circle(tip, size::TIP_RING / 2.0 - thin / 2.0, ground, Stroke::new(thin, color));
-                    } else if on {
-                        painter.circle_filled(tip, size::TIP_DOT / 2.0 + if last { 0.5 } else { 0.0 }, color);
                     } else {
-                        painter.circle_stroke(tip, size::TIP_DOT / 2.0, Stroke::new(thin, color));
+                        painter.circle_filled(tip, size::TIP_DOT / 2.0 + if miss { 0.5 } else { 0.0 }, color);
                     }
                 }
             }

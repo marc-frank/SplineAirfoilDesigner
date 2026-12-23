@@ -166,7 +166,7 @@ impl App {
         let (profile, legend, trace) = crate::sheet::profile_rects(below, &channels, regions);
         self.mix_profile(ui, profile, &crate::plots::ProfileFacts { junctions: facts.junctions.clone(), ..Default::default() });
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
-        self.legend_strip(ui, legend, true);
+        self.legend_strip(ui, legend, true, false);
         if let Some(trace) = trace {
             self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
         } else {
