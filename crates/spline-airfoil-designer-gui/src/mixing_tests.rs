@@ -3480,6 +3480,34 @@ fn the_list_and_the_rows_say_the_measures_of_the_reports() {
     assert_eq!(list(&h), measured, "as the mix was stored with them");
 }
 
+/// A mix of an older file whose report lacks measures, out of the project
+/// while the others got theirs, is measured once Undo takes it back
+/// (review finding 498).
+#[test]
+fn a_mix_taken_back_gets_the_measures_it_lacks() {
+    use crate::mix::Shape;
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    for key in &keys[..2] {
+        assert!(h.state_mut().choose_airfoil(*key));
+    }
+    let (number, _) = stored(&mut h);
+    let shape = |h: &Harness<'static, App>| h.state().projects.run(number).and_then(Shape::of_run);
+    let measured = shape(&h).expect("stored with its measures");
+    let projects = &mut h.state_mut().projects;
+    let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+    let report = std::sync::Arc::make_mut(run).result.report.as_mut().unwrap();
+    (report.shape, report.shape_measured, report.fairness) = (None, false, None);
+    projects.touch();
+    h.state_mut().start_measuring();
+    h.state_mut().delete_mix(number);
+    crate::test_support::wait_measured(&mut h);
+    h.state_mut().mix_undo();
+    assert!(h.state().projects.run(number).is_some() && shape(&h).is_none(), "back as it was deleted");
+    crate::test_support::wait_measured(&mut h);
+    assert_eq!(shape(&h), Some(measured));
+}
+
 /// The values of a row of the table, as its labels say them.
 fn says(h: &Harness<'static, App>, text: &str) -> bool {
     h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(text))

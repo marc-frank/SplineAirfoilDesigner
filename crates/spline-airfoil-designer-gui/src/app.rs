@@ -2167,7 +2167,7 @@ impl App {
     }
 
     /// Starts measuring what the open project's runs lack, in place of
-    /// any measuring of a project before.
+    /// any measuring begun before.
     pub(crate) fn start_measuring(&mut self) {
         self.measuring = self.projects.file.as_ref().and_then(crate::measuring::Measuring::start);
     }

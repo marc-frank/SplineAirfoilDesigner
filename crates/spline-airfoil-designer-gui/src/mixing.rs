@@ -26,7 +26,7 @@ use crate::app::App;
 use crate::explorer::Row;
 use crate::grid::Grid;
 use crate::i18n;
-use crate::mix::{busy_why, group_words, Entry, Mix, Mixed, Work};
+use crate::mix::{busy_why, group_words, Entry, Mix, Mixed, Shape, Work};
 use crate::mix_list::MixRow;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid};
 use crate::widgets::{self, Tip};
@@ -233,8 +233,8 @@ impl App {
     /// screen of the mixes that went ([`Self::rows_taken_out`]); of those
     /// put there, the log following the last of them, as a fit added
     /// ([`App::add_run`]), and the last of the airfoil on screen shown again
-    /// (its outline may be new); the comparison drawn again; and the status
-    /// line.
+    /// (its outline may be new), and what they lack of their measures taken;
+    /// the comparison drawn again; and the status line.
     pub(crate) fn change_mix<R>(&mut self, change: impl FnOnce(&mut Mix, &mut Work) -> R) -> R {
         let fitted = self.fitted_now().to_vec();
         let mut work = Work::new(&mut self.projects, fitted);
@@ -254,6 +254,11 @@ impl App {
                     // (A running fit keeps the screen.)
                     self.show_later(Some(&run));
                 }
+            }
+            // One taken back may lack measures that the runs of the project
+            // got while it was out of it.
+            if put.iter().filter_map(|&(_, number)| self.projects.run(number)).any(|run| Shape::of_run(run).is_none()) {
+                self.start_measuring();
             }
             self.runs_redrawn();
         }
