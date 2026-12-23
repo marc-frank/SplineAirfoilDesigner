@@ -490,7 +490,7 @@ impl Removal {
 
     /// The question before rows with airfoils' rows among them are
     /// deleted, where no runs go: "Remove naca0012 from the project? Edit >
-    /// Restore deleted runs brings them back.", with `name` the one
+    /// Restore undoes this.", with `name` the one
     /// airfoil's.
     pub fn remove_prompt(&self, name: &str) -> String {
         i18n::tf("runlog-remove-prompt", &[("what", self.words(name).into())])
@@ -2019,11 +2019,11 @@ mod i18n_tests {
         );
         assert_eq!(
             removal(1, 0, 0, 0).remove_prompt("e387"),
-            "e387 aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig."
+            "e387 aus dem Projekt entfernen? Bearbeiten > Wiederherstellen macht das rückgängig."
         );
         assert_eq!(
             removal(2, 0, 0, 1).remove_prompt("x"),
-            "2 Profile sowie 1 Toleranzsuche aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig."
+            "2 Profile sowie 1 Toleranzsuche aus dem Projekt entfernen? Bearbeiten > Wiederherstellen macht das rückgängig."
         );
     }
 

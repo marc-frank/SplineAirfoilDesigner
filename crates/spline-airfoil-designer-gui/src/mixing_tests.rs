@@ -4356,7 +4356,7 @@ fn undo_destroys_nothing_made_since() {
     h.state_mut().projects.selected = [Row::Run(fitted)].into();
     h.state_mut().delete_selected_runs();
     undo_key(&mut h, true);
-    assert_eq!(h.state().status, format!("Not undone: Edit > Restore deleted runs can still bring back runs of {name}"));
+    assert_eq!(h.state().status, format!("Not undone: Edit > Restore can still bring back runs of {name}"));
     h.state_mut().restore_deleted_runs();
     assert_eq!(holds(h.state()), kept);
     undo_key(&mut h, false);
@@ -4368,7 +4368,7 @@ fn undo_destroys_nothing_made_since() {
     undo_key(&mut h, true);
     assert_eq!(h.state().status, format!("Not undone: run {number} is no longer in the project"));
     undo_key(&mut h, false);
-    assert_eq!(h.state().status, format!("Not redone: Edit > Restore deleted runs can still bring back runs of {name}"));
+    assert_eq!(h.state().status, format!("Not redone: Edit > Restore can still bring back runs of {name}"));
     assert_eq!(holds(h.state()), without);
     h.state_mut().restore_deleted_runs();
     assert_eq!(holds(h.state()), kept);

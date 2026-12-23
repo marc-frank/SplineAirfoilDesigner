@@ -1207,8 +1207,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   chevron that hides the log ("Hide the run log
   (Ctrl+Shift+E)", kept from before: the design's section 13 does not
   take it away). Tooltips say what the icon does with its key, the detail
-  on a second line ("Delete the selected runs (Delete)", then "Edit >
-  Restore deleted runs brings them back."). The filter
+  after it ("Delete selected runs (Delete). Edit > Restore undoes
+  this."). The filter
   keeps `FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts and
   goes, and only then do the first tokens fold into one "3 more" token

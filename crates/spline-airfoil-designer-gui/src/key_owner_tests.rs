@@ -476,12 +476,12 @@ fn the_question_before_one_run_is_deleted_names_it() {
         _ => panic!("Delete asks"),
     }
     answer(&mut h, "Delete run 2");
-    assert_eq!(h.state().status, "Deleted run 2 of naca2412. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Deleted run 2 of naca2412. Edit > Restore undoes this.");
     h.state_mut().projects.selected = [Row::Run(1), Row::Run(3)].into_iter().collect();
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     answer(&mut h, "Delete 2 runs");
-    assert_eq!(h.state().status, "Deleted 2 runs. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Deleted 2 runs. Edit > Restore undoes this.");
 }
 
 /// Selected runs that a filter hides drop out of the selection, so no

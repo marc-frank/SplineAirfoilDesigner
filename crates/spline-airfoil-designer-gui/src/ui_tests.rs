@@ -6852,7 +6852,7 @@ fn a_project_holds_several_airfoils() {
     answer(&mut h, "Remove naca0012");
     {
         let app = h.state();
-        assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project. Edit > Restore deleted runs brings them back.");
+        assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project. Edit > Restore undoes this.");
         assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (1, 2));
         assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412");
     }
@@ -6876,7 +6876,7 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().projects.airfoils().len(), 2);
-    assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore undoes this.");
 }
 
 /// NACA 0012 without its nose point: two sections meet at a point
@@ -7390,7 +7390,7 @@ fn deleting_an_airfoil_row_removes_the_airfoil() {
     answer(&mut h, "Remove naca0012");
     {
         let app = h.state();
-        assert_eq!(app.status, "Removed naca0012 and its run from the project. Edit > Restore deleted runs brings them back.");
+        assert_eq!(app.status, "Removed naca0012 and its run from the project. Edit > Restore undoes this.");
         assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (2, 2));
     }
     h.state_mut().restore_deleted_runs();
@@ -7413,11 +7413,11 @@ fn removing_airfoils_says_what_else_goes() {
     assert_eq!(c.title, "Delete runs or airfoil");
     assert_eq!(
         c.message,
-        "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore deleted runs brings them back."
+        "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way. Edit > Restore undoes this."
     );
     assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete 2 runs", Some("Remove naca0012")));
     answer(&mut h, "Remove naca0012");
-    assert_eq!(h.state().status, "Removed naca0012 and its run, and 1 other run, from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Removed naca0012 and its run, and 1 other run, from the project. Edit > Restore undoes this.");
     assert_eq!(h.state().projects.runs().len(), 1);
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -7429,10 +7429,10 @@ fn removing_airfoils_says_what_else_goes() {
     assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 2 airfoils")));
     assert_eq!(
         c.message,
-        "Delete the 3 runs of the 2 airfoils and keep the airfoils, or remove the 2 airfoils from the project with their runs? Edit > Restore deleted runs brings them back."
+        "Delete the 3 runs of the 2 airfoils and keep the airfoils, or remove the 2 airfoils from the project with their runs? Edit > Restore undoes this."
     );
     answer(&mut h, "Remove 2 airfoils");
-    assert_eq!(h.state().status, "Removed 2 airfoils and their 3 runs from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Removed 2 airfoils and their 3 runs from the project. Edit > Restore undoes this.");
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
     // The words for the rest, and a long name on the button gives way.
@@ -7621,7 +7621,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         assert_eq!(c.title, "Delete runs or airfoil");
         assert_eq!(
             c.message,
-            "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? Edit > Restore deleted runs brings them back."
+            "Delete the run of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? Edit > Restore undoes this."
         );
         assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str()), c.default), ("Delete 1 run", Some("Remove naca0012"), Choice::Accept));
         assert!(c.accept.destructive && c.other.as_ref().is_some_and(|r| r.destructive));
@@ -7637,7 +7637,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     answer(&mut h, "Delete 1 run");
     {
         let app = h.state();
-        assert_eq!(app.status, format!("Deleted run {own} of naca0012. Edit > Restore deleted runs brings them back."));
+        assert_eq!(app.status, format!("Deleted run {own} of naca0012. Edit > Restore undoes this."));
         assert!(app.projects.run(own).is_none());
         assert_eq!(app.airfoil().unwrap().outline.name, "NACA 0012");
         assert!(app.fit().is_none() && app.shown_run().is_none());
@@ -7649,7 +7649,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
         assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Remove airfoil", "Remove naca0012", None));
-        assert_eq!(c.message, "Remove naca0012 from the project? Edit > Restore deleted runs brings them back.");
+        assert_eq!(c.message, "Remove naca0012 from the project? Edit > Restore undoes this.");
         assert_eq!(c.default, Choice::Cancel, "Delete and Enter never remove an airfoil");
     }
     // Enter: Cancel, the default; the airfoil stays.
@@ -7666,7 +7666,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
     h.run_steps(2);
     ask(&mut h);
     answer(&mut h, "Remove naca0012");
-    assert_eq!(h.state().status, "Removed naca0012 and its run from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Removed naca0012 and its run from the project. Edit > Restore undoes this.");
     assert_eq!(keys(&h), [ids[0], ids[2]]);
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -7679,7 +7679,7 @@ fn deleting_an_airfoil_asks_whether_to_keep_it() {
         assert_eq!((c.title.as_str(), c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str())), ("Delete runs or airfoils", "Delete 3 runs", Some("Remove 3 airfoils")));
     }
     answer(&mut h, "Delete 3 runs");
-    assert_eq!(h.state().status, "Deleted 3 runs. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Deleted 3 runs. Edit > Restore undoes this.");
     assert_eq!((keys(&h), runs(&h)), (ids.clone(), vec![]));
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -7704,7 +7704,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
         assert_eq!(c.title, "Remove airfoil");
         assert_eq!(
             c.message,
-            "Remove naca2412 and its 2 runs from the project, or delete its 2 runs and keep the airfoil? Edit > Restore deleted runs brings them back."
+            "Remove naca2412 and its 2 runs from the project, or delete its 2 runs and keep the airfoil? Edit > Restore undoes this."
         );
         assert_eq!((c.accept.label.as_str(), c.other.as_ref().map(|r| r.label.as_str()), c.default), ("Remove naca2412", Some("Delete 2 runs"), Choice::Accept));
     }
@@ -7717,7 +7717,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
     answer(&mut h, "Delete 2 runs");
     {
         let app = h.state();
-        assert_eq!(app.status, "Deleted 2 runs. Edit > Restore deleted runs brings them back.");
+        assert_eq!(app.status, "Deleted 2 runs. Edit > Restore undoes this.");
         assert_eq!(app.projects.airfoils().len(), 3);
         assert!(app.projects.runs().iter().all(|r| r.airfoil != ids[0]));
         assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412", "it stays on screen");
@@ -7747,7 +7747,7 @@ fn remove_airfoil_from_project_can_keep_the_airfoil() {
     h.run_steps(2);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert_eq!(h.state().status, "Removed e387_smoothed_v2 and its 2 runs from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().status, "Removed e387_smoothed_v2 and its 2 runs from the project. Edit > Restore undoes this.");
     assert_eq!(h.state().projects.airfoils().len(), 2);
 }
 
@@ -9638,12 +9638,12 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
     {
         let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
         assert_eq!(c.title, "Delete tolerance search");
-        assert_eq!(c.message, format!("Delete search {search} and its {k} runs of {name}? Edit > Restore deleted runs brings them back."));
+        assert_eq!(c.message, format!("Delete search {search} and its {k} runs of {name}? Edit > Restore undoes this."));
         assert_eq!(c.accept.label, format!("Delete search {search}"));
     }
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert_eq!(h.state().status, format!("Deleted search {search} and its {k} runs of {name}. Edit > Restore deleted runs brings them back."));
+    assert_eq!(h.state().status, format!("Deleted search {search} and its {k} runs of {name}. Edit > Restore undoes this."));
     assert!(h.state().projects.searches().is_empty() && h.state().projects.runs().is_empty());
     // The last fit left takes its search with it: both are named.
     h.state_mut().restore_deleted_runs();
@@ -9653,7 +9653,7 @@ fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
     h.state_mut().confirm_delete_runs();
     h.run_steps(2);
     let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-    assert_eq!(c.message, format!("Delete search {search} and its run {last} of {name}? Edit > Restore deleted runs brings them back."));
+    assert_eq!(c.message, format!("Delete search {search} and its run {last} of {name}? Edit > Restore undoes this."));
 }
 
 /// The number of a run or a search is never given again: not after it is

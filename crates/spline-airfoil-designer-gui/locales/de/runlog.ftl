@@ -63,8 +63,8 @@ runlog-removal-other-searches = { $searches ->
        *[other] { $searches } Toleranzsuchen
     }
 runlog-removal-and-others = { $what } sowie { $others }
-runlog-remove-prompt = { $what } aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
-runlog-delete-prompt = { $question } Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-remove-prompt = { $what } aus dem Projekt entfernen? { actions-restore-hint }
+runlog-delete-prompt = { $question } { actions-restore-hint }
 # Zeilen von Profilen löschen: nur ihre Läufe, oder die Profile mit?
 runlog-question-unfitted-one = { $runs ->
         [one] { $runs } Lauf
@@ -109,11 +109,11 @@ runlog-either-both = { $runs ->
         [one] { $searches } Toleranzsuche
        *[other] { $searches } Toleranzsuchen
     } werden in beiden Fällen gelöscht.
-runlog-removed = { $what } aus dem Projekt entfernt. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-removed = { $what } aus dem Projekt entfernt. { actions-restore-hint }
 # Was gelöscht wurde ($what: runlog-taken-runs und runlog-removal-other-searches)
 # und was wiederhergestellt wurde (das, oder ein Profil mit dem, was es
 # mitnahm).
-runlog-deleted = { $what } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-deleted = { $what } gelöscht. { actions-restore-hint }
 runlog-restored = { $what } wiederhergestellt
 # Nach der Zeile darüber ($status), wo die Namen gespeicherter Mischungen vergeben waren: die Namen, die sie jetzt haben.
 runlog-restored-renamed = { $status }. Umbenannt in { $names }, da { $count ->
@@ -125,12 +125,12 @@ runlog-taken-runs = { $runs ->
        *[other] { $runs } Läufe
     }
 # Ein Lauf oder eine Suche mit ihren Läufen, mit Nummer und Name des Profils.
-runlog-deleted-run = Lauf { $number } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-deleted-run = Lauf { $number } von { $name } gelöscht. { actions-restore-hint }
 runlog-deleted-search = { $runs ->
         [0] Suche { $number }
         [one] Suche { $number } und ihr Lauf { $run }
        *[other] Suche { $number } und ihre { $runs } Läufe
-    } von { $name } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+    } von { $name } gelöscht. { actions-restore-hint }
 
 ## Läufe laden und anzeigen
 

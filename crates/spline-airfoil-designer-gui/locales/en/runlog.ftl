@@ -63,8 +63,8 @@ runlog-removal-other-searches = { $searches } tolerance { $searches ->
     }
 # $others: runlog-removal-other-runs and runlog-removal-other-searches.
 runlog-removal-and-others = { $what }, and { $others },
-runlog-remove-prompt = Remove { $what } from the project? Edit > Restore deleted runs brings them back.
-runlog-delete-prompt = { $question } Edit > Restore deleted runs brings them back.
+runlog-remove-prompt = Remove { $what } from the project? { actions-restore-hint }
+runlog-delete-prompt = { $question } { actions-restore-hint }
 # Deleting airfoils' rows: delete their runs, or remove them too?
 runlog-question-unfitted-one = Delete { $runs } { $runs ->
         [one] run
@@ -109,11 +109,11 @@ runlog-either-both = { $runs } other { $runs ->
         [one] search
        *[other] searches
     } go either way.
-runlog-removed = Removed { $what } from the project. Edit > Restore deleted runs brings them back.
+runlog-removed = Removed { $what } from the project. { actions-restore-hint }
 # What a deletion took ($what: runlog-taken-runs and
 # runlog-removal-other-searches), and what restoring brought back (that, or an
 # airfoil and what it took along).
-runlog-deleted = Deleted { $what }. Edit > Restore deleted runs brings them back.
+runlog-deleted = Deleted { $what }. { actions-restore-hint }
 runlog-restored = Restored { $what }
 # After the line above ($status), where the names of stored mixes were taken: the names they have now.
 runlog-restored-renamed = { $status }. Renamed to { $names }, as { $count ->
@@ -125,12 +125,12 @@ runlog-taken-runs = { $runs } { $runs ->
        *[other] runs
     }
 # One run, or one search with its runs, by its number and its airfoil's name.
-runlog-deleted-run = Deleted run { $number } of { $name }. Edit > Restore deleted runs brings them back.
+runlog-deleted-run = Deleted run { $number } of { $name }. { actions-restore-hint }
 runlog-deleted-search = Deleted { $runs ->
         [0] search { $number }
         [one] search { $number } and its run { $run }
        *[other] search { $number } and its { $runs } runs
-    } of { $name }. Edit > Restore deleted runs brings them back.
+    } of { $name }. { actions-restore-hint }
 
 ## Loading and showing runs
 
