@@ -643,13 +643,6 @@ pub fn column_named(name: &str) -> Option<usize> {
     COLUMNS.iter().position(|c| c.name == name)
 }
 
-/// A text with its first letter upper case and the others lower case.
-#[cfg(test)]
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default()
-}
-
 /// The ids of a column's name and tooltip as the window shows them, by its
 /// name in files ("" where it has no tooltip).
 fn shown(name: &str) -> (&'static str, &'static str) {
@@ -754,12 +747,6 @@ pub fn row(run: &Run, of: Of) -> Vec<(Cell, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn capitalizes_like_python() {
-        assert_eq!(capitalized("arc length"), "Arc length");
-        assert_eq!(capitalized("centripetal"), "Centripetal");
-    }
 
     /// The Continuity column says the label the run was set to: C3 of a
     /// parametric run, G3 of a geometric one; C3 of every Direct LSQ run,

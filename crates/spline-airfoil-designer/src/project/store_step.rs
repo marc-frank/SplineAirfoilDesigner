@@ -122,11 +122,6 @@ impl StoreStep {
         self.after.outline().or(self.before.outline()).map_or("", Outline::display_name)
     }
 
-    /// What the mix updated was called before; none where it was added.
-    pub fn name_before(&self) -> Option<&str> {
-        self.before.run.as_ref().and(self.before.outline()).map(Outline::display_name)
-    }
-
     /// Whether taking it changes the airfoil (it comes, goes, or has
     /// another outline), not its run alone.
     pub fn changes_airfoil(&self) -> bool {
