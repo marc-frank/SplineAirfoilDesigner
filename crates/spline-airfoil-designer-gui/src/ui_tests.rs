@@ -23905,7 +23905,7 @@ fn the_chart_joins_the_runs_that_differ_only_along_x() {
             r.airfoil = airfoil;
             let sections = &mut r.result.section_control_points;
             sections.iter_mut().for_each(|s| s.resize(n, spline_airfoil_designer::Vec2::zeros()));
-            r.result.section_knots = spline_airfoil_designer::models::open_uniform_sections(r.result.degree, sections).unwrap();
+            r.result.section_knots = spline_airfoil_designer::bspline_varpro::open_uniform_sections(r.result.degree, vec![n; sections.len()]).unwrap();
         }
     };
     changed_runs(&mut h, &[&count(0, 8), &count(1, 9), &count(0, 10), &count(1, 11)]);

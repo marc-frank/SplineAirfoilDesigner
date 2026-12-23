@@ -32,7 +32,7 @@ pub mod quadrature;
 pub mod reparam;
 mod tolerance;
 
-pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_uniform_knots, parameter_measure, validate_knots, CENTRIPETAL};
+pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_uniform_knots, open_uniform_sections, parameter_measure, validate_knots, CENTRIPETAL};
 pub use chain::Parameters;
 pub use constraints::{minimum_control_points, ChainConstraints, Junction};
 pub use curve::BSpline;

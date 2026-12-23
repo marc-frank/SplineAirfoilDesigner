@@ -2,7 +2,7 @@
 
 use nalgebra::{DMatrix, DVector};
 
-use crate::basis::{open_uniform_knots, CENTRIPETAL};
+use crate::basis::{open_uniform_sections, CENTRIPETAL};
 use crate::chain::{initial_chain_parameters, validate_chain_parameters, Parameters};
 use crate::constraints::Junction;
 use crate::lm::{levenberg_marquardt, Model, Status};
@@ -285,7 +285,7 @@ fn uniform_knots(sections: &[Vec<Vec2>], counts: &[usize], degree: usize) -> Res
     if counts.iter().any(|&n| n < degree + 1) {
         bail!("Control-point count must be at least degree + 1.");
     }
-    counts.iter().map(|&n| open_uniform_knots(degree, n)).collect()
+    open_uniform_sections(degree, counts.iter().copied())
 }
 
 /// The fit at `(u, θ)`, solved for in one evaluation.
@@ -461,6 +461,7 @@ fn reduced_jacobian(problem: &VarProProblem, eta: &[f64], theta: &[f64], jt: &DM
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::open_uniform_knots;
     use crate::airfoil::Naca4;
 
     #[test]

@@ -39,6 +39,12 @@ pub fn open_uniform_knots(degree: usize, num_control_points: usize) -> Result<Ve
     Ok(clamped_knots(degree, &interior))
 }
 
+/// The open uniform knots ([`open_uniform_knots`]) of every section of a chain
+/// of `degree`, with these control-point counts.
+pub fn open_uniform_sections(degree: usize, counts: impl IntoIterator<Item = usize>) -> Result<Vec<Vec<f64>>> {
+    counts.into_iter().map(|n| open_uniform_knots(degree, n)).collect()
+}
+
 /// Clamped knots around the given interior values (sorted).
 pub fn clamped_knots(degree: usize, interior: &[f64]) -> Vec<f64> {
     let mut sorted = interior.to_vec();

@@ -1270,7 +1270,7 @@ mod tests {
         // (where the point counted in the second section alone).
         let curves = vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.01)], vec![Vec2::new(0.0, 0.01), Vec2::new(1.0, -0.03)]];
         let fit = |curves: Vec<Vec<Vec2>>| FitResult {
-            section_knots: crate::models::open_uniform_sections(1, &curves).unwrap(),
+            section_knots: bspline_varpro::open_uniform_sections(1, curves.iter().map(Vec::len)).unwrap(),
             section_control_points: curves,
             degree: 1,
             final_error: 0.0,

@@ -764,7 +764,7 @@ pub(crate) mod tests {
             vec![Vec2::new(0.0, 0.0), Vec2::new(0.1, -0.06), Vec2::new(0.6, -0.07), Vec2::new(1.0, 0.0)],
         ];
         FitResult {
-            section_knots: crate::models::open_uniform_sections(3, &points).unwrap(),
+            section_knots: bspline_varpro::open_uniform_sections(3, points.iter().map(Vec::len)).unwrap(),
             section_control_points: points,
             degree: 3,
             final_error: 1.5e-7,

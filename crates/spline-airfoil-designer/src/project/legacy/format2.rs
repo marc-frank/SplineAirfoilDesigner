@@ -175,18 +175,10 @@ fn encode_report(r: &Report) -> Json {
     obj(fields)
 }
 
-/// Whether every section's knots are, bit for bit, the open uniform ones
-/// its control points would be given.
-fn open_uniform(r: &FitResult) -> bool {
-    let same = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-    crate::models::open_uniform_sections(r.degree, &r.section_control_points)
-        .is_ok_and(|uniform| uniform.len() == r.section_knots.len() && uniform.iter().zip(&r.section_knots).all(|(u, k)| same(u, k)))
-}
-
 /// A run's result. Direct LSQ gives no knots of its own, and this format
 /// writes none for it (null: open uniform), as it always has.
 fn encode_fit_result(r: &FitResult, optimizer: OptimizerType) -> Json {
-    let knots = if optimizer == OptimizerType::DirectLsq && open_uniform(r) {
+    let knots = if optimizer == OptimizerType::DirectLsq && r.has_open_uniform_knots() {
         Json::Null
     } else {
         Json::Array(r.section_knots.iter().map(|v| floats(v)).collect())
