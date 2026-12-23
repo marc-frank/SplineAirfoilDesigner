@@ -5327,6 +5327,47 @@ fn the_mixed_airfoils_are_hidden() {
     assert!(h.query_by_label("Mixed airfoils").is_none());
 }
 
+/// Every display choice kept is read back at the next start, and Mixing's
+/// profile shows what Fitting's does.
+#[test]
+fn every_display_choice_is_read_back_and_mixings_profile_takes_it() {
+    use serde_json::{json, Value};
+    let mut h = three_mixed();
+    h.state_mut().set_mode(Mode::Fitting);
+    h.run_steps(2);
+    // Another value of each than the one it has.
+    let changed = |(key, value): (&'static str, Value)| match (key, &value) {
+        ("display/runs_x", _) => (key, json!("Sorted")),
+        ("display/runs_y", _) => (key, json!("Max deviation")),
+        (_, Value::Bool(on)) => (key, json!(!on)),
+        ("display/loss_log", _) => (key, json!(3)),
+        ("display/comb_height" | "display/deviation_scale", _) => (key, json!(value.as_f64().unwrap() + 1.0)),
+        _ => (key, json!(value.as_u64().unwrap() + 1)),
+    };
+    let first = h.state_mut().display();
+    let others: Vec<(&str, Value)> = first.iter().cloned().map(changed).collect();
+    assert!(first.iter().zip(&others).all(|(a, b)| a != b), "{first:?}");
+    for (key, value) in &others {
+        h.state_mut().store.set_value(key, value.clone());
+    }
+    h.state_mut().load_display();
+    assert_eq!(h.state_mut().display(), others);
+    // A value it cannot be leaves a choice as it is.
+    for (key, _) in &others {
+        h.state_mut().store.set_value(key, json!([]));
+    }
+    h.state_mut().load_display();
+    assert_eq!(h.state_mut().display(), others);
+    // The profile Mixing draws, read as Fitting's.
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let app = h.state_mut();
+    std::mem::swap(&mut app.main_plot, &mut app.mix_view.plot);
+    let sources = |(key, _): &(&str, Value)| *key == "display/mix_sources";
+    let mixing: Vec<_> = app.display().into_iter().filter(|c| !sources(c)).collect();
+    assert_eq!(mixing, others.into_iter().filter(|c| !sources(c)).collect::<Vec<_>>());
+}
+
 /// The curvature of the mix runs under its profile in Fitting's trace, with
 /// the airfoils mixed beside it as on the profile: lit with their row, gone
 /// with the toggle. The probe is one in both and keeps its place while the

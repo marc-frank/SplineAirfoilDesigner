@@ -28,6 +28,7 @@ use crate::trace::Channel;
 use crate::widgets;
 
 mod commands;
+mod display;
 mod shown;
 pub(crate) use commands::Command;
 pub(crate) use shown::Show;
@@ -292,8 +293,8 @@ pub struct App {
     /// The window title as last set: setting it draws a frame, so it is
     /// set only when it changes.
     title_set: Option<String>,
-    /// The display choices last written to the settings file.
-    saved_display: Option<Display>,
+    /// The display choices last written to the settings file or read from it.
+    saved_display: Vec<(&'static str, serde_json::Value)>,
     /// The sidebar settings last written to the settings file.
     saved_settings: Values,
     /// A fit `on_fit` prepared: it starts on the next frame.
@@ -458,7 +459,7 @@ impl App {
             close_accepted: None,
             after_dialog: None,
             title_set: None,
-            saved_display: None,
+            saved_display: Vec::new(),
             saved_settings,
             preparing: None,
             dialog: None,
@@ -485,79 +486,6 @@ impl App {
         app
     }
 
-    /// The plot and view choices as kept between sessions.
-    fn display(&self) -> Display {
-        let m = &self.main_plot;
-        Display {
-            curve: m.show_curve,
-            curve_density: m.curve_density,
-            polygon: m.show_polygon,
-            knots: m.show_knots,
-            extrema: m.show_extrema,
-            comb: m.comb_on,
-            comb_quantity: m.comb.quantity.order(),
-            comb_linear: m.comb.law == crate::plots::CombLaw::Linear,
-            comb_auto: m.comb.auto,
-            comb_height: m.comb.height,
-            comb_density: m.comb.density,
-            deviation: m.deviation_on,
-            deviation_auto: m.deviation_auto,
-            deviation_scale: m.deviation_scale,
-            trace_deviation: self.trace.deviation,
-            trace_curvature: self.trace.curvature,
-            trace_last: self.trace.last == crate::trace::Channel::Curvature,
-            trace_data_curvature: self.trace.data_curvature,
-            mix_sources: self.mix_view.plot.show_compared,
-            live: self.live_mode as usize,
-            loss_x: self.loss.x_axis,
-            loss_log: self.loss.log_mode,
-            runs_x: self.explorer.x_axis.name(),
-            runs_y: crate::runs::COLUMNS[self.explorer.y_column].name,
-        }
-    }
-
-    /// The display choices of the last session (defaults where none).
-    pub(crate) fn load_display(&mut self) {
-        let d = self.display();
-        let s = &self.store;
-        let m = &mut self.main_plot;
-        let densities = crate::plots::CURVE_DENSITIES;
-        m.show_curve = s.bool("display/curve", d.curve);
-        m.curve_density = s.int("display/curve_density", d.curve_density as i64).clamp(densities.0 as i64, densities.1 as i64) as usize;
-        m.show_polygon = s.bool("display/polygon", d.polygon);
-        m.show_knots = s.bool("display/knots", d.knots);
-        m.show_extrema = s.bool("display/extrema", d.extrema);
-        m.comb_on = s.bool("display/comb", d.comb);
-        m.comb.quantity = crate::overlays::Quantity::of_order(s.int("display/comb_quantity", d.comb_quantity as i64));
-        // As their fields take them (dialogs::comb_toggle).
-        let (heights, densities) = (crate::dialogs::COMB_HEIGHTS, crate::dialogs::COMB_DENSITIES);
-        m.comb.law = if s.bool("display/comb_linear", d.comb_linear) { crate::plots::CombLaw::Linear } else { crate::plots::CombLaw::Compressed };
-        m.comb.auto = s.bool("display/comb_auto", d.comb_auto);
-        let height = s.float("display/comb_height", d.comb_height);
-        m.comb.height = if height.is_finite() { height.clamp(heights.0, heights.1) } else { d.comb_height };
-        m.comb.density = s.int("display/comb_density", d.comb_density as i64).clamp(densities.0 as i64, densities.1 as i64) as usize;
-        m.deviation_on = s.bool("display/deviation", d.deviation);
-        m.deviation_auto = s.bool("display/deviation_auto", d.deviation_auto);
-        m.deviation_scale = s.float("display/deviation_scale", d.deviation_scale);
-        if !(m.deviation_scale.is_finite() && m.deviation_scale > 0.0) {
-            m.deviation_scale = d.deviation_scale;
-        }
-        self.trace.deviation = s.bool("display/trace_deviation", d.trace_deviation);
-        self.trace.curvature = s.bool("display/trace_curvature", d.trace_curvature);
-        let last = s.bool("display/trace_last", d.trace_last);
-        self.trace.last = if last { crate::trace::Channel::Curvature } else { crate::trace::Channel::Deviation };
-        self.trace.data_curvature = s.bool("display/trace_data_curvature", d.trace_data_curvature);
-        self.mix_view.plot.show_compared = s.bool("display/mix_sources", d.mix_sources);
-        self.live_mode = LiveMode::ALL[s.int("display/live", d.live as i64).clamp(0, 2) as usize];
-        let column = |name: String, default: usize| crate::runs::COLUMNS.iter().position(|c| c.name == name).unwrap_or(default);
-        self.explorer.x_axis = crate::runs::XAxis::named(&s.string("display/runs_x", d.runs_x)).unwrap_or(self.explorer.x_axis);
-        self.explorer.y_column = column(s.string("display/runs_y", d.runs_y), self.explorer.y_column);
-        let loss_x = s.int("display/loss_x", d.loss_x as i64).clamp(0, 1) as usize;
-        let loss_log = s.int("display/loss_log", d.loss_log as i64).clamp(0, 3) as usize;
-        self.set_loss_axes(loss_x, loss_log);
-        self.saved_display = Some(self.display());
-    }
-
     /// Writes the sidebar settings when one changed (sweeps are not kept).
     fn save_settings(&mut self) {
         let values = self.settings.values();
@@ -579,20 +507,6 @@ impl App {
             };
             self.log_error(crate::i18n::tf(id, &[args]));
         }
-    }
-
-    /// Writes the display choices that changed, in one write of the settings
-    /// file.
-    fn save_display(&mut self) {
-        let d = self.display();
-        let Some(was) = self.saved_display.replace(d.clone()).filter(|was| *was != d) else { return };
-        self.store.set_many(|s| {
-            for ((key, value), (_, was)) in d.kept().into_iter().zip(was.kept()) {
-                if value != was {
-                    s.set_value(key, value);
-                }
-            }
-        });
     }
 
     pub fn fitting(&self) -> bool {
@@ -1745,70 +1659,6 @@ impl App {
         }
     }
 
-}
-
-/// The plot and view choices kept between sessions: the plot toggles and
-/// their settings, the live preview, the convergence axes and the runs
-/// plot's columns.
-#[derive(Debug, Clone, PartialEq)]
-struct Display {
-    curve: bool,
-    curve_density: usize,
-    polygon: bool,
-    knots: bool,
-    extrema: bool,
-    comb: bool,
-    comb_quantity: usize,
-    comb_linear: bool,
-    comb_auto: bool,
-    comb_height: f64,
-    comb_density: usize,
-    deviation: bool,
-    deviation_auto: bool,
-    deviation_scale: f64,
-    trace_deviation: bool,
-    trace_curvature: bool,
-    trace_last: bool,
-    trace_data_curvature: bool,
-    mix_sources: bool,
-    live: usize,
-    loss_x: usize,
-    loss_log: usize,
-    runs_x: &'static str,
-    runs_y: &'static str,
-}
-
-impl Display {
-    /// Each choice with the key it is kept under.
-    fn kept(&self) -> [(&'static str, serde_json::Value); 24] {
-        let d = self;
-        [
-            ("display/curve", d.curve.into()),
-            ("display/curve_density", d.curve_density.into()),
-            ("display/polygon", d.polygon.into()),
-            ("display/knots", d.knots.into()),
-            ("display/extrema", d.extrema.into()),
-            ("display/comb", d.comb.into()),
-            ("display/comb_quantity", d.comb_quantity.into()),
-            ("display/comb_linear", d.comb_linear.into()),
-            ("display/comb_auto", d.comb_auto.into()),
-            ("display/comb_height", d.comb_height.into()),
-            ("display/comb_density", d.comb_density.into()),
-            ("display/deviation", d.deviation.into()),
-            ("display/deviation_auto", d.deviation_auto.into()),
-            ("display/deviation_scale", d.deviation_scale.into()),
-            ("display/trace_deviation", d.trace_deviation.into()),
-            ("display/trace_curvature", d.trace_curvature.into()),
-            ("display/trace_last", d.trace_last.into()),
-            ("display/trace_data_curvature", d.trace_data_curvature.into()),
-            ("display/mix_sources", d.mix_sources.into()),
-            ("display/live", d.live.into()),
-            ("display/loss_x", d.loss_x.into()),
-            ("display/loss_log", d.loss_log.into()),
-            ("display/runs_x", d.runs_x.into()),
-            ("display/runs_y", d.runs_y.into()),
-        ]
-    }
 }
 
 // The reasons and tips below in English, as the tests name them; the
