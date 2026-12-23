@@ -1179,6 +1179,25 @@ impl App {
         }
     }
 
+    /// Whether taking `item` in may open a dialog: files, the clipboard's
+    /// text and the folder for the splines do, as do the question about a
+    /// file changed since it was read, and a save an action waits for,
+    /// which may ask again.
+    #[cfg(target_arch = "wasm32")]
+    fn may_open_a_dialog(&self, item: &crate::web::Incoming) -> bool {
+        use crate::actions::SaveAnswer;
+        use crate::web::Incoming;
+        match item {
+            Incoming::File { .. } | Incoming::Files { .. } | Incoming::Text(_) | Incoming::SaveFolder { .. } => true,
+            Incoming::ProjectSave { save, answer } => match answer {
+                SaveAnswer::Changed(_) => true,
+                SaveAnswer::Written(_) => self.saved_later.iter().any(|l| l.number == *save && l.then.is_some()),
+                SaveAnswer::Cancelled | SaveAnswer::Failed { .. } | SaveAnswer::GivenUp { .. } => false,
+            },
+            Incoming::FileWritten { .. } | Incoming::Gone { .. } | Incoming::Failed(_) | Incoming::SplinesWritten { .. } => false,
+        }
+    }
+
     /// What the browser brought since the last frame (crate::web).
     #[cfg(target_arch = "wasm32")]
     fn incoming(&mut self, item: crate::web::Incoming) {
@@ -1980,20 +1999,11 @@ impl eframe::App for App {
         }
         #[cfg(target_arch = "wasm32")]
         for item in arrived {
-            // Files that arrive while a dialog is open (picked before it
-            // opened: the browser reads them in its own time) wait until it
-            // closes, as one being read or written, or a question, is not
-            // to be replaced by them; so do the question about a file
-            // changed since it was read, and a save an action waits for,
-            // which may ask again.
-            use crate::web::Incoming;
-            use crate::actions::SaveAnswer;
-            let asks = match &item {
-                Incoming::ProjectSave { answer: SaveAnswer::Changed(_), .. } => true,
-                Incoming::ProjectSave { save, answer: SaveAnswer::Written(_) } => self.saved_later.iter().any(|l| l.number == *save && l.then.is_some()),
-                _ => false,
-            };
-            if self.modal_open() && (asks || matches!(item, Incoming::File { .. } | Incoming::Files { .. })) {
+            // What may open a dialog of its own waits while one is open
+            // (asked for before that opened: the browser answers in its own
+            // time), as one being read or written, or a question, is not to
+            // be replaced.
+            if self.modal_open() && self.may_open_a_dialog(&item) {
                 crate::web::put_back(item);
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 continue;
