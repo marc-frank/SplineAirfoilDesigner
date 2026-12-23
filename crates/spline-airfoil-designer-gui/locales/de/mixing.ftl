@@ -86,8 +86,7 @@ mixing-title-count =
 mixing-title-run = Lauf { $run }, { $airfoils }
 # Dasselbe, wo die Mischung auf dem Blatt anders ist als ihr Lauf.
 mixing-title-differs = Weicht von Lauf { $run } ab, { $airfoils }
-# Der Knopf rechts in der Titelzeile.
-mixing-new = Neue Mischung
+# Der Tooltip des Plus in der Leiste der Liste, und warum es nicht verfügbar ist.
 mixing-new-tip = Eine weitere Mischung beginnen: Diese bleibt in der Liste
 mixing-new-why = Die Mischung auf dem Blatt ist schon eine neue: Profile hinzufügen
 mixing-status-new = Neue Mischung
@@ -289,7 +288,6 @@ mixing-plan-update = Lauf { $run } wurde aus anderen Anpassungen gemischt: Was e
 mixing-status-adjusting = Mischung { $run } in Bearbeitung, { $name }
 mixing-status-deleted = Mischung { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-status-deleted-several = { $count } Mischungen gelöscht. Rückgängig (Strg+Z) holt sie zurück
-mixing-menu-duplicate = Mischung duplizieren
 mixing-menu-delete = Mischung löschen
 mixing-menu-delete-several = { $count } Mischungen löschen
 # In Bearbeiten und Läufe, für die Liste der Mischungen.
@@ -310,8 +308,6 @@ mixing-missing-row = Nicht mehr im Projekt: nicht in der Mischung
 
 mixing-menu-adjust = Mischung &bearbeiten
 mixing-menu-mix-selected = Ausgewählte Profile &mischen
-mixing-menu-adjust-row = Mischung bearbeiten
-mixing-menu-mix-selected-row = Ausgewählte Profile mischen
 mixing-adjust-why = Zuerst einen Mischungslauf anzeigen oder auswählen: „Mischung bearbeiten“ öffnet eine gespeicherte Mischung
 mixing-adjust-why-open = Diese Mischung ist auf dem Blatt
 # „Läufe“ in der Ansicht „Mischung“: eine weitere Mischung, und eine Kopie der in der Liste ausgewählten.

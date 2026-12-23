@@ -1172,7 +1172,7 @@ impl App {
         if widgets::key_button(&mut ui, &p, i18n::s("window-start-open"), "Ctrl+O", width).clicked() {
             self.on_open();
         }
-        if widgets::key_button(&mut ui, &p, i18n::s("window-start-paste"), "Ctrl+V", width).clicked() {
+        if widgets::key_button(&mut ui, &p, &i18n::unmarked("menu-paste-airfoil"), "Ctrl+V", width).clicked() {
             self.on_paste();
         }
         if widgets::key_button(&mut ui, &p, i18n::s("window-start-naca"), "Ctrl+N", width).clicked() {

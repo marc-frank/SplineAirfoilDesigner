@@ -332,7 +332,7 @@ fn tip_beside(item: &egui::Response, text: &str) {
 /// A menu text with its access key marked by `&` ("E&xit"; "&&" is an
 /// ampersand): the text without the marks, and the access key with its
 /// index among the text's characters.
-fn access_key(text: &str) -> (String, Option<(usize, char)>) {
+pub(crate) fn access_key(text: &str) -> (String, Option<(usize, char)>) {
     let mut plain = String::new();
     let mut key = None;
     let mut chars = text.chars();

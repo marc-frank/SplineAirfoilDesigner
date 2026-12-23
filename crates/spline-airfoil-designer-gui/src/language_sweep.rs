@@ -595,11 +595,6 @@ fn press(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifie
     h.step();
 }
 
-/// A message's text as the window shows it now, its access key mark gone.
-fn shown(id: &'static str) -> String {
-    i18n::s(id).replace("&&", "\u{0}").replace('&', "").replace('\u{0}', "&")
-}
-
 /// An airfoil file with two mistakes: the leading edge written twice
 /// (line 8) and a stray `0 0` after the closing trailing edge (line 14).
 const WITH_MISTAKES: &str = "t\n1 0\n0.75 0.03\n0.5 0.05\n0.25 0.055\n0.1 0.04\n0 0\n0 0\n0.1 -0.04\n0.25 -0.055\n0.5 -0.05\n0.75 -0.03\n1 0\n0 0\n";
@@ -727,7 +722,7 @@ fn the_window_looked_at_in_english() {
 /// under the pointer and is hovered too).
 fn menus(h: &mut Harness<'static, App>, s: &mut Sweep, state: &str) {
     for id in ["menu-file", "menu-edit", "menu-fit", "menu-runs", "menu-view", "menu-help"] {
-        let title = shown(id);
+        let title = i18n::unmarked(id);
         click(h, &title);
         s.screen(h, &format!("{state}, the {} menu", short(&title)), true);
         // A menu stays open while the pointer is off it: its title closes it.
@@ -839,7 +834,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     act(h, s, "pasting text that is no airfoil", |app| app.paste_text("no coordinates here"));
     h.state_mut().store.set_recent_files(&[dir.join("fixture.dat").to_string_lossy().into_owned()]);
     s.steps(h, 2);
-    let file = shown("menu-file");
+    let file = i18n::unmarked("menu-file");
     click(h, &file);
     s.screen(h, "the File menu with a recent file", true);
     click(h, &file);
@@ -949,7 +944,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
         p.refresh_knots();
     }
     s.screen(h, "the profile with comb, deviation and knots", false);
-    let export = shown("window-export");
+    let export = i18n::unmarked("window-export");
     if h.query_all_by_label(&export).next().is_some() {
         click(h, &export);
         s.screen(h, "the Export menu", true);
@@ -1117,7 +1112,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.screen(h, "the Mixing view, nothing chosen", false);
     s.combos(h);
     menus(h, s, "the Mixing view");
-    click(h, &shown("mixing-add-airfoil"));
+    click(h, &i18n::unmarked("mixing-add-airfoil"));
     s.steps(h, 3);
     s.screen(h, "the Add airfoil list", true);
     escape(h, s);
@@ -1127,7 +1122,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     }
     s.screen(h, "the Mixing view with airfoils", false);
     s.combos(h);
-    click(h, &shown("mixing-add-airfoil"));
+    click(h, &i18n::unmarked("mixing-add-airfoil"));
     s.steps(h, 3);
     s.screen(h, "the Add airfoil list with airfoils chosen", true);
     escape(h, s);

@@ -156,7 +156,6 @@ plots-caution-curvature-slope =
     }
 
 # Der Hinweis „An Kurve ausrichten“; $case sagt, was an der Sehne abweicht.
-plots-align-to-curve = An Kurve ausrichten
 plots-align-to-curve-tip = Diesen Lauf samt Kurve und Daten so verschieben, dass die Nase der angepassten Kurve bei (0, 0) und ihre Hinterkante bei (1, 0) liegt. Andere Läufe und die Punkte des Profils bleiben unverändert.
 # $to: data oder curve.
 plots-shown-aligned = { $to ->

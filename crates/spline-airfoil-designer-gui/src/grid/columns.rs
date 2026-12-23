@@ -73,7 +73,7 @@ impl<R: RowKey> Grid<R> {
         }
         let agree = only && settings.is_empty();
         let widths = self.widths(ui, list, inset, profiles, false);
-        let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING + corner;
+        let corner = widgets::checkbox_width(ui, &i18n::unmarked("menu-only-differences")) + 2.0 * size::CELL_PADDING + corner;
         let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
         let (lefts, items) = self.across(ui, list, look, &settings, profiles);
         let mut tops = vec![0.0];
@@ -335,7 +335,7 @@ impl<R: RowKey> Grid<R> {
         corner_ui.set_clip_rect(corner.intersect(ui.clip_rect()));
         let mut only = self.only_differences;
         let tip = i18n::s(spec.texts.only_differences_tip);
-        let only_box = widgets::checkbox(&mut corner_ui, p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip);
+        let only_box = widgets::checkbox(&mut corner_ui, p, &mut only, &i18n::unmarked("menu-only-differences")).on_hover_text(tip);
         if only_box.changed() {
             self.set_only_differences(store, only);
         }

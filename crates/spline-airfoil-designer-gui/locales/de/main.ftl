@@ -110,7 +110,6 @@ label-live-preview = Live-Vorschau
 label-curve = Kurve
 label-solver = Löser
 label-auto = Automatisch
-label-fit-spline = Spline anpassen
 
 choice-fixed-count = Feste Anzahl
 choice-tolerance = Toleranz

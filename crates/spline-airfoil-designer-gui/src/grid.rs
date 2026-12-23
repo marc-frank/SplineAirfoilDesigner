@@ -1532,7 +1532,7 @@ impl<R: RowKey> Grid<R> {
         let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
         hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil);
         if clear {
-            let label = i18n::s("runlog-clear-all-filters");
+            let label = &i18n::unmarked("menu-clear-filters");
             let width = widgets::push_button_width(ui, label);
             let at = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(width, size::CONTROL_HEIGHT));
             let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Center)));

@@ -154,7 +154,6 @@ plots-caution-curvature-slope =
     }
 
 # The offer to align a run to its curve; $case says what of the chord is off.
-plots-align-to-curve = Align to curve
 plots-align-to-curve-tip = Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.
 # $to: data or curve.
 plots-shown-aligned = { $to ->

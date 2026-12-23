@@ -157,6 +157,13 @@ pub fn s(id: &'static str) -> &'static str {
     core::intern(id, || t(id))
 }
 
+/// The message of a menu's item without its access key's mark, for the
+/// button, icon or context menu that does what the item does: one message
+/// names both.
+pub fn unmarked(id: &'static str) -> String {
+    crate::menu::access_key(s(id)).0
+}
+
 /// A shortcut in the active language's key names: "Ctrl+Shift+S" is
 /// "Strg+Umschalt+S" in German. Keys are joined by "+", shortcuts by ", ";
 /// other names (letters, F8, Alt) stay; the Mac app shows Ctrl as Cmd

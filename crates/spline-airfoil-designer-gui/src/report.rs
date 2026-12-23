@@ -140,7 +140,7 @@ impl NoticeAction {
 
 // The words of the offer to align a run and of an aligned run's report,
 // in English as the tests name them; the window shows them in the active
-// language (`plots-align-to-curve`, `-tip`, `plots-shown-aligned`,
+// language (`actions-align-menu-curve`, `plots-align-to-curve-tip`, `plots-shown-aligned`,
 // `plots-revert`, `report-revert-tip`).
 
 /// The button of the offer ([`App::align_offer`]).
@@ -1620,7 +1620,7 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
     if let Some(run) = c.mix {
         let action = NoticeAction::AdjustMix(run);
         ui.add_space(size::CONTROL_GAP);
-        if widgets::push_button(ui, p, true, s("mixing-menu-adjust-row")).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
+        if widgets::push_button(ui, p, true, &crate::i18n::unmarked("mixing-menu-adjust")).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
             chosen = Some(action);
         }
     }
@@ -1644,8 +1644,8 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         ui.add_space(size::LABEL_GAP);
         ui.add(egui::Label::new(reading(text, p.ink)).wrap());
         ui.add_space(size::CONTROL_GAP);
-        let label = if *action == NoticeAction::Revert { s("plots-revert") } else { s("plots-align-to-curve") };
-        if widgets::push_button(ui, p, true, label).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
+        let label = if *action == NoticeAction::Revert { s("plots-revert").to_string() } else { crate::i18n::unmarked("actions-align-menu-curve") };
+        if widgets::push_button(ui, p, true, &label).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
             chosen = Some(*action);
         }
     }
@@ -1933,7 +1933,7 @@ mod tests {
     #[test]
     fn the_notice_words_are_the_catalogs() {
         let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
-        assert_eq!(s("plots-align-to-curve"), ALIGN_TO_CURVE);
+        assert_eq!(crate::i18n::unmarked("actions-align-menu-curve"), ALIGN_TO_CURVE);
         assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
         assert_eq!(NoticeAction::Revert.tooltip(), Some(REVERT_TIP));
         assert_eq!((tf("plots-shown-aligned", &[("to", "curve".into())]).as_str(), s("plots-revert")), (SHOWN_ON_CURVE, REVERT));

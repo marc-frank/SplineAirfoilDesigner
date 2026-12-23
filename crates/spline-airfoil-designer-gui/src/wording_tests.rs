@@ -84,3 +84,16 @@ fn what_acts_on_selected_runs_says_what_is_missing() {
     h.run_steps(3);
     assert_eq!(why(&mut h, Command::SaveSplines).as_deref(), Some("No mixes in the project yet"));
 }
+
+/// What does the same as a menu's item is named by the item's own text,
+/// its access key's mark left out, in both languages. Review finding 603.
+#[test]
+fn a_button_is_named_as_the_menu_item_it_repeats() {
+    let en = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
+    assert_eq!(crate::i18n::unmarked("menu-load-settings"), "Load settings");
+    assert_eq!(crate::i18n::unmarked("menu-open"), "Open...");
+    assert_eq!(crate::i18n::unmarked("mixing-menu-duplicate-selected"), "Duplicate mix");
+    drop(en);
+    let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+    assert_eq!(crate::i18n::unmarked("menu-open"), "Öffnen...");
+}

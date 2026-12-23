@@ -697,12 +697,12 @@ impl App {
         let restore = load.translate(Vec2::new(-(size::CONTROL_HEIGHT + size::CONTROL_GAP), 0.0));
         let why_not = self.restore_defaults_why_not();
         let restore_tip = why_not.unwrap_or(crate::app::restore_defaults_tip());
-        let restore_name = i18n::s("window-restore-defaults");
+        let restore_name = &i18n::unmarked("menu-restore-defaults");
         let mut asked = None;
         if place(ui, restore, "restore_defaults", |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, why_not.is_none(), restore_name, restore_tip)).clicked() {
             asked = Some(HeadAction::RestoreDefaults);
         }
-        let load_name = i18n::s("window-load-settings");
+        let load_name = &i18n::unmarked("menu-load-settings");
         if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, selected.is_ok(), load_name, &tip)).clicked() {
             asked = selected.ok().map(HeadAction::LoadSettings).or(asked);
         }
@@ -732,7 +732,7 @@ impl App {
         ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-airfoil"), crate::fonts::bold_id(typeface::BASE), p.ink);
         // File > Open's: where it is not available, its reason the tooltip.
         let why = Command::Open.why_not(self);
-        let (open_name, open_tip) = (i18n::s("window-open-button"), why.as_deref().unwrap_or(i18n::s(OPEN_TIP)));
+        let (open_name, open_tip) = (&i18n::unmarked("menu-open"), why.as_deref().unwrap_or(i18n::s(OPEN_TIP)));
         if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, why.is_none(), open_name, open_tip)).clicked() {
             Command::Open.run(self, ui.ctx());
         }
@@ -1213,7 +1213,7 @@ impl App {
             let more_ready = !self.projects.airfoils().is_empty();
             let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
             let mut chosen = None;
-            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), Command::FitSpline.key(self.mode), reach, why.is_none(), fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
+            let (fit, more) = widgets::split_primary_button(ui, &p, &i18n::unmarked("menu-fit-spline"), Command::FitSpline.key(self.mode), reach, why.is_none(), fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
                 widgets::alt_down_opens(ui, more);
                 let popup = egui::Popup::menu(more).align(FIT_MORE_PLACE.align).align_alternatives(FIT_MORE_PLACE.alternatives.unwrap_or_default());
                 chosen = menu::popup(popup, &p, || self.fit_airfoils_items(Menu::new()));

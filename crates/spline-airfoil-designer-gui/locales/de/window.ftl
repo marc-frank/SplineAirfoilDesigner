@@ -84,12 +84,9 @@ window-drop-mixed = Ablegen, um die Profile aus { $count ->
 ## Einstellungsspalte (sidebar.rs)
 
 window-open-tip = Profildatei oder Projekt öffnen (Strg+O)
-window-open-button = Öffnen...
 window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM („Optimierer“)
 window-sweep-to = bis
 window-range = { $from } bis { $to }
-window-restore-defaults = Standardeinstellungen wiederherstellen
-window-load-settings = Einstellungen laden
 window-load-holds-run = Die Felder enthalten die Einstellungen von Lauf { $run }
 window-load-holds-search = Die Felder enthalten die Einstellungen von Suche { $search }
 window-load-run = Die Einstellungen des im Laufprotokoll ausgewählten Laufs { $run } in die Felder laden (Eingabe im Laufprotokoll)
@@ -271,7 +268,6 @@ window-same-as-continuity = Wie „Stetigkeit“ ({ $continuity })
 
 window-invitation = Mit einem Profil beginnen
 window-start-open = Profil oder Projekt öffnen
-window-start-paste = Profil einfügen
 window-start-naca = Neues NACA-Profil
 window-start-drop = Oder .dat-Dateien, einen Ordner oder eine .splineairfoil-Datei hier ablegen.
 window-recent-files = Zuletzt geöffnete Dateien
