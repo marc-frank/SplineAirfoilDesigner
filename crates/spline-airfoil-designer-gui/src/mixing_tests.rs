@@ -1838,7 +1838,7 @@ fn every_group_fits_the_spline_dropdown() {
 }
 
 /// Screenshots of the Mixing view, light and dark, with 3 and with 6
-/// airfoils, a row under the pointer, and a stored mix adjusted
+/// airfoils, a row under the pointer, a new mix and a narrow window
 /// (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
 #[test]
 fn mixing_view_shots() {
@@ -4206,15 +4206,16 @@ fn off_unit_chord(h: &mut Harness<'static, App>) -> AirfoilKey {
 }
 
 /// An airfoil whose points lie off unit chord, not aligned either, has an
-/// alert mark after its name, and the table's bar counts it: the mix takes
-/// it as it lies.
+/// alert mark after its name, and a line by the rows counts it: the mix
+/// takes it as it lies.
 #[test]
 fn an_airfoil_off_unit_chord_is_marked() {
     let mut h = three_mixed();
-    assert!(h.query_by_label("Align naca0012").is_none());
+    assert!(h.query_by_label("Align naca0012").is_none() && h.query_by_label_contains("not aligned").is_none());
     assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
     off_unit_chord(&mut h);
     assert_eq!(h.state_mut().current_mix().unwrap().unwrap().off_chord, [false, true, false]);
+    assert!(h.query_by_label("1 not aligned").is_some());
     shot(&mut h, "mixing_off_chord");
     let marks = rects_of(&h, "Align naca0012");
     assert_eq!(marks.len(), 1, "one row marked");
@@ -4581,6 +4582,8 @@ fn a_long_history_lets_its_oldest_stores_go() {
         assert!(steps < 1000, "the undo comes to an end");
     }
     assert_eq!(steps, 199);
+    let (held, made) = h.state().mix.stores_held();
+    assert!(made > 230 && held <= steps, "{held} of {made} stores held for {steps} steps");
     assert_eq!(stored(&mut h).0, number);
     assert!((h.state().mix_weights()[0].2 - 0.36).abs() < 1e-9, "{:?}", h.state().mix_weights());
 }
@@ -5436,7 +5439,7 @@ fn the_sources_lines_follow_the_shape_after_a_drag() {
 /// mixed: of one airfoil mixed alone the two lines are one.
 #[test]
 fn the_trace_sets_the_sources_beside_the_places_mixed() {
-    let h = three_mixed();
+    let mut h = three_mixed();
     let of = |h: &Harness<'static, App>, k: usize| h.state().mix_view.plot.compared[k].clone();
     let at = h.state().mix_view.plot.data().to_vec();
     assert_eq!(of(&h, 0).feet.len(), at.len());
@@ -5448,6 +5451,23 @@ fn the_trace_sets_the_sources_beside_the_places_mixed() {
             sum + run.curves[c].point(u) * *w
         });
         assert!((mixed - *q).norm() < 1e-12, "{i}");
+    }
+    // The trace's lines on screen, with the whole weight on one airfoil:
+    // how far its line leaves the mix's curvature at most.
+    for k in 0..3 {
+        assert!(h.state_mut().set_mix_weight(k, 1.0));
+        h.run_steps(3);
+        let drawn = &h.state().mix_view.trace.drawn;
+        let mix: Vec<[egui::Pos2; 2]> = drawn.curve.iter().flat_map(|part| part.windows(2)).map(|w| [w[0], w[1]]).collect();
+        let off = |j: usize| {
+            let line = &drawn.compared.iter().find(|line| line.0 == j).expect("the airfoil's line").2;
+            assert!(line.len() > 100, "{}", line.len());
+            let to_mix = |q: &egui::Pos2| mix.iter().map(|&[a, b]| crate::theme::nearest_on_segment(*q, a, b).distance(*q)).fold(f32::INFINITY, f32::min);
+            line.iter().map(to_mix).fold(0.0, f32::max)
+        };
+        for j in 0..3 {
+            assert_eq!(off(j) < 1.0, j == k, "airfoil {j} with {k} mixed alone: {}", off(j));
+        }
     }
 }
 
