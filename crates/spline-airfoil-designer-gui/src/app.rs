@@ -2146,8 +2146,7 @@ impl App {
         // The runs measured are points of a chart of their measures now. (A
         // fit's end draws the chart, which is the fit's own while it runs.)
         if curvature && !self.fitting() {
-            self.explorer.forget_points();
-            self.refresh_comparison();
+            self.runs_redrawn();
         }
         if finished {
             self.measuring = None;

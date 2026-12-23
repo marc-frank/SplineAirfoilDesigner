@@ -2063,9 +2063,8 @@ impl App {
         self.forget_mix();
         self.measuring = None;
         self.kept_sweep = None;
-        self.explorer.forget_points();
         self.explorer.forget_open_rows();
-        self.refresh_comparison();
+        self.runs_redrawn();
     }
 
     /// Ctrl+Shift+O: a project only (File > Open takes either kind).
@@ -2219,8 +2218,7 @@ impl App {
         ];
         let status = tf("actions-opened-project", &args);
         self.set_status(status);
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
         if let Some((row, _)) = first {
             self.select_run(row);
             // Its folders start closed, but those that hold the run shown
