@@ -40,6 +40,11 @@ window-undo = &Rückgängig
 window-undo-step = &Rückgängig: { $step }
 window-redo = &Wiederholen
 window-redo-step = &Wiederholen: { $step }
+# Was die Statuszeile sagt, sobald sie ihn genommen haben.
+window-undone = Rückgängig gemacht
+window-undone-step = Rückgängig gemacht: { $step }
+window-redone = Wiederholt
+window-redone-step = Wiederholt: { $step }
 # Bearbeiten > Gelöschte Läufe wiederherstellen, ohne Löschung zu nennen (runlog.ftl nennt eine).
 window-restore-deleted = &Gelöschte Läufe wiederherstellen
 # Anpassen > Live-Vorschau.

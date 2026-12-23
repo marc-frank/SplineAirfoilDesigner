@@ -45,7 +45,7 @@ use spline_airfoil_designer::BSpline;
 use web_time::Instant;
 
 use crate::explorer::Projects;
-use crate::history::History;
+use crate::history::{step_taken, step_text, History};
 use crate::i18n;
 use crate::radar;
 
@@ -1491,19 +1491,22 @@ impl Mix {
         if let Some(busy) = self.step_busy(&work.fitted, back) {
             return work.say(busy);
         }
-        let now = self.snapshot();
+        let (now, step) = (self.snapshot(), self.next_step(back));
         let from = self.history.current().clone();
         let to = if back { self.history.undo(&now) } else { self.history.redo(&now) };
         if let Some(state) = to {
-            self.take_stores(work, self.stores_between(&from, &state), back);
+            if !self.take_stores(work, self.stores_between(&from, &state), back) {
+                work.say(step_taken(back, &step));
+            }
             self.restore(work.projects, state);
         }
     }
 
     /// Takes the stores at `range` back (`back`, the last first) or again;
     /// the status line says of a mix added or deleted where it went, of
-    /// several deleted how many, and why one could not be.
-    fn take_stores(&mut self, work: &mut Work, range: Range<usize>, back: bool) {
+    /// several deleted how many, and why one could not be. Whether it said
+    /// anything.
+    fn take_stores(&mut self, work: &mut Work, range: Range<usize>, back: bool) -> bool {
         let stores: Vec<usize> = if back { range.rev().collect() } else { range.collect() };
         let (mut said, mut deleted, mut failed) = (None, 0, None);
         let mut places = Vec::new();
@@ -1526,8 +1529,9 @@ impl Mix {
                 work.say(i18n::tf(id, &[("count", i18n::count(deleted))]));
             }
             (None, Some(words)) => work.say(words),
-            (None, None) => {}
+            (None, None) => return false,
         }
+        true
     }
 
     /// Takes what a step stored or deleted ([`Self::stores`]) back
@@ -1601,28 +1605,24 @@ impl Mix {
         }
     }
 
-    /// Edit > Undo in Mixing as it names its step: "Undo removing
-    /// naca0012"; "Undo" where there is none. The step is the one taken
-    /// back, as recorded: what the program changed since (an airfoil gone
+    /// The step Undo (`back`) or Redo takes, in words; empty where there is
+    /// none. As recorded: what the program changed since (an airfoil gone
     /// from the project) is no part of it, and undo does not bring it back.
-    pub fn undo_text(&self) -> String {
+    fn next_step(&self, back: bool) -> String {
         let history = &self.history;
-        let step = history.undo_step(history.current()).map(|(from, to)| self.step_words(to, from)).unwrap_or_default();
-        if step.is_empty() {
-            i18n::t("window-undo")
-        } else {
-            i18n::tf("window-undo-step", &[("step", step.replace('&', "&&").into())])
-        }
+        let step = if back { history.undo_step(history.current()).map(|(from, to)| (to, from)) } else { history.redo_step() };
+        step.map(|(from, to)| self.step_words(from, to)).unwrap_or_default()
+    }
+
+    /// Edit > Undo in Mixing as it names its step: "Undo remove
+    /// naca0012"; "Undo" where there is none.
+    pub fn undo_text(&self) -> String {
+        step_text(true, &self.next_step(true))
     }
 
     /// Edit > Redo in Mixing as it names its step.
     pub fn redo_text(&self) -> String {
-        let step = self.history.redo_step().map(|(from, to)| self.step_words(from, to)).unwrap_or_default();
-        if step.is_empty() {
-            i18n::t("window-redo")
-        } else {
-            i18n::tf("window-redo-step", &[("step", step.replace('&', "&&").into())])
-        }
+        step_text(false, &self.next_step(false))
     }
 
     /// Whether `airfoil` is the mix's own, or has no fits of the group but
@@ -1947,6 +1947,18 @@ mod tests {
         mix.take_step(&mut work, false);
         assert_eq!((mix.entry, stored(work.projects, entry.run)), (Some(entry), vec![0.7, 0.3]));
         assert!(!mix.can_redo() && work.said.iter().all(Result::is_ok), "{:?}", work.said);
+        // Undo and Redo say what they took, once each: where a mix went, of
+        // the rest the step (review finding 620).
+        mix.take_step(&mut work, true);
+        assert_eq!(work.said.last(), Some(&Ok("Undone: weights".to_string())));
+        let said = work.said.len();
+        mix.take_step(&mut work, true);
+        assert!(work.said.last().unwrap().as_ref().unwrap().starts_with("Took run "), "{:?}", work.said);
+        mix.take_step(&mut work, false);
+        assert!(work.said.last().unwrap().as_ref().unwrap().starts_with("Added "), "{:?}", work.said);
+        mix.take_step(&mut work, false);
+        assert_eq!(work.said.last(), Some(&Ok("Redone: weights".to_string())));
+        assert_eq!(work.said.len(), said + 3);
     }
 
     /// Undo names the group looked at and the fit picked, also of a draft
@@ -2028,8 +2040,8 @@ mod tests {
             let mut work = Work::new(&mut projects, vec![]);
             let airfoils: Vec<_> = keys.iter().copied().zip(runs).collect();
             mix.begin_with(&mut work, &airfoils);
-            assert_eq!(mix.group_mixed(&projects), group(degree));
             assert_eq!(work.said.last(), Some(&Ok("Mixing 3 airfoils".to_string())));
+            assert_eq!(mix.group_mixed(&projects), group(degree));
             assert_eq!(mix.active(&projects), [(0, fits[0]), (1, fits[1]), (2, fits[2])]);
             assert!(mix.entry.is_some());
         }

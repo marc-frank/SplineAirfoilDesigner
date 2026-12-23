@@ -39,6 +39,11 @@ window-undo = &Undo
 window-undo-step = &Undo { $step }
 window-redo = &Redo
 window-redo-step = &Redo { $step }
+# What the status line says once they took it.
+window-undone = Undone
+window-undone-step = Undone: { $step }
+window-redone = Redone
+window-redone-step = Redone: { $step }
 # Edit > Restore deleted runs with no deletion to name (runlog.ftl names one).
 window-restore-deleted = Restore &deleted runs
 # Fit > Live preview.

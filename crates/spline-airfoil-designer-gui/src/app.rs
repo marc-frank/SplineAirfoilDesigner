@@ -766,15 +766,29 @@ impl App {
     }
 
     pub fn undo(&mut self) {
-        if let Some(values) = self.history.undo(&self.settings.values()) {
-            self.restore(&values);
-        }
+        self.take_step(true);
     }
 
     pub fn redo(&mut self) {
-        if let Some(values) = self.history.redo(&self.settings.values()) {
+        self.take_step(false);
+    }
+
+    /// Takes a step of the settings back (`back`) or again, and says which.
+    fn take_step(&mut self, back: bool) {
+        let (step, now) = (self.next_step(back), self.settings.values());
+        let to = if back { self.history.undo(&now) } else { self.history.redo(&now) };
+        if let Some(values) = to {
             self.restore(&values);
+            self.set_status(crate::history::step_taken(back, &step));
         }
+    }
+
+    /// The step of the settings Undo (`back`) or Redo takes, in words;
+    /// empty where there is none.
+    fn next_step(&self, back: bool) -> String {
+        let current = self.settings.values();
+        let step = if back { self.history.undo_step(&current).map(|(from, to)| (to, from)) } else { self.history.redo_step() };
+        step.map(|(from, to)| self.step_words(from, to)).unwrap_or_default()
     }
 
     /// Why Restore default settings is not available: while a fit runs,
@@ -807,23 +821,12 @@ impl App {
     /// Edit > Undo as it names the step it takes back: "Undo control
     /// points 25 to 30"; "Undo" when there is none.
     pub fn undo_text(&self) -> String {
-        let current = self.settings.values();
-        let step = self.history.undo_step(&current).map(|(from, to)| self.step_words(to, from)).unwrap_or_default();
-        if step.is_empty() {
-            crate::i18n::t("window-undo")
-        } else {
-            crate::i18n::tf("window-undo-step", &[("step", step.into())])
-        }
+        crate::history::step_text(true, &self.next_step(true))
     }
 
     /// Edit > Redo as it names the step it takes again.
     pub fn redo_text(&self) -> String {
-        let step = self.history.redo_step().map(|(from, to)| self.step_words(from, to)).unwrap_or_default();
-        if step.is_empty() {
-            crate::i18n::t("window-redo")
-        } else {
-            crate::i18n::tf("window-redo-step", &[("step", step.into())])
-        }
+        crate::history::step_text(false, &self.next_step(false))
     }
 
     /// Edit > Restore deleted runs as it names what it brings back: the

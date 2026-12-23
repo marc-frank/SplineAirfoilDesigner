@@ -19989,6 +19989,10 @@ fn undo_keeps_the_automatic_tolerance_of_the_airfoil_on_screen() {
     h.run_steps(2);
     assert_eq!(h.state().settings.degree.value.value, degree);
     assert_eq!(h.state().settings.tolerance, second, "the tolerance of the airfoil on screen");
+    // The status line says what was taken back and again (review finding 620).
+    assert_eq!(h.state().status, format!("Undone: degree {degree} to {}", degree + 1));
+    h.state_mut().redo();
+    assert_eq!(h.state().status, format!("Redone: degree {degree} to {}", degree + 1));
 }
 
 /// The report's head names the airfoil on screen, whose run it reports,

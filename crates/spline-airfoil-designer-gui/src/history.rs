@@ -21,6 +21,28 @@ pub struct History<T: Clone + PartialEq> {
     pending: Option<Pending<T>>,
 }
 
+/// Edit > Undo (`back`) or Redo as it names its step ("&Undo degree 3 to
+/// 4"); the word alone without one.
+pub fn step_text(back: bool, step: &str) -> String {
+    let (plain, named) = if back { ("window-undo", "window-undo-step") } else { ("window-redo", "window-redo-step") };
+    // (An & of a name is no access key.)
+    with_step(plain, named, &step.replace('&', "&&"))
+}
+
+/// What the status line says of a step taken back (`back`) or again.
+pub fn step_taken(back: bool, step: &str) -> String {
+    let (plain, named) = if back { ("window-undone", "window-undone-step") } else { ("window-redone", "window-redone-step") };
+    with_step(plain, named, step)
+}
+
+fn with_step(plain: &str, named: &str, step: &str) -> String {
+    if step.is_empty() {
+        crate::i18n::t(plain)
+    } else {
+        crate::i18n::tf(named, &[("step", step.into())])
+    }
+}
+
 impl<T: Clone + PartialEq> History<T> {
     pub fn new(initial: T) -> Self {
         History { states: vec![initial], index: 0, pending: None }
