@@ -600,7 +600,7 @@ impl App {
                 app.delete_mix_rows(&picked);
             }
             let why = app.new_mix_why_not();
-            if widgets::named_icon_button(ui, &p, Glyph::Plus, why.is_none(), i18n::s("mixing-new"), why.unwrap_or(i18n::s("mixing-new-tip"))).clicked() {
+            if widgets::named_icon_button(ui, &p, Glyph::Plus, why.is_none(), &i18n::unmarked("mixing-menu-new"), why.unwrap_or(i18n::s("mixing-new-tip"))).clicked() {
                 app.new_mix();
             }
         });
@@ -620,9 +620,9 @@ impl App {
         let mut menu = Menu::new();
         if let Some(number) = row.number() {
             menu = menu
-                .item(i18n::s("mixing-menu-adjust-row"), "", Asked::Open(row))
+                .item(i18n::unmarked("mixing-menu-adjust"), "", Asked::Open(row))
                 .why_not((row == self.mix_row_shown()).then(|| i18n::s("mixing-adjust-why-open")))
-                .item(i18n::s("mixing-menu-duplicate"), "", Asked::Duplicate(number))
+                .item(i18n::unmarked("mixing-menu-duplicate-selected"), "", Asked::Duplicate(number))
                 .item(i18n::s("mixing-show-in-project"), "", Asked::Show(number))
                 .why_not(self.show_in_project_why_not());
         }

@@ -85,8 +85,7 @@ mixing-title-count =
 mixing-title-run = Run { $run }, { $airfoils }
 # The same where the mix on the sheet is another than its run.
 mixing-title-differs = Differs from run { $run }, { $airfoils }
-# The plus in the list's bar, and why it is not available.
-mixing-new = New mix
+# The tooltip of the plus in the list's bar, and why it is not available.
 mixing-new-tip = Start another mix: this one stays in the list
 mixing-new-why = The mix on the sheet is a new one already: add airfoils to it
 mixing-status-new = New mix
@@ -285,7 +284,6 @@ mixing-plan-update = Run { $run } was mixed of other fits: what it mixes has cha
 mixing-status-adjusting = Adjusting mix { $run }, { $name }
 mixing-status-deleted = Deleted mix { $run }, { $name }. Undo (Ctrl+Z) brings it back
 mixing-status-deleted-several = Deleted { $count } mixes. Undo (Ctrl+Z) brings them back
-mixing-menu-duplicate = Duplicate mix
 mixing-menu-delete = Delete mix
 mixing-menu-delete-several = Delete { $count } mixes
 # In Edit and Runs, for the list of the mixes.
@@ -306,8 +304,6 @@ mixing-missing-row = No longer in the project: left out of the mix
 
 mixing-menu-adjust = &Adjust mix
 mixing-menu-mix-selected = &Mix selected airfoils
-mixing-menu-adjust-row = Adjust mix
-mixing-menu-mix-selected-row = Mix selected airfoils
 mixing-adjust-why = Show or select a mix run first: Adjust mix opens a stored mix
 mixing-adjust-why-open = This mix is on the sheet
 # Runs in Mixing: another mix, and a copy of the one selected in the list.

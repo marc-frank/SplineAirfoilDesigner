@@ -84,14 +84,11 @@ window-drop-mixed = Drop to open the airfoils of { $count ->
 ## Settings column (sidebar.rs)
 
 window-open-tip = Open an airfoil coordinate file or a project (Ctrl+O)
-window-open-button = Open...
 window-needs-varpro = A tolerance search needs VarPro LM (Optimizer)
 # Between the two ends of a swept range.
 window-sweep-to = to
 # A range of values: "8 to 30".
 window-range = { $from } to { $to }
-window-restore-defaults = Restore default settings
-window-load-settings = Load settings
 window-load-holds-run = The fields hold the settings of run { $run }
 window-load-holds-search = The fields hold the settings of search { $search }
 window-load-run = Load the settings of run { $run }, selected in the log, into the fields (Enter in the log)
@@ -302,7 +299,6 @@ window-same-as-continuity = Same as Continuity ({ $continuity })
 
 window-invitation = Start with an airfoil
 window-start-open = Open an airfoil or a project
-window-start-paste = Paste airfoil
 window-start-naca = New NACA airfoil
 window-start-drop = Or drop .dat files, a folder or a .splineairfoil file here.
 window-recent-files = Recent files

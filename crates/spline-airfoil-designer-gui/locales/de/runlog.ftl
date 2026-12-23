@@ -235,7 +235,6 @@ runlog-no-airfoil-match-hint = Kein Profil passt zu diesen Filtern.
 runlog-chart-empty-hint = Jeder Lauf erscheint hier als Punkt. Das Profil anpassen, um den ersten darzustellen.
 runlog-chart-no-values = Keiner dieser Läufe hat einen Wert auf beiden Achsen.
 runlog-fit-to-see-run = { $name } anpassen (Strg+Eingabe), dann erscheint sein Lauf hier.
-runlog-clear-all-filters = Alle Filter entfernen
 
 ## Zeilen, wie Statusmeldungen sie zählen („3 Läufe“, „2 Läufe und 1 Suche“)
 
@@ -383,7 +382,6 @@ runlog-count-tip-selected = { $count ->
        *[other] { $count } Zeilen sind ausgewählt.
     }
 runlog-delete = Löschen
-runlog-load-settings = Einstellungen laden
 runlog-log-view = Ansicht des Laufprotokolls
 runlog-filter-hint = Läufe filtern: Wörter oder ein Vergleich wie >1e-5 (RMS-Abweichung)
 runlog-invert = Umkehren
@@ -408,22 +406,14 @@ runlog-hide-search-runs = Läufe dieser Suche ausblenden ({ $key }), mit Strg di
 runlog-show-search-runs = Läufe dieser Suche einblenden ({ $key }), mit Strg die aller Suchen
 runlog-hide-airfoil-runs = Läufe dieses Profils ausblenden ({ $key }), mit Strg die aller Profile
 runlog-show-airfoil-runs = Läufe dieses Profils einblenden ({ $key }), mit Strg die aller Profile
-# Der Pfeil im Kopf der Laufspalte.
-runlog-open-all-airfoils = Alle Profile aufklappen
-runlog-close-all-airfoils = Alle Profile zuklappen
-# Das Menü eines Pfeils (Rechtsklick), mit den beiden oben; dann warum nicht.
-runlog-open-all-searches = Alle Suchen aufklappen
-runlog-close-all-searches = Alle Suchen zuklappen
+# Das Menü des Pfeils im Kopf der Laufspalte (Rechtsklick): warum nicht.
 runlog-all-open = Es sind schon alle aufgeklappt
 runlog-all-closed = Es sind schon alle zugeklappt
-runlog-only-differences = Nur Unterschiede
 runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läufe gleich sind
 runlog-no-differences = Diese Läufe unterscheiden sich in den angezeigten Spalten nicht.
 # Das Kontextmenü einer Zeile (Rechtsklick auf einen Lauf).
-runlog-menu-load-settings = Einstellungen laden
 runlog-menu-compare-run = Mit Lauf { $run } vergleichen
 runlog-menu-compare-search = Mit Suche { $search } vergleichen
-runlog-menu-align = Ausrichten
 runlog-menu-copy = Kopieren
 runlog-menu-delete = Löschen...
 runlog-menu-unfitted = Das Profil hat keinen Lauf, aus dem sich Einstellungen laden lassen

@@ -214,7 +214,6 @@ runlog-no-airfoil-match-hint = No airfoil matches these filters.
 runlog-chart-empty-hint = Each run is a point here. Fit the airfoil to plot the first.
 runlog-chart-no-values = None of these runs has a value on both axes.
 runlog-fit-to-see-run = Fit { $name } (Ctrl+Enter) and its run appears here.
-runlog-clear-all-filters = Clear all filters
 
 ## Rows as statuses count them ("3 runs", "2 runs and 1 search")
 
@@ -350,7 +349,6 @@ runlog-count-kind-not-converged = { $count } did not converge
 runlog-count-kind-failed = { $count } failed
 runlog-count-tip-selected = { $count } rows are selected.
 runlog-delete = Delete
-runlog-load-settings = Load settings
 runlog-log-view = Log view
 runlog-filter-hint = Filter runs: words, or a comparison such as >1e-5 (RMS deviation)
 runlog-invert = Invert
@@ -375,22 +373,14 @@ runlog-hide-search-runs = Hide the runs of this search ({ $key }), with Ctrl of 
 runlog-show-search-runs = Show the runs of this search ({ $key }), with Ctrl of all searches
 runlog-hide-airfoil-runs = Hide the runs of this airfoil ({ $key }), with Ctrl of all airfoils
 runlog-show-airfoil-runs = Show the runs of this airfoil ({ $key }), with Ctrl of all airfoils
-# The chevron in the Run column's head.
-runlog-open-all-airfoils = Open all airfoils
-runlog-close-all-airfoils = Close all airfoils
-# A chevron's menu (a right-click), with the two above; then why not.
-runlog-open-all-searches = Open all searches
-runlog-close-all-searches = Close all searches
+# The menu of the chevron in the Run column's head (a right-click): why not.
 runlog-all-open = They are all open
 runlog-all-closed = They are all closed
-runlog-only-differences = Only differences
 runlog-only-differences-tip = Hide the rows that say the same for every run shown
 runlog-no-differences = These runs do not differ in the columns shown.
 # The row menu (a right-click on a run).
-runlog-menu-load-settings = Load settings
 runlog-menu-compare-run = Compare with run { $run }
 runlog-menu-compare-search = Compare with search { $search }
-runlog-menu-align = Align
 runlog-menu-copy = Copy
 runlog-menu-delete = Delete...
 runlog-menu-unfitted = The airfoil has no run to load settings from

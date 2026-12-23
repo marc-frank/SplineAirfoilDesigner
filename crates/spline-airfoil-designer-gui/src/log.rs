@@ -1208,8 +1208,8 @@ impl App {
             return false;
         }
         let open = table.airfoil_open;
-        let tip = i18n::s(if open { "runlog-close-all-airfoils" } else { "runlog-open-all-airfoils" });
-        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, id, hit, centre, ROW - size::CONTROL_GAP, open, tip);
+        let tip = i18n::unmarked(if open { "menu-close-all-airfoils" } else { "menu-open-all-airfoils" });
+        let chevron = crate::grid::row_chevron(ui, &ui.painter().with_clip_rect(clip), p, id, hit, centre, ROW - size::CONTROL_GAP, open, &tip);
         if chevron.secondary_clicked() {
             *menu = Some(None);
         }
@@ -1249,17 +1249,17 @@ impl App {
             .layout(Layout::top_down_justified(Align::Min))
             .open_memory(opened.map(|_| egui::SetOpenCommand::Bool(true)));
         let all_folders = |menu: Menu<(Folders, bool)>, folders: Folders, open_all: &'static str, close_all: &'static str| {
-            menu.item(i18n::s(open_all), "", (folders, true))
+            menu.item(i18n::unmarked(open_all), "", (folders, true))
                 .why_not(self.all_open(folders).then(|| i18n::s("runlog-all-open")))
-                .item(i18n::s(close_all), "", (folders, false))
+                .item(i18n::unmarked(close_all), "", (folders, false))
                 .why_not((self.any_open(folders) != Some(true)).then(|| i18n::s("runlog-all-closed")))
         };
         let chosen = menu::popup(popup, p, || {
-            let menu = all_folders(Menu::new(), Folders::Airfoils, "runlog-open-all-airfoils", "runlog-close-all-airfoils");
+            let menu = all_folders(Menu::new(), Folders::Airfoils, "menu-open-all-airfoils", "menu-close-all-airfoils");
             if self.projects.searches().is_empty() {
                 return menu;
             }
-            all_folders(menu.rule(), Folders::Searches, "runlog-open-all-searches", "runlog-close-all-searches")
+            all_folders(menu.rule(), Folders::Searches, "menu-open-all-searches", "menu-close-all-searches")
         });
         if let Some((folders, open)) = chosen {
             self.fold_all(folders, open);
@@ -1542,7 +1542,7 @@ impl App {
                 app.confirm_delete_runs();
             }
             let load = app.settings_to_load();
-            let icon = widgets::named_icon_button(ui, &p, Glyph::LoadSettings, load.is_ok(), i18n::s("runlog-load-settings"), &app.load_settings_tip(&load));
+            let icon = widgets::named_icon_button(ui, &p, Glyph::LoadSettings, load.is_ok(), &i18n::unmarked("menu-load-settings"), &app.load_settings_tip(&load));
             if let Some(row) = load.ok().filter(|_| icon.clicked()) {
                 app.load_settings(row);
             }
@@ -1776,7 +1776,7 @@ impl App {
         // selection mixes the selected airfoils.
         let mix = self.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
         let load = self.load_why_not(row);
-        let mut menu = Menu::new().act(i18n::s("runlog-menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
+        let mut menu = Menu::new().act(i18n::unmarked("menu-load-settings"), "Enter", move |app, _| app.load_settings(row)).why_not(load);
         if let Some(text) = compare {
             menu = menu.act(text, "", move |app, _| {
                 let table = app.table();
@@ -1784,12 +1784,12 @@ impl App {
             });
         }
         if let Some(number) = mix {
-            menu = menu.act(i18n::s("mixing-menu-adjust-row"), "", move |app, _| app.adjust_mix(number));
+            menu = menu.act(i18n::unmarked("mixing-menu-adjust"), "", move |app, _| app.adjust_mix(number));
         }
         if in_selection {
-            menu = menu.act(i18n::s("mixing-menu-mix-selected-row"), "", |app, _| app.mix_selected_airfoils()).why_not(self.mix_selected_why_not());
+            menu = menu.act(i18n::unmarked("mixing-menu-mix-selected"), "", |app, _| app.mix_selected_airfoils()).why_not(self.mix_selected_why_not());
         }
-        menu.submenu(i18n::s("runlog-menu-align"), self.align_row_menu(row))
+        menu.submenu(i18n::unmarked("menu-align"), self.align_row_menu(row))
             .why_not(busy)
             .act(i18n::s("runlog-menu-copy"), "Ctrl+C", move |app, ctx| {
                 let rows = if in_selection { app.projects.selected.clone() } else { BTreeSet::from([row]) };
