@@ -1,6 +1,8 @@
 //! What the sheet shows: nothing, an airfoil, a run of the project, a fit
 //! the project did not keep, or a fit that failed. One value ([`Show`]),
-//! put on the sheet by [`App::show`] alone, which also places the airfoil
+//! put on the sheet by [`App::show`] alone (what a change of the project
+//! made of it while a job keeps the sheet, [`App::show_later`] notes for the
+//! job's end), which also places the airfoil
 //! (cut and aligned as the run shown was fitted and is aligned, else as the
 //! airfoil is) and fills the convergence chart with the history of what is
 //! shown: the curve drawn, the number of its run, the airfoil's placement
@@ -188,6 +190,26 @@ impl App {
     /// Shows a run of the project ([`Show::Run`]).
     pub fn show_run(&mut self, run: &Run) {
         self.show(Show::Run(run));
+    }
+
+    /// Has what the end of a job over other airfoils shows again
+    /// ([`Self::show_before`]) follow a change of the project, the job
+    /// keeping the sheet until then: `run` of the airfoil on screen, else
+    /// what is on screen as far as the project still holds it.
+    pub(crate) fn show_later(&mut self, run: Option<&Run>) {
+        if let Some(run) = run {
+            if let Some(sections) = self.projects.file.as_ref().and_then(|f| f.sections_of(run).ok()) {
+                self.airfoil = Some(sections);
+            }
+            (self.fit, self.shown_run, self.failed) = (Some(run.shown_result().into_owned()), Some(run.number), None);
+            return;
+        }
+        if self.projects.current.is_some_and(|key| self.projects.airfoil_arc(key).is_none()) {
+            (self.airfoil, self.projects.current) = (None, None);
+            (self.fit, self.shown_run, self.failed) = (None, None, None);
+        } else if self.shown_run.is_some() && self.shown().is_none() {
+            (self.fit, self.shown_run, self.failed) = (None, None, None);
+        }
     }
 
     /// No airfoil on screen: the window as at its start.

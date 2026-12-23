@@ -5797,3 +5797,44 @@ fn a_search_run_again_keeps_the_mixes_of_its_fits() {
     assert_eq!(h.state_mut().mix_in_project(), Some(number));
     assert_eq!(h.state().projects.run(number), Some(&run));
 }
+
+/// While other airfoils are fitted a mix that is on Fitting's sheet is
+/// changed in place and deleted: only the airfoils of the job are being
+/// fitted. The end of the job shows the airfoil as the project then holds
+/// it (review finding 152).
+#[test]
+fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
+    for delete in [false, true] {
+        let mut h = three_mixed();
+        let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+        let (number, key) = stored(&mut h);
+        let listed = mixes(&h).len();
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().switch_airfoil(key);
+        assert_eq!(h.state().shown_run(), Some(number));
+        h.state_mut().projects.selected = keys[..2].iter().map(|&k| Row::Airfoil(k)).collect();
+        h.state_mut().fit_airfoils(true);
+        assert!(h.state().fitting() && h.state().projects.of_current(key));
+        h.state_mut().set_mode(Mode::Mixing);
+        if delete {
+            h.state_mut().delete_mix(number);
+            assert!(h.state().projects.run(number).is_none(), "{}", h.state().status);
+        } else {
+            assert!(h.state_mut().set_mix_weight(0, 0.6));
+            assert_eq!((h.state().mix.entry.unwrap().run, mixes(&h).len()), (number, listed), "{}", h.state().status);
+        }
+        h.state_mut().set_mode(Mode::Fitting);
+        finish(&mut h);
+        assert!(h.state().status.starts_with("Fitted 2 airfoils in "), "{}", h.state().status);
+        let app = h.state();
+        let shown = app.shown().expect("a run is shown").clone();
+        assert!(app.projects.of_current(shown.airfoil));
+        assert_eq!(app.airfoil().unwrap().coordinates, app.projects.file.as_ref().unwrap().sections_of(&shown).unwrap().coordinates);
+        assert_eq!(app.fit().unwrap().section_control_points, shown.shown_result().section_control_points);
+        if delete {
+            assert!(keys[..2].contains(&shown.airfoil), "one that was fitted");
+        } else {
+            assert_eq!(shown.number, number);
+        }
+    }
+}
