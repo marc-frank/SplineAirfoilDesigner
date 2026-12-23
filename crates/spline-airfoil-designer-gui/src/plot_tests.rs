@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::theme::size;
-use crate::test_support::{leaves, wheel_event_holding};
+use crate::test_support::{leaves, painted_text_shapes, text_rect, wheel_event_holding};
 use crate::ui_tests::{double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts};
 use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
 use spline_airfoil_designer::geometry::Outline;
@@ -1015,5 +1015,25 @@ fn the_left_axes_of_the_profile_and_the_trace_are_one_line() {
             .map(|l| l[0].x)
             .collect();
         assert_eq!(axes, vec![left - 0.5; channels + 1], "the profile's and {channels} channels'");
+    }
+}
+
+/// The trace's side names stand a point clear of the tick labels, as
+/// painted, and inside the axis row. Review finding 325.
+#[test]
+fn the_side_names_stand_clear_of_the_tick_labels() {
+    let mut h = harness_of(1500.0, 950.0);
+    fitted(&mut h, "2412", 8);
+    h.run_steps(3);
+    shot(&mut h, "trace_axis_row");
+    let axis = h.state().trace.drawn.axis.expect("the axis row");
+    let ink = |t: &egui::epaint::TextShape| t.galley.mesh_bounds.translate(t.pos.to_vec2());
+    let row = painted_text_shapes(&h).filter(|t| axis.contains(text_rect(t).center()));
+    let (names, ticks): (Vec<_>, Vec<_>) = row.partition(|t| crate::trace::SIDE_NAMES.contains(&t.galley.text()));
+    assert!(names.len() == 3 && ticks.len() > 5, "{} {}", names.len(), ticks.len());
+    let ticks = ticks.iter().map(|t| ink(t).bottom()).fold(0.0, f32::max);
+    for name in names {
+        let at = ink(name);
+        assert!(at.top() >= ticks + 0.9 && at.bottom() <= axis.bottom(), "{:?} at {at:?}, the ticks to {ticks}, the row {axis:?}", name.galley.text());
     }
 }
