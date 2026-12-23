@@ -3966,7 +3966,7 @@ const NOT_A_NUMBER: &str = "Type a number, such as 1000, 1e-5 or 0.5";
 const NOT_A_WHOLE_NUMBER: &str = "Type a whole number, such as 1000";
 const THOUSANDS_OR_ONES: &str = "A thousand or one? Write 1000 or 1";
 
-/// Enter on a number that Export CAD's Scale cannot read presses no
+/// Enter on a number that Export CAD's Chord cannot read presses no
 /// button: the text stays in the field with the keys, its reason under
 /// it, and nothing is exported. So for 1,000, which reads as a thousand
 /// with a separator of thousands and as one with a decimal comma, and for
@@ -4114,7 +4114,7 @@ fn enter_on_a_check_box_presses_the_default_and_on_a_chevron_steps() {
     assert_eq!(cad(&h).unwrap().scale, 250.0, "Tab took what was typed");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(4);
-    assert_eq!(cad(&h).map(|c| c.scale), Some(500.0), "the chevron stepped the scale, the dialog open: {}", h.state().status);
+    assert_eq!(cad(&h).map(|c| c.scale), Some(500.0), "the chevron stepped the chord, the dialog open: {}", h.state().status);
     assert_eq!(written(), 0, "nothing exported");
     // Enter on a check box exports the scale shown, the box as it was.
     let merge = cad(&h).unwrap().merge;
@@ -4522,7 +4522,7 @@ fn fit_again_waits_whole_for_a_number_that_can_be_read() {
 }
 
 /// In a dialog, Tab and a click on the default button treat a text a
-/// number field cannot read as Enter does: Export CAD's Scale keeps
+/// number field cannot read as Enter does: Export CAD's Chord keeps
 /// 250 mm with the keys and its reason, Export... clicked exports nothing,
 /// and Cancel still cancels. 2,5 is two and a half where the app writes a
 /// point: Export... clicked exports it (review findings 58, 64).
@@ -4782,7 +4782,7 @@ fn a_dialog_s_window_stays_where_it_was_dragged() {
 /// desktop) closes as by its Close or Cancel button: a number field takes
 /// what was typed into it first. Preferences applies 0 typed into
 /// Scrolling, and the X closes it also while Scrolling keeps a text it
-/// cannot read, which holds back Close; Export CAD drops a scale typed
+/// cannot read, which holds back Close; Export CAD drops a chord typed
 /// with itself, and shows the scale it had when it opens again (review
 /// finding 57), also after a text it could not read and kept (review
 /// finding 64).
@@ -4833,7 +4833,7 @@ fn the_x_of_a_dialog_s_window_takes_the_number_typed() {
     h.run_steps(3);
     assert!(h.state().preferences.is_none(), "the X closed Preferences");
     assert_eq!(h.state().scroll_ms, 0);
-    // Export CAD: a scale typed, then the X, exports nothing and keeps
+    // Export CAD: a chord typed, then the X, exports nothing and keeps
     // nothing for the next opening.
     fit_new_naca(&mut h, "2412", 81);
     let scale = h.state().store.float("cad_scale", 1.0);
@@ -11988,7 +11988,7 @@ pub(crate) fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
 /// trace; the data's rounding in the report and the trace; and a corner's
 /// place under Corners. Save fitted airfoil writes millimetres, where the
 /// airfoil was loaded, with the decimals that resolve a millionth of the
-/// chord (4); Export CAD's Scale is the chord exported, and its note says
+/// chord (4); Export CAD's Chord is that of the airfoil exported, and its note says
 /// what that multiplies the coordinates by.
 #[test]
 fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
@@ -12127,7 +12127,7 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     // from it, is another point of the nose, within half a millimetre.
     let moved = ((saved.trailing - loaded.trailing).norm(), (saved.leading - loaded.leading).norm());
     assert!((saved.length() - chord).abs() < 0.05 && moved.0 < 0.05 && moved.1 < 0.5, "{saved:?} against {loaded:?}");
-    // Export CAD: Scale is the chord exported, 1 mm here, whatever the
+    // Export CAD: Chord is that of the airfoil exported, 1 mm here, whatever the
     // file's units; the note says what that multiplies.
     let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 1.0, merge: false, close_te: false };
     let path = std::path::Path::new("drawn.dxf");

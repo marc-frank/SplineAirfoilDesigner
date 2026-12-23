@@ -173,6 +173,22 @@ fn the_runs_compared_are_the_nearest_the_run_the_text_names() {
     assert!(line.ends_with(", the first 3 of 6 in the log"), "{line}");
 }
 
+/// Export CAD calls the chord of the airfoil it writes the chord. Review
+/// finding 559.
+#[test]
+fn export_cad_asks_for_the_chord() {
+    let mut h = three_fits();
+    for (language, chord, scale) in [(Language::English, "Chord", "Scale"), (Language::German, "Profiltiefe", "Skalierung")] {
+        h.state_mut().set_language(language);
+        h.state_mut().on_export_cad();
+        h.run_steps(4);
+        assert_eq!([chord, scale].map(|label| texts_in(&h, dialog_rect(&h)).iter().filter(|(t, _)| t == label).count()), [1, 0], "{language:?}");
+        shot(&mut h, &format!("export_cad_chord_{}", language.value()));
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+    }
+}
+
 /// Every question holds its row of buttons in its window, in English and German, however
 /// many files, runs and airfoils it counts. Review finding 605.
 #[test]

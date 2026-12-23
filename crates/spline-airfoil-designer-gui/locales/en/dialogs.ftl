@@ -209,6 +209,7 @@ dialogs-cad-format = Format
 dialogs-cad-format-note = { $format }, written as { $suffix }
 dialogs-cad-units = Units
 dialogs-cad-unit-inch = inch
+dialogs-cad-chord = Chord
 dialogs-scale = Scale
 dialogs-cad-multiplied = The coordinates are multiplied by { $factor }
 dialogs-cad-sections = Sections
