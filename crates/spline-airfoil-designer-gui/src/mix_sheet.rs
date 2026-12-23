@@ -142,17 +142,19 @@ impl App {
         self.mix_title_row(ui, title, regions.trace_tab);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
-        if below.height() < 1.0 {
-            self.mix_view.plot.drawn = Default::default();
+        // Also where it is not drawn: of an empty mix the plot holds nothing.
+        self.plot_mix();
+        let folded = below.height() < 1.0;
+        if folded || empty {
+            // Nothing drawn that F6 could give the keys to.
+            self.mix_view.plot.not_drawn();
             self.mix_view.trace.hide();
-            return None;
-        }
-        if empty {
-            self.mix_view.trace.hide();
+            if folded {
+                return None;
+            }
             regions.profile = below;
             return Some(self.mix_invitation(ui, below));
         }
-        self.plot_mix();
         let active = self.mix_active();
         self.mix_view.plot.compared_ink = self.mix_view.hovered.and_then(|key| active.iter().position(|&(i, _)| self.mix.chosen[i].airfoil == key));
         let facts = crate::trace::TraceFacts { state: crate::trace::State::Fitted, of_mix: true, junctions: self.mix_junctions(), live: self.mix.dragging, ..Default::default() };
