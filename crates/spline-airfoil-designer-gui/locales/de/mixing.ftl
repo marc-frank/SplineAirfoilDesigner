@@ -324,6 +324,14 @@ mixing-status-mixing =
         [one] { $count } Profil wird gemischt
        *[other] { $count } Profile werden gemischt
     }
+# Dasselbe, wenn $rest der gewählten Profile keine Anpassung der gemischten Gruppe haben: $count werden gemischt.
+mixing-status-mixing-some = { mixing-status-mixing }; { $rest } { $rest ->
+        [one] hat
+       *[other] haben
+    } keine Anpassung vom Grad { $degree } mit { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitten
+    }
 
 ## Die Schritte des Rückgängig-Verlaufs der Mischung, wie Bearbeiten > Rückgängig und Wiederholen sie nennen
 
