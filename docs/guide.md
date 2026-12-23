@@ -94,7 +94,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   Every airfoil opened, dropped or pasted waits in a load window with a
   preview of its points, and a check box, Normalize and align to data, that shows it
   with its leading edge at (0, 0) and its trailing edge at (1, 0). A file with
-  mistakes lists each with its line and a check box (all checked), rings
+  mistakes lists each with its line and a check box (all checked), crosses out
   the points the checked corrections remove, and loads corrected or as
   read. Several airfoils open at once (several files chosen,
   File > Open folder of airfoils, or files or a folder dropped) in one
