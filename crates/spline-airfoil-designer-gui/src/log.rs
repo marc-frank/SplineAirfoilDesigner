@@ -1532,13 +1532,14 @@ impl App {
             hide: i18n::s("log-hide"),
         };
         let asked = grid::bar(self, |app| &mut app.explorer.grid, ui, &p, bar, |app, ui| {
-            let fitting = app.fitting();
-            let k = app.projects.selected.len();
-            let copy = widgets::copy_button(ui, &p, k > 0, i18n::s("log-copy-runs-tip"));
+            let why = Command::Copy.why_not(app);
+            let copy = widgets::copy_button(ui, &p, why.as_deref(), i18n::s("log-copy-runs-tip"));
             if copy.clicked() && app.copy_selected_runs(ui.ctx(), table) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
-            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), i18n::s("log-delete-runs-tip")).clicked() {
+            let why = Command::Delete.why_not(app);
+            let tip = why.as_deref().unwrap_or(i18n::s("log-delete-runs-tip"));
+            if widgets::named_icon_button(ui, &p, Glyph::Delete, why.is_none(), i18n::s("runlog-delete"), tip).clicked() {
                 app.confirm_delete_runs();
             }
             let load = app.settings_to_load();

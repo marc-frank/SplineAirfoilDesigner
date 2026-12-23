@@ -589,16 +589,18 @@ impl App {
     pub fn copy_icon(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         if self.report_tab == 0 {
-            let enabled = !self.fitting() && self.ensure_report_panel();
-            let tip = s("report-copy-tip");
-            let copy = widgets::copy_button(ui, &p, enabled, tip);
+            let why = if self.fitting() {
+                Some(crate::app::busy())
+            } else {
+                (!self.ensure_report_panel()).then(|| s("window-no-fit"))
+            };
+            let copy = widgets::copy_button(ui, &p, why, s("report-copy-tip"));
             if copy.clicked() && self.copy_report(ui.ctx()) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
         } else {
             let table = self.point_table(self.point_kind + 1);
-            let tip = s("report-copy-table-tip");
-            let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
+            let copy = widgets::copy_button(ui, &p, (table.len() == 0).then_some(table.hint), s("report-copy-table-tip"));
             if copy.clicked() && self.copy_points(ui.ctx(), &table) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }

@@ -648,6 +648,59 @@ fn cancel_answers_the_pointer_as_a_token_does() {
     assert_eq!(fill(&h), Some(ground.rule), "pressed");
 }
 
+/// The icon button named `name` in the bar row of the log or of the list of
+/// the mixes, the lowest of that name.
+fn bar_icon(h: &Harness<'static, App>, name: &str) -> egui::Rect {
+    rects_of(h, name).into_iter().max_by(|a, b| a.top().total_cmp(&b.top())).unwrap_or_else(|| panic!("no {name:?}"))
+}
+
+/// The icons of the log's bar, of the list of the mixes' and of the report,
+/// not available, say why in place of what they do. Review finding 847.
+#[test]
+fn an_icon_not_available_says_why() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().set_report_column(true);
+    h.state_mut().set_report_tab(0);
+    h.run_steps(3);
+    let copy_of_report = |h: &Harness<'static, App>| rects_of(h, "Copy").into_iter().min_by(|a, b| a.top().total_cmp(&b.top())).expect("the report's Copy");
+    let at = copy_of_report(&h).center();
+    assert_eq!(tip_at(&mut h, at), "Fit a spline first (Ctrl+Enter)", "the report's Copy without a fit");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().projects.selected.clear();
+    h.run_steps(3);
+    for name in ["Copy", "Delete"] {
+        let at = bar_icon(&h, name).center();
+        assert_eq!(tip_at(&mut h, at), "Select runs in the log first", "{name} with nothing selected");
+    }
+    let run = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(crate::explorer::Row::Run(run));
+    h.run_steps(3);
+    let at = bar_icon(&h, "Delete").center();
+    assert!(tip_at(&mut h, at).starts_with("Delete selected runs"), "available");
+    h.state_mut().set_mode(crate::mixing::Mode::Mixing);
+    h.run_steps(3);
+    h.state_mut().mix.selected.clear();
+    h.run_steps(3);
+    let at = bar_icon(&h, "Copy").center();
+    assert_eq!(tip_at(&mut h, at), "Select mixes in the list first");
+    h.state_mut().set_mode(crate::mixing::Mode::Fitting);
+    // A sweep of more fits than the frames the tooltips are read in: each
+    // starts in a frame, so it runs on however fast a fit is.
+    crate::ui_tests::sweep_counts(&mut h, 8, 90);
+    h.state_mut().on_fit();
+    h.run_steps(2);
+    for name in ["Delete", "Load settings", "Align airfoils"] {
+        let at = bar_icon(&h, name).center();
+        let tip = tip_at(&mut h, at);
+        assert!(h.state().fitting(), "the fit still runs");
+        assert_eq!(tip, "Cancel the fit first (Esc)", "{name} while a fit runs");
+    }
+    let at = copy_of_report(&h).center();
+    assert_eq!(tip_at(&mut h, at), "Cancel the fit first (Esc)", "the report's Copy while a fit runs");
+    h.state_mut().cancel_now();
+}
+
 /// Whatever is copied, the status line says so where the clipboard took it,
 /// and where it did not says why, and no button shows a check. Review
 /// finding 33.
