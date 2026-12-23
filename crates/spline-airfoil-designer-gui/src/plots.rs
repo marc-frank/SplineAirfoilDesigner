@@ -2202,10 +2202,9 @@ impl MainPlot {
         // 14. The probe: an ink ring where it stands; pinned, a wider thin
         // one round it.
         if let Some(at) = self.probe.and_then(|q| c.screen(xy(&q))) {
-            c.painter.circle_stroke(at, size::TIP_RING, ring);
+            paint_ring(&c.painter, at, size::PROBE_RING, ring);
             if self.probe_pinned {
-                let thin = Line::Thin.width();
-                c.painter.circle_stroke(at, size::PROBE_PIN_RING / 2.0 - thin / 2.0, Stroke::new(thin, p.ink));
+                paint_ring(&c.painter, at, size::PROBE_PIN_RING, Stroke::new(thin, p.ink));
             }
             drawn.probe = Some(at);
             drawn.layers.push("probe");
@@ -2623,7 +2622,7 @@ impl MainPlot {
                         drawn.probe_hover = Some(i);
                     }
                     None => {
-                        painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+                        paint_ring(&painter, q, size::PROBE_RING, Stroke::new(Line::Medium.width(), p.ink));
                     }
                 }
             }
@@ -2771,13 +2770,19 @@ fn paint_deviation(c: &Canvas, p: &Palette, d: &Deviation) {
     }
 }
 
+/// A ring round `at`, its line centred on `diameter`, as
+/// [`Canvas::markers`] draws one: egui draws the pen outside the radius.
+fn paint_ring(painter: &egui::Painter, at: Pos2, diameter: f32, stroke: Stroke) {
+    painter.circle_stroke(at, diameter / 2.0 - stroke.width / 2.0, stroke);
+}
+
 /// The worst point's target: an 11-point ring with four 4-point ticks
 /// out from it, in pencil, or in alert beyond the tolerance.
 fn paint_target(painter: &egui::Painter, p: &Palette, at: Pos2, beyond: bool) {
     let color = if beyond { p.alert } else { p.pencil };
     let stroke = Stroke::new(Line::Medium.width(), color);
     let r = size::WORST_RING / 2.0;
-    painter.circle_stroke(at, r - stroke.width / 2.0, stroke);
+    paint_ring(painter, at, size::WORST_RING, stroke);
     for d in [EVec2::X, -EVec2::X, EVec2::Y, -EVec2::Y] {
         painter.line_segment([at + d * r, at + d * (r + size::WORST_TICK)], stroke);
     }
@@ -3298,9 +3303,7 @@ impl ComparisonPlot {
         }
         // Which dot the tooltip is of: a 9-point ink ring on it.
         if let Some(&(_, at)) = screen.iter().find(|(i, _)| *i == near) {
-            let width = Line::Medium.width();
-            let ring = Stroke::new(width, p.ink);
-            ui.painter().with_clip_rect(response.rect).circle_stroke(at, size::MARKED_RING / 2.0 - width / 2.0, ring);
+            paint_ring(&ui.painter().with_clip_rect(response.rect), at, size::MARKED_RING, Stroke::new(Line::Medium.width(), p.ink));
         }
         let clicked = picks && response.clicked();
         let outline = self.airfoils.get(near).cloned().flatten().map(|a| self.profiles.of(&a));
@@ -3353,7 +3356,7 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
         if done {
             c.painter.circle_filled(at, r, p.pencil);
         } else {
-            c.painter.circle_stroke(at, r - thin.width / 2.0, thin);
+            paint_ring(&c.painter, at, size::PLAN_RING, thin);
         }
     }
 }
@@ -3364,7 +3367,7 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
 fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
     let at = c.screen(best).filter(|s| c.frame().contains(*s))?;
     let stroke = Stroke::new(Line::Medium.width(), p.ink);
-    c.painter.circle_stroke(at, size::BEST_RING / 2.0 - stroke.width / 2.0, stroke);
+    paint_ring(&c.painter, at, size::BEST_RING, stroke);
     let galley = c.painter.layout_no_wrap(best_label().to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
     let off = size::BEST_RING / 2.0 + size::BEST_LABEL_GAP;
     let halo = EVec2::new(2.0, 1.0);
