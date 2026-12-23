@@ -248,3 +248,42 @@ fn the_solver_group_counts_the_fits_its_chart_shows() {
     h.run_steps(3);
     check(&mut h, all.len() - 1);
 }
+
+/// Each word of the two choices under the convergence chart fits its cell,
+/// with the report column at its least width, in both languages. Review
+/// finding 367.
+#[test]
+fn the_charts_choices_fit_the_narrowest_report_column() {
+    use crate::i18n::Language;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness_of(1500.0, 1900.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().report_width = Some(crate::theme::size::REPORT_MIN);
+    if !h.state().group_open("Solver") {
+        h.state_mut().set_group_open("Solver", true);
+    }
+    for language in [Language::English, Language::German] {
+        h.state_mut().set_language(language);
+        h.run_steps(4);
+        let column = h.state().regions.report.expect("the report column");
+        assert_eq!(column.width(), crate::theme::size::REPORT_MIN);
+        for choices in [&["plots-loss-x-iterations", "plots-loss-x-time"][..], &["plots-loss-log-none", "plots-loss-log-x", "plots-loss-log-y", "plots-loss-log-both"]] {
+            for name in choices {
+                let word = crate::i18n::t(name);
+                let cell = h
+                    .query_all_by_label(&word)
+                    .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+                    .map(|n| n.rect())
+                    .find(|r| column.contains_rect(*r))
+                    .unwrap_or_else(|| panic!("{word} in the report column"));
+                let (_, at) = crate::mixing_tests::texts_in(&h, cell.expand(20.0)).into_iter().find(|(t, at)| *t == word && cell.contains(at.center())).expect("its word");
+                assert!(cell.x_range().contains(at.left()) && cell.x_range().contains(at.right()), "{language:?}: {word} {at:?} in {cell:?}");
+            }
+        }
+        crate::ui_tests::shot(&mut h, &format!("chart_choices_{}", language.value()));
+    }
+    h.state_mut().set_language(Language::English);
+}
