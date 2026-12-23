@@ -540,13 +540,8 @@ impl App {
             let profile_span = crate::perf::span("profile");
             show_profile(ui, &p, profile, (&mut self.main_plot, &mut self.probe, &self.trace), self.zoom_ms, &facts);
             drop(profile_span);
-            // A compared run's line under the pointer: its row in the log
-            // has the hover fill; a click shows it.
-            let hover = self.main_plot.drawn.compared_hover;
-            self.explorer.hovered_on_plot = hover.and_then(|k| self.comparing.rows.get(k)).map(|(r, _)| *r);
-            if let Some(k) = self.main_plot.drawn.compared_clicked {
-                self.show_compared(k);
-            }
+            let drawn = &self.main_plot.drawn;
+            self.compared_under_pointer(drawn.compared_hover, drawn.compared_clicked);
             // A click on the worst point's target, or on the triangle that
             // points to it, goes there as Z does.
             if self.main_plot.drawn.worst_clicked {
@@ -652,7 +647,24 @@ impl App {
             crate::mixing::Mode::Fitting => (&mut self.trace, &mut self.main_plot, &mut self.probe),
             crate::mixing::Mode::Mixing => (&mut self.mix.trace, &mut self.mix.plot, &mut self.mix.probe),
         };
-        trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, self.zoom_ms)
+        let show_place = trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, self.zoom_ms);
+        let (hover, clicked) = (trace.drawn.compared_hover, trace.drawn.compared_clicked);
+        self.compared_under_pointer(hover, clicked);
+        show_place
+    }
+
+    /// A compared run's line under the pointer, on the profile or in the
+    /// trace: its row in the log has the hover fill (a mix's source its row
+    /// and its spoke); a click shows it.
+    pub(crate) fn compared_under_pointer(&mut self, hover: Option<usize>, clicked: Option<usize>) {
+        let Some(k) = hover else { return };
+        match self.mode {
+            crate::mixing::Mode::Fitting => self.explorer.hovered_on_plot = self.comparing.rows.get(k).map(|(r, _)| *r),
+            crate::mixing::Mode::Mixing => self.mix.hover_now = self.mix_active().get(k).map(|&(i, _)| i),
+        }
+        if let Some(k) = clicked {
+            self.show_compared(k);
+        }
     }
 
     /// The draggable rule `line` above the trace, whose bottom is at
