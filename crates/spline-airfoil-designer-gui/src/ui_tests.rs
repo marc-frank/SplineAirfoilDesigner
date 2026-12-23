@@ -1938,6 +1938,14 @@ fn the_report_has_tables_of_the_points() {
     for (row, q) in rows.iter().zip(&airfoil.coordinates) {
         assert_eq!((row[1].parse::<f64>().unwrap(), row[2].parse::<f64>().unwrap()), (q.x, q.y), "the numbers of the airfoil");
     }
+    // Aligned, the line says so (review finding 558).
+    h.state_mut().align(crate::align::Scope::All, Some(spline_airfoil_designer::project::AlignTo::Data));
+    assert_eq!(h.state_mut().point_table(1).about, "naca2412: 81 points, aligned to its data");
+    h.state_mut().align(crate::align::Scope::All, None);
+    h.run_steps(2);
+    let table = h.state_mut().point_table(1);
+    assert_eq!(table.about, "naca2412: 81 points");
+    let rows = &table.tables[0].1;
     // The rows in view are drawn, right under the band of heads.
     let first = h.get_by_label(rows[0].join(" ").as_str()).rect();
     let second = h.get_by_label(rows[1].join(" ").as_str()).rect();
@@ -1964,6 +1972,11 @@ fn the_report_has_tables_of_the_points() {
     let fit = h.state().fit().cloned().unwrap();
     assert_eq!(table.heads, ["Point", "x", "y"], "no column says the section again in every row");
     assert_eq!(table.about, "naca2412: degree 5, 2 × 10 control points");
+    h.state_mut().align(crate::align::Scope::All, Some(spline_airfoil_designer::project::AlignTo::Curve));
+    assert_eq!(h.state_mut().point_table(1).about, "naca2412: 81 points, aligned to its curve");
+    assert_eq!(h.state_mut().point_table(2).about, "naca2412: degree 5, 2 × 10 control points, aligned to its curve");
+    h.state_mut().align(crate::align::Scope::All, None);
+    h.run_steps(2);
     assert_eq!(table.tables.iter().map(|(title, rows)| (title.as_deref(), rows.len())).collect::<Vec<_>>(), [(Some("Section 1"), 10), (Some("Section 2"), 10)]);
     let (upper, lower) = (&table.tables[0].1, &table.tables[1].1);
     assert_eq!(upper[0], ["1", "1.000000000000", "0.000000000000"]);
@@ -21507,7 +21520,7 @@ fn while_several_are_fitted_the_column_and_the_points_are_of_the_one_being_fitte
     assert!(rects_of(&h, "59 points, 2 decimals").iter().any(|r| side.contains(r.center())), "and says its file's points");
     let tolerance = h.state().running.as_ref().unwrap().configs().1.tolerance.unwrap();
     assert!(tolerance != own && h.state().settings.tolerance == tolerance, "its own tolerance: {tolerance}, not {own}");
-    assert!(h.query_by_label("biconvex: 59 points").is_some(), "the Points tab names it");
+    assert!(h.query_by_label("biconvex: 59 points, aligned to its data").is_some(), "the Points tab names it");
     let table = h.state_mut().point_table(1);
     let row = table.tables[0].1[20].clone();
     let at = h.state().main_plot.data()[20];
