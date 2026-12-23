@@ -264,6 +264,26 @@ fn a_fit_counts_its_evaluations_alone() {
     assert!(crate::runs::column_named("Evaluations").is_some() && crate::runs::column_named("Iterations").is_none());
 }
 
+/// A group's head in the report is raised under the pointer across the
+/// column, as a section's in the settings is. Review finding 457.
+#[test]
+fn the_report_s_heads_are_raised_as_the_settings_are() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(1500.0, 1900.0);
+    fit_new_naca(&mut h, "2412", 41);
+    let raised = h.state().palette.raised;
+    let (settings, report) = (h.state().sidebar_rect, h.state().regions.report.expect("the report column"));
+    for (column, name) in [(settings, "Solver"), (report, "Solver"), (report, "Curve")] {
+        let head = h.query_all_by_label(name).map(|n| n.rect()).find(|r| column.contains_rect(*r)).expect("the head");
+        crate::ui_tests::hover_at(&mut h, head.center());
+        let fill = crate::ui_tests::fills(&h).into_iter().find(|(r, c)| *c == raised && r.contains(head.center()));
+        let (fill, _) = fill.unwrap_or_else(|| panic!("{name} at {head:?} is raised"));
+        // (The column's edge line is a point of it.)
+        assert!(fill.width() >= column.width() - 1.5 && column.expand(0.5).contains_rect(fill), "{name}: {fill:?} in {column:?}");
+        assert_eq!(fill.height(), crate::theme::size::CONTROL_HEIGHT, "{name}");
+    }
+}
+
 /// Each word of the two choices under the convergence chart fits its cell,
 /// with the report column at its least width, in both languages. Review
 /// finding 367.

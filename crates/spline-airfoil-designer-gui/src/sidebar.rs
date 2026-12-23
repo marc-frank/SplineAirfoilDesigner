@@ -511,7 +511,7 @@ fn fit_words(c: &SplineConfig, counts: Option<&[usize]>, junctions: &[Junction])
 
 /// What a closed section's head says: its values in full, and in short
 /// for a column too narrow for them (the head shows the full ones where
-/// they fit, and on hover always).
+/// they fit, else on hover).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HeadValues {
     pub full: String,
@@ -806,7 +806,8 @@ impl App {
         let mut open = was;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let values_from = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0))).control.left();
-        widgets::section_head(ui, &form.p, rect, crate::i18n::label(title), &mut open, values_from, (&values.full, &values.short));
+        let values = widgets::ClosedHead { from: Some(values_from), full: &values.full, short: &values.short, caution: None };
+        widgets::section_head(ui, &form.p, rect, crate::i18n::label(title), &mut open, values);
         if open != was {
             self.store.set_bool(&key, open);
         }
