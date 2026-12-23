@@ -53,7 +53,7 @@ mixing-plan-kept = Lauf { $run } bleibt, wie er war: Eine Mischung braucht zwei 
 # Die Mischung ist so im Projekt: die Zeile am Fuß der Spalte, nach einem Haken.
 mixing-in-project = Im Projekt als Lauf { $run }, { $name }
 mixing-show-in-project = Im Projekt zeigen
-mixing-show-in-project-tip = Lauf { $run } in der Anpassung zeigen, seine Zeile im Laufprotokoll ausgewählt
+mixing-show-in-project-tip = Lauf { $run } in der Ansicht „Anpassung“ zeigen, seine Zeile im Laufprotokoll ausgewählt
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # „Anpassung“ ist die Ansicht: Nur dort wird angepasst.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in der Ansicht „Anpassung“ anpassen
@@ -155,7 +155,7 @@ mixing-token-comparison-tip = Ein Vergleich ohne Spalte prüft die maximale Dick
 mixing-no-match = Keine Mischung passt zu diesen Filtern.
 mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Nummer, Mischung, Maximale Dicke, ...)
 # Eine Zelle ohne Wert (ein Profil ohne Wölbung hat keine Wölbungsrücklage) und ihr Tooltip.
-mixing-none = Keine Angabe
+mixing-none = Entfällt
 mixing-none-tip = Für diese Mischung gibt es keinen Wert
 # Die zwei Ansichten der Liste: eine Zeile je Mischung, oder transponiert eine Spalte je Mischung.
 mixing-view = Ansicht der Mischungen
@@ -244,7 +244,7 @@ mixing-rough =
        *[other] { $n } Anpassungen haben
     } an den Übergängen nicht { $best }, daher ist die Mischung dort weniger glatt. Mit Stetigkeit { $best } neu anpassen: C1 bis C3 bleiben beim Mischen erhalten, G1 bis G3 nicht. Nicht { $best }: { $names }
 # Der Knopf darunter, wenn die Profile Anpassungen mit dieser Stetigkeit haben.
-mixing-newer-fits = Ihre glatten Anpassungen mischen
+mixing-newer-fits = Deren glatte Anpassungen mischen
 mixing-newer-fits-tip = Statt der jetzt gemischten die neuesten Anpassungen dieser Profile mischen, die beim Mischen glatt bleiben
 mixing-remove-them = Diese entfernen
 mixing-remove-them-tip = Die nicht gemischten Profile aus der Liste nehmen
