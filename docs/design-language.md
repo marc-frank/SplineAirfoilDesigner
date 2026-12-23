@@ -188,15 +188,17 @@ the trace to the stretch of the outline round it inside that view
 turns the sheet from the Report or the Points tab to the profile and
 brings a folded sheet back; the worst point stands in the
 middle of the plot, or of the part a floating notice leaves free, and its
-target shows while so zoomed. A second Z on that run puts both views back
-as they were; on another run Z goes to that run's worst point, and the
+target shows while so zoomed. A second Z on that run, with the point still
+in view (on the Trace tab, in the trace's), puts both views back
+as they were; moved off the point, Z goes to it again; on another run Z
+goes to that run's worst point, and the
 views before the first Z stay the ones to go back to.
 The mouse has the same way: on the worst point's target the pointer is a
-hand ("Click, or press Z, to zoom to the worst point; Z again goes back")
+hand ("Zoom to worst point (Z); press Z again to return")
 and a click zooms there. Zoomed with the worst point out of view, a
 7-point triangle just inside the plot area's edge points to it, alert on
-a miss, else pencil ("The worst point is out of view. Click here, or
-press Z, to go there."), and a click on it goes there. Where Z has no
+a miss, else pencil ("Worst point is off-screen. Click or press Z to
+zoom to it."), and a click on it, or Z, goes there. Where Z has no
 worst point the status line says why (no airfoil, a fit running, a fit
 that failed, no run shown, no fit yet). While the profile is zoomed away from its
 autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro

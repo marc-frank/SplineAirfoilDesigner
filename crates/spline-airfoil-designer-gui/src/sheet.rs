@@ -1090,9 +1090,10 @@ impl App {
     /// Z: the profile zooms to the shown run's worst point (its width a
     /// twentieth of the autoscaled one) and the trace to the stretch of the
     /// outline round it inside the profile's new view; a second Z on that
-    /// run puts both back. Either way they come into view.
+    /// run puts both back, but where the view was moved off the point it
+    /// goes there again. Either way they come into view.
     pub(crate) fn zoom_to_worst(&mut self) {
-        if let Some(zoom) = self.zoomed_to_worst().filter(|z| z.run == self.shown_run()) {
+        if let Some(zoom) = self.zoomed_to_worst().filter(|z| z.run == self.shown_run() && self.worst_in_view()) {
             self.show_plots();
             self.worst_zoom = None;
             self.main_plot.put_back(zoom.profile);
@@ -1100,6 +1101,18 @@ impl App {
             return;
         }
         self.go_to_worst();
+    }
+
+    /// Whether the worst point is in the profile's view, or on the Trace
+    /// tab in the trace's. (Where the run has none, no view was moved off
+    /// it.)
+    fn worst_in_view(&mut self) -> bool {
+        let Some(i) = self.worst_point() else { return true };
+        if self.sheet_tab == TAB_TRACE {
+            let (lo, hi) = self.trace.view_back();
+            return self.trace.station_of(i, &self.main_plot).is_none_or(|s| (lo..=hi).contains(&s));
+        }
+        self.main_plot.view_back().is_none_or(|view| self.main_plot.data_in(&view).contains(&i))
     }
 
     /// Brings the profile, or the trace where the sheet is on its tab, into
