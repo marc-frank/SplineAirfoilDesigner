@@ -41,9 +41,6 @@ pub(crate) enum Command {
     /// The splines of the selected runs, in Mixing of the selected mixes.
     SaveSplines,
     ExportCad,
-    /// The runs as Parquet, which the browser has no writer for.
-    #[cfg(not(target_arch = "wasm32"))]
-    ExportRuns,
     Exit,
     Undo,
     Redo,
@@ -85,8 +82,6 @@ impl Command {
         Command::SaveSpline,
         Command::SaveSplines,
         Command::ExportCad,
-        #[cfg(not(target_arch = "wasm32"))]
-        Command::ExportRuns,
         Command::Exit,
         Command::Undo,
         Command::Redo,
@@ -120,8 +115,6 @@ impl Command {
             Command::SaveSpline => s("menu-save-spline"),
             Command::SaveSplines => s("menu-save-splines"),
             Command::ExportCad => s("menu-export-cad"),
-            #[cfg(not(target_arch = "wasm32"))]
-            Command::ExportRuns => s("menu-export-parquet"),
             Command::Exit => s("menu-exit"),
             Command::Undo => return Cow::Owned(if mixing { app.mix.undo_text() } else { app.undo_text() }),
             Command::Redo => return Cow::Owned(if mixing { app.mix.redo_text() } else { app.redo_text() }),
@@ -169,7 +162,7 @@ impl Command {
     /// ([`busy`]); in Mixing, Undo, Redo and Delete wait only where an
     /// airfoil they change is being fitted. What writes what the project
     /// holds stays available: the saves of the project and of the selected
-    /// runs' splines, and Export runs as Parquet.
+    /// runs' splines.
     pub(crate) fn why_not(self, app: &mut App) -> Option<String> {
         let busy = app.fitting().then(|| busy().to_string());
         let mixing = app.mode == Mode::Mixing;
@@ -191,8 +184,6 @@ impl Command {
                     Some(no_files().to_string())
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            Command::ExportRuns => unless(app.projects.has_fits(), s("window-no-runs-yet")).or(app.exporting.is_some().then(|| crate::actions::exporting().to_string())),
             Command::Exit => super::WEB.then(|| s("window-browser-closes-page").to_string()),
             Command::Undo => app.step_waits(true).or(unless(if mixing { app.mix.can_undo() } else { app.history.can_undo() }, s("window-nothing-to-undo"))),
             Command::Redo => app.step_waits(false).or(unless(if mixing { app.mix.can_redo() } else { app.history.can_redo() }, s("window-nothing-to-redo"))),
@@ -218,8 +209,6 @@ impl Command {
     fn writes(self) -> bool {
         match self {
             Command::SaveProject | Command::SaveProjectAs | Command::SaveAirfoil | Command::SaveSpline | Command::SaveSplines | Command::ExportCad => true,
-            #[cfg(not(target_arch = "wasm32"))]
-            Command::ExportRuns => true,
             _ => false,
         }
     }
@@ -251,8 +240,6 @@ impl Command {
             Command::SaveSpline => app.on_save_spline(),
             Command::SaveSplines => app.on_save_selected_splines(),
             Command::ExportCad => app.on_export_cad(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Command::ExportRuns => app.on_export_runs(),
             Command::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Command::Undo | Command::Redo => app.undo_or_redo(self == Command::Undo, ctx),
             Command::RestoreDeleted => app.restore_deleted_runs(),

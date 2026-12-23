@@ -232,12 +232,6 @@ core-cell-align-curve = Kurve
 core-cell-yes = ja
 core-cell-no = nein
 
-## Die Tabelle der Läufe als Parquet-Datei (runs_parquet.rs)
-
-core-parquet-columns-once = Nicht jede Spalte der Lauftabelle ist genau einmal genannt.
-core-parquet-no-number = Ein Lauf hat keine Nummer.
-core-parquet-fewer-columns = Die Lauftabelle hat weniger Spalten als ihr Schema.
-
 ## Anpassungen und Toleranzsuchen (optimize)
 
 core-chain-continuity-entries = { $expected ->

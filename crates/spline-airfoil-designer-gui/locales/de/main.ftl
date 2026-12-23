@@ -28,7 +28,6 @@ menu-new-project = Neues &Projekt
 menu-close-project = Projekt sc&hließen
 menu-save-project = Projekt &speichern
 menu-save-project-as = Projekt speichern &unter...
-menu-export-parquet = Läufe als Pa&rquet exportieren...
 menu-exit = &Beenden
 
 menu-copy-runs = Ausgewählte Läufe &kopieren

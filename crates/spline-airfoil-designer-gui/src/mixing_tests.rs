@@ -1352,7 +1352,7 @@ fn the_mix_waits_for_a_weight_it_cannot_read() {
     unreadable(&mut h);
     held(&h, "Tab", Some(&run));
     let ctx = h.ctx.clone();
-    for command in [Command::SaveProject, Command::SaveProjectAs, Command::SaveAirfoil, Command::SaveSpline, Command::SaveSplines, Command::ExportCad, Command::ExportRuns] {
+    for command in [Command::SaveProject, Command::SaveProjectAs, Command::SaveAirfoil, Command::SaveSpline, Command::SaveSplines, Command::ExportCad] {
         assert_eq!(command.why_not(h.state_mut()), None, "{command:?}");
         command.run(h.state_mut(), &ctx);
         h.run_steps(3);

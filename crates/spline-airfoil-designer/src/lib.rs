@@ -18,8 +18,6 @@ pub mod naming;
 pub mod optimize;
 pub mod project;
 pub mod run_log;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod runs_parquet;
 pub mod runs_table;
 pub mod said;
 

@@ -134,7 +134,6 @@ pub(crate) enum Picker {
     SaveSpline,
     SaveSplines,
     ExportCad,
-    ExportRuns,
 }
 
 /// What a save picker asks for, on the desktop ([`App::ask_where`]).
@@ -763,26 +762,6 @@ impl SplineTask {
         #[cfg(target_arch = "wasm32")]
         Ok((name, text))
     }
-}
-
-/// Why File > Export runs as Parquet waits: an export is still writing.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn exporting() -> &'static str {
-    i18n::s("actions-exporting")
-}
-
-/// The status while closing waits for an export of the runs.
-#[cfg(not(target_arch = "wasm32"))]
-fn closing_after_export() -> &'static str {
-    i18n::s("actions-closing-after-export")
-}
-
-/// An export of the runs as Parquet, writing on its thread
-/// ([`App::export_runs`]).
-#[cfg(not(target_arch = "wasm32"))]
-pub struct Exporting {
-    pub(crate) path: PathBuf,
-    pub(crate) thread: std::thread::JoinHandle<spline_airfoil_designer::Result<usize>>,
 }
 
 /// The splines of the selected runs being saved, in the dialog that shows
@@ -1841,87 +1820,6 @@ impl App {
         self.save_text_as(ask, move |path| cad_text(&fit, &airfoil, &choice, path));
     }
 
-    /// File > Export runs as Parquet (desktop): the log's table, a row a
-    /// run and every column, hidden ones too, in the log's order, with
-    /// real types ([`spline_airfoil_designer::runs_parquet`]).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn on_export_runs(&mut self) {
-        if self.refused(Command::ExportRuns) {
-            return;
-        }
-        // Named after the project's file, else as Save project as names it.
-        let base = match (&self.projects.path, &self.projects.airfoils_to_fit()[..]) {
-            (Some(path), _) => stem(path),
-            (None, [only]) => only.outline.file_base().to_string(),
-            (None, _) => String::new(),
-        };
-        let default = format!("{}_runs.parquet", file_stem(&base, "project"));
-        let ask = SaveAs {
-            picker: Picker::ExportRuns,
-            title: i18n::s("actions-dialog-export-runs"),
-            default,
-            filter: ("Parquet", &["parquet"]),
-            also: &[],
-            words: Words::Export,
-        };
-        self.ask_where(ask, |app, path| app.export_runs(&path));
-    }
-
-    /// Writes the runs table to `path` (File > Export runs as Parquet) on a
-    /// thread of its own, from a copy of the project as it is now (its
-    /// lists share their runs): the window goes on meanwhile, and
-    /// [`Self::tick_export`] says how it went. One export at a time.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn export_runs(&mut self, path: &Path) {
-        if self.exporting.is_some() {
-            return self.set_status(exporting());
-        }
-        let Some(mut file) = self.projects.file.clone().filter(|_| self.projects.has_fits()) else {
-            return self.set_status(i18n::s("actions-no-runs-to-export"));
-        };
-        file.runs.retain(|r| !r.is_mix());
-        let (order, path) = (self.explorer.grid.table_order(), path.to_path_buf());
-        self.set_status(tf("actions-exporting-runs", &[("count", count(file.runs.len())), ("path", path.display().to_string().into())]));
-        let to = path.clone();
-        let thread = std::thread::spawn(i18n::carry(move || spline_airfoil_designer::runs_parquet::save(&file, &order, &to)));
-        self.exporting = Some(Exporting { path, thread });
-    }
-
-    /// Takes in a finished export of the runs ([`Self::export_runs`]).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn tick_export(&mut self, ctx: &eframe::egui::Context) {
-        let Some(exporting) = &self.exporting else { return };
-        if !exporting.thread.is_finished() {
-            return ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        }
-        let Exporting { path, thread } = self.exporting.take().unwrap();
-        let closing = std::mem::take(&mut self.close_after_export);
-        match thread.join() {
-            Ok(Ok(rows)) => {
-                self.set_status(tf("actions-exported-runs", &[("count", count(rows)), ("path", path.display().to_string().into())]));
-                // The window waited to close: it is told to close again, as
-                // by its close button. A dialog open then keeps the window,
-                // whose next close asks as any close does (`answer_close`).
-                // Otherwise it closes without a question while nothing that
-                // would be lost changed since the close was accepted; after
-                // a change, unsaved changes are asked about first, as at any
-                // close ([`Self::confirm_close`]).
-                if closing {
-                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
-                }
-                return;
-            }
-            Ok(Err(e)) => self.fail(tf("actions-could-not-export-runs", &[("reason", clause(&e.0).into())])),
-            Err(_) => self.fail(i18n::t("actions-export-runs-crashed")),
-        }
-        self.close_accepted = None;
-        // The window waited to close: it stays, shown, to say why.
-        if closing {
-            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Focus);
-        }
-    }
-
     /// View > Fit report: the report of the shown fit, in the report
     /// column (shown again if it was hidden), or the sheet's Report tab
     /// where the column is folded. Without a fit the report says how to
@@ -1954,18 +1852,13 @@ impl App {
     /// Whether leaving the app now would lose work, for the ways out that
     /// do not ask as the window's close does ([`crate::leaving`]: the
     /// browser's page, Cmd+Q on macOS, the end of a Windows session):
-    /// changes not saved ([`Self::has_unsaved`]), a fit running, on the
-    /// desktop runs being exported, whose file would be left unfinished,
-    /// and in the browser a save of the project it has yet to answer
+    /// changes not saved ([`Self::has_unsaved`]), a fit running, and in the
+    /// browser a save of the project it has yet to answer
     /// ([`SavedLater`]): leaving the page gives it up, and a file the save
     /// picker chose, which the browser emptied when it was chosen, stays
     /// empty. A weight typed and not taken yet counts beside these
     /// ([`Self::weight_typed`]).
     pub fn leaving_loses_work(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.exporting.is_some() {
-            return true;
-        }
         self.fitting() || self.has_unsaved() || self.unsaved_aside() || !self.saved_later.is_empty()
     }
 
@@ -2045,26 +1938,10 @@ impl App {
     /// The window may close: unsaved runs confirmed, a running fit
     /// cancelled. A close accepted on what is left behind as it still is
     /// ([`Self::close_window`]) asks nothing again; after a change since,
-    /// unsaved changes are asked about as at any close. While the runs are
-    /// being exported it waits for
-    /// the file (the export's thread would die with the window): the window
-    /// stays, usable, and is told to close again once the file is written
-    /// ([`Self::tick_export`]), or stays to show the error.
+    /// unsaved changes are asked about as at any close.
     pub fn confirm_close(&mut self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.close_after_export {
-            self.set_status(closing_after_export());
-            return false;
-        }
         let accepted = self.close_accepted.take().is_some_and(|left| left == self.left_behind());
         if !accepted && !self.confirm_leaving(i18n::s("actions-close-cancelled"), vec![], Self::close_if_confirmed) {
-            return false;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.exporting.is_some() {
-            self.close_accepted = Some(self.left_behind());
-            self.close_after_export = true;
-            self.set_status(closing_after_export());
             return false;
         }
         self.leave_fit();
@@ -2092,16 +1969,9 @@ impl App {
     /// Closes the main window, the user having said so (the unsaved-runs
     /// question answered): a running fit is cancelled, and the close that
     /// follows asks nothing again while nothing that would be lost changed
-    /// since ([`Self::left_behind`], [`Self::confirm_close`]). While the
-    /// runs are being exported it waits for the file first, as
-    /// [`Self::confirm_close`] does.
+    /// since ([`Self::left_behind`], [`Self::confirm_close`]).
     pub(crate) fn close_window(&mut self, ctx: &eframe::egui::Context) {
         self.close_accepted = Some(self.left_behind());
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.exporting.is_some() {
-            self.close_after_export = true;
-            return self.set_status(closing_after_export());
-        }
         self.leave_fit();
         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
     }

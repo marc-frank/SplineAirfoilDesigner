@@ -28,7 +28,6 @@ menu-new-project = Ne&w project
 menu-close-project = &Close project
 menu-save-project = &Save project
 menu-save-project-as = Save project &as...
-menu-export-parquet = Export runs as Par&quet...
 menu-exit = E&xit
 
 menu-copy-runs = &Copy selected runs
