@@ -1054,7 +1054,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   keeps. Undo
   takes back the edit and its adjustment as one step, and the note with
   them. Bézier's pairing of the degree and the count is what Bézier
-  means, not an adjustment, and has no note.
+  means, not an adjustment: the one that follows the other, set by the
+  user, has no note. Bézier switched on has one where it replaces the
+  count: "Lowered to 6 for Bézier".
 
 ### Menus (`menu.rs`: `Menu`)
 

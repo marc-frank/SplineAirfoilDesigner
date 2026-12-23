@@ -1017,7 +1017,8 @@ pub fn combinations(axes: &[(Axis, Vec<AxisValue>)]) -> Vec<Vec<(Axis, AxisValue
 /// What the rules changed from `asked` (the user's change of `before`)
 /// to `after`: a note per field, with the change that caused it. Bézier's
 /// pairing of the degree and the count is what Bézier means, not an
-/// adjustment, and gets no note.
+/// adjustment: the one that follows the other, set by the user, gets no
+/// note. Bézier switched on does, where it replaces the count.
 fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'static str, String)> {
     let changed = |a: &IntSweep, b: &IntSweep| a.value.value != b.value.value || a.active != b.active || (a.active && a.end.value != b.end.value);
     let asked_value = |a: &IntSweep, b: &IntSweep| if a.value.value != b.value.value || !a.active { a.value.value } else { a.end.value };
