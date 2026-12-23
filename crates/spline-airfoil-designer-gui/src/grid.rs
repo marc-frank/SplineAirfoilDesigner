@@ -30,7 +30,7 @@ use spline_airfoil_designer::project::AirfoilKey;
 use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::profiles::Outline;
-use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
+use crate::runs::{comparison_text, comparison_words, parse_filter, split_comparisons, term_matches, Attention, Cell, CellRow, Filters, Matcher, Term, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, RulerMark, RulerTick, Tip};
@@ -365,7 +365,7 @@ impl<R: RowKey> Grid<R> {
 
     /// The token of each column filter, by column, of rows whose filtered
     /// columns hold `values`.
-    pub fn column_tokens(&self, values: &BTreeMap<usize, BTreeSet<String>>) -> BTreeMap<usize, String> {
+    pub fn column_tokens(&self, values: &BTreeMap<usize, Held>) -> BTreeMap<usize, String> {
         self.filters.excluded.iter().map(|(c, excluded)| (*c, token_text(self.spec, *c, self.filters.said.get(c), excluded, &values[c]))).collect()
     }
 
@@ -1305,8 +1305,8 @@ impl<R: RowKey> Grid<R> {
         // unchecked, those of runs added since it was set too.
         if let Some(condition) = self.filters.said.get(&popup.column) {
             let terms = parse_filter(condition);
-            let out = values.iter().filter(|v| !terms.iter().all(|t| term_matches(t, &v.cell, &v.text)));
-            popup.excluded.extend(out.map(|v| v.text.clone()));
+            let out = values.iter().filter(|v| !terms.iter().all(|t| v.holds(t)));
+            popup.excluded.extend(out.map(|v| v.key().to_string()));
         }
         popup.values = Some((stamp, self.filters.clone(), Rc::new(values)));
     }
@@ -1396,9 +1396,9 @@ impl<R: RowKey> Grid<R> {
                 ui.add_space(-size::CONTROL_GAP + 1.0);
                 ui.label(RichText::new(i18n::s("runlog-condition-examples")).size(typeface::MICRO).color(p.pencil));
                 let terms: Vec<Term> = parse_filter(&popup.condition);
-                let matches = |v: &Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
+                let matches = |v: &Value| terms.iter().all(|t| v.holds(t));
                 let ruled_out: BTreeSet<String> =
-                    if terms.is_empty() { BTreeSet::new() } else { values.iter().filter(|v| !matches(v)).map(|v| v.text.clone()).collect() };
+                    if terms.is_empty() { BTreeSet::new() } else { values.iter().filter(|v| !matches(v)).map(|v| v.key().to_string()).collect() };
                 // The clear button keeps what the condition showed, then empties it.
                 if cleared {
                     popup.keep(false, &mut said);
@@ -1428,7 +1428,7 @@ impl<R: RowKey> Grid<R> {
                 });
                 let shown_excluded: BTreeSet<String> = popup.excluded.union(&ruled_out).cloned().collect();
                 let all = shown_excluded.is_empty();
-                let none = values.iter().all(|v| shown_excluded.contains(&v.text));
+                let none = values.iter().all(|v| shown_excluded.contains(v.key()));
                 let total: usize = values.iter().map(|v| v.count).sum();
                 let count_at = |ui: &Ui, row: Rect, n: usize| {
                     ui.painter().text(egui::pos2(row.right() - size::CELL_PADDING, row.center().y), egui::Align2::RIGHT_CENTER, grouped(n), FontId::proportional(typeface::BASE), p.pencil);
@@ -1439,7 +1439,7 @@ impl<R: RowKey> Grid<R> {
                 if widgets::tristate_checkbox(&mut cell, p, &mut every, !all && !none, i18n::s("runlog-all-values")).changed() {
                     popup.keep(false, &mut said);
                     if popup.excluded.is_empty() {
-                        popup.excluded = values.iter().map(|v| v.text.clone()).collect();
+                        popup.excluded = values.iter().map(|v| v.key().to_string()).collect();
                     } else {
                         popup.excluded.clear();
                     }
@@ -1456,9 +1456,9 @@ impl<R: RowKey> Grid<R> {
                 let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
                 widgets::scrolled_controls(&mut inside, area, ROW, values.len(), |ui, k| {
                     let v = &values[k];
-                    let mut checked = !shown_excluded.contains(&v.text);
+                    let mut checked = !shown_excluded.contains(v.key());
                     let text = if v.text.is_empty() { i18n::s(self.spec.texts.unused) } else { v.text.as_str() };
-                    let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
+                    let color = if ruled_out.contains(v.key()) { p.pencil } else { p.ink };
                     let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
                     if hover.hovered() {
                         ui.painter().rect_filled(row, 0.0, p.raised);
@@ -1478,9 +1478,9 @@ impl<R: RowKey> Grid<R> {
                     if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
                         popup.keep(false, &mut said);
                         if checked {
-                            popup.excluded.remove(&v.text);
+                            popup.excluded.remove(v.key());
                         } else {
-                            popup.excluded.insert(v.text.clone());
+                            popup.excluded.insert(v.key().to_string());
                         }
                         said = None;
                     }
@@ -1862,7 +1862,11 @@ pub(crate) enum HeadAsked {
 }
 
 /// A row's cells with their texts, shared by the tables made of them.
-pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
+pub(crate) type Cells = Rc<CellRow>;
+
+/// The values rows hold in a column: what the filters know each by
+/// ([`CellRow::key`]), and its text.
+pub(crate) type Held = BTreeMap<String, String>;
 
 /// The columns' widths and their heads' lines.
 pub(crate) struct Widths {
@@ -1881,7 +1885,7 @@ pub(crate) struct Widths {
 /// made anew are another allocation); all go when the font scale changes.
 pub(crate) struct CellMeasures<R> {
     scale: Option<u32>,
-    rows: HashMap<R, (std::rc::Weak<Vec<(Cell, String)>>, Box<[f32]>)>,
+    rows: HashMap<R, (std::rc::Weak<CellRow>, Box<[f32]>)>,
 }
 
 impl<R> Default for CellMeasures<R> {
@@ -1911,40 +1915,21 @@ impl<R> CellMeasures<R> {
     }
 }
 
-/// What the filter matches of a row whose cells are `shown`, in a language
-/// other than English (`english`: the same cells made in English): the
-/// cells as shown, then the English texts that differ from them, so that
-/// a word of the filter ("yes", "free", "lower side") finds a row in
-/// either language. The column filters read the cells by their place,
-/// which the English ones come after, so they keep to the texts shown.
-pub(crate) fn filtered_cells(shown: &Cells, english: Vec<(Cell, String)>) -> Option<Cells> {
-    let mut extra = english.into_iter().zip(shown.iter()).filter(|(e, s)| e.1 != s.1).map(|(e, _)| e).peekable();
-    extra.peek()?;
-    Some(Rc::new(shown.iter().cloned().chain(extra).collect()))
-}
-
-/// [`filtered_cells`] of cells to be made by `make`, none in English.
-pub(crate) fn english_cells(shown: &Cells, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
-    if i18n::active() == i18n::Locale::En {
-        return None;
-    }
-    filtered_cells(shown, i18n::english(make)?)
-}
-
 /// What a column filter's token says: the condition that set it ("Max
 /// deviation > 2e-06"), else the values it keeps or leaves out, two at
 /// most ("Optimizer: VarPro LM", "Knots: not Free"), else how many it
 /// keeps ("Degree: 3 of 5 values").
-pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excluded: &BTreeSet<String>, all: &BTreeSet<String>) -> String {
+pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excluded: &BTreeSet<String>, all: &Held) -> String {
     let name = (spec.label)(column);
     if let Some(condition) = said {
         // Symbols and numbers ("> 2e-06"), in every language.
         let words: Vec<String> = parse_filter(condition).iter().map(comparison_words).collect();
         return format!("{name} {}", words.join(" "));
     }
-    let shown = |v: &String| if v.is_empty() { i18n::t(spec.texts.unused) } else { v.clone() };
-    let kept: Vec<String> = all.iter().filter(|v| !excluded.contains(*v)).map(shown).collect();
-    let out: Vec<String> = excluded.iter().map(shown).collect();
+    let shown = |text: &String| if text.is_empty() { i18n::t(spec.texts.unused) } else { text.clone() };
+    let kept: Vec<String> = all.iter().filter(|(v, _)| !excluded.contains(*v)).map(|(_, text)| shown(text)).collect();
+    // (One no row holds any more, as it was left out.)
+    let out: Vec<String> = excluded.iter().map(|v| shown(all.get(v).unwrap_or(v))).collect();
     let column = ("column", i18n::FluentValue::from(name));
     if kept.is_empty() {
         i18n::tf("runlog-token-none", &[column])
@@ -1994,6 +1979,7 @@ fn tokens_kept(ui: &Ui, tokens: &[Token], room: f32) -> usize {
 /// The open column popup.
 pub(crate) struct ColumnPopup {
     pub column: usize,
+    /// The values left out, as [`crate::runs::Filters::excluded`] names them.
     pub excluded: BTreeSet<String>,
     condition: String,
     /// The head it drops down from (a point: right of a row name in the Columns view).
@@ -2023,7 +2009,7 @@ impl ColumnPopup {
         if terms.is_empty() {
             return;
         }
-        let matches = |v: &&Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
+        let matches = |v: &&Value| terms.iter().all(|t| v.holds(t));
         let values = self.values.iter().flat_map(|(_, _, values)| values.iter());
         *said = match said.take() {
             _ if add => None,
@@ -2032,10 +2018,10 @@ impl ColumnPopup {
         };
         if add {
             values.filter(matches).for_each(|v| {
-                self.excluded.remove(&v.text);
+                self.excluded.remove(v.key());
             });
         } else {
-            self.excluded.extend(values.filter(|v| !matches(v)).map(|v| v.text.clone()));
+            self.excluded.extend(values.filter(|v| !matches(v)).map(|v| v.key().to_string()));
         }
     }
 }
@@ -2044,8 +2030,21 @@ impl ColumnPopup {
 pub(crate) struct Value {
     pub cell: Cell,
     pub text: String,
+    /// Its text in English, where that is another.
+    pub english: Option<String>,
     pub count: usize,
     pub airfoil: Option<AirfoilKey>,
+}
+
+impl Value {
+    /// What the filters know it by, as [`CellRow::key`].
+    pub fn key(&self) -> &str {
+        self.english.as_ref().unwrap_or(&self.text)
+    }
+
+    fn holds(&self, term: &Term) -> bool {
+        term_matches(term, &self.cell, &self.text, self.english.as_deref())
+    }
 }
 
 /// The values of a column of rows offered one after the other: those that
@@ -2063,10 +2062,11 @@ impl<'a> Values<'a> {
     }
 
     /// A row of `airfoil`, which `passes` the other filters or not.
-    pub fn offer(&mut self, cells: &[(Cell, String)], airfoil: AirfoilKey, passes: bool) {
-        let (cell, text) = &cells[self.column];
-        if passes || self.excluded.is_some_and(|e| e.contains(text)) {
-            let value = self.seen.entry(text.clone()).or_insert_with(|| Value { cell: cell.clone(), text: text.clone(), count: 0, airfoil: Some(airfoil) });
+    pub fn offer(&mut self, cells: &CellRow, airfoil: AirfoilKey, passes: bool) {
+        let ((cell, text), key) = (&cells[self.column], cells.key(self.column));
+        if passes || self.excluded.is_some_and(|e| e.contains(key)) {
+            let english = cells.english(self.column).map(String::from);
+            let value = self.seen.entry(key.to_string()).or_insert_with(|| Value { cell: cell.clone(), text: text.clone(), english, count: 0, airfoil: Some(airfoil) });
             value.count += usize::from(passes);
         }
     }

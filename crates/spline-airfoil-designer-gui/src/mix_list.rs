@@ -18,13 +18,13 @@ use spline_airfoil_designer::formatting::decimal_point;
 use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run};
 
 use crate::app::{App, Command};
-use crate::grid::{self, row_popup, Cells, Draw, LaidTable, List, Look, Move, RunInset, Spec, Texts, Values};
+use crate::grid::{self, row_popup, Cells, Draw, Held, LaidTable, List, Look, Move, RunInset, Spec, Texts, Values};
 use crate::i18n;
 use crate::menu::Menu;
 use crate::mix_sheet::HEADS;
 use crate::mix::Shape;
 use crate::profiles::Outline;
-use crate::runs::{Cell, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
+use crate::runs::{Cell, CellRow, Filters, AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::{size, Glyph};
 use crate::widgets;
 
@@ -245,21 +245,21 @@ impl App {
         let numbers: BTreeSet<u32> = stored.iter().map(|m| m.0).collect();
         let mix = &mut self.mix_view;
         mix.cells.retain(|n, _| numbers.contains(&n));
-        // Each mix's cells, and what the filter matches of them.
-        let made = || stored.iter().filter_map(|(n, _)| Some((*n, mix.cells.get(*n)?.both()?)));
-        // Every text of each filtered column, for its token.
-        let mut values: BTreeMap<usize, BTreeSet<String>> = mix.grid.filters.excluded.keys().map(|c| (*c, BTreeSet::new())).collect();
+        let made = || stored.iter().filter_map(|(n, _)| Some((*n, mix.cells.get(*n)?.cells.as_ref()?)));
+        // Every value of each filtered column, for its token.
+        let mut values: BTreeMap<usize, Held> = mix.grid.filters.excluded.keys().map(|c| (*c, Held::new())).collect();
         for (c, all) in &mut values {
-            all.extend(made().map(|(_, (cells, _))| cells[*c].1.clone()));
+            all.extend(made().map(|(_, cells)| (cells.key(*c).to_string(), cells[*c].1.clone())));
         }
         let matcher = mix.grid.matcher(None);
-        let mut rows: Vec<(MixRow, Cells)> = made().filter(|(_, (_, filtered))| matcher.shows(filtered)).map(|(n, (cells, _))| (MixRow::Stored(n), cells.clone())).collect();
+        let mut rows: Vec<(MixRow, Cells)> = made().filter(|(_, cells)| matcher.shows(cells)).map(|(n, cells)| (MixRow::Stored(n), cells.clone())).collect();
         mix.grid.sort_rows(&mut rows, |row| &row.1);
         let shown = rows.len();
         // The draft stays over them: it is what the sheet shows.
         if let Some((name, made)) = &key.draft {
             let run = i18n::t("mixing-draft");
-            rows.insert(0, (MixRow::Draft, Rc::new(cells_of((Cell::Text(run.clone()), run), name, None, &made.join(", ")))));
+            let cells = CellRow::made(|| Some(cells_of((Cell::Text(run.clone()), run.clone()), name, None, &made.join(", ")))).expect("made");
+            rows.insert(0, (MixRow::Draft, Rc::new(cells)));
         }
         let drafted = key.draft.is_some();
         let list = List::new(&MIXES, rows, mix.grid.column_tokens(&values), |row| *row != MixRow::Draft);
@@ -618,8 +618,8 @@ impl App {
             let others = self.mix_view.grid.matcher(Some(column));
             let mut values = Values::of(column, &self.mix_view.grid.filters);
             for kept in self.mix_view.cells.values() {
-                if let Some((cells, filtered)) = kept.both() {
-                    values.offer(cells, kept.source.airfoil, others.matches(filtered));
+                if let Some(cells) = &kept.cells {
+                    values.offer(cells, kept.source.airfoil, others.matches(cells));
                 }
             }
             let values = values.sorted();

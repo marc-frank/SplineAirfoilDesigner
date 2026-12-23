@@ -875,3 +875,91 @@ fn the_cancel_question_counts_the_fits_kept() {
     assert_eq!(question(&h), "1 of 6 runs is fitted. Cancelling stops the rest; the runs fitted so far are kept.");
     finish(&mut h);
 }
+
+/// A value left out in English stays left out in German, and its box in the
+/// column's drop-down is the one that brings its rows back. Review finding
+/// 626.
+#[test]
+fn a_value_left_out_stays_left_out_in_another_language() {
+    let mut h = small_project(1500.0, 950.0);
+    let converged = crate::runs::column_named("Converged").unwrap();
+    let not = h.state().projects.runs().iter().find(|r| !r.result.converged).unwrap().number;
+    let listed = |h: &mut Harness<'static, App>, row: Row| h.state_mut().table().rows.iter().any(|(r, _)| *r == row);
+    let airfoils: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    h.state_mut().explorer.open_airfoils.extend(airfoils);
+    h.state_mut().explorer.grid.filters.excluded.insert(converged, ["no".to_string()].into());
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::RUN_COLUMN, ["Search 1".to_string()].into());
+    for language in [Language::English, Language::German] {
+        h.state_mut().set_language(language);
+        h.state_mut().filters_changed();
+        h.run_steps(3);
+        assert!(!listed(&mut h, Row::Run(not)), "{language:?}");
+    }
+    let token = h.state_mut().table().tokens[&crate::runs::RUN_COLUMN].clone();
+    assert_eq!(token, "Lauf: nicht Suche 1");
+    let search = h.state_mut().column_values(crate::runs::RUN_COLUMN).into_iter().find(|v| v.text == "Suche 1").unwrap();
+    assert_eq!(search.key(), "Search 1");
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == converged).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(converged, head);
+    h.run_steps(3);
+    let toggled = |h: &Harness<'static, App>, name: &str| {
+        use egui_kittest::kittest::NodeT;
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, name).accesskit_node().toggled()
+    };
+    assert_eq!(toggled(&h, "nein"), Some(egui::accesskit::Toggled::False));
+    assert_eq!(toggled(&h, "ja"), Some(egui::accesskit::Toggled::True));
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "nein").click();
+    h.run_steps(3);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(listed(&mut h, Row::Run(not)));
+    assert!(!h.state().explorer.grid.filters.excluded.contains_key(&converged));
+}
+
+/// The report of a run that missed its own tolerance by less than three
+/// figures show: the verdict's deviation reads above the tolerance, and the
+/// line under the title does not say that the fit keeps to it. Its measures
+/// that round to zero have no minus sign, and its junctions' continuity is
+/// named as the log names it. Review findings 622 to 625.
+#[test]
+fn the_report_of_a_narrow_miss_says_so() {
+    let mut h = small_project(1500.0, 950.0);
+    let number = h.state().projects.runs().iter().find(|r| r.options().is_some_and(|o| o.tolerance == Some(1e-9))).unwrap().number;
+    {
+        let projects = &mut h.state_mut().projects;
+        let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+        let run = std::sync::Arc::make_mut(run);
+        run.options_mut().unwrap().tolerance = Some(1e-5);
+        let report = run.result.report.as_mut().unwrap();
+        report.tolerance = Some(1e-5);
+        (report.max_deviation, report.rms_deviation) = (1.004e-5, 1.004e-5);
+        let shape = report.shape.as_mut().unwrap();
+        (shape.max_camber, shape.max_camber_x) = (-4e-7, -1e-5);
+        projects.touch();
+    }
+    h.state_mut().select_run(Row::Run(number));
+    h.run_steps(3);
+    let verdict = h.state().verdict().unwrap();
+    assert_eq!(verdict.short, "Missed 1e-05: 1.004e-05");
+    assert!(verdict.full.contains("1.004e-05"), "{}", verdict.full);
+    let what = h.state_mut().report_what().unwrap();
+    assert!(what.starts_with("A tolerance fit of ") && what.ends_with(" control points, for 1e-05."), "{what}");
+    let shape = h.state_mut().report_facts("Shape").unwrap();
+    assert!(shape.iter().any(|(_, v)| v.starts_with("0.000%")) && !shape.iter().any(|(_, v)| v.contains('-')), "{shape:?}");
+    let curve = h.state_mut().report_facts("Curve").unwrap();
+    let labels: Vec<&str> = curve.iter().map(|(l, _)| l.as_str()).collect();
+    assert!(labels.contains(&"Per junction") && !labels.contains(&"Continuity"), "{labels:?}");
+    // One that keeps to it says that it does.
+    {
+        let projects = &mut h.state_mut().projects;
+        let run = projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == number).unwrap();
+        let report = std::sync::Arc::make_mut(run).result.report.as_mut().unwrap();
+        (report.max_deviation, report.rms_deviation) = (9.996e-6, 9.996e-6);
+        projects.touch();
+    }
+    h.state_mut().select_run(Row::Run(number));
+    h.run_steps(3);
+    assert!(h.state().verdict().unwrap().short.starts_with("Within 1e-05"), "{}", h.state().verdict().unwrap().short);
+    let what = h.state_mut().report_what().unwrap();
+    assert!(!what.contains("control points, for 1e-05."), "{what}");
+}
