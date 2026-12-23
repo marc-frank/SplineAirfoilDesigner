@@ -11306,10 +11306,11 @@ fn every_control_shows_the_keys_as_a_field_does() {
         assert!(border || raised, "the control at {at:?} shows no border of its own with the keys: {shown:?}");
         assert!(shown.iter().all(|(r, ..)| on(*r)), "the control at {at:?} draws beside itself: {shown:?}");
     }
-    // 27 of the controls, and the five parts that are Tab stops of their
+    // 26 of the controls, and the five parts that are Tab stops of their
     // own: the split button's chevron, a number field's two chevrons, a
-    // clearable field's × and a token's ×.
-    assert_eq!(seen.len(), 32, "every control and part is a Tab stop");
+    // clearable field's × and a token's ×. The token without an × does
+    // nothing and is none.
+    assert_eq!(seen.len(), 31, "every control and part is a Tab stop");
 }
 
 /// Only the primary button drags: with the right or the middle one the rule
