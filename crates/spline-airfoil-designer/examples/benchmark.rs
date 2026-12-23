@@ -15,8 +15,7 @@ use spline_airfoil_designer::optimize::{run_optimization, Unmonitored};
 use spline_airfoil_designer::Vec2;
 
 fn airfoil(code: &str, per_side: usize) -> AirfoilData {
-    let points: Vec<Vec2> =
-        Naca4::new(code, true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(per_side, 6);
     AirfoilData::new(points, 2, &format!("NACA{code}.dat"), &format!("NACA{code}"), 6).unwrap()
 }
 

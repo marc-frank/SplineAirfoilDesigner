@@ -79,6 +79,13 @@ impl Naca4 {
         let lower = sigma.iter().skip(1).map(|&s| self.surface(s, false));
         upper.chain(lower).collect()
     }
+
+    /// [`Self::points`] with their coordinates rounded to `decimals`, a tie
+    /// to the even digit.
+    pub fn rounded(&self, n_per_side: usize, decimals: i32) -> Vec<Vec2> {
+        let factor = 10f64.powi(decimals);
+        self.points(n_per_side).iter().map(|p| p.map(|v| (v * factor).round_ties_even() / factor)).collect()
+    }
 }
 
 /// Decimals the coordinates were rounded to (0..=10), or `None`.
@@ -1156,8 +1163,7 @@ mod tests {
 
     #[test]
     fn naca_points_and_tolerance() {
-        let pts: Vec<Vec2> =
-            Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        let pts: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
         assert_eq!(pts.len(), 161);
         assert_eq!(pts[80], Vec2::new(0.0, 0.0));
         assert_eq!(decimal_places(&pts), Some(6));
@@ -1170,10 +1176,9 @@ mod tests {
     /// noise of points that scatter more than their rounding explains.
     #[test]
     fn the_tolerance_says_where_it_comes_from() {
-        let naca = Naca4::new("2412", true).unwrap().points(81);
-        let rounded: Vec<Vec2> = naca.iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        let airfoil = Naca4::new("2412", true).unwrap();
+        let (naca, rounded, coarse) = (airfoil.points(81), airfoil.rounded(81, 6), airfoil.rounded(81, 4));
         assert_eq!(default_tolerance_and_source(&rounded, Some(6)), (1e-6, ToleranceSource::Decimals));
-        let coarse: Vec<Vec2> = naca.iter().map(|p| p.map(|v| (v * 1e4).round_ties_even() / 1e4)).collect();
         assert_eq!(default_tolerance_and_source(&coarse, Some(4)).1, ToleranceSource::Decimals);
         let scaled: Vec<Vec2> = naca.iter().map(|p| p * 50.0).collect();
         assert_eq!(default_tolerance_and_source(&scaled, None).1, ToleranceSource::Size);
@@ -1221,7 +1226,7 @@ mod tests {
     #[test]
     fn a_remainder_that_grows_with_the_spacing_is_no_noise() {
         let naca = |code: &str, per_side: usize| -> Vec<Vec2> {
-            Naca4::new(code, true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect()
+            Naca4::new(code, true).unwrap().rounded(per_side, 6)
         };
         for per_side in [18, 25, 41, 81, 161] {
             let points = naca("4424", per_side);
@@ -1831,7 +1836,7 @@ mod tests {
     #[test]
     fn the_largest_thickness_is_at_the_top_of_the_curve() {
         for n in [41, 61, 81] {
-            let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().points(n).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+            let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().rounded(n, 6);
             let sections = [points[..n].to_vec(), points[n - 1..].to_vec()];
             let fit = crate::fit(&sections, &[15, 15], 5, &crate::FitOptions::default(), &mut crate::Silent).unwrap();
             let curves: Vec<BSpline> = fit.knots.iter().zip(&fit.control_points).map(|(k, c)| BSpline::new(5, k.clone(), c.clone()).unwrap()).collect();

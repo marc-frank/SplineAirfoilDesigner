@@ -1306,8 +1306,8 @@ impl App {
         if self.refused(Command::NewNaca) {
             return;
         }
-        let mut points: Vec<_> = match Naca4::new(code, closed) {
-            Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
+        let mut points = match Naca4::new(code, closed) {
+            Ok(naca) => naca.rounded(per_side, 6),
             Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", i18n::clause(&spline_airfoil_designer::said::library(&e)).into())])),
         };
         points.dedup();

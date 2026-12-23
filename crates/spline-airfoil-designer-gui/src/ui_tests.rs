@@ -3154,7 +3154,7 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
 fn curvature_looks_the_same_whichever_way_the_points_run() {
     use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
     use spline_airfoil_designer::Vec2;
-    let points: Vec<Vec2> = Naca4::new("6412", true).unwrap().points(41).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let points: Vec<Vec2> = Naca4::new("6412", true).unwrap().rounded(41, 6);
     let n = points.len();
     // The readout's value of the quantity at data point `i`, pinned.
     let readout = |h: &mut Harness<'static, App>, i: usize| {
@@ -6893,7 +6893,7 @@ fn a_project_holds_several_airfoils() {
 /// inserted on the axis between the two points beside the nose.
 fn naca0012_without_nose(h: &mut Harness<'static, App>) {
     use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
-    let mut points: Vec<spline_airfoil_designer::Vec2> = Naca4::new("0012", true).unwrap().points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let mut points: Vec<spline_airfoil_designer::Vec2> = Naca4::new("0012", true).unwrap().rounded(81, 6);
     points.remove(80);
     assert!(h.state_mut().set_airfoil(outline(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6), "", Loading::plain(Origin::Created)));
     h.state_mut().settings.sections.value.set(2);
@@ -13010,7 +13010,7 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
 fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zooms() {
     use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
     use spline_airfoil_designer::Vec2;
-    let points: Vec<Vec2> = Naca4::new("4424", true).unwrap().points(81).into_iter().rev().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let points: Vec<Vec2> = Naca4::new("4424", true).unwrap().rounded(81, 6).into_iter().rev().collect();
     let mut h = harness_of(1500.0, 950.0);
     assert!(h.state_mut().set_airfoil(outline(points.clone(), "naca4424_cw", "NACA 4424", 6), "", Loading::plain(Origin::Created)));
     h.run_steps(3);

@@ -168,8 +168,7 @@ mod tests {
     /// (its ridge 1e-12 included), the junction's constraint rows with
     /// their values, and the right-hand side.
     fn nose_g3(n: usize, smoothing: f64) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
-        let points: Vec<Vec2> =
-            Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
         let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
         let knots: Vec<Vec<f64>> = sections.iter().map(|_| open_uniform_knots(5, n).unwrap()).collect();
         let junctions = vec![Junction::new(3, true).unwrap()];
@@ -249,8 +248,7 @@ mod tests {
     /// a fairing: the control points that no point reaches have zero rows
     /// and columns in `A`, so the system is singular.
     fn degree_one(per_side: usize, cuts: &[usize], n: usize, fixed: bool, shift: Vec2, reversed: bool) -> [DMatrix<f64>; 4] {
-        let mut points: Vec<Vec2> =
-            Naca4::new("2412", true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6) + shift).collect();
+        let mut points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(per_side, 6).iter().map(|p| p + shift).collect();
         if reversed {
             points.reverse();
         }

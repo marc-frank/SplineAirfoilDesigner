@@ -501,8 +501,7 @@ mod tests {
     /// NACA 2412 with 81 points a side rounded to six decimals, in two
     /// sections at the nose.
     fn naca2412_rounded() -> Vec<Vec<Vec2>> {
-        let round = |p: Vec2| Vec2::new((p.x * 1e6).round() / 1e6, (p.y * 1e6).round() / 1e6);
-        let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81).into_iter().map(round).collect();
+        let points = Naca4::new("2412", true).unwrap().rounded(81, 6);
         vec![points[..81].to_vec(), points[80..].to_vec()]
     }
 
