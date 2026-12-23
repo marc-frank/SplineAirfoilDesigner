@@ -1690,27 +1690,29 @@ fn tokens(src: &str) -> Vec<(Tok, usize)> {
     out
 }
 
-/// The tokens without the items under `#[cfg(test)]`.
+/// The tokens without the items under `#[cfg(test)]` or
+/// `#[cfg(all(test, ...))]`.
 fn without_tests(toks: Vec<(Tok, usize)>) -> Vec<(Tok, usize)> {
     let is = |t: &Tok, p: char| *t == Tok::Punct(p);
     let mut out = Vec::new();
     let mut i = 0;
     while i < toks.len() {
-        let attr = ["#", "[", "cfg", "(", "test", ")", "]"];
-        let matches = attr.iter().enumerate().all(|(k, a)| {
-            toks.get(i + k).is_some_and(|(t, _)| match t {
-                Tok::Punct(p) => a.len() == 1 && a.starts_with(*p),
-                Tok::Ident(w) => w == a,
-                Tok::Str(_) => false,
+        let begins = |attr: &[&str]| {
+            attr.iter().enumerate().all(|(k, a)| {
+                toks.get(i + k).is_some_and(|(t, _)| match t {
+                    Tok::Punct(p) => a.len() == 1 && a.starts_with(*p),
+                    Tok::Ident(w) => w == a,
+                    Tok::Str(_) => false,
+                })
             })
-        });
-        if !matches {
+        };
+        if !begins(&["#", "[", "cfg", "(", "test", ")"]) && !begins(&["#", "[", "cfg", "(", "all", "(", "test", ","]) {
             out.push(toks[i].clone());
             i += 1;
             continue;
         }
         // Skip the item: to its `;` or `,`, or past its block.
-        i += attr.len();
+        i += toks[i..].iter().position(|(t, _)| is(t, ']')).unwrap_or(0) + 1;
         let mut depth = 0i32;
         while i < toks.len() {
             let t = &toks[i].0;
@@ -1909,6 +1911,27 @@ fn ui_calls_take_no_english_literals() {
     assert!(leaks.is_empty(), "{} literals bypass the catalog (listed above)", leaks.len());
 }
 
+/// Every message is named in code that is not a test, or in another
+/// message: one that only a test asks for is translated for nobody. Review
+/// finding 536.
+#[test]
+fn every_message_is_named_outside_the_tests() {
+    use spline_airfoil_designer::i18n::{message_ids, rust_sources, CORE_FILES};
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut named = HashSet::new();
+    for dir in ["spline-airfoil-designer-gui/src", "spline-airfoil-designer/src", "spline-airfoil-designer-worker/src"] {
+        for (path, src) in rust_sources(&crates.join(dir)) {
+            if !["tests.rs", "test_support.rs", "language_sweep.rs"].iter().any(|test| path.ends_with(test)) {
+                named.extend(without_tests(tokens(&src)).into_iter().filter_map(|(t, _)| if let Tok::Str(text) = t { Some(text) } else { None }));
+            }
+        }
+    }
+    let files: Vec<_> = i18n::GUI_FILES.iter().chain(CORE_FILES).collect();
+    let in_message = |id: &str| files.iter().any(|f| f.en.contains(&format!("{{ {id} }}")));
+    let unnamed: Vec<String> = files.iter().flat_map(|f| message_ids(f.en)).filter(|id| !named.contains(id) && !in_message(id)).collect();
+    assert!(unnamed.is_empty(), "messages that only tests name, if any: {unnamed:?}");
+}
+
 #[test]
 fn the_source_reader_finds_literals_in_calls() {
     let src = r##"
@@ -1930,6 +1953,8 @@ fn the_source_reader_finds_literals_in_calls() {
         mod tests {
             fn t() { ui.label("Test words"); }
         }
+        #[cfg(all(test, windows))]
+        fn on_windows() { ui.label("Windows test words"); }
     "##;
     let found: Vec<String> = literal_leaks(src).into_iter().map(|(l, _, _)| l).collect();
     assert_eq!(found, ["A sentence of a dialog", "Glued words", "Painted words", "Plain English", "Raw \"words\"", "Saved {} files"]);
