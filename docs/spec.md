@@ -956,7 +956,7 @@ Two process-global integers. `reset_iteration_tracking()` sets both to 0 (no `re
 | `section_interior_knots` | per section, number of distinct values in `knots(i)[p+1 : -p-1]` |
 | `degree` | `p` |
 | `tolerance` | argument |
-| `precision_floor` | `0.5·sqrt(2)·10^-precision`, or `None` without precision |
+| `precision_floor` | `0.5·sqrt(2)·10^-precision`, or `None` without precision [Rust: at least `0.5·sqrt(2)·eps` chords (`precision_floor_in_chords`): data of 19 decimals is rounded to the numbers that hold it] |
 | `curvature_extrema`, `roughness`, `max_curvature_slope`, `max_curvature` | 12.2, only when `p >= 2` |
 | `inflections` `[Rust]` | when `p >= 2`: the number of places along the chain where the signed curvature changes sign (`diagnostics::curvature_inflections`, the inflections the Curvature points toggle marks, 19.14.1; a curvature that is no number has no sign, so a diverged curve has none) |
 | `junctions` | when `p >= 2`: list of `{gap, tangent_angle_deg (degrees), curvature_jump, curvature_slope_jump}` [Rust: and `size`, `{curvature, curvature_slope}`: the larger of the two sides' absolute curvature and slope of the curvature at the junction (`analysis::junction_sizes`), what the caution judges a jump against (19.15.4); taken with the rest, so a stored report has it and the caution, in the report and in the log (19.17.1), needs no curve] |

@@ -627,17 +627,15 @@ pub fn jump_text(v: f64, spec: &str) -> String {
 
 /// The precision floor of data of `precision` decimals, in chords of
 /// `chord` (the outline's, in the units of its points): what
-/// [`Report::echo`] gives a report.
+/// [`Report::echo`] gives a report. Of decimals finer than a number of the
+/// chord's size holds, the rounding of the number itself.
 pub fn precision_floor_in_chords(precision: i32, chord: f64) -> f64 {
-    if chord == 1.0 {
-        rounding_of_decimals(precision)
-    } else {
-        rounding_of_decimals(precision) / chord
-    }
+    let floor = if chord == 1.0 { rounding_of_decimals(precision) } else { rounding_of_decimals(precision) / chord };
+    floor.max(0.5 * 2f64.sqrt() * f64::EPSILON)
 }
 
 /// The largest error the rounding of points to `precision` decimals alone
-/// causes (a report's precision floor, "Rounding of the data"): half the
+/// causes (a report's precision floor, "Data rounding"): half the
 /// last decimal in x and in y. A project file may give any decimals; of
 /// the least, the floor is as infinite as 10 to the power of its negation,
 /// which overflows.
@@ -1288,5 +1286,16 @@ mod tests {
         for (x, y) in reversed.section_max_deviation.iter().rev().zip(&r.section_max_deviation) {
             assert!((x - y).abs() < 1e-15, "{:?} {:?}", reversed.section_max_deviation, r.section_max_deviation);
         }
+    }
+
+    /// Data of more decimals than a number holds is rounded to the number:
+    /// its floor is the number's own, not one of the decimals. Review
+    /// finding 594.
+    #[test]
+    fn the_precision_floor_is_no_finer_than_a_number() {
+        assert_eq!(precision_floor_in_chords(6, 1.0), rounding_of_decimals(6));
+        assert!((precision_floor_in_chords(3, 100.0) - 0.5e-5 * 2f64.sqrt()).abs() < 1e-18);
+        let least = 0.5 * 2f64.sqrt() * f64::EPSILON;
+        assert_eq!((precision_floor_in_chords(19, 1.0), precision_floor_in_chords(19, 100.0)), (least, least));
     }
 }

@@ -225,7 +225,7 @@ pub struct TraceFacts {
     /// does.
     pub live: bool,
     pub corridor: Corridor,
-    /// The data's rounding (the report's "Rounding error of the data").
+    /// The data's rounding (the report's "Data rounding").
     pub rounding: Option<f64>,
     /// Each junction's chip, in chain order: the profile's.
     pub junctions: Vec<crate::plots::JunctionChip>,
@@ -1715,7 +1715,7 @@ impl Trace {
         }
         let mut items: Vec<(String, Swatch)> = vec![];
         if let Some(r) = facts.rounding.filter(|r| r.is_finite() && *r > 0.0) {
-            items.push((crate::i18n::tf("plots-trace-legend-rounding", &[("rounding", number(r, ".1e").into())]), Swatch::Rounding));
+            items.push((crate::i18n::tf("plots-trace-legend-rounding", &[("rounding", number(r, ".2e").into())]), Swatch::Rounding));
         }
         match facts.corridor {
             Corridor::Max(t) => items.push((crate::i18n::tf("plots-trace-legend-tolerance", &[("tolerance", number(t, ".3g").into())]), Swatch::Phantom)),

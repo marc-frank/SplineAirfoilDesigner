@@ -257,8 +257,8 @@ plots-verdict-max = Max deviation { $deviation }
 plots-verdict-max-full =
     { $case ->
         [at] Max deviation { $deviation } { $place }.
-        [rounded] Max deviation { $deviation }; the points are rounded to { $rounding }.
-        [at-rounded] Max deviation { $deviation } { $place }; the points are rounded to { $rounding }.
+        [rounded] Max deviation { $deviation }; rounding alone moves the points by up to { $rounding }.
+        [at-rounded] Max deviation { $deviation } { $place }; rounding alone moves the points by up to { $rounding }.
        *[plain] Max deviation { $deviation }.
     }
 
@@ -311,7 +311,7 @@ plots-fact-tolerance = Tolerance
 plots-fact-rms-tolerance = RMS tolerance
 plots-tolerance-met = { $tolerance }, met
 plots-tolerance-not-met = { $tolerance }, not met
-plots-fact-rounding = Rounding of the data
+plots-fact-rounding = Data rounding
 plots-fact-runs-back = Runs back
 plots-runs-back-after = after the point { $place }
 plots-caution-runs-back = Between two neighbouring points the curve runs back on itself, by { $distance } of the chord, which the deviation at the points does not show. Fewer control points or more smoothing keep it on the course of its points.

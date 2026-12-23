@@ -4414,7 +4414,9 @@ fn a_stored_mix_says_nothing_of_a_solver() {
     let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().explorer.open_airfoils.insert(key);
-    // Closed, so that the Solver group's chart is in view.
+    // Tall and with Deviation closed, so that the Solver group's chart is
+    // in view.
+    h.set_size(egui::vec2(1500.0, 1100.0));
     h.state_mut().store.set_bool("report/open/Deviation", false);
     // The report and the info: of a fit, then of the mix.
     for (run, solved) in [(fit, true), (number, false)] {

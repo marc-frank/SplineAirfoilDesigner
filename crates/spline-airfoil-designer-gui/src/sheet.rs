@@ -701,7 +701,7 @@ impl App {
         };
         let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, has_runs: self.has_runs(), ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
-        facts.rounding = self.stored_outline().map(|o| o.chord_frame().per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(o.precision)));
+        facts.rounding = self.stored_outline().map(|o| spline_airfoil_designer::analysis::precision_floor_in_chords(o.precision, o.chord_frame().length));
         match state {
             State::Fitting => {
                 if let Some(running) = &self.running {

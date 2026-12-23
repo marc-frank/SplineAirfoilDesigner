@@ -1289,7 +1289,7 @@ impl App {
             deviation.push(Fact { alert: !met && missed, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
-            let value = tf("plots-rounding-decimals", &[("rounding", number(floor, ".3e").into()), ("decimals", self.file_decimals().into())]);
+            let value = tf("plots-rounding-decimals", &[("rounding", number(floor, ".2e").into()), ("decimals", self.file_decimals().into())]);
             // A tolerance below it asks the curve to follow the rounding.
             let below = tolerance.map(|(tol, _)| tol).filter(|tol| *tol < floor);
             deviation.push(Fact {

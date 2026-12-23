@@ -334,7 +334,7 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   largest-deviation tolerance; dotted at an RMS target with a thin line
   at the fit's RMS; none for a fixed count. The data's rounding is a 45°
   hatch every 4 in grid. Its legend stands at the right of the title line
-  ("Tolerance 2e-05", "Data rounding 3.5e-07", each after its swatch).
+  ("Tolerance 2e-05", "Data rounding 3.54e-07", each after its swatch).
   The title's tooltip says what the channel shows ("Deviation of each
   data point from the curve, along the outline: up for a point outside
   the curve, down for one inside."), and names any legend entry the title
