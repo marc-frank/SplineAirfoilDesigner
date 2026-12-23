@@ -1343,7 +1343,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   open until a click elsewhere or Esc. Edit > Align has the same in one
   submenu: the three choices under "All 12,407 airfoils" and, after a
   rule, under "Selected: 3 airfoils", the headings in pencil
-  (`Menu::heading`), the choice all of a group have checked.
+  (`Menu::heading`), `disabled` with its choices where nothing is
+  selected, the choice all of a group have checked.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band.
   While a row's menu is open that row has the hover fill, not the one

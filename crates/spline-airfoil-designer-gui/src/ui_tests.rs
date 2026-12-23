@@ -15278,6 +15278,11 @@ fn align_is_in_the_edit_and_row_menus() {
     key(&mut h, egui::Key::A, egui::Modifiers::NONE);
     h.run_steps(4);
     shot(&mut h, "align_edit_menu_unselected");
+    // Its heading is dimmed with its choices, the other in pencil. Review
+    // finding 379.
+    let p = h.state().palette.clone();
+    let colours = |text: &str| painted_text_colors(&h).into_iter().filter(|t| t.0 == text).map(|t| t.1).collect::<Vec<_>>();
+    assert_eq!((colours("All 3 airfoils"), colours("Selected")), (vec![p.pencil], vec![p.disabled]));
     key(&mut h, egui::Key::U, egui::Modifiers::NONE);
     h.run_steps(3);
     assert_eq!(aligned(&h), [Some(AlignTo::Data), None, Some(AlignTo::Data)]);
