@@ -1187,7 +1187,7 @@ impl App {
     /// The empty window's invitation, centred on the sheet: "Start with an
     /// airfoil", the three ways to start with their keys, the drop line and
     /// up to five recent files, which the keys 1 to 5 open while no field
-    /// has the keys.
+    /// has the keys and no menu is open ([`Self::window_key`]).
     fn invitation(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         let mut recent: Vec<String> = self.store.recent_files().into_iter().take(RECENT_SHOWN).collect();
@@ -1249,7 +1249,7 @@ impl App {
             }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             let response = response.on_hover_text(shown).on_hover_cursor(egui::CursorIcon::PointingHand);
-            let pressed = free && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, keys[k]));
+            let pressed = free && self.window_key(ui.ctx(), egui::Modifiers::NONE, keys[k]);
             if response.clicked() || pressed {
                 self.open_path(std::path::Path::new(file));
                 return;

@@ -706,3 +706,25 @@ fn a_duration_changed_leaves_the_other_stored_as_it_was() {
     h.state_mut().set_motion(crate::app::DEFAULT_SCROLL_MS, crate::app::DEFAULT_ZOOM_MS);
     assert_eq!(stored(&h), (crate::app::DEFAULT_SCROLL_MS as i64, crate::app::DEFAULT_ZOOM_MS as i64));
 }
+
+/// The digits of the start page's recent files are the window's: with a
+/// menu open they open none behind it, nor with Alt. Review finding 839.
+#[test]
+fn a_digit_with_a_menu_open_opens_no_recent_file() {
+    let mut h = harness();
+    h.state_mut().store.set_recent_files(&["Z:/no/such/one.dat".to_string()]);
+    h.run_steps(3);
+    let status = h.state().status.clone();
+    h.get_by_label("File").click();
+    h.run_steps(3);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the File menu");
+    press(&mut h, egui::Key::Num1, NONE);
+    assert_eq!(h.state().status, status, "with the menu open");
+    key(&mut h, egui::Key::Escape, NONE);
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    alt(&mut h, egui::Key::Num1);
+    assert_eq!(h.state().status, status, "with Alt");
+    press(&mut h, egui::Key::Num1, NONE);
+    assert_ne!(h.state().status, status, "alone it opens the file");
+}
