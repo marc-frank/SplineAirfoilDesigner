@@ -2119,6 +2119,18 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, name: &str, text: &str, width: f3
     response.tip(tooltip)
 }
 
+/// Scrolls the scroll area whose content `ui` lays out by the keys pressed
+/// of `keys`, each with how far down it moves the content; a press is used
+/// up, and moves egui's focus nowhere.
+pub fn scroll_by_keys(ui: &Ui, keys: impl IntoIterator<Item = (egui::Key, f32)>) {
+    for (key, by) in keys {
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            ui.scroll_with_delta_animation(Vec2::new(0.0, by), egui::style::ScrollAnimation::none());
+        }
+    }
+}
+
 /// A size grip with its bottom right at `corner`: a triangle of dots that
 /// resizes the window when dragged.
 pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {

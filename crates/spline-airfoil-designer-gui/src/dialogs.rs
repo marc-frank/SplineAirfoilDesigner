@@ -1286,11 +1286,7 @@ fn scrolled(ui: &mut Ui, frame: egui::Frame, below: f32, most: f32, at_top: bool
             add(ui);
             let (page, all) = (height - size::ROW_HEIGHT, ui.min_rect().height());
             let keys = [(egui::Key::PageUp, ours, page), (egui::Key::PageDown, ours, -page), (egui::Key::Home, ends, all), (egui::Key::End, ends, -all)];
-            for (key, takes, by) in keys {
-                if takes && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
-                    ui.scroll_with_delta_animation(egui::vec2(0.0, by), egui::style::ScrollAnimation::none());
-                }
-            }
+            widgets::scroll_by_keys(ui, keys.into_iter().filter(|(_, takes, _)| *takes).map(|(key, _, by)| (key, by)));
         })
     });
 }
