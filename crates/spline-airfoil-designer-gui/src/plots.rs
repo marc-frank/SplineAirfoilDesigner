@@ -462,20 +462,8 @@ fn axis_ticks(
         TickSource::Auto { whole } => {
             let levels = axes::tick_values(range.0, range.1, length as f64, log);
             let levels = if whole && !log { axes::whole_number_levels(levels, range.0, range.1) } else { levels };
-            // A log axis labels the powers of ten alone where one of them
-            // has room for its label; else the values between them too.
-            let label = |v: f64| axes::tick_strings(&[v], None, true, true, true).concat();
-            let decade = log && levels.iter().flat_map(|l| &l.values).any(|&v| (v - v.round()).abs() < 1e-9 && fits(to_screen(v), measure(&label(v))));
-            // One style of label on a log axis: powers of ten for all where
-            // any needs one.
-            let powers = log && axes::log_in_powers(levels.iter().flat_map(|l| &l.values), decade);
-            levels
-                .into_iter()
-                .map(|l| {
-                    let strings = axes::tick_strings(&l.values, l.spacing, log, decade, powers);
-                    (l.values, strings)
-                })
-                .collect()
+            let strings = if log { axes::log_labels(&levels, |v, label| fits(to_screen(v), measure(label))) } else { axes::linear_labels(&levels) };
+            levels.into_iter().map(|l| l.values).zip(strings).collect()
         }
     };
     let (a, b) = (to_screen(range.0), to_screen(range.1));
@@ -995,10 +983,10 @@ fn profile_ticks(range: (f64, f64), length: f32, to_screen: impl Fn(f64) -> f32,
             }
             // Whole multiples of the step: zero is exactly zero.
             let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
-            let values: Vec<f64> = (first..=last).map(|k| k as f64 * step).collect();
-            let labels = axes::tick_strings(&values, Some(step), false, false, false);
+            let level = axes::Level { spacing: Some(step), values: (first..=last).map(|k| k as f64 * step).collect() };
+            let labels = axes::linear_labels(std::slice::from_ref(&level)).concat();
             if labels.iter().all(|l| measure(l) + size::LABEL_GAP <= room) {
-                return AxisTicks { levels: vec![values.iter().zip(labels).map(|(&v, l)| (to_screen(v), Some(l))).collect()] };
+                return AxisTicks { levels: vec![level.values.iter().zip(labels).map(|(&v, l)| (to_screen(v), Some(l))).collect()] };
             }
         }
         decade *= 10.0;
@@ -3568,9 +3556,9 @@ mod tests {
         }
     }
 
-    /// A log axis labels its powers of ten alone where one has room for its
-    /// label. One in view whose label has none leaves the values between
-    /// the powers theirs, so the axis is not without a number.
+    /// A power of ten in view whose label has no room leaves the values
+    /// between the powers theirs, all of them, so the axis is not without a
+    /// number; with room it stands beside its 2 and 5.
     #[test]
     fn a_log_axis_has_a_number_where_no_power_has_room() {
         let labels = |room: Rangef| -> Vec<String> {
@@ -3580,8 +3568,44 @@ mod tests {
             let ticks = axis_ticks((lo, hi), 100.0, true, TickSource::Auto { whole: false }, to_screen, |_| 10.0, room);
             ticks.levels.into_iter().flatten().filter(|(at, _)| fits_along(room, *at, 10.0)).filter_map(|(_, text)| text).collect()
         };
-        assert_eq!(labels(Rangef::new(-10.0, 110.0)), ["0.0001"]);
-        assert_eq!(labels(Rangef::new(0.0, 100.0)), ["0.0002", "0.0003", "0.0004", "0.0005"]);
+        assert_eq!(labels(Rangef::new(-10.0, 110.0)), ["0.0001", "0.0002", "0.0005"]);
+        assert_eq!(labels(Rangef::new(0.0, 100.0)), ["0.0002", "0.0005", "0.0003", "0.0004"]);
+    }
+
+    /// A log axis over less than two decades has a line at its power of ten
+    /// alone, and numbers at the 2 and the 5 beside it; with two powers of
+    /// ten labelled the numbers are those (review finding 280).
+    #[test]
+    fn a_log_axis_of_one_decade_is_read_by_its_2_and_5() {
+        let ticks = |lo: f64, hi: f64| {
+            let to_screen = move |v: f64| (200.0 * (v - lo) / (hi - lo)) as f32;
+            axis_ticks((lo, hi), 200.0, true, TickSource::Auto { whole: false }, to_screen, |_| 10.0, Rangef::new(0.0, 200.0))
+        };
+        let labels = |ticks: &AxisTicks| -> Vec<Vec<String>> { ticks.levels.iter().map(|l| l.iter().filter_map(|(_, text)| text.clone()).collect()).collect() };
+        // One power of ten in view, from 2.5e-4 to 6.3e-3.
+        let one = ticks(-3.6, -2.2);
+        assert_eq!(one.levels[0].len(), 1, "one line of the grid");
+        assert_eq!(labels(&one), [vec!["0.001"], vec!["0.0005", "0.002", "0.005"], vec![]]);
+        // Two of them.
+        let two = ticks(-3.6, -1.4);
+        assert_eq!(two.levels[0].len(), 2);
+        assert_eq!(labels(&two).concat(), ["0.001", "0.01"]);
+        // None: every multiple in view, as before.
+        assert_eq!(labels(&ticks(-3.8, -3.2)), [["0.0002", "0.0003", "0.0004", "0.0005", "0.0006"]]);
+    }
+
+    /// The labels of a linear axis are written one way, with the digits that
+    /// tell neighbours apart, wherever the axis is zoomed to (review finding
+    /// 295).
+    #[test]
+    fn the_labels_of_a_zoomed_axis_are_written_one_way() {
+        let labels = |lo: f64, hi: f64| -> Vec<String> {
+            let ticks = profile_ticks((lo, hi), 400.0, |v| (400.0 * (v - lo) / (hi - lo)) as f32, |text| 6.0 * text.len() as f32);
+            ticks.levels.into_iter().flatten().filter_map(|(_, text)| text).collect()
+        };
+        assert_eq!(labels(-0.00012, 0.00012), ["-0.00010", "-0.00005", "0", "0.00005", "0.00010"]);
+        assert_eq!(labels(11999.99, 12000.21), ["12000.00", "12000.05", "12000.10", "12000.15", "12000.20"]);
+        assert_eq!(labels(-0.01, 0.42), ["0", "0.1", "0.2", "0.3", "0.4"]);
     }
 
     /// The zoom readout and the profile's key read in the active
