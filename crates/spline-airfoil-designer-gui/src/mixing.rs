@@ -801,8 +801,10 @@ impl App {
     }
 
     /// The current mix: its fit, the sources as they lie, the facts.
-    /// Computed again only when its runs or weights change. None without
-    /// an airfoil to mix; the error where the fits do not mix.
+    /// Computed again only when the curves mixed or their weights change:
+    /// after another change of the project it is the same mix (its key and
+    /// all), of the runs as the project holds them now. None without an
+    /// airfoil to mix; the error where the fits do not mix.
     pub fn current_mix(&mut self) -> Option<Result<&Mix, &str>> {
         let mixed = self.mix_weights();
         if mixed.is_empty() {
@@ -812,32 +814,35 @@ impl App {
         let stamp = self.projects.stamp;
         let from: Vec<(u32, u64)> = mixed.iter().map(|&(_, n, w, _)| (n, w.to_bits())).collect();
         if self.mix.live.as_ref().is_none_or(|l| l.stamp != stamp || l.from != from) {
-            let _s = crate::perf::span("mix");
             let runs: Vec<Arc<Run>> = mixed.iter().filter_map(|&(_, n, _, _)| self.projects.run_arc(n).cloned()).collect();
             let off_chord = match self.projects.file.as_ref() {
                 Some(file) => runs.iter().map(|r| off_unit_chord(file, r)).collect(),
                 None => vec![],
             };
-            let mix = if runs.len() != mixed.len() {
-                Err(String::new())
-            } else {
-                // The sources' curves are kept while the same curves are
-                // mixed in the same places: a run fitted again under its
-                // number, or aligned, is another.
-                let same = |m: &Mix| m.runs.len() == runs.len() && m.runs.iter().zip(&runs).all(|(a, b)| Arc::ptr_eq(a, b) || same_curve(a, b));
-                let kept = self.mix.live.take().and_then(|l| l.mix.ok()).filter(same).map(|m| (m.sources, m.sources_key));
-                let (sources, sources_key) = match kept {
-                    Some(kept) => kept,
-                    None => (runs.iter().map(|r| core::as_it_lies(r)).collect::<Vec<_>>(), next_sources_key()),
-                };
-                let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
-                let keeps = runs.iter().map(|r| core::keeps_continuity(r)).collect();
-                core::mix_chains(&sources, &weights).map(|fit| {
-                    let curves = fit.curves();
-                    let facts = Facts::of(&curves);
-                    Mix { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, key: next_sources_key() }
-                })
-                .map_err(|e| e.to_string())
+            let keeps = runs.iter().map(|r| core::keeps_continuity(r)).collect();
+            // The mix as last computed, while the same curves are mixed in
+            // the same places: a run fitted again under its number, or
+            // aligned, is another.
+            let same = |m: &Mix| m.runs.len() == runs.len() && m.runs.iter().zip(&runs).all(|(a, b)| Arc::ptr_eq(a, b) || same_curve(a, b));
+            let kept = self.mix.live.take().and_then(|l| Some((l.from, l.mix.ok().filter(same)?)));
+            let mix = match kept {
+                _ if runs.len() != mixed.len() => Err(String::new()),
+                Some((was, m)) if was.iter().map(|f| f.1).eq(from.iter().map(|f| f.1)) => Ok(Mix { runs, off_chord, keeps, ..m }),
+                kept => {
+                    let _s = crate::perf::span("mix");
+                    // With other weights its sources stay.
+                    let (sources, sources_key) = match kept {
+                        Some((_, m)) => (m.sources, m.sources_key),
+                        None => (runs.iter().map(|r| core::as_it_lies(r)).collect::<Vec<_>>(), next_sources_key()),
+                    };
+                    let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
+                    core::mix_chains(&sources, &weights).map(|fit| {
+                        let curves = fit.curves();
+                        let facts = Facts::of(&curves);
+                        Mix { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, key: next_sources_key() }
+                    })
+                    .map_err(|e| e.to_string())
+                }
             };
             self.mix.live = Some(Live { stamp, from, mix });
         }

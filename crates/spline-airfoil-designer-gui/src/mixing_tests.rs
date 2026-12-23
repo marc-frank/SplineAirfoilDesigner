@@ -5537,3 +5537,39 @@ fn a_locked_spoke_is_lit_and_a_handle_s_tip_is_beside_it() {
     assert_eq!(described("naca2412").as_deref(), Some("Locked: unlock its weight to move it"));
     assert!(described("naca0012").is_some_and(|d| !d.contains("Locked")));
 }
+
+/// The mix is made again only when a fit mixed or a weight changes: another
+/// change of the project (a fit added, a name) leaves it as it is, drawn as
+/// it was, with the runs as the project holds them now (review finding 434).
+#[test]
+fn a_change_of_the_project_elsewhere_makes_no_mix_again() {
+    let mut h = three_mixed();
+    h.run_steps(3);
+    let keys = |h: &mut Harness<'static, App>| {
+        h.run_steps(2);
+        let mix = h.state_mut().current_mix().unwrap().unwrap();
+        (mix.key, mix.sources_key)
+    };
+    let before = keys(&mut h);
+    h.state_mut().projects.changed();
+    assert_eq!(keys(&mut h), before, "nothing it mixes changed");
+    // A fit mixed that has the same curve, but is another run of the project.
+    let source = h.state().mix_active()[0].1;
+    let edit = |h: &mut Harness<'static, App>, change: &dyn Fn(&mut spline_airfoil_designer::project::Run)| {
+        let app = h.state_mut();
+        let run = app.projects.file.as_mut().unwrap().runs.iter_mut().find(|r| r.number == source).unwrap();
+        change(std::sync::Arc::make_mut(run));
+        app.projects.changed();
+    };
+    edit(&mut h, &|run| run.timestamp = "2026-12-23T10:00:00+01:00".into());
+    assert_eq!(keys(&mut h), before, "the same curve");
+    assert_eq!(h.state_mut().current_mix().unwrap().unwrap().runs[0].timestamp, "2026-12-23T10:00:00+01:00");
+    // Another weight: the same sources, another mix.
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    let weighed = keys(&mut h);
+    assert!(weighed.0 != before.0 && weighed.1 == before.1, "{before:?} to {weighed:?}");
+    // Another curve under the same number: other sources, too.
+    edit(&mut h, &|run| run.result.section_control_points[0][1].y += 0.001);
+    let refitted = keys(&mut h);
+    assert!(refitted.0 != weighed.0 && refitted.1 != weighed.1, "{weighed:?} to {refitted:?}");
+}
