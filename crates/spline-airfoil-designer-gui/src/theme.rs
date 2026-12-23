@@ -362,9 +362,9 @@ impl Palette {
     }
 }
 
-/// Sizes in points (section 4 of the design language). The spacing scale
-/// is 2, 4, 6, 8, 12 and 16; a gap beside it gets a constant here, with a
-/// name of its own.
+/// Sizes in points (design language, Space, lines and shape). The spacing scale
+/// is 2, 4, 6, 8, 12 and 16; a gap beside it gets a constant here, with a name
+/// of its own.
 pub mod size {
     /// Between controls in a row, and between the rows of a form (a pitch
     /// of 30).
@@ -458,8 +458,8 @@ pub mod size {
     pub const FIELD_CLEAR: f32 = 20.0;
     /// A drop-down list with a search field: at most so tall.
     pub const SEARCH_LIST: f32 = 360.0;
-    /// The least window (section 5 of the design): every region still
-    /// works in it. (The browser's page has no window of its own.)
+    /// The least window (design language, The frame): every region still works
+    /// in it. (The browser's page has no window of its own.)
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub const MIN_WINDOW: [f32; 2] = [880.0, 420.0];
     /// The settings column's widest; its least, and its default, is the
@@ -538,10 +538,10 @@ pub mod size {
     /// A menu bar title: its text this far in from each side and from the
     /// top.
     pub const MENU_TITLE_PAD: [f32; 2] = [10.0, 4.0];
-    /// A menu (Logbook 8.8): 4 above and below its items; an item's text
-    /// after a check column of 16 that stands 6 in, the shortcuts at one
-    /// right edge 12 in from the menu's and at least 32 from the longest
-    /// text; a separator is a 1-point rule with 4 above and below.
+    /// A menu (design language, Menus): 4 above and below its items; an item's
+    /// text after a check column of 16 that stands 6 in, the shortcuts at one
+    /// right edge 12 in from the menu's and at least 32 from the longest text;
+    /// a separator is a 1-point rule with 4 above and below.
     pub const MENU_MARGIN: i8 = 4;
     pub const MENU_PAD_LEFT: f32 = 6.0;
     pub const MENU_CHECK_COLUMN: f32 = 16.0;
@@ -569,9 +569,9 @@ pub mod size {
     pub const LINKED_BORDER: f32 = 2.0;
     pub const SLIDER_WIDTH: f32 = 220.0;
 
-    /// Dialogs (Logbook section 7.7): the label column of their forms, the
-    /// longest line of their sentences, and their buttons, at least 72
-    /// wide and 8 apart, the default one with a border of 1.5.
+    /// Dialogs (design language, Dialogs): the label column of their forms, the
+    /// longest line of their sentences, and their buttons, at least 72 wide and
+    /// 8 apart, the default one with a border of 1.5.
     pub const DIALOG_LABEL: f32 = 112.0;
     pub const DIALOG_MEASURE: f32 = 440.0;
     pub const DIALOG_BUTTON_MIN: f32 = 72.0;
@@ -706,9 +706,10 @@ pub mod size {
     /// line this long, `LABEL_GAP` before its name, `WIDE_GAP` between
     /// entries, in the band above the plot area.
     pub const KEY_SAMPLE: f32 = 20.0;
-    /// The trace (section 6): each channel's height in a sheet at least so
-    /// tall, tallest first; below the last, one channel of the last height
-    /// in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below that.
+    /// The trace (design language, The trace): each channel's height in a sheet
+    /// at least so tall, tallest first; below the last, one channel of the last
+    /// height in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below
+    /// that.
     pub const TRACE_CHANNELS: [(f32, f32); 3] = [(450.0, 64.0), (370.0, 52.0), (330.0, 48.0)];
     pub const TRACE_ONE_CHANNEL: f32 = 280.0;
     /// A channel's title line, over its plot area; a chip in it, a point
@@ -1543,7 +1544,7 @@ mod tests {
         let n = FIT_AREA_CHOICE.len() as f32;
         let cell = ((grid.control - 2.0 - (n - 1.0)) / n).floor();
         assert!(cell - fit_area >= 2.0 * size::CONTROL_GAP, "a Live preview cell of {cell} for a label of {fit_area}");
-        // A row at the least width: the columns of section 7.1, every
+        // A row at the least width: the columns of the settings grid, every
         // control from x 112 to 300, the slot from 304 to 330.
         let content = |w: f32| egui::Rect::from_min_size(egui::pos2(size::INSET, 0.0), egui::vec2(w - 2.0 * size::INSET, size::CONTROL_HEIGHT));
         let row = grid.row(content(342.0));

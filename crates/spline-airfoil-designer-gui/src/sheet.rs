@@ -2,7 +2,7 @@
 //! title row, the profile and the legend strip, with the report column at
 //! its right where there is room) over the log, a draggable rule between
 //! them. Every size follows from the window and the user's drags, measured
-//! anew on every frame (Logbook, section 5).
+//! anew on every frame (design language, The frame).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 
@@ -446,11 +446,10 @@ impl App {
     /// The report column's width in a sheet `sheet` wide, in a window
     /// `window` wide; none where it does not fit. Its default is 280, or
     /// 320 in windows of 1440 and more. It shows while the smaller of the
-    /// user's width and the default leaves the profile 640 (section 5: a
-    /// window of 1262 at the least settings column), and then has the
-    /// user's width as far as the profile keeps its 640: a column dragged
-    /// wide narrows in a smaller window before it folds. The 1-point rule at
-    /// its left is part of it.
+    /// user's width and the default leaves the profile 640 (a window of 1262 at
+    /// the least settings column), and then has the user's width as far as the
+    /// profile keeps its 640: a column dragged wide narrows in a smaller window
+    /// before it folds. The 1-point rule at its left is part of it.
     pub fn report_column_width(&self, sheet: f32, window: f32) -> Option<f32> {
         let default = if window >= size::REPORT_WIDE_WINDOW { size::REPORT_WIDE } else { size::REPORT_NARROW };
         let wanted = self.report_width.unwrap_or(default).clamp(size::REPORT_MIN, size::REPORT_MAX);
@@ -953,8 +952,9 @@ impl App {
 
     /// Whether the profile's display toggles have a curve to draw on: a
     /// fit shown, or one running (its live curve may come any moment).
-    /// Without, every toggle is disabled (section 8.1); the arrows of
-    /// those with settings stay live, so the settings can be chosen first.
+    /// Without, every toggle is disabled (design language, The frame); the
+    /// arrows of those with settings stay live, so the settings can be chosen
+    /// first.
     pub(crate) fn overlays_live(&self) -> bool {
         self.fitting() || self.main_plot.has_curve()
     }

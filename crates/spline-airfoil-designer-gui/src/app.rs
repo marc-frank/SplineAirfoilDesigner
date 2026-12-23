@@ -166,7 +166,7 @@ pub struct App {
     pub running: Option<Running>,
     pub live_mode: LiveMode,
     pub main_plot: MainPlot,
-    /// The trace under the profile (section 6).
+    /// The trace under the profile (design language, The trace).
     pub trace: crate::trace::Trace,
     /// Z zoomed the profile and the trace to a worst point (`App::zoomed_to_worst`
     /// reads it).
@@ -1214,10 +1214,10 @@ impl App {
     }
 
     /// What dropping `files`, dragged over the window, would do: the drop
-    /// overlay's line (Logbook section 11), and whether it opens anything.
-    /// The browser names no file before it is dropped. Each path is looked
-    /// at once, as asking whether it is a folder can take a while (a network
-    /// drive, thousands of files).
+    /// overlay's line (design language, The status line and the message log),
+    /// and whether it opens anything. The browser names no file before it is
+    /// dropped. Each path is looked at once, as asking whether it is a folder
+    /// can take a while (a network drive, thousands of files).
     fn drop_line(&self, files: &[egui::HoveredFile]) -> (String, bool) {
         if self.fitting() {
             return (busy_to("open"), false);

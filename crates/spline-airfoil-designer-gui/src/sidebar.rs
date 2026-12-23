@@ -1,6 +1,6 @@
-//! The settings column (Logbook, section 7.1): its top row with the state
-//! line, the Airfoil block, the sections Goal, Curve and Solver on one
-//! grid, and the Fit area pinned under them, whose last control is Fit
+//! The settings column (design language, The settings grid): its top row with
+//! the state line, the Airfoil block, the sections Goal, Curve and Solver on
+//! one grid, and the Fit area pinned under them, whose last control is Fit
 //! spline.
 //!
 //! Every row takes its parts from [`SettingsGrid::row`]: a label column, a

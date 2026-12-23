@@ -1,6 +1,6 @@
-//! The status line and the message log (Logbook section 7.5): one line in
-//! the frame that never wraps, and the session's last 200 messages in a
-//! popover over the line's right end.
+//! The status line and the message log (design language, The status line and
+//! the message log): one line in the frame that never wraps, and the session's
+//! last 200 messages in a popover over the line's right end.
 
 use std::collections::VecDeque;
 

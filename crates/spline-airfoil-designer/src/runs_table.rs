@@ -610,7 +610,8 @@ pub const ALIGNMENT_COLUMN: usize = 34;
 const _: () = assert!(matches!(COLUMNS[ALIGNMENT_COLUMN].name.as_bytes(), b"Alignment"));
 
 /// The order of the columns of a log with no order of its own saved:
-/// results first (Logbook section 7.4), then how the run was made.
+/// results first (design language, The log: Columns), then how the run was
+/// made.
 pub const DEFAULT_ORDER: [&str; 36] = [
     "Run",
     "Airfoil",

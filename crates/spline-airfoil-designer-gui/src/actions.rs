@@ -2547,7 +2547,7 @@ impl App {
             let message = removal.remove_prompt(&name);
             return self.ask_to_delete(title, message, remove, None, Choice::Cancel, |app, _| app.remove_selected_airfoils());
         }
-        // What else is selected is said apart (Logbook detail 14.3).
+        // What else is selected is said apart.
         let title = tf("actions-delete-runs-or-airfoils-title", &[("count", count(a))]);
         let message = removal.delete_prompt(&name);
         let delete_runs = Reply::new(tf("actions-delete-runs-button", &[("count", count(r))]));

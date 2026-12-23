@@ -242,10 +242,10 @@ fn a_fit_of_one_section_names_no_continuity() {
     finish(&mut h);
 }
 
-/// The empty window says how to start: the invitation (section 11 of the
-/// design) takes the place of the profile and its legend strip, "Start
-/// with an airfoil" over the three ways and the drop line; the run table
-/// says what it will hold, until it holds a run. The report column stays.
+/// The empty window says how to start: the invitation (design language, The
+/// frame) takes the place of the profile and its legend strip, "Start with an
+/// airfoil" over the three ways and the drop line; the run table says what it
+/// will hold, until it holds a run. The report column stays.
 #[test]
 fn the_empty_window_says_how_to_start() {
     use egui_kittest::kittest::Queryable;
@@ -1327,9 +1327,9 @@ fn nothing_happens_behind_a_dialog() {
 
 /// The log's top row keeps its parts apart at every window width: the
 /// filter takes what the others leave, and keeps 240 for a comparison as
-/// the project's name, then the view's segments, give way (Logbook
-/// section 5: the name drops first, then the view becomes a dropdown),
-/// down to 911 wide (1366 x 768 at 150 %).
+/// the project's name, then the view's segments, give way (design language, The
+/// log: the name drops first, then the view becomes a dropdown), down to 911
+/// wide (1366 x 768 at 150 %).
 #[test]
 fn the_logs_top_row_keeps_its_parts_apart_when_narrow() {
     use egui::accesskit::Role;
@@ -2914,7 +2914,7 @@ fn dialogs_focus_their_first_control() {
 fn the_column_order_is_kept_by_name() {
     use crate::grid::Grid;
     let default = Grid::<Row>::new(&crate::log::LOG, "").column_names();
-    // Results first (Logbook section 7.4).
+    // Results first (design language, The log: Columns).
     assert!(default.starts_with("Run,Airfoil,Max deviation,RMS deviation,Tolerance,Control points,"), "{default}");
     assert_eq!(Grid::<Row>::new(&crate::log::LOG, "").column_names(), default);
     // Named columns in their order, unknown and repeated names skipped, as
@@ -5009,9 +5009,8 @@ fn the_sidebar_hides_to_a_rail() {
 
 /// The log's view, [Rows | Columns | Chart] in its top row, is kept
 /// between sessions as the theme is. (The old Pivot icon toggle became
-/// this choice, Logbook section 13 items 4 and 16, and Pivot was renamed
-/// Columns: a choice kept under the old name's key is still read, and the
-/// next choice replaces that key.)
+/// this choice, and Pivot was renamed Columns: a choice kept under the old
+/// name's key is still read, and the next choice replaces that key.)
 #[test]
 fn the_log_view_is_kept() {
     use egui_kittest::kittest::Queryable;
@@ -9098,8 +9097,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
 /// The Fit spline button stays where it is: the settings column's last
 /// control, under Live preview, and Cancel in its place while a fit runs.
 /// (The readouts and the three export buttons above it left the column:
-/// the readouts are the report's, the exports the sheet's Export icon,
-/// Logbook section 13 item 9.)
+/// the readouts are the report's, the exports the sheet's Export icon.)
 #[test]
 fn the_fit_button_stays_at_the_end_of_the_run_bar() {
     use egui_kittest::kittest::Queryable;
@@ -10219,12 +10217,12 @@ fn a_dialog_s_scrolled_text_has_its_height_at_once() {
     settles(&mut h, "the list of shortcuts");
 }
 
-/// The frame follows the window (Logbook, section 5): the report column
-/// stands beside the profile where it leaves the profile 640 wide (a window
-/// of 1262 and more: 342 + 280 + 640, its 1-point rule its own), 320 wide
-/// from 1440 and 280 below; narrower, its tabs fold into the sheet's title
-/// row. The log takes about 48 % of the body in whole rows of 22. Down to
-/// the minimum window every region has room.
+/// The frame follows the window (design language, The frame): the report column
+/// stands beside the profile where it leaves the profile 640 wide (a window of
+/// 1262 and more: 342 + 280 + 640, its 1-point rule its own), 320 wide from
+/// 1440 and 280 below; narrower, its tabs fold into the sheet's title row. The
+/// log takes about 48 % of the body in whole rows of 22. Down to the minimum
+/// window every region has room.
 #[test]
 fn the_frame_follows_the_window() {
     // (window, report column width or folded, log height, sheet height)
@@ -10914,7 +10912,7 @@ fn restore_default_settings_sets_every_field_back() {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
     // What the fields show: a sweep turned off keeps its last range for
-    // the session (Logbook 7.1), which no field shows.
+    // the session, which no field shows.
     let shown = |s: &crate::settings::Settings| {
         let mut s = s.clone();
         s.stop_sweeps();
@@ -11448,7 +11446,7 @@ fn a_wide_report_column_narrows_before_it_folds() {
 /// The folded title row keeps its tabs whole and clear of the Export icon,
 /// whatever the airfoil is called: the run makes room for a verdict with a
 /// lamp, then that says its shortest form, then the name is cut short
-/// (section 7.2).
+/// (design language, The frame).
 #[test]
 fn the_folded_title_row_drops_by_priority() {
     use egui_kittest::kittest::Queryable;
@@ -11902,11 +11900,11 @@ fn every_layer(w: f32, ht: f32, dark: bool) -> Harness<'static, App> {
     h
 }
 
-/// The profile draws every layer of section 7.2, in its order; the junction
-/// at the nose has its chip, the key names the scales of the comb
-/// (compressed, automatic) and of the deviation; the legend
-/// strip shows the swatches with their names where they fit, the swatches
-/// alone where not. In light and dark, at the design's sizes.
+/// The profile draws every layer of the design language's Drawing order, in
+/// that order; the junction at the nose has its chip, the key names the scales
+/// of the comb (compressed, automatic) and of the deviation; the legend strip
+/// shows the swatches with their names where they fit, the swatches alone where
+/// not. In light and dark, at the design's sizes.
 #[test]
 fn the_profile_draws_every_layer() {
     for (w, ht, dark, names) in [(1500.0, 950.0, false, true), (1500.0, 950.0, true, true), (1366.0, 768.0, false, true), (911.0, 512.0, false, false)] {
@@ -12621,12 +12619,12 @@ pub(crate) fn until_a_live_step(h: &mut Harness<'static, App>) {
     assert!(h.state().fitting(), "the fit ended before a step of it was looked at: {}", h.state().status);
 }
 
-/// The trace (section 6) stands under the legend strip, exactly as wide as
-/// the profile, its plot areas on the profile's gutters (44 and 8): two
-/// channels of 64 at 1500 x 950 with a profile of 253, of 52 at 1366 x 768
-/// with 183, of 48 in a maximized 1366 x 768 window (a sheet of 342). At
-/// 911 x 512 one channel and its axis row do not fit under the profile,
-/// so it is a tab of the title row.
+/// The trace (design language, The trace) stands under the legend strip,
+/// exactly as wide as the profile, its plot areas on the profile's gutters (44
+/// and 8): two channels of 64 at 1500 x 950 with a profile of 253, of 52 at
+/// 1366 x 768 with 183, of 48 in a maximized 1366 x 768 window (a sheet of
+/// 342). At 911 x 512 one channel and its axis row do not fit under the
+/// profile, so it is a tab of the title row.
 #[test]
 fn the_trace_sits_under_the_profile() {
     for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 253.0), (1366.0, 768.0, 52.0, 183.0), (1366.0, 689.0, 48.0, 156.0)] {
@@ -13339,12 +13337,12 @@ fn view_trace_chooses_the_channels() {
     shot(&mut h, "t_one_channel");
 }
 
-/// The rule above the trace sets each channel's height (Logbook, section
-/// 6): dragged, the channels share the room down to the axis row and the
-/// profile gives it, the log keeps its height, and the height is
-/// remembered; a double-click gives the steps back. It is kept within 48
-/// and what leaves the sheet its minimum, and a channel turned off leaves
-/// the other at the user's height.
+/// The rule above the trace sets each channel's height (design language, The
+/// trace): dragged, the channels share the room down to the axis row and the
+/// profile gives it, the log keeps its height, and the height is remembered; a
+/// double-click gives the steps back. It is kept within 48 and what leaves the
+/// sheet its minimum, and a channel turned off leaves the other at the user's
+/// height.
 #[test]
 fn the_trace_rule_is_dragged() {
     use crate::theme::size;
@@ -13591,8 +13589,8 @@ pub(crate) fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
     h
 }
 
-/// The log of section 7.4 in its views and states, at the design sizes:
-/// `SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder>` saves each.
+/// The log (design language, The log) in its views and states, at the design
+/// sizes: `SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder>` saves each.
 #[test]
 fn the_log_in_its_views_and_states() {
     use egui_kittest::kittest::Queryable;
@@ -13703,13 +13701,12 @@ fn the_log_says_what_will_be_there() {
     }
 }
 
-/// The log's keys (Logbook section 7.4, Keys) and its tokens: R and C
+/// The log's keys (design language, The log: Keys) and its tokens: R and C
 /// choose the view, P pivots between Rows and Columns; Ctrl+F reaches the
-/// filter, whose bare comparison becomes a token on Enter, which returns
-/// to the log; Backspace at the
-/// field's start takes the last token back; Ctrl+A selects every row and
-/// Enter loads the one selected run's settings. The columns' menu hides
-/// them (kept) and puts them back in the first order.
+/// filter, whose bare comparison becomes a token on Enter, which returns to the
+/// log; Backspace at the field's start takes the last token back; Ctrl+A
+/// selects every row and Enter loads the one selected run's settings. The
+/// columns' menu hides them (kept) and puts them back in the first order.
 #[test]
 fn the_log_has_its_keys_tokens_and_columns() {
     use egui_kittest::kittest::Queryable;
@@ -13817,11 +13814,10 @@ pub(crate) fn append_runs(h: &mut Harness<'static, App>, count: usize) {
     app.refresh_comparison();
 }
 
-/// A column's condition is its filter (Logbook section 7.4, the column
-/// popup): typed straight after the popup opens (the field has the keys),
-/// kept with Enter, it says itself in its token and rules out every run it
-/// does not match, those another filter hid when it was set and those
-/// added since.
+/// A column's condition is its filter (design language, The log: The column
+/// popup): typed straight after the popup opens (the field has the keys), kept
+/// with Enter, it says itself in its token and rules out every run it does not
+/// match, those another filter hid when it was set and those added since.
 #[test]
 fn a_column_condition_is_the_filter() {
     use egui_kittest::kittest::Queryable;
@@ -13852,10 +13848,10 @@ fn a_column_condition_is_the_filter() {
     assert_eq!(h.state_mut().table().passed, 0);
 }
 
-/// The keys go where Logbook sections 7.4 and 8.2 say: Esc returns them
-/// to the log from a settings field; a token with the keys goes with
-/// Backspace or Delete (and deletes no run); a head with the keys shows a
-/// ring, sorts with Enter and opens its popup with Alt+Down.
+/// The keys go where the design language says (The log: Keys): Esc returns them
+/// to the log from a settings field; a token with the keys goes with Backspace
+/// or Delete (and deletes no run); a head with the keys shows a ring, sorts
+/// with Enter and opens its popup with Alt+Down.
 #[test]
 fn the_log_takes_the_keys_back_and_gives_them_to_tokens_and_heads() {
     use egui::accesskit::Role;
@@ -13998,7 +13994,7 @@ fn scroll_runs(h: &mut Harness<'static, App>, offset: f32) {
 }
 
 /// While a batch adds runs the log follows them, as a chat follows its
-/// answer (Logbook section 7.4, While fitting): each new run's row comes
+/// answer (design language, The log: Following a batch): each new run's row comes
 /// into view as it is added; a scroll away from it stops that and the view
 /// stays where the user put it, and a round button at the right end of the
 /// rows' foot counts what comes below; the button, or a scroll back to the end,
@@ -14667,9 +14663,10 @@ fn the_log_with_a_library() {
     eprintln!("rows, every run selected: 60 frames in {:?}", started.elapsed());
 }
 
-/// The menus (Logbook 7.6): File, Edit, Fit, Runs, View and Help, each
-/// opened by its access key; Undo and Redo name their step; an item not
-/// available says why in its tooltip; the shortcuts stand at one right edge, at least 32 from the longest text.
+/// The menus (design language, Menus): File, Edit, View, Fit, Runs and Help,
+/// each opened by its access key; Undo and Redo name their step; an item not
+/// available says why in its tooltip; the shortcuts stand at one right edge, at
+/// least 32 from the longest text.
 #[test]
 fn the_menus_name_their_steps_and_say_why_not() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -15992,7 +15989,7 @@ fn check_dialog(h: &mut Harness<'static, App>, state: &str, title: &str) {
     assert!(stops > 0, "{state}: no control of the dialog has the keys as it opens");
 }
 
-/// Every dialog in its states (Logbook section 7.7), as screenshots into
+/// Every dialog in its states (design language, Dialogs), as screenshots into
 /// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`, each checked by
 /// [`check_dialog`]; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
@@ -17779,9 +17776,9 @@ fn the_log_s_keys_work_while_it_is_hidden() {
 }
 
 /// While the log is hidden a click anywhere is outside it, as a click
-/// outside the log shown is (Logbook section 7.4, Keys): a word selected
-/// then in the report is what Ctrl+C copies, with a row of the log
-/// selected or none, until Esc gives the log its keys again.
+/// outside the log shown is (design language, The log: Keys): a word selected
+/// then in the report is what Ctrl+C copies, with a row of the log selected or
+/// none, until Esc gives the log its keys again.
 #[test]
 fn a_word_selected_while_the_log_is_hidden_is_what_ctrl_c_copies() {
     use egui_kittest::kittest::Queryable;
@@ -17823,8 +17820,8 @@ fn a_word_selected_while_the_log_is_hidden_is_what_ctrl_c_copies() {
     assert!(!h.state().explorer_visible, "the log stays hidden");
 }
 
-/// Alt+Down opens a focused dropdown's list (Logbook section 8.4): the
-/// runs plot's X axis, in the log's Chart view.
+/// Alt+Down opens a focused dropdown's list (design language, Components:
+/// Dropdown): the runs plot's X axis, in the log's Chart view.
 #[test]
 fn alt_down_opens_a_dropdown() {
     use egui::accesskit::Role;
@@ -17891,7 +17888,7 @@ fn live_preview_is_a_segmented_choice() {
 /// Files dragged over the window get the drop overlay, which says what a
 /// drop would do, and a drop is never ignored silently: one while a fit
 /// runs, or of no file the app opens, says why on the status line
-/// (Logbook section 11).
+/// (design language, The status line and the message log).
 #[test]
 fn a_drop_says_what_it_does() {
     let hover = |h: &mut Harness<'static, App>, names: &[&str]| {

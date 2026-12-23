@@ -1,4 +1,4 @@
-//! Dialogs (Logbook section 7.7), the Preferences and Keyboard shortcuts
+//! Dialogs (design language, Dialogs), the Preferences and Keyboard shortcuts
 //! windows, and the legend strip's toggles with their popovers.
 //!
 //! Every dialog is built from one kit. On the desktop a dialog is a window
@@ -119,8 +119,8 @@ impl Reply {
 
     /// A button that names `name` while it is short, else by its noun
     /// ("Save project" for "Save airfoil_library_2026.splineairfoil";
-    /// Logbook section 7.7, the detail of 1.3), each a whole message:
-    /// `with_name` takes `$name`, `with_noun` has the noun.
+    /// design language, Dialogs), each a whole message: `with_name` takes
+    /// `$name`, `with_noun` has the noun.
     pub fn naming(name: &str, with_name: &str, with_noun: &str) -> Self {
         const LONGEST: usize = 16;
         let noun = i18n::t(with_noun);
@@ -492,9 +492,9 @@ pub struct Naca {
     outline: Option<((String, bool), Vec<egui::Pos2>)>,
 }
 
-/// The Preferences window (Logbook section 7.7): Appearance, Motion and
-/// Runs. Changes apply at once; it is not modal, so the theme is judged on
-/// the window itself.
+/// The Preferences window (design language, Dialogs): Appearance, Motion and
+/// Runs. Changes apply at once; it is not modal, so the theme is judged on the
+/// window itself.
 pub struct Preferences {
     /// A temperature dragged to, applied a moment later.
     pending: Option<(i32, Instant)>,
@@ -1183,20 +1183,20 @@ fn question_width<'a>(ctx: &egui::Context, labels: impl IntoIterator<Item = &'a 
     (row + 2.0 * size::INSET).ceil().max(size::DIALOG_CONFIRM)
 }
 
-/// Paints a dialog button (Logbook sections 7.7 and 8.1): no fill and a
-/// 1-point rule border, its label in ink; destructive, an alert border and
-/// label, the alert tint under the pointer. The one Enter presses (the
-/// button with the focus; else the dialog's default, unless the control
-/// with the keys answers Enter itself) has a border of 1.5, ink or alert:
-/// its own border shows the focus, no ring. True when pressed: clicked, or
-/// Enter while it is the default and the control with the keys does not
-/// answer Enter itself ([`widgets::answers_enter`]: a button, a link, an
-/// icon or a field's chevron takes it as a click; a check box leaves it
-/// to the default). A window that leaves the main window live takes
-/// Enter only while one of its own widgets has the keys: elsewhere Enter
-/// is the main window's (or a dialog's over it). The default does not act
-/// while a number field of the dialog holds a text it cannot read
-/// ([`widgets::holds_unreadable`]): the field keeps it, with its reason.
+/// Paints a dialog button (design language, Dialogs): no fill and a 1-point
+/// rule border, its label in ink; destructive, an alert border and label, the
+/// alert tint under the pointer. The one Enter presses (the button with the
+/// focus; else the dialog's default, unless the control with the keys answers
+/// Enter itself) has a border of 1.5, ink or alert: its own border shows the
+/// focus, no ring. True when pressed: clicked, or Enter while it is the default
+/// and the control with the keys does not answer Enter itself
+/// ([`widgets::answers_enter`]: a button, a link, an icon or a field's chevron
+/// takes it as a click; a check box leaves it to the default). A window that
+/// leaves the main window live takes Enter only while one of its own widgets
+/// has the keys: elsewhere Enter is the main window's (or a dialog's over it).
+/// The default does not act while a number field of the dialog holds a text it
+/// cannot read ([`widgets::holds_unreadable`]): the field keeps it, with its
+/// reason.
 fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bool {
     let enabled = button.enabled && ui.is_enabled();
     let width = button.width(ui);
@@ -1427,8 +1427,9 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, cut: Cut, doin
     })
 }
 
-/// A determinate bar with its percentage at the right (Logbook section
-/// 8.10): whole percent, 99% at most while the work is not done.
+/// A determinate bar with its percentage at the right (design language,
+/// Components: Progress): whole percent, 99% at most while the work is not
+/// done.
 pub(crate) fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
     let percent = ((share.clamp(0.0, 1.0) * 100.0).floor() as i32).min(99);
     let label = i18n::tf("dialogs-percent", &[("percent", percent.into())]);
@@ -1885,7 +1886,7 @@ impl App {
         }
     }
 
-    /// New NACA airfoil (Logbook section 7.7): the digits decoded as they
+    /// New NACA airfoil (design language, Dialogs): the digits decoded as they
     /// are typed, the profile they make, Create when there are four.
     fn naca_dialog(&mut self, ctx: &egui::Context, p: &Palette, naca: &mut Naca) -> bool {
         let valid = naca.code.len() == 4 && naca.code.chars().all(|c| c.is_ascii_digit());
@@ -1956,9 +1957,9 @@ impl App {
         }
     }
 
-    /// Export CAD (Logbook section 7.7): the format as a segmented choice,
-    /// the chord it is written with, and what that multiplies: `chord` is
-    /// that of the airfoil as it is.
+    /// Export CAD (design language, Dialogs): the format as a segmented choice,
+    /// the chord it is written with, and what that multiplies: `chord` is that
+    /// of the airfoil as it is.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice, chord: f64) -> bool {
         let what = self.exported_sentence("dialogs-cad-what", "dialogs-cad-what-run");
         let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-cad-title"), size::DIALOG_FORM), |ui| {
@@ -2003,7 +2004,7 @@ impl App {
         }
     }
 
-    /// Update (Logbook section 7.7, the desktop): what changed, the
+    /// Update (design language, Dialogs; the desktop): what changed, the
     /// download with its bar, and a failure inside with the fix.
     #[cfg(not(target_arch = "wasm32"))]
     fn update_dialog(&mut self, ctx: &egui::Context, p: &Palette, update: &mut crate::update::UpdateDialog) -> bool {
@@ -2103,7 +2104,7 @@ impl App {
         }
     }
 
-    /// Preferences (Logbook section 7.7): Appearance, Motion and Runs,
+    /// Preferences (design language, Dialogs): Appearance, Motion and Runs,
     /// applied as they change; Close is the only button.
     fn show_preferences(&mut self, ctx: &egui::Context) {
         let Some(mut prefs) = self.preferences.take() else { return };
@@ -2213,9 +2214,9 @@ impl App {
         }
     }
 
-    /// Keyboard shortcuts (Logbook section 7.7): every key, grouped by
-    /// where it works, with a field that finds a key or an action. Not
-    /// modal; F1 again closes it.
+    /// Keyboard shortcuts (design language, Dialogs): every key, grouped by
+    /// where it works, with a field that finds a key or an action. Not modal;
+    /// F1 again closes it.
     fn show_shortcuts(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.shortcuts.take() else { return };
         let p = self.palette.clone();
@@ -2998,8 +2999,7 @@ mod tests {
 
     /// A path too long for its place is cut from the left at a separator, a
     /// dot in it or not, a file name in the middle, keeping its extension
-    /// and the last 8 characters of its stem (the detail of Logbook section
-    /// 7.7, 1.6).
+    /// and the last 8 characters of its stem.
     #[test]
     fn long_paths_and_names_are_cut_where_they_stay_readable() {
         use super::{cut_folder, cut_name};
