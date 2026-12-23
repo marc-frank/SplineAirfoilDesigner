@@ -23,7 +23,7 @@ use spline_airfoil_designer::said::io_error;
 use spline_airfoil_designer::Result;
 
 use crate::app::{App, Command};
-use crate::dialogs::{CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread};
+use crate::dialogs::{around_name, cut_folder, cut_name, reading_airfoils_title, CadChoice, Choice, Confirm, Dialog, ReadReport, Reply, Unread, WorkWords, NAME_SLOT};
 use crate::i18n::{self, clause, count, followed_by, tf};
 
 /// The sentence after a question of removing or deleting rows.
@@ -208,11 +208,33 @@ pub const FILE_SLICE: Duration = Duration::from_millis(100);
 /// files written together.
 const AT_ONCE: f32 = 0.1;
 
-/// Whether work given its first slice of time goes on behind the dialog
-/// that shows how far it is: it is not done (`more`), and did less than a
-/// tenth of it (`done`, the share done); else what is left is done at once.
-fn behind_bar(more: bool, done: f32) -> bool {
-    more && done < AT_ONCE
+/// Work on files, done a slice of time a frame: a project read or written,
+/// airfoil files read, spline files written. [`App::begin_work`] begins it;
+/// where it takes longer, one dialog ([`Dialog::Working`]) shows how far it
+/// is and can cancel it. Dropped, it is given up.
+pub trait FileWork {
+    /// Works on for `slice`; false when nothing is left to do.
+    fn go_on(&mut self, slice: Duration) -> bool;
+
+    /// The share of it that is done, 0 to 1.
+    fn progress(&self) -> f32;
+
+    /// Whether threads do it: the window need not wait for them.
+    fn in_background(&self) -> bool {
+        false
+    }
+
+    /// What the status line says while the dialog is open.
+    fn status(&self) -> String;
+
+    /// What the dialog says.
+    fn words(&self) -> WorkWords;
+
+    /// Done: what follows.
+    fn finish(self: Box<Self>, app: &mut App);
+
+    /// Cancel of the dialog: gives up what is not done, and says so.
+    fn cancel(self: Box<Self>, app: &mut App);
 }
 
 /// A project being read, a slice of time a frame, in the dialog that shows
@@ -227,9 +249,9 @@ pub struct Opening {
     seen: Option<project::FileMark>,
 }
 
-impl Opening {
-    /// Reads on for `slice`, a step at least; false when the file is read.
-    pub fn read(&mut self, slice: Duration) -> bool {
+impl FileWork for Opening {
+    /// Reads on, a step at least.
+    fn go_on(&mut self, slice: Duration) -> bool {
         let start = Instant::now();
         loop {
             if !self.opened.advance() {
@@ -241,14 +263,30 @@ impl Opening {
         }
     }
 
-    /// The share of the file that is read, 0 to 1.
-    pub fn progress(&self) -> f32 {
+    fn progress(&self) -> f32 {
         self.opened.progress()
     }
 
-    /// The file's name.
-    pub fn name(&self) -> String {
-        file_name(&self.path)
+    fn status(&self) -> String {
+        tf("actions-opening", &[("name", file_name(&self.path).into())])
+    }
+
+    fn words(&self) -> WorkWords {
+        let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
+        WorkWords {
+            title: i18n::s("dialogs-open-project-title"),
+            doing: [before, file_name(&self.path), after],
+            cut: cut_name,
+            leaves: [i18n::t("dialogs-project-leaves"), String::new(), String::new()],
+        }
+    }
+
+    fn finish(self: Box<Self>, app: &mut App) {
+        app.finish_opening(*self);
+    }
+
+    fn cancel(self: Box<Self>, app: &mut App) {
+        app.set_status(i18n::s("actions-open-cancelled"));
     }
 }
 
@@ -284,12 +322,12 @@ pub struct Saving {
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
 }
 
-impl Saving {
-    /// Writes on for `slice`; false when the bytes are whole, or the save
+impl FileWork for Saving {
+    /// Writes on; nothing is left when the bytes are whole, or the save
     /// was given up. It stops early while the file has not yet taken what
     /// was written (the browser writes in its own time, and holds what
     /// waits in memory), so it may write nothing in a frame.
-    pub fn write(&mut self, slice: Duration) -> bool {
+    fn go_on(&mut self, slice: Duration) -> bool {
         let start = Instant::now();
         loop {
             if self.waits() {
@@ -304,16 +342,35 @@ impl Saving {
         }
     }
 
-    /// The share of the project that is written, 0 to 1.
-    pub fn progress(&self) -> f32 {
+    fn progress(&self) -> f32 {
         self.writer.progress()
     }
 
-    /// The file's name.
-    pub fn name(&self) -> String {
-        file_name(&self.path)
+    fn status(&self) -> String {
+        tf("actions-saving", &[("name", file_name(&self.path).into())])
     }
 
+    fn words(&self) -> WorkWords {
+        let (before, after) = around_name("dialogs-writing", &[("name", NAME_SLOT.into())]);
+        let (leaves, as_it_was) = around_name("dialogs-save-leaves", &[("name", NAME_SLOT.into())]);
+        WorkWords {
+            title: i18n::s("dialogs-save-project-title"),
+            doing: [before, file_name(&self.path), after],
+            cut: cut_name,
+            leaves: [leaves, file_name(&self.path), as_it_was],
+        }
+    }
+
+    fn finish(self: Box<Self>, app: &mut App) {
+        app.finish_saving(*self);
+    }
+
+    fn cancel(self: Box<Self>, app: &mut App) {
+        app.set_status(i18n::s("actions-save-cancelled"));
+    }
+}
+
+impl Saving {
     /// The user gave the save up outside the app: in the browser, the
     /// picker that asked where to save was cancelled. The desktop asks
     /// before the saving begins.
@@ -627,26 +684,41 @@ pub struct ReadingAirfoils {
     align: bool,
 }
 
-impl ReadingAirfoils {
-    /// Reads on for `slice` (on the desktop, waits that long for the
-    /// threads); false when every file is read.
-    pub fn read(&mut self, slice: Duration) -> bool {
+impl FileWork for ReadingAirfoils {
+    fn go_on(&mut self, slice: Duration) -> bool {
         self.batch.run_for(slice)
     }
 
-    /// The share of the files that are read, 0 to 1.
-    pub fn progress(&self) -> f32 {
+    fn progress(&self) -> f32 {
         self.batch.progress()
     }
 
-    /// How many files are read.
-    pub fn count(&self) -> usize {
-        self.batch.len()
+    fn in_background(&self) -> bool {
+        self.batch.threaded()
     }
 
-    /// Whether threads read them (the desktop): the window need not wait.
-    pub fn in_background(&self) -> bool {
-        self.batch.threaded()
+    fn status(&self) -> String {
+        tf("actions-opening-files", &[("count", count(self.batch.len()))])
+    }
+
+    fn words(&self) -> WorkWords {
+        let n = count(self.batch.len());
+        let (before, after) = around_name("dialogs-reading-files", &[("count", n.clone()), ("files", NAME_SLOT.into())]);
+        WorkWords {
+            title: reading_airfoils_title(),
+            doing: [before, tf("dialogs-files", &[("count", n)]), after],
+            cut: cut_name,
+            leaves: [i18n::t("dialogs-project-leaves"), String::new(), String::new()],
+        }
+    }
+
+    /// The load window takes the dialog's place.
+    fn finish(self: Box<Self>, app: &mut App) {
+        app.finish_reading(*self);
+    }
+
+    fn cancel(self: Box<Self>, app: &mut App) {
+        app.set_status(i18n::s("dialogs-airfoils-not-loaded"));
     }
 }
 
@@ -711,31 +783,41 @@ pub struct SavingSplines {
     skipped: usize,
 }
 
-impl SavingSplines {
-    /// Writes on for `slice` (on the desktop, waits that long for the
-    /// threads); false when every file is done.
-    pub fn write(&mut self, slice: Duration) -> bool {
+impl FileWork for SavingSplines {
+    fn go_on(&mut self, slice: Duration) -> bool {
         self.batch.run_for(slice)
     }
 
-    /// The share of the files that are done, 0 to 1.
-    pub fn progress(&self) -> f32 {
+    fn progress(&self) -> f32 {
         self.batch.progress()
     }
 
-    /// How many files it writes.
-    pub fn count(&self) -> usize {
-        self.batch.len()
-    }
-
-    /// The folder, as the status line names it.
-    pub fn folder(&self) -> &str {
-        &self.folder.shown
-    }
-
-    /// Whether threads write them (the desktop): the window need not wait.
-    pub fn in_background(&self) -> bool {
+    fn in_background(&self) -> bool {
         self.batch.threaded()
+    }
+
+    fn status(&self) -> String {
+        tf("actions-saving-splines", &[("count", count(self.batch.len())), ("folder", self.folder.shown.as_str().into())])
+    }
+
+    fn words(&self) -> WorkWords {
+        let (before, after) = around_name("dialogs-writing-splines", &[("count", count(self.batch.len())), ("folder", NAME_SLOT.into())]);
+        // The browser writes them all at the end.
+        let leaves = if cfg!(target_arch = "wasm32") { "dialogs-splines-leave-none" } else { "dialogs-splines-leave-written" };
+        WorkWords {
+            title: i18n::s("dialogs-save-splines-title"),
+            doing: [before, self.folder.shown.clone(), after],
+            cut: cut_folder,
+            leaves: [i18n::t(leaves), String::new(), String::new()],
+        }
+    }
+
+    fn finish(self: Box<Self>, app: &mut App) {
+        app.finish_saving_splines(*self);
+    }
+
+    fn cancel(self: Box<Self>, app: &mut App) {
+        app.cancel_saving_splines(*self);
     }
 }
 
@@ -934,6 +1016,20 @@ impl App {
         }
     }
 
+    /// Begins work on files with its first slice of time. Work of which that
+    /// did a tenth or more takes under a second: what is left is done now,
+    /// but no faster than the file takes it (a save the browser has to
+    /// catch up with). The work, done, for what follows; none where it goes
+    /// on in the dialog that shows how far it is.
+    fn begin_work<W: FileWork + 'static>(&mut self, mut work: W) -> Option<W> {
+        if work.go_on(self.file_slice) && (work.progress() < AT_ONCE || work.go_on(Duration::MAX)) {
+            self.show_progress(work.status());
+            self.dialog = Some(Dialog::Working(Box::new(work)));
+            return None;
+        }
+        Some(work)
+    }
+
     /// Reads several airfoil files for the load window: at once where they
     /// are read within a second (as a project is opened), else in a dialog
     /// that shows how far the reading is and can cancel it. On the desktop
@@ -944,19 +1040,15 @@ impl App {
         let names = files.iter().map(ToRead::name).collect();
         let mut batch = Batch::new(files, move |file: ToRead| file.read(align));
         batch.spawn(self.work_threads);
-        let mut reading = ReadingAirfoils { batch, names, align };
-        if behind_bar(reading.read(self.file_slice), reading.progress()) {
-            self.show_progress(tf("actions-opening-files", &[("count", count(reading.count()))]));
-            self.dialog = Some(Dialog::ReadingAirfoils(reading));
-            return;
+        if let Some(reading) = self.begin_work(ReadingAirfoils { batch, names, align }) {
+            self.finish_reading(reading);
         }
-        self.finish_reading(reading);
     }
 
     /// The load window for the files read (what is left of them is read now).
     /// A file whose reading failed with a panic is listed as not read, with
     /// what the panic says.
-    pub fn finish_reading(&mut self, reading: ReadingAirfoils) {
+    fn finish_reading(&mut self, reading: ReadingAirfoils) {
         let ReadingAirfoils { batch, names, align } = reading;
         let read = batch.finish().into_iter().zip(names).map(|(read, source)| {
             read.unwrap_or_else(|panic| Err(Unread { reason: cannot_open(&source, &panic), source }))
@@ -1630,18 +1722,14 @@ impl App {
         let names = tasks.iter().map(|t| t.file.name.clone()).collect();
         let mut batch = Batch::new(tasks, SplineTask::write);
         batch.spawn(self.work_threads);
-        let mut saving = SavingSplines { batch, names, folder, skipped };
-        if behind_bar(saving.write(self.file_slice), saving.progress()) {
-            self.show_progress(tf("actions-saving-splines", &[("count", count(saving.count())), ("folder", saving.folder().into())]));
-            self.dialog = Some(Dialog::SavingSplines(saving));
-            return;
+        if let Some(saving) = self.begin_work(SavingSplines { batch, names, folder, skipped }) {
+            self.finish_saving_splines(saving);
         }
-        self.finish_saving_splines(saving);
     }
 
     /// Writes what is left of the splines being saved and says what was
     /// saved (the browser writes them now, and says so later).
-    pub fn finish_saving_splines(&mut self, saving: SavingSplines) {
+    fn finish_saving_splines(&mut self, saving: SavingSplines) {
         let SavingSplines { batch, names, folder, skipped } = saving;
         let (mut done, mut failed) = (Vec::new(), Vec::new());
         for (written, name) in batch.finish().into_iter().zip(names) {
@@ -1660,9 +1748,9 @@ impl App {
     /// Cancel of the splines being saved: those written are kept, and the
     /// status line says how many, and how many were not saved. The browser
     /// writes them all together at the end, so none is.
-    pub fn cancel_saving_splines(&mut self, saving: SavingSplines) {
-        let count = saving.count();
+    fn cancel_saving_splines(&mut self, saving: SavingSplines) {
         let SavingSplines { batch, folder, skipped, .. } = saving;
+        let count = batch.len();
         let written = batch.stop();
         if cfg!(target_arch = "wasm32") {
             return self.set_status(i18n::s("actions-save-cancelled"));
@@ -2082,17 +2170,14 @@ impl App {
                 return false;
             }
         };
-        let mut opening = Opening { opened, path, recent, seen };
-        if behind_bar(opening.read(self.file_slice), opening.progress()) {
-            self.show_progress(tf("actions-opening", &[("name", opening.name().into())]));
-            self.dialog = Some(Dialog::Opening(opening));
-            return true;
+        match self.begin_work(Opening { opened, path, recent, seen }) {
+            Some(opening) => self.finish_opening(opening),
+            None => true,
         }
-        self.finish_opening(opening)
     }
 
     /// Opens the project that is read (what is left of it is read now).
-    pub fn finish_opening(&mut self, opening: Opening) -> bool {
+    fn finish_opening(&mut self, opening: Opening) -> bool {
         let Opening { opened, path, recent, seen } = opening;
         match opened.finish() {
             Ok(loaded) => self.open_loaded(loaded, path, recent, seen),
@@ -2389,21 +2474,15 @@ impl App {
             self.saved_later.push(SavedLater { number, project: self.projects.id, change: self.projects.change, then: None });
         }
         let Some(file) = self.projects.file.as_mut() else { return };
-        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, replace, change: self.projects.change, then };
-        // What is left of a save that will take under a second is written
-        // now, but no faster than the file takes it: one the browser has
-        // to catch up with goes on in the dialog.
-        if saving.write(self.file_slice) && (saving.progress() < AT_ONCE || saving.write(Duration::MAX)) {
-            self.show_progress(tf("actions-saving", &[("name", saving.name().into())]));
-            self.dialog = Some(Dialog::Saving(saving));
-            return;
+        let saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, replace, change: self.projects.change, then };
+        if let Some(saving) = self.begin_work(saving) {
+            self.finish_saving(saving);
         }
-        self.finish_saving(saving);
     }
 
     /// Writes what is left of the project being saved and puts the file in
     /// place, then goes on with what waited for the save.
-    pub fn finish_saving(&mut self, saving: Saving) {
+    fn finish_saving(&mut self, saving: Saving) {
         if saving.given_up() {
             return self.set_status(i18n::s("actions-save-cancelled"));
         }

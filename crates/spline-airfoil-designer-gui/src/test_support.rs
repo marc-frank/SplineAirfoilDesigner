@@ -199,7 +199,7 @@ pub(crate) fn library_copy(dir: &tempfile::TempDir) -> PathBuf {
 /// Opens the project file at `path` and waits for its reading to end.
 pub(crate) fn open_and_wait(h: &mut Harness<'static, App>, path: &Path) {
     assert!(h.state_mut().open_project(path));
-    step_until(h, "the project to be read", |h| !matches!(h.state().dialog, Some(crate::dialogs::Dialog::Opening(_))));
+    step_until(h, "the project to be read", |h| !matches!(h.state().dialog, Some(crate::dialogs::Dialog::Working(_))));
     h.run_steps(3);
 }
 

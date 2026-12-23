@@ -850,7 +850,7 @@ fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) 
         }
         let busy = h.state().dialog.as_ref().is_some_and(|d| {
             use crate::dialogs::Dialog;
-            matches!(d, Dialog::Opening(_) | Dialog::Saving(_) | Dialog::ReadingAirfoils(_) | Dialog::SavingSplines(_))
+            matches!(d, Dialog::Working(_))
         });
         if !busy && h.state().exporting.is_none() {
             break;
