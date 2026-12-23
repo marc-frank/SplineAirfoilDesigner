@@ -5,7 +5,7 @@
 use serde_json::Value;
 use spline_airfoil_designer::bspline_varpro::export::{merge_curves, to_dxf, to_iges, to_step, Units};
 use spline_airfoil_designer::geometry::Chord;
-use spline_airfoil_designer::io::{export_airfoil_data, export_spline_data, parse_airfoil_text, LoadFrame, Mistake, SplineFile};
+use spline_airfoil_designer::io::{airfoil_data_text, parse_airfoil_text, spline_data_text, LoadFrame, Mistake, SplineFile};
 use spline_airfoil_designer::{BSpline, Vec2};
 
 fn points(v: &Value) -> Vec<Vec2> {
@@ -190,8 +190,6 @@ fn cad_files_match_python() {
 fn spline_and_airfoil_files_match_python() {
     let data = exports();
     let curves: Vec<BSpline> = data["curves"].as_array().unwrap().iter().map(curve).collect();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.spline.dat");
     let spline = SplineFile {
         name: "#NACA 2412".into(),
         degree: Some(5),
@@ -199,17 +197,14 @@ fn spline_and_airfoil_files_match_python() {
         knots: Some(curves.iter().map(|c| c.knots.clone()).collect()),
         continuity: Some(vec!["G3".into()]),
     };
-    export_spline_data(&path, &spline, Some(12)).unwrap();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), data["spline_file"].as_str().unwrap());
-    let dat = dir.path().join("a.dat");
+    assert_eq!(spline_data_text(&spline, Some(12)).unwrap(), data["spline_file"].as_str().unwrap());
     let pts: Vec<Vec2> = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true)
         .unwrap()
         .points(41)
         .iter()
         .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
         .collect();
-    export_airfoil_data(&dat, &pts, Some("NACA 2412"), Some(6)).unwrap();
-    assert_eq!(std::fs::read_to_string(&dat).unwrap(), data["dat_file"].as_str().unwrap());
+    assert_eq!(airfoil_data_text(&pts, Some("NACA 2412"), Some(6)).unwrap(), data["dat_file"].as_str().unwrap());
 }
 
 #[test]
