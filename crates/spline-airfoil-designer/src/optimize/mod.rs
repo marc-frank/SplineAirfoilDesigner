@@ -720,7 +720,7 @@ pub(crate) mod tests {
         assert_eq!(chain.junctions, [Junction::G2, Junction::G3, Junction::G0]);
         // An airfoil cut for other settings is not fitted as if it were.
         let three = SplineConfig { num_sections: 3, ..config.clone() };
-        assert_eq!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).unwrap_err().0, "Expected 1 continuity entries, got 2.");
+        assert_eq!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).unwrap_err().0, "Expected 1 continuity entry, got 2.");
     }
 
     /// Settings the project file refuses are not fitted, also where the

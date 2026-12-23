@@ -180,7 +180,10 @@ plots-chord-off =
 plots-run-aligned = Run { $run } aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
 
 # What stopped a tolerance search, from its stored (English) message.
-plots-search-stopped-after-fits = The search stopped after { $count } fits.
+plots-search-stopped-after-fits = The search stopped after { $count ->
+    [one] { $count } fit
+   *[other] { $count } fits
+}.
 plots-search-stopped-after = The search stopped after { $fits }.
 plots-search-reason-section-limit = { $count } control points are as many as the points of a section allow.
 plots-search-reason-limit = The next refinement takes more control points than the limit allows ({ $limit }).

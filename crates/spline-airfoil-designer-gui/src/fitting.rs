@@ -1725,11 +1725,11 @@ mod tests {
         assert_eq!(said("none", "unconverged"), "e387 angepasst: 2 × 11 Kontrollpunkte, nicht konvergiert, in 6 ms");
     }
 
-    /// The English of a combination and of a failed step stay as they were.
+    /// A combination and a failed step in English.
     #[test]
     fn sweep_words_in_english() {
         let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::Sections, AxisValue::Int(1)), (Axis::Smoothing, AxisValue::Float(1e-7))];
-        assert_eq!(sweep_words(&combo), "degree 5, 1 sections, smoothing weight 1e-07");
+        assert_eq!(sweep_words(&combo), "degree 5, 1 section, smoothing weight 1e-07");
         assert_eq!(step_failed("degree 5", "Too few points"), "degree 5: too few points");
     }
 
