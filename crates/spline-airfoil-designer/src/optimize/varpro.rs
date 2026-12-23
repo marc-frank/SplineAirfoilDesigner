@@ -19,7 +19,8 @@ use crate::geometry::AirfoilData;
 use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result};
 
-/// The most fits of one search's way up. No rule stops a search whose
+/// The most fits of one search's way up, its start's counted; its way down
+/// ends by itself. No rule stops a search whose
 /// deviation stays level: fresh fits stay level for many counts and then
 /// drop (Darkstar tip at 1e-5: about 3e-5 from 19 to 57 control points,
 /// within the tolerance at 64; measured at smoothing 1e-7 of the earlier
@@ -303,9 +304,9 @@ fn search_counts(
             Some(ClosestFit { counts: crate::formatting::section_counts(&counts), x: format!("{x:.3}"), back })
         };
         for count in start + 1..=limit {
-            if fits.len() >= MAX_FITS {
+            if count >= start + MAX_FITS {
                 let index = closest(fits.iter().map(|f| &f.fit));
-                break 'search (index, false, SearchEnd::FitsUsed { fits: MAX_FITS, closest: near(&fits[index]) });
+                break 'search (index, false, SearchEnd::FitsUsed { fits: fits.len(), closest: near(&fits[index]) });
             }
             let fit = one(count, relay)?;
             let (met, stopped_here) = (fit.fit.meets(tolerance), fit.stopped);
@@ -364,9 +365,14 @@ mod tests {
     /// The search from 10 control points over `low..=1000` whose fits
     /// `fit` makes up: its result, how it ended, and the counts it tried.
     fn searched(low: usize, fit: impl Fn(usize) -> Fitted) -> (RawResult, SearchOutcome, Vec<usize>) {
+        searched_from(10, low, fit)
+    }
+
+    /// [`searched`] from `start` control points.
+    fn searched_from(start: usize, low: usize, fit: impl Fn(usize) -> Fitted) -> (RawResult, SearchOutcome, Vec<usize>) {
         let mut relay = Relay { monitor: &mut Unmonitored, evaluations: 0 };
         let mut tried = vec![];
-        let result = search_counts(low, 1000, 10, TOLERANCE, &mut relay, Instant::now(), |count, relay| {
+        let result = search_counts(low, 1000, start, TOLERANCE, &mut relay, Instant::now(), |count, relay| {
             relay.evaluations += 1;
             tried.push(count);
             Ok(fit(count))
@@ -427,17 +433,25 @@ mod tests {
         assert_eq!(tried, [10, 11, 12, 13]);
     }
 
-    /// A search ends after 200 fits, those of its way down among them, on
-    /// the closest of them, and says by what and where that one misses.
+    /// A search ends after 200 fits up from its start, the start's counted,
+    /// on the closest of all its fits. It says how many fits it made, those
+    /// of its way down among them, and by what and where the closest misses.
     #[test]
-    fn a_search_ends_after_200_fits() {
-        let used = |counts: &str, x: &str, back: Option<&str>| SearchEnd::FitsUsed { fits: 200, closest: Some(ClosestFit { counts: counts.into(), x: x.into(), back: back.map(str::to_string) }) };
+    fn a_search_ends_after_200_fits_up_from_its_start() {
+        let used = |fits: usize, counts: &str, x: &str, back: Option<&str>| SearchEnd::FitsUsed { fits, closest: Some(ClosestFit { counts: counts.into(), x: x.into(), back: back.map(str::to_string) }) };
         let (result, outcome, tried) = searched(4, |count| made(count, if count == 57 { 2e-3 } else { 5e-3 }, 0.0));
-        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used("57", "0.250", None)));
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used(200, "57", "0.250", None)));
         assert!(!result.stopped && tried == (10..=209).collect::<Vec<_>>());
         // Within the tolerance, but every curve runs back on itself.
         let (_, outcome, tried) = searched(8, |count| made(count, 1e-4, if count == 57 { 2e-3 } else { 5e-3 }));
-        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used("57", "0.750", Some("2.00e-03"))));
-        assert_eq!(tried, [10, 9, 8].into_iter().chain(11..=207).collect::<Vec<_>>());
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 202, used(202, "57", "0.750", Some("2.00e-03"))));
+        assert_eq!(tried, [10, 9, 8].into_iter().chain(11..=209).collect::<Vec<_>>());
+        // A way down of more than 200 fits takes none from the way up.
+        let (_, outcome, tried) = searched_from(250, 8, |count| made(count, 1e-4, if count <= 250 { 5e-3 } else { 0.0 }));
+        assert_eq!((outcome.count, outcome.met, outcome.fits), (251, true, 244));
+        assert_eq!(tried, (8..=250).rev().chain([251]).collect::<Vec<_>>());
+        let (_, outcome, tried) = searched_from(250, 8, |count| made(count, 1e-4, 5e-3));
+        assert_eq!((outcome.met, outcome.fits, tried.last()), (false, 442, Some(&449)));
+        assert!(matches!(end(&outcome), SearchEnd::FitsUsed { fits: 442, .. }));
     }
 }

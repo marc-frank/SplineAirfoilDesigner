@@ -252,7 +252,8 @@ pub enum SearchEnd {
     Stopped,
     /// A fit met the tolerance, written as the message writes it.
     Within { tolerance: String },
-    /// The search ran its most fits (`fits`) without meeting it.
+    /// The search made the most fits of its way up without meeting it;
+    /// `fits` is all it made, those of its way down among them.
     FitsUsed { fits: usize, closest: Option<ClosestFit> },
     /// The search reached `limit` control points, as many as the points of
     /// a section allow, without meeting it.
