@@ -22,7 +22,7 @@ use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
 
-use crate::actions::{Loading, Origin};
+use crate::actions::{FileWork, Loading, Origin};
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
 use crate::overlays::Quantity;
@@ -48,13 +48,13 @@ fn unit_label(unit: &'static str) -> &'static str {
 
 /// Where a file or folder name goes in a message that the progress
 /// dialogs cut around it ([`around_name`]).
-const NAME_SLOT: &str = "\u{E000}";
+pub(crate) const NAME_SLOT: &str = "\u{E000}";
 
 /// A message with a name in it, as the text before the name and the text
 /// after it (the dialog cuts the name in the middle where it is long, and
 /// keeps the words around it whole): the message is formatted with
 /// [`NAME_SLOT`] for its `$name`-like argument, given in `args`.
-fn around_name<'a>(id: &str, args: &[(&'a str, FluentValue<'a>)]) -> (String, String) {
+pub(crate) fn around_name<'a>(id: &str, args: &[(&'a str, FluentValue<'a>)]) -> (String, String) {
     let text = i18n::tf(id, args);
     match text.split_once(NAME_SLOT) {
         Some((before, after)) => (before.to_string(), after.to_string()),
@@ -373,7 +373,7 @@ fn load_many_title() -> &'static str {
 /// The title of the dialog that shows how far the files for it are read.
 /// Not the load window's: a dialog keeps its place by its title, and the
 /// load window opens anew, centred at its own size.
-fn reading_airfoils_title() -> &'static str {
+pub(crate) fn reading_airfoils_title() -> &'static str {
     i18n::s("dialogs-reading-airfoils-title")
 }
 
@@ -528,16 +528,10 @@ pub enum Dialog {
     PointsPerSide { value: usize },
     /// About SplineAirfoilDesigner: whether its font licence is shown.
     About { licence: bool },
-    /// A project being read: how far it is, and Cancel.
-    Opening(crate::actions::Opening),
-    /// A project being saved: how far it is, and Cancel.
-    Saving(crate::actions::Saving),
-    /// Airfoil files being read for the load window: how far it is, and
+    /// Work on files that takes longer (a project being read or saved,
+    /// airfoil files being read, splines being saved): how far it is, and
     /// Cancel.
-    ReadingAirfoils(crate::actions::ReadingAirfoils),
-    /// The splines of the selected runs being saved: how far it is, and
-    /// Cancel.
-    SavingSplines(crate::actions::SavingSplines),
+    Working(Box<dyn FileWork>),
     /// A newer release: what changed, and its download.
     #[cfg(not(target_arch = "wasm32"))]
     Update(crate::update::UpdateDialog),
@@ -1362,7 +1356,7 @@ fn group_head(ui: &mut Ui, p: &Palette, title: &str) -> egui::Rect {
 /// the middle where the whole does not fit `width`: the extension and the
 /// last 8 characters of the stem stay ("Reading airfoil_libr…26_final
 /// .splineairfoil"), so names that differ at their end stay apart.
-fn cut_name(ui: &Ui, before: &str, name: &str, after: &str, font: &egui::FontId, width: f32) -> String {
+pub(crate) fn cut_name(ui: &Ui, before: &str, name: &str, after: &str, font: &egui::FontId, width: f32) -> String {
     let whole = |name: &str| format!("{before}{name}{after}");
     if crate::fonts::layout_width(ui, &whole(name), font) <= width {
         return whole(name);
@@ -1388,41 +1382,39 @@ fn cut_name(ui: &Ui, before: &str, name: &str, after: &str, font: &egui::FontId,
 /// `before`, then a folder's path, then `after`, in `font`, the path cut
 /// from the left at a separator where the whole does not fit `width`
 /// ([`widgets::cut_path`]: "Writing 30 spline files to …\Airfoils\splines").
-fn cut_folder(ui: &Ui, before: &str, path: &str, after: &str, font: &egui::FontId, width: f32) -> String {
+pub(crate) fn cut_folder(ui: &Ui, before: &str, path: &str, after: &str, font: &egui::FontId, width: f32) -> String {
     let room = width - crate::fonts::layout_width(ui, &format!("{before}{after}"), font);
     format!("{before}{}{after}", widgets::cut_path(ui, path, font, room))
 }
 
 /// How a text that names something is cut to a width: [`cut_name`] or
 /// [`cut_folder`].
-type Cut = fn(&Ui, &str, &str, &str, &egui::FontId, f32) -> String;
+pub(crate) type Cut = fn(&Ui, &str, &str, &str, &egui::FontId, f32) -> String;
 
-/// The next frame of a dialog of work not done: at once where the window
-/// does the work, a slice of time a frame; where threads do it, in a
-/// slice's time, so the bar moves as often while the window waits idle.
-fn repaint_while_working(ctx: &egui::Context, background: bool, slice: Duration) {
-    if background {
-        ctx.request_repaint_after(slice);
-    } else {
-        ctx.request_repaint();
-    }
+/// What the dialog of work on files says ([`FileWork::words`]).
+pub(crate) struct WorkWords {
+    pub title: &'static str,
+    /// What the work is doing: the text before the object, the object,
+    /// which `cut` shortens where it is long, and the text after it.
+    pub doing: [String; 3],
+    pub cut: Cut,
+    /// What Cancel leaves: the text before a file name, the name, and the
+    /// text after it.
+    pub leaves: [String; 3],
 }
 
-/// The dialog of work that shows how far it is (opening and saving a
-/// project, reading airfoil files, saving spline files): what it is doing,
-/// `doing` (the text before the object, the object, which `cut` shortens
-/// where it is long, and the text after it), the bar at the share done, what
-/// Cancel leaves (`leaves`, the text around a file name), and Cancel. The
-/// work goes on while it is open.
-fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, cut: Cut, doing: (&str, &str, &str), leaves: (&str, &str, &str), share: f32) -> Answer {
+/// The dialog of work on files: what it is doing, the bar at the share done,
+/// what Cancel leaves, and Cancel. The work goes on while it is open.
+fn progress_dialog(ctx: &egui::Context, p: &Palette, words: &WorkWords, share: f32) -> Answer {
+    let WorkWords { title, doing: [before, object, after], cut, leaves } = words;
     open_dialog(ctx, p, Spec::modal(title, size::DIALOG_CONFIRM).focus_later(), |ui| {
         let reading = egui::FontId::proportional(typeface::READING);
-        let line = cut(ui, doing.0, doing.1, doing.2, &reading, ui.available_width());
-        ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(doing.1);
+        let line = cut(ui, before, object, after, &reading, ui.available_width());
+        ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(object);
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
         progress_row(ui, p, share);
         let base = egui::FontId::proportional(typeface::BASE);
-        let line = cut_name(ui, leaves.0, leaves.1, leaves.2, &base, ui.available_width());
+        let line = cut_name(ui, &leaves[0], &leaves[1], &leaves[2], &base, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
     }, |ui| {
         buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), Some(title))
@@ -1756,101 +1748,28 @@ impl App {
                     Answer::Open | Answer::Other => true,
                 }
             }
-            Dialog::Opening(opening) => {
-                // Reads on, then shows how far it is.
-                let more = opening.read(self.file_slice);
-                let leaves = (i18n::s("dialogs-project-leaves"), "", "");
-                let name = opening.name();
-                let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
-                match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), cut_name, (&before, &name, &after), leaves, opening.progress()) {
-                    Answer::Reject => {
-                        self.set_status(i18n::s("actions-open-cancelled"));
-                        false
-                    }
-                    _ if more => {
+            Dialog::Working(work) => {
+                // Works on, then shows how far it is. Threads that work (on
+                // the desktop) are not waited for: the window looks again
+                // in a slice's time.
+                let background = work.in_background();
+                let more = work.go_on(if background { Duration::ZERO } else { self.file_slice });
+                let answer = progress_dialog(ctx, &p, &work.words(), work.progress());
+                if more && answer != Answer::Reject {
+                    if background {
+                        ctx.request_repaint_after(self.file_slice);
+                    } else {
                         ctx.request_repaint();
-                        true
                     }
-                    _ => {
-                        let Dialog::Opening(opening) = dialog else { unreachable!() };
-                        self.finish_opening(opening);
-                        return;
+                    true
+                } else {
+                    let Dialog::Working(work) = dialog else { unreachable!() };
+                    if answer == Answer::Reject {
+                        work.cancel(self);
+                    } else {
+                        work.finish(self);
                     }
-                }
-            }
-            Dialog::Saving(saving) => {
-                // Writes on, then shows how far it is.
-                let more = saving.write(self.file_slice);
-                let name = saving.name();
-                let (before, after) = around_name("dialogs-writing", &[("name", NAME_SLOT.into())]);
-                let (leaves_before, leaves_after) = around_name("dialogs-save-leaves", &[("name", NAME_SLOT.into())]);
-                let doing = (before.as_str(), name.as_str(), after.as_str());
-                let leaves = (leaves_before.as_str(), name.as_str(), leaves_after.as_str());
-                match progress_dialog(ctx, &p, i18n::s("dialogs-save-project-title"), cut_name, doing, leaves, saving.progress()) {
-                    Answer::Reject => {
-                        self.set_status(i18n::s("actions-save-cancelled"));
-                        false
-                    }
-                    _ if more => {
-                        ctx.request_repaint();
-                        true
-                    }
-                    _ => {
-                        let Dialog::Saving(saving) = dialog else { unreachable!() };
-                        self.finish_saving(saving);
-                        return;
-                    }
-                }
-            }
-            Dialog::ReadingAirfoils(reading) => {
-                // Reads on, then shows how far it is; read, the load window
-                // takes its place. Threads that read (the desktop) are not
-                // waited for: the window looks again in a slice's time.
-                let background = reading.in_background();
-                let more = reading.read(if background { Duration::ZERO } else { self.file_slice });
-                let n = i18n::count(reading.count());
-                let files = i18n::tf("dialogs-files", &[("count", n.clone())]);
-                let (before, after) = around_name("dialogs-reading-files", &[("count", n), ("files", NAME_SLOT.into())]);
-                let leaves = (i18n::s("dialogs-project-leaves"), "", "");
-                match progress_dialog(ctx, &p, reading_airfoils_title(), cut_name, (&before, &files, &after), leaves, reading.progress()) {
-                    Answer::Reject => {
-                        self.set_status(i18n::s("dialogs-airfoils-not-loaded"));
-                        false
-                    }
-                    _ if more => {
-                        repaint_while_working(ctx, background, self.file_slice);
-                        true
-                    }
-                    _ => {
-                        let Dialog::ReadingAirfoils(reading) = dialog else { unreachable!() };
-                        self.finish_reading(reading);
-                        return;
-                    }
-                }
-            }
-            Dialog::SavingSplines(saving) => {
-                // Writes on, then shows how far it is; threads that write
-                // (the desktop) are not waited for.
-                let background = saving.in_background();
-                let more = saving.write(if background { Duration::ZERO } else { self.file_slice });
-                let (before, after) = around_name("dialogs-writing-splines", &[("count", i18n::count(saving.count())), ("folder", NAME_SLOT.into())]);
-                // The browser writes them all at the end.
-                let leaves = if cfg!(target_arch = "wasm32") { i18n::s("dialogs-splines-leave-none") } else { i18n::s("dialogs-splines-leave-written") };
-                match progress_dialog(ctx, &p, i18n::s("dialogs-save-splines-title"), cut_folder, (&before, saving.folder(), &after), (leaves, "", ""), saving.progress()) {
-                    Answer::Reject => {
-                        let Dialog::SavingSplines(saving) = dialog else { unreachable!() };
-                        self.cancel_saving_splines(saving);
-                        return;
-                    }
-                    _ if more => {
-                        repaint_while_working(ctx, background, self.file_slice);
-                        true
-                    }
-                    _ => {
-                        let Dialog::SavingSplines(saving) = dialog else { unreachable!() };
-                        self.finish_saving_splines(saving);
-                        return;
-                    }
+                    return;
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]

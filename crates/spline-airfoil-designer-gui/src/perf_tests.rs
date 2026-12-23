@@ -182,7 +182,7 @@ fn open_library(h: &mut Harness<'static, App>, dir: &tempfile::TempDir) -> Strin
     let start = Instant::now();
     assert!(h.state_mut().open_project(&path));
     let mut reading = Vec::new();
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+    while matches!(h.state().dialog, Some(Dialog::Working(_))) {
         reading.push(frame(h));
         assert!(reading.len() < 100_000, "the reading ends");
     }
@@ -521,7 +521,7 @@ fn perf_save_the_splines_of_every_run() {
     h.state_mut().save_splines_to(plan, folder.path().to_path_buf());
     let held = start.elapsed();
     let mut writing = Vec::new();
-    while matches!(h.state().dialog, Some(Dialog::SavingSplines(_))) {
+    while matches!(h.state().dialog, Some(Dialog::Working(_))) {
         writing.push(frame(&mut h));
         assert!(writing.len() < 100_000, "the writing ends");
     }

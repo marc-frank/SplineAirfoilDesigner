@@ -1284,7 +1284,7 @@ fn nothing_happens_behind_a_dialog() {
     // and still runs when the file is read, however busy the machine is.
     behind.state_mut().live_mode = crate::job::LiveMode::Detailed;
     assert!(behind.state_mut().open_project(&saved));
-    assert!(matches!(behind.state().dialog, Some(Dialog::Opening(_))));
+    assert!(matches!(behind.state().dialog, Some(Dialog::Working(_))));
     behind.state_mut().on_fit();
     for _ in 0..200 {
         if behind.state().dialog.is_none() {
@@ -2680,6 +2680,14 @@ fn load_offered(h: &mut Harness<'static, App>) {
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "the load window loaded");
+}
+
+/// The share done of the work on files whose dialog is open.
+fn share(h: &Harness<'static, App>) -> Option<f32> {
+    match &h.state().dialog {
+        Some(crate::dialogs::Dialog::Working(work)) => Some(work.progress()),
+        _ => None,
+    }
 }
 
 /// Answers the question open with the button `label`, and draws until the
@@ -6330,10 +6338,6 @@ fn airfoils_long_to_read_are_read_behind_a_progress_bar() {
         h.run_steps(2);
         h
     };
-    let share = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(Dialog::ReadingAirfoils(reading)) => Some(reading.progress()),
-        _ => None,
-    };
     let listed = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::LoadMany(m)) => m.files.iter().map(|f| f.as_ref().map_or_else(|u| u.source.clone(), |r| r.source.clone())).collect::<Vec<_>>(),
         _ => panic!("the load window for several files is not open"),
@@ -8184,10 +8188,6 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
         h.state_mut().file_slice = std::time::Duration::ZERO;
         h
     };
-    let share = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(Dialog::Opening(opening)) => Some(opening.progress()),
-        _ => None,
-    };
     let mut reading = slow();
     assert!(reading.state_mut().open_project(&path));
     let mut last = share(&reading).expect("the dialog is open");
@@ -8241,7 +8241,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     assert!(h.state().projects.modified);
     assert!(h.state_mut().open_project(&path));
     for _ in 0..100 {
-        if !matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        if !matches!(h.state().dialog, Some(Dialog::Working(_))) {
             break;
         }
         h.step();
@@ -8276,7 +8276,6 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
 /// project as it was when the saving began.
 #[test]
 fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
-    use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
     // Five airfoils and a run, not saved, with `name` as the project's file.
@@ -8301,10 +8300,6 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     // The project as its file keeps it: saved, it is of the format written,
     // as read from its file.
     let kept = |h: &Harness<'static, App>| h.state().projects.file.clone().unwrap();
-    let share = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(Dialog::Saving(saving)) => Some(saving.progress()),
-        _ => None,
-    };
     let to_the_end = |h: &mut Harness<'static, App>| {
         for _ in 0..100 {
             if share(h).is_none() {
@@ -8732,7 +8727,7 @@ fn measures_that_arrive_during_a_save_leave_the_project_saved() {
         } else {
             h.state_mut().file_slice = Duration::ZERO;
             h.state_mut().on_save_project();
-            let Some(Dialog::Saving(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
+            let Some(Dialog::Working(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
             Some(saving)
         };
         let stamp = h.state().projects.stamp;
@@ -8749,7 +8744,7 @@ fn measures_that_arrive_during_a_save_leave_the_project_saved() {
             h.state_mut().new_naca_airfoil("4418", 41, true);
         }
         match saving {
-            Some(saving) => h.state_mut().finish_saving(saving),
+            Some(saving) => saving.finish(h.state_mut()),
             None => h.state_mut().save_answered(1, crate::actions::SaveAnswer::Written("fsa/1/p.splineairfoil".into())),
         }
         assert_eq!(h.state().projects.modified, change, "later {later}, changed {change}: {}", h.state().status);
@@ -8802,10 +8797,10 @@ fn a_file_changed_while_a_save_is_under_way_is_asked_about() {
     a.run_steps(2);
     a.state_mut().file_slice = Duration::ZERO;
     a.state_mut().on_save_project();
-    assert!(matches!(a.state().dialog, Some(Dialog::Saving(_))), "{}", a.state().status);
+    assert!(matches!(a.state().dialog, Some(Dialog::Working(_))), "{}", a.state().status);
     std::fs::write(&path, PYTHON).unwrap();
     for _ in 0..10_000 {
-        if !matches!(a.state().dialog, Some(Dialog::Saving(_))) {
+        if !matches!(a.state().dialog, Some(Dialog::Working(_))) {
             break;
         }
         a.run_steps(1);
@@ -9063,7 +9058,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     let started = Instant::now();
     assert!(h.state_mut().open_project(&path));
     let mut frames = 0;
-    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+    while matches!(h.state().dialog, Some(Dialog::Working(_))) {
         h.step();
         frames += 1;
         assert!(frames < 10_000, "the reading ends");
@@ -9096,7 +9091,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
         h.step();
         frames += 1;
         assert!(frames < 10_000, "the writing ends");
-        shown |= matches!(h.state().dialog, Some(Dialog::Saving(_)));
+        shown |= matches!(h.state().dialog, Some(Dialog::Working(_)));
         if h.state().dialog.is_none() {
             break;
         }
@@ -11813,7 +11808,7 @@ fn the_library_is_measured_in_the_background() {
     h.run_steps(2);
     let opened = std::time::Instant::now();
     assert!(h.state_mut().open_project(&path));
-    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
+    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Working(_))));
     let read_at = opened.elapsed();
     h.step();
     let first_frame = opened.elapsed();
@@ -11875,7 +11870,7 @@ fn the_library_is_measured_in_the_background() {
         again.run_steps(2);
         let opened = std::time::Instant::now();
         assert!(again.state_mut().open_project(&saved));
-        step_until(&mut again, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
+        step_until(&mut again, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Working(_))));
         let read_at = opened.elapsed();
         again.step();
         println!("Saved measured ({:.1} MB), opened again in {read_at:.2?}, its first frame at {:.2?}", std::fs::metadata(&saved).unwrap().len() as f64 / 1e6, opened.elapsed());
@@ -19198,17 +19193,17 @@ fn a_change_made_while_a_close_saves_is_asked_about() {
     h.run_steps(2);
     h.get_by_label("Save a.splineairfoil").click();
     for _ in 0..10 {
-        if matches!(h.state().dialog, Some(Dialog::Saving(_))) {
+        if matches!(h.state().dialog, Some(Dialog::Working(_))) {
             break;
         }
         h.step();
     }
-    assert!(matches!(h.state().dialog, Some(Dialog::Saving(_))), "{}", h.state().status);
+    assert!(matches!(h.state().dialog, Some(Dialog::Working(_))), "{}", h.state().status);
     // Something changes meanwhile, as where a fit of a sweep ends.
     h.state_mut().projects.file.as_mut().unwrap().airfoils.pop();
     h.state_mut().projects.changed();
     for _ in 0..10_000 {
-        if !matches!(h.state().dialog, Some(Dialog::Saving(_))) {
+        if !matches!(h.state().dialog, Some(Dialog::Working(_))) {
             break;
         }
         h.step();
@@ -19246,10 +19241,10 @@ fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
     let Some(Dialog::Confirm(question)) = h.state_mut().dialog.take() else { panic!("asked first") };
     h.state_mut().file_slice = Duration::ZERO;
     (question.answer)(h.state_mut(), crate::dialogs::Choice::Accept);
-    let Some(Dialog::Saving(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
+    let Some(Dialog::Working(saving)) = h.state_mut().dialog.take() else { panic!("the save is written behind its dialog") };
     h.state_mut().new_naca_airfoil("4415", 41, true);
     h.state_mut().file_slice = Duration::from_secs(60);
-    h.state_mut().finish_saving(saving);
+    saving.finish(h.state_mut());
     h.run_steps(3);
     assert_eq!(names(&h), ["NACA 2412", "NACA 0012", "NACA 4415"], "nothing is lost without an answer");
     answer(&mut h, "Don't save");
@@ -19791,7 +19786,6 @@ fn select_copies_of_the_first_run(h: &mut Harness<'static, App>, count: usize) {
 /// them while the frames go on.
 #[test]
 fn many_splines_are_saved_behind_a_progress_bar() {
-    use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     // One fitted airfoil, its run copied to 30 runs: 30 files of one name,
     // numbered.
@@ -19800,10 +19794,6 @@ fn many_splines_are_saved_behind_a_progress_bar() {
     finish(&mut h);
     select_copies_of_the_first_run(&mut h, 30);
     let written = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count();
-    let share = |h: &Harness<'static, App>| match &h.state().dialog {
-        Some(Dialog::SavingSplines(saving)) => Some(saving.progress()),
-        _ => None,
-    };
 
     // Written within the first slice: saved at once.
     let dir = tempfile::tempdir().unwrap();
@@ -22097,7 +22087,7 @@ fn an_opened_project_has_its_curvature_measured_again() {
     let mut h = harness_of(1500.0, 950.0);
     h.run_steps(2);
     assert!(h.state_mut().open_project(&path));
-    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Opening(_))));
+    step_until(&mut h, "the project to be read", |h| !matches!(h.state().dialog, Some(Dialog::Working(_))));
     assert_eq!(h.state().projects.runs()[0].result.report.as_ref().unwrap().fairness.as_ref().unwrap().roughness, 1e-3 * exact, "as stored");
     // Shown in the first frame, before the measuring begins (from the
     // project's third frame).
