@@ -22,18 +22,22 @@ use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
 
 /// The version of the curvature measuring a report's curvature measures
-/// are taken with ([`FairnessReport::version`]): 4 since both limits of the
-/// curvature's slope are sampled at a knot where it may jump, as at every
-/// knot of a cubic, and rounding on a straight chain is told from its
-/// curvature by a bound from the control points. Version 3 was the first whose roughness is the integral
+/// are taken with ([`FairnessReport::version`]): 5 since the largest
+/// curvature, its largest slope and the extrema are found from the
+/// polynomials of the knot spans, wherever they lie
+/// ([`bspline_varpro::diagnostics::fairness`]), and a cusp is infinite.
+/// Version 4 was the first to sample both limits of the curvature's slope
+/// at a knot where it may jump, as at every knot of a cubic, and to tell
+/// rounding on a straight chain from its curvature by a bound from the
+/// control points. Version 3 was the first whose roughness is the integral
 /// it names ([`bspline_varpro::diagnostics::roughness`]). Version 2
 /// integrated every knot span with one fixed 8-point rule, which a narrow
 /// peak of the integrand at a tight nose escaped, at times by many powers of
-/// ten; it was the first to refine the peaks of the curvature and of its
-/// slope between the samples ([`bspline_varpro::diagnostics::fairness`]).
+/// ten; it was the first to refine the peaks that the samples of the
+/// curvature and of its slope show.
 /// Version 1 took the samples alone, and missed peaks narrower than a
 /// sample's step.
-pub const FAIRNESS_VERSION: u32 = 4;
+pub const FAIRNESS_VERSION: u32 = 5;
 
 /// Curvature measures of a fit of degree 2 or more.
 #[derive(Debug, Clone, PartialEq)]

@@ -88,6 +88,32 @@ impl BSpline {
         with_derivatives(&self.knots, self.degree, span, u, order, |basis| basis.chunks_exact(self.degree + 1).map(|b| self.combined(span, b)).collect())
     }
 
+    /// The control points `Q_i` of the `order`-th derivative, none above the
+    /// degree: from those of the derivative before,
+    /// `(p - r + 1) (Q_{i+1} - Q_i) / (t_{i+p+1} - t_{i+r})`, 0 where the
+    /// basis function they weigh has no span. On span `k` those from
+    /// `k - p` to `k - order` act.
+    pub(crate) fn derivative_points(&self, order: usize) -> Vec<Vec2> {
+        let (p, t) = (self.degree, &self.knots);
+        if order > p {
+            return Vec::new();
+        }
+        let mut q = self.control_points.clone();
+        for r in 1..=order {
+            q = (0..q.len() - 1)
+                .map(|i| {
+                    let width = t[i + p + 1] - t[i + r];
+                    if width > 0.0 {
+                        (q[i + 1] - q[i]) * ((p - r + 1) as f64 / width)
+                    } else {
+                        Vec2::zeros()
+                    }
+                })
+                .collect();
+        }
+        q
+    }
+
     /// The control points of knot span `span` by the values of its basis
     /// functions, or of one derivative of theirs.
     fn combined(&self, span: usize, basis: &[f64]) -> Vec2 {
