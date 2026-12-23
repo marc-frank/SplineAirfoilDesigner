@@ -195,24 +195,17 @@ pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: 
 /// (Logbook section 7.7). The label is Base ink, dimmed when the row is
 /// off; the field takes the rest of the row.
 pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
-    let height = size::CONTROL_HEIGHT;
-    // A horizontal layout starts as tall as an interactive item.
-    let interact = ui.spacing().interact_size.y;
-    ui.spacing_mut().interact_size.y = height;
-    let inner = ui
-        .horizontal(|ui| {
-            ui.set_min_height(height);
-            // A label of a control that is not available dims, also while
-            // the whole form is locked (a fit runs).
-            let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
-            ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
-            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
-            field(ui)
-        })
-        .inner;
-    ui.spacing_mut().interact_size.y = interact;
-    inner
+    // A row starts as tall as a control: the theme's interactive size.
+    ui.horizontal(|ui| {
+        // A label of a control that is not available dims, also while
+        // the whole form is locked (a fit runs).
+        let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(label_width, size::CONTROL_HEIGHT), Sense::hover());
+        ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
+        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
+        field(ui)
+    })
+    .inner
 }
 
 /// The primary action, the one per window, as a split button: the action
@@ -351,16 +344,9 @@ pub fn push_button_sized(ui: &mut Ui, p: &Palette, enabled: bool, text: &str, wi
 /// A button that is not available: no fill, a rule border, its text in
 /// the disabled grey.
 pub fn paint_disabled_button(ui: &Ui, p: &Palette, response: &Response, text: &str, radius: CornerRadius) {
-    paint_disabled(ui, p, response.rect, text, radius, egui::Align2::CENTER_CENTER);
-}
-
-/// Paints a control that is not available: a rule border, its text in
-/// the disabled grey (centred, or at a field's padding).
-fn paint_disabled(ui: &Ui, p: &Palette, rect: egui::Rect, text: &str, radius: CornerRadius, align: egui::Align2) {
     let painter = ui.painter();
-    painter.rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-    let at = if align == egui::Align2::CENTER_CENTER { rect.center() } else { egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y) };
-    painter.text(at, align, text, FontId::proportional(typeface::BASE), p.disabled);
+    painter.rect_stroke(response.rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+    painter.text(response.rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), p.disabled);
 }
 
 /// A button's width: its text and the padding beside it.
@@ -1775,9 +1761,6 @@ fn number_body(
             }
             glyph.paint(ui.painter(), r.center(), size::GLYPH, p.ink);
         }
-    }
-    if changed {
-        response.mark_changed();
     }
     changed
 }
