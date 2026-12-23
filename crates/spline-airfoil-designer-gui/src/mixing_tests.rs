@@ -6397,6 +6397,28 @@ fn listed_sources(h: &Harness<'static, App>) -> (Vec<AirfoilKey>, Vec<String>) {
     (mix.chosen.iter().map(|c| c.airfoil).collect(), mix.missing.iter().map(|m| m.name.clone()).collect())
 }
 
+/// A mix deleted in Fitting leaves an empty draft in Mixing, its typed name
+/// with it: no step of the history, so one Undo brings back what it mixed,
+/// and what could be taken again still can (review finding 156).
+#[test]
+fn a_named_mix_deleted_in_fitting_makes_no_step() {
+    let mut h = three_mixed();
+    h.state_mut().mix.name = "Root".into();
+    let (number, _) = stored(&mut h);
+    assert!(h.state_mut().set_mix_locked(0, true));
+    assert!(h.state_mut().set_mix_locked(0, false));
+    h.state_mut().mix_undo();
+    h.run_steps(2);
+    assert!(h.state().mix_can_redo());
+    deleted_in_fitting(&mut h, &[Row::Run(number)]);
+    assert!(h.state().mix_is_empty() && h.state().mix.name.is_empty());
+    assert_eq!(h.state().mix_undo_text(), "&Undo new mix");
+    assert!(h.state().mix_can_redo(), "what could be taken again is kept");
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    assert_eq!((h.state().mix.chosen.len(), h.state().mix.name.as_str()), (3, "Root"), "one step back");
+}
+
 /// A source that is itself a mix, renamed since, is listed as gone under
 /// the name it had last when it is deleted, and is back in its place when it
 /// is restored, also under another name (review finding 157).
