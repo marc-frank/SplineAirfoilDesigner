@@ -3180,7 +3180,6 @@ impl ComparisonPlot {
         self.view.clear_bottom = if self.plan.is_some() { size::PLAN_BASELINE + size::PLAN_RING } else { 0.0 };
         // A plan with no fit yet has no values up the y axis to show.
         let unmeasured = self.plan.is_some() && self.points.is_empty();
-        let (ticks, y_ticks) = (self.ticks.clone(), if unmeasured { Some(vec![]) } else { self.y_ticks.clone() });
         let whole = |axis: usize| !self.points.is_empty() && self.points.iter().all(|q| q[axis].fract() == 0.0);
         let plan_xs: Vec<f64> = self.plan.iter().flat_map(|plan| plan.planned.iter().map(|q| q.0).chain(plan.left_out.iter().copied())).collect();
         let whole_x = (whole(0) || self.points.is_empty() && !plan_xs.is_empty()) && plan_xs.iter().all(|x| x.fract() == 0.0);
@@ -3189,9 +3188,9 @@ impl ComparisonPlot {
             y_label: &self.y_label,
             log_x: self.log_x,
             log_y: self.log_y,
-            x_ticks: ticks.as_deref(),
+            x_ticks: self.ticks.as_deref(),
             whole_x: self.ticks.is_none() && whole_x,
-            y_ticks: y_ticks.as_deref(),
+            y_ticks: if unmeasured { Some(&[]) } else { self.y_ticks.as_deref() },
             whole_y: self.y_ticks.is_none() && whole(1),
             equal_aspect: false,
             // Room for the run marker around every point, so moving the
