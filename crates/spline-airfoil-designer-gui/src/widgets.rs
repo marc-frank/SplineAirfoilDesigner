@@ -637,7 +637,7 @@ fn scroll_thumb(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, offse
     let response = ui.interact(handle, id.with("handle"), Sense::DRAG);
     let color = if response.hovered() || response.dragged() { p.edge } else { p.scroll_thumb };
     ui.painter().rect_filled(handle, control_radius(), color);
-    if response.dragged() {
+    if response.dragged_by(egui::PointerButton::Primary) {
         // The thumb stays where the pointer took it, also after the pointer
         // was past the bar's end.
         let grip = response.id.with("grip");
@@ -873,7 +873,7 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let handle = 12.0;
     let span = (rect.left() + handle / 2.0)..=(rect.right() - handle / 2.0);
     let mut wanted = None;
-    if let Some(pos) = response.interact_pointer_pos().filter(|_| response.dragged() || response.clicked()) {
+    if let Some(pos) = response.interact_pointer_pos().filter(|_| response.dragged_by(egui::PointerButton::Primary) || response.clicked()) {
         let t = ((pos.x - span.start()) / (span.end() - span.start())).clamp(0.0, 1.0);
         let v = (-100.0 + 200.0 * t).round() as i32;
         wanted = Some(if v.abs() <= 4 { 0 } else { v });
@@ -1036,7 +1036,7 @@ pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Re
     let response = ui.interact(grab, id, Sense::CLICK | Sense::DRAG);
     let cursor = if across { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical };
     let response = response.on_hover_cursor(cursor);
-    if response.dragged() {
+    if response.dragged_by(egui::PointerButton::Primary) {
         ui.ctx().set_cursor_icon(cursor);
     }
     let color = if response.hovered() || response.dragged() { p.edge } else { p.rule };
@@ -2149,7 +2149,7 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
     let rect = egui::Rect::from_min_max(corner - Vec2::splat(size::GRIP), corner);
     // Not a Tab stop: the keys do nothing with it.
     let response = ui.interact(rect, ui.scope_id().with("size_grip"), Sense::DRAG).on_hover_cursor(egui::CursorIcon::ResizeSouthEast);
-    if response.drag_started() {
+    if response.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::SouthEast));
     }
     // Four rows of 2-point dots, 3 apart, 1 in from the corner.

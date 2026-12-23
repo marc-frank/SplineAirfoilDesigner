@@ -252,7 +252,7 @@ impl Store {
         if rule.double_clicked() {
             *size = None;
             self.set_float(key, -1.0);
-        } else if let Some(at) = rule.interact_pointer_pos().filter(|_| rule.dragged()) {
+        } else if let Some(at) = rule.interact_pointer_pos().filter(|_| rule.dragged_by(egui::PointerButton::Primary)) {
             *size = Some(dragged_to(at));
         } else if let Some(size) = size.filter(|_| rule.drag_stopped()) {
             self.set_float(key, f64::from(size));
