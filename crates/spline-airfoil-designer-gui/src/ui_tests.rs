@@ -5320,7 +5320,7 @@ fn file_mistakes_are_reported_before_loading() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(loaded(&h), Some(11));
-    assert!(h.state().status.starts_with("Pasted t with all 2 corrections: 11 points"), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Pasted t with both corrections: 11 points"), "{}", h.state().status);
     // One correction unchecked: the stray point stays.
     h.state_mut().paste_text(text);
     h.run_steps(4);
@@ -19328,7 +19328,7 @@ fn saving_splines_asks_before_replacing_files() {
     {
         let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
         assert_eq!(c.title, "Save splines");
-        assert_eq!(c.message, format!("2 of the 3 spline files are already in {}. Replace them, or skip them and save the others?", dir.path().display()));
+        assert_eq!(c.message, format!("2 of the 3 spline files are already in {}. Replace them, or skip them and save the other one?", dir.path().display()));
     }
     assert!(h.query_by_label("Replace 2 files").is_some() && h.query_by_label("Skip existing").is_some());
     shot(&mut h, "save_splines_question");
@@ -19389,7 +19389,7 @@ fn a_folder_that_cannot_be_listed_is_asked_for_each_spline_file() {
     icacls(["/remove:d", "*S-1-1-0"]);
     assert!(!listed, "the folder cannot be listed");
     let Some(Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked: {}", h.state().status) };
-    assert!(c.message.contains("is already in") && c.message.ends_with("Replace it, or skip it and save the others?"), "{}", c.message);
+    assert!(c.message.contains("is already in") && c.message.ends_with("Replace it, or skip it and save the other one?"), "{}", c.message);
 }
 
 /// Many spline files are written behind a progress bar, as a project is
