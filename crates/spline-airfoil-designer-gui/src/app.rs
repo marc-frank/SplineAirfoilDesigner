@@ -690,6 +690,9 @@ impl App {
         self.language = language;
         self.store.set_string("ui/language", language.value());
         crate::i18n::set_language(language);
+        // The rules' notes under the settings are kept as they were said, in
+        // the language left.
+        self.adjusted.clear();
     }
 
     /// Sets how long scrolling and zooming glide. Only a time that changes

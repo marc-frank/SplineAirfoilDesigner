@@ -85,6 +85,22 @@ fn what_acts_on_selected_runs_says_what_is_missing() {
     assert_eq!(why(&mut h, Command::SaveSplines).as_deref(), Some("No mixes in the project yet"));
 }
 
+/// The note of a rule under a setting does not stay in the language it was
+/// written in. Review finding 657.
+#[test]
+fn a_change_of_language_drops_the_notes_under_the_settings() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().settings.continuity.order = 3;
+    h.run_steps(2);
+    h.state_mut().settings.degree.value.set(2);
+    h.run_steps(3);
+    let noted = h.state().adjusted.clone();
+    assert!(!noted.is_empty() && h.query_by_label(&noted[0].1).is_some(), "{noted:?}");
+    h.state_mut().set_language(Language::German);
+    h.run_steps(3);
+    assert!(h.query_by_label(&noted[0].1).is_none(), "{noted:?} in a German window");
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]
