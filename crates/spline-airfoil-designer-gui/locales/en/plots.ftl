@@ -215,8 +215,8 @@ plots-notice-fit-missed =
     }.
 plots-show-point = Show the point
 plots-use-tolerance = Use { $tolerance } as the tolerance
-plots-status-tolerance-set = The tolerance is { $tolerance }: fit again (Ctrl+Enter) for the run within it
-plots-status-tolerance-auto = The tolerance is Auto, { $tolerance }: fit again (Ctrl+Enter) for the run within it
+plots-status-tolerance-set = Set the tolerance to { $tolerance }: fit again (Ctrl+Enter) for the run within it
+plots-status-tolerance-auto = Set the tolerance to Auto, { $tolerance }: fit again (Ctrl+Enter) for the run within it
 
 # The verdict: its short form and its sentence. $metric is max-at (with
 # $place), max or rms, of a missed tolerance also back (with $place): the

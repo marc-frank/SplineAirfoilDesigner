@@ -14707,7 +14707,8 @@ fn a_notice_says_what_to_do_next() {
         assert!(s.optimizer == OptimizerType::VarPro && s.tolerance_mode(), "the search's settings: a tolerance search again");
         assert_eq!(s.control_points.value.value, 10, "from the search's start count");
     }
-    assert!(h.state().status.starts_with("The tolerance is "), "{}", h.state().status);
+    let status = format!("Set the tolerance to {}: fit again (Ctrl+Enter) for the run within it", spline_airfoil_designer::formatting::number(next, "g"));
+    assert_eq!(h.state().status, status);
     h.state_mut().undo();
     h.run_steps(2);
     assert_eq!(h.state().settings.tolerance, 1e-9);
