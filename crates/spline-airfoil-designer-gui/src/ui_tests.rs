@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -9160,7 +9160,10 @@ fn the_columns_view_scrolls_through_its_runs() {
     let table = h.state().explorer.grid.table_rect;
     let rows = crate::runs::COLUMNS.len() as f32 * crate::theme::size::ROW_HEIGHT + crate::theme::size::SCROLL_BAR;
     assert!(table.height() >= rows, "every row shows: {table:?}");
+    // The furthest any text of the last frame reaches to the right.
+    let reach = painted_text_shapes(&h).map(|t| text_rect(t).right()).fold(0.0, f32::max);
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
+        let table = h.state().explorer.grid.table_rect;
         h.input_mut().events.push(egui::Event::PointerMoved(table.center()));
         h.run_steps(1);
         h.input_mut().events.push(wheel_event(delta));
@@ -9188,6 +9191,7 @@ fn the_columns_view_scrolls_through_its_runs() {
     h.run_steps(40);
     let end = h.state().explorer.grid.scrolled;
     assert!(end > 400.0, "{end}");
+    assert!(reach < table.right() + 200.0, "at its start the columns out of view, {end} further, are not laid out: {reach} in {table:?}");
     assert!((wheel(&mut h, egui::vec2(0.0, -3.0)) - end).abs() < 1.0, "at its end");
     click_at(&mut h, table.left() + names + 10.0, table.center().y);
     let shown = h.state().projects.selected.iter().next().unwrap().clone();
@@ -9195,11 +9199,15 @@ fn the_columns_view_scrolls_through_its_runs() {
     click_at(&mut h, table.right() - 20.0, table.center().y);
     assert_eq!(h.state().projects.selected.iter().collect::<Vec<_>>(), [&ids[19]]);
     shot(&mut h, "p_columns_end");
-    // In Rows, the runs are rows and the same notch scrolls them down
-    // (here they all show: nothing moves).
+    // In Rows, the runs are rows and the same notch scrolls them down, in
+    // a log that shows some of them.
     h.state_mut().explorer.grid.columns_view = false;
+    h.state_mut().log_height = Some(300.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(4);
-    assert_eq!(wheel(&mut h, egui::vec2(0.0, -1.0)), 0.0);
+    assert_eq!(h.state().explorer.grid.scrolled, 0.0);
+    let down = wheel(&mut h, egui::vec2(0.0, -1.0));
+    assert!((down - 40.0).abs() < 1.0, "{down}");
 }
 
 /// The runs plot plots any column against any other, text columns by their
@@ -9356,14 +9364,17 @@ fn sorting_leaves_the_columns_in_place() {
     h.run_steps(5);
     assert_eq!(order(&h), was.iter().rev().cloned().collect::<Vec<_>>());
     assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at, "the table stays where it was");
-    // The other way round, and filtered: still in place.
+    // Sorted by the column again, and with a third of the runs filtered
+    // out: still in place.
     click_at(&mut h, header.left() + 12.0, header.center().y);
     h.run_steps(5);
-    assert_eq!((sorted(&h).0, h.state().explorer.grid.scrolled_across), (column, at.0));
-    h.state_mut().explorer.grid.filters.text = "lsq".into();
-    h.state_mut().explorer.forget_points();
-    h.state_mut().refresh_comparison();
+    assert_eq!(sorted(&h).0, column);
+    assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at);
+    let hidden = (10..22).map(|count| count.to_string()).collect();
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::CONTROL_POINTS_COLUMN, hidden);
+    h.state_mut().filters_changed();
     h.run_steps(5);
+    assert_eq!((order(&h).len(), was.len()), (24, 36), "the filter hides runs");
     assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at);
 }
 
