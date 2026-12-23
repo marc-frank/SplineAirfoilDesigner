@@ -92,8 +92,8 @@ impl Item {
             }
             Some(_) => return None,
             None => {
-                let options = project.options_of(run);
-                Lacks::Report(Box::new(project.fitted_sections_of(run).ok()?), options.tolerance, options.tolerance_metric)
+                let (tolerance, metric) = project.tolerance_of(run);
+                Lacks::Report(Box::new(project.fitted_sections_of(run).ok()?), tolerance, metric)
             }
         };
         Some(Item { number: run.number, airfoil: run.airfoil, result: run.result.clone(), lacks })

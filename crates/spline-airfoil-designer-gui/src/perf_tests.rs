@@ -244,7 +244,7 @@ fn perf_no_fit() {
         let (airfoil, mut config, opt, cut, fit, history) = {
             let app = h.state();
             let run = app.shown().or_else(|| app.projects.runs().last().map(|r| &**r)).unwrap();
-            (run.airfoil, run.spline_config.clone(), run.optimization_config.clone(), run.cut.clone(), run.result.clone(), run.loss_history.clone())
+            (run.airfoil, run.spline_config.clone(), run.options().unwrap().clone(), run.cut.clone(), run.result.clone(), run.history().to_vec())
         };
         config.num_control_points += 1000 + k;
         let start = Instant::now();

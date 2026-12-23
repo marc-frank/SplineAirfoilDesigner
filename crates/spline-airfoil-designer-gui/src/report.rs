@@ -679,8 +679,7 @@ impl App {
         } else {
             // Against the tolerance the run was fitted to, as the background
             // measuring makes the report of a run that has none.
-            let options = self.shown().zip(self.projects.file.as_ref()).map(|(run, file)| file.options_of(run));
-            let (tolerance, metric) = options.map_or((None, ToleranceMetric::MaxDeviation), |o| (o.tolerance, o.tolerance_metric));
+            let (tolerance, metric) = self.shown().zip(self.projects.file.as_ref()).map(|(run, file)| file.tolerance_of(run)).unwrap_or_default();
             let mut measured = fit_report_for(&airfoil.sections, fit, None, tolerance, metric);
             // The rounding is the file's, however the points are shown.
             measured.precision_floor = self.stored_outline().map(|o| precision_floor_in_chords(o.precision, o.chord_frame().length));
@@ -1241,7 +1240,7 @@ impl App {
             },
         };
         // A stored mix was not fitted: what it is made of.
-        if let Some((run, sources)) = run.filter(|_| search_row.is_none()).and_then(|r| Some((r, r.mix.as_ref()?))) {
+        if let Some((run, sources)) = run.filter(|_| search_row.is_none()).and_then(|r| Some((r, r.sources()?))) {
             c.what = Some(mix_words(&counts, sources));
             c.mix = Some(run.number);
         }
@@ -1423,12 +1422,12 @@ impl App {
             if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
                 curve.extend(chord_facts(&chord));
             }
-            if !r.is_mix() {
+            if let Some(options) = r.options() {
                 curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
                 // Only where the fit read it: Direct LSQ fairs with a
                 // weight of its own.
-                if r.optimization_config.optimizer.reads_smoothing() {
-                    curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
+                if options.optimizer.reads_smoothing() {
+                    curve.push(fact(t("plots-fact-smoothing"), number(options.smoothing_weight, ".3g")));
                 }
             }
         }

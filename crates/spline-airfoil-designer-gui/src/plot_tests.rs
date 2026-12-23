@@ -315,7 +315,7 @@ fn another_runs_convergence_chart_is_fitted() {
     h.state_mut().select_run(Row::Run(1));
     h.run_steps(3);
     let app = h.state();
-    let error = app.projects.run(1).unwrap().loss_history.last().unwrap().error;
+    let error = app.projects.run(1).unwrap().history().last().unwrap().error;
     let shown = app.loss().view.shown.unwrap();
     assert!(app.loss().view.follow, "another run's");
     assert!((shown.min()[1]..=shown.max()[1]).contains(&error.log10()), "its last step {error} is in {shown:?}");
@@ -918,7 +918,7 @@ fn a_cancelled_step_is_not_judged_by_the_tolerance() {
         fit.report.as_mut().unwrap().tolerance = Some(1e-5);
         *app.fit_mut().unwrap() = fit.clone();
         let run = std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().runs.last_mut().unwrap());
-        run.optimization_config.tolerance = Some(1e-5);
+        run.options_mut().unwrap().tolerance = Some(1e-5);
         run.result = fit;
         app.projects.touch();
         app.show_current_fit();
@@ -1131,7 +1131,7 @@ fn a_missed_stem_and_its_dot_are_on_one_line() {
         fit.report.as_mut().unwrap().tolerance = Some(tolerance);
         *app.fit_mut().unwrap() = fit.clone();
         let run = std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().runs.last_mut().unwrap());
-        run.optimization_config.tolerance = Some(tolerance);
+        run.options_mut().unwrap().tolerance = Some(tolerance);
         run.result = fit;
         app.projects.touch();
         app.show_current_fit();

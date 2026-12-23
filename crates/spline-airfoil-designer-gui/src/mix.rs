@@ -568,7 +568,7 @@ pub fn free_name(projects: &Projects, name: &str, except: Option<AirfoilKey>) ->
 /// its airfoil is being fitted, or the core's reason (it has other runs,
 /// fitted to the points `outline` would replace, 13.7).
 fn entry_refusal(work: &Work, entry: Entry, outline: &Outline, run: &Run) -> Option<String> {
-    let sources = run.mix.as_deref().unwrap_or_default();
+    let sources = run.sources().unwrap_or_default();
     let of_core = || work.projects.file.as_ref().and_then(|f| f.mix_update_refusal(entry.run, outline, sources));
     busy_why(work.projects, &work.fitted, entry.run).or_else(of_core)
 }
@@ -611,7 +611,7 @@ impl Mix {
                 SourceFit::NoFit(key) => Some((key, None)),
                 SourceFit::Missing => None,
             };
-            let mut places = source_places(chosen.iter().chain(&*missing), run.mix.as_deref().unwrap_or_default());
+            let mut places = source_places(chosen.iter().chain(&*missing), run.sources().unwrap_or_default());
             let mut of_missing = places.split_off(chosen.len()).into_iter();
             for (i, place) in places.iter().enumerate().filter(|&(i, _)| chosen[i].fit_gone()).collect::<Vec<_>>() {
                 let Some((airfoil, Some(n))) = place.and_then(at) else { continue };
@@ -791,7 +791,7 @@ impl Mix {
     /// as stored. Of a mix on the sheet that is its run, that is
     /// [`Self::base_name`].
     fn run_base_name(&self, run: &Run) -> String {
-        self.typed_or(|| blended(run.mix.as_deref().unwrap_or_default()))
+        self.typed_or(|| blended(run.sources().unwrap_or_default()))
     }
 
     /// The one the user typed, else `blended`; "New mix" without either.
@@ -917,7 +917,7 @@ impl Mix {
     fn unchanged_but_name(&mut self, projects: &Projects, entry: Entry) -> bool {
         let sources = self.sources(projects);
         let Some(run) = projects.run_arc(entry.run).cloned() else { return false };
-        if run.mix.as_ref() != Some(&sources) {
+        if run.sources() != Some(&sources[..]) {
             return false;
         }
         matches!(self.mixed(projects), Some(Ok(mix)) if mix.fit.section_control_points == run.result.section_control_points && mix.fit.section_knots == run.result.section_knots)
@@ -969,7 +969,7 @@ impl Mix {
         match changed {
             Changed::Name => outline.name = self.entry_name_of(projects, entry.airfoil, &self.run_base_name(&run)),
             Changed::Lock(airfoil, on) => {
-                let sources = run.mix.as_mut()?;
+                let sources = run.sources_mut()?;
                 let i = self.chosen.iter().position(|c| c.airfoil == airfoil)?;
                 let k = source_places(&self.chosen, sources)[i]?;
                 let mut locked: Vec<bool> = sources.iter().map(|s| s.locked).collect();
@@ -1026,7 +1026,7 @@ impl Mix {
             outline.name = if kept { free_name(work.projects, &self.run_base_name(&run), None) } else { self.free_base_name(work.projects, None) };
         }
         let name = outline.name.clone();
-        let sources = run.mix.clone().unwrap_or_default();
+        let sources = run.sources().unwrap_or_default().to_vec();
         let file = work.projects.file.as_mut()?;
         let stored = match over {
             Some(entry) => StoreStep::update(file, entry.run, outline, run),
@@ -1161,7 +1161,7 @@ impl Mix {
     /// the mix.
     fn load(&mut self, projects: &Projects, number: u32) {
         let Some(run) = projects.run_arc(number).filter(|r| r.is_mix()).cloned() else { return };
-        let sources = run.mix.as_deref().unwrap_or_default();
+        let sources = run.sources().unwrap_or_default();
         self.empty();
         let missing = |s: &MixSource| Chosen { airfoil: NO_AIRFOIL, name: s.name.clone(), run: None, weight: s.weight, locked: s.locked, source: Some(s.clone()) };
         self.missing = sources.iter().map(missing).collect();
@@ -1882,7 +1882,8 @@ mod tests {
                 let held = file.airfoils.iter().find(|a| a.outline.display_name() == *code).map(|a| a.key);
                 let airfoil = held.unwrap_or_else(|| file.add_airfoil(outline));
                 let number = file.next_run;
-                file.runs.push(Arc::new(Run { number, airfoil, mix: None, ..run }));
+                let origin = spline_airfoil_designer::project::Origin::Fit { options: OptimizationConfig::default(), history: vec![] };
+                file.runs.push(Arc::new(Run { number, airfoil, origin, ..run }));
                 file.next_run += 1;
             }
         }
@@ -1899,7 +1900,7 @@ mod tests {
 
     /// The weights run `number` of `projects` was stored with.
     fn stored(projects: &Projects, number: u32) -> Vec<f64> {
-        projects.run(number).unwrap().mix.as_ref().unwrap().iter().map(|s| (s.weight * 1e9).round() / 1e9).collect()
+        projects.run(number).unwrap().sources().unwrap().iter().map(|s| (s.weight * 1e9).round() / 1e9).collect()
     }
 
     /// The mix by its rules alone, no window: two airfoils chosen are a mix

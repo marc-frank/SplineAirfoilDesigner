@@ -80,12 +80,12 @@ pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, 
 /// (`naca4012.deg5.n12.s2.C3.mix.spline.dat`).
 pub fn run_output_name(stem: &str, run: &Run) -> String {
     let frame = LoadFrame::aligned(run.transform.is_some());
-    if run.is_mix() {
+    let Some(options) = run.options() else {
         let mut parts = curve_parts(stem, &run.spline_config);
         parts.push("mix".into());
         return named(parts, frame);
-    }
-    output_name(stem, &run.spline_config, &run.optimization_config, false, frame)
+    };
+    output_name(stem, &run.spline_config, options, false, frame)
 }
 
 /// The title line of a file written of `run` (None of a fit the project
@@ -95,7 +95,7 @@ pub fn run_output_name(stem: &str, run: &Run) -> String {
 /// locale.
 pub fn title_line(name: &str, filename: &str, run: Option<&Run>) -> String {
     let name = if name.is_empty() { filename } else { name };
-    match run.and_then(|r| r.mix.as_ref()) {
+    match run.and_then(Run::sources) {
         Some(sources) => {
             let parts: Vec<String> = sources.iter().map(|s| format!("{} {:.3}", s.name, s.weight)).collect();
             format!("{name}: mix of {}", parts.join(", "))
@@ -212,12 +212,12 @@ mod tests {
     /// the airfoils mixed follow, in order, each with its weight.
     #[test]
     fn a_title_line_says_what_was_mixed() {
-        use crate::project::model::{tests as model, AirfoilKey, MixSource};
+        use crate::project::model::{tests as model, AirfoilKey, MixSource, Origin};
         let mut run = model::run(1, AirfoilKey(1));
         assert_eq!(title_line("NACA 2412", "naca2412", Some(&run)), "NACA 2412");
         assert_eq!(title_line("", "naca2412", None), "naca2412");
         let source = |name: &str, weight| MixSource { run: None, name: name.into(), weight, locked: false };
-        run.mix = Some(vec![source("naca2412", 0.6), source("e387", 0.0), source("naca4415", 0.4)]);
+        run.origin = Origin::Mix(vec![source("naca2412", 0.6), source("e387", 0.0), source("naca4415", 0.4)]);
         assert_eq!(title_line("naea4412", "", Some(&run)), "naea4412: mix of naca2412 0.600, e387 0.000, naca4415 0.400");
     }
 

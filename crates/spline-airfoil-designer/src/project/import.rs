@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::legacy::{self, OptimizationRun, ToleranceSearch};
-use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+use super::model::{AirfoilKey, LoadedProject, Origin, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{places, v3};
 use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Ties};
 use crate::models::{FitResult, OptimizerType, SplineConfig};
@@ -548,8 +548,8 @@ impl Conversion {
         let report = run.result.report.take();
         v3::check_run(&run, search, &airfoil.outline.coordinates, place)?;
         if let Some(mut report) = report {
-            let options = search.map_or(&run.optimization_config, |s| &s.optimization_config);
-            report.echo(&run.result, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, options.tolerance, options.tolerance_metric);
+            let (tolerance, metric) = run.tolerance_in(search);
+            report.echo(&run.result, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, tolerance, metric);
             if v3::check_report(&report, run.result.section_control_points.len(), airfoil.outline.coordinates.len()).is_ok() {
                 run.result.report = Some(report);
             } else {
@@ -589,12 +589,10 @@ fn converted(old: OptimizationRun, number: u32, airfoil: AirfoilKey, search: Opt
         search,
         timestamp: old.timestamp,
         spline_config: old.spline_config,
-        optimization_config: old.optimization_config,
+        origin: Origin::Fit { options: old.optimization_config, history: old.loss_history },
         cut,
         result: old.result,
-        loss_history: old.loss_history,
         transform: None,
-        mix: None,
     }
 }
 
