@@ -1471,6 +1471,12 @@ mod tests {
             let sum: f64 = raw.iter().sum();
             raw.iter().map(|w| w / sum).collect()
         }
+
+        /// Four different ones of `from`; none where it has fewer.
+        fn four(&mut self, from: &[usize]) -> Option<[usize; 4]> {
+            let mut left = from.to_vec();
+            (left.len() >= 4).then(|| [(); 4].map(|()| left.swap_remove((self.next() * left.len() as f64) as usize)))
+        }
     }
 
     /// The most spokes the tests try: the chart has no most.
@@ -1773,12 +1779,10 @@ mod tests {
                 let free: Vec<usize> = (0..n).filter(|&i| !locked[i]).collect();
                 for _ in 0..30 {
                     let mut dir = vec![0.0; n];
-                    // A random combination of four unlocked spokes whose
-                    // centroid and sum are zero: solve for three of them.
-                    let pick: Vec<usize> = (0..4).map(|k| free[(k * 3 + round) % free.len()]).collect();
-                    if pick.iter().collect::<std::collections::BTreeSet<_>>().len() < 4 {
-                        continue;
-                    }
+                    // A random combination of four unlocked spokes, drawn
+                    // anew each time, whose centroid and sum are zero: solve
+                    // for three of them.
+                    let Some(pick) = draw.four(&free) else { break };
                     let a = draw.next() - 0.5;
                     let rows: Vec<[f64; 3]> = pick.iter().map(|&i| [spoke(i, n)[0], spoke(i, n)[1], 1.0]).collect();
                     // a * rows[3] + x0 rows[0] + x1 rows[1] + x2 rows[2] = 0.
