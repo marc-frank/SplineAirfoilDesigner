@@ -27,23 +27,24 @@
 //! deleted before its measures came gets them where it waits to be
 //! restored (Edit > Restore deleted runs).
 //!
-//! On the desktop the measuring runs on threads of its own, as many as the
-//! processor has cores less one (not its hardware threads), so that the
-//! window keeps a core of its own: with a measuring thread on every hardware
-//! thread but one, the window shared a core with one. A priority below the
-//! window's was tried and left out: beside another busy program it made the
-//! library's measuring three times as long (267 s against 86 s) and spared
-//! only the one long frame, 0.5 s against 0.9 s. In the browser, which has
-//! no threads here, the window measures a few runs each frame, as long as
-//! the frame's share allows.
+//! Each pass is a [`Batch`], a run a task: a run whose measuring panics
+//! stays as it was, and the others go on. On the desktop the measuring runs
+//! on threads of its own, as many as the processor has cores less one (not
+//! its hardware threads), so that the window keeps a core of its own: with a
+//! measuring thread on every hardware thread but one, the window shared a
+//! core with one. A priority below the window's was tried and left out:
+//! beside another busy program it made the library's measuring three times
+//! as long (267 s against 86 s) and spared only the one long frame, 0.5 s
+//! against 0.9 s. Where there are no threads (the browser) the window
+//! measures a few runs each frame, as long as the frame's share allows.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
 use spline_airfoil_designer::analysis::{fit_report_for, Adopted, Report};
+use spline_airfoil_designer::batch::Batch;
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::{FitResult, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run};
@@ -56,9 +57,8 @@ const DELIVER_EVERY: Duration = Duration::from_secs(5);
 /// not slowed by it.
 const FRAMES_BEFORE: u8 = 3;
 
-/// In the browser, how long a frame measures at most (it measures one run
+/// Without threads, how long a frame measures at most (it measures one run
 /// at least).
-#[cfg(target_arch = "wasm32")]
 const FRAME_SHARE: Duration = Duration::from_millis(6);
 
 /// A run to measure, as it was when the measuring began: its number, its
@@ -133,41 +133,6 @@ impl Item {
     }
 }
 
-/// What the measuring shares between its threads and the window.
-struct Work {
-    items: Vec<Item>,
-    /// The next task: below `items.len()` the curvature measures of that
-    /// item, from there on the shape of the item that many after it.
-    next: AtomicUsize,
-    /// The tasks done of each pass.
-    finished: [AtomicUsize; 2],
-    /// Measured, not yet given to the project: each item's report with what
-    /// a pass measured in it.
-    measured: Mutex<Vec<(usize, Report)>>,
-    stop: AtomicBool,
-}
-
-impl Work {
-    /// Does the next task; false when none is left.
-    fn step(&self) -> bool {
-        let n = self.items.len();
-        let task = self.next.fetch_add(1, Ordering::Relaxed);
-        if task >= 2 * n || self.stop.load(Ordering::Relaxed) {
-            return false;
-        }
-        let (pass, i) = (task / n, task % n);
-        if let Some(report) = self.items[i].measure(pass) {
-            self.measured.lock().unwrap().push((i, report));
-        }
-        self.finished[pass].fetch_add(1, Ordering::Release);
-        true
-    }
-
-    fn done(&self, pass: usize) -> bool {
-        self.finished[pass].load(Ordering::Acquire) >= self.items.len()
-    }
-}
-
 /// What a poll of the measuring gives: the reports it measured, to give to
 /// the project's runs ([`Measuring::adopt`]).
 #[must_use]
@@ -179,13 +144,18 @@ impl Delivery {
     }
 }
 
-/// The measuring of the runs of a project that lack measures.
+/// The measuring of the runs of a project that lack measures. Dropped, it
+/// stops after the runs being measured, as its batch does.
 pub struct Measuring {
-    work: Arc<Work>,
+    items: Arc<Vec<Item>>,
+    /// The pass being measured ([`Item::measure`]); 2 once both have ended
+    /// and been given to the project.
+    pass: usize,
+    /// The pass's runs, by their places in `items`: each gives its report
+    /// with what the pass measured in it.
+    batch: Batch<usize, Option<Report>>,
     /// Frames to wait before it begins ([`FRAMES_BEFORE`]); 0 once begun.
     waiting: u8,
-    /// The passes whose end was given to the project.
-    delivered: [bool; 2],
     last_delivery: Instant,
 }
 
@@ -198,53 +168,44 @@ impl Measuring {
         if items.is_empty() {
             return None;
         }
-        let work = Arc::new(Work {
-            items,
-            next: AtomicUsize::new(0),
-            finished: [AtomicUsize::new(0), AtomicUsize::new(0)],
-            measured: Mutex::new(Vec::new()),
-            stop: AtomicBool::new(false),
-        });
-        Some(Measuring { work, waiting: FRAMES_BEFORE, delivered: [false; 2], last_delivery: Instant::now() })
+        let items = Arc::new(items);
+        Some(Measuring { batch: pass_of(&items, 0), items, pass: 0, waiting: FRAMES_BEFORE, last_delivery: Instant::now() })
     }
 
-    /// Begins: on the desktop its threads start (see the module's
+    /// Begins the pass: on the desktop its threads start (see the module's
     /// description).
     fn begin(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            for _ in 0..threads().min(self.work.items.len()) {
-                let work = self.work.clone();
-                let started = std::thread::Builder::new().name("measuring".into()).spawn(crate::i18n::carry(move || while work.step() {}));
-                if started.is_err() {
-                    break;
-                }
-            }
-        }
-        self.last_delivery = Instant::now();
+        self.batch.spawn(threads());
     }
 
     /// How many runs it measures.
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.work.items.len()
+        self.items.len()
     }
 
-    /// Whether it has begun: until then the window should draw its frames
-    /// without waiting.
+    /// Whether it has begun.
+    #[cfg(test)]
     pub fn begun(&self) -> bool {
         self.waiting == 0
     }
 
+    /// Whether the window should draw its frames without waiting: it
+    /// measures a share of each, or waits for frames to begin.
+    pub fn needs_frames(&self) -> bool {
+        !self.batch.threaded()
+    }
+
     /// Whether every pass has ended and been given to the project.
     pub fn finished(&self) -> bool {
-        self.delivered == [true; 2]
+        self.pass == 2
     }
 
     /// Called once a frame: counts the frames it waits for, then begins.
-    /// Measures on this thread where there are no others (the browser),
-    /// within the frame's share; then, at the end of a pass or every few
-    /// seconds of the long one, what was measured since the last time.
+    /// Measures on this thread where there are no others, within the
+    /// frame's share; then, at the end of a pass or every few seconds of
+    /// the long one, what was measured since the last time.
     pub fn poll(&mut self) -> Delivery {
         if self.waiting > 0 {
             self.waiting -= 1;
@@ -253,21 +214,24 @@ impl Measuring {
             }
             return Delivery(Vec::new());
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let start = Instant::now();
-            while self.work.step() && start.elapsed() < FRAME_SHARE {}
+        if !self.batch.threaded() {
+            self.batch.run_for(FRAME_SHARE);
         }
-        let ended = [0, 1].map(|pass| self.work.done(pass) && !self.delivered[pass]);
-        let due = self.delivered[0] && self.last_delivery.elapsed() >= DELIVER_EVERY;
-        if !(ended[0] || ended[1] || due) {
+        let ended = self.batch.done() == self.batch.len();
+        let due = self.pass == 1 && self.last_delivery.elapsed() >= DELIVER_EVERY;
+        if self.finished() || !(ended || due) {
             return Delivery(Vec::new());
         }
-        for pass in 0..2 {
-            self.delivered[pass] |= ended[pass];
-        }
+        let measured = self.batch.take().into_iter().filter_map(|(i, report)| Some((i, report?))).collect();
         self.last_delivery = Instant::now();
-        Delivery(std::mem::take(&mut *self.work.measured.lock().unwrap()))
+        if ended {
+            self.pass += 1;
+            if !self.finished() {
+                self.batch = pass_of(&self.items, self.pass);
+                self.begin();
+            }
+        }
+        Delivery(measured)
     }
 
     /// Gives the runs the measures `delivery` holds for them, each to the
@@ -288,7 +252,7 @@ impl Measuring {
         let mut took = Adopted::default();
         let mut aside: Option<HashMap<u32, &mut Arc<Run>>> = Some(aside.map(|r| (r.number, r)).collect());
         for (i, report) in delivery.0 {
-            let item = &self.work.items[i];
+            let item = &self.items[i];
             let run = match runs.binary_search_by_key(&item.number, |r| r.number) {
                 Ok(k) => Some(&mut runs[k]),
                 Err(_) => aside.as_mut().and_then(|a| a.get_mut(&item.number)).map(|r| &mut **r),
@@ -312,26 +276,12 @@ impl Measuring {
         }
         took
     }
-
-    /// Waits until every run is measured (the tests), begun at once.
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    pub fn wait(&mut self) {
-        if self.waiting > 0 {
-            self.waiting = 0;
-            self.begin();
-        }
-        while !(self.work.done(0) && self.work.done(1)) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
 }
 
-impl Drop for Measuring {
-    /// Another project is open, or none: the threads stop after the run
-    /// they are measuring.
-    fn drop(&mut self) {
-        self.work.stop.store(true, Ordering::Relaxed);
-    }
+/// The batch of a pass over `items`; nothing of it is measured yet.
+fn pass_of(items: &Arc<Vec<Item>>, pass: usize) -> Batch<usize, Option<Report>> {
+    let measured = items.clone();
+    Batch::new((0..items.len()).collect(), move |i| measured[i].measure(pass))
 }
 
 /// How many threads measure: as many as the processor has cores less one
@@ -452,9 +402,7 @@ mod tests {
         }
         let mut m = Measuring::start(&project).unwrap();
         assert_eq!(m.len(), 3);
-        m.wait();
-        let measured = m.poll();
-        assert!(m.finished());
+        let measured = to_the_end(&mut m);
         // Of the second run fitted again since: its own report stays.
         let mut refit = project.runs[1].as_ref().clone();
         refit.result.section_control_points[0][1].y += 1e-3;
@@ -471,6 +419,71 @@ mod tests {
         assert_eq!(deleted[0].result.report.as_ref(), Some(&full[2]));
         let after: Vec<*const Run> = project.runs.iter().chain(&deleted).map(Arc::as_ptr).collect();
         assert_eq!(before, after, "each run took its measures in place");
+    }
+
+    /// A run whose measuring panics, a broken curve's, stays as it was and
+    /// holds nothing up: the others get what they lack, and the measuring
+    /// ends.
+    #[test]
+    fn a_run_that_cannot_be_measured_holds_nothing_up() {
+        let mut h = crate::ui_tests::harness();
+        crate::test_support::fit_new_naca(&mut h, "2412", 41);
+        let mut project = h.state().projects.file.clone().unwrap();
+        drop(h);
+        let full = project.runs[0].result.report.clone();
+        let run = Arc::make_mut(&mut project.runs[0]);
+        let report = run.result.report.as_mut().unwrap();
+        (report.fairness, report.shape, report.shape_measured) = (None, None, false);
+        let mut broken = run.clone();
+        broken.number += 1;
+        broken.result.section_knots.iter_mut().for_each(Vec::clear);
+        project.runs.insert(0, Arc::new(Run { number: 0, ..broken.clone() }));
+        project.runs.push(Arc::new(broken));
+        let before = project.runs.clone();
+        let mut m = Measuring::start(&project).unwrap();
+        let measured = to_the_end(&mut m);
+        let _ = m.adopt(measured, &mut project.runs, std::iter::empty(), &mut Vec::new());
+        assert_eq!(project.runs[1].result.report, full);
+        assert_eq!((&project.runs[0], &project.runs[2]), (&before[0], &before[2]));
+    }
+
+    /// Without threads the frames measure: every run has its measures when
+    /// it ends.
+    #[test]
+    fn without_threads_the_frames_measure() {
+        let mut h = crate::ui_tests::harness();
+        crate::test_support::fit_new_naca(&mut h, "2412", 41);
+        let mut project = h.state().projects.file.clone().unwrap();
+        drop(h);
+        let full = project.runs[0].result.report.clone();
+        let report = Arc::make_mut(&mut project.runs[0]).result.report.as_mut().unwrap();
+        (report.fairness, report.shape, report.shape_measured) = (None, None, false);
+        let mut m = Measuring::start(&project).unwrap();
+        // Begun, but no thread started.
+        m.waiting = 0;
+        assert!(m.needs_frames());
+        let first = m.poll();
+        assert!(!first.is_empty() && !m.finished(), "a frame measures the run's first pass");
+        // (The second pass starts threads again.)
+        let _ = m.adopt(first, &mut project.runs, std::iter::empty(), &mut Vec::new());
+        assert!(!project.runs[0].result.report.as_ref().unwrap().lacks_curvature());
+        m.batch = pass_of(&m.items, 1);
+        let second = m.poll();
+        assert!(m.finished());
+        let _ = m.adopt(second, &mut project.runs, std::iter::empty(), &mut Vec::new());
+        assert_eq!(project.runs[0].result.report, full);
+    }
+
+    /// Polls the measuring until it has ended, and gives all it measured.
+    fn to_the_end(m: &mut Measuring) -> Delivery {
+        let began = Instant::now();
+        let mut measured = Vec::new();
+        while !m.finished() {
+            assert!(began.elapsed() < Duration::from_secs(20), "the measuring ends");
+            measured.extend(m.poll().0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Delivery(measured)
     }
 
     /// The measuring leaves the window a core of its own: fewer threads

@@ -1,15 +1,17 @@
 //! Work of many like tasks done in steps, a task a step: the reading of
-//! many airfoil files, the writing of many spline files.
+//! many airfoil files, the writing of many spline files, the measuring of
+//! a project's runs.
 //!
 //! A [`Batch`] holds its tasks and what each gave, in the tasks' order. The
 //! caller does tasks on its own thread, a step at a time or for a slice of
 //! time ([`Batch::run_for`]), so a window can do them between its frames
 //! and show how far they are ([`Batch::progress`]); on the desktop threads
 //! of the batch's own can do them instead ([`Batch::spawn`]), and the
-//! caller then only waits for them a slice at a time. [`Batch::finish`]
-//! does what is left and gives every task's result, or the message of its
-//! panic; dropping the batch gives the work up: the threads stop after the
-//! task they are doing.
+//! caller then only waits for them a slice at a time. [`Batch::take`] gives
+//! what was done since it was last asked; [`Batch::finish`] does what is
+//! left and gives every task's result, or the message of its panic;
+//! dropping the batch gives the work up: the threads stop after the task
+//! they are doing.
 //!
 //! [`on_threads`] is for work whose caller waits for all of it.
 
@@ -174,6 +176,14 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
         self.shared.results.iter().map(|r| r.lock().unwrap().take().expect("every task is done")).collect()
     }
 
+    /// What the tasks done since the last call gave, each with its place
+    /// among the tasks; a task that panicked gave nothing. For an owner who
+    /// uses the results while the rest is done: [`Self::finish`], which
+    /// gives every task's, is not for such a batch.
+    pub fn take(&self) -> Vec<(usize, R)> {
+        self.shared.results.iter().enumerate().filter_map(|(i, r)| r.lock().unwrap().take()?.ok().map(|r| (i, r))).collect()
+    }
+
     /// Gives up what is not done, and gives the results of the tasks done,
     /// with their places among the tasks: the threads stop after the task
     /// they are doing, which is waited for. A task that panicked gave
@@ -187,7 +197,7 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
             #[cfg(not(target_arch = "wasm32"))]
             std::thread::sleep(Duration::from_micros(200));
         }
-        self.shared.results.iter().enumerate().filter_map(|(i, r)| r.lock().unwrap().take().and_then(Result::ok).map(|r| (i, r))).collect()
+        self.take()
     }
 }
 
@@ -256,6 +266,22 @@ mod tests {
             let items: Vec<u64> = (0..count).collect();
             assert_eq!(on_threads(&items, least, |i| i * 3), items.iter().map(|i| i * 3).collect::<Vec<_>>(), "{count} items");
         }
+    }
+
+    /// Taken on the way, each result comes once, with its place; a task
+    /// that panicked gives none and is done.
+    #[test]
+    fn results_are_taken_on_the_way() {
+        let batch = Batch::new(vec![1, 0, 2], |i: i32| {
+            assert!(i != 0, "zero");
+            i * 10
+        });
+        assert_eq!(batch.take(), []);
+        batch.step();
+        assert_eq!(batch.take(), [(0, 10)]);
+        while batch.step() {}
+        assert_eq!((batch.take(), batch.done()), (vec![(2, 20)], 3));
+        assert_eq!(batch.take(), []);
     }
 
     /// Stopped, it gives what was done, with each task's place, and the

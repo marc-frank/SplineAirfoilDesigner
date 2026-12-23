@@ -22021,9 +22021,6 @@ fn an_opened_project_has_its_curvature_measured_again() {
     assert!(h.state().measuring.as_ref().is_some_and(|m| !m.begun()), "before the measuring begins");
     let shown = h.state().fit().and_then(|f| f.report.as_ref()).and_then(|r| r.fairness.as_ref()).map(|f| f.roughness);
     assert_eq!(shown, Some(exact), "the report of the run shown");
-    if let Some(m) = h.state_mut().measuring.as_mut() {
-        m.wait();
-    }
     wait_measured(&mut h);
     assert_eq!(h.state().projects.runs()[0].result.report.as_ref(), Some(&fresh));
     assert!(!h.state().projects.modified);
