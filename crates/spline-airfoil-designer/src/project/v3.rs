@@ -2,10 +2,9 @@
 //! first member is `"format_version": 4` (`3` in a file of format 3; files
 //! written before the version was a counting integer have `"3.x.y"`),
 //! shaped the way the project is (an airfoil holds its runs and searches,
-//! a search its fits) and written one compact record per line. Format 4
-//! is format 3 with the references of a mix to the runs it was mixed of
-//! (and their locks): a file of format 3 is one of format 4 whose mixes
-//! name no runs, and both are read by one reader.
+//! a search its fits) and written one compact record per line. What
+//! format 4 has that format 3 has not, and the other way, is listed in
+//! docs/spec.md, section 15; one reader reads both.
 //!
 //! [`open`] sends a file to the reader of its format by its first member.
 //! [`ProjectReader`] reads formats 3 and 4 a unit at a time: a member of the head,
