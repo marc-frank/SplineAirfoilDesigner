@@ -1147,8 +1147,8 @@ action, measured and drawn by `Menu::show`.
   an airfoil or a project, as the side bar's Open), Open folder of
   airfoils..., Open recent; New NACA airfoil... (Ctrl+N), New project
   (Ctrl+Shift+N); Save project (Ctrl+S), Save project as...
-  (Ctrl+Shift+S); Export CAD... (Ctrl+E), Save spline, Save fitted
-  airfoil (in this order in the sheet's Export menu too), Save splines of
+  (Ctrl+Shift+S); Export CAD (STEP, IGES, DXF)... (Ctrl+E),
+  Save spline (.spline.dat)..., Save fitted airfoil (.dat)... (in this order in the sheet's Export menu too), Save splines of
   the selected runs... (not available with "No runs yet: fit an airfoil
   first", "Select runs in the log first" or "The selected airfoils have no
   run yet", or in a browser without folder access; available while a fit
@@ -1162,14 +1162,17 @@ action, measured and drawn by `Menu::show`.
   setting that is on or off its name alone, "Undo Bézier"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
   runs"), Copy selected runs (Ctrl+C), Delete selected... (Delete),
-  Paste airfoil, Remove airfoil from project, and last Preferences...
-  (Ctrl+,); Fit: Fit spline
+  Paste airfoil (Ctrl+V), Remove airfoil from project, Align (a submenu),
+  and last Preferences... (Ctrl+,); View: Fitting (Ctrl+1) and Mixing
+  (Ctrl+2), the one shown checked, Fit report (Ctrl+R), Sidebar (Ctrl+B),
+  Run log (in Mixing Mixes; Ctrl+Shift+E), Trace (Deviation, Curvature),
+  Report column; Fit: Fit spline
   (Ctrl+Enter), Fit all {n} airfoils and Fit the {k} selected airfoils
   (not available with "No project yet: open an airfoil first (Ctrl+O)",
   "The project holds one airfoil", "Select runs or airfoils in the log
   first", while a fit runs, or, as Fit spline, in Mixing: "Only available
   in Fitting"), Cancel (Esc), Load settings (Enter),
-  Restore default settings (R; not available with "These fields hold the
+  Restore default settings (not available with "These fields hold the
   default settings", or while a fit runs), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
@@ -1177,10 +1180,10 @@ action, measured and drawn by `Menu::show`.
   hide 2 runs that need attention"), Adjust mix and
   Mix selected airfoils (in Mixing New mix and Duplicate mix, the one mix
   selected in the list, in their place), Rows, Columns
-  and Chart (R, P, C; P pivots between Rows and Columns), Only
+  and Chart (R, P, C; P pivots between Rows and Columns), Expand all
+  airfoils and Expand all searches (Collapse all ... while one is open), Only
   differences (the Columns view's), Shown columns (the column heads' menu
-  has it too); what acts on the table shows it where it is hidden; View: Fit report, Sidebar,
-  Run log (in Mixing Mixes), Trace, Report column; Help: Keyboard
+  has it too); what acts on the table shows it where it is hidden; Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
   desktop), About
 
