@@ -454,3 +454,38 @@ fn enter_in_the_add_airfoil_list_leaves_its_search_the_keys() {
         assert_eq!(keys_at(&h), search, "{text}: the search has the keys");
     }
 }
+
+/// The texts painted in `rect`, each with its place and colour.
+fn painted(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect, egui::Color32)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => {
+                let laid_out = t.galley.job.sections.first().map(|s| s.format.color).filter(|c| *c != egui::Color32::PLACEHOLDER);
+                out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()), laid_out.unwrap_or(t.fallback_color)));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out.retain(|(text, at, _)| !text.is_empty() && rect.contains(at.center()));
+    out
+}
+
+/// The recent files of the empty window say the end of their folders,
+/// which tells files of one name apart, cut from the left at a separator.
+/// Review finding 370.
+#[test]
+fn recent_files_say_the_end_of_their_folders() {
+    let mut h = harness_of(1000.0, 700.0);
+    let deep = "C:/Users/pilot/Documents/Projects/Gliders and models/Drawings of 2026/Measured sections/Library";
+    let files: Vec<String> = ["uiuc", "selig"].iter().map(|f| format!("{deep}/{f}/naca2412.dat")).collect();
+    h.state_mut().store.set_recent_files(&files);
+    h.run_steps(3);
+    let said: Vec<String> = painted(&h, h.ctx.content_rect()).into_iter().map(|t| t.0).filter(|t| t.starts_with('…')).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    for (said, folder) in said.iter().zip(["uiuc", "selig"]) {
+        assert!(said.starts_with("…/") && said.ends_with(&format!("/Library/{folder}")), "{said}");
+    }
+}

@@ -2470,6 +2470,19 @@ pub fn elided(ui: &Ui, text: &str, font: &FontId, room: f32) -> String {
     cut(lo)
 }
 
+/// `path` cut to `room` wide in `font` from the left at a separator, an
+/// ellipsis before what stays ("…/airfoils/uiuc"): its end tells it from
+/// another. Whole where it fits; where not even its last part does, that
+/// is cut at its end.
+pub fn cut_path(ui: &Ui, path: &str, font: &FontId, room: f32) -> String {
+    if crate::fonts::layout_width(ui, path, font) <= room {
+        return path.to_string();
+    }
+    let ends: Vec<String> = path.char_indices().skip(1).filter(|(_, c)| matches!(c, '/' | '\\')).map(|(k, _)| format!("…{}", &path[k..])).collect();
+    let fits = ends.iter().find(|end| crate::fonts::layout_width(ui, end, font) <= room);
+    fits.cloned().unwrap_or_else(|| elided(ui, ends.last().map_or(path, String::as_str), font, room))
+}
+
 /// A filter's token: a 26-tall chip, raised, its text in ink and a 16 ×
 /// at its right (Logbook section 8.2). The chip and its × are two parts:
 /// the chip's response, and whether the × was clicked (the caller removes

@@ -797,7 +797,8 @@ In the body:
   never scrolls (the names fit from 1366 x 768).
   With nothing loaded the whole sheet is the invitation instead: "Start
   with an airfoil" (Display), the three ways to start with their keys,
-  the drop line and up to five recent files with their folders, which the
+  the drop line and up to five recent files with their folders (cut from
+  the left at a separator, `widgets::cut_path`), which the
   keys 1 to 5 open (never behind a dialog). The report column beside it
   only says what it is for: the invitation is the one action offered.
 - **The report column** at the sheet's right where it leaves the profile
