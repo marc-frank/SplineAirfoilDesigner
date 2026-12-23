@@ -2303,8 +2303,9 @@ impl App {
             self.equal_mix_weights();
         }
         // A button of the area below, drawn before the fields, alike:
-        // the mix stored or shown has the weight typed.
-        match shown.area {
+        // the mix stored or shown has the weight typed; while a field
+        // cannot read what was typed, the button does nothing.
+        match shown.area.filter(|_| !self.holds_unreadable_weight(ui.ctx())) {
             Some(AreaAction::Store) => self.update_mix(),
             Some(AreaAction::Show(run)) => self.show_in_project(run),
             None => {}

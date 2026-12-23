@@ -915,6 +915,15 @@ impl App {
         self.mode == crate::mixing::Mode::Mixing && self.mix.entry.is_some() && self.keys_in_left_column(ctx) && widgets::number_typed(ctx)
     }
 
+    /// Whether a weight field of the mix column keeps a text it cannot
+    /// read: what stores the mix, shows it in the project, or saves or
+    /// exports waits for it, as the fits do for a field of the settings
+    /// column ([`widgets::holds_unreadable`]). The text stays in its field,
+    /// with its reason.
+    pub(crate) fn holds_unreadable_weight(&self, ctx: &egui::Context) -> bool {
+        self.mode == crate::mixing::Mode::Mixing && widgets::holds_unreadable(ctx, egui::LayerId::background())
+    }
+
     /// The key of `command`: a field being typed in gives up the keys and
     /// takes its text as it is drawn, and the command runs at the end of
     /// the frame, on what the fields then hold. Where it is not available

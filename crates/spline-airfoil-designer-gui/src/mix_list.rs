@@ -479,6 +479,9 @@ impl App {
             Some(Asked::Open(MixRow::Stored(number))) if self.mix_row_shown() != MixRow::Stored(number) => self.adjust_mix(number),
             Some(Asked::Open(_)) | None => {}
             Some(Asked::Duplicate(number)) => self.duplicate_mix(number),
+            // (Not while a weight field keeps a text it cannot read, as the
+            // column's button.)
+            Some(Asked::Show(_)) if self.holds_unreadable_weight(ui.ctx()) => {}
             Some(Asked::Show(number)) => self.show_in_project(number),
             Some(Asked::Copy(rows)) => {
                 self.copy_mixes(ui.ctx(), &rows);

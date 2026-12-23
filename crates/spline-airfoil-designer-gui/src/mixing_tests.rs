@@ -1164,6 +1164,105 @@ fn the_mix_area_s_buttons_act_after_the_weight_typed() {
     assert_eq!(app.fit().map(|f| &f.section_control_points), Some(&run.result.section_control_points), "the curve drawn is the run's as stored");
 }
 
+/// While a weight field of the mix column keeps a text it cannot read, what
+/// stores, shows, saves or exports the mix does nothing, as Fit spline does
+/// while a settings field keeps one: Update mix, Add to project and Show in
+/// project, their buttons and the list's item, and File's saves and exports
+/// by their keys and items. The text stays; once Esc drops it they act
+/// (review finding 811).
+#[test]
+fn the_mix_waits_for_a_weight_it_cannot_read() {
+    use crate::app::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let into = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(into.path().to_path_buf()));
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let (number, _) = stored(&mut h);
+    h.state_mut().mix.selected = [MixRow::Stored(number)].into();
+    let on_disk = std::fs::read(&path).unwrap();
+    h.state_mut().projects.modified = true;
+    let unreadable = |h: &mut Harness<'static, App>| {
+        type_weight(h, "naca2412", "1,000");
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+        h.run_steps(2);
+    };
+    let dropped = |h: &mut Harness<'static, App>| {
+        let field = rect_of(h, "Weight of naca2412");
+        click_at(h, field.left() + 12.0, field.center().y);
+        key(h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(2);
+    };
+    let text = |h: &Harness<'static, App>| h.get_by_role_and_label(Role::TextInput, "Weight of naca2412").accesskit_node().value().unwrap_or_default();
+    let click = |h: &mut Harness<'static, App>, label: &str| {
+        let button = rect_of(h, label).center();
+        click_at(h, button.x, button.y);
+        h.run_steps(3);
+    };
+    let held = |h: &Harness<'static, App>, what: &str, run: Option<&spline_airfoil_designer::project::Run>| {
+        let app = h.state();
+        assert_eq!((app.mode, text(h).as_str()), (Mode::Mixing, "1,000"), "{what}: the text stays");
+        assert!(app.dialog.is_none(), "{what} opens nothing");
+        assert_eq!(app.projects.run(number), run, "{what} stores nothing");
+        assert_eq!(app.projects.runs().len(), 4 + usize::from(run.is_some()), "{what} adds nothing");
+        assert!(std::fs::read(&path).unwrap() == on_disk, "{what} saves nothing");
+        assert_eq!(std::fs::read_dir(into.path()).unwrap().count(), 0, "{what} writes nothing");
+    };
+    // The mix as the project holds it: each command that writes, then the
+    // keys and an item of the menu, then Show in project.
+    let run = h.state().projects.run(number).unwrap().clone();
+    unreadable(&mut h);
+    held(&h, "Tab", Some(&run));
+    let ctx = h.ctx.clone();
+    for command in [Command::SaveProject, Command::SaveProjectAs, Command::SaveAirfoil, Command::SaveSpline, Command::SaveSplines, Command::ExportCad, Command::ExportRuns] {
+        assert_eq!(command.why_not(h.state_mut()), None, "{command:?}");
+        command.run(h.state_mut(), &ctx);
+        h.run_steps(3);
+        held(&h, &format!("{command:?}"), Some(&run));
+    }
+    let (ctrl, shift) = (egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    for (k, modifiers) in [(egui::Key::S, ctrl), (egui::Key::S, shift), (egui::Key::E, ctrl)] {
+        key(&mut h, k, modifiers);
+        h.run_steps(3);
+        held(&h, &format!("{modifiers:?} {k:?}"), Some(&run));
+    }
+    menu_item(&mut h, "File", "Save project");
+    held(&h, "File > Save project", Some(&run));
+    click(&mut h, "Show in project");
+    held(&h, "Show in project", Some(&run));
+    row_menu(&mut h, number, "Show in project");
+    held(&h, "the list's Show in project", Some(&run));
+    // naca4415 gone: Update mix. The keys elsewhere, the text still holds
+    // it back.
+    let gone = h.state().mix.chosen[2].airfoil;
+    h.state_mut().delete_rows(&[Row::Airfoil(gone)].into(), true);
+    h.run_steps(3);
+    unreadable(&mut h);
+    click_sheet(&mut h);
+    click(&mut h, "Update mix");
+    assert_eq!((h.state().projects.run(number), text(&h).as_str()), (Some(&run), "1,000"), "Update mix stores nothing");
+    // Dropped, each acts.
+    dropped(&mut h);
+    assert_ne!(text(&h), "1,000");
+    click(&mut h, "Update mix");
+    assert_ne!(h.state().projects.run(number), Some(&run), "Update mix stored it");
+    // Its run deleted and the mix brought back, a draft: Add to project.
+    h.state_mut().delete_rows(&[Row::Run(number)].into(), false);
+    h.run_steps(3);
+    h.state_mut().mix_undo();
+    h.run_steps(3);
+    assert!(h.state().mix.entry.is_none());
+    unreadable(&mut h);
+    click(&mut h, "Add to project");
+    assert_eq!((h.state().mix.entry, text(&h).as_str()), (None, "1,000"), "Add to project adds nothing");
+    dropped(&mut h);
+    click(&mut h, "Add to project");
+    stored(&mut h);
+    key(&mut h, egui::Key::S, ctrl);
+    h.run_steps(3);
+    assert!(std::fs::read(&path).unwrap() != on_disk, "Ctrl+S saved: {}", h.state().status);
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
 /// Ctrl+Z with a weight typed and not entered takes back that number alone:
 /// the step of the mix before it stays until Ctrl+Z is pressed again, and a
 /// text another weight field keeps stays too (review finding 842).
