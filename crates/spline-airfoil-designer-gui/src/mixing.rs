@@ -2284,7 +2284,7 @@ impl App {
         ui.add_space(size::INSET);
         let groups = self.mix_groups();
         let enabled = !groups.is_empty();
-        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-spline"), enabled, "");
+        let row = Self::mix_row(ui, &p, i18n::s("mixing-group-name"), enabled, "");
         let items: Vec<String> = groups.iter().map(|&(g, _)| self.group_words("mixing-group", g, &[])).collect();
         let counts: Vec<String> = groups.iter().map(|&(_, n)| i18n::tf("mixing-group-airfoils", &[("airfoils", n.into())])).collect();
         let notes: Vec<&str> = counts.iter().map(String::as_str).collect();

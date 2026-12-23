@@ -23,10 +23,9 @@ mixing-state =
     }
 mixing-state-empty = No airfoils chosen
 mixing-state-no-fits = No fits to mix yet
-mixing-label-spline = Spline
 mixing-label-mix = Mix
 mixing-label-weights = Weights
-# A group of fits that can be mixed, in the Spline dropdown.
+# A group of fits that can be mixed, in the Spline group dropdown.
 mixing-group =
     Degree { $degree }, { $sections ->
         [one] { $sections } section

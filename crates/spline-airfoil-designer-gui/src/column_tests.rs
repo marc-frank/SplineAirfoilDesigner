@@ -110,7 +110,7 @@ fn the_left_column_keeps_a_width_only_once_dragged() {
 }
 
 /// The label of a control that is not available is in the disabled grey in
-/// the mix column too: Spline, while the project has no fit. Review finding
+/// the mix column too: Spline group, while the project has no fit. Review finding
 /// 501.
 #[test]
 fn the_spline_label_dims_while_there_are_no_fits() {
@@ -120,13 +120,13 @@ fn the_spline_label_dims_while_there_are_no_fits() {
     h.run_steps(3);
     let color = |h: &Harness<'static, App>, label: &str| painted_text_colors(h).into_iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label}")).1;
     let p = h.state().palette.clone();
-    assert_eq!((color(&h, "Spline"), color(&h, "Name")), (p.disabled, p.ink));
+    assert_eq!((color(&h, "Spline group"), color(&h, "Name")), (p.disabled, p.ink));
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().on_fit();
     finish(&mut h);
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    assert_eq!((color(&h, "Spline"), color(&h, "Name")), (p.ink, p.ink));
+    assert_eq!((color(&h, "Spline group"), color(&h, "Name")), (p.ink, p.ink));
 }
 
 /// A line of the copied report: a fact's label and value.
