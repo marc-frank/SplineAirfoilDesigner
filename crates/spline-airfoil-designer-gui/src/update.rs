@@ -254,7 +254,7 @@ fn fetch(url: &str) -> Result<String, String> {
         Ok(output) if output.status.success() => output,
         Ok(output) => return Err(said("curl", output.status, &output.stderr)),
         // No curl: wget, where there is one.
-        Err(_) => match quiet("wget").args(["--no-verbose", "--timeout=20", "--output-document=-", url]).output() {
+        Err(_) => match quiet("wget").args(["--no-verbose", "--timeout=20", "--tries=1", "--output-document=-", url]).output() {
             Ok(output) if output.status.success() => output,
             Ok(output) => return Err(said("wget", output.status, &output.stderr)),
             Err(_) => return Err(i18n::t("fitting-update-no-tool")),
