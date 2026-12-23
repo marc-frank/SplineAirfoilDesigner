@@ -1953,7 +1953,7 @@ The design's section 7.7. Every dialog is built from one kit:
 | Dialog | Width | What it holds |
 |---|---|---|
 | New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the profile in the log's thin ink line, true to scale and as large as fits in 280 x 60, with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
-| Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale (the chord of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
+| Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Chord (of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
 | Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral, Language), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0; the pointer within 4 of the middle gives neutral |
 | Questions | 380, or as wide as the row of buttons needs (also the two below) | the sentence and destructive buttons that name their object |

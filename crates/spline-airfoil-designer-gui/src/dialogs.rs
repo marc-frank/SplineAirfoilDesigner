@@ -1889,7 +1889,8 @@ impl App {
     }
 
     /// Export CAD (Logbook section 7.7): the format as a segmented choice,
-    /// what the scale makes of the `chord` of the airfoil written.
+    /// the chord it is written with, and what that multiplies: `chord` is
+    /// that of the airfoil as it is.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice, chord: f64) -> bool {
         let (name, run, mix) = self.exported_words();
         let what = match run {
@@ -1910,7 +1911,7 @@ impl App {
                 let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, unit_label(u), "")).collect();
                 widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
             });
-            row(ui, p, i18n::s("dialogs-scale"), |ui| {
+            row(ui, p, i18n::s("dialogs-cad-chord"), |ui| {
                 let f = Field::new(ui.available_width(), i18n::s("dialog-cad-scale-tip"));
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });

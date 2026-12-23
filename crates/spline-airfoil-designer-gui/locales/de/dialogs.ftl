@@ -199,6 +199,7 @@ dialogs-cad-format = Format
 dialogs-cad-format-note = { $format }, als { $suffix }-Datei geschrieben
 dialogs-cad-units = Einheiten
 dialogs-cad-unit-inch = Zoll
+dialogs-cad-chord = Profiltiefe
 dialogs-scale = Skalierung
 dialogs-cad-multiplied = Die Koordinaten werden mit { $factor } multipliziert
 dialogs-cad-sections = Abschnitte
