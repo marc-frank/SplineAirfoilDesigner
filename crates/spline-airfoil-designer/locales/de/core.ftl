@@ -11,6 +11,8 @@
 # Die letzten beiden Glieder einer Aufzählung („a, b und c“); $head hält
 # die Glieder vor dem letzten, mit „, “ verbunden.
 core-list-and = { $head } und { $last }
+# Drei oder mehr aufeinanderfolgende Zahlen: „1 bis 3“.
+core-list-range = { $first } bis { $last }
 
 ## Profil- und Spline-Dateien (io.rs)
 
@@ -440,8 +442,30 @@ core-json-corner-junctions = „corner_junctions“ enthält etwas anderes als t
 core-json-corners-layout = die Übergänge an Ecken und aus der Aufteilung ergeben nicht die Indizes der Übergänge
 core-json-lists-differ = seine Listen sind unterschiedlich lang
 core-json-search-tolerance = die Suche hat keine Toleranz
-core-import-optimizer-retired = Den Optimierer „{ $stored }“ gibt es nicht mehr; der Lauf wird als { $shown } angezeigt.
-core-import-optimizer-unknown = Der Optimierer „{ $stored }“ ist unbekannt; der Lauf wird als { $shown } angezeigt.
+# Läufe oder Suchen eines Optimierers, den es heute nicht gibt ($known:
+# retired, früher vorhanden, oder unknown): $stored ist sein Name in der
+# Datei, $shown der, als den sie angezeigt werden, $numbers ihre Nummern
+# („1 bis 3 und 11“).
+core-import-run-optimizer = { $count ->
+    [one] Lauf { $numbers } entstand mit dem { $known ->
+        [retired] nicht mehr vorhandenen
+       *[unknown] unbekannten
+    } Optimierer „{ $stored }“ und wird als { $shown } angezeigt.
+   *[other] { $count } Läufe entstanden mit dem { $known ->
+        [retired] nicht mehr vorhandenen
+       *[unknown] unbekannten
+    } Optimierer „{ $stored }“ und werden als { $shown } angezeigt: Läufe { $numbers }.
+}
+core-import-search-optimizer = { $count ->
+    [one] Suche { $numbers } entstand mit dem { $known ->
+        [retired] nicht mehr vorhandenen
+       *[unknown] unbekannten
+    } Optimierer „{ $stored }“ und wird als { $shown } angezeigt.
+   *[other] { $count } Suchen entstanden mit dem { $known ->
+        [retired] nicht mehr vorhandenen
+       *[unknown] unbekannten
+    } Optimierer „{ $stored }“ und werden als { $shown } angezeigt: Suchen { $numbers }.
+}
 core-import-run-continuity = Lauf { $run }: Die Stetigkeit „{ $named }“ ist unbekannt; sie ist jetzt G1.
 core-import-search-continuity = Suche { $search }: Die Stetigkeit „{ $named }“ ist unbekannt; sie ist jetzt G1.
 core-project-not-project = Die Datei ist keine Projektdatei: { $reason }.

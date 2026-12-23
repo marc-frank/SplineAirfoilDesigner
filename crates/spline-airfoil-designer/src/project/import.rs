@@ -10,8 +10,10 @@
 //! does not hold, a search no run names, a fit of another airfoil or cut
 //! than its search's, a search that ended on a fit it does not hold, a
 //! curve of another degree than its settings', a report that does not fit
-//! its curve, and a cut the file does not tell. (A continuity of no known name, read as G1,
-//! is said by the reader of before, which knows the name.)
+//! its curve, a cut the file does not tell, and, in one line of each
+//! optimizer that is no more, the runs it made. (A continuity of no known
+//! name, read as G1, is said by the reader of before, which knows the
+//! name.)
 //!
 //! A run gets the cut it was fitted on by format 2's own rule, applied
 //! once: the cut its airfoil kept, where that was cut for the run's
@@ -38,7 +40,7 @@ use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{places, v3};
 use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Outline, Ties};
-use crate::models::{FitResult, SplineConfig};
+use crate::models::{FitResult, OptimizerType, SplineConfig};
 use crate::{bail, Result};
 
 /// The share of the progress that reading the file takes; converting what
@@ -218,6 +220,45 @@ impl Numbering {
     }
 }
 
+/// The message `id` for each optimizer that is none of today's, in the
+/// order they come: how many runs (or searches) it made, as what they are
+/// shown, and their numbers in the project.
+fn optimizer_lines<'a>(id: &'static str, made: impl Iterator<Item = (u32, &'a str)>) -> Vec<String> {
+    let mut of: Vec<(&str, Vec<u32>)> = vec![];
+    for (number, name) in made {
+        match of.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, numbers)) => numbers.push(number),
+            None => of.push((name, vec![number])),
+        }
+    }
+    let line = |(name, numbers): (&str, Vec<u32>)| {
+        let (shown, known) = OptimizerType::from_value(name);
+        let args = [
+            ("count", crate::i18n::count(numbers.len())),
+            ("known", if known { "retired" } else { "unknown" }.into()),
+            ("stored", name.into()),
+            ("shown", shown.display_name().into()),
+            ("numbers", numbers_words(numbers).into()),
+        ];
+        crate::i18n::tf(id, &args)
+    };
+    of.into_iter().map(line).collect()
+}
+
+/// Numbers in words, three or more in a row as a range: "1 to 3, 7, 8 and
+/// 11".
+fn numbers_words(mut numbers: Vec<u32>) -> String {
+    numbers.sort_unstable();
+    let mut words = vec![];
+    for row in numbers.chunk_by(|a, b| b - a == 1) {
+        match row {
+            [first, _, .., last] => words.push(crate::i18n::tf("core-list-range", &[("first", first.to_string().into()), ("last", last.to_string().into())])),
+            few => words.extend(few.iter().map(u32::to_string)),
+        }
+    }
+    crate::i18n::and_list(&words)
+}
+
 /// What an airfoil holds in the project: its runs of their own, and its
 /// searches, each with its fits; indices into the lists of the file.
 #[derive(Default)]
@@ -251,7 +292,7 @@ impl Conversion {
     /// run's and search's number, which search each run is a fit of, and
     /// which airfoil holds each run and search.
     fn new(loaded: legacy::LoadedProject) -> Result<Self> {
-        let legacy::LoadedProject { project, mut warnings } = loaded;
+        let legacy::LoadedProject { project, mut warnings, run_optimizers, search_optimizers } = loaded;
         let legacy::ProjectFile { metadata, airfoils, runs, searches } = project;
 
         // The airfoil of each run, by its id. (The reader made sure there
@@ -270,6 +311,7 @@ impl Conversion {
         for run in &runs {
             run_numbers.push(numbering.give(run.number, "Run", &mut warnings)?);
         }
+        warnings.extend(optimizer_lines("core-import-run-optimizer", run_optimizers.iter().map(|(i, name)| (run_numbers[*i], name.as_str()))));
 
         // A run is a fit of the first search of the id it names.
         let mut by_id: HashMap<&str, usize> = HashMap::new();
@@ -305,6 +347,9 @@ impl Conversion {
                 search_numbers[k] = numbering.give(s.number, "Search", &mut warnings)?;
             }
         }
+        // (Those left out have no number.)
+        let kept = search_optimizers.iter().map(|(k, name)| (search_numbers[*k], name.as_str())).filter(|(number, _)| *number > 0);
+        warnings.extend(optimizer_lines("core-import-search-optimizer", kept));
 
         // The file holds a fit with its search, and so on its search's
         // airfoil: a fit of another airfoil is a run of its own. Its report
