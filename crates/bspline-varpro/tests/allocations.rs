@@ -6,6 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use bspline_varpro::airfoil::{thickness_and_camber, Naca4};
+use bspline_varpro::diagnostics::project;
 use bspline_varpro::{fit, BSpline, FitOptions, Silent, Vec2};
 
 /// The system's allocator, counting the allocations of each thread.
@@ -67,4 +68,17 @@ fn the_shape_takes_few_evaluations() {
     let curves = fit(&naca(81), &[10, 10], 5, &FitOptions::default(), &mut Silent).unwrap().curves();
     let taken = allocations(|| thickness_and_camber(&curves).unwrap());
     assert!(taken < 3000, "{taken}");
+}
+
+/// The search for the nearest point of a curve ends where its Newton step
+/// no longer moves it: some three evaluations a point. (It then went on to
+/// the middle of its bracket and converged again: some five a point.)
+#[test]
+fn the_nearest_point_takes_few_evaluations() {
+    let sections = naca(81);
+    let curves = fit(&sections, &[10, 10], 5, &FitOptions::default(), &mut Silent).unwrap().curves();
+    for (points, curve) in sections.iter().zip(&curves) {
+        let taken = allocations(|| project(points, curve)) - allocations(|| project(&[], curve));
+        assert!(taken < 4 * points.len(), "{taken} for {} points", points.len());
+    }
 }

@@ -384,9 +384,9 @@ fn project_between(points: &[Vec2], curve: &BSpline, (lo, hi): (f64, f64)) -> Ve
 /// is nearer than `best`, `(u, squared distance)`, becomes it. Where the
 /// squared distance is convex on the bracket ([`convex`]) the bracket
 /// keeps its minimum, and true says that no point of the bracket is
-/// nearer than `best`: what is left of it can hold none, or the step fell
-/// below the rounding of `u` at the minimum. False: the steps ran out
-/// first.
+/// nearer than `best`: what is left of it can hold none, or the step from
+/// a point evaluated fell below the rounding of `u`. False: the steps ran
+/// out first.
 fn refine_foot(curve: &BSpline, q: Vec2, (mut lo, mut at_lo): (f64, Vec2), (mut hi, mut at_hi): (f64, Vec2), mut u: f64, bend: f64, best: &mut (f64, f64)) -> bool {
     for _ in 0..40 {
         let d = curve.derivatives(u, 2);
@@ -409,15 +409,13 @@ fn refine_foot(curve: &BSpline, q: Vec2, (mut lo, mut at_lo): (f64, Vec2), (mut 
         }
         let newton = u - g / h;
         let next = if h > 0.0 && newton > lo && newton < hi { newton } else { 0.5 * (lo + hi) };
-        let done = (next - u).abs() <= 1e-15 * (1.0 + u.abs());
-        u = next;
-        if done {
-            let d2 = (curve.point(u) - q).norm_squared();
-            if d2 < best.1 {
-                *best = (u, d2);
-            }
+        // `u` is an end of the bracket by now: a Newton step that leaves it
+        // where it is has converged, and is not inside.
+        let still = |to: f64| (to - u).abs() <= 1e-15 * (1.0 + u.abs());
+        if still(next) || (h > 0.0 && still(newton)) {
             return true;
         }
+        u = next;
     }
     false
 }
