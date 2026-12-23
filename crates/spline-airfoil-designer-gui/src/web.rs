@@ -485,11 +485,17 @@ impl SaveSink {
                 Ok(v) if field(&v, "changed").as_bool() == Some(true) => SaveAnswer::Changed(path.into()),
                 Ok(v) if v.is_object() => SaveAnswer::Written(fsa_path(&text_field(&v, "id"), &text_field(&v, "name")).into()),
                 Ok(_) => SaveAnswer::Cancelled,
-                // A file the picker chose is left empty (`{ why, emptied }`).
-                Err(e) => SaveAnswer::Failed {
-                    why: tf("actions-web-save-failed", &[("reason", crate::i18n::clause(&why(&e)).into())]),
-                    emptied: !text_field(&e, "emptied").is_empty(),
-                },
+                // A file the picker chose is left empty (`{ why, emptied }`),
+                // which `why` says; else as every failed save is said.
+                Err(e) => {
+                    let (why, emptied) = (why(&e), text_field(&e, "emptied"));
+                    if emptied.is_empty() {
+                        SaveAnswer::Failed { why: crate::actions::could_not_save(path.as_ref(), &why), emptied: false }
+                    } else {
+                        let args = [("name", emptied.into()), ("reason", crate::i18n::clause(&why).into())];
+                        SaveAnswer::Failed { why: tf("actions-could-not-save", &args), emptied: true }
+                    }
+                }
             };
             deliver(Incoming::ProjectSave { save, answer });
         });

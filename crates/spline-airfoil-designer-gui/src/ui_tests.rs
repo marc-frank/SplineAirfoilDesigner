@@ -1689,14 +1689,14 @@ fn a_save_that_left_a_file_empty_leaves_the_project_unsaved() {
     // A save that failed and left the chosen file empty: the same.
     saved(&mut h, 3);
     browser_save(&mut h, 4, None);
-    let why = format!("Save failed: the disk is full. {note}");
+    let why = format!("Could not save wing.asfproj: the disk is full. {note}");
     h.state_mut().save_answered(4, SaveAnswer::Failed { why: why.clone(), emptied: true });
     assert!(h.state().projects.modified && h.state().leaving_loses_work());
     assert_eq!(h.state().status, why);
     // Nothing emptied (the picker cancelled, a file saved over left as it
     // was): the project stays saved, and the page can be left.
     saved(&mut h, 5);
-    let answers = [SaveAnswer::Cancelled, SaveAnswer::Failed { why: "Save failed: the disk is full".into(), emptied: false }, SaveAnswer::GivenUp { emptied: None }];
+    let answers = [SaveAnswer::Cancelled, SaveAnswer::Failed { why: "Could not save wing.asfproj: the disk is full".into(), emptied: false }, SaveAnswer::GivenUp { emptied: None }];
     for (number, answer) in (6..).zip(answers) {
         browser_save(&mut h, number, None);
         h.state_mut().save_answered(number, answer);
