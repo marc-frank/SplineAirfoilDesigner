@@ -497,8 +497,8 @@ pub fn parse_errors(source: &str) -> Vec<String> {
 /// The copy rules every message of both languages obeys (Logbook):
 /// spelled out, no bullets or middle dots, no emoji, and no line break in
 /// mid-sentence, as it stays on screen beside the lines the tooltip wraps;
-/// English is spelled as in America; German addresses the reader as "Sie"
-/// and quotes with „…“. The problems of one `.ftl` source, each as `line: problem: text`.
+/// English is spelled as in America; German addresses nobody and quotes
+/// with „…“. The problems of one `.ftl` source, each as `line: problem: text`.
 pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
     let mut problems = Vec::new();
     // The braces open before a line, and the text of the message's line
@@ -550,7 +550,11 @@ pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
                 problem("ordinary space before a percent sign");
             }
             if words.iter().any(|w| ["du", "dich", "dir", "dein", "deine", "deinen", "deinem", "deiner", "deines"].contains(&w.as_str())) {
-                problem("German addresses the reader as Sie, never du");
+                problem("German addresses nobody, not as du");
+            }
+            // "Sie" in mid-sentence; at a sentence's start it is a pronoun.
+            if value.split("Sie").collect::<Vec<_>>().windows(2).any(|w| w[0].trim_end().ends_with(|c: char| c.is_alphabetic() || c == ',') && !w[1].starts_with(char::is_alphabetic)) {
+                problem("German addresses nobody, not as Sie");
             }
             if value.contains('"') {
                 problem("German quotes are „…“");
@@ -726,6 +730,19 @@ mod tests {
             assert_eq!(of(Locale::En, text), 0, "{text}");
         }
         assert_eq!(of(Locale::De, "Lizenz im Centre Pompidou"), 0);
+    }
+
+    /// German texts address nobody: neither as du nor as Sie; "Sie" that
+    /// begins a sentence is a thing named before. Review finding 571.
+    #[test]
+    fn german_that_addresses_the_reader_breaks_the_copy_rules() {
+        let of = |text: &str| copy_rule_problems(Locale::De, &format!("a-b = {text}\n")).len();
+        for text in ["gemischt, bis Sie einen eingeben", "Richten Sie die Profile aus", "sofern du keine wählst"] {
+            assert_eq!(of(text), 1, "{text}");
+        }
+        for text in ["Keine Profile in den Ordnern: Sie enthalten keine Dateien", "Sie wurde beendet. Sie bleibt.", "höchstens zurück (0: Sie läuft vorwärts)"] {
+            assert_eq!(of(text), 0, "{text}");
+        }
     }
 
     #[test]

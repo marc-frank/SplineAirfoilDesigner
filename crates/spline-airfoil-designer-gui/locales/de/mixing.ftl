@@ -72,7 +72,7 @@ mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 ## Der Name der Mischung, sein Feld in der Spalte und die Titelzeile des Blatts
 
 mixing-label-name = Name
-mixing-name-tip = Der Name der Mischung: aus den Namen ihrer Profile nach Gewicht gemischt, bis Sie einen eingeben; leeren Sie das Feld, um ihn wieder zu mischen
+mixing-name-tip = Der Name der Mischung: aus den Namen ihrer Profile nach Gewicht gemischt, bis ein eigener eingegeben wird; ein geleertes Feld mischt ihn wieder
 mixing-title-empty = Neue Mischung
 # Woraus die Mischung besteht, der Tooltip des Titels: ihre Teile durch Kommas getrennt („NACA 2412 0,600, NACA 0012 0,400“).
 mixing-composition-part = { $name } { $weight }
@@ -182,8 +182,8 @@ mixing-radius-sharp = spitz
 # Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Leiste der Tabelle), die Markierung einer solchen Zeile und was sie bedeutet, beim Überfahren.
 mixing-off-chord = { $count } nicht ausgerichtet
 mixing-off-chord-row = { $name } ausrichten
-mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Wählen Sie hier, woran dieses ausgerichtet wird.
-mixing-off-chord-tip = Ihre Punkte verlaufen nicht von (0, 0) bis (1, 0), und sie sind nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Richten Sie die Profile mit diesem Zeichen zuerst aus, mit dem Zeichen in ihrer Zeile.
+mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: hier wählen, woran dieses ausgerichtet wird.
+mixing-off-chord-tip = Die Punkte dieser Profile verlaufen nicht von (0, 0) bis (1, 0), und sie sind nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: zuerst die Profile mit diesem Zeichen ausrichten, mit dem Zeichen in ihrer Zeile.
 mixing-add-airfoil = Profil hinzufügen
 mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte
@@ -194,7 +194,7 @@ mixing-needs-another = Eine Mischung braucht zwei Profile: ein weiteres hinzufü
 mixing-needs-two = Eine Mischung braucht zwei Profile
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
-mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen, eine abgebrochene nur, wenn alle abgebrochen sind
+mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern keine andere gewählt ist, eine abgebrochene nur, wenn alle abgebrochen sind
 mixing-fit-item =
     Lauf { $run }, { $points } { $count ->
         [one] Kontrollpunkt
@@ -254,7 +254,7 @@ mixing-unfitted-row =
        *[other] { $sections } Abschnitten
     }: nicht in der Mischung
 mixing-invitation = Profile zum Mischen hinzufügen
-mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die Sie im Diagramm setzen. Die Mischung ist exakt, denn ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
+mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die im Diagramm gesetzt werden. Die Mischung ist exakt, denn ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
 # Der Knopf darunter in einem Projekt mit gespeicherten Mischungen und ein Eintrag seiner Liste.
 mixing-open-stored = Gespeicherte Mischung bearbeiten
 mixing-open-stored-tip = Eine Mischung dieses Projekts mit ihren Profilen, Gewichten und Sperren wieder öffnen
