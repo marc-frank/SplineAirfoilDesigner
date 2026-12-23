@@ -2047,21 +2047,23 @@ pub fn chip_width(ui: &Ui, text: &str) -> f32 {
 /// The primary button while its job runs: Cancel on a raised track, the
 /// progress at its right in pencil ("12 evaluations", "searching, fit 4",
 /// "5 of 23"). With a `share` of the work done (a sweep, the fits of
-/// several airfoils), an
-/// ink fill grows from the left one finished fit at a time, and the
+/// several airfoils), an ink fill grows from the left one finished fit at a time, and the
 /// label is drawn twice, in the sheet colour over the ink and in ink over
-/// the track. Cancelling, it reads "Cancelling..." in the disabled grey
-/// and takes no click. With the keys, the edge border, as a field's.
+/// the track. The track is `selected` under the pointer and `rule` pressed,
+/// as a token's ground, the progress in ink on the latter. Cancelling, it
+/// reads "Cancelling..." in the disabled grey and takes no click. With the
+/// keys, the edge border, as a field's.
 /// Named by its label for a screen reader.
 pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: Option<f32>, cancelling: bool) -> Response {
     let sense = if cancelling { Sense::hover() } else { Sense::click() };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), sense);
     let label = crate::i18n::s(if cancelling { "window-cancelling" } else { "window-cancel" });
     let painter = ui.painter();
-    let track = if !cancelling && response.is_pointer_button_down_on() {
-        p.selected
+    let pressed = !cancelling && response.is_pointer_button_down_on();
+    let track = if pressed {
+        p.rule
     } else if !cancelling && response.hovered() {
-        mix_toward(p.raised, p.selected)
+        p.selected
     } else {
         p.raised
     };
@@ -2073,7 +2075,7 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
             painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, progress, FontId::proportional(typeface::BASE), hint);
         }
     };
-    let (ink, hint) = if cancelling { (p.disabled, p.disabled) } else { (p.ink, p.pencil) };
+    let (ink, hint) = if cancelling { (p.disabled, p.disabled) } else { (p.ink, if pressed { p.ink } else { p.pencil }) };
     draw(painter, ink, hint);
     if let Some(share) = share.filter(|_| !cancelling) {
         let done = (rect.width() * share.clamp(0.0, 1.0)).round();
@@ -2094,11 +2096,6 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
     } else {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     }
-}
-
-/// The fill of the raised track under the pointer: a step toward selected.
-fn mix_toward(from: egui::Color32, to: egui::Color32) -> egui::Color32 {
-    crate::theme::mix(to, from, 0.5)
 }
 
 /// A derived value across `width`: the value in pencil with no fill, so

@@ -626,3 +626,30 @@ fn the_junction_chains_lines_stay_lines() {
         crate::ui_tests::shot(&mut h, &format!("chain_{sections}"));
     }
 }
+
+/// Cancel, while a fit runs, is `selected` under the pointer and `rule`
+/// pressed, as a filter's token on the same ground. Review finding 393.
+#[test]
+fn cancel_answers_the_pointer_as_a_token_does() {
+    let p = crate::theme::Palette::new(false, 0);
+    let ground = p.clone();
+    let setup = |ctx: &egui::Context| {
+        crate::fonts::install(ctx);
+        crate::theme::install(ctx, 0);
+    };
+    let mut h = Harness::builder().with_size([240.0, 60.0]).with_theme(egui::Theme::Light).with_context_setup(setup).build_ui(move |ui| {
+        crate::widgets::busy_button(ui, &p, 200.0, "", None, false);
+    });
+    h.run();
+    let at = h.get_by_label("Cancel").rect().center();
+    let fill = |h: &Harness<'_, ()>| {
+        h.output().shapes.iter().filter_map(|c| match &c.shape { egui::Shape::Rect(r) if r.rect.contains(at) && r.rect.width() == 200.0 => Some(r.fill), _ => None }).next_back()
+    };
+    assert_eq!(fill(&h), Some(ground.raised));
+    h.hover_at(at);
+    h.run();
+    assert_eq!(fill(&h), Some(ground.selected), "under the pointer");
+    h.drag_at(at);
+    h.run();
+    assert_eq!(fill(&h), Some(ground.rule), "pressed");
+}

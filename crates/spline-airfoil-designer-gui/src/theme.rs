@@ -123,7 +123,7 @@ pub fn temperature_groove(t: f32) -> Color32 {
 }
 
 /// `fg` laid over `bg` at `share` (0 to 1), in sRGB as egui blends.
-pub fn mix(fg: Color32, bg: Color32, share: f32) -> Color32 {
+fn mix(fg: Color32, bg: Color32, share: f32) -> Color32 {
     let m = |f: u8, b: u8| (share * f as f32 + (1.0 - share) * b as f32).round() as u8;
     Color32::from_rgb(m(fg.r(), bg.r()), m(fg.g(), bg.g()), m(fg.b(), bg.b()))
 }
