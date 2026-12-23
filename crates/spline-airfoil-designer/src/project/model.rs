@@ -718,6 +718,18 @@ impl Run {
         (labels.len() + 1 == self.result.section_control_points.len()).then_some(labels)
     }
 
+    /// The one continuity set for every junction, corners aside; none where
+    /// theirs were set apart ([`crate::optimize::one_continuity`]).
+    pub fn one_continuity(&self) -> Option<Junction> {
+        self.options().map_or_else(|| self.spline_config.one_continuity(), |options| crate::optimize::one_continuity(&self.spline_config, options))
+    }
+
+    /// The continuity set, as its label, corners aside
+    /// ([`crate::optimize::continuity_set`]).
+    pub fn continuity_set(&self) -> String {
+        self.options().map_or_else(|| self.spline_config.continuity_set(), |options| crate::optimize::continuity_set(&self.spline_config, options))
+    }
+
     /// What it is aligned to; None: Original, shown as fitted.
     pub fn aligned_to(&self) -> Option<AlignTo> {
         self.transform.map(|t| t.to)

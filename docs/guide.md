@@ -54,7 +54,10 @@ What SplineAirfoilDesigner does, feature by feature. The
   exact: its control points are the weighted sum of the fits'. Fits joined
   with C3 mix into a curve that is C3 at its junctions; of fits joined
   with G3 only the junction point is kept (the column says which, and a
-  notice under the airfoils names the fits to make again with C3). The view
+  notice under the airfoils names the fits to make again with C3). Spline
+  group chooses which fits are mixed: those of one degree, number of
+  sections and continuity, so C3 and G3 fits are entries of their own, or
+  those of any continuity together. The view
   is laid out as Fitting's: in the left column the radar chart, the
   airfoils mixed with their weights and locks (a chevron chooses the fit
   where an airfoil has several), and the mix's thickness, camber,

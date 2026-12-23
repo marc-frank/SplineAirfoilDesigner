@@ -1,8 +1,9 @@
 //! Mixing airfoils: the fits of several airfoils mixed by weights into one
 //! exact spline, and a mix stored as an airfoil of its own with its run.
 //!
-//! Fits of one [`MixGroup`] (degree and number of sections) can be mixed,
-//! whatever their knots. Each is mixed as it lies in the project, aligned
+//! Fits of one degree and one number of sections can be mixed, whatever
+//! their knots; a [`MixGroup`] are those of them joined with one
+//! continuity, or with any. Each is mixed as it lies in the project, aligned
 //! as the user aligned it or not at all ([`as_it_lies`]): mixing places
 //! nothing itself, so airfoils of other sizes and places are to be aligned
 //! first (Edit > Align). Only the order is made the same: every curve is
@@ -32,19 +33,58 @@ pub const OUTLINE_POINTS_PER_SIDE: usize = 121;
 /// own, unrounded, as many decimals as a double holds at unit chord.
 pub const OUTLINE_PRECISION: i32 = 16;
 
-/// What fits must share to be mixed: the degree and the number of
-/// sections. Their knots and control-point counts may differ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Fits that mix, as the user chooses them: of one degree and one number of
+/// sections, which fits must share to be mixed, and of one continuity or
+/// any, as what the mix keeps of it differs ([`keeps_continuity`]). Their
+/// knots and control-point counts may differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MixGroup {
     pub degree: usize,
     pub sections: usize,
+    /// The one continuity the fits were set to be joined with, corners
+    /// aside ([`Run::one_continuity`]); none: whichever each has, as those of one
+    /// section, which have none.
+    pub continuity: Option<Junction>,
 }
 
 impl MixGroup {
-    /// The group of a fit.
-    pub fn of(fit: &FitResult) -> MixGroup {
-        MixGroup { degree: fit.degree, sections: fit.section_control_points.len() }
+    /// The narrowest group `run` is of. One whose junctions were set one by
+    /// one, not alike, is of that of any continuity.
+    pub fn of(run: &Run) -> MixGroup {
+        let sections = run.result.section_control_points.len();
+        MixGroup { degree: run.result.degree, sections, continuity: if sections > 1 { run.one_continuity() } else { None } }
     }
+
+    /// The group of all fits this one's can be mixed with.
+    pub fn any(self) -> MixGroup {
+        MixGroup { continuity: None, ..self }
+    }
+
+    /// Whether the fits of `other` are of this group.
+    pub fn holds(self, other: MixGroup) -> bool {
+        other == self || other.any() == self
+    }
+
+    /// The narrowest group that holds all of `groups`, which can be mixed;
+    /// none of none.
+    pub fn holding(groups: impl IntoIterator<Item = MixGroup>) -> Option<MixGroup> {
+        groups.into_iter().reduce(|a, b| if a == b { a } else { a.any() })
+    }
+
+    /// The group of the fits stored mix `mix` was made of: of those it
+    /// names that `project` still holds and that mix with its curve; with
+    /// none left, that of any continuity. (The curve does not say it: one
+    /// mixed of G3 fits is joined with G0.)
+    pub fn of_sources(project: &ProjectFile, mix: &Run) -> MixGroup {
+        let any = MixGroup::of(mix).any();
+        let named = mix.sources().unwrap_or_default().iter().filter_map(|s| named_run(project, mix, s));
+        MixGroup::holding(named.map(MixGroup::of).filter(|g| any.holds(*g))).unwrap_or(any)
+    }
+}
+
+/// The run `source` of stored mix `mix` names, where `project` holds it.
+fn named_run<'a>(project: &'a ProjectFile, mix: &Run, source: &MixSource) -> Option<&'a Run> {
+    source.run.filter(|&n| n != mix.number).and_then(|n| project.run(n))
 }
 
 /// How new a run of `project` is, to compare ([`age`]).
@@ -86,7 +126,7 @@ pub fn is_result(run: &Run, project: &ProjectFile) -> bool {
 /// [`ProjectFile::runs_of`]), and where the run a stored mix names is gone
 /// or of another group ([`resolve_sources`]).
 pub fn newest_fit<'a>(runs: impl IntoIterator<Item = &'a Run>, group: MixGroup, project: &ProjectFile) -> Option<&'a Run> {
-    runs.into_iter().filter(|r| MixGroup::of(&r.result) == group).max_by_key(|r| age(r, project))
+    runs.into_iter().filter(|r| group.holds(MixGroup::of(r))).max_by_key(|r| age(r, project))
 }
 
 /// Where a source of a stored mix is in the project now
@@ -109,18 +149,17 @@ pub enum SourceFit {
 /// Where the sources of stored mix `mix` ([`Run::sources`]) are in `project`
 /// now, one for each of its sources, in order (none for a run that is no
 /// mix), to adjust the mix with: the run a source names where the project
-/// holds it and it is of the mix's group ([`MixGroup`] of the mix's
-/// curve). The other sources then, in order, look for their airfoil: that
+/// holds it and it is of the mix's group ([`MixGroup::of_sources`]). The other sources then, in order, look for their airfoil: that
 /// of the run they name where the project holds it, else one of the name
 /// they keep ([`Outline::display_name`]); never the mix's own, nor one that
 /// another source has. Theirs is the newest fit of that group of it (none
 /// made of the mix itself, [`ProjectFile::is_made_of`]), else the airfoil
 /// without a fit, or nothing.
 pub fn resolve_sources(project: &ProjectFile, mix: &Run) -> Vec<SourceFit> {
-    let group = MixGroup::of(&mix.result);
     let Some(sources) = mix.sources() else { return vec![] };
-    let named = |source: &MixSource| source.run.filter(|&n| n != mix.number).and_then(|n| project.run(n));
-    let held: Vec<Option<&Run>> = sources.iter().map(|s| named(s).filter(|r| MixGroup::of(&r.result) == group)).collect();
+    let group = MixGroup::of_sources(project, mix);
+    let named = |source: &MixSource| named_run(project, mix, source);
+    let held: Vec<Option<&Run>> = sources.iter().map(|s| named(s).filter(|r| group.holds(MixGroup::of(r)))).collect();
     let mut taken: Vec<AirfoilKey> = held.iter().flatten().map(|r| r.airfoil).chain([mix.airfoil]).collect();
     let mut find = |source: &MixSource| {
         let own = named(source).map(|r| r.airfoil);
@@ -150,7 +189,7 @@ pub fn as_it_lies(run: &Run) -> Vec<BSpline> {
 
 /// The fits mixed by their weights (at least 0, adding up to 1), each
 /// where it lies, listed counterclockwise ([`mix_chains`]). The fits must
-/// be of one [`MixGroup`].
+/// be of one degree and one number of sections.
 pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
     let chains: Vec<Vec<BSpline>> = sources.iter().map(|(fit, _)| bspline_varpro::airfoil::counterclockwise(&fit.curves())).collect();
     let weights: Vec<f64> = sources.iter().map(|(_, w)| *w).collect();
@@ -462,7 +501,7 @@ mod tests {
         assert_eq!((placed.curves(), &placed.message), (mixed.curves(), &mixed.message));
         assert!(mixed.converged && !mixed.cancelled && mixed.num_evaluations == 0);
         assert_eq!(mixed.message, "Mixed from 2 fits by weight.");
-        assert_eq!(MixGroup::of(&mixed), MixGroup { degree: 5, sections: 2 });
+        assert_eq!((mixed.degree, mixed.section_control_points.len()), (5, 2));
         assert!(mixed.section_counts().iter().all(|&n| n >= 10));
         let sum: Vec<BSpline> = pa
             .iter()
@@ -738,7 +777,7 @@ mod tests {
             fitted(4, key, &other, "2026-12-08T10:00:00.000000+01:00"),
             fitted(5, key, &fit, "not a date"),
         ];
-        let group = MixGroup::of(&fit);
+        let group = MixGroup::of(&fitted(1, key, &fit, ""));
         let project = ProjectFile::default();
         assert_eq!(newest_fit(&runs, group, &project).map(|r| r.number), Some(3), "12:30 at +01:00 is the latest");
         assert_eq!(newest_fit(&runs[..2], group, &project).map(|r| r.number), Some(2));
@@ -760,7 +799,7 @@ mod tests {
         // 12 points met the tolerance, 11 did, 10 missed: it ended on 11.
         let trials: Vec<Run> = (1..=3).map(|n| Run { search: Some(7), ..fitted(n, key, &fit, date) }).collect();
         project.searches.push(Arc::new(crate::project::Search { ended_on: Some(2), ..crate::project::model::tests::search(7, key) }));
-        let group = MixGroup::of(&fit);
+        let group = MixGroup::of(&fitted(1, key, &fit, ""));
         assert_eq!(newest_fit(&trials, group, &project).map(|r| r.number), Some(2));
         assert!(is_result(&trials[1], &project) && !is_result(&trials[2], &project));
         // A later run of its own is newer still.
@@ -781,7 +820,7 @@ mod tests {
         let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
         let stopped = FitResult { cancelled: true, ..fit.clone() };
         let key = AirfoilKey(1);
-        let group = MixGroup::of(&fit);
+        let group = MixGroup::of(&fitted(1, key, &fit, ""));
         let mut project = ProjectFile::default();
         let older = fitted(1, key, &fit, "2026-12-07T10:00:00.000000+01:00");
         let later = fitted(2, key, &stopped, "2026-12-07T11:00:00.000000+01:00");
@@ -799,6 +838,65 @@ mod tests {
         assert_eq!(newest_fit(&fits, group, &project).map(|r| r.number), Some(4), "its result, not its last trial");
         assert_eq!(newest_fit(fits.iter().chain([&older]), group, &project).map(|r| r.number), Some(1));
         assert_eq!(newest_fit(fits.iter().chain([&later]), group, &project).map(|r| r.number), Some(4), "of cancelled fits the latest");
+    }
+
+    /// Fits of one degree and one number of sections joined with another
+    /// continuity are of other groups, and all of that of any. The group is
+    /// of what was set, corners aside: of Direct LSQ, which joins
+    /// parametrically, C; of junctions set apart and of one section, none.
+    #[test]
+    fn a_group_has_one_continuity_or_any() {
+        let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
+        let of = |change: &dyn Fn(&mut Run)| {
+            let mut run = fitted(1, AirfoilKey(1), &fit, "");
+            run.spline_config.continuity = Junction::G3;
+            change(&mut run);
+            MixGroup::of(&run)
+        };
+        let g3 = of(&|_| {});
+        let c3 = of(&|r| r.spline_config.continuity = Junction::C3);
+        assert_eq!(g3, MixGroup { degree: 5, sections: 2, continuity: Some(Junction::G3) });
+        assert_eq!(c3, MixGroup { continuity: Some(Junction::C3), ..g3 });
+        assert_eq!(of(&|r| if let Origin::Fit { options, .. } = &mut r.origin { options.optimizer = OptimizerType::DirectLsq }), c3);
+        assert_eq!(of(&|r| r.spline_config.junction_continuity = vec![Junction::C3]), c3);
+        assert_eq!(of(&|r| r.spline_config.junction_continuity = vec![Junction::C3, Junction::G3]), g3.any());
+        let one = of(&|r| { r.result.section_control_points.truncate(1) });
+        assert_eq!(one, MixGroup { degree: 5, sections: 1, continuity: None });
+        assert!(g3.holds(g3) && !g3.holds(c3) && !g3.holds(g3.any()));
+        assert!(g3.any().holds(g3) && g3.any().holds(c3) && g3.any().holds(g3.any()) && !g3.any().holds(one));
+        assert_eq!(MixGroup::holding([g3, g3]), Some(g3));
+        assert_eq!(MixGroup::holding([g3, c3, g3]), Some(g3.any()));
+        assert_eq!(MixGroup::holding([]), None);
+    }
+
+    /// The group of a stored mix is that of the fits it names, not of its
+    /// curve: of two G3 fits, whose mix is joined with G0, G3, and a run
+    /// gone gives way to the newest G3 fit, not to a newer C3 one. A mix of
+    /// a G3 and a C3 fit is of any continuity and has both back.
+    #[test]
+    fn a_stored_mix_is_of_the_group_of_its_sources() {
+        let (a, b) = (naca_fit("2412", 8, KnotPlacement::Uniform), naca_fit("0012", 8, KnotPlacement::Uniform));
+        let mut project = ProjectFile::default();
+        let (ka, kb) = (project.add_airfoil(named("naca2412")), project.add_airfoil(named("naca0012")));
+        let all = [(1, ka, &a, Junction::G3), (2, ka, &a, Junction::G3), (3, ka, &a, Junction::C3), (4, kb, &b, Junction::G3), (5, kb, &b, Junction::C3)];
+        for (number, key, fit, continuity) in all {
+            let mut run = fitted(number, key, fit, &format!("2026-12-07T1{number}:00:00.000000+01:00"));
+            run.spline_config.continuity = continuity;
+            project.runs.push(Arc::new(run));
+        }
+        let stored = |runs: [u32; 2]| {
+            let sources = runs.iter().zip(["naca2412", "naca0012"]).map(|(&n, name)| MixSource { run: Some(n), name: name.into(), weight: 0.5, locked: false }).collect();
+            Run { number: 6, ..stored_mix(&mix(&[(&a, 0.5), (&b, 0.5)]).unwrap(), sources, "", 41, &[]).unwrap().1 }
+        };
+        let (same, both) = (stored([1, 4]), stored([1, 5]));
+        assert_eq!(MixGroup::of(&same).continuity, Some(Junction::G0));
+        assert_eq!(MixGroup::of_sources(&project, &same).continuity, Some(Junction::G3));
+        assert_eq!(MixGroup::of_sources(&project, &both).continuity, None);
+        assert_eq!(resolve_sources(&project, &both), [SourceFit::Run(1), SourceFit::Run(5)]);
+        project.runs.remove(0);
+        assert_eq!(resolve_sources(&project, &same), [SourceFit::Fallback(2), SourceFit::Run(4)]);
+        project.runs.remove(0);
+        assert_eq!(resolve_sources(&project, &same), [SourceFit::NoFit(ka), SourceFit::Run(4)]);
     }
 
     /// A stored mix names the runs it was made of: they are found again as

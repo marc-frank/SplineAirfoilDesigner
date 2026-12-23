@@ -20,7 +20,7 @@ mixing-state =
        *[other] { $airfoils } Profile
     }, Grad { $degree }, { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitte
+       *[other] { $sections } Abschnitte, { mixing-group-continuity }
     }
 mixing-state-empty = Keine Profile gewählt
 mixing-state-no-fits = Noch keine Anpassungen zum Mischen
@@ -30,7 +30,7 @@ mixing-label-weights = Gewichte
 mixing-group =
     Grad { $degree }, { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitte
+       *[other] { $sections } Abschnitte, { mixing-group-continuity }
     }
 # Wie viele Profile eine Anpassung der Gruppe haben, neben ihr in der Liste der Auswahl.
 mixing-group-airfoils =
@@ -38,8 +38,19 @@ mixing-group-airfoils =
         [one] { $airfoils } Profil
        *[other] { $airfoils } Profile
     }
+# Die Stetigkeit einer Gruppe mit mehreren Abschnitten, wie ein Eintrag der Liste sie nennt und im Satz ($continuity: C3 und Ähnliches, oder „any“ für jede).
+mixing-group-continuity =
+    { $continuity ->
+        [any] beliebig
+       *[other] { $continuity }
+    }
+mixing-group-joined =
+    { $continuity ->
+        [any] beliebiger Stetigkeit
+       *[other] Stetigkeit { $continuity }
+    }
 mixing-group-name = Splinegruppe
-mixing-group-tip = Grad und Anzahl der Abschnitte, die die gemischten Anpassungen teilen: Anpassungen einer Gruppe lassen sich unabhängig von ihren Knoten mischen
+mixing-group-tip = Grad, Anzahl der Abschnitte und Stetigkeit, die die gemischten Anpassungen teilen (beliebig: die jeweils eigene). Anpassungen einer Gruppe lassen sich unabhängig von ihren Knoten mischen
 mixing-group-none = Noch keine Anpassungen
 mixing-fact-tangent-angle = Größter Tangentenwinkel
 mixing-fact-curvature-jump = Größtes Δκ
@@ -60,7 +71,7 @@ mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile in d
 mixing-why-fewer =
     Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitten
+       *[other] { $sections } Abschnitten und { mixing-group-joined }
     } wählen: Die Mischung ist sofort im Projekt
 mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
 mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
@@ -200,6 +211,8 @@ mixing-fit-item =
         [one] Kontrollpunkt
        *[other] Kontrollpunkte
     }
+# Dasselbe, wo die Gruppe Anpassungen beliebiger Stetigkeit hat ($item: mixing-fit-item, $continuity: C3 und Ähnliches).
+mixing-fit-item-joined = { $item }, { $continuity }
 # Ein Eintrag einer abgebrochenen Anpassung und einer Anpassung einer
 # abgebrochenen Suche ($item: mixing-fit-item).
 mixing-fit-item-cancelled = { $item }, abgebrochen
@@ -227,7 +240,7 @@ mixing-unfitted =
        *[other] haben
     } keine Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitten
+       *[other] { $sections } Abschnitten und { mixing-group-joined }
     }: { $names }
 # Der Hinweis auf Quellen der bearbeiteten gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält ($names: ihre Namen).
 mixing-missing-notice =
@@ -251,7 +264,7 @@ mixing-remove-them-tip = Die nicht gemischten Profile aus der Liste nehmen
 mixing-unfitted-row =
     Keine Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitten
+       *[other] { $sections } Abschnitten und { mixing-group-joined }
     }: nicht in der Mischung
 mixing-invitation = Profile zum Mischen hinzufügen
 mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die im Diagramm gesetzt werden. Die Mischung ist exakt, denn ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
@@ -272,7 +285,7 @@ mixing-popup-fits =
 mixing-popup-no-fit =
     Keine Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitten
+       *[other] { $sections } Abschnitten und { mixing-group-joined }
     }
 mixing-popup-chosen = Bereits in der Mischung
 mixing-popup-itself = Das ist die Mischung selbst
@@ -331,7 +344,7 @@ mixing-status-mixing-some = { mixing-status-mixing }; { $rest } { $rest ->
        *[other] haben
     } keine Anpassung vom Grad { $degree } mit { $sections ->
         [one] { $sections } Abschnitt
-       *[other] { $sections } Abschnitten
+       *[other] { $sections } Abschnitten und { mixing-group-joined }
     }
 
 ## Die Schritte des Rückgängig-Verlaufs der Mischung, wie Bearbeiten > Rückgängig und Wiederholen sie nennen
