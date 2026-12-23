@@ -255,8 +255,8 @@ impl Session {
             return session;
         }
         let reports = Arc::downgrade(&session.reports);
-        // The worker has no owning reference between reads. Leaving the
-        // window or disabling the preference ends the session.
+        // The worker has no owning reference between reads. Leaving or
+        // hiding the window ends the session.
         let _ = std::thread::Builder::new().name("Logitech wheel".into()).spawn(move || listen(reports, ctx, id));
         session
     }
