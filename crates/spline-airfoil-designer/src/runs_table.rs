@@ -753,7 +753,7 @@ mod tests {
     /// which has no other type; and of junctions set one by one theirs.
     #[test]
     fn the_continuity_is_labelled_by_its_type() {
-        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let project = crate::project::v3::project_of(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap();
         let run = project.runs.iter().find(|r| r.spline_config.num_sections > 1).expect("a run of two sections");
         let column = COLUMNS.iter().find(|c| c.name == "Continuity").unwrap();
         use OptimizerType::{DirectLsq, VarPro};
@@ -782,7 +782,7 @@ mod tests {
     /// its curve is there, and every cell of the same run as a fit.
     #[test]
     fn a_mix_has_no_solver_values_and_no_deviation() {
-        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let project = crate::project::v3::project_of(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap();
         let mix = project.runs.iter().find(|r| r.is_mix()).expect("a stored mix");
         let fit = Run { mix: None, ..(**mix).clone() };
         let of = Of::airfoil(project.airfoil(mix.airfoil));
@@ -804,7 +804,7 @@ mod tests {
     /// not "not used".
     #[test]
     fn a_run_without_a_report_has_blank_measures() {
-        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let project = crate::project::v3::project_of(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap();
         let mut run = (**project.runs.iter().find(|r| !r.is_mix()).unwrap()).clone();
         run.result.report = None;
         for name in ["Max deviation", "RMS deviation", "Worst point", "Runs back"] {
@@ -819,7 +819,7 @@ mod tests {
     fn cells_are_of_their_columns_kind() {
         let fixtures = [&include_bytes!("../tests/fixtures/format4.splineairfoil")[..], &include_bytes!("../tests/fixtures/format3.asfproj")[..], &include_bytes!("../tests/fixtures/python.asfproj")[..]];
         for bytes in fixtures {
-            let project = crate::project::v3::open(bytes.to_vec()).unwrap().finish().unwrap().project;
+            let project = crate::project::v3::project_of(bytes.to_vec()).unwrap();
             for run in &project.runs {
                 let of = Of::airfoil(project.airfoil(run.airfoil));
                 for column in &COLUMNS {

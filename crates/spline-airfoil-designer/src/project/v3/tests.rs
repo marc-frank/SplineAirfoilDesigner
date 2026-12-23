@@ -190,7 +190,7 @@ fn alignments_are_kept() {
     assert_eq!((text.matches("\"align\":\"data\"").count(), text.matches("\"align\":\"curve\"").count()), (1, 1));
     assert_eq!(text.matches("\"transform\":{\"to\":\"data\",\"nose\"").count(), 2, "runs 1 and 2");
     assert_eq!(text.matches("\"transform\":{\"nose\"").count(), 3, "runs 3 and 7, and fit 5 of old");
-    let read = |text: &str| open(text.as_bytes().to_vec()).unwrap().finish().map(|l| l.project);
+    let read = |text: &str| project_of(text.as_bytes().to_vec());
     assert_eq!(read(&text).unwrap(), ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..p.clone() });
     // After the runs of the airfoil.
     let moved = text.replace("\"align\":\"data\",", "").replacen("\"searches\":[]", "\"searches\":[],\"align\":\"data\"", 1);

@@ -3256,5 +3256,11 @@ pub fn project_bytes(project: &ProjectFile) -> Result<Vec<u8>> {
     ProjectWriter::unstamped(project, Vec::new()).finish()
 }
 
+/// The project of the bytes of a project file, of any format the
+/// application reads, read at once.
+pub fn project_of(bytes: Vec<u8>) -> Result<ProjectFile> {
+    Ok(open(bytes)?.finish()?.project)
+}
+
 #[cfg(test)]
 mod tests;

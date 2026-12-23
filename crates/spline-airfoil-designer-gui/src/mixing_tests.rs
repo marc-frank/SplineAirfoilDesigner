@@ -4146,7 +4146,7 @@ fn question(h: &Harness<'static, App>) -> Option<(String, String)> {
 
 /// The project as its file holds it.
 fn in_file(path: &std::path::Path) -> spline_airfoil_designer::project::ProjectFile {
-    spline_airfoil_designer::project::v3::open(std::fs::read(path).unwrap()).unwrap().finish().unwrap().project
+    spline_airfoil_designer::project::v3::project_of(std::fs::read(path).unwrap()).unwrap()
 }
 
 /// A mix is of the project like everything in it: saved with it, nothing
