@@ -1663,9 +1663,9 @@ impl App {
                 !matches!(answer, Answer::Reject)
             }
             Dialog::PointsPerSide { value } => {
-                let (name, _, mix) = self.exported_words();
+                let what = self.exported_sentence("dialogs-save-airfoil", "dialogs-save-airfoil-run");
                 let answer = open_dialog(ctx, &p, Spec::modal(i18n::s("dialogs-save-airfoil-title"), size::DIALOG_CONFIRM), |ui| {
-                    sentence(ui, &p, &i18n::tf("dialogs-save-airfoil", &[("name", name.into()), mix]));
+                    sentence(ui, &p, &what);
                     group_gap(ui);
                     row(ui, &p, i18n::s("dialogs-points-per-side"), |ui| {
                         let f = Field::new(ui.available_width(), i18n::s("dialogs-points-per-side-tip"));
@@ -1877,26 +1877,27 @@ impl App {
         }
     }
 
-    /// What the export dialogs say they write, as `App::exported` gives
-    /// it: the airfoil's name (in Mixing the mix's), the run, and whether
-    /// its curve is a mix's, which was not fitted.
-    fn exported_words(&self) -> (String, Option<u32>, (&'static str, i18n::FluentValue<'static>)) {
+    /// The first sentence of the export dialogs: what they write, as
+    /// `App::exported` gives it. Message `of_run` where the curve is a
+    /// run's, else `id`, with the airfoil's name (in Mixing the mix's) and
+    /// whether the curve is a mix's, which was not fitted.
+    fn exported_sentence(&self, id: &str, of_run: &str) -> String {
         if self.mode == crate::mixing::Mode::Mixing {
-            return (self.mix_name(), None, ("mix", "yes".into()));
+            return i18n::tf(id, &[("name", self.mix_name().into()), ("mix", "yes".into())]);
         }
-        let name = self.airfoil().map(|a| a.display_name().to_string()).unwrap_or_default();
-        (name, self.shown_run(), crate::report::mix_arg(self.shown()))
+        let name = self.airfoil().map(|a| a.display_name()).unwrap_or_default();
+        let mix = crate::report::mix_arg(self.shown());
+        match self.shown_run() {
+            Some(run) => i18n::tf(of_run, &[("name", name.into()), ("run", run.to_string().into()), mix]),
+            None => i18n::tf(id, &[("name", name.into()), mix]),
+        }
     }
 
     /// Export CAD (Logbook section 7.7): the format as a segmented choice,
     /// the chord it is written with, and what that multiplies: `chord` is
     /// that of the airfoil as it is.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice, chord: f64) -> bool {
-        let (name, run, mix) = self.exported_words();
-        let what = match run {
-            Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into()), mix]),
-            None => i18n::tf("dialogs-cad-what", &[("name", name.into()), mix]),
-        };
+        let what = self.exported_sentence("dialogs-cad-what", "dialogs-cad-what-run");
         let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-cad-title"), size::DIALOG_FORM), |ui| {
             sentence(ui, p, &what);
             group_gap(ui);

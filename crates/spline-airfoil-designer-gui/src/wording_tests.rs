@@ -271,6 +271,28 @@ fn every_question_is_as_wide_as_its_buttons() {
     }
 }
 
+/// Save fitted airfoil names the run whose curve it writes, as Export CAD
+/// does. Review finding 606.
+#[test]
+fn save_fitted_airfoil_names_its_run() {
+    let mut h = three_fits();
+    h.state_mut().select_run(Row::Run(2));
+    for (language, dat, cad) in [
+        (Language::English, "Save the fitted curve of naca2412, run 2, as coordinates in a .dat file.", "Export the fitted curve of naca2412, run 2, as exact B-splines."),
+        (Language::German, "Die angepasste Kurve von naca2412, Lauf 2, als Koordinaten in einer .dat-Datei speichern.", "Die angepasste Kurve von naca2412, Lauf 2, als exakte B-Splines exportieren."),
+    ] {
+        h.state_mut().set_language(language);
+        h.state_mut().on_save_airfoil();
+        h.run_steps(4);
+        assert!(h.query_by_label(dat).is_some(), "{dat}");
+        h.state_mut().on_export_cad();
+        h.run_steps(4);
+        assert!(h.query_by_label(cad).is_some(), "{cad}");
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

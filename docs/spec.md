@@ -1922,7 +1922,7 @@ No fit: `No fitted spline to save.`. Default `<home>/{file_stem(filename or name
 
 #### 19.15.3 Export CAD
 
-No fit: `No fitted spline to export.`. [Rust: File > Export CAD's reasons (19.3): no fit, `Fit a spline first (Ctrl+Enter)`; while a fit runs, `Cancel the fit first (Esc)`. Save fitted airfoil and Save spline have the same.] Dialog `Export CAD` (form):
+No fit: `No fitted spline to export.`. [Rust: File > Export CAD's reasons (19.3): no fit, `Fit a spline first (Ctrl+Enter)`; while a fit runs, `Cancel the fit first (Esc)`. Save fitted airfoil and Save spline have the same.] Dialog `Export CAD` (form) [Rust: its first sentence, as that of Save fitted airfoil's dialog, names the curve written and its run: `Export the fitted curve of {name}, run {n}, as exact B-splines.`, `Save the fitted curve of {name}, run {n}, as coordinates in a .dat file.`]:
 
 - `Format` combo: `STEP AP214 (*.step)` (`.step`), `IGES 5.3 (*.igs)` (`.igs`), `DXF R2000 (*.dxf)` (`.dxf`); initial index QSettings `cad_format` (default 0).
 - `Units` segmented `mm`, `m`, `inch`; initial `cad_units` (default `mm`; unknown -> first).
