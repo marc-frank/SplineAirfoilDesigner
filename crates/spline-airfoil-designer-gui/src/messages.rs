@@ -348,7 +348,7 @@ fn message_row(ui: &mut Ui, p: &Palette, m: &Message, width: f32, time_width: f3
     let height = (galley.size().y + 2.0 * pad).max(size::ROW_HEIGHT);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
     let first = rect.top() + size::ROW_HEIGHT / 2.0;
-    ui.painter().text(egui::pos2(rect.left(), first), egui::Align2::LEFT_CENTER, &m.time, font, p.pencil);
+    ui.painter().text(egui::pos2(rect.left(), rect.top() + pad), egui::Align2::LEFT_TOP, &m.time, font, p.pencil);
     paint_glyph(ui, p, m.kind, egui::pos2(rect.left() + time_width + size::LABEL_GAP + size::GLYPH / 2.0, first));
     let text = egui::Rect::from_min_size(egui::pos2(rect.left() + text_left, rect.top() + pad), galley.size());
     // In a Ui of its own, so the next row stands under this one's `rect`.
