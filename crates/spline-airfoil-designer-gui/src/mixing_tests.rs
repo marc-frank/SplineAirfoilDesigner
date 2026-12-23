@@ -5507,7 +5507,7 @@ fn stacked_buttons_stand_8_apart() {
     };
     let mut h = harness();
     h.run_steps(3);
-    assert_eq!(gaps(&h, &["Open an airfoil or a project", "Paste coordinates", "New NACA airfoil"]), [8.0, 8.0]);
+    assert_eq!(gaps(&h, &["Open an airfoil or a project", "Paste airfoil", "New NACA airfoil"]), [8.0, 8.0]);
     // A project with a stored mix, a new mix begun and the log hidden.
     let mut h = three_mixed();
     stored(&mut h);
