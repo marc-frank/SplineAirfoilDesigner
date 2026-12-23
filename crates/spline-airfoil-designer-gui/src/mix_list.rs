@@ -227,8 +227,8 @@ impl App {
 
     /// The list: the draft while there is one, then the mixes the filters
     /// leave, as sorted. Mixes not measured yet are, while the frame has
-    /// time `left` for it.
-    pub(crate) fn mix_list(&mut self, mut left: Duration) -> Rc<MixList> {
+    /// time `left` for it, and mix `first` whatever time is left.
+    pub(crate) fn mix_list(&mut self, mut left: Duration, first: Option<u32>) -> Rc<MixList> {
         let draft = self.mix.entry.is_none().then(|| {
             let made = if self.mix.chosen.is_empty() { vec![i18n::t("mixing-state-empty")] } else { self.mix_composition() };
             (self.mix_name(), made)
@@ -237,7 +237,7 @@ impl App {
         let grid = &self.mix.grid;
         let key = ListKey { stamp: self.projects.stamp, draft, sort: grid.sort, written };
         let holds = |l: &MixList| l.key == key && l.filters == *grid.filters_listed(&l.filters);
-        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l) && (!l.waiting || left.is_zero())) {
+        if let Some(list) = self.mix.list.as_ref().filter(|l| holds(l) && (!l.waiting || (left.is_zero() && first.is_none()))) {
             return list.clone();
         }
         let filters = grid.filters.clone();
@@ -250,7 +250,8 @@ impl App {
             if self.mix.cells.get(*number).is_some_and(|kept| made(true).is(&kept.source)) {
                 continue;
             }
-            let shape = self.run_shape(&run, &mut left);
+            let mut unlimited = Duration::MAX;
+            let shape = self.run_shape(&run, if first == Some(*number) { &mut unlimited } else { &mut left });
             waiting |= shape.is_none();
             let of = || (Cell::Int(i64::from(*number)), number.to_string());
             self.mix.cells.of(*number, made(shape.is_some()), || {
@@ -291,15 +292,17 @@ impl App {
 
     /// The list ([`Self::mix_list`]), its selection following the sheet:
     /// another mix there is selected alone and brought into view; filters
-    /// that hide it are cleared.
+    /// that hide it are cleared. That is decided on its measures, which a
+    /// filter may ask for: not measured yet, it is first.
     fn listed_mixes(&mut self, left: Duration) -> Rc<MixList> {
         let shown = self.mix_row_shown();
         let another = self.mix.row_shown.replace(shown) != Some(shown);
-        let mut list = self.mix_list(left);
+        let judged = another && self.mix.grid.filters.is_set();
+        let mut list = self.mix_list(left, shown.number().filter(|_| judged));
         if another {
-            if !list.places.contains_key(&shown) && self.mix.grid.filters.is_set() {
+            if judged && !list.places.contains_key(&shown) {
                 self.mix.grid.filters.clear();
-                list = self.mix_list(Duration::ZERO);
+                list = self.mix_list(Duration::ZERO, None);
             }
             self.mix.selected = BTreeSet::from([shown]);
             (self.mix.grid.current, self.mix.grid.anchor) = (Some(shown), Some(shown));
@@ -361,7 +364,7 @@ impl App {
     /// or the next over it; where the filters hide them all, the newest.
     pub(crate) fn mix_after(&mut self, gone: &[u32]) -> Option<u32> {
         let shown = self.mix_row_shown();
-        let list = self.mix_list(Duration::ZERO);
+        let list = self.mix_list(Duration::ZERO, None);
         let stays = |row: &MixRow| row.number().filter(|n| !gone.contains(n));
         let listed = list.places.get(&shown).and_then(|&at| {
             let (over, under) = list.order.split_at(at);

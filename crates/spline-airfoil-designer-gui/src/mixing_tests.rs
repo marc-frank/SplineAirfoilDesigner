@@ -5838,3 +5838,37 @@ fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
         }
     }
 }
+
+/// A mix that comes on the sheet is measured before the list of the mixes
+/// decides whether its filters hide it: one a numeric condition lets
+/// through keeps the filter, one an inverted condition rules out clears it
+/// (review finding 143).
+#[test]
+fn a_new_mix_is_measured_before_the_filters_are_judged() {
+    let (mut h, [_, second, third]) = three_mixes();
+    const CAMBER: usize = THICKNESS_COLUMN + 2;
+    let filter = |h: &mut Harness<'static, App>, said: &str| {
+        let filters = &mut h.state_mut().mix.grid.filters;
+        filters.said.insert(CAMBER, said.into());
+        filters.excluded.insert(CAMBER, Default::default());
+        h.run_steps(2);
+    };
+    filter(&mut h, ">0.5");
+    assert_eq!(listed_mixes(&h), [third, second]);
+    h.state_mut().duplicate_mix(third);
+    h.run_steps(3);
+    let (copy, _) = stored(&mut h);
+    assert!(h.state().mix.grid.filters.is_set(), "it passes");
+    assert_eq!(listed_mixes(&h), [copy, third, second]);
+    assert_eq!(selected(&h), [MixRow::Stored(copy)]);
+    // The other way round: the condition, once measured, hides it.
+    h.state_mut().mix.grid.filters.clear();
+    h.state_mut().mix.grid.filters.invert = true;
+    filter(&mut h, ">0.5");
+    h.run_steps(3);
+    assert!(!listed_mixes(&h).contains(&copy), "{:?}", listed_mixes(&h));
+    h.state_mut().duplicate_mix(third);
+    h.run_steps(3);
+    let (again, _) = stored(&mut h);
+    assert!(listed_mixes(&h).contains(&again) && !h.state().mix.grid.filters.is_set(), "cleared");
+}
