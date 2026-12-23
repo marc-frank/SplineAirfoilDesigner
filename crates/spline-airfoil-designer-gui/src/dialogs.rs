@@ -1729,7 +1729,7 @@ impl App {
             Dialog::Opening(opening) => {
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
-                let leaves = (i18n::s("dialogs-open-leaves"), "", "");
+                let leaves = (i18n::s("dialogs-project-leaves"), "", "");
                 let name = opening.name();
                 let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
                 match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), cut_name, (&before, &name, &after), leaves, opening.progress()) {
@@ -2157,7 +2157,7 @@ impl App {
             group_gap(ui);
             group_head(ui, &p, crate::i18n::s("prefs-runs"));
             row(ui, &p, i18n::s("dialogs-prefs-profiles"), |ui| {
-                widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("dialogs-prefs-profiles-tip"));
+                widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("log-profiles-tip"));
             });
         }, |ui| {
             buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None)

@@ -78,7 +78,10 @@ runlog-question-one = { $hidden ->
         [0] Delete { $own ->
             [one] the run
            *[other] the { $own } runs
-        } of { $name } and keep the airfoil, or remove { $name } from the project with its runs?
+        } of { $name } and keep the airfoil, or remove { $name } from the project with its { $own ->
+            [one] run
+           *[other] runs
+        }?
        *[other] Delete { $own ->
             [one] the run of { $name } that passes
            *[other] the { $own } runs of { $name } that pass
@@ -88,7 +91,10 @@ runlog-question-many = { $hidden ->
         [0] Delete { $own ->
             [one] the run
            *[other] the { $own } runs
-        } of the { $airfoils } airfoils and keep the airfoils, or remove the { $airfoils } airfoils from the project with their runs?
+        } of the { $airfoils } airfoils and keep the airfoils, or remove the { $airfoils } airfoils from the project with their { $own ->
+            [one] run
+           *[other] runs
+        }?
        *[other] Delete { $own ->
             [one] the run of the { $airfoils } airfoils that passes
            *[other] the { $own } runs of the { $airfoils } airfoils that pass
