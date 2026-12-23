@@ -784,3 +784,36 @@ fn a_pinned_probe_has_a_ring_apart_from_the_probes() {
     assert_eq!(probe, one[0], "the probe's ring stays as it was");
     assert!(pin.0 - probe.1 >= 0.5, "the pin's ring {pin:?} apart from the probe's {probe:?}");
 }
+
+/// Where the Deviation toggle of the legend strip stands.
+fn deviation_toggle(h: &Harness<'static, App>) -> egui::Rect {
+    let strip = h.state().regions.legend;
+    crate::ui_tests::rects_of(h, "Deviation").into_iter().find(|r| strip.contains(r.center())).expect("the toggle")
+}
+
+/// The Deviation toggle's last whisker is in alert only where the run shown
+/// misses its tolerance; the hollow ends of its picture, all three while it
+/// is off, are filled with the toggle's fill, so no whisker runs through
+/// its ring (review findings 363 and 386).
+#[test]
+fn the_deviation_toggle_shows_a_miss_only_of_a_run_that_missed() {
+    let mut h = harness();
+    fitted(&mut h, "2412", 8);
+    let look = |h: &mut Harness<'static, App>, on: bool, tolerance: Option<f64>| {
+        h.state_mut().main_plot.deviation_on = on;
+        h.state_mut().main_plot.refresh_deviation();
+        h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = tolerance;
+        hover_at(h, egui::pos2(1.0, 1.0));
+        h.run_steps(3);
+        shot(h, &format!("deviation_toggle_{on}_{}", tolerance.is_some_and(|t| t < 1e-5)));
+        let alert = h.state().palette.alert;
+        let ends = circles(h, deviation_toggle(h));
+        assert_eq!(ends.len(), 3, "an end a whisker: {ends:?}");
+        assert!(ends.iter().all(|c| c.fill.a() == 255), "no whisker shows through its end, on {on}: {ends:?}");
+        ends.iter().any(|c| c.fill == alert || c.stroke.color == alert)
+    };
+    assert!(!look(&mut h, true, None), "no tolerance");
+    assert!(!look(&mut h, true, Some(1.0)), "met");
+    assert!(look(&mut h, true, Some(1e-9)), "missed");
+    assert!(!look(&mut h, false, Some(1e-9)), "off");
+}

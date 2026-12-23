@@ -765,7 +765,9 @@ In the body:
   pointer), a pencil label and the swatch in the edge grey; disabled while no curve is shown or fitting
   (nothing to draw on), the label and the swatch's outline in `disabled`,
   the arrows still live. Hollow marks of a swatch are filled with the
-  toggle's own fill. Curve, Curvature
+  toggle's own fill. The last whisker of Deviation's swatch is in alert,
+  thick with a larger tip, only while the shown run misses its tolerance,
+  else in pencil as the others. Curve, Curvature
   comb, Curvature points and Deviation have an arrow a point away that
   opens their popover (Curve: Density; comb: Quantity, Law, Scale, Fixed
   scale, Density; Curvature points: the data's own curvature in the
