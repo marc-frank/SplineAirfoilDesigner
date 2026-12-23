@@ -1901,7 +1901,7 @@ Every number field (`widgets::number_field`) takes what is typed on Enter or whe
 
 ### 19.22 Chimes
 
-A finished fit plays two rising notes, a failure two falling ones (`chime.rs`), on the desktop on a thread of their own; a sound that cannot be played is left out without a message.
+A finished fit plays two rising notes, D5 and A5, struck as on a marimba, the first ringing on under the second; a failure plays two falling beeps (`chime.rs`). Each begins and ends in silence, so none clicks. The desktop, on a thread of its own, and the browser play the same samples; a sound that cannot be played is left out without a message.
 
 ### 19.23 Persisted settings
 

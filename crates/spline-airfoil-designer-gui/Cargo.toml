@@ -45,8 +45,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "Clipboard", "Document", "Element", "HtmlCanvasElement",
     "MediaQueryList", "Navigator", "Storage", "Window", "Worker", "MessageEvent",
-    "AudioContext", "BaseAudioContext", "AudioNode", "AudioDestinationNode", "AudioParam", "GainNode",
-    "OscillatorNode", "OscillatorType", "AudioScheduledSourceNode",
+    "AudioContext", "BaseAudioContext", "AudioNode", "AudioDestinationNode", "AudioBuffer", "AudioBufferSourceNode",
 ] }
 
 [build-dependencies]
