@@ -15628,26 +15628,25 @@ fn f1_lists_the_keys() {
 }
 
 /// Keyboard shortcuts opens at the top of its list, and an action too long
-/// for its row wraps there instead of running into its key.
+/// for its row wraps there instead of running into its key: in German,
+/// where the one of a box in the chart is about a hundred characters long.
 #[test]
 fn the_shortcuts_list_opens_at_its_top_and_wraps_a_long_action() {
+    use crate::i18n::{s, Language};
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().set_language(Language::German);
     h.run_steps(2);
     key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
     h.run_steps(4);
-    let row = |h: &Harness<'static, App>, label: &str| h.query_by_label(label).map(|n| n.rect()).expect(label);
+    let row = |action: &'static str, key: &str| h.get_by_label(&format!("{}: {key}", s(action))).rect();
     // The first row stands just under the title and the filter.
     // (The window carries its title as its name.)
-    let window = h.query_all_by_label("Keyboard shortcuts").map(|n| n.rect()).max_by(|a, b| a.height().total_cmp(&b.height())).expect("the window");
-    let first_label = format!("{}: Ctrl+O", crate::i18n::s("keys-open-any"));
-    let long_label = format!("{}: Shift+drag, Ctrl+Shift+drag", crate::i18n::s("keys-log-box-select"));
-    let one_label = format!("{}: F1", crate::i18n::s("keys-shortcuts"));
-    let first = row(&h, &first_label);
+    let window = h.query_all_by_label(s("dialogs-shortcuts-title")).map(|n| n.rect()).max_by(|a, b| a.height().total_cmp(&b.height())).expect("the window");
+    let first = row("keys-open-any", "Strg+O");
     assert!(first.top() > window.top() && first.top() - window.top() < 130.0, "the list opens at its top: {first:?} in {window:?}");
-    let long = row(&h, &long_label);
-    let one = row(&h, &one_label);
-    assert!(long.height() >= one.height() && long.right() <= window.right(), "action row fits cleanly in the dialog ({long:?} in {window:?})");
+    let (long, one) = (row("keys-log-box-select", "Umschalt+Ziehen, Strg+Umschalt+Ziehen"), row("keys-shortcuts", "F1"));
+    assert!(long.height() > one.height(), "taller than a row of one line: {long:?} {one:?}");
 }
 
 /// The widget that has the keys, and where it is.
