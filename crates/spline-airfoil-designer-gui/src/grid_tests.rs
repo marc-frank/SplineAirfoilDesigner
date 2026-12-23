@@ -167,7 +167,7 @@ fn a_click_in_a_drop_down_above_the_log_leaves_the_log_the_keys() {
     let near = |at: &egui::Pos2| at.y < top && (*at - row).length() < 250.0;
     let item = h.query_all_by_label("Load settings").map(|n| n.rect().center()).find(near).expect("the menu's item above the log");
     click_at(&mut h, item.x, item.y);
-    assert!(!egui::Popup::is_any_open(&h.ctx) && h.state().status.starts_with("Applied the settings"), "{}", h.state().status);
+    assert!(!egui::Popup::is_any_open(&h.ctx) && h.state().status.starts_with("Loaded the settings"), "{}", h.state().status);
     assert!(has_keys(&h), "the log has the keys");
 }
 
