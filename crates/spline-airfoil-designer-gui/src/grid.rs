@@ -24,7 +24,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::tab_row;
+use spline_airfoil_designer::formatting::{grouped, tab_row};
 use spline_airfoil_designer::project::AirfoilKey;
 
 use crate::i18n;
@@ -1953,7 +1953,7 @@ pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excl
     } else if out.len() <= 2 {
         i18n::tf("runlog-token-not-values", &[column, ("values", out.join(", ").into())])
     } else {
-        i18n::tf("runlog-token-some-values", &[column, ("kept", kept.len().into()), ("all", all.len().into())])
+        i18n::tf("runlog-token-some-values", &[column, ("kept", i18n::count(kept.len())), ("all", i18n::count(all.len()))])
     }
 }
 
@@ -1976,7 +1976,7 @@ impl Token {
 
 /// The token that stands for `n` folded tokens: "3 more".
 pub(crate) fn more_text(n: usize) -> String {
-    i18n::tf("runlog-token-more", &[("count", n.into())])
+    i18n::tf("runlog-token-more", &[("count", i18n::count(n))])
 }
 
 /// How many of `tokens` stand before a filter field with `room` for them,
@@ -2077,11 +2077,6 @@ impl<'a> Values<'a> {
         values.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| crate::runs::compare(&(a.cell.clone(), a.text.clone()), &(b.cell.clone(), b.text.clone()))));
         values
     }
-}
-
-/// Groups a count's digits: "12,407".
-pub(crate) fn grouped(n: usize) -> String {
-    i18n::grouped(n)
 }
 
 /// The chevron that opens or closes rows, its glyph at `centre` and its

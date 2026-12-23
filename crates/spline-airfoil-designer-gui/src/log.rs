@@ -1114,7 +1114,7 @@ impl App {
         };
         let number = table.walk.iter().position(|w| (w.0, w.1) == (place, sub)).map_or(0, |k| k + 1);
         if !self.fitting() {
-            let text = i18n::tf("runlog-attention-place", &[("what", what.into()), ("number", number.into()), ("total", table.walk.len().into())]);
+            let text = i18n::tf("runlog-attention-place", &[("what", what.into()), ("number", i18n::count(number)), ("total", i18n::count(table.walk.len()))]);
             self.say_kind(text, crate::messages::Kind::Problem(lamp.glyph()));
         }
     }

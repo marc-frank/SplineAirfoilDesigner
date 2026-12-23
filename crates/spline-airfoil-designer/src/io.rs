@@ -278,9 +278,9 @@ impl Finding {
     /// The mistake in words, for a report.
     pub fn description(&self) -> String {
         match self.mistake {
-            Mistake::Repeated { times } => i18n::tf("core-mistake-repeated", &[("count", crate::formatting::whole((times + 1) as u64))]),
+            Mistake::Repeated { times } => i18n::tf("core-mistake-repeated", &[("count", crate::i18n::count(times + 1))]),
             Mistake::RepeatedOutline { points } => {
-                i18n::tf("core-mistake-repeated-outline", &[("points", crate::formatting::whole(points as u64))])
+                i18n::tf("core-mistake-repeated-outline", &[("points", crate::i18n::count(points))])
             }
             Mistake::AfterTrailingEdge => i18n::t("core-mistake-after-trailing-edge"),
             Mistake::Spike => i18n::t("core-mistake-spike"),
@@ -1286,8 +1286,8 @@ pub fn parse_spline_data(path: &Path) -> Result<SplineFile> {
                 "core-spline-file-count",
                 &[
                     ("path", path.display().to_string().into()),
-                    ("expected", crate::formatting::whole(offset as u64)),
-                    ("found", crate::formatting::whole(points.len() as u64))
+                    ("expected", crate::i18n::count(offset)),
+                    ("found", crate::i18n::count(points.len()))
                 ]
             )
         );

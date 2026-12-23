@@ -613,7 +613,7 @@ impl App {
         let airfoils: Vec<(AirfoilKey, Vec<u32>)> = in_order.map(|k| (k, runs.remove(&k).unwrap_or_default())).collect();
         self.change_mix(|mix, work| mix.begin_with(work, &airfoils));
         self.set_mode(Mode::Mixing);
-        self.set_status(i18n::tf("mixing-status-mixing", &[("count", airfoils.len().into())]));
+        self.set_status(i18n::tf("mixing-status-mixing", &[("count", i18n::count(airfoils.len()))]));
     }
 
     /// Why New mix is not available: a draft is a new mix already.
@@ -712,7 +712,7 @@ impl App {
         if self.mix.chosen.is_empty() {
             return i18n::t("mixing-state-empty");
         }
-        group_words("mixing-state", group, &[("airfoils", n.into())])
+        group_words("mixing-state", group, &[("airfoils", i18n::count(n))])
     }
 
     /// A group's head in the mix column: its name in Base Bold.
@@ -739,7 +739,7 @@ impl App {
         let enabled = !groups.is_empty();
         let row = Self::mix_row(ui, &p, i18n::s("mixing-group-name"), enabled, "");
         let items: Vec<String> = groups.iter().map(|&(g, _)| group_words("mixing-group", g, &[])).collect();
-        let counts: Vec<String> = groups.iter().map(|&(_, n)| i18n::tf("mixing-group-airfoils", &[("airfoils", n.into())])).collect();
+        let counts: Vec<String> = groups.iter().map(|&(_, n)| i18n::tf("mixing-group-airfoils", &[("airfoils", i18n::count(n))])).collect();
         let notes: Vec<&str> = counts.iter().map(String::as_str).collect();
         let current = self.mix_group();
         let mut selected = groups.iter().position(|(g, _)| Some(*g) == current).unwrap_or(0);

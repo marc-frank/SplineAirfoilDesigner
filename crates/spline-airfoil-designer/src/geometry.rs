@@ -403,9 +403,9 @@ pub(crate) fn check_sections(count: usize, n: usize) -> Result<()> {
             crate::i18n::tf(
                 "core-sections-too-few-points",
                 &[
-                    ("least", crate::formatting::whole(count as u64 + 1)),
+                    ("least", crate::i18n::count(count + 1)),
                     ("count", crate::formatting::whole(count as u64)),
-                    ("points", crate::formatting::whole(n as u64))
+                    ("points", crate::i18n::count(n))
                 ]
             )
         );
@@ -442,10 +442,10 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
                     crate::i18n::tf(
                         "core-sections-too-few-side-points",
                         &[
-                            ("least", crate::formatting::whole((half + 1) as u64)),
+                            ("least", crate::i18n::count(half + 1)),
                             ("count", crate::formatting::whole(count as u64)),
-                            ("upper", crate::formatting::whole(upper.len() as u64)),
-                            ("lower", crate::formatting::whole(lower.len() as u64))
+                            ("upper", crate::i18n::count(upper.len())),
+                            ("lower", crate::i18n::count(lower.len()))
                         ]
                     )
                 );
@@ -661,8 +661,8 @@ impl Cut {
                 crate::i18n::tf(
                     "core-cut-seams",
                     &[
-                        ("junctions", crate::formatting::whole(self.junctions.len() as u64)),
-                        ("seams", crate::formatting::whole(self.seams.len() as u64))
+                        ("junctions", crate::i18n::count(self.junctions.len())),
+                        ("seams", crate::i18n::count(self.seams.len()))
                     ]
                 )
             );
@@ -679,7 +679,7 @@ impl Cut {
                             &[
                                 ("junction", crate::formatting::whole((k + 1) as u64)),
                                 ("point", crate::formatting::whole(j as u64)),
-                                ("points", crate::formatting::whole(points as u64))
+                                ("points", crate::i18n::count(points))
                             ]
                         )
                     )
@@ -692,7 +692,7 @@ impl Cut {
                             &[
                                 ("junction", crate::formatting::whole((k + 1) as u64)),
                                 ("after", crate::formatting::whole(after as u64)),
-                                ("points", crate::formatting::whole(points as u64))
+                                ("points", crate::i18n::count(points))
                             ]
                         )
                     )

@@ -86,8 +86,8 @@ impl Deleted {
     fn words(&self) -> String {
         let (k, n) = (self.runs.len(), self.searches.len());
         let Some(first) = self.airfoils.first() else {
-            let runs = (k > 0).then(|| i18n::tf("runlog-taken-runs", &[("runs", k.into())]));
-            let searches = (n > 0).then(|| i18n::tf("runlog-removal-other-searches", &[("searches", n.into())]));
+            let runs = (k > 0).then(|| i18n::tf("runlog-taken-runs", &[("runs", i18n::count(k))]));
+            let searches = (n > 0).then(|| i18n::tf("runlog-removal-other-searches", &[("searches", i18n::count(n))]));
             return i18n::and_list(&[runs, searches].into_iter().flatten().collect::<Vec<_>>());
         };
         let airfoils: BTreeSet<AirfoilKey> = self.airfoils.iter().map(|a| a.key).collect();
@@ -104,9 +104,9 @@ impl Deleted {
     pub(crate) fn restore_label(&self) -> String {
         match (self.runs.len(), &self.airfoils[..], self.searches.len()) {
             (0, [a], _) => i18n::tf("runlog-restore-airfoil-menu", &[("name", a.outline.display_name().replace('&', "&&").into())]),
-            (0, [], n) if n > 0 => i18n::tf("runlog-restore-searches-menu", &[("searches", n.into())]),
-            (0, [_, ..], _) => i18n::tf("runlog-restore-airfoils-menu", &[("airfoils", self.airfoils.len().into())]),
-            (k, ..) => i18n::tf("runlog-restore-runs-menu", &[("runs", k.into())]),
+            (0, [], n) if n > 0 => i18n::tf("runlog-restore-searches-menu", &[("searches", i18n::count(n))]),
+            (0, [_, ..], _) => i18n::tf("runlog-restore-airfoils-menu", &[("airfoils", i18n::count(self.airfoils.len()))]),
+            (k, ..) => i18n::tf("runlog-restore-runs-menu", &[("runs", i18n::count(k))]),
         }
     }
 
@@ -344,8 +344,8 @@ impl Projects {
             Some(f) => {
                 let (a, k, n) = (f.airfoils.len(), f.runs.len(), f.searches.len());
                 let counts = match n {
-                    0 => i18n::tf("runlog-project-counts", &[("airfoils", a.into()), ("runs", k.into())]),
-                    n => i18n::tf("runlog-project-counts-searches", &[("airfoils", a.into()), ("runs", k.into()), ("searches", n.into())]),
+                    0 => i18n::tf("runlog-project-counts", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k))]),
+                    n => i18n::tf("runlog-project-counts-searches", &[("airfoils", i18n::count(a)), ("runs", i18n::count(k)), ("searches", i18n::count(n))]),
                 };
                 format!("{}{}\n{counts}", self.name(), if self.modified { "*" } else { "" })
             }
@@ -424,7 +424,7 @@ impl One {
     /// and the first of their numbers.
     pub fn said(&self, run: &'static str, search: &'static str) -> String {
         let first = self.runs.first().copied().unwrap_or_default();
-        i18n::tf(self.id(run, search), &[("number", self.number.into()), ("name", self.name.as_str().into()), ("runs", self.runs.len().into()), ("run", first.into())])
+        i18n::tf(self.id(run, search), &[("number", self.number.into()), ("name", self.name.as_str().into()), ("runs", i18n::count(self.runs.len())), ("run", first.into())])
     }
 }
 
@@ -435,18 +435,18 @@ impl Removal {
     /// ("Remove ... from the project?"): German has it in the accusative.
     pub fn words(&self, name: &str) -> String {
         let a = self.airfoils.len();
-        let what = if a == 1 { name.to_string() } else { i18n::tf("runlog-removal-airfoils", &[("airfoils", a.into())]) };
+        let what = if a == 1 { name.to_string() } else { i18n::tf("runlog-removal-airfoils", &[("airfoils", i18n::count(a))]) };
         let what = match (self.own_runs, a) {
             (0, _) => what,
-            (n, 1) => i18n::tf("runlog-removal-own-one", &[("what", what.into()), ("runs", n.into())]),
-            (n, _) => i18n::tf("runlog-removal-own-many", &[("what", what.into()), ("runs", n.into())]),
+            (n, 1) => i18n::tf("runlog-removal-own-one", &[("what", what.into()), ("runs", i18n::count(n))]),
+            (n, _) => i18n::tf("runlog-removal-own-many", &[("what", what.into()), ("runs", i18n::count(n))]),
         };
         let mut others = Vec::new();
         if self.other_runs > 0 {
-            others.push(i18n::tf("runlog-removal-other-runs", &[("runs", self.other_runs.into())]));
+            others.push(i18n::tf("runlog-removal-other-runs", &[("runs", i18n::count(self.other_runs))]));
         }
         if self.other_searches > 0 {
-            others.push(i18n::tf("runlog-removal-other-searches", &[("searches", self.other_searches.into())]));
+            others.push(i18n::tf("runlog-removal-other-searches", &[("searches", i18n::count(self.other_searches))]));
         }
         if others.is_empty() {
             return what;
@@ -470,20 +470,20 @@ impl Removal {
         if self.own_runs == 0 {
             // Airfoils not fitted, with runs of others.
             return match a {
-                1 => i18n::tf("runlog-question-unfitted-one", &[("runs", self.other_runs.into()), ("name", name.into())]),
-                _ => i18n::tf("runlog-question-unfitted-many", &[("runs", self.other_runs.into()), ("airfoils", a.into())]),
+                1 => i18n::tf("runlog-question-unfitted-one", &[("runs", i18n::count(self.other_runs)), ("name", name.into())]),
+                _ => i18n::tf("runlog-question-unfitted-many", &[("runs", i18n::count(self.other_runs)), ("airfoils", i18n::count(a))]),
             };
         }
         let question = match a {
-            1 => i18n::tf("runlog-question-one", &[("own", self.own_runs.into()), ("hidden", self.hidden_runs.into()), ("name", name.into())]),
-            _ => i18n::tf("runlog-question-many", &[("own", self.own_runs.into()), ("hidden", self.hidden_runs.into()), ("airfoils", a.into())]),
+            1 => i18n::tf("runlog-question-one", &[("own", i18n::count(self.own_runs)), ("hidden", i18n::count(self.hidden_runs)), ("name", name.into())]),
+            _ => i18n::tf("runlog-question-many", &[("own", i18n::count(self.own_runs)), ("hidden", i18n::count(self.hidden_runs)), ("airfoils", i18n::count(a))]),
         };
         let (runs, searches) = (self.other_runs, self.other_searches);
         let either = match (runs, searches) {
             (0, 0) => return question,
-            (_, 0) => i18n::tf("runlog-either-runs", &[("runs", runs.into())]),
-            (0, _) => i18n::tf("runlog-either-searches", &[("searches", searches.into())]),
-            _ => i18n::tf("runlog-either-both", &[("runs", runs.into()), ("searches", searches.into())]),
+            (_, 0) => i18n::tf("runlog-either-runs", &[("runs", i18n::count(runs))]),
+            (0, _) => i18n::tf("runlog-either-searches", &[("searches", i18n::count(searches))]),
+            _ => i18n::tf("runlog-either-both", &[("runs", i18n::count(runs)), ("searches", i18n::count(searches))]),
         };
         format!("{question} {either}")
     }
@@ -1838,7 +1838,7 @@ impl App {
                 PointTable {
                     heads: vec![i18n::s("runlog-point-head"), "x", "y"],
                     tables: if rows.is_empty() { vec![] } else { vec![(None, rows)] },
-                    about: if points.is_empty() { String::new() } else { named("runlog-points-about", &[("count", points.len().into())]) },
+                    about: if points.is_empty() { String::new() } else { named("runlog-points-about", &[("count", i18n::count(points.len()))]) },
                     hint: i18n::s("runlog-points-hint"),
                     noun: POINTS,
                 }
@@ -1877,7 +1877,7 @@ impl App {
     /// Copies the table of points as text. True when it is copied.
     pub(crate) fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
         let id = if table.noun == POINTS { "runlog-copied-points" } else { "runlog-copied-control-points" };
-        self.copied(ctx, table.text(), i18n::tf(id, &[("count", table.len().into())]))
+        self.copied(ctx, table.text(), i18n::tf(id, &[("count", i18n::count(table.len()))]))
     }
 
     /// The report's Points tab: the choice of the data or the control
@@ -1947,7 +1947,7 @@ impl App {
                 let table = self.point_table(self.point_kind + 1);
                 let Some(selection) = self.explorer.point_selection else { return };
                 let (text, count) = table.selected_text(selection);
-                self.copied(ui.ctx(), text, i18n::tf("runlog-copied-values", &[("count", count.into())]));
+                self.copied(ui.ctx(), text, i18n::tf("runlog-copied-values", &[("count", i18n::count(count))]));
             }
         }
     }

@@ -159,7 +159,7 @@ impl App {
         let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let mark = Rect::from_center_size(egui::pos2(left + size::OFF_CHORD_MARK / 2.0, row.center().y), Vec2::splat(size::OFF_CHORD_MARK));
         Glyph::Align.paint(ui.painter(), mark.center(), size::OFF_CHORD_MARK, p.alert);
-        let words = i18n::tf("mixing-off-chord", &[("count", off.into())]);
+        let words = i18n::tf("mixing-off-chord", &[("count", i18n::count(off))]);
         let room = Rect::from_x_y_ranges(mark.right() + size::CONTROL_GAP..=right, row.y_range());
         let label = place(ui, room, "mix_off_chord_line", |ui| ui.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate().selectable(false)));
         label.on_hover_text(i18n::s("mixing-off-chord-tip"));
@@ -175,7 +175,7 @@ impl App {
         let mut notices = Vec::new();
         let gone: Vec<String> = self.mix_active().iter().map(|&(i, _)| &self.mix.chosen[i]).filter(|c| c.fit_gone()).map(|c| c.name.clone()).collect();
         if let (false, Some(a)) = (gone.is_empty(), self.mix.entry) {
-            let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
+            let text = i18n::tf("mixing-gone", &[("n", i18n::count(gone.len())), ("names", gone.join(", ").into()), ("run", a.run.into())]);
             notices.push(Notice { text, actions: vec![] });
         }
         let unfitted = self.mix_unfitted();
@@ -184,12 +184,12 @@ impl App {
             let names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
             let listed = self.mix.chosen.len() + missing;
             let no_fit = (!unfitted.is_empty()).then(|| {
-                let more = [("n", unfitted.len().into()), ("m", listed.into()), ("names", names.join(", ").into())];
+                let more = [("n", i18n::count(unfitted.len())), ("m", i18n::count(listed)), ("names", names.join(", ").into())];
                 group_words("mixing-unfitted", group, &more)
             });
             let gone = (missing > 0).then(|| {
                 let names: Vec<&str> = self.mix.missing.iter().map(|s| s.name.as_str()).collect();
-                i18n::tf("mixing-missing-notice", &[("n", missing.into()), ("names", names.join(", ").into())])
+                i18n::tf("mixing-missing-notice", &[("n", i18n::count(missing)), ("names", names.join(", ").into())])
             });
             let text = match (no_fit, gone) {
                 (Some(a), Some(b)) => i18n::tf("mixing-notice-both", &[("unfitted", a.into()), ("missing", b.into())]),
@@ -200,7 +200,7 @@ impl App {
         let (rough, best) = self.rough_fits();
         if !rough.is_empty() {
             let names = rough.iter().map(|&i| self.mix.chosen[i].name.as_str()).collect::<Vec<_>>().join(", ");
-            let text = i18n::tf("mixing-rough", &[("n", rough.len().into()), ("best", format!("C{best}").into()), ("names", names.into())]);
+            let text = i18n::tf("mixing-rough", &[("n", i18n::count(rough.len())), ("best", format!("C{best}").into()), ("names", names.into())]);
             // Fitted again already: the fits that are joined so.
             let actions = if self.smooth_fits().is_empty() { vec![] } else { vec![(i18n::t("mixing-newer-fits"), NoticeAction::MixSmoothFits)] };
             notices.push(Notice { text, actions });
@@ -295,7 +295,7 @@ impl App {
         let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
         let total: usize = counts.iter().sum();
         let points = crate::sidebar::count_text(&counts);
-        let item = i18n::tf("mixing-fit-item", &[("run", number.into()), ("points", points.into()), ("count", total.into())]);
+        let item = i18n::tf("mixing-fit-item", &[("run", number.into()), ("points", points.into()), ("count", i18n::count(total))]);
         Some(match (run.result.cancelled, is_cancelled(run, file)) {
             (true, _) => i18n::tf("mixing-fit-item-cancelled", &[("item", item.into())]),
             (false, true) => i18n::tf("mixing-fit-item-search-cancelled", &[("item", item.into())]),

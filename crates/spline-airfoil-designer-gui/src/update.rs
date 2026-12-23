@@ -352,7 +352,7 @@ impl Download {
         }
         let there = std::fs::metadata(&self.part).map_or(0, |m| m.len());
         if there == 0 || (self.file.size > 0 && there != self.file.size) {
-            let args = [("arrived", there.to_string().into()), ("size", self.file.size.to_string().into())];
+            let args = [("arrived", i18n::count(there as usize)), ("size", i18n::count(self.file.size as usize))];
             return Some(Err(i18n::tf("fitting-update-bytes", &args)));
         }
         let _ = std::fs::remove_file(&self.path);
@@ -904,7 +904,7 @@ mod tests {
         // Not the size the release says: no file.
         std::fs::remove_file(&path).unwrap();
         let mut short = Download::into(&file(5000), &target).unwrap();
-        assert_eq!(wait(&mut short).unwrap_err(), "4096 of 5000 bytes arrived");
+        assert_eq!(wait(&mut short).unwrap_err(), "4,096 of 5,000 bytes arrived");
         drop(short);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
 

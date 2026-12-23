@@ -230,6 +230,17 @@ fn every_control_height_is_the_token() {
     }
 }
 
+/// The number of things a sentence says has thousands separators: a
+/// length goes to a message through `i18n::count`, never as it is.
+#[test]
+fn counts_in_sentences_are_grouped() {
+    for (name, code) in sources() {
+        for (k, line) in code.lines().enumerate() {
+            assert!(!line.contains(".len().into()"), "{name}:{}: a count without i18n::count: {}", k + 1, line.trim());
+        }
+    }
+}
+
 /// The line grammar: every pattern is drawn by `theme::Line`, and the
 /// patterned lines (construction, reference, limit, level, provisional)
 /// are drawn only on plots.

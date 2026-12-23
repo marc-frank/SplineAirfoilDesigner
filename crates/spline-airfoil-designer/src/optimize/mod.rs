@@ -407,8 +407,8 @@ impl SearchEnd {
     /// are as many as the points of a section allow."); `None` otherwise.
     pub fn reason(&self) -> Option<String> {
         Some(match self {
-            SearchEnd::FitsUsed { fits, .. } => crate::i18n::tf("core-search-reason-fits", &[("fits", (*fits).into())]),
-            SearchEnd::AtLimit { limit, .. } => crate::i18n::tf("core-search-reason-limit", &[("limit", (*limit).into())]),
+            SearchEnd::FitsUsed { fits, .. } => crate::i18n::tf("core-search-reason-fits", &[("fits", crate::i18n::count(*fits))]),
+            SearchEnd::AtLimit { limit, .. } => crate::i18n::tf("core-search-reason-limit", &[("limit", crate::i18n::count(*limit))]),
             SearchEnd::Refinement { sections } => {
                 crate::i18n::tf("core-search-reason-refinement", &[("sections", Self::held(sections).into())])
             }

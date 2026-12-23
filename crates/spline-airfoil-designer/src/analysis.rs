@@ -559,7 +559,7 @@ impl Report {
             let mut args: Vec<(&str, crate::i18n::FluentValue)> = vec![
                 ("max", number(self.max_deviation, ".2e").into()),
                 ("rms", number(self.rms_deviation, ".2e").into()),
-                ("count", self.control_points.into()),
+                ("count", crate::i18n::count(self.control_points)),
             ];
             args.extend(tolerance.map(|t| ("tolerance", number(t, ".2e").into())));
             args

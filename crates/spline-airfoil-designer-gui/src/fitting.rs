@@ -484,7 +484,7 @@ fn cut_error_words(outline: &Outline, split: spline_airfoil_designer::geometry::
         let id = if points <= split.sections { "fitting-cut-too-few" } else { "fitting-cut-too-few-side" };
         let args = [
             ("name", outline.display_name().into()),
-            ("points", points.to_string().into()),
+            ("points", i18n::count(points)),
             ("sections", split.sections.to_string().into()),
             ("most", most.to_string().into()),
         ];
@@ -1527,8 +1527,8 @@ impl App {
                     continue;
                 };
                 let args = [
-                    ("place", (all.index + 1).to_string().into()),
-                    ("total", all.keys.len().to_string().into()),
+                    ("place", i18n::count(all.index + 1)),
+                    ("total", i18n::count(all.keys.len())),
                     ("name", outline.display_name().into()),
                 ];
                 self.show_progress(i18n::tf("fitting-airfoil-progress", &args));

@@ -23868,7 +23868,7 @@ fn a_sweep_of_too_many_fits_is_refused_and_one_within_the_limit_counted_once() {
     h.state_mut().set_log_view(2);
     sweep_counts(&mut h, 11, 5010);
     let plan = h.state().plan_line();
-    assert!(plan.starts_with("5000 fits: control points 11 to 5010"), "{plan}");
+    assert!(plan.starts_with("5,000 fits: control points 11 to 5010"), "{plan}");
     crate::perf::take();
     h.run_steps(5);
     assert_eq!(crate::perf::count("sweep_fits"), 0, "counted before");

@@ -17,7 +17,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_airfoil_designer::formatting::{number, one_line, tab_row};
+use spline_airfoil_designer::formatting::{grouped, number, one_line, tab_row};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
@@ -2535,8 +2535,8 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
                             &[("source", r.source.as_str().into()), ("count", i18n::count(points)), ("mistakes", i18n::count(m))],
                         ),
                     };
-                    let mistakes = if mistakes == 0 { String::new() } else { i18n::grouped(mistakes) };
-                    FileLine { name: r.source.clone(), points: i18n::grouped(points), mistakes, tip, read: true }
+                    let mistakes = if mistakes == 0 { String::new() } else { grouped(mistakes) };
+                    FileLine { name: r.source.clone(), points: grouped(points), mistakes, tip, read: true }
                 }
                 Err(u) => FileLine { name: u.source.clone(), points: String::new(), mistakes: String::new(), tip: u.reason.clone(), read: false },
             })
@@ -2587,9 +2587,7 @@ fn mistakes_table(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut ReadRepo
     let mistakes = report.findings().len();
     let removed: usize = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).map(|(f, _)| f.removed()).sum();
     let all = report.parsed.read_points.len();
-    // The counts as the sentence has always said them: without the
-    // thousands separator.
-    let args = [("source", report.source.as_str().into()), ("count", mistakes.into()), ("removed", removed.into()), ("all", all.into())];
+    let args = [("source", report.source.as_str().into()), ("count", i18n::count(mistakes)), ("removed", i18n::count(removed)), ("all", i18n::count(all))];
     let message = i18n::tf(if removed == 0 { "dialogs-mistakes-none-checked" } else { "dialogs-mistakes-checked" }, &args);
     sentence(ui, p, &with_lines_left_out(message, &report.parsed.skipped_lines));
     group_gap(ui);

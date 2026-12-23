@@ -379,7 +379,7 @@ impl App {
     pub(crate) fn copy_mixes(&mut self, ctx: &egui::Context, rows: &BTreeSet<MixRow>) -> bool {
         let list = self.listed_mixes();
         let Some((text, copied)) = self.mix_view.grid.text_of(&list, rows) else { return false };
-        self.copied(ctx, text, i18n::tf("mixing-status-copied", &[("count", copied.len().into())]))
+        self.copied(ctx, text, i18n::tf("mixing-status-copied", &[("count", i18n::count(copied.len()))]))
     }
 
     /// Who has the list's keys, as the log's ([`App::log_takes_keys`]),
@@ -594,7 +594,7 @@ impl App {
     /// Delete, of the selection where it is of it.
     fn mix_row_menu(&mut self, row: MixRow) -> Menu<Asked> {
         let rows = if self.mix_view.selected.contains(&row) { self.picked_mixes() } else { vec![row] };
-        let delete = if rows.len() > 1 { i18n::tf("mixing-menu-delete-several", &[("count", rows.len().into())]) } else { i18n::t("mixing-menu-delete") };
+        let delete = if rows.len() > 1 { i18n::tf("mixing-menu-delete-several", &[("count", i18n::count(rows.len()))]) } else { i18n::t("mixing-menu-delete") };
         let mut menu = Menu::new();
         if let Some(number) = row.number() {
             menu = menu

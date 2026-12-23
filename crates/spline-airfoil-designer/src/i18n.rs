@@ -292,22 +292,24 @@ const GROUPED: usize = 0x6772_6f75;
 
 fn format_value<M>(value: &FluentValue<'_>, _: &M) -> Option<String> {
     match value {
-        FluentValue::Number(n) if n.options.minimum_integer_digits == Some(GROUPED) && n.value >= 0.0 => Some(grouped(n.value as usize)),
+        FluentValue::Number(n) if n.options.minimum_integer_digits == Some(GROUPED) && n.value >= 0.0 => Some(crate::formatting::grouped(n.value as usize)),
         _ => None,
     }
 }
 
 /// A count as a message argument: it selects the plural form
-/// (`[one]`/`*[other]`) and is shown grouped as
-/// [`crate::formatting::format_count`] shows it (`1,600`; `1.600` with a
-/// decimal comma).
+/// (`[one]`/`*[other]`) and is shown with thousands separators
+/// ([`crate::formatting::grouped`]). The number of points, runs, airfoils,
+/// searches, files and the like in a sentence goes in so; a name (run 1600)
+/// and the value of a setting keep the plain digits their column and field
+/// show. Below a thousand, where there is nothing to separate, it is the
+/// plain number, which a variant of one number (`[0]`, `[2]`) matches: a
+/// marked one matches only a word.
 pub fn count(n: usize) -> FluentValue<'static> {
+    if n < 1000 {
+        return n.into();
+    }
     FluentValue::Number(FluentNumber::new(n as f64, FluentNumberOptions { minimum_integer_digits: Some(GROUPED), ..Default::default() }))
-}
-
-/// `n` with the thousands separator, as [`count`] shows it.
-pub fn grouped(n: usize) -> String {
-    crate::formatting::format_count_with(n, "", "").trim_end().to_string()
 }
 
 // ---------------------------------------------------------------------
@@ -689,17 +691,18 @@ mod tests {
         assert_eq!(outside_markers("⟪a ⟪b⟫ c⟫d"), "d");
     }
 
-    /// A count selects the plural and is grouped as `format_count` groups.
+    /// A count selects the plural and has thousands separators.
     #[test]
     fn counts_select_the_plural_and_are_grouped() {
-        let source = "test-files = { $count ->\n    [one] { $count } file\n   *[other] { $count } files\n}\n";
+        let source = "test-files = { $count ->\n    [0] no file\n    [one] { $count } file\n   *[other] { $count } files\n}\n";
         let file = [FtlFile { name: "test.ftl", en: source, de: source }];
         let catalog = Catalog::new(&[&file]);
+        let none = catalog.format(Locale::En, "test-files", Some(&fluent_args(&[("count", count(0))])));
         let one = catalog.format(Locale::En, "test-files", Some(&fluent_args(&[("count", count(1))])));
         let many = catalog.format(Locale::En, "test-files", Some(&fluent_args(&[("count", count(1600))])));
+        assert_eq!(none, "no file");
         assert_eq!(one, "1 file");
-        assert_eq!(many, crate::formatting::format_count(1600, "file"));
-        assert_eq!(grouped(1234567), crate::formatting::format_count_with(1234567, "", "").trim_end());
+        assert_eq!(many, "1,600 files");
     }
 
     #[test]

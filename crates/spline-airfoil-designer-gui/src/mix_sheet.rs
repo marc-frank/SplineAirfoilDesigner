@@ -187,7 +187,7 @@ impl App {
             self.export_menu(ui, i18n::s("mixing-export-tip"));
             self.title_tabs(ui, &crate::sheet::sheet_tabs(trace_tab, false));
         });
-        let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
+        let count = i18n::tf("mixing-title-count", &[("airfoils", i18n::count(self.mix_active().len()))]);
         let shown = self.mix.entry_shown(&self.projects).is_some();
         let words = match self.mix.entry {
             Some(e) => i18n::tf(if shown { "mixing-title-run" } else { "mixing-title-differs" }, &[("run", e.run.into()), ("airfoils", count.into())]),
@@ -380,7 +380,7 @@ impl App {
         crate::profiles::paint(ui.painter(), Rect::from_min_size(egui::pos2(x, row.center().y - h / 2.0), Vec2::new(w, h)), &outline, color);
         let name = airfoil.outline.display_name();
         let fits = self.mix_fits_of(airfoil.key).len();
-        let count = i18n::tf("mixing-popup-fits", &[("count", fits.into())]);
+        let count = i18n::tf("mixing-popup-fits", &[("count", i18n::count(fits))]);
         let font = egui::FontId::proportional(typeface::BASE);
         let count_width = crate::fonts::layout_width(ui, &count, &font);
         let right = row.right() - size::CELL_PADDING;

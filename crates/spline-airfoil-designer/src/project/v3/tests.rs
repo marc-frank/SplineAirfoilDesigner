@@ -1617,7 +1617,7 @@ fn every_refusal_names_its_place() {
         // no cut is there to say (review finding 216).
         (
             golden_edit("{\"number\":2,", "\"cut\":{\"junctions\":[],\"corners\":[]},", "").replacen("\"sections\":1,", "\"sections\":4294967295,", 1),
-            "Airfoil 1 (naca0012), run 2 settings: Need at least 4294967296 points for 4294967295 sections, got 9.",
+            "Airfoil 1 (naca0012), run 2 settings: Need at least 4,294,967,296 points for 4294967295 sections, got 9.",
         ),
         // Integers are whole numbers, without a fraction or an exponent.
         (golden_edit("\"next_run\"", "8", "8.0"), "Head next_run: invalid type: floating point `8.0`, expected a whole number."),
