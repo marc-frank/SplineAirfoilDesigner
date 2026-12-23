@@ -276,7 +276,7 @@ dialogs-shortcut-row = { $action }: { $key }
 
 dialogs-overlay-curve-tip = Show the spline curve (click arrow for sampling density)
 dialogs-overlay-curve-settings = Curve settings
-dialogs-overlay-curve-density-tip = Number of evaluation points per section. Higher values stay smooth at deep zoom.
+dialogs-overlay-curve-density-tip = Number of evaluation points per section. With higher values the curve stays smooth at deep zoom.
 dialogs-overlay-comb-tip = Show curvature comb along curve normals in side colors (click arrow for quantity, scale, and density)
 dialogs-overlay-comb-settings = Curvature comb settings
 dialogs-overlay-comb-compressed-tip = Compress large curvature values logarithmically (like the trace) so the leading edge stays in view
@@ -284,7 +284,7 @@ dialogs-overlay-comb-linear-tip = Draw every tooth strictly proportional to its 
 dialogs-overlay-comb-auto-tip = Scale automatically so the median tooth is 8 points long at any zoom
 dialogs-overlay-comb-fixed-tip = Fixed tooth length in chords per unit value (consistent across runs; compressed mode applies log scaling above 1)
 dialogs-overlay-comb-scale-tip = Comb tooth length in chords per unit value on a unit-chord airfoil
-dialogs-overlay-deviation-tip = Show orthogonal point deviations outward from the curve; alert red marks points past the tolerance (click arrow for scale)
+dialogs-overlay-deviation-tip = Show orthogonal point deviations outward from the curve; red marks points past the tolerance (click arrow for scale)
 dialogs-overlay-deviation-settings = Deviation settings
 dialogs-overlay-deviation-auto-tip = Scale automatically so the tolerance (or largest deviation) is 14 points long at any zoom
 dialogs-overlay-deviation-fixed-tip = Magnify deviations and the tolerance band by the fixed factor below

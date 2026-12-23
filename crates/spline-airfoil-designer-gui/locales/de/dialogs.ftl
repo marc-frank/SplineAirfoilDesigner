@@ -264,7 +264,7 @@ dialogs-shortcut-row = { $action }: { $key }
 
 dialogs-overlay-curve-tip = Splinekurve einblenden (Pfeil anklicken für die Abtastdichte)
 dialogs-overlay-curve-settings = Darstellung der Kurve
-dialogs-overlay-curve-density-tip = Anzahl der Auswertungspunkte je Abschnitt. Höhere Werte bleiben auch bei starker Vergrößerung glatt.
+dialogs-overlay-curve-density-tip = Anzahl der Auswertungspunkte je Abschnitt. Bei höheren Werten bleibt die Kurve auch bei starker Vergrößerung glatt.
 dialogs-overlay-comb-tip = Krümmungskamm entlang der Kurvennormalen in den Farben der Seiten einblenden (Pfeil anklicken für Messgröße, Skalierung und Dichte)
 dialogs-overlay-comb-settings = Darstellung des Krümmungskamms
 dialogs-overlay-comb-compressed-tip = Große Krümmungswerte logarithmisch stauchen (wie im Verlauf), damit die Vorderkante sichtbar bleibt

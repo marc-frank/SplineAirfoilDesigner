@@ -78,7 +78,7 @@ menu-no-airfoil-with-runs = No airfoil has runs yet
 menu-no-searches = The project has no searches yet
 menu-fitting-only = Only available in Fitting
 menu-columns-only-differences = Only available in Columns view (P)
-menu-window-too-narrow-report = Window is too narrow for the side column; use the Report tab instead
+menu-window-too-narrow-report = Window is too narrow for the report column; use the Report tab instead
 menu-recent-files-hint = Recently opened files appear here
 
 ## UI labels — Sidebar & Choices
@@ -197,7 +197,7 @@ sidebar-knots-spacing-locked = Available only with Free knots; uniform knots are
 sidebar-smoothing-tip = Bending-energy weight for VarPro LM (0 disables smoothing; default { $default })
 sidebar-param-centripetal-tip = Space initial parameters by the square root of chord distances; follows high-curvature noses more closely
 sidebar-param-arc-tip = Space initial parameters proportionally to arc length along the data points
-sidebar-optimize-junctions-tip = Allow junction coordinates to move freely to best fit the shared point instead of pinning them to the data vertex
+sidebar-optimize-junctions-tip = Let each junction move to where the curve fits the points best, instead of holding it on the data point
 
 sidebar-live-minimal-tip = Update plots only when the fit finishes
 sidebar-live-moderate-tip = Refresh plots once per second while fitting
@@ -254,7 +254,7 @@ log-view-chart-tip = Scatter plot of runs along two chosen columns (C)
 log-view-switcher-tip = Switch between Rows (R), Columns (P), and Chart (C)
 log-filter-field-tip =
     Filter runs across all columns plus active column filters.
-    Every word must match. Text matches substrings (e.g., varpro or tolerance).
+    Every word must match. Text matches substrings (such as varpro or tolerance).
     Comparisons filter RMS deviation (>1e-5, <=3e-4); =free matches an exact cell.
     Press Enter to apply and return to the table (Ctrl+F or / focuses the filter).
 log-reset-columns-tip = Reset the columns to their default order (Run, Airfoil, Max deviation, RMS deviation, ...)
@@ -305,8 +305,8 @@ keys-save-project = Save project
 keys-save-project-as = Save project as a new file
 keys-new-project = New project
 keys-export-cad = Export CAD
-keys-undo = Undo fit settings change
-keys-redo = Redo fit settings change
+keys-undo = Undo the last change of the fit settings or the mix
+keys-redo = Redo the last undone change of the fit settings or the mix
 keys-fit-report = Open Fit report
 keys-toggle-sidebar = Show or hide the sidebar
 keys-toggle-log = Show or hide the run log, or in Mixing the mixes
@@ -328,9 +328,9 @@ keys-cancel-fit = Cancel the running fit (closes an open menu or popover first)
 
 keys-group-log = Run log
 keys-log-move = Next or previous run (Left and Right in Columns view)
-keys-log-page = Scroll one page of runs
+keys-log-page = Run one page down or up
 keys-log-ends = First or last run
-keys-log-range = Extend selection to moved run
+keys-log-range = Extend selection to the run moved to
 keys-log-focus-only = Move focus without changing selection
 keys-log-toggle = Toggle selection on focused run
 keys-log-expand = Expand or collapse a search or airfoil folder (Down and Up in Columns view)
@@ -364,13 +364,13 @@ keys-mixes-filter = Focus the filter of the mixes
 keys-group-column-menus = Column filter menus
 keys-col-sort = Sort by the focused column header
 keys-col-open = Open the focused column's filter menu
-keys-col-keep = Keep matching values in condition
-keys-col-add = Add matching values in condition
+keys-col-keep = Keep the values that match the condition
+keys-col-add = Add the values that match the condition
 
 keys-group-points = Points table
 keys-points-move = Next or previous row
 keys-points-cell = Next or previous cell
-keys-points-page = Scroll one page of points
+keys-points-page = Row one page down or up
 keys-points-ends = First or last point
 keys-points-range = Extend selection to the cell moved to
 keys-points-all = Select all cells
