@@ -13,6 +13,7 @@ window-no-fit = Fit a spline first (Ctrl+Enter)
 window-no-files = Needs Chrome or Edge, which can open folders and files directly
 window-select-runs-first = Select runs in the log first
 window-no-runs-yet = No runs yet: fit an airfoil first
+window-selected-no-runs = The selected airfoils have no run yet
 window-browser-closes-page = The browser closes the page
 window-nothing-to-undo = Nothing to undo
 window-nothing-to-redo = Nothing to redo

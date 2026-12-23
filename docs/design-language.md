@@ -1109,8 +1109,9 @@ action, measured and drawn by `Menu::show`.
   (Ctrl+Shift+N); Save project (Ctrl+S), Save project as...
   (Ctrl+Shift+S); Export CAD... (Ctrl+E), Save spline, Save fitted
   airfoil (in this order in the sheet's Export menu too), Save splines of
-  the selected runs... (not available with "Select runs in the log
-  first", or in a browser without folder access; available while a fit
+  the selected runs... (not available with "No runs yet: fit an airfoil
+  first", "Select runs in the log first" or "The selected airfoils have no
+  run yet", or in a browser without folder access; available while a fit
   runs, as it writes the runs the project holds) and, on the desktop, Export runs as Parquet... (not available without runs:
   "No runs yet: fit an airfoil first", nor while the last export still
   writes: "The runs are still being exported"; the browser's File menu
@@ -1221,7 +1222,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the list of the mixes' too): R, P, C, Ctrl+F and / show it and act
   there, Delete and Ctrl+C are Edit's Delete and Copy, of the selected
   runs, and where the item is not available say its reason ("Select runs
-  in the log first" with none selected); Ctrl+C only while the log holds
+  in the log first" with none selected, "No runs yet: fit an airfoil
+  first" where there are none); Ctrl+C only while the log holds
   the keys (any click on the window while it is hidden is elsewhere, until
   Esc); Ctrl+A
   waits for the log. F8 and Shift+F8, from anywhere but a field,

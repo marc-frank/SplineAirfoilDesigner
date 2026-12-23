@@ -14,6 +14,7 @@ window-no-fit = Zuerst einen Spline anpassen (Strg+Eingabe)
 window-no-files = Erfordert Chrome oder Edge, die Ordner und Dateien direkt öffnen können
 window-select-runs-first = Zuerst Läufe im Laufprotokoll auswählen
 window-no-runs-yet = Noch keine Läufe: zuerst ein Profil anpassen
+window-selected-no-runs = Die ausgewählten Profile haben noch keinen Lauf
 window-browser-closes-page = Der Browser schließt die Seite
 window-nothing-to-undo = Nichts rückgängig zu machen
 window-nothing-to-redo = Nichts zu wiederholen

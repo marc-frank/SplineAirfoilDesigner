@@ -230,7 +230,6 @@ actions-settings-not-read = Die Einstellungen konnten nicht gelesen werden: { $r
 actions-settings-not-written = Die Einstellungen konnten nicht gespeichert werden: { $reason }
 actions-settings-put-aside = Die Einstellungen waren beschädigt und sind als { $name } beiseitegelegt
 actions-no-fit-to-save = Kein angepasster Spline zum Speichern
-actions-select-runs-first = Zuerst Läufe im Laufprotokoll auswählen
 actions-save-splines-title = Splines speichern
 actions-skip-existing = Vorhandene überspringen
 actions-spline-there = { $name } ist bereits in { $folder } vorhanden. Ersetzen?
