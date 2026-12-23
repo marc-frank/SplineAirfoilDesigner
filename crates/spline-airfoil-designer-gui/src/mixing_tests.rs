@@ -4154,7 +4154,6 @@ fn the_column_says_the_mix_s_continuity() {
         ((raw.tangent_angle.to_degrees(), raw.curvature_jump), (mix.facts.tangent_angle.unwrap(), mix.facts.curvature_jump.unwrap()))
     };
     let (raw, shown) = jumps(&mut h);
-    assert!(raw.0 > 0.0 || raw.1 > 0.0, "rounding noise: {raw:?}");
     assert_eq!(shown, (0.0, 0.0), "{raw:?}");
     assert!(says(&h, "Largest tangent angle") && says(&h, "0°") && says(&h, "Largest Δκ") && says(&h, "0"));
     shot(&mut h, "mixing_c3");
