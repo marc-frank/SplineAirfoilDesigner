@@ -1182,7 +1182,7 @@ impl App {
                 Some(Progress::Fit { evaluations }) => (i18n::tf("window-progress-evaluations", &[("count", evaluations.into())]), None),
                 Some(Progress::Search { fit }) => (i18n::tf("window-progress-search", &[("fit", fit.to_string().into())]), None),
                 Some(Progress::Steps { done, of }) => {
-                    let args = [("done", (done + 1).min(of).to_string().into()), ("of", of.to_string().into())];
+                    let args = [("fit", (done + 1).min(of).to_string().into()), ("of", of.to_string().into())];
                     (i18n::tf("window-progress-steps", &args), Some(done as f32 / of.max(1) as f32))
                 }
                 None => (String::new(), None),

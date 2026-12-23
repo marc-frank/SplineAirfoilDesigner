@@ -209,7 +209,7 @@ window-progress-evaluations = { $count ->
        *[other] { $count } Auswertungen
     }
 window-progress-search = Suche läuft, Anpassung { $fit }
-window-progress-steps = { $done } von { $of }
+window-progress-steps = Anpassung { $fit } von { $of }
 window-plan-starting = Die Anpassung startet.
 window-plan-tolerance-max = Toleranzsuche: die kleinste Anzahl Kontrollpunkte ab { $start }, bei der jeder Punkt innerhalb von { $tolerance } bleibt.
 window-plan-tolerance-rms = Toleranzsuche: die kleinste Anzahl Kontrollpunkte ab { $start }, bei der die RMS-Abweichung innerhalb von { $tolerance } bleibt.

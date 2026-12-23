@@ -29,15 +29,24 @@ fitting-cancel-search-question = The tolerance search has made { $count ->
 fitting-cancel-sweep-question = { $done } of { $count ->
         [one] { $count } run
        *[other] { $count } runs
-    } are fitted. Cancelling stops the sweep; the runs fitted so far are kept.
+    } { $done ->
+        [one] is
+       *[other] are
+    } fitted. Cancelling stops the sweep; the runs fitted so far are kept.
 # Several airfoils with a sweep: the runs are counted.
 fitting-cancel-airfoil-runs-question = { $done } of { $count ->
-        [one] { $count } run is
-       *[other] { $count } runs are
+        [one] { $count } run
+       *[other] { $count } runs
+    } { $done ->
+        [one] is
+       *[other] are
     } fitted. Cancelling stops the others; the runs fitted so far are kept.
 fitting-cancel-airfoils-question = { $done } of { $count ->
-        [one] { $count } airfoil is
-       *[other] { $count } airfoils are
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    } { $done ->
+        [one] is
+       *[other] are
     } fitted. Cancelling stops the others; the runs fitted so far are kept.
 
 # How a fit ended. $counts: control points per section ("2 × 11");

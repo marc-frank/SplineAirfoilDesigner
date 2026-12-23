@@ -217,7 +217,7 @@ window-progress-evaluations = { $count ->
        *[other] { $count } evaluations
     }
 window-progress-search = searching, fit { $fit }
-window-progress-steps = { $done } of { $of }
+window-progress-steps = fit { $fit } of { $of }
 window-plan-starting = Starting the fit.
 window-plan-tolerance-max = Tolerance search: the fewest control points, from { $start }, that keep every point within { $tolerance }.
 window-plan-tolerance-rms = Tolerance search: the fewest control points, from { $start }, that keep the RMS deviation within { $tolerance }.
