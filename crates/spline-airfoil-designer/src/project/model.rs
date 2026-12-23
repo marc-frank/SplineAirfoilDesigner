@@ -916,10 +916,10 @@ pub(crate) mod tests {
     fn a_run_is_drawn_on_its_own_sections() {
         let p = project();
         let mut r = p.runs[0].as_ref().clone();
-        assert_eq!(p.sections_of(&r).unwrap().junctions, [Place::Point(5)]);
+        assert_eq!(p.sections_of(&r).unwrap().cut.junctions, [Place::Point(5)]);
         r.cut = Some(Cut::on_points(vec![3], vec![Seam { corner: false, layout: Some(0) }]));
         let cut = p.sections_of(&r).unwrap();
-        assert_eq!((cut.junctions.clone(), cut.sections[0].len()), (vec![Place::Point(3)], 4));
+        assert_eq!((cut.cut.junctions.clone(), cut.sections[0].len()), (vec![Place::Point(3)], 4));
         r.cut = None;
         assert_eq!(p.sections_of(&r).unwrap(), naca0012().cut(r.spline_config.split()).unwrap());
         r.airfoil = AirfoilKey(7);
@@ -1116,12 +1116,12 @@ pub(crate) mod tests {
         }
         // The data with it, the inserted junction too; the decimals scale.
         let sections = project.sections_of(&run1).unwrap();
-        assert!(sections.coordinates.iter().zip(&mm).all(|(p, q)| *p == chord.place(*q)));
-        assert_eq!(sections.junctions, [Place::Inserted { after: 20, point: chord.place(inserted) }]);
-        assert_eq!(sections.precision, 5);
-        assert_eq!(project.sections_of(project.run(2).unwrap()).unwrap().coordinates, mm, "another run of the airfoil stays");
+        assert!(sections.outline.coordinates.iter().zip(&mm).all(|(p, q)| *p == chord.place(*q)));
+        assert_eq!(sections.cut.junctions, [Place::Inserted { after: 20, point: chord.place(inserted) }]);
+        assert_eq!(sections.outline.precision, 5);
+        assert_eq!(project.sections_of(project.run(2).unwrap()).unwrap().outline.coordinates, mm, "another run of the airfoil stays");
         // The deviations in chords hold, measured on the run's own frame.
-        let again = fit_report(&sections.sections, &shown, Some(sections.precision), None);
+        let again = fit_report(&sections.sections, &shown, Some(sections.outline.precision), None);
         let measured = fit.report.as_ref().unwrap();
         assert!((again.max_deviation - measured.max_deviation).abs() < 1e-12, "{} {}", again.max_deviation, measured.max_deviation);
         assert!((again.rms_deviation - measured.rms_deviation).abs() < 1e-12);
@@ -1145,7 +1145,7 @@ pub(crate) mod tests {
         let a = project.airfoil(key).unwrap();
         assert_eq!((a.align, a.chord()), (Some(AlignTo::Data), Some(of_data)));
         assert_eq!(a.outline, outline, "its points stay");
-        let on = Chord::of(&project.sections_of(project.run(2).unwrap()).unwrap().coordinates).unwrap();
+        let on = Chord::of(&project.sections_of(project.run(2).unwrap()).unwrap().outline.coordinates).unwrap();
         assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
         // A new run is aligned as its airfoil is, whatever the others are.
         project.align(&none, &BTreeSet::from([1, 2, 3]), None);

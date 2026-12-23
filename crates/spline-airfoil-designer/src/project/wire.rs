@@ -83,11 +83,11 @@ fn decode_places(part: &Part) -> Result<Vec<Place>> {
 /// from the two).
 fn encode_airfoil(a: &AirfoilData) -> Json {
     let mut json = obj(vec![
-        ("name", string(&a.name)),
-        ("filename", string(&a.filename)),
-        ("precision", Json::Int(a.precision as i64)),
-        ("coordinates", points(&a.coordinates)),
-        ("junctions", places(&a.junctions)),
+        ("name", string(&a.outline.name)),
+        ("filename", string(&a.outline.filename)),
+        ("precision", Json::Int(a.outline.precision as i64)),
+        ("coordinates", points(&a.outline.coordinates)),
+        ("junctions", places(&a.cut.junctions)),
     ]);
     // An airfoil cut at its corners says what each junction is; one cut
     // by the section count alone has only the junction indices.
@@ -95,8 +95,8 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
         if let Json::Object(fields) = &mut json {
             fields.push(("split_at_corners".into(), Json::Bool(true)));
             fields.push(("layout_sections".into(), int(a.split.sections)));
-            fields.push(("corner_junctions".into(), Json::Array(a.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
-            fields.push(("layout_junctions".into(), Json::Array(a.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
+            fields.push(("corner_junctions".into(), Json::Array(a.cut.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
+            fields.push(("layout_junctions".into(), Json::Array(a.cut.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
         }
     }
     json
@@ -823,7 +823,7 @@ mod tests {
         // Cut between two points that tie for the nose: the inserted point
         // crosses bit for bit.
         let tied = AirfoilData::new(crate::geometry::tests::naca0012_without_nose(), 4, "", "", 6).unwrap();
-        assert!(tied.junctions.iter().any(|p| matches!(p, Place::Inserted { .. })));
+        assert!(tied.cut.junctions.iter().any(|p| matches!(p, Place::Inserted { .. })));
         let (_, _, a) = parse_request(&request(&config4(), &options, &tied)).unwrap();
         assert_eq!(a, tied);
         let (c, o, a) = parse_request(&request(&config, &options, &airfoil)).unwrap();
@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(back.raw, finished.raw);
         for (b, r) in back.reports.iter().zip(&finished.reports) {
             let mut echoed = b.clone();
-            echoed.echo(&r_fit(r, &finished), Some(a.precision), a.chord_frame().length, o.tolerance, o.tolerance_metric);
+            echoed.echo(&r_fit(r, &finished), Some(a.outline.precision), a.outline.chord_frame().length, o.tolerance, o.tolerance_metric);
             assert!(echoed.same(r), "{echoed:?}
 {r:?}");
             assert!(r.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()) && r.shape_measured && r.worst_point.is_some() && r.run_back.is_some());
@@ -881,7 +881,7 @@ mod tests {
             let sent = Finished { raw: raw.clone(), reports: vec![report.clone()] };
             let Message::Done(Ok(back)) = parse(&done(&Ok(sent))).unwrap() else { panic!("a result") };
             let mut echoed = back.reports[0].clone();
-            echoed.echo(&r_fit(&report, &finished), Some(a.precision), a.chord_frame().length, o.tolerance, o.tolerance_metric);
+            echoed.echo(&r_fit(&report, &finished), Some(a.outline.precision), a.outline.chord_frame().length, o.tolerance, o.tolerance_metric);
             assert!(echoed.same(&report), "{echoed:?}
 {report:?}");
         }

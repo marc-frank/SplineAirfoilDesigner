@@ -871,15 +871,15 @@ mod tests {
         let airfoil = crate::optimize::tests::naca2412();
         let fit = to_fit(run_optimization(&SplineConfig::default(), &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
         let curves = fit.curves();
-        let feet = foot_points(&airfoil.coordinates, &curves);
-        assert_eq!((feet.curve.len(), feet.parameter.len()), (airfoil.coordinates.len(), airfoil.coordinates.len()));
-        for i in 0..airfoil.coordinates.len() {
+        let feet = foot_points(&airfoil.outline.coordinates, &curves);
+        assert_eq!((feet.curve.len(), feet.parameter.len()), (airfoil.outline.coordinates.len(), airfoil.outline.coordinates.len()));
+        for i in 0..airfoil.outline.coordinates.len() {
             assert!((curves[feet.curve[i]].point(feet.parameter[i]) - feet.foot[i]).norm() < 1e-12, "point {i}");
         }
         // A closed trailing edge lies on the first and the last curve alike:
         // the first point goes to the first, the last to the last, and the
         // curves follow on between them.
-        assert!(airfoil.coordinates[0] == airfoil.coordinates[airfoil.coordinates.len() - 1], "a closed trailing edge");
+        assert!(airfoil.outline.coordinates[0] == airfoil.outline.coordinates[airfoil.outline.coordinates.len() - 1], "a closed trailing edge");
         assert!(feet.curve.windows(2).all(|w| w[0] <= w[1]), "{:?}", feet.curve);
         assert_eq!((feet.curve.first(), feet.curve.last()), (Some(&0), Some(&(curves.len() - 1))));
         assert!((rounding_of_decimals(6) - 0.5 * 2f64.sqrt() * 1e-6).abs() < 1e-20);
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn reference_reports() {
         let airfoil = crate::optimize::tests::naca2412();
-        assert_eq!(default_tolerance_and_source(&airfoil.coordinates, 6).0, 1e-6);
+        assert_eq!(default_tolerance_and_source(&airfoil.outline.coordinates, 6).0, 1e-6);
         let config = crate::optimize::tests::reference_config();
         let options = OptimizationConfig::default();
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
@@ -903,10 +903,10 @@ mod tests {
         // profile marks.
         let worst = r.worst_point.unwrap();
         let curves = fit.curves();
-        let distances = bspline_varpro::diagnostics::distance_to_curves(&airfoil.coordinates, &curves);
+        let distances = bspline_varpro::diagnostics::distance_to_curves(&airfoil.outline.coordinates, &curves);
         assert_eq!(distances[worst].to_bits(), r.max_deviation.to_bits());
         assert!(distances[..worst].iter().all(|&d| d < r.max_deviation));
-        assert_eq!((worst, crate::geometry::side_of(&airfoil.coordinates, worst)), (46, crate::geometry::Side::Upper));
+        assert_eq!((worst, crate::geometry::side_of(&airfoil.outline.coordinates, worst)), (46, crate::geometry::Side::Upper));
         assert_eq!(f.inflections, Some(0));
         assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&curves).len(), 0);
         assert!(close(f.leading_edge_radius.unwrap(), 0.015698, 1e-3));
@@ -1068,17 +1068,17 @@ mod tests {
         assert!(old.lacks_curvature() && old.lacks_shape());
         let curves = fit.curves();
         let mut quick = old.clone();
-        assert!(quick.complete(&airfoil.coordinates, &curves, fit.degree, false).is_none());
+        assert!(quick.complete(&airfoil.outline.coordinates, &curves, fit.degree, false).is_none());
         assert!(!quick.lacks_curvature() && quick.lacks_shape());
         assert_eq!(quick, Report { shape: None, shape_measured: false, ..full.clone() });
-        let shape = old.complete(&airfoil.coordinates, &curves, fit.degree, true);
+        let shape = old.complete(&airfoil.outline.coordinates, &curves, fit.degree, true);
         assert_eq!(old, full);
         assert_eq!(shape.as_ref().map(ShapeReport::of), full.shape);
         // Without curvature measures (as the import of formats 1 and 2
         // leaves them out): all of them.
         let mut none = Report { fairness: None, ..full.clone() };
         assert!(none.lacks_curvature());
-        none.complete(&airfoil.coordinates, &curves, fit.degree, true);
+        none.complete(&airfoil.outline.coordinates, &curves, fit.degree, true);
         assert_eq!(none, full);
         // What it holds is kept.
         let mut kept = full.clone();
@@ -1087,7 +1087,7 @@ mod tests {
         (stale.inflections, stale.curvature_extrema) = (Some(7), 99);
         kept.shape.as_mut().unwrap().max_camber = 0.5;
         let before = kept.clone();
-        assert!(kept.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert!(kept.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
         assert_eq!(kept, before);
         // Curvature measures of an older measuring are all taken again, or
         // taken from a report that has them anew; those of a newer one (of
@@ -1097,7 +1097,7 @@ mod tests {
         (stale.version, stale.max_curvature, stale.curvature_extrema) = (FAIRNESS_VERSION - 1, 1.0, 99);
         assert!(older.lacks_curvature() && !older.lacks_shape());
         let mut retaken = older.clone();
-        assert!(retaken.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert!(retaken.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
         assert_eq!(retaken, full);
         assert_eq!(older.adopt(&full), Adopted { curvature: true, shape: false });
         assert_eq!(older, full);
@@ -1105,7 +1105,7 @@ mod tests {
         newer.fairness.as_mut().unwrap().version = FAIRNESS_VERSION + 1;
         assert!(!newer.lacks_curvature());
         let unchanged = newer.clone();
-        assert!(newer.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert!(newer.complete(&airfoil.outline.coordinates, &curves, fit.degree, true).is_none());
         assert_eq!(newer.adopt(&full), Adopted::default());
         assert_eq!(newer, unchanged);
         // A report completed elsewhere gives this one what it lacks, and
@@ -1142,7 +1142,7 @@ mod tests {
         assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));
         assert_eq!(r.section_max_deviation, [f64::INFINITY; 2]);
         assert!(!r.meets(1e-3, ToleranceMetric::MaxDeviation) && !r.meets(1e-3, ToleranceMetric::RmsDeviation));
-        let points = airfoil.coordinates.clone();
+        let points = airfoil.outline.coordinates.clone();
         let other_cut = vec![points[..=10].to_vec(), points[10..30].to_vec(), points[29..].to_vec()];
         let other = fit_report(&other_cut, &fit, Some(6), Some(1e-3));
         assert_eq!((other.max_deviation, other.worst_point), (f64::INFINITY, None));
@@ -1157,15 +1157,15 @@ mod tests {
     #[test]
     fn the_worst_point_is_the_outlines_point_past_a_junction_that_is_no_number() {
         let (airfoil, fit) = naca0012_fit();
-        let mut points = airfoil.coordinates.clone();
-        let (n, nose) = (points.len(), crate::geometry::tests::indices(&airfoil.junctions)[0]);
+        let mut points = airfoil.outline.coordinates.clone();
+        let (n, nose) = (points.len(), crate::geometry::tests::indices(&airfoil.cut.junctions)[0]);
         points[nose] = Vec2::repeat(f64::NAN);
         points[n - 1].y -= 0.01;
         let sections = vec![points[..=nose].to_vec(), points[nose..].to_vec()];
         assert_eq!(chain_data(&sections).len(), n + 1, "the chain has the junction point twice");
         let r = fit_report(&sections, &fit, Some(6), None);
         assert_eq!(r.worst_point, Some(n - 1));
-        assert_eq!(crate::geometry::side_of(&airfoil.coordinates, n - 1), crate::geometry::Side::Lower);
+        assert_eq!(crate::geometry::side_of(&airfoil.outline.coordinates, n - 1), crate::geometry::Side::Lower);
         assert_eq!(worst_point(&points, &fit.curves()), Some(n - 1));
     }
 
@@ -1178,7 +1178,7 @@ mod tests {
         let points = crate::geometry::tests::naca0012_without_nose();
         let n = points.len();
         let airfoil = crate::geometry::AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
-        assert!(matches!(airfoil.junctions[0], crate::geometry::Place::Inserted { after: 79, .. }));
+        assert!(matches!(airfoil.cut.junctions[0], crate::geometry::Place::Inserted { after: 79, .. }));
         let config = SplineConfig { num_control_points: 8, ..Default::default() };
         let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
         assert_eq!(chain_data(&airfoil.sections), points);
@@ -1192,11 +1192,11 @@ mod tests {
         // Moved off, the last point is the worst, by its own index.
         let mut moved = points.clone();
         moved[n - 1].y -= 0.01;
-        let sections = crate::geometry::split_at(&moved, &airfoil.junctions);
+        let sections = crate::geometry::split_at(&moved, &airfoil.cut.junctions);
         assert_eq!(fit_report(&sections, &fit, Some(6), None).worst_point, Some(n - 1));
         let mut moved = points.clone();
         moved[80].y -= 0.01;
-        let sections = crate::geometry::split_at(&moved, &airfoil.junctions);
+        let sections = crate::geometry::split_at(&moved, &airfoil.cut.junctions);
         assert_eq!(fit_report(&sections, &fit, Some(6), None).worst_point, Some(80), "the first point past the junction");
     }
 

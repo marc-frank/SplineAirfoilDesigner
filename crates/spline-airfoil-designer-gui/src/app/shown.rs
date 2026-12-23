@@ -141,8 +141,8 @@ impl App {
                 self.projects.current = Some(key);
                 (self.fit, self.shown_run, self.failed) = (None, None, None);
                 self.quiet = true;
-                self.settings.sections.value.set_max(airfoil.coordinates.len().saturating_sub(1).max(1));
-                self.main_plot.set_data(&airfoil.coordinates);
+                self.settings.sections.value.set_max(airfoil.outline.coordinates.len().saturating_sub(1).max(1));
+                self.main_plot.set_data(&airfoil.outline.coordinates);
                 self.loss.reset();
                 self.airfoil = Some(airfoil);
                 self.update_auto_tolerance();
@@ -298,8 +298,8 @@ impl App {
             Some(chord) => cut.transformed(&chord),
             None => cut,
         };
-        if self.main_plot.data() != placed.coordinates.as_slice() {
-            self.main_plot.set_data(&placed.coordinates);
+        if self.main_plot.data() != placed.outline.coordinates.as_slice() {
+            self.main_plot.set_data(&placed.outline.coordinates);
         }
         self.airfoil = Some(placed);
     }
@@ -329,8 +329,8 @@ impl App {
     /// several airfoils draws the one it fits).
     fn draw_airfoil(&mut self) {
         if let Some(a) = &self.airfoil {
-            if self.main_plot.data() != a.coordinates.as_slice() {
-                self.main_plot.set_data(&a.coordinates);
+            if self.main_plot.data() != a.outline.coordinates.as_slice() {
+                self.main_plot.set_data(&a.outline.coordinates);
             }
         }
     }

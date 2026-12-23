@@ -39,7 +39,7 @@ use std::sync::Arc;
 use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{places, v3};
-use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Outline, Ties};
+use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Ties};
 use crate::models::{FitResult, OptimizerType, SplineConfig};
 use crate::{bail, Result};
 
@@ -159,10 +159,10 @@ impl Cuts<'_> {
     fn of(&mut self, config: &SplineConfig, result: &FitResult) -> (Option<Cut>, Path) {
         let junctions = result.section_control_points.len().saturating_sub(1);
         let kept = self.airfoil;
-        if kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.seams.len() == junctions {
-            return (Some(kept.cut()), Path::Kept);
+        if kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.cut.seams.len() == junctions {
+            return (Some(kept.cut.clone()), Path::Kept);
         }
-        let points = &kept.coordinates;
+        let points = &kept.outline.coordinates;
         // As formats 1 and 2 cut: of points that tie for a junction, the
         // first listed.
         let made = self.made.entry((config.num_sections, config.split_at_corners)).or_insert_with(|| {
@@ -425,7 +425,7 @@ impl Conversion {
         self.next += 1;
         let data = self.airfoils[a].take().expect("an airfoil is converted once");
         let key = AirfoilKey(a as u32 + 1);
-        let place = places::airfoil_named(a + 1, data.display_name());
+        let place = places::airfoil_named(a + 1, data.outline.display_name());
         let plan = std::mem::take(&mut self.plans[a]);
         let mut cuts = Cuts { airfoil: &data, made: HashMap::new() };
 
@@ -478,7 +478,7 @@ impl Conversion {
                 },
                 ended_on: ended_on.map(|i| fits[i].0),
             };
-            v3::check_search(&search, &data.coordinates, &places::within(&place, &places::search(number)))?;
+            v3::check_search(&search, &data.outline.coordinates, &places::within(&place, &places::search(number)))?;
             for ((n, fit), (cut, path)) in fits.into_iter().zip(found) {
                 self.found(n, &cut, path);
                 let place = places::within(&place, &places::search_fit(number, n));
@@ -498,8 +498,7 @@ impl Conversion {
         }
 
         drop(cuts);
-        let AirfoilData { coordinates, filename, name, precision, .. } = data;
-        self.project.airfoils.push(Arc::new(ProjectAirfoil::new(key, Outline { coordinates, filename, name, precision })));
+        self.project.airfoils.push(Arc::new(ProjectAirfoil::new(key, data.outline)));
         Ok(true)
     }
 
@@ -547,14 +546,14 @@ impl Conversion {
     /// measured. One that is not of its curve's sections is left out whole.
     fn add(&mut self, mut run: Run, search: Option<&Search>, airfoil: &AirfoilData, place: &str) -> Result<()> {
         let report = run.result.report.take();
-        v3::check_run(&run, search, &airfoil.coordinates, place)?;
+        v3::check_run(&run, search, &airfoil.outline.coordinates, place)?;
         if let Some(mut report) = report {
             let options = search.map_or(&run.optimization_config, |s| &s.optimization_config);
-            report.echo(&run.result, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
+            report.echo(&run.result, Some(airfoil.outline.precision), airfoil.outline.chord_frame().length, options.tolerance, options.tolerance_metric);
             report.fairness = None;
             report.shape = None;
             report.shape_measured = false;
-            if v3::check_report(&report, run.result.section_control_points.len(), airfoil.coordinates.len()).is_ok() {
+            if v3::check_report(&report, run.result.section_control_points.len(), airfoil.outline.coordinates.len()).is_ok() {
                 run.result.report = Some(report);
             } else {
                 self.warnings.push(crate::i18n::tf("core-import-report", &[("run", run.number.into())]));

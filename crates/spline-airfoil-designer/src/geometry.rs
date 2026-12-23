@@ -214,21 +214,20 @@ pub fn side_of_place(points: &[Vec2], place: &Place) -> Side {
 /// cut it was fitted on.
 pub fn side_on_cut(points: &[Vec2], cut: Option<&Cut>, layout: usize, place: &Place) -> Side {
     match cut {
-        Some(cut) => side_beside(points, &nose_of_cut(points, &cut.junctions, &cut.seams, layout), place),
+        Some(cut) => side_beside(points, &nose_of_cut(points, cut, layout), place),
         None => side_of_place(points, place),
     }
 }
 
-/// The nose of `points` cut at `junctions` (with their `seams`) for a
-/// layout of `layout` sections: of an even layout its junction at the
-/// leading edge (the middle one of the layout), which is where that cut
-/// put the leading edge (the first listed of two points that tie, of a run
-/// imported from formats 1 and 2); else the leading edge as an outline is
-/// cut at it now ([`side_of_place`]).
-pub fn nose_of_cut(points: &[Vec2], junctions: &[Place], seams: &[Seam], layout: usize) -> Place {
+/// The nose of `points` cut at `cut` for a layout of `layout` sections: of
+/// an even layout its junction at the leading edge (the middle one of the
+/// layout), which is where that cut put the leading edge (the first listed
+/// of two points that tie, of a run imported from formats 1 and 2); else
+/// the leading edge as an outline is cut at it now ([`side_of_place`]).
+fn nose_of_cut(points: &[Vec2], cut: &Cut, layout: usize) -> Place {
     let middle = (layout % 2 == 0).then(|| (layout / 2).checked_sub(1)).flatten();
-    let at_nose = middle.and_then(|k| seams.iter().position(|s| s.layout == Some(k)));
-    match at_nose.and_then(|j| junctions.get(j)) {
+    let at_nose = middle.and_then(|k| cut.seams.iter().position(|s| s.layout == Some(k)));
+    match at_nose.and_then(|j| cut.junctions.get(j)) {
         Some(place) => *place,
         None => nose(points, Ties::Between).unwrap_or(Place::Point(0)),
     }
@@ -247,7 +246,7 @@ fn side_beside(points: &[Vec2], nose: &Place, place: &Place) -> Side {
 }
 
 /// Chord-length parameters in `[0, 1]` of a polyline.
-pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
+fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
     centripetal_parameters(points, 1.0)
 }
 
@@ -550,27 +549,6 @@ pub fn cut_into_sections_by(coords: &[Vec2], split: Split, ties: Ties, decimals:
     Ok((sections, places, seams))
 }
 
-/// What a file name and a first line call an airfoil: the file name (a
-/// file is named after its airfoil; its first line, the name, says anything
-/// about it), else the name, else `Airfoil`.
-fn display_name<'a>(filename: &'a str, name: &'a str) -> &'a str {
-    [filename, name].into_iter().find(|s| !s.is_empty()).unwrap_or_else(|| crate::i18n::s("core-airfoil-unnamed"))
-}
-
-/// The file name, else the name: what default file names are made from.
-fn file_base<'a>(filename: &'a str, name: &'a str) -> &'a str {
-    if filename.is_empty() {
-        name
-    } else {
-        filename
-    }
-}
-
-/// The first line of a file, where that says more than its file name does.
-fn description<'a>(filename: &str, name: &'a str) -> Option<&'a str> {
-    Some(name).filter(|n| !n.is_empty() && !filename.is_empty() && *n != filename)
-}
-
 /// An airfoil's outline: its points and what names them, uncut. A project
 /// keeps its airfoils as outlines, and every run the cut it was fitted on.
 #[derive(Debug, Clone, PartialEq)]
@@ -584,9 +562,13 @@ pub struct Outline {
 }
 
 impl Outline {
-    /// The outline cut as `split` says ([`cut_into_sections`]).
+    /// The outline cut as `split` says ([`cut_into_sections`]): a section
+    /// count for its layout alone, or a [`Split`] (a configuration's:
+    /// `SplineConfig::split`). The corners are read with its `precision`.
     pub fn cut(&self, split: impl Into<Split>) -> Result<AirfoilData> {
-        AirfoilData::new(self.coordinates.clone(), split, &self.filename, &self.name, self.precision)
+        let split = split.into();
+        let (sections, junctions, seams) = cut_into_sections(&self.coordinates, split, Some(self.precision))?;
+        Ok(AirfoilData { outline: self.clone(), cut: Cut { junctions, seams }, sections, split })
     }
 
     /// The most sections it can be cut into so that it can be cut into any
@@ -603,16 +585,7 @@ impl Outline {
     /// fit had, and is never placed again, which could move it.
     pub fn with_cut(&self, cut: &Cut, split: Split) -> Result<AirfoilData> {
         cut.check_points(&self.coordinates)?;
-        Ok(AirfoilData {
-            coordinates: self.coordinates.clone(),
-            sections: split_at(&self.coordinates, &cut.junctions),
-            junctions: cut.junctions.clone(),
-            seams: cut.seams.clone(),
-            split,
-            filename: self.filename.clone(),
-            name: self.name.clone(),
-            precision: self.precision,
-        })
+        Ok(AirfoilData { outline: self.clone(), cut: cut.clone(), sections: split_at(&self.coordinates, &cut.junctions), split })
     }
 
     /// The chord its lengths and places are given in ([`ChordFrame`]).
@@ -620,20 +593,23 @@ impl Outline {
         ChordFrame::of(&self.coordinates)
     }
 
-    /// What the airfoil is called ([`AirfoilData::display_name`]).
+    /// What the airfoil is called: its file name (a file is named after
+    /// its airfoil; its first line, the `name`, says anything about it),
+    /// else its name, else `Airfoil`.
     pub fn display_name(&self) -> &str {
-        display_name(&self.filename, &self.name)
+        [&self.filename, &self.name].into_iter().find(|s| !s.is_empty()).map_or_else(|| crate::i18n::s("core-airfoil-unnamed"), |s| s)
     }
 
-    /// The file name, else the name ([`AirfoilData::file_base`]).
+    /// The file name, else the name ("" without either): what default
+    /// file names are made from.
     pub fn file_base(&self) -> &str {
-        file_base(&self.filename, &self.name)
+        if self.filename.is_empty() { &self.name } else { &self.filename }
     }
 
     /// The first line of its file, where that says more than its file
     /// name does.
     pub fn description(&self) -> Option<&str> {
-        description(&self.filename, &self.name)
+        Some(self.name.as_str()).filter(|n| !n.is_empty() && !self.filename.is_empty() && *n != self.filename)
     }
 }
 
@@ -792,24 +768,17 @@ impl Cut {
     }
 }
 
-/// Airfoil coordinates with their split into sections.
+/// An airfoil's outline cut into sections.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AirfoilData {
-    pub coordinates: Vec<Vec2>,
+    pub outline: Outline,
+    /// Where each junction is and whether it sits on a corner.
+    pub cut: Cut,
     /// The points of each section ([`split_at`]): sections share the point
     /// of a junction on a point, and none at an inserted junction.
     pub sections: Vec<Vec<Vec2>>,
-    /// Where each junction is.
-    pub junctions: Vec<Place>,
-    /// What each junction is: whether it sits on a corner.
-    pub seams: Vec<Seam>,
     /// How the sections were cut.
     pub split: Split,
-    /// File name without directory and suffix ("" for pasted or created data).
-    pub filename: String,
-    pub name: String,
-    /// Decimal places of the coordinates.
-    pub precision: i32,
 }
 
 /// `sections` cut at `junctions` ([`split_at`]) as a fit joins them: an
@@ -827,20 +796,17 @@ pub fn joined(sections: &[Vec<Vec2>], junctions: &[Place]) -> Vec<Vec<Vec2>> {
 }
 
 impl AirfoilData {
-    /// The coordinates cut as `split` says: a section count for its layout
-    /// alone, or a [`Split`] (a configuration's: `SplineConfig::split`). The
-    /// corners are read with the coordinates' `precision`.
+    /// The outline of these coordinates and names, cut as `split` says
+    /// ([`Outline::cut`]).
     pub fn new(coordinates: Vec<Vec2>, split: impl Into<Split>, filename: &str, name: &str, precision: i32) -> Result<Self> {
-        let split = split.into();
-        let (sections, junctions, seams) = cut_into_sections(&coordinates, split, Some(precision))?;
-        Ok(AirfoilData { coordinates, sections, junctions, seams, split, filename: filename.into(), name: name.into(), precision })
+        Outline { coordinates, filename: filename.into(), name: name.into(), precision }.cut(split)
     }
 
     /// The sections as a fit joins them: an inserted junction's point ends
     /// one section and starts the next, as a shared point does. It is none
     /// of the airfoil's points.
     pub fn joined_sections(&self) -> Vec<Vec<Vec2>> {
-        joined(&self.sections, &self.junctions)
+        joined(&self.sections, &self.cut.junctions)
     }
 
     /// The nose as the airfoil is cut: of an even layout its junction at
@@ -849,7 +815,7 @@ impl AirfoilData {
     /// points that tie, of a run imported from formats 1 and 2); else the
     /// leading edge as an outline is cut at it now ([`side_of_place`]).
     pub fn nose(&self) -> Place {
-        nose_of_cut(&self.coordinates, &self.junctions, &self.seams, self.split.sections)
+        nose_of_cut(&self.outline.coordinates, &self.cut, self.split.sections)
     }
 
     /// The side a place of the outline is on, beside the nose as the
@@ -858,16 +824,7 @@ impl AirfoilData {
     /// of points listed counterclockwise, after it of points listed
     /// clockwise ([`side_of`]).
     pub fn side_of(&self, place: &Place) -> Side {
-        side_beside(&self.coordinates, &self.nose(), place)
-    }
-
-    /// The point junction `k` is on.
-    pub fn junction_point(&self, k: usize) -> Option<Vec2> {
-        let place = self.junctions.get(k)?;
-        match *place {
-            Place::Point(i) => self.coordinates.get(i).copied(),
-            Place::Inserted { point, .. } => Some(point),
-        }
+        side_beside(&self.outline.coordinates, &self.nose(), place)
     }
 
     /// Sections of the airfoil: those of the layout (in an airfoil of a
@@ -877,15 +834,10 @@ impl AirfoilData {
         self.sections.len()
     }
 
-    /// The same airfoil cut another way.
-    pub fn resplit(&self, split: impl Into<Split>) -> Result<Self> {
-        Self::new(self.coordinates.clone(), split, &self.filename, &self.name, self.precision)
-    }
-
     /// Whether each section has a corner at one of its ends.
     pub fn at_corner(&self) -> Vec<bool> {
         let corner = |j: Option<&Seam>| j.is_some_and(|s| s.corner);
-        (0..self.sections.len()).map(|i| corner(i.checked_sub(1).and_then(|k| self.seams.get(k))) || corner(self.seams.get(i))).collect()
+        (0..self.sections.len()).map(|i| corner(i.checked_sub(1).and_then(|k| self.cut.seams.get(k))) || corner(self.cut.seams.get(i))).collect()
     }
 
     /// The airfoil normalized and aligned on `chord` ([`Chord::place`]):
@@ -897,58 +849,19 @@ impl AirfoilData {
     /// shown and measured on ([`crate::project::Run::transform`]).
     pub fn transformed(&self, chord: &Chord) -> AirfoilData {
         let map = |p: &Vec2| chord.place(*p);
-        let mut cut = self.cut();
+        let mut cut = self.cut.clone();
         cut.place(|p| chord.place(p));
         AirfoilData {
-            coordinates: self.coordinates.iter().map(map).collect(),
+            outline: Outline {
+                coordinates: self.outline.coordinates.iter().map(map).collect(),
+                filename: self.outline.filename.clone(),
+                name: self.outline.name.clone(),
+                precision: crate::io::scaled_precision(self.outline.precision, 1.0 / chord.length()),
+            },
+            cut,
             sections: self.sections.iter().map(|s| s.iter().map(map).collect()).collect(),
-            junctions: cut.junctions,
-            seams: cut.seams,
             split: self.split,
-            filename: self.filename.clone(),
-            name: self.name.clone(),
-            precision: crate::io::scaled_precision(self.precision, 1.0 / chord.length()),
         }
-    }
-
-    /// The outline, uncut.
-    pub fn outline(&self) -> Outline {
-        Outline { coordinates: self.coordinates.clone(), filename: self.filename.clone(), name: self.name.clone(), precision: self.precision }
-    }
-
-    /// The chord its lengths and places are given in ([`ChordFrame`]).
-    pub fn chord_frame(&self) -> ChordFrame {
-        ChordFrame::of(&self.coordinates)
-    }
-
-    /// Where it is cut.
-    pub fn cut(&self) -> Cut {
-        Cut { junctions: self.junctions.clone(), seams: self.seams.clone() }
-    }
-
-    /// The file name, else the name ("" without either): what default
-    /// file names are made from.
-    pub fn file_base(&self) -> &str {
-        file_base(&self.filename, &self.name)
-    }
-
-    /// What the airfoil is called: its file name (a file is named after
-    /// its airfoil; its first line, the `name`, says anything about it),
-    /// else its name, else `Airfoil`.
-    pub fn display_name(&self) -> &str {
-        display_name(&self.filename, &self.name)
-    }
-
-    /// The first line of its file, where that says more than its file
-    /// name does.
-    pub fn description(&self) -> Option<&str> {
-        description(&self.filename, &self.name)
-    }
-
-    /// Point counts per section in Python list form: `[81, 81]`.
-    pub fn section_sizes(&self) -> String {
-        let sizes: Vec<String> = self.sections.iter().map(|s| s.len().to_string()).collect();
-        format!("[{}]", sizes.join(", "))
     }
 }
 
@@ -963,14 +876,14 @@ pub(crate) mod tests {
         let points = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
         let named = |filename: &str, name: &str| AirfoilData::new(points.clone(), 2, filename, name, 6).unwrap();
         let read = named("as5045", "AS5045 (15%) | Ref: http://www.krnet.org/as504x/");
-        assert_eq!((read.display_name(), read.description()), ("as5045", Some("AS5045 (15%) | Ref: http://www.krnet.org/as504x/")));
-        assert_eq!(read.file_base(), "as5045");
+        assert_eq!((read.outline.display_name(), read.outline.description()), ("as5045", Some("AS5045 (15%) | Ref: http://www.krnet.org/as504x/")));
+        assert_eq!(read.outline.file_base(), "as5045");
         // A file without a first line of its own says nothing more.
-        assert_eq!((named("as5045", "as5045").display_name(), named("as5045", "as5045").description()), ("as5045", None));
-        assert_eq!((named("as5045", "").display_name(), named("as5045", "").description()), ("as5045", None));
+        assert_eq!((named("as5045", "as5045").outline.display_name(), named("as5045", "as5045").outline.description()), ("as5045", None));
+        assert_eq!((named("as5045", "").outline.display_name(), named("as5045", "").outline.description()), ("as5045", None));
         // Pasted: no file.
-        assert_eq!((named("", "Pasted airfoil").display_name(), named("", "Pasted airfoil").description()), ("Pasted airfoil", None));
-        assert_eq!(named("", "").display_name(), "Airfoil");
+        assert_eq!((named("", "Pasted airfoil").outline.display_name(), named("", "Pasted airfoil").outline.description()), ("Pasted airfoil", None));
+        assert_eq!(named("", "").outline.display_name(), "Airfoil");
     }
     use bspline_varpro::airfoil::Naca4;
 
@@ -1028,6 +941,13 @@ pub(crate) mod tests {
         }
     }
 
+    impl AirfoilData {
+        /// Point counts per section: `[81, 81]`.
+        pub(crate) fn section_sizes(&self) -> Vec<usize> {
+            self.sections.iter().map(Vec::len).collect()
+        }
+    }
+
     /// The points junctions are on; none is inserted.
     pub fn indices(places: &[Place]) -> Vec<usize> {
         places
@@ -1064,7 +984,8 @@ pub(crate) mod tests {
         let junctions: Vec<Place> = seams.keys().map(|&j| Place::Point(j)).collect();
         let sections = split_at(&points, &junctions);
         let seams = seams.into_values().collect();
-        AirfoilData { coordinates: points, sections, junctions, seams, split, filename: filename.into(), name: name.into(), precision: 5 }
+        let outline = Outline { coordinates: points, filename: filename.into(), name: name.into(), precision: 5 };
+        AirfoilData { outline, cut: Cut { junctions, seams }, sections, split }
     }
 
     /// A diamond: four straight sides, a corner at the nose and one in the
@@ -1197,17 +1118,17 @@ pub(crate) mod tests {
             for sections in 1..=6 {
                 for split in [Split::from(sections), Split::at_corners(sections)] {
                     let a = outline.cut(split).unwrap();
-                    assert_eq!(a.outline(), outline);
-                    assert_eq!(outline.with_cut(&a.cut(), split).unwrap(), a, "{sections} {split:?}");
+                    assert_eq!(a.outline, outline);
+                    assert_eq!(outline.with_cut(&a.cut, split).unwrap(), a, "{sections} {split:?}");
                     let config = SplineConfig { num_sections: sections, split_at_corners: split.corners, ..Default::default() };
-                    assert_eq!(a.cut().check(&points, &config), Ok(()), "{sections} {split:?}");
+                    assert_eq!(a.cut.check(&points, &config), Ok(()), "{sections} {split:?}");
                 }
             }
             for sections in 1..=4 {
                 let legacy = cut_at_every_corner(points.clone(), Split::at_corners(sections), 0, "f", "n");
-                assert_eq!(outline.with_cut(&legacy.cut(), legacy.split).unwrap(), legacy, "{sections}");
+                assert_eq!(outline.with_cut(&legacy.cut, legacy.split).unwrap(), legacy, "{sections}");
                 let config = SplineConfig { num_sections: sections, ..Default::default() };
-                assert_eq!(legacy.cut().check(&points, &config), Ok(()), "{sections}");
+                assert_eq!(legacy.cut.check(&points, &config), Ok(()), "{sections}");
             }
         }
     }
@@ -1291,8 +1212,8 @@ pub(crate) mod tests {
         for (coordinates, sections, junction, at) in [(points.clone(), 2, 0, 80), (points, 4, 1, 80), (level, 4, 0, 1)] {
             let outline = Outline { coordinates, filename: "f".into(), name: "n".into(), precision: 17 };
             let airfoil = outline.cut(sections).unwrap();
-            assert_eq!(airfoil.junctions[junction], Place::Point(at), "{sections}");
-            assert_eq!(outline.with_cut(&airfoil.cut(), Split::from(sections)), Ok(airfoil));
+            assert_eq!(airfoil.cut.junctions[junction], Place::Point(at), "{sections}");
+            assert_eq!(outline.with_cut(&airfoil.cut, Split::from(sections)), Ok(airfoil));
         }
     }
 
@@ -1325,7 +1246,7 @@ pub(crate) mod tests {
         assert_eq!((joined[0].len(), joined[0][80], joined[1][0]), (81, point, point));
         assert_eq!(&joined[1][1..], &points[80..]);
         let a = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
-        assert_eq!((a.joined_sections(), a.junction_point(0)), (joined, Some(point)));
+        assert_eq!((a.joined_sections(), a.cut.junctions[0].point(&a.outline.coordinates)), (joined, point));
         // Every point is on a side; the inserted point is the nose.
         assert_eq!((side_of(&points, 79), side_of(&points, 80)), (Side::Upper, Side::Lower));
         assert!((0..n).all(|i| side_of(&points, i) != Side::Nose));
@@ -1351,12 +1272,12 @@ pub(crate) mod tests {
             let shared = j.iter().filter(|p| matches!(p, Place::Point(_))).count();
             assert_eq!(s.iter().map(Vec::len).sum::<usize>(), n + shared, "{count}");
             // A cut with an inserted junction is taken as it is.
-            let outline = a.outline();
+            let outline = a.outline.clone();
             for split in [Split::from(count), Split::at_corners(count)] {
                 let cut = outline.cut(split).unwrap();
-                assert_eq!(outline.with_cut(&cut.cut(), split).unwrap(), cut, "{count}");
+                assert_eq!(outline.with_cut(&cut.cut, split).unwrap(), cut, "{count}");
                 let config = SplineConfig { num_sections: count, split_at_corners: split.corners, ..Default::default() };
-                assert_eq!(cut.cut().check(&points, &config), Ok(()), "{count}");
+                assert_eq!(cut.cut.check(&points, &config), Ok(()), "{count}");
             }
         }
         // Formats 1 and 2 cut at the first listed of the two.
@@ -1367,17 +1288,17 @@ pub(crate) mod tests {
         // points beside it are on their sides of it. An airfoil cut now has
         // its nose between the two; so has one of an odd layout, whose cut
         // has no junction at the nose.
-        let imported = a.outline().with_cut(&Cut { junctions: first.clone(), seams: seams.clone() }, Split::from(2)).unwrap();
+        let imported = a.outline.with_cut(&Cut { junctions: first.clone(), seams: seams.clone() }, Split::from(2)).unwrap();
         assert_eq!(imported.nose(), Place::Point(79));
         assert_eq!((imported.side_of(&first[0]), imported.side_of(&Place::Point(80))), (Side::Nose, Side::Lower));
         assert_eq!((a.nose(), a.side_of(&Place::Point(79)), side_of_place(&points, &first[0])), (le, Side::Upper, Side::Upper));
         for count in [4, 6] {
             let (_, first, seams) = cut_into_sections_by(&points, count.into(), Ties::First, None).unwrap();
-            let imported = a.outline().with_cut(&Cut { junctions: first, seams }, Split::from(count)).unwrap();
+            let imported = a.outline.with_cut(&Cut { junctions: first, seams }, Split::from(count)).unwrap();
             assert_eq!(imported.nose(), Place::Point(79), "{count}");
-            assert_eq!(a.resplit(count).unwrap().nose(), le, "{count}");
+            assert_eq!(a.outline.cut(count).unwrap().nose(), le, "{count}");
         }
-        assert_eq!(a.resplit(3).unwrap().nose(), le);
+        assert_eq!(a.outline.cut(3).unwrap().nose(), le);
     }
 
     /// A tie for a junction by arc length is settled the same way: the
@@ -1444,9 +1365,9 @@ pub(crate) mod tests {
         assert_eq!((a.num_sections(), a.split), (4, Split::at_corners(4)));
         assert_eq!(a.at_corner(), [false, true, true, false]);
         assert_eq!(a.sections.iter().map(Vec::len).sum::<usize>(), 401 + 3);
-        let plain = a.resplit(4).unwrap();
+        let plain = a.outline.cut(4).unwrap();
         assert_eq!((plain.num_sections(), plain.split, plain.at_corner()), (4, Split::from(4), vec![false; 4]));
-        assert_eq!(a.resplit(Split::at_corners(1)).unwrap().num_sections(), 1);
+        assert_eq!(a.outline.cut(Split::at_corners(1)).unwrap().num_sections(), 1);
     }
 
     /// A point's side is where the outline is cut into its sides: before
@@ -1517,7 +1438,7 @@ pub(crate) mod tests {
             for count in [2, 3, 4] {
                 let a = AirfoilData::new(pts.clone(), count, "", "", 6).unwrap();
                 let b = AirfoilData::new(back.clone(), count, "", "", 6).unwrap();
-                let (ca, cb) = (a.cut(), b.cut());
+                let (ca, cb) = (a.cut.clone(), b.cut.clone());
                 for i in 0..n {
                     let (here, there) = (Place::Point(i), Place::Point(n - 1 - i));
                     assert_eq!(b.side_of(&there), a.side_of(&here), "{count} {i}");

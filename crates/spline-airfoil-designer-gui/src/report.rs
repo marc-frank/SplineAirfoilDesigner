@@ -403,7 +403,7 @@ impl Spot {
 /// ([`AirfoilData::side_of`]), so that a run is described on the cut it
 /// was fitted on.
 fn spot_of(airfoil: &AirfoilData, at: &Place) -> Spot {
-    let x = airfoil.chord_frame().along(at.point(&airfoil.coordinates));
+    let x = airfoil.outline.chord_frame().along(at.point(&airfoil.outline.coordinates));
     Spot { x: number(x, ".3f"), side: airfoil.side_of(at) }
 }
 
@@ -415,9 +415,7 @@ fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
 /// Where junction `k` of `airfoil`'s cut is ("at the nose", "at x 0.300,
 /// upper side").
 pub(crate) fn junction_place(airfoil: &AirfoilData, k: usize) -> Option<String> {
-    // On a point of the outline, or inserted between two.
-    let at = airfoil.junctions.get(k).filter(|_| airfoil.junction_point(k).is_some())?;
-    Some(place_of(airfoil, at))
+    airfoil.cut.junctions.get(k).map(|at| place_of(airfoil, at))
 }
 
 /// Where junction `k` of a chain of `sections` is, whose outline `points`
@@ -677,7 +675,7 @@ impl App {
             // screen. The project gets those measures from the
             // background measuring ([`crate::measuring`]).
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
-            lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
+            lacks.then(|| report.complete(&airfoil.outline.coordinates, &curves, degree, true)).flatten().map(Some)
         } else {
             // Against the tolerance the run was fitted to, as the background
             // measuring makes the report of a run that has none.
@@ -744,7 +742,7 @@ impl App {
     /// Where the worst point is, for words to say.
     fn worst_spot(&self, report: &Report) -> Option<Spot> {
         let airfoil = self.airfoil()?;
-        let i = report.worst_point.filter(|&i| i < airfoil.coordinates.len())?;
+        let i = report.worst_point.filter(|&i| i < airfoil.outline.coordinates.len())?;
         Some(spot_of(airfoil, &Place::Point(i)))
     }
 
@@ -753,7 +751,7 @@ impl App {
     /// chords, and where that point is, for words to say.
     fn runs_back(&self, report: &Report) -> Option<(usize, f64, Spot)> {
         let airfoil = self.airfoil()?;
-        let (i, distance) = report.run_back.flatten().filter(|&(i, _)| i < airfoil.coordinates.len())?;
+        let (i, distance) = report.run_back.flatten().filter(|&(i, _)| i < airfoil.outline.coordinates.len())?;
         Some((i, distance, spot_of(airfoil, &Place::Point(i))))
     }
 
@@ -770,7 +768,7 @@ impl App {
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
         // The outline's chord, whatever cut is on screen: it is of the
         // outline. The report gives the jumps in it.
-        let chord = self.airfoil().map_or(ChordFrame::UNIT, |a| a.chord_frame());
+        let chord = self.airfoil().map_or(ChordFrame::UNIT, |a| a.outline.chord_frame());
         let airfoil = self.airfoil().filter(|a| a.num_sections() == sections);
         // What the jumps are measured against, κ and dκ/ds where they are,
         // as the report keeps them; measured here only where it lacks them.
@@ -792,7 +790,7 @@ impl App {
                 JunctionFact {
                     at: airfoil.and_then(|a| junction_place(a, k)).unwrap_or_else(|| (k + 1).to_string()),
                     fitted,
-                    corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
+                    corner: airfoil.is_some_and(|a| a.cut.seams.get(k).is_some_and(|s| s.corner)),
                     measured: rows.get(k).cloned(),
                     caution,
                     jump,
@@ -880,7 +878,7 @@ impl App {
             let (off, reached, point, place) = match back {
                 Some((i, distance, spot)) => ("back", distance, Some(i), Some(spot.near())),
                 None => {
-                    let worst = report.worst_point.filter(|&i| i < airfoil.coordinates.len());
+                    let worst = report.worst_point.filter(|&i| i < airfoil.outline.coordinates.len());
                     let place = self.worst_spot(report).map(|w| w.near());
                     match metric {
                         ToleranceMetric::MaxDeviation if place.is_some() => ("max-near", report.max_deviation, worst, place),
@@ -945,7 +943,7 @@ impl App {
         }
         let (fit, airfoil) = (self.fit().filter(|f| !f.cancelled)?, self.airfoil()?);
         let report = fit.report.as_ref()?;
-        if !ChordFrame::at_unit_chord(&airfoil.coordinates) {
+        if !ChordFrame::at_unit_chord(&airfoil.outline.coordinates) {
             return None;
         }
         let key = fit_key(fit);
@@ -953,8 +951,8 @@ impl App {
             Some(panel) => panel.chord,
             None => Chord::of_curves(&fit.curves()),
         };
-        let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
-        chord_off(chord.as_ref()?, rounding.max(airfoil.chord_frame().in_units(report.max_deviation)))
+        let rounding = (0.5 * 10f64.powi(-airfoil.outline.precision)).max(1e-12);
+        chord_off(chord.as_ref()?, rounding.max(airfoil.outline.chord_frame().in_units(report.max_deviation)))
     }
 
     /// The settings of the run the notices are of, as Load settings loads
@@ -1192,7 +1190,7 @@ impl App {
         let mut c = Content { title, ..Default::default() };
         // The airfoil on screen, whose fit this is, and the date; then what
         // its file says of it.
-        let (name, description) = self.airfoil().map(|a| (a.display_name().to_string(), a.description().map(String::from))).unwrap_or_default();
+        let (name, description) = self.airfoil().map(|a| (a.outline.display_name().to_string(), a.outline.description().map(String::from))).unwrap_or_default();
         let date = run.map(|r| r.timestamp.chars().take(16).collect::<String>().replace('T', " ")).filter(|d| !d.is_empty());
         c.sub.push([Some(name), date].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "));
         if let Some(d) = description {
@@ -1880,11 +1878,11 @@ mod tests {
         points.remove(80);
         let today = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
         let (_, junctions, seams) = cut_into_sections_by(&points, Split::from(2), Ties::First, None).unwrap();
-        let imported = today.outline().with_cut(&Cut { junctions, seams }, Split::from(2)).unwrap();
+        let imported = today.outline.with_cut(&Cut { junctions, seams }, Split::from(2)).unwrap();
         assert_eq!(place_of(&imported, &Place::Point(79)), "at the nose");
         assert_eq!(place_of(&imported, &Place::Point(80)), "at x 0.000, lower side");
         assert_eq!(place_of(&today, &Place::Point(79)), "at x 0.000, upper side");
-        assert_eq!(place_of(&today, &today.junctions[0]), "at the nose");
+        assert_eq!(place_of(&today, &today.cut.junctions[0]), "at the nose");
     }
 
     /// The offer to align a run says what of the fitted curve's chord is

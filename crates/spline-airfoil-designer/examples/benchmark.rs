@@ -57,7 +57,7 @@ fn main() {
         ("NACA2412 259 pts, 2 sec, free", from_few(2), tolerance(KnotPlacement::Free)),
     ];
     for (name, config, options) in searches {
-        let data = AirfoilData::new(fine.coordinates.clone(), config.num_sections, "NACA2412.dat", "NACA2412", 6).unwrap();
+        let data = AirfoilData::new(fine.outline.coordinates.clone(), config.num_sections, "NACA2412.dat", "NACA2412", 6).unwrap();
         let start = Instant::now();
         let r = run_optimization(&config, &options, &data, &mut Unmonitored).unwrap();
         let seconds = start.elapsed().as_secs_f64();

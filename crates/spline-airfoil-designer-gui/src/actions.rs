@@ -433,7 +433,7 @@ fn stem(path: &Path) -> String {
 /// An airfoil's points as messages say them: "161 points in 2 sections of
 /// 81", "160 points in 2 sections of 81 and 80", "61 points".
 pub(crate) fn points_words(a: &AirfoilData) -> String {
-    let points = count(a.coordinates.len());
+    let points = count(a.outline.coordinates.len());
     let sizes: Vec<String> = a.sections.iter().map(|s| grouped(s.len())).collect();
     match &sizes[..] {
         [] | [_] => tf("actions-points", &[("points", points)]),
@@ -1086,7 +1086,7 @@ impl App {
         }
         self.show_latest(key);
         if let Some(a) = self.airfoil() {
-            let status = airfoil_status(how, a.display_name(), &points_words(a));
+            let status = airfoil_status(how, a.outline.display_name(), &points_words(a));
             self.set_status(status);
         }
         true
@@ -1220,7 +1220,7 @@ impl App {
     /// from.
     pub(crate) fn auto_tolerance(&self) -> Option<(f64, ToleranceSource)> {
         let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
-        let (points, precision) = stored.or_else(|| self.airfoil().map(|a| (&a.coordinates, a.precision)))?;
+        let (points, precision) = stored.or_else(|| self.airfoil().map(|a| (&a.outline.coordinates, a.outline.precision)))?;
         Some(auto_tolerance_of(points, precision))
     }
 
@@ -1436,15 +1436,15 @@ impl App {
             Ok((_, airfoil, _)) => airfoil,
             Err(why) => return self.set_status(why),
         };
-        let default = 20.max(airfoil.coordinates.len().div_ceil(2));
+        let default = 20.max(airfoil.outline.coordinates.len().div_ceil(2));
         self.dialog = Some(Dialog::points_per_side(default));
     }
 
     pub fn save_airfoil(&mut self, per_side: usize) {
         let Ok((fit, airfoil, run)) = self.exported() else { return };
         let made = if run.as_ref().is_some_and(Run::is_mix) { "mix" } else { "fitted" };
-        let default = format!("{}_{made}.dat", file_stem(airfoil.file_base(), "airfoil"));
-        let title = title_line(&airfoil.name, &airfoil.filename, run.as_ref());
+        let default = format!("{}_{made}.dat", file_stem(airfoil.outline.file_base(), "airfoil"));
+        let title = title_line(&airfoil.outline.name, &airfoil.outline.filename, run.as_ref());
         let ask = SaveAs {
             picker: Picker::SaveAirfoil,
             title: i18n::s("actions-dialog-save-airfoil"),
@@ -1465,7 +1465,7 @@ impl App {
             Ok(exported) => exported,
             Err(why) => return self.set_status(why),
         };
-        let stem = file_stem(airfoil.file_base(), "airfoil");
+        let stem = file_stem(airfoil.outline.file_base(), "airfoil");
         let default = match &run {
             Some(run) => run_output_name(&stem, run),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
@@ -1485,7 +1485,7 @@ impl App {
             },
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
-        let name = title_line(&airfoil.name, airfoil.file_base(), run.as_ref());
+        let name = title_line(&airfoil.outline.name, airfoil.outline.file_base(), run.as_ref());
         let ask = SaveAs {
             picker: Picker::SaveSpline,
             title: i18n::s("actions-dialog-save-spline"),
@@ -1709,7 +1709,7 @@ impl App {
             return;
         }
         match self.exported() {
-            Ok((_, airfoil, _)) => self.dialog = Some(Dialog::cad(&self.store, airfoil.chord_frame().length)),
+            Ok((_, airfoil, _)) => self.dialog = Some(Dialog::cad(&self.store, airfoil.outline.chord_frame().length)),
             Err(why) => self.set_status(why),
         }
     }
@@ -1725,7 +1725,7 @@ impl App {
         });
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let made = if run.as_ref().is_some_and(Run::is_mix) { "_mix" } else { "" };
-        let default = format!("{}{made}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
+        let default = format!("{}{made}{suffix}", file_stem(airfoil.outline.file_base(), "airfoil"));
         let ask = SaveAs {
             picker: Picker::ExportCad,
             title: i18n::s("actions-dialog-export-cad"),
@@ -2654,7 +2654,7 @@ fn end_saving(sink: ProjectSink) -> Result<Option<u64>> {
 /// no point is written as the one before it. `title` is its title line.
 pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, title: &str, per_side: usize) -> Result<String> {
     let points = resample(&fit.curves(), per_side)?;
-    let mut decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
+    let mut decimals = airfoil.outline.precision.max(chord_decimals(airfoil.outline.chord_frame().length));
     loop {
         let text = airfoil_data_text(&points, Some(title), Some(decimals))?;
         if decimals >= 16 || text.lines().zip(text.lines().skip(1)).all(|(line, next)| line != next) {
@@ -2678,7 +2678,7 @@ pub(crate) fn cad_text(fit: &FitResult, airfoil: &AirfoilData, choice: &CadChoic
         }
     }
     let units: Units = choice.units.parse()?;
-    Ok(export::text(path, &curves, choice.scale / airfoil.chord_frame().length, units)?)
+    Ok(export::text(path, &curves, choice.scale / airfoil.outline.chord_frame().length, units)?)
 }
 
 /// The decimals that resolve a millionth of a chord `chord` long: 6 at a

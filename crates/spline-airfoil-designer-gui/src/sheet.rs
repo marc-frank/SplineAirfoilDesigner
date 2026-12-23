@@ -1094,7 +1094,7 @@ impl App {
         if self.shows_mix() || self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return None;
         }
-        let points = self.airfoil().map_or(0, |a| a.coordinates.len());
+        let points = self.airfoil().map_or(0, |a| a.outline.coordinates.len());
         self.fit()?.report.as_ref()?.worst_point.filter(|&i| i < points)
     }
 

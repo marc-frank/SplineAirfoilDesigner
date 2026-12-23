@@ -116,7 +116,7 @@ impl Item {
                 Some(report)
             }
             Lacks::Report(airfoil, tolerance, metric) if pass == 0 => {
-                Some(fit_report_for(&airfoil.sections, &self.result, Some(airfoil.precision), *tolerance, *metric))
+                Some(fit_report_for(&airfoil.sections, &self.result, Some(airfoil.outline.precision), *tolerance, *metric))
             }
             _ => None,
         }

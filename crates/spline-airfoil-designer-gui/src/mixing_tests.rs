@@ -3282,11 +3282,11 @@ fn the_mix_is_exported() {
     h.run_steps(2);
     assert!(h.state().dialog.is_some(), "the CAD dialog: {}", h.state().status);
     // Its factor is of the mix's chord, not of the airfoil's in Fitting.
-    for p in &mut h.state_mut().airfoil_mut().unwrap().coordinates {
+    for p in &mut h.state_mut().airfoil_mut().unwrap().outline.coordinates {
         *p *= 1000.0;
     }
     h.run_steps(2);
-    let chord = h.state_mut().mix_export().unwrap().1.chord_frame().length;
+    let chord = h.state_mut().mix_export().unwrap().1.outline.chord_frame().length;
     let factor = spline_airfoil_designer::formatting::number(100.0 / chord, ".4g");
     assert!(says(&h, &format!("The coordinates are multiplied by {factor}")));
     h.state_mut().dialog = None;
@@ -3363,7 +3363,7 @@ fn the_exports_of_mixing_write_the_stored_run() {
     let file = h.state().projects.file.as_ref().unwrap();
     let run = file.run(number).unwrap();
     assert_eq!(run.mix.as_ref().map(Vec::len), Some(2), "updated");
-    assert_eq!((fit.section_control_points, airfoil.coordinates), (run.shown_result().section_control_points.clone(), file.sections_of(run).unwrap().coordinates));
+    assert_eq!((fit.section_control_points, airfoil.outline.coordinates), (run.shown_result().section_control_points.clone(), file.sections_of(run).unwrap().outline.coordinates));
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
@@ -4468,7 +4468,7 @@ fn a_stored_mix_says_where_it_lies_without_an_offer() {
         // Its own nose is off (0, 0), which a fit would be told of.
         let chord = run.curve_chord().unwrap();
         assert!(crate::report::chord_off(&chord, 1e-12).is_some(), "{to:?}: {chord:?}");
-        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil().unwrap().coordinates).is_some());
+        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil().unwrap().outline.coordinates).is_some());
         assert_eq!((h.state().notices(), h.state().align_offer()), (vec![], None), "{to:?}");
         let said = lies(&mut h);
         assert!(said.len() == 3 && said[..] != at_unit, "{to:?}: {said:?}");
@@ -4653,7 +4653,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         let block = if mix { "Junction at the nose, C3" } else { "Junction at the nose, fitted C3" };
         assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
         assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap\u{a0}")), "{}", h.state().main_plot.drawn.chips[0].2);
-        let name = h.state().airfoil().unwrap().display_name().to_string();
+        let name = h.state().airfoil().unwrap().outline.display_name().to_string();
         let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
         dialogs(&mut h, &format!("Save {of}, run {run}, as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
         {
@@ -6275,7 +6275,7 @@ fn a_mix_on_the_sheet_is_changed_while_others_are_fitted() {
         let app = h.state();
         let shown = app.shown().expect("a run is shown").clone();
         assert!(app.projects.of_current(shown.airfoil));
-        assert_eq!(app.airfoil().unwrap().coordinates, app.projects.file.as_ref().unwrap().sections_of(&shown).unwrap().coordinates);
+        assert_eq!(app.airfoil().unwrap().outline.coordinates, app.projects.file.as_ref().unwrap().sections_of(&shown).unwrap().outline.coordinates);
         assert_eq!(app.fit().unwrap().section_control_points, shown.shown_result().section_control_points);
         if delete {
             assert!(keys[..2].contains(&shown.airfoil), "one that was fitted");

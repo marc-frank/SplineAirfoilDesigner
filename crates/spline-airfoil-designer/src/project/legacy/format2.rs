@@ -46,7 +46,7 @@ fn ints(v: &[usize]) -> Json {
 /// The points an airfoil's junctions are on: format 2 has no inserted
 /// junction.
 fn point_indices(a: &AirfoilData) -> Vec<usize> {
-    a.junctions
+    a.cut.junctions
         .iter()
         .map(|p| match *p {
             Place::Point(i) => i,
@@ -59,10 +59,10 @@ fn point_indices(a: &AirfoilData) -> Vec<usize> {
 /// from the two).
 fn encode_airfoil(a: &AirfoilData) -> Json {
     let mut json = obj(vec![
-        ("name", string(&a.name)),
-        ("filename", string(&a.filename)),
-        ("precision", Json::Int(a.precision as i64)),
-        ("coordinates", points(&a.coordinates)),
+        ("name", string(&a.outline.name)),
+        ("filename", string(&a.outline.filename)),
+        ("precision", Json::Int(a.outline.precision as i64)),
+        ("coordinates", points(&a.outline.coordinates)),
         ("junction_indices", ints(&point_indices(a))),
     ]);
     // An airfoil cut at its corners says what each junction is; one cut
@@ -72,8 +72,8 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
             fields.push(("split_at_corners".into(), Json::Bool(true)));
             fields.push(("layout_sections".into(), int(a.split.sections)));
             fields.push(("section_points".into(), int(0)));
-            fields.push(("corner_junctions".into(), Json::Array(a.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
-            fields.push(("layout_junctions".into(), Json::Array(a.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
+            fields.push(("corner_junctions".into(), Json::Array(a.cut.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
+            fields.push(("layout_junctions".into(), Json::Array(a.cut.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
         }
     }
     json

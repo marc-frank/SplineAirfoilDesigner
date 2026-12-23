@@ -26,7 +26,7 @@ use bspline_varpro::KnotPlacement;
 
 use crate::formatting::one_line;
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
-use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Place, Seam, Split, Ties};
+use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Cut, Outline, Place, Seam, Split, Ties};
 use crate::models::{
     placement_from_value, FitResult, IterationRecord, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
     ToleranceMetric,
@@ -162,11 +162,11 @@ impl ProjectFile {
     /// ([`Ties::First`]).
     fn seams_of(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> Option<Vec<Seam>> {
         let kept = self.airfoil(airfoil)?;
-        let as_kept = kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.seams.len() == junctions;
+        let as_kept = kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.cut.seams.len() == junctions;
         if as_kept {
-            return Some(kept.seams.clone());
+            return Some(kept.cut.seams.clone());
         }
-        let (_, _, seams) = cut_into_sections_by(&kept.coordinates, config.split(), Ties::First, None).ok()?;
+        let (_, _, seams) = cut_into_sections_by(&kept.outline.coordinates, config.split(), Ties::First, None).ok()?;
         (seams.len() == junctions).then_some(seams)
     }
 
@@ -193,7 +193,7 @@ impl ProjectFile {
     /// it is.
     pub fn add_airfoil(&mut self, airfoil: AirfoilData) -> String {
         let same = |a: &AirfoilData| {
-            a.coordinates == airfoil.coordinates && a.name == airfoil.name && a.filename == airfoil.filename && a.precision == airfoil.precision
+            a.outline.coordinates == airfoil.outline.coordinates && a.outline.name == airfoil.outline.name && a.outline.filename == airfoil.outline.filename && a.outline.precision == airfoil.outline.precision
         };
         if let Some(kept) = self.airfoils.iter().find(|a| same(&a.data)) {
             return kept.id.clone();
@@ -604,16 +604,13 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
         let seams = (0..junctions.len()).map(|k| Seam { corner: false, layout: Some(k) }).collect();
         (seams, Split::from(junctions.len() + 1))
     };
-    Ok(AirfoilData {
-        sections,
+    let outline = Outline {
         coordinates,
-        junctions,
-        seams,
-        split,
         filename: one_line(part.text_or("filename", "")?),
         name: one_line(part.text_or("name", "")?),
         precision: part.float_or("precision", 6.0)? as i32,
-    })
+    };
+    Ok(AirfoilData { outline, cut: Cut { junctions, seams }, sections, split })
 }
 
 pub(super) fn decode_spline_config(json: &Json, place: &str) -> Result<SplineConfig> {
@@ -1719,7 +1716,7 @@ mod tests {
         let second = p.add_airfoil(other.clone());
         assert_ne!(first, second);
         // The same airfoil again, however it is split, is the one it holds.
-        assert_eq!(p.add_airfoil(other.resplit(Split::from(1)).unwrap()), second);
+        assert_eq!(p.add_airfoil(other.outline.cut(Split::from(1)).unwrap()), second);
         assert_eq!(p.airfoils.len(), 2);
         assert_eq!(p.airfoil(&second).unwrap().num_sections(), 2);
         let mut run = p.runs[0].clone();
@@ -1731,7 +1728,7 @@ mod tests {
         let loaded = parse_project(&project_text(&p)).unwrap().project;
         assert_eq!(loaded, p);
         assert_eq!(loaded.airfoil_runs(&second).map(|r| r.number).collect::<Vec<_>>(), vec![2]);
-        assert_eq!(loaded.airfoil(&first).unwrap().name, "NACA 0012");
+        assert_eq!(loaded.airfoil(&first).unwrap().outline.name, "NACA 0012");
         // A run names an airfoil of the project; ids are the airfoils' own.
         let text = |change: &dyn Fn(&mut serde_json::Value)| {
             let mut json: serde_json::Value = serde_json::from_str(&project_text(&p)).unwrap();
@@ -1762,7 +1759,7 @@ mod tests {
         // An airfoil cut at a corner behind its nose, as projects of before
         // keep theirs: it stays as it is kept.
         let cut = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), Split::at_corners(4), 7, "saratov", "Saratov");
-        assert_eq!(cut.seams[2], Seam { corner: true, layout: Some(2) });
+        assert_eq!(cut.cut.seams[2], Seam { corner: true, layout: Some(2) });
         let mut p = project();
         p.airfoils[0].data = cut.clone();
         p.runs[0].spline_config = config.clone();
@@ -1773,7 +1770,7 @@ mod tests {
         // Cut by the count alone, with settings that leave corners alone:
         // the junction indices and no other keys.
         let plain = SplineConfig { split_at_corners: false, ..config.clone() };
-        p.airfoils[0].data = cut.resplit(plain.split()).unwrap();
+        p.airfoils[0].data = cut.outline.cut(plain.split()).unwrap();
         p.runs[0].spline_config = plain.clone();
         let text = project_text(&p);
         assert!(!text.contains("corner") && !text.contains("layout"), "{text}");
