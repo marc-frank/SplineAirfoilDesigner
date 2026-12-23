@@ -13,7 +13,7 @@ use std::ops::Range;
 use nalgebra::DMatrix;
 
 use crate::basis::{clamped_knots, interior_knots};
-use crate::chain::{groups, shared_junctions};
+use crate::chain::{groups, section_points};
 use crate::Vec2;
 
 /// `η` beyond which the gap is held constant (its derivative is zero there).
@@ -183,21 +183,19 @@ pub struct Blocks {
 
 impl Blocks {
     pub fn new(sections: &[Vec<Vec2>]) -> Self {
-        let shared = shared_junctions(sections);
-        let last = sections.len() - 1;
-        let (mut first, mut offset) = (0, 0);
+        let held = section_points(sections);
+        let num_points = held.last().map_or(0, |points| points.end);
+        let mut offset = 0;
         let mut blocks = Vec::with_capacity(sections.len());
-        for (s, section) in sections.iter().enumerate() {
-            let on_start = s == 0 || shared[s - 1];
-            let on_end = s == last || shared[s];
-            let points = first..first + section.len();
-            let inner = points.start + usize::from(on_start)..(points.end - usize::from(on_end)).max(points.start + usize::from(on_start));
-            let block = Block { points: points.clone(), inner, offset };
+        for (s, points) in held.iter().enumerate() {
+            // On an end of the chain, or in the next section too.
+            let on_start = s == 0 || held[s - 1].end > points.start;
+            let on_end = held.get(s + 1).is_none_or(|next| next.start < points.end);
+            let first = points.start + usize::from(on_start);
+            let block = Block { points: points.clone(), inner: first..(points.end - usize::from(on_end)).max(first), offset };
             offset += block.num_eta();
-            first = points.end - usize::from(s < last && shared[s]);
             blocks.push(block);
         }
-        let num_points = blocks.last().map_or(0, |b| b.points.end);
         Blocks { blocks, num_points }
     }
 

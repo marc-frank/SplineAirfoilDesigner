@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use bspline_varpro::chain::largest_extent;
 use bspline_varpro::curve::cross;
 use bspline_varpro::numfmt::{fixed, shortest};
 use bspline_varpro::open_uniform_sections;
@@ -592,8 +593,7 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     }
     // The points kept, as indices into `coords`.
     let mut keep: Vec<usize> = (0..coords.len()).filter(|&i| !far[i]).collect();
-    let (lo, hi) = keep.iter().fold((Vec2::repeat(f64::INFINITY), Vec2::repeat(f64::NEG_INFINITY)), |(l, h), &i| (l.inf(&coords[i]), h.sup(&coords[i])));
-    let size = (hi - lo).max();
+    let size = largest_extent(keep.iter().map(|&i| &coords[i]));
     if !(size > 0.0) {
         return (keep.iter().map(|&i| coords[i]).collect(), report);
     }
