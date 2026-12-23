@@ -155,7 +155,7 @@ window-place-lower = x { $x }, lower side
 window-field-goal = goal
 window-field-target = target
 window-field-max-deviation = max deviation
-window-field-rms-deviation = rms deviation
+window-field-rms-deviation = RMS deviation
 window-field-degree = degree
 window-field-start-count = start count
 window-field-control-points = control points
@@ -200,7 +200,7 @@ window-tick-search = Search { $search } used { $value }
 # What a closed section's head says.
 window-head-tolerance = Tolerance { $tolerance }
 window-head-tolerance-max = Tolerance { $tolerance }, max deviation
-window-head-tolerance-rms = Tolerance { $tolerance }, rms deviation
+window-head-tolerance-rms = Tolerance { $tolerance }, RMS deviation
 window-head-degree = Degree { $degree }
 window-head-count = { $count } control points
 window-head-count-from = from { $count } control points
@@ -256,7 +256,7 @@ window-fit-words-joined = { $count } control points, degree { $degree }, { $cont
 window-doing-fit = Fitting { $what }.
 window-doing-search = Tolerance search: fit { $fit }, from { $counts } control points.
 window-doing-search-last-max = Tolerance search: fit { $fit }; the last fitted { $counts } control points with a max deviation of { $error }.
-window-doing-search-last-rms = Tolerance search: fit { $fit }; the last fitted { $counts } control points with a rms deviation of { $error }.
+window-doing-search-last-rms = Tolerance search: fit { $fit }; the last fitted { $counts } control points with an RMS deviation of { $error }.
 window-doing-sweep = Fitting the { $n }{ $nth ->
         [one] st
         [two] nd
