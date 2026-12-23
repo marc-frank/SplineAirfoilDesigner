@@ -1127,8 +1127,15 @@ impl<'a> Button<'a> {
 }
 
 /// A button's width: its label, 12 each side, and at least 72.
-fn button_width(ui: &Ui, label: &str) -> f32 {
-    widgets::push_button_width(ui, label).max(size::DIALOG_BUTTON_MIN)
+fn button_width(ctx: &egui::Context, label: &str) -> f32 {
+    widgets::push_button_width(ctx, label).max(size::DIALOG_BUTTON_MIN)
+}
+
+/// A question's width: `size::DIALOG_CONFIRM`, or what its row of buttons
+/// needs where that is more.
+fn question_width<'a>(ctx: &egui::Context, labels: impl IntoIterator<Item = &'a str>) -> f32 {
+    let row = labels.into_iter().map(|l| button_width(ctx, l) + size::DIALOG_BUTTON_GAP).sum::<f32>() - size::DIALOG_BUTTON_GAP;
+    (row + 2.0 * size::INSET).ceil().max(size::DIALOG_CONFIRM)
 }
 
 /// Paints a dialog button (Logbook sections 7.7 and 8.1): no fill and a
@@ -1554,16 +1561,16 @@ impl App {
             Dialog::Cad(choice, chord) => self.cad_dialog(ctx, &p, choice, *chord),
             Dialog::LoadMany(many) => self.load_many_dialog(ctx, &p, many),
             Dialog::Confirm(c) => {
-                let answer = open_dialog(ctx, &p, Spec::modal(&c.title, size::DIALOG_CONFIRM).focus_later(), |ui| {
+                let replies: Vec<&Reply> = std::iter::once(&c.accept).chain(&c.other).collect();
+                let cancel = i18n::s("dialogs-cancel");
+                let wide = question_width(ctx, replies.iter().map(|r| r.label.as_str()).chain([cancel])) > size::DIALOG_CONFIRM;
+                let mut row: Vec<Button> =
+                    replies.iter().map(|&r| Button::new(r.noun.as_deref().filter(|_| wide).unwrap_or(&r.label)).destructive(r.destructive)).collect();
+                row.push(Button::new(cancel));
+                let width = question_width(ctx, row.iter().map(|b| b.label));
+                let answer = open_dialog(ctx, &p, Spec::modal(&c.title, width).focus_later(), |ui| {
                     sentence(ui, &p, &c.message);
                     group_gap(ui);
-                    let replies: Vec<&Reply> = std::iter::once(&c.accept).chain(&c.other).collect();
-                    let cancel = i18n::s("dialogs-cancel");
-                    let labels = replies.iter().map(|r| r.label.as_str()).chain([cancel]);
-                    let wide = labels.map(|l| button_width(ui, l)).sum::<f32>() + size::DIALOG_BUTTON_GAP * replies.len() as f32 > ui.available_width();
-                    let mut row: Vec<Button> =
-                        replies.iter().map(|&r| Button::new(r.noun.as_deref().filter(|_| wide).unwrap_or(&r.label)).destructive(r.destructive)).collect();
-                    row.push(Button::new(cancel));
                     let default = match c.default {
                         Choice::Accept => 0,
                         Choice::Other if c.other.is_some() => 1,
@@ -1591,12 +1598,13 @@ impl App {
             Dialog::CancelJob => {
                 // Asked while the job runs: its end answers it.
                 let Some((title, message)) = self.running.as_ref().and_then(|r| r.cancel_question()) else { return };
-                let answer = open_dialog(ctx, &p, Spec::modal(title, size::DIALOG_CONFIRM).focus_later(), |ui| {
+                let keep = i18n::s("dialogs-keep-fitting");
+                let answer = open_dialog(ctx, &p, Spec::modal(title, question_width(ctx, [title, keep])).focus_later(), |ui| {
                     sentence(ui, &p, &message);
                     group_gap(ui);
                     // Keep fitting is the default, and Esc's: a second Esc
                     // does not end the job.
-                    buttons(ui, &p, &[Button::new(title), Button::new(i18n::s("dialogs-keep-fitting"))], Some(1), Some(title))
+                    buttons(ui, &p, &[Button::new(title), Button::new(keep)], Some(1), Some(title))
                 });
                 match answer {
                     Answer::Open | Answer::Other => true,

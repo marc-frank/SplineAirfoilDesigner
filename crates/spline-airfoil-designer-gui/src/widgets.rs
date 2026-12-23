@@ -350,8 +350,8 @@ pub fn paint_disabled_button(ui: &Ui, p: &Palette, response: &Response, text: &s
 }
 
 /// A button's width: its text and the padding beside it.
-pub fn push_button_width(ui: &Ui, text: &str) -> f32 {
-    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::BUTTON_PADDING
+pub fn push_button_width(ctx: &egui::Context, text: &str) -> f32 {
+    crate::fonts::layout_width(ctx, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::BUTTON_PADDING
 }
 
 /// A secondary button `width` wide with its text at the left and its key

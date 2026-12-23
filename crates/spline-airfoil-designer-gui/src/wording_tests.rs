@@ -173,6 +173,88 @@ fn the_runs_compared_are_the_nearest_the_run_the_text_names() {
     assert!(line.ends_with(", the first 3 of 6 in the log"), "{line}");
 }
 
+/// Every question holds its row of buttons in its window, in English and German, however
+/// many files, runs and airfoils it counts. Review finding 605.
+#[test]
+fn every_question_is_as_wide_as_its_buttons() {
+    fn fits(h: &mut Harness<'static, App>, what: &str) {
+        assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_) | Dialog::CancelJob)), "{what}: no question, {}", h.state().status);
+        h.run_steps(5);
+        shot(h, &format!("question_{}", what.replace([' ', ','], "_")));
+        dialogs_in_own_windows(h);
+        h.run_steps(5);
+        let (width, buttons) = own_window_buttons();
+        assert!(buttons.len() >= 2, "{what}: {buttons:?}");
+        let inset = crate::theme::size::INSET;
+        for (label, at) in &buttons {
+            assert!(at.min >= inset - 0.5 && at.max <= width - inset + 0.5, "{what}: {label} at {at:?} in a window {width} wide");
+        }
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+        h.ctx.set_embed_viewports(true);
+        h.run_steps(1);
+    }
+    own_windows_as_asked();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, ids) = three_airfoils();
+    // 1,303 runs and 133 airfoils: copies of those there are.
+    {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let (run, airfoil) = (file.runs[0].clone(), file.airfoils[2].clone());
+        let next = file.runs.iter().map(|r| r.number).max().unwrap() + 1;
+        for k in 0..1_300 {
+            let mut copy = (*run).clone();
+            copy.number = next + k;
+            file.runs.push(std::sync::Arc::new(copy));
+        }
+        for k in 0..130 {
+            let mut copy = (*airfoil).clone();
+            copy.key = spline_airfoil_designer::project::AirfoilKey(1000 + k);
+            file.airfoils.push(std::sync::Arc::new(copy));
+        }
+        h.state_mut().projects.changed();
+    }
+    h.run_steps(3);
+    for (language, name) in [(Language::English, "en"), (Language::German, "de")] {
+        h.state_mut().set_language(language);
+        h.run_steps(2);
+        let airfoils: Vec<Row> = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
+        for (what, rows) in [("one airfoil", vec![Row::Airfoil(ids[0])]), ("an airfoil without runs", vec![Row::Airfoil(ids[2])]), ("all airfoils", airfoils)] {
+            select(&mut h, rows);
+            h.state_mut().confirm_delete_runs();
+            fits(&mut h, &format!("{name} delete {what}"));
+        }
+        h.state_mut().toggle_airfoil(ids[0], true);
+        h.state_mut().switch_airfoil(ids[0]);
+        h.state_mut().confirm_remove_airfoil();
+        fits(&mut h, &format!("{name} remove airfoil"));
+        h.state_mut().confirm_discard("", |_| {});
+        fits(&mut h, &format!("{name} unsaved changes"));
+        // Some, and all, of several spline files are there already.
+        for (total, there) in [(3, 1), (3, 2), (3, 3), (1_300, 1_200)] {
+            h.state_mut().projects.selected = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
+            let mut plan = h.state_mut().spline_plan();
+            assert!(plan.files.len() >= total);
+            plan.files.truncate(total);
+            let folder = crate::actions::SplineFolder { shown: dir.path().display().to_string(), path: dir.path().to_path_buf() };
+            h.state_mut().ask_and_save_splines(plan, folder, (0..total).map(|k| k < there).collect());
+            fits(&mut h, &format!("{name} {there} of {total} files"));
+        }
+    }
+    // The questions before a job of several fits is cancelled.
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    for (language, name) in [(Language::English, "en"), (Language::German, "de")] {
+        h.state_mut().set_language(language);
+        sweep_counts(&mut h, 30, 60);
+        h.state_mut().on_fit();
+        h.run_steps(1);
+        h.state_mut().dialog = Some(Dialog::CancelJob);
+        fits(&mut h, &format!("{name} cancel sweep"));
+        h.state_mut().cancel_now();
+        finish(&mut h);
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]
