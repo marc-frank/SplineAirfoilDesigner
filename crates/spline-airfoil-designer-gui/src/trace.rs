@@ -1851,7 +1851,8 @@ impl Trace {
         // nose at the leading edge), as near it as the part of its stretch
         // in view, left of Whole outline, holds the word; none where that
         // part is narrower than the word.
-        let names_y = axis.top() + size::TRACE_AXIS * 0.72;
+        // On the row's last line, clear of the tick labels.
+        let names_y = axis.bottom() - typeface::BASE_LINE / 2.0;
         let base = FontId::proportional(typeface::BASE);
         let mut clicked = None;
         let zoomed = self.zoomed();
