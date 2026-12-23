@@ -635,6 +635,13 @@ fn write_back(chosen: &mut [Chosen], active: &[usize], weights: &[f64], locked: 
     }
 }
 
+/// What a mix is made of, each airfoil with its weight as it is typed, to
+/// three decimals: "naca2412 0.600", "naca0012 0.400". In the title's
+/// tooltip, the list and the report.
+pub(crate) fn made_of<'a>(parts: impl IntoIterator<Item = (&'a str, f64)>) -> Vec<String> {
+    parts.into_iter().map(|(name, weight)| i18n::tf("mixing-composition-part", &[("name", name.into()), ("weight", number(weight, ".3f").into())])).collect()
+}
+
 /// Whether `name` is `base`, or `base` numbered ("... (2)").
 fn numbered_of(base: &str, name: &str) -> bool {
     if base.is_empty() || name == base {
@@ -1008,12 +1015,9 @@ impl App {
     }
 
     /// What the mix is made of, the airfoils mixed with their weights:
-    /// "naca2412 0.60", "naca0012 0.40".
+    /// "naca2412 0.600", "naca0012 0.400".
     pub fn mix_composition(&self) -> Vec<String> {
-        self.mix_weights()
-            .iter()
-            .map(|&(i, _, weight, _)| i18n::tf("mixing-composition-part", &[("name", self.mix.chosen[i].name.as_str().into()), ("weight", number(weight, ".2f").into())]))
-            .collect()
+        made_of(self.mix_weights().iter().map(|&(i, _, weight, _)| (self.mix.chosen[i].name.as_str(), weight)))
     }
 
     /// Why the mix cannot be exported: a fit running, no project, fewer

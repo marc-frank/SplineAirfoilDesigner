@@ -3151,7 +3151,7 @@ fn the_list_says_what_each_mix_is_and_measures() {
         let curves = spline_airfoil_designer::mixing::as_it_lies(&run);
         let shape = thickness_and_camber(&curves).unwrap();
         let weight = run.mix.as_ref().unwrap()[0].weight;
-        let made = format!("naca2412 {weight:.2}, naca0012 {:.2}", 1.0 - weight);
+        let made = format!("naca2412 {weight:.3}, naca0012 {:.3}", 1.0 - weight);
         for text in [made, percent(shape.max_thickness), percent(shape.max_thickness_x), percent(shape.max_camber), number(leading_edge_radius(&curves), ".4f")] {
             assert!(said.contains(&text), "{text}: {said:?}");
         }
@@ -3315,7 +3315,7 @@ fn the_list_pivots_to_a_column_a_mix() {
     let cells = egui::Rect::from_min_max(egui::pos2(table.left() + names, made.top()), egui::pos2(table.right(), made.bottom()));
     let parts = texts_in(&h, cells);
     let of_first: Vec<_> = parts.iter().filter(|t| (t.1.center().x - column(&h, 2).x).abs() < 40.0).collect();
-    assert_eq!(of_first.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["naca2412 0.20", "naca0012 0.80"]);
+    assert_eq!(of_first.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["naca2412 0.200", "naca0012 0.800"]);
     assert!((of_first[0].1.right() - of_first[1].1.right()).abs() < 1.0 && of_first[0].1.bottom() <= of_first[1].1.top() + 1.0, "{of_first:?}");
     // The keys go along the mixes, and open them.
     let at = column(&h, 2);
@@ -3416,7 +3416,7 @@ fn several_mixes_are_copied_and_deleted() {
     let text = h.output().platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).expect("copied");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "Number\tMix\tMax thickness\tThickness position\tMax camber\tCamber position\tLeading-edge radius\tAirfoils");
-    assert!(lines.len() == 3 && lines[1].starts_with(&format!("{third}\t")) && lines[2].ends_with("naca2412 0.20, naca0012 0.80"), "{lines:?}");
+    assert!(lines.len() == 3 && lines[1].starts_with(&format!("{third}\t")) && lines[2].ends_with("naca2412 0.200, naca0012 0.800"), "{lines:?}");
     assert_eq!(h.state().status, "Copied 2 mixes");
     // The row menu of one of them is for both.
     click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
@@ -5871,4 +5871,20 @@ fn a_new_mix_is_measured_before_the_filters_are_judged() {
     h.run_steps(3);
     let (again, _) = stored(&mut h);
     assert!(listed_mixes(&h).contains(&again) && !h.state().mix.grid.filters.is_set(), "cleared");
+}
+
+/// The weights a mix is made of are written as they are typed, with three
+/// decimals: in the list, the title's tooltip and the report (review
+/// finding 153).
+#[test]
+fn weights_are_written_as_typed() {
+    let (mut h, [_, _, third]) = three_mixes();
+    assert!(h.state_mut().set_mix_weight(0, 0.504));
+    h.run_steps(3);
+    let made = ["naca2412 0.504", "naca0012 0.496"];
+    assert_eq!(h.state().mix_composition(), made);
+    assert!(texts_in(&h, h.state().regions.log.unwrap()).iter().any(|t| t.0 == made.join(", ")), "the list");
+    h.state_mut().show_in_project(third);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains(&format!(": {}.", made.join(", "))).is_some(), "the report");
 }
