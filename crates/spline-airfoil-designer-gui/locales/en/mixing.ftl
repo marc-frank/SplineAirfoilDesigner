@@ -140,7 +140,7 @@ mixing-status-copied =
 mixing-filter-hint = Filter mixes: words, or a comparison such as >12 (max thickness in %)
 mixing-filter-tip =
     Filter mixes across all columns plus active column filters.
-    Every word must match. Text matches substrings (e.g., part of the name of an airfoil mixed).
+    Every word must match. Text matches substrings (such as part of the name of an airfoil mixed).
     Comparisons filter the max thickness in % (>12, <=9.5); =sharp matches an exact cell.
     Press Enter to apply and return to the table (Ctrl+F or / focuses the filter).
 mixing-invert-tip = Invert the filter: show the mixes it does not match
