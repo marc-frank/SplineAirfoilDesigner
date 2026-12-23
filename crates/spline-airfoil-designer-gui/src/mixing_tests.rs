@@ -5952,3 +5952,45 @@ fn the_title_says_that_the_mix_differs_from_its_run() {
 fn painted(h: &Harness<'static, App>, text: &str) -> bool {
     texts_in(h, h.state().sidebar_rect).iter().any(|t| t.0.split_whitespace().eq(text.split_whitespace()))
 }
+
+/// A drag of the chart held while the column is hidden, the mode switched or
+/// the project saved ends there, as its end would: a step of its own, stored
+/// in the project (review finding 155).
+#[test]
+fn a_drag_held_as_the_column_is_hidden_is_stored() {
+    for way in ["column", "mode", "save"] {
+        let mut h = three_mixed();
+        let (number, _) = stored(&mut h);
+        let start = h.state().projects.run(number).unwrap().clone();
+        let before = chosen_weights(&h);
+        let dir = tempfile::tempdir().unwrap();
+        h.state_mut().projects.path = Some(dir.path().join("mixed.splineairfoil"));
+        h.state_mut().projects.modified = false;
+        let at = hold_handle(&mut h, "naca4415");
+        assert!(h.state().has_unsaved(), "a drag held counts");
+        let held = chosen_weights(&h);
+        assert_ne!(held, before);
+        match way {
+            "column" => key(&mut h, egui::Key::B, egui::Modifiers::COMMAND),
+            "mode" => key(&mut h, egui::Key::Num1, egui::Modifiers::COMMAND),
+            _ => key(&mut h, egui::Key::S, egui::Modifiers::COMMAND),
+        }
+        h.run_steps(2);
+        assert!(!h.state().mix.dragging, "{way}");
+        h.input_mut().events.push(pointer(at, false));
+        h.run_steps(2);
+        assert_eq!(h.state().projects.modified, way != "save", "{way}");
+        if !h.state().sidebar_visible {
+            key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
+        }
+        h.state_mut().set_mode(Mode::Mixing);
+        h.run_steps(3);
+        assert_eq!(chosen_weights(&h), held, "{way}");
+        assert_eq!(stored(&mut h).0, number);
+        let stored_weights: Vec<f64> = h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().map(|s| s.weight).collect();
+        assert_eq!(stored_weights, held, "{way}");
+        undo_key(&mut h, true);
+        assert_eq!(h.state().projects.run(number), Some(&start), "{way}: only the drag is taken back");
+        assert_eq!(h.state().mix.chosen.len(), 3);
+    }
+}

@@ -871,8 +871,12 @@ impl App {
         self.store.set_bool("panels/trace_folded", folded);
     }
 
-    /// Shows or hides the sidebar; kept between sessions.
+    /// Shows or hides the sidebar; kept between sessions. Hidden, the mix
+    /// column settles first what is pending in it ([`Self::settle_mix`]).
     pub fn set_sidebar_visible(&mut self, visible: bool) {
+        if !visible {
+            self.settle_mix();
+        }
         self.sidebar_visible = visible;
         if !visible {
             self.sidebar_rect = egui::Rect::NOTHING;
