@@ -790,6 +790,22 @@ fn a_columns_name_in_a_german_sentence_is_quoted() {
     assert_eq!(crate::sidebar::differences(&now, &then)[0].used, "maximale Abweichung");
 }
 
+/// The example of the filter of the mixes is one the filter reads as a
+/// comparison, in both languages. Review finding 572.
+#[test]
+fn the_mixes_filter_reads_its_own_example() {
+    let mut h = crate::mixing_tests::three_mixed();
+    for (language, hint) in [(Language::English, "Filter mixes: "), (Language::German, "Mischungen filtern: ")] {
+        h.state_mut().set_language(language);
+        h.run_steps(4);
+        let field = texts_in(&h, h.ctx.content_rect()).into_iter().find(|(t, _)| t.starts_with(hint)).expect("the filter's field").1;
+        let tip = tooltips_at(&mut h, field.center()).join("\n");
+        let example = tip.split("(>12, ").nth(1).and_then(|rest| rest.split(')').next()).unwrap_or_else(|| panic!("no example: {tip}"));
+        let read = crate::runs::parse_filter(example);
+        assert!(matches!(read[..], [crate::runs::Term::Numeric { value, .. }] if value == 9.5), "{example} read as {read:?}");
+    }
+}
+
 /// A status of one sentence has no full stop, in both languages, and takes
 /// one where more follows. Review finding 578.
 #[test]
