@@ -26,8 +26,7 @@ pub struct ReportPanel {
     pub key: u64,
     pub report: Report,
     /// The shape for its chart, measured when the chart is first drawn
-    /// (`None` until then): the report keeps its maxima alone, and
-    /// measuring it is the slow part of a report.
+    /// (`None` until then), as the report keeps its maxima alone.
     pub shape: Option<Option<Shape>>,
     pub view: View,
     /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
@@ -629,7 +628,7 @@ impl App {
             // screen. The project gets those measures from the
             // background measuring ([`crate::measuring`]).
             let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
-            lacks.then(|| report.complete(&airfoil.outline.coordinates, &curves, degree, true)).flatten().map(Some)
+            lacks.then(|| report.complete(&airfoil.outline.coordinates, &curves, degree)).flatten().map(Some)
         } else {
             // Against the tolerance the run was fitted to, as the background
             // measuring makes the report of a run that has none.

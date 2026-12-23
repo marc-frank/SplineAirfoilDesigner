@@ -911,7 +911,7 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
                     let outline = &airfoils[airfoils.binary_search_by_key(&run.airfoil, |a| a.key).unwrap()].outline;
                     let (curves, degree) = (run.result.curves(), run.result.degree);
                     if let Some(report) = &mut run.result.report {
-                        report.complete(&outline.coordinates, &curves, degree, true);
+                        report.complete(&outline.coordinates, &curves, degree);
                     }
                 }
                 *cpu.lock().unwrap() += started.elapsed();
