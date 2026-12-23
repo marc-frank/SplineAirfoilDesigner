@@ -324,3 +324,121 @@ fn search_counts(
     let fits = fits.into_iter().map(|f| f.fit).collect();
     Ok(ended_search(fits, chosen, met, end.stored(), relay.evaluations, began.elapsed().as_secs_f64()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::optimize::{SearchOutcome, Unmonitored};
+    use crate::Vec2;
+
+    const TOLERANCE: f64 = 1e-3;
+
+    /// A made-up fit of `count` control points.
+    fn made(count: usize, deviation: f64, run_back: f64) -> Fitted {
+        let raw = RawResult {
+            section_control_points: vec![vec![Vec2::zeros(); count]],
+            degree: 3,
+            section_knots: vec![vec![]],
+            error: deviation,
+            evaluations: 1,
+            success: true,
+            stopped: false,
+            message: String::new(),
+            seconds: None,
+            earlier: vec![],
+            search: None,
+        };
+        Fitted { fit: SearchFit { raw, count, deviation, max_deviation: deviation, run_back }, worst: 0.25, back_at: 0.75, stopped: false }
+    }
+
+    /// Stopped part way through the fit.
+    fn cut_short(mut fit: Fitted) -> Fitted {
+        fit.fit.raw.stopped = true;
+        Fitted { stopped: true, ..fit }
+    }
+
+    /// Finished, and answered with the stop when it was reported.
+    fn stopped_at_its_report(fit: Fitted) -> Fitted {
+        Fitted { stopped: true, ..fit }
+    }
+
+    /// The search from 10 control points over `low..=1000` whose fits
+    /// `fit` makes up: its result, how it ended, and the counts it tried.
+    fn searched(low: usize, fit: impl Fn(usize) -> Fitted) -> (RawResult, SearchOutcome, Vec<usize>) {
+        let mut relay = Relay { monitor: &mut Unmonitored, evaluations: 0 };
+        let mut tried = vec![];
+        let result = search_counts(low, 1000, 10, TOLERANCE, &mut relay, Instant::now(), |count, relay| {
+            relay.evaluations += 1;
+            tried.push(count);
+            Ok(fit(count))
+        })
+        .unwrap();
+        let outcome = result.search.clone().unwrap();
+        // The result is the fit the outcome tells of, and every fit the
+        // search counts is there.
+        assert_eq!(result.section_control_points[0].len(), outcome.count);
+        assert_eq!((result.earlier.len() + 1, outcome.evaluations), (outcome.fits, tried.len()));
+        (result, outcome, tried)
+    }
+
+    fn end(outcome: &SearchOutcome) -> SearchEnd {
+        SearchEnd::parse(&outcome.message).unwrap()
+    }
+
+    /// A search stopped in its first fit keeps that fit, which met nothing,
+    /// whatever its deviation when it was cut short; stopped at the fit's
+    /// report, the fit is finished and judged.
+    #[test]
+    fn a_search_stopped_in_its_first_fit_keeps_it() {
+        let (result, outcome, tried) = searched(4, |count| cut_short(made(count, 1e-9, 0.0)));
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (10, false, 1, SearchEnd::Stopped));
+        assert!(result.stopped && tried == [10]);
+        for (deviation, met) in [(1e-9, true), (1e-2, false)] {
+            let (result, outcome, tried) = searched(4, |count| stopped_at_its_report(made(count, deviation, 0.0)));
+            assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (10, met, 1, SearchEnd::Stopped));
+            assert!(!result.stopped && tried == [10]);
+        }
+    }
+
+    /// A search stopped while it lowers the count ends on the fewest
+    /// control points that met the tolerance; the fit it was cut short in
+    /// is dropped, one finished at the stop counts.
+    #[test]
+    fn a_search_stopped_on_its_way_down_ends_on_the_fewest_that_met() {
+        let within = |count| made(count, 1e-4, 0.0);
+        let (result, outcome, tried) = searched(4, |count| if count == 7 { cut_short(within(count)) } else { within(count) });
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (8, true, 3, SearchEnd::Stopped));
+        assert!(!result.stopped && tried == [10, 9, 8, 7]);
+        let (_, outcome, tried) = searched(4, |count| if count == 7 { stopped_at_its_report(within(count)) } else { within(count) });
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (7, true, 4, SearchEnd::Stopped));
+        assert_eq!(tried, [10, 9, 8, 7]);
+    }
+
+    /// A search stopped while it raises the count ends on the closest fit
+    /// it finished, or on the one that met the tolerance at the stop; the
+    /// fit it was cut short in is dropped.
+    #[test]
+    fn a_search_stopped_on_its_way_up_ends_on_the_closest() {
+        let fit = |count: usize| made(count, [5e-3, 3e-3, 4e-3, 1e-4][count - 10], 0.0);
+        let (result, outcome, tried) = searched(4, |count| if count == 13 { cut_short(fit(count)) } else { fit(count) });
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (11, false, 3, SearchEnd::Stopped));
+        assert!(!result.stopped && tried == [10, 11, 12, 13]);
+        let (_, outcome, tried) = searched(4, |count| if count == 13 { stopped_at_its_report(fit(count)) } else { fit(count) });
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (13, true, 4, SearchEnd::Stopped));
+        assert_eq!(tried, [10, 11, 12, 13]);
+    }
+
+    /// A search ends after 200 fits, those of its way down among them, on
+    /// the closest of them, and says by what and where that one misses.
+    #[test]
+    fn a_search_ends_after_200_fits() {
+        let used = |counts: &str, x: &str, back: Option<&str>| SearchEnd::FitsUsed { fits: 200, counts: counts.into(), x: x.into(), back: back.map(str::to_string) };
+        let (result, outcome, tried) = searched(4, |count| made(count, if count == 57 { 2e-3 } else { 5e-3 }, 0.0));
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used("57", "0.250", None)));
+        assert!(!result.stopped && tried == (10..=209).collect::<Vec<_>>());
+        // Within the tolerance, but every curve runs back on itself.
+        let (_, outcome, tried) = searched(8, |count| made(count, 1e-4, if count == 57 { 2e-3 } else { 5e-3 }));
+        assert_eq!((outcome.count, outcome.met, outcome.fits, end(&outcome)), (57, false, 200, used("57", "0.750", Some("2.00e-03"))));
+        assert_eq!(tried, [10, 9, 8].into_iter().chain(11..=207).collect::<Vec<_>>());
+    }
+}
