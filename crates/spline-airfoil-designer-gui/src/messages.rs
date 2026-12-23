@@ -313,12 +313,8 @@ impl App {
         });
         if let Some(button) = copy {
             let text = self.messages.text(self.messages.errors_only);
-            match crate::parent::copy_text(ctx, text) {
-                Ok(()) => {
-                    widgets::mark_copied(ctx, &button);
-                    self.set_status(crate::i18n::s("fitting-msg-copied"));
-                }
-                Err(e) => self.fail(crate::i18n::tf("fitting-msg-copy-failed", &[("reason", crate::i18n::clause(&e).into())])),
+            if self.copied(ctx, text, crate::i18n::s("fitting-msg-copied")) {
+                widgets::mark_copied(ctx, &button);
             }
         }
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

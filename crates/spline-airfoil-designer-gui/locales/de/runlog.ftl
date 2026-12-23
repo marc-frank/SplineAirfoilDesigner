@@ -189,8 +189,6 @@ runlog-copied-control-points = { $count ->
         [one] { $count } Kontrollpunkt kopiert
        *[other] { $count } Kontrollpunkte kopiert
     }
-runlog-copy-points-failed = Die Punkte konnten nicht kopiert werden: { $reason }
-runlog-copy-control-points-failed = Die Kontrollpunkte konnten nicht kopiert werden: { $reason }
 runlog-copied-values = { $count ->
         [one] { $count } Wert kopiert
        *[other] { $count } Werte kopiert

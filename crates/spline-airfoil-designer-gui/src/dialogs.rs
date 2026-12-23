@@ -1453,6 +1453,10 @@ fn open_address(ctx: &egui::Context, address: &str) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = ctx;
+        #[cfg(test)]
+        if crate::parent::REFUSED.get() {
+            return Err("Access denied.".into());
+        }
         if cfg!(test) {
             return Ok(());
         }
@@ -1616,13 +1620,12 @@ impl App {
                 }
             }
             Dialog::ReadReport(report) => {
-                let zoom_ms = self.zoom_ms;
                 // The first control takes the focus: the table's head, else
                 // Align to data (after the preview, which is no control).
                 let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
                 let spec = if report.has_mistakes() { spec } else { spec.focus_later() };
                 let answer = open_dialog(ctx, &p, spec, |ui| {
-                    read_report_content(ui, &p, report, zoom_ms, true);
+                    read_report_content(self, ui, &p, report, true);
                     group_gap(ui);
                     let cancel = Button::new(i18n::s("dialogs-cancel"));
                     let row: &[Button] = if report.has_mistakes() {
@@ -1656,7 +1659,7 @@ impl App {
             Dialog::About { licence } => {
                 let title = i18n::tf("dialogs-about-title", &[("app", spline_airfoil_designer::APP_NAME.into())]);
                 let answer = open_dialog(ctx, &p, Spec::modal(&title, size::DIALOG_WIDE).focus_later(), |ui| {
-                    about_content(ui, &p, licence);
+                    about_content(self, ui, &p, licence);
                     group_gap(ui);
                     buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), Some(&title))
                 });
@@ -1799,10 +1802,9 @@ impl App {
     /// Enter loads, also on a check box.
     fn load_many_dialog(&mut self, ctx: &egui::Context, p: &Palette, many: &mut LoadMany) -> bool {
         let none_read = i18n::s("dialogs-none-read");
-        let zoom_ms = self.zoom_ms;
         let (load, readable) = (many.load_label(), many.readable());
         let answer = open_dialog(ctx, p, Spec::modal(load_many_title(), size::DIALOG_LOAD_MANY).focus_later(), |ui| {
-            load_many_content(ui, p, many, zoom_ms);
+            load_many_content(self, ui, p, many);
             group_gap(ui);
             if readable == 0 {
                 reason(ui, p, Some(none_read));
@@ -2243,7 +2245,7 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
 /// About SplineAirfoilDesigner: the name, the version, the one line, the
 /// licence, the source, and the embedded fonts with their licence; a copy
 /// icon at the right of the version line copies it.
-fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
+fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
     // Inside the main window the title, "About SplineAirfoilDesigner", is
     // the first line and names it; in a window of its own the name is.
     if !ui.ctx().embed_viewports() {
@@ -2259,7 +2261,7 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     let tip = i18n::tf("dialogs-copy-version", &[("text", text.as_str().into())]);
     let copied = widgets::on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
     widgets::answers_enter(ui, &copied);
-    if copied.clicked() && crate::parent::copy_text(ui.ctx(), text).is_ok() {
+    if copied.clicked() && app.copied(ui.ctx(), text, i18n::s("dialogs-copied-version")) {
         widgets::mark_copied(ui.ctx(), &copied);
     }
     group_gap(ui);
@@ -2268,7 +2270,10 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     row(ui, p, i18n::s("dialogs-licence"), |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
     row(ui, p, i18n::s("dialogs-source"), |ui| {
         if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
-            let _ = open_address(ui.ctx(), SOURCE);
+            if let Err(why) = open_address(ui.ctx(), SOURCE) {
+                let args = [("reason", i18n::clause(&why).into()), ("address", SOURCE.into())];
+                app.fail(i18n::tf("dialogs-page-failed", &args));
+            }
         }
     });
     row(ui, p, i18n::s("dialogs-fonts"), |ui| ui.label(RichText::new(i18n::s("dialogs-fonts-b612")).color(p.ink)));
@@ -2292,7 +2297,7 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
 /// focus as the window opens where the file has no mistakes; and the note
 /// on its chord. Clicking a row zooms the preview to it; clicking it again
 /// shows the whole airfoil.
-fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, alone: bool) {
+fn read_report_content(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut ReadReport, alone: bool) {
     report.place();
     // The note under the preview (two lines), the box and the note on the
     // chord (with several files the box last, before it the line on all the
@@ -2302,7 +2307,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE + apart;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
     if report.has_mistakes() {
-        mistakes_table(ui, p, report, after, size::PREVIEW_MIN);
+        mistakes_table(app, ui, p, report, after, size::PREVIEW_MIN);
         // A correction checked or not moves what loads.
         report.place();
     } else {
@@ -2346,7 +2351,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(size::PREVIEW_MIN, size::PREVIEW_MAX);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
+    crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, app.zoom_ms, |c| {
         use crate::plots::Marker;
         // Drawing order: the outline that is loaded, the data, then the
         // marks: a cross on a point left out, a ring on a mistake left in.
@@ -2413,7 +2418,7 @@ fn chord_words(points: &[Vec2]) -> String {
 /// load window shows one file (what was read, its mistakes, its preview,
 /// its chord), or why it could not be read. Under both, how many files have
 /// mistakes and how many were not read, and the box that aligns every file.
-fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u64) {
+fn load_many_content(app: &mut App, ui: &mut Ui, p: &Palette, many: &mut LoadMany) {
     // The list keeps 6 rows under its head at least.
     let least = size::CONTROL_HEIGHT + 6.0 * size::ROW_HEIGHT;
     let height = many.column.max(least);
@@ -2435,7 +2440,7 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
                             report.place();
                         }
                         // Each file its own table and preview.
-                        ui.push_id(("load_many", selected), |ui| read_report_content(ui, p, report, motion_ms, false));
+                        ui.push_id(("load_many", selected), |ui| read_report_content(app, ui, p, report, false));
                     }
                     Some(Err(unread)) => {
                         let reason = unread.reason.trim_end().trim_end_matches('.');
@@ -2526,7 +2531,7 @@ fn with_lines_left_out(text: String, skipped: &[usize]) -> String {
 
 /// The mistakes part of the load window: the sentence and the table, as
 /// many rows as leave the preview its least (3 at least, 6 at most).
-fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32, preview_min: f32) {
+fn mistakes_table(app: &mut App, ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32, preview_min: f32) {
     const ROW: f32 = size::ROW_HEIGHT;
     const MAX_ROWS: usize = 6;
     const FEWEST_ROWS: usize = 3;
@@ -2574,7 +2579,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     // rows of the run log's tables.
     if let Some(row) = report.selected.and_then(|i| rows.get(i)) {
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
-            ui.ctx().copy_text(tab_row(row));
+            app.copied(ui.ctx(), tab_row(row), i18n::s("dialogs-copied-mistake"));
         }
     }
     group_gap(ui);

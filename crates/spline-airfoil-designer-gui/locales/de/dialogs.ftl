@@ -227,6 +227,11 @@ dialogs-version-browser-copy = { $app } { $version }, im Browser
 dialogs-version-desktop = Version { $version }, { $system }, { $bits }-Bit
 dialogs-version-desktop-copy = { $app } { $version }, { $system }, { $bits }-Bit
 dialogs-copy-version = Version kopieren: { $text }
+dialogs-copied-version = Version kopiert
+# Die Zeile der Fehlertabelle einer Datei, die Strg+C kopiert hat.
+dialogs-copied-mistake = Zeile der Fehlertabelle kopiert
+# Der Link im Info-Fenster öffnete sich nicht; $address ist seine Adresse.
+dialogs-page-failed = Die Seite ließ sich nicht öffnen: { $reason }. Die Adresse lautet { $address }.
 dialogs-licence = Lizenz
 dialogs-source = Quellcode
 dialogs-fonts = Schriftarten

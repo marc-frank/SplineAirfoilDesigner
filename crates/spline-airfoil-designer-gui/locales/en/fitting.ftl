@@ -12,7 +12,6 @@ fitting-msg-error = error
 fitting-msg-messages = Messages
 fitting-msg-errors-only = Errors only
 fitting-msg-copied = Copied the messages
-fitting-msg-copy-failed = Could not copy the messages: { $reason }
 
 ## Fits, sweeps and the fits of several airfoils (fitting.rs)
 

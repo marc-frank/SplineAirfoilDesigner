@@ -1851,19 +1851,8 @@ impl App {
 
     /// Copies the table of points as text. True when it is copied.
     pub(crate) fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
-        let data = table.noun == POINTS;
-        match crate::parent::copy_text(ctx, table.text()) {
-            Ok(()) => {
-                let id = if data { "runlog-copied-points" } else { "runlog-copied-control-points" };
-                self.set_status(i18n::tf(id, &[("count", table.len().into())]));
-            }
-            Err(e) => {
-                let id = if data { "runlog-copy-points-failed" } else { "runlog-copy-control-points-failed" };
-                self.fail(i18n::tf(id, &[("reason", i18n::clause(&e).into())]));
-                return false;
-            }
-        }
-        true
+        let id = if table.noun == POINTS { "runlog-copied-points" } else { "runlog-copied-control-points" };
+        self.copied(ctx, table.text(), i18n::tf(id, &[("count", table.len().into())]))
     }
 
     /// The report's Points tab: the choice of the data or the control
@@ -1933,9 +1922,7 @@ impl App {
                 let table = self.point_table(self.point_kind + 1);
                 let Some(selection) = self.explorer.point_selection else { return };
                 let (text, count) = table.selected_text(selection);
-                if self.copy(ui.ctx(), text) {
-                    self.set_status(i18n::tf("runlog-copied-values", &[("count", count.into())]));
-                }
+                self.copied(ui.ctx(), text, i18n::tf("runlog-copied-values", &[("count", count.into())]));
             }
         }
     }

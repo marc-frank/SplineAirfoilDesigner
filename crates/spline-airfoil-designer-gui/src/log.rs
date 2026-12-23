@@ -1732,12 +1732,8 @@ impl App {
     /// Copies `rows` as [`Self::copy_selected_runs`] copies the selected.
     fn copy_rows(&mut self, ctx: &egui::Context, table: &Table, rows: &BTreeSet<Row>) -> bool {
         let Some((text, copied)) = self.explorer.grid.text_of(table, rows) else { return false };
-        if !self.copy(ctx, text) {
-            return false;
-        }
         // Said as the rows copied are: "Copied 3 airfoils".
-        self.set_status(i18n::tf("runlog-copied-rows", &[("rows", rows_words(&copied).into())]));
-        true
+        self.copied(ctx, text, i18n::tf("runlog-copied-rows", &[("rows", rows_words(&copied).into())]))
     }
 
     /// The row menu, opened by a right-click on a row (`at` finds the row

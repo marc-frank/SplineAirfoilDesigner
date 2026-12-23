@@ -238,6 +238,11 @@ dialogs-version-browser-copy = { $app } { $version }, in the browser
 dialogs-version-desktop = Version { $version }, { $system }, { $bits }-bit
 dialogs-version-desktop-copy = { $app } { $version }, { $system }, { $bits }-bit
 dialogs-copy-version = Copy the version: { $text }
+dialogs-copied-version = Copied the version
+# The row of the table of a file's mistakes that Ctrl+C copied.
+dialogs-copied-mistake = Copied the mistake
+# About's link did not open; $address is its address.
+dialogs-page-failed = The page did not open: { $reason }. Its address is { $address }.
 dialogs-licence = Licence
 dialogs-source = Source
 dialogs-fonts = Fonts
