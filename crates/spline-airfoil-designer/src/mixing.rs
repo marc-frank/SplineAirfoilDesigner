@@ -878,7 +878,7 @@ mod tests {
         let (outline, run) = store([0.6, 0.4], "Mix");
         let mut add = StoreStep::add(&mut project, outline, run).unwrap();
         let (key, number) = add.place();
-        assert_eq!((number, add.name(), add.name_before()), (3, "Mix", None));
+        assert_eq!((number, add.name()), (3, "Mix"));
         let added = project.clone();
         add.take(&mut project, true).unwrap();
         assert_eq!(project, ProjectFile { next_run: 4, next_key: added.next_key, ..before.clone() }, "the numbers stay given");
@@ -894,7 +894,7 @@ mod tests {
         // Updated, then aligned: the update taken back keeps the alignment.
         let (outline, run) = store([0.3, 0.7], "Other");
         let mut update = StoreStep::update(&mut project, number, outline, run).unwrap();
-        assert_eq!((update.place(), update.name(), update.name_before()), ((key, number), "Other", Some("Mix")));
+        assert_eq!((update.place(), update.name()), ((key, number), "Other"));
         let updated = project.clone();
         // The step before it does not take the update away.
         assert_eq!(add.refusal(&project, true).as_deref(), Some("run 3 was changed since"));

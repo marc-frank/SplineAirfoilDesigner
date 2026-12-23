@@ -1793,12 +1793,7 @@ impl ProjectReader {
         false
     }
 
-    /// Reads the whole text and makes the project of it.
-    pub fn read(self) -> Result<LoadedProject> {
-        self.finish()
-    }
-
-    /// The project of the text. Errors name the place that is wrong.
+    /// Reads what is left of the text and makes the project of it. Errors name the place that is wrong.
     pub fn finish(mut self) -> Result<LoadedProject> {
         while self.advance() {}
         if let Some(e) = self.failed.take() {
@@ -2267,12 +2262,6 @@ impl Sink for Vec<u8> {
     fn write(&mut self, bytes: &[u8]) -> Result<()> {
         self.extend_from_slice(bytes);
         Ok(())
-    }
-}
-
-impl<S: Sink + ?Sized> Sink for Box<S> {
-    fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        (**self).write(bytes)
     }
 }
 
