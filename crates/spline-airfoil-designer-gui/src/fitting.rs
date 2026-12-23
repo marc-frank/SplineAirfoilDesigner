@@ -312,7 +312,6 @@ fn placed_curves(mut curves: Vec<BSpline>, chord: Option<&Chord>) -> Vec<BSpline
     curves
 }
 
-/// Curves of a live preview.
 /// The curves of a step of a running fit. A step whose control points and
 /// knots are not those of curves of its degree has none: nothing is drawn
 /// of it, where evaluating such a curve would end the app.
