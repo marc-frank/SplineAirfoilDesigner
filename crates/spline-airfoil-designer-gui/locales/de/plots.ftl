@@ -317,7 +317,7 @@ plots-adjust-mix-tip = Diese Mischung mit ihren Profilen, Gewichten und Sperren 
 # Die Angaben der Gruppen und ihre Zusammenfassungen.
 plots-fact-evaluations = Auswertungen
 plots-fact-rms-error = RMS-Fehler
-plots-fact-time = Rechenzeit
+plots-fact-time = Zeit
 plots-fact-max-deviation = Maximale Abweichung
 plots-fact-rms-deviation = RMS-Abweichung
 plots-fact-max-per-section = Maximum je Abschnitt

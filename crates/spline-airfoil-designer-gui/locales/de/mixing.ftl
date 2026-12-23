@@ -24,7 +24,7 @@ mixing-state =
     }
 mixing-state-empty = Keine Profile gewählt
 mixing-state-no-fits = Noch keine Anpassungen zum Mischen
-mixing-label-mix = Gemischtes Profil
+mixing-label-mix = Mischung
 mixing-label-weights = Gewichte
 # Eine Gruppe mischbarer Anpassungen in der Auswahl „Splinegruppe“.
 mixing-group =

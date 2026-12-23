@@ -61,7 +61,7 @@ fitting-cancel-airfoils-none = { $count ->
        *[other] Keines der { $count } Profile ist bisher angepasst.
     } Abbrechen beendet den Vorgang.
 
-# Ohne leere Varianten: jede endet mit der Rechenzeit.
+# Ohne leere Varianten: jede endet mit der Zeit.
 fitting-fitted = { $name } angepasst: { $counts } Kontrollpunkte{ $metric ->
         [rms] , RMS-Abweichung { $deviation }{ $check ->
             [within] , innerhalb von { $tolerance }, in { $duration }
