@@ -1513,6 +1513,26 @@ mod tests {
         assert_eq!((row.control.left(), row.control.width(), row.slot.right()), (112.0, 266.0, 408.0));
     }
 
+    /// In every language the settings column's least width is within its
+    /// usual range, and at 1366 the report column stands beside the profile.
+    #[test]
+    fn every_language_leaves_room_for_the_report_column() {
+        for locale in [crate::i18n::Locale::En, crate::i18n::Locale::De] {
+            let ctx = egui::Context::default();
+            crate::fonts::install(&ctx);
+            let mut least = 0.0;
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let grid = crate::i18n::with_locale(locale, || SettingsGrid::measure(ui.ctx()));
+                    least = grid.sidebar_min();
+                });
+                out.textures_delta.clear();
+            }
+            assert!(least <= size::SIDEBAR_MAX_WIDTH, "{locale:?}: {least}");
+            assert!(least + size::REPORT_NARROW + size::PROFILE_MIN_WIDTH <= 1366.0, "{locale:?}: {least}");
+        }
+    }
+
     /// A language whose labels and choices need more than the column's
     /// widest makes the column wider, never narrower than its least.
     #[test]
