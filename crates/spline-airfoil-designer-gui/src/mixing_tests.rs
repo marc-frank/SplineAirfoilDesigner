@@ -898,6 +898,35 @@ fn a_press_on_a_track_takes_the_number_typed_first() {
     assert!(w.iter().zip([0.5, 0.25, 0.25]).all(|(a, b)| (a - b).abs() < 1e-12), "the press moved nothing: {w:?}");
 }
 
+/// A tap whose press and release come in one frame takes the handle to
+/// where it is on the spoke's track, in one step of the history; with a
+/// number typed and not entered, that counts first (review finding 167).
+#[test]
+fn a_tap_within_a_frame_on_a_track_is_one_step() {
+    let mut h = three_mixed();
+    let centre = rect_of(&h, "Centre of the mix").center();
+    let handle = rect_of(&h, "Weight of naca0012 on the chart").center();
+    let track = centre + (handle - centre) * 1.5;
+    let tap = |h: &mut Harness<'static, App>, pos: egui::Pos2| {
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.input_mut().events.extend([egui::Event::PointerMoved(pos), button(true), button(false)]);
+        h.run_steps(4);
+    };
+    let before = chosen_weights(&h);
+    tap(&mut h, track);
+    let after = chosen_weights(&h);
+    assert!(after[1] > 0.45, "{after:?}");
+    assert!(h.get_by_label("Weight of naca0012 on the chart").is_focused());
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(chosen_weights(&h), before, "one step");
+    type_weight(&mut h, "naca2412", "0.5");
+    tap(&mut h, track);
+    let w = chosen_weights(&h);
+    assert!(w[1] > 0.45 && (w[0] / w[2] - 2.0).abs() < 1e-9, "the typed number counted first: {w:?}");
+    assert!(h.get_by_label("Weight of naca0012 on the chart").is_focused());
+}
+
 /// Equal weights clicked while a weight field has the keys makes them
 /// equal: after a click into the field, and after a number typed there and
 /// not entered, which is taken first (review findings 54, 55).
