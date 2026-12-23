@@ -5939,6 +5939,21 @@ fn a_low_page_scrolls_a_dialog_s_body_over_its_buttons() {
     assert!(chord(&h).bottom() <= shown[0].top(), "scrolled to: {:?}", chord(&h));
     assert_eq!(buttons(&h), shown, "the buttons stay");
     shot(&mut h, "low_mistakes_scrolled");
+    // Scrolled back up, Tab brings the box it goes to into view.
+    for _ in 0..8 {
+        h.input_mut().events.push(crate::test_support::wheel_event(egui::vec2(0.0, 3.0)));
+        h.run_steps(20);
+    }
+    let align = |h: &Harness<'static, App>| h.get_by_label("Normalize and align to data").rect();
+    assert!(align(&h).bottom() > shown[0].top(), "out of view: {:?}", align(&h));
+    let mut tabs = 0;
+    while !h.get_by_label("Normalize and align to data").is_focused() {
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        tabs += 1;
+        assert!(tabs < 12, "Tab goes to the box");
+    }
+    h.run_steps(40);
+    assert!(align(&h).bottom() <= shown[0].top(), "brought into view: {:?}", align(&h));
     h.get_by_label("Cancel").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());

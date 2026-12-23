@@ -818,7 +818,13 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
             ui.data_mut(|d| d.insert_temp(foot_id, tall));
             answer
         };
-        body(ui, &spec, |ui| { area.show(ui, content); }, foot)
+        let scrolling = |ui: &mut Ui| {
+            area.show(ui, |ui| {
+                content(ui);
+                widgets::keys_into_view(ui);
+            });
+        };
+        body(ui, &spec, scrolling, foot)
     };
     // Placed once: centred as it opens (the first frame only measures it),
     // then its top stays where it is and it grows or shrinks downward, so
