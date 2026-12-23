@@ -1559,7 +1559,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   deviation < 1e-04 > 1e-06").
 - **Empty**: without a project "Every fit is kept here as a run, to
   compare, reload and save as a project."; with an airfoil and no runs the
-  heads, then "Fit naca2412 (Ctrl+Enter) and its run appears here.";
+  heads, then "Fit naca2412 (Ctrl+Enter) and its run appears here.",
+  while that fit runs "The run of naca2412 appears here when it is done.";
   where the filters hide every run "No run matches these filters." and
   Clear all filters.
 - **While fitting** the log stays usable, but picking a run says "Cancel

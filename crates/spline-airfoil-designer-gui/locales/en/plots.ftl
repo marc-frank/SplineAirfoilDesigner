@@ -266,7 +266,11 @@ plots-verdict-max-full =
 plots-report-fitting = Fitting
 plots-report-fitting-what = The report of this fit shows when it is done.
 plots-report-empty = The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape.
-plots-report-empty-airfoil = The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape. Fit the airfoil (Ctrl+Enter) or pick a run.
+# $runs: the project's runs.
+plots-report-empty-airfoil = The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape. { $runs ->
+        [0] Fit the airfoil (Ctrl+Enter)
+       *[other] Fit the airfoil (Ctrl+Enter) or pick a run
+    }.
 plots-report-title-search = Search { $search }
 plots-report-title-run = Run { $run }
 plots-report-title-fit = Fit
