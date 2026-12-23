@@ -5157,10 +5157,12 @@ fn save_project_as_asks_before_it_replaces_a_file() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
-/// The plot toggles, the live preview, the convergence axes and the runs
-/// plot's columns are written when they change and read on the next start.
+/// Display choices are written when they change: a toggle, a number, the
+/// live preview, the convergence chart's axes and a column of the runs
+/// plot. (That every one is read back at the next start is the test
+/// every_display_choice_is_read_back_and_mixings_profile_takes_it.)
 #[test]
-fn display_choices_are_kept() {
+fn display_choices_are_written_when_they_change() {
     let mut h = harness();
     h.run_steps(2);
     {
@@ -5169,25 +5171,15 @@ fn display_choices_are_kept() {
         app.main_plot.deviation_on = true;
         app.main_plot.deviation_scale = 20.0;
         app.live_mode = crate::job::LiveMode::Detailed;
-        app.loss_mut().log_mode = 3;
+        (app.loss_mut().x_axis, app.loss_mut().log_mode) = (1, 3);
         app.explorer.y_column = crate::runs::COLUMNS.iter().position(|c| c.name == "Max deviation").unwrap();
     }
     h.run_steps(2);
     let store = &h.state().store;
     assert!(store.bool("display/knots", false) && store.bool("display/deviation", false));
     assert_eq!(store.float("display/deviation_scale", 0.0), 20.0);
-    assert_eq!((store.int("display/live", 0), store.int("display/loss_log", 0)), (2, 3));
+    assert_eq!((store.int("display/live", 0), store.int("display/loss_x", 0), store.int("display/loss_log", 0)), (2, 1, 3));
     assert_eq!(store.string("display/runs_y", ""), "Max deviation");
-    // The next start reads them.
-    {
-        let app = h.state_mut();
-        app.main_plot.show_knots = false;
-        app.live_mode = crate::job::LiveMode::Minimal;
-        app.explorer.y_column = 0;
-        app.load_display();
-        assert!(app.main_plot.show_knots && app.live_mode == crate::job::LiveMode::Detailed);
-        assert_eq!(crate::runs::COLUMNS[app.explorer.y_column].name, "Max deviation");
-    }
 }
 
 /// The sidebar settings are written to the settings file as they change
