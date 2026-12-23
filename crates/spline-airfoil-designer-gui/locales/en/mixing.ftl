@@ -320,6 +320,14 @@ mixing-status-mixing =
         [one] { $count } airfoil
        *[other] { $count } airfoils
     }
+# The same where $rest of the airfoils chosen have no fit of the group mixed: $count are mixed.
+mixing-status-mixing-some = { mixing-status-mixing }; { $rest } { $rest ->
+        [one] has
+       *[other] have
+    } no fit with degree { $degree } and { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    }
 
 ## The steps of the mix's undo history, as Edit > Undo and Redo name them
 

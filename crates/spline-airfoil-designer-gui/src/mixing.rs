@@ -613,7 +613,6 @@ impl App {
         let airfoils: Vec<(AirfoilKey, Vec<u32>)> = in_order.map(|k| (k, runs.remove(&k).unwrap_or_default())).collect();
         self.change_mix(|mix, work| mix.begin_with(work, &airfoils));
         self.set_mode(Mode::Mixing);
-        self.set_status(i18n::tf("mixing-status-mixing", &[("count", i18n::count(airfoils.len()))]));
     }
 
     /// Why New mix is not available: a draft is a new mix already.

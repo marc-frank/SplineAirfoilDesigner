@@ -1249,7 +1249,9 @@ impl Mix {
     /// of its fits), in their order. The group mixed is the one the most of
     /// them have a fit of, ties going to the group of the most airfoils of
     /// the project. Each mixes its newest run of the group. Equal weights.
-    /// One step of the mix's history, which stores the mix as a new entry.
+    /// One step of the mix's history, which stores the mix as a new entry;
+    /// what is said counts the airfoils it mixes, and those left out as they
+    /// have no fit of the group.
     pub fn begin_with(&mut self, work: &mut Work, airfoils: &[(AirfoilKey, Vec<u32>)]) {
         self.refresh(work.projects);
         let Some(index) = self.indexed(work.projects) else { return };
@@ -1277,6 +1279,16 @@ impl Mix {
             (mix.chosen, mix.group) = (chosen, group);
             mix.refresh(work.projects);
             mix.store(work, &Changed::Mix);
+        });
+        // Why it was not stored stays on the status line.
+        if work.said.iter().any(Result::is_err) {
+            return;
+        }
+        let mixed = self.active(work.projects).len();
+        let count = ("count", i18n::count(mixed));
+        work.say(match (self.chosen.len() - mixed, group) {
+            (rest, Some(group)) if rest > 0 => group_words("mixing-status-mixing-some", group, &[count, ("rest", i18n::count(rest))]),
+            _ => i18n::tf("mixing-status-mixing", &[count]),
         });
     }
 
@@ -2017,6 +2029,7 @@ mod tests {
             let airfoils: Vec<_> = keys.iter().copied().zip(runs).collect();
             mix.begin_with(&mut work, &airfoils);
             assert_eq!(mix.group_mixed(&projects), group(degree));
+            assert_eq!(work.said.last(), Some(&Ok("Mixing 3 airfoils".to_string())));
             assert_eq!(mix.active(&projects), [(0, fits[0]), (1, fits[1]), (2, fits[2])]);
             assert!(mix.entry.is_some());
         }

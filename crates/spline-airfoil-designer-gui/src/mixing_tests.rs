@@ -3215,7 +3215,9 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(app.mix.chosen[i].run, Some(run_0012), "the selected run");
     assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
     assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
-    assert_eq!(app.status, "Mixing 3 airfoils");
+    // The two that are, not the three selected (review finding 619).
+    let g = app.mix_group().unwrap();
+    assert_eq!(app.status, format!("Mixing 2 airfoils; 1 has no fit with degree {} and {} sections", g.degree, g.sections));
     // Only an unfitted airfoil selected: nothing to mix.
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();
@@ -3245,7 +3247,8 @@ fn mixing_many_selected_airfoils() {
     assert_eq!(chosen.len(), codes.len());
     assert_eq!(app.mix_active().len(), codes.len() - unfitted.len());
     assert!(app.mix_active().iter().all(|(i, _)| !unfitted.contains(&chosen[*i])));
-    assert_eq!(app.status, "Mixing 15 airfoils");
+    let g = app.mix_group().unwrap();
+    assert_eq!(app.status, format!("Mixing 12 airfoils; 3 have no fit with degree {} and {} sections", g.degree, g.sections));
 }
 
 /// In Mixing, Save fitted airfoil, Save spline and Export CAD write the
