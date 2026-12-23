@@ -588,9 +588,15 @@ pub fn keeps_within(deviation: f64, tolerance: f64) -> bool {
 /// above, also above what [`tolerance_text`] says ("1.004e-06" beside 1e-06,
 /// not "1.00e-06").
 pub fn deviation_text(deviation: f64, tolerance: Option<f64>) -> String {
+    deviation_text_from(2, deviation, tolerance)
+}
+
+/// [`deviation_text`] with `least` decimals or more, one less than its
+/// figures: the report's Deviation group gives three, not two.
+pub fn deviation_text_from(least: usize, deviation: f64, tolerance: Option<f64>) -> String {
     let missed = tolerance.filter(|&t| misses(deviation, t));
-    let above = |t: f64| (2..17).find(|n| said(deviation, &format!(".{n}e")) > t.max(said(t, &tolerance_format(t, deviation))));
-    let decimals = missed.map_or(2, |t| above(t).unwrap_or(17));
+    let above = |t: f64| (least..17).find(|n| said(deviation, &format!(".{n}e")) > t.max(said(t, &tolerance_format(t, deviation))));
+    let decimals = missed.map_or(least, |t| above(t).unwrap_or(17));
     number(deviation, &format!(".{decimals}e"))
 }
 
@@ -929,6 +935,9 @@ mod tests {
             assert_eq!([deviation_text(deviation, Some(tolerance)), tolerance_text(tolerance, deviation)], both);
         }
         assert_eq!(deviation_text(1.004e-6, None), "1.00e-06");
+        for (deviation, said) in [(1.004e-6, "1.004e-06"), (1.0004e-6, "1.0004e-06"), (8.2441e-6, "8.244e-06"), (9.9996e-7, "1.000e-06")] {
+            assert_eq!(deviation_text_from(3, deviation, Some(1e-6)), said);
+        }
         assert_eq!(deviation_text(f64::INFINITY, Some(1e-6)), number(f64::INFINITY, ".2e"));
     }
 
