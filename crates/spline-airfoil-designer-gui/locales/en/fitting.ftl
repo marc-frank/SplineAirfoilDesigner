@@ -232,8 +232,10 @@ fitting-update-download = Download
 # Why a check or a download failed, after a colon.
 fitting-update-not-a-release = the answer is not a release ({ $error })
 fitting-update-no-release-named = the answer names no release
-fitting-update-tool-failed = { $tool } failed
-fitting-update-download-failed = the download failed
+fitting-update-tool-failed = { $code ->
+        [none] { $tool } ended early
+       *[other] { $tool } ended with code { $code }
+    }
 fitting-update-no-tool = neither curl nor wget is installed
 fitting-update-not-text = the answer is not text
 fitting-update-ended-early = the check ended early
