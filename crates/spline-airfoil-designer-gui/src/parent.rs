@@ -77,6 +77,10 @@ mod native {
     /// computer it runs on alone.
     pub fn copy_text(ctx: &eframe::egui::Context, text: String) -> Result<(), String> {
         if cfg!(test) {
+            #[cfg(test)]
+            if REFUSED.get() {
+                return Err(clipboard_refused(arboard::Error::ClipboardOccupied));
+            }
             ctx.copy_text(text);
             return Ok(());
         }
@@ -104,6 +108,13 @@ mod native {
         /// The clipboard of a test, its files and its text: a test does
         /// not read the clipboard of the computer it runs on.
         pub static CLIPBOARD: std::cell::RefCell<(Vec<PathBuf>, String)> = const { std::cell::RefCell::new((Vec::new(), String::new())) };
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// Whether a test's system refuses what the window asks of it: a
+        /// text for the clipboard, a web address to open.
+        pub static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
     #[cfg(test)]

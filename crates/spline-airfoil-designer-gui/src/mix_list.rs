@@ -395,11 +395,7 @@ impl App {
     pub(crate) fn copy_mixes(&mut self, ctx: &egui::Context, rows: &BTreeSet<MixRow>) -> bool {
         let list = self.listed_mixes(Duration::ZERO);
         let Some((text, copied)) = self.mix.grid.text_of(&list, rows) else { return false };
-        if !self.copy(ctx, text) {
-            return false;
-        }
-        self.set_status(i18n::tf("mixing-status-copied", &[("count", copied.len().into())]));
-        true
+        self.copied(ctx, text, i18n::tf("mixing-status-copied", &[("count", copied.len().into())]))
     }
 
     /// Who has the list's keys, as the log's ([`App::log_takes_keys`]),

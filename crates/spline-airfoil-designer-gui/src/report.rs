@@ -641,14 +641,7 @@ impl App {
             return false;
         }
         let text = self.report_content().text();
-        match crate::parent::copy_text(ctx, text) {
-            Ok(()) => self.set_status(t("plots-copied-report")),
-            Err(e) => {
-                self.fail(tf("plots-copy-report-failed", &[("reason", crate::i18n::clause(&e).into())]));
-                return false;
-            }
-        }
-        true
+        self.copied(ctx, text, t("plots-copied-report"))
     }
 
     /// The report panel of the shown fit, made when the fit changed; false

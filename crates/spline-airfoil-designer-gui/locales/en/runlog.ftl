@@ -180,8 +180,6 @@ runlog-copied-control-points = Copied { $count ->
         [one] { $count } control point
        *[other] { $count } control points
     }
-runlog-copy-points-failed = Could not copy the points: { $reason }
-runlog-copy-control-points-failed = Could not copy the control points: { $reason }
 runlog-copied-values = Copied { $count } { $count ->
         [one] value
        *[other] values

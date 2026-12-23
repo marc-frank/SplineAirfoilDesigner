@@ -13,7 +13,6 @@ fitting-msg-error = Fehler
 fitting-msg-messages = Meldungen
 fitting-msg-errors-only = Nur Fehler
 fitting-msg-copied = Meldungen kopiert
-fitting-msg-copy-failed = Die Meldungen konnten nicht kopiert werden: { $reason }
 
 ## Anpassungen, Parametervariationen und die Anpassung mehrerer Profile (fitting.rs)
 

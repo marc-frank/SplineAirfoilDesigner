@@ -647,3 +647,73 @@ fn cancel_answers_the_pointer_as_a_token_does() {
     h.run();
     assert_eq!(fill(&h), Some(ground.rule), "pressed");
 }
+
+/// Whatever is copied, the status line says so where the clipboard took it,
+/// and where it did not says why, and no button shows a check. Review
+/// finding 33.
+#[test]
+fn a_copy_is_said_only_where_the_clipboard_took_it() {
+    use crate::dialogs::{Dialog, ReadReport};
+    let copied = |h: &Harness<'static, App>| h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(_)));
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let run = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(crate::explorer::Row::Run(run));
+    let failed = "Could not copy: another program is using the clipboard";
+    let ctx = h.ctx.clone();
+    for refused in [true, false] {
+        crate::parent::REFUSED.set(refused);
+        let said = |h: &mut Harness<'static, App>, words: &str| {
+            let status = std::mem::take(&mut h.state_mut().status);
+            assert_eq!(status, if refused { failed } else { words }, "refused: {refused}");
+        };
+        // A mistake of a file being loaded, Ctrl+C.
+        let mut points: Vec<String> = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
+        points.insert(8, points[8].clone());
+        let parsed = spline_airfoil_designer::io::parse_airfoil_text(&format!("made up\n{}\n", points.join("\n")), Some("made_up")).unwrap();
+        let mut report = ReadReport::new(parsed, "made_up", "made_up", "made_up", "", crate::actions::Origin::Loaded);
+        report.toggle_selected(0);
+        h.state_mut().dialog = Some(Dialog::ReadReport(report));
+        h.run_steps(3);
+        h.input_mut().events.push(egui::Event::Copy);
+        h.step();
+        assert_eq!(copied(&h), !refused);
+        said(&mut h, "Copied the mistake");
+        // About's version, and the page of the source.
+        h.state_mut().dialog = Some(Dialog::about());
+        h.run_steps(4);
+        let name = spline_airfoil_designer::VERSION;
+        let line = h.query_all_by_label_contains(name).map(|n| n.rect()).find(|r| r.height() < 20.0 && r.top() > 100.0).expect("the version line");
+        let at = rects_of(&h, "Copy").into_iter().find(|r| (r.center().y - line.center().y).abs() < 2.0).expect("the version's Copy").center();
+        click_at(&mut h, at.x, at.y);
+        h.run_steps(1);
+        said(&mut h, "Copied the version");
+        h.state_mut().status.clear();
+        let link = crate::dialogs::SOURCE.trim_start_matches("https://");
+        h.get_by_label(link).click();
+        h.run_steps(2);
+        let page = if refused { format!("The page did not open: access denied. Its address is {}.", crate::dialogs::SOURCE) } else { String::new() };
+        assert_eq!(h.state().status, page);
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().copy_report(&ctx), !refused);
+        said(&mut h, "Copied the report");
+        for (kind, words) in [(1, "Copied 81 points"), (2, "Copied 20 control points")] {
+            let table = h.state_mut().point_table(kind);
+            assert_eq!(h.state_mut().copy_points(&ctx, &table), !refused);
+            said(&mut h, words);
+        }
+        let table = h.state_mut().table();
+        assert_eq!(h.state_mut().copy_selected_runs(&ctx, &table), !refused);
+        said(&mut h, "Copied 1 run");
+        // The message log's icon.
+        h.state_mut().messages.set_open(true);
+        h.run_steps(3);
+        let at = rects_of(&h, "Copy").into_iter().chain(rects_of(&h, "Copied")).max_by(|a, b| a.top().total_cmp(&b.top())).expect("the log of messages' Copy").center();
+        click_at(&mut h, at.x, at.y);
+        h.run_steps(2);
+        said(&mut h, "Copied the messages");
+        h.state_mut().messages.set_open(false);
+    }
+}

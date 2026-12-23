@@ -1320,12 +1320,13 @@ impl App {
         crate::web::read_clipboard();
     }
 
-    /// Puts `text` on the clipboard; false, and the status says why, where
-    /// it could not be.
-    pub(crate) fn copy(&mut self, ctx: &eframe::egui::Context, text: String) -> bool {
+    /// Puts `text` on the clipboard, and the status says `said`; false,
+    /// and it says why, where the clipboard did not take it.
+    pub(crate) fn copied(&mut self, ctx: &eframe::egui::Context, text: String, said: impl Into<String>) -> bool {
         let copied = crate::parent::copy_text(ctx, text);
-        if let Err(why) = &copied {
-            self.fail(tf("actions-copy-failed", &[("reason", clause(why).into())]));
+        match &copied {
+            Ok(()) => self.set_status(said),
+            Err(why) => self.fail(tf("actions-copy-failed", &[("reason", clause(why).into())])),
         }
         copied.is_ok()
     }

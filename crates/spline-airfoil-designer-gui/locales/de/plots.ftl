@@ -128,7 +128,6 @@ plots-no = nein
 plots-not-counted = nicht gezählt
 
 plots-copied-report = Bericht kopiert
-plots-copy-report-failed = Der Bericht konnte nicht kopiert werden: { $reason }
 
 # Wo eine Stelle liegt; $side ist upper, lower oder nose.
 plots-place-at =
