@@ -1726,7 +1726,8 @@ fn a_save_that_left_a_file_empty_leaves_the_project_unsaved() {
     browser_save(&mut h, 9, None);
     h.state_mut().on_new_project();
     h.run_steps(3);
-    assert!(h.state().dialog.is_none() && h.state().projects.file.is_none(), "nothing unsaved to ask about");
+    answer(&mut h, "Don't wait");
+    assert!(h.state().dialog.is_none() && h.state().projects.file.is_none());
     h.state_mut().save_answered(9, SaveAnswer::GivenUp { emptied: Some(note.into()) });
     assert!(!h.state().projects.modified && !h.state().leaving_loses_work());
     assert!(h.state().status.ends_with(note), "{}", h.state().status);
@@ -24456,6 +24457,53 @@ fn settings_without_a_say_add_no_run() {
     finish(&mut h);
     assert_eq!(h.state().projects.runs().len(), 1, "{}", h.state().status);
     assert_eq!([points(&h, false), points(&h, true)], [1, 0], "the corner at the nose");
+}
+
+/// New project while the browser has yet to answer a save of the project
+/// asks first, also with nothing unsaved: a save over the project's own
+/// file that fails leaves it empty. Wait goes on once it is saved, and not
+/// where it was not; Don't wait goes on at once; Cancel does nothing.
+/// Review finding 866.
+#[test]
+fn an_action_that_closes_the_project_asks_while_it_is_being_saved() {
+    use crate::actions::SaveAnswer;
+    let made = |number: u64| {
+        let mut h = harness();
+        fit_new_naca(&mut h, "2412", 41);
+        browser_save(&mut h, 1, None);
+        h.state_mut().save_answered(1, SaveAnswer::Written("fsa/1/wing.asfproj".into()));
+        assert!(!h.state().has_unsaved());
+        browser_save(&mut h, number, None);
+        h.state_mut().on_new_project();
+        h.run_steps(3);
+        assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Save not finished"));
+        h
+    };
+    let written = || SaveAnswer::Written("fsa/2/wing.asfproj".into());
+    let runs = |h: &Harness<'static, App>| h.state().projects.runs().len();
+    // Wait: it goes on with the answer, here New project.
+    let mut h = made(2);
+    answer(&mut h, "Wait");
+    assert_eq!((runs(&h), h.state().status.as_str()), (1, "Waiting until the project is saved"));
+    h.state_mut().save_answered(2, written());
+    assert_eq!(runs(&h), 0);
+    // Not saved: the project stays, unsaved, as its file may be empty.
+    let mut h = made(2);
+    answer(&mut h, "Wait");
+    h.state_mut().save_answered(2, SaveAnswer::Failed { why: "The disk is full".into(), emptied: true });
+    assert!(runs(&h) == 1 && h.state().has_unsaved());
+    assert_eq!(h.state().status, "The disk is full");
+    // Answered while the question stood: Wait goes on at once.
+    let mut h = made(2);
+    h.state_mut().save_answered(2, written());
+    answer(&mut h, "Wait");
+    assert_eq!(runs(&h), 0);
+    let mut h = made(2);
+    answer(&mut h, "Don't wait");
+    assert_eq!(runs(&h), 0);
+    let mut h = made(2);
+    answer(&mut h, "Cancel");
+    assert_eq!((runs(&h), h.state().status.as_str()), (1, "Cancelled: the project stays open"));
 }
 
 /// Where Fit spline refuses the settings, the plan line says why, as the
