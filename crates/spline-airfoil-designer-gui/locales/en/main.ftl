@@ -350,6 +350,8 @@ keys-log-filter-clear = Clear filter; press again to return to runs
 
 keys-group-mixes = List of mixes
 keys-mixes-move = Open the next or previous mix (Left and Right in Columns view)
+keys-mixes-page = Open the mix one page down or up
+keys-mixes-ends = Move focus to the first or last mix (Home and End in Columns view open it)
 keys-mixes-range = Extend selection to the mix moved to
 keys-mixes-focus-only = Move focus without changing selection
 keys-mixes-toggle = Toggle selection on the focused mix
@@ -360,6 +362,11 @@ keys-mixes-delete = Delete selected mixes
 keys-mixes-rows = Switch to Rows view
 keys-mixes-pivot = Pivot between Rows and Columns view
 keys-mixes-filter = Focus the filter of the mixes
+
+keys-group-weights = Weights chart
+keys-weights-step = Change the focused weight, or move the center handle, by 0.01
+keys-weights-page = Change the focused weight, or move the center handle, by 0.1
+keys-weights-ends = Lowest or highest value of the focused weight (Home on the center handle: equal weights)
 
 keys-group-column-menus = Column filter menus
 keys-col-sort = Sort by the focused column header
@@ -403,9 +410,16 @@ keys-dialog-accept = Activate default button
 keys-dialog-cancel = Cancel and close dialog
 keys-dialog-tab = Next or previous control
 keys-dialog-space = Press focused button or toggle checkbox
+keys-dialog-row = Next or previous row in a list of files or mistakes
+keys-dialog-row-far = Row one page down or up, or first or last row, in a list of files or mistakes
 keys-dialog-page = Scroll a long text or list by a page
 keys-dialog-ends = Scroll a long text or list to its start or end (not while typing)
 keys-dialog-copy-mistake = Copy the highlighted file mistake
+
+keys-group-messages = Message log
+keys-messages-line = Scroll by a line
+keys-messages-page = Scroll by a page
+keys-messages-ends = Newest or oldest message
 
 keys-group-prefs-temp = Preferences: theme temperature
 keys-temp-step = Cooler or warmer
