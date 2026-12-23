@@ -274,10 +274,15 @@ plots-report-empty-airfoil = The report of the shown fit appears here: how close
 plots-report-title-search = Search { $search }
 plots-report-title-run = Run { $run }
 plots-report-title-fit = Fit
+# $fewer: yes where the project holds the search's fit of one control point
+# fewer, which missed the tolerance.
 plots-what-search-ended =
-    { $metric ->
-        [rms] Tolerance search { $search } ended on this fit: the fewest control points that keep the RMS deviation within { $tolerance }.
-       *[max] Tolerance search { $search } ended on this fit: the fewest control points that keep every point within { $tolerance }.
+    Tolerance search { $search } ended on this fit, which keeps { $metric ->
+        [rms] the RMS deviation
+       *[max] every point
+    } within { $tolerance }{ $fewer ->
+        [yes] ; one control point fewer misses it.
+       *[no] .
     }
 plots-what-search-cancelled = Tolerance search { $search } was cancelled on this fit.
 plots-what-search-cancelled-fewest = Tolerance search { $search } was cancelled. Of the fits it finished, this one has the fewest control points within { $tolerance }.

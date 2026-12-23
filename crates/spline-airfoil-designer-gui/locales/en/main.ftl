@@ -166,7 +166,7 @@ sidebar-sweep-end-tip = End value of the parameter sweep
 sidebar-sweep-step-tip = Step size between swept values
 
 sidebar-goal-fixed-tip = Fit using the specified number of control points per section
-sidebar-goal-tolerance-tip = Find the fewest control points that keep the airfoil within the target tolerance
+sidebar-goal-tolerance-tip = Find a number of control points that keeps the airfoil within the target tolerance, where one control point fewer misses it
 sidebar-target-max-tip = Keep every data point within the tolerance of the curve
 sidebar-target-rms-tip = Keep the root mean square distance of all data points within the tolerance (individual points may exceed it)
 sidebar-tol-max-tip = Maximum allowed orthogonal distance from any data point to the curve, in chords

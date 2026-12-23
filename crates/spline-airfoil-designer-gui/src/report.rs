@@ -1206,11 +1206,16 @@ impl App {
         c.what = match (search, run) {
             (Some(search), Some(run)) => {
                 let ended_on = self.search_that_ended_on(run).is_some();
+                // A search that could go lower fitted one control point fewer
+                // too, and that fit missed; said while the project holds it.
+                let count = |r: &Run| r.spline_config.num_control_points;
+                let fewer = self.fits_of_search(search.number).any(|r| count(r) + 1 == count(run));
                 let args = [
                     ("search", search.number.to_string().into()),
                     ("tolerance", short(search.tolerance()).into()),
                     ("metric", within(search.optimization_config.tolerance_metric).into()),
                     ("counts", counts.as_str().into()),
+                    ("fewer", if fewer { "yes" } else { "no" }.into()),
                 ];
                 Some(match (ended_on, search.outcome.met) {
                     (true, true) => tf("plots-what-search-ended", &args),

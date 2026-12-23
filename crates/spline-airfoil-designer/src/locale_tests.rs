@@ -63,8 +63,8 @@ fn the_english_texts() {
     assert_eq!(
         OptimizerType::VarPro.tooltip(),
         "Levenberg-Marquardt Variable Projection (bspline-varpro).\n\
-         Tolerance mode: fewest control points within a tolerance, with \
-         the knots as set.\n\
+         Tolerance search: a number of control points that keeps a tolerance, \
+         where one fewer misses it, with the knots as set.\n\
          Geometric (G) or parametric (C) continuity per junction.\n\
          Recommended for CAD-quality results."
     );

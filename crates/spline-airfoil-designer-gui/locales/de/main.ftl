@@ -167,7 +167,7 @@ sidebar-sweep-end-tip = Endwert der Parametervariation
 sidebar-sweep-step-tip = Schrittweite zwischen den variierten Werten
 
 sidebar-goal-fixed-tip = Mit der angegebenen Anzahl Kontrollpunkte je Abschnitt anpassen
-sidebar-goal-tolerance-tip = Die kleinste Anzahl Kontrollpunkte suchen, mit der das Profil innerhalb der Zieltoleranz bleibt
+sidebar-goal-tolerance-tip = Eine Anzahl Kontrollpunkte suchen, mit der das Profil innerhalb der Zieltoleranz bleibt; mit einem Kontrollpunkt weniger wird sie verfehlt
 sidebar-target-max-tip = Den Abstand jedes Datenpunkts zur Kurve innerhalb der Toleranz halten
 sidebar-target-rms-tip = Den quadratischen Mittelwert (RMS) der Abstände aller Datenpunkte innerhalb der Toleranz halten (einzelne Punkte dürfen sie überschreiten)
 sidebar-tol-max-tip = Größter zulässiger orthogonaler Abstand eines Datenpunkts zur Kurve, bezogen auf die Profiltiefe

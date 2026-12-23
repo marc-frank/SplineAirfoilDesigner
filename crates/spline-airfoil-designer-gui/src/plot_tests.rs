@@ -1163,3 +1163,42 @@ fn the_side_names_stand_clear_of_the_tick_labels() {
         assert!(at.top() >= ticks + 0.9 && at.bottom() <= axis.bottom(), "{:?} at {at:?}, the ticks to {ticks}, the row {axis:?}", name.galley.text());
     }
 }
+
+/// What the report and the settings say of a tolerance search is what it
+/// showed: that one control point fewer misses the tolerance where it tried
+/// that and the project holds the fit, never that no smaller count keeps it.
+/// Review finding 595.
+#[test]
+fn a_search_claims_no_more_than_it_tried() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 1e-4);
+        s.control_points.value.set(12);
+    }
+    h.run_steps(2);
+    let kept = "from 12 control points to a count that keeps every point within 0.0001; one control point fewer misses it.";
+    assert_eq!(h.state().plan_line(), format!("Tolerance search: {kept}"));
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let ended = "Tolerance search 1 ended on this fit, which keeps every point within 0.0001";
+    assert_eq!(h.state_mut().report_what().unwrap(), format!("{ended}; one control point fewer misses it."));
+    // Without the fit that missed, nothing shows it.
+    let shown = h.state().shown_run().unwrap();
+    let count = |h: &Harness<'static, App>, n: u32| h.state().projects.runs().iter().find(|r| r.number == n).unwrap().spline_config.num_control_points;
+    let fewer = h.state().projects.runs().iter().find(|r| r.spline_config.num_control_points + 1 == count(&h, shown)).unwrap().number;
+    h.state_mut().select_run(Row::Run(fewer));
+    h.state_mut().delete_selected_runs();
+    h.state_mut().select_run(Row::Run(shown));
+    h.run_steps(2);
+    assert_eq!(h.state_mut().report_what().unwrap(), format!("{ended}."));
+    // Met at the fewest control points a section can have: none was tried.
+    let least = h.state().settings.spline_config().unwrap().minimum_control_points();
+    h.state_mut().settings.tolerance = 0.05;
+    h.state_mut().settings.control_points.value.set(least);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state_mut().report_what().unwrap(), "Tolerance search 2 ended on this fit, which keeps every point within 0.05.");
+}
