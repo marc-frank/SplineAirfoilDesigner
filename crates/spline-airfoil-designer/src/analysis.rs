@@ -10,7 +10,7 @@
 //! airfoil at unit chord are what they always were.
 
 pub use bspline_varpro::airfoil::ToleranceSource;
-use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
+use bspline_varpro::airfoil::{leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::curve::right_normal;
 use bspline_varpro::diagnostics::{curvature_inflections, junctions, project, resolved_junctions, CurvatureProfile, JunctionMeasure};
@@ -553,26 +553,6 @@ impl Report {
         value <= tolerance * (1.0 + 1e-9)
     }
 
-    /// One line for the status bar.
-    pub fn summary_line(&self) -> String {
-        let args = |tolerance: Option<f64>| {
-            let mut args: Vec<(&str, crate::i18n::FluentValue)> = vec![
-                ("max", number(self.max_deviation, ".2e").into()),
-                ("rms", number(self.rms_deviation, ".2e").into()),
-                ("count", crate::i18n::count(self.control_points)),
-            ];
-            args.extend(tolerance.map(|t| ("tolerance", number(t, ".2e").into())));
-            args
-        };
-        match self.tolerance.filter(|t| *t != 0.0) {
-            None => crate::i18n::tf("core-summary", &args(None)),
-            Some(t) => match self.tolerance_metric {
-                ToleranceMetric::MaxDeviation => crate::i18n::tf("core-summary-tolerance", &args(Some(t))),
-                ToleranceMetric::RmsDeviation => crate::i18n::tf("core-summary-rms-tolerance", &args(Some(t))),
-            },
-        }
-    }
-
     /// The junctions as they are shown, of `curves`, the fit's the report
     /// is of: each measure that cannot be told from zero in double
     /// precision on those curves ([`resolved_junctions`]) is 0. The report
@@ -726,16 +706,12 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     result
 }
 
-/// A tolerance a fit can meet, in chords of the outline ([`ChordFrame`]):
-/// from the decimals of the coordinates (an outline's precision: 0 is whole
+/// A tolerance a fit can meet, in chords of the outline ([`ChordFrame`]),
+/// and which of its rules set it (the last decimal of the file, the noise
+/// of the points or the airfoil's size, its chord): from the decimals of
+/// the coordinates (an outline's precision: 0 is whole
 /// numbers), never read again from points that may have been turned or
 /// scaled since they were rounded, and the noise of the points.
-pub fn default_tolerance(coordinates: &[Vec2], precision: i32) -> f64 {
-    ChordFrame::of(coordinates).per_chord(library_default_tolerance(coordinates, Some(precision)))
-}
-
-/// [`default_tolerance`] and which of its rules set it: the last decimal
-/// of the file, the noise of the points or the airfoil's size (its chord).
 pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f64, ToleranceSource) {
     let (tolerance, source) = bspline_varpro::airfoil::default_tolerance_and_source(coordinates, Some(precision));
     (ChordFrame::of(coordinates).per_chord(tolerance), source)
@@ -896,7 +872,7 @@ mod tests {
     #[test]
     fn reference_reports() {
         let airfoil = crate::optimize::tests::naca2412();
-        assert_eq!(default_tolerance(&airfoil.coordinates, 6), 1e-6);
+        assert_eq!(default_tolerance_and_source(&airfoil.coordinates, 6).0, 1e-6);
         let config = crate::optimize::tests::reference_config();
         let options = OptimizationConfig::default();
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
@@ -924,7 +900,7 @@ mod tests {
         // horizontal through the trailing edge, 2.000 % at 40.65 %.
         assert!(close(s.max_thickness, 0.120047, 1e-4) && close(s.max_thickness_x, 0.29873, 1e-3), "{s:?}");
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
-        assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
+        assert_eq!((number(r.max_deviation, ".2e"), number(r.rms_deviation, ".2e"), r.control_points), ("4.51e-06".into(), "8.89e-07".into(), 49));
 
         let config = SplineConfig { continuity: Junction::C2, ..crate::optimize::tests::reference_config() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };

@@ -1212,7 +1212,7 @@ pub(crate) mod tests {
         let report = crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(6), Some(2e-5), ToleranceMetric::RmsDeviation);
         assert!((report.rms_deviation - by_rms.deviation).abs() <= 1e-3 * by_rms.deviation, "{} {}", report.rms_deviation, by_rms.deviation);
         assert!(report.meets(2e-5, ToleranceMetric::RmsDeviation));
-        assert!(report.summary_line().ends_with("(RMS tolerance 2.00e-05)"), "{}", report.summary_line());
+        assert_eq!((report.tolerance, report.tolerance_metric), (Some(2e-5), ToleranceMetric::RmsDeviation));
     }
 
     /// How far a fit of two sections of a symmetric outline is from its own
@@ -1393,7 +1393,7 @@ pub(crate) mod tests {
     /// a power of ten, which leaves the digits as they were.
     #[test]
     fn a_millimetre_airfoil_measures_as_its_unit_chord_file() {
-        use crate::analysis::{default_tolerance, Report};
+        use crate::analysis::{default_tolerance_and_source, Report};
         let unit = naca2412();
         assert_eq!(unit.chord_frame().length, 1.0, "a unit chord measures as it is");
         let turn = |p: Vec2, angle: f64| Vec2::new(p.x * angle.cos() - p.y * angle.sin(), p.x * angle.sin() + p.y * angle.cos());
@@ -1460,7 +1460,8 @@ pub(crate) mod tests {
             let floor = reports[0].precision_floor.unwrap();
             if scale == 1000.0 {
                 near(floor, found_reports[0].precision_floor.unwrap(), "rounding");
-                near(default_tolerance(&mm.coordinates, mm.precision), default_tolerance(&unit.coordinates, unit.precision), "automatic tolerance");
+                let automatic = |a: &AirfoilData| default_tolerance_and_source(&a.coordinates, a.precision).0;
+                near(automatic(&mm), automatic(&unit), "automatic tolerance");
             } else {
                 near(floor, crate::analysis::rounding_of_decimals(3) / scale, "rounding");
             }
