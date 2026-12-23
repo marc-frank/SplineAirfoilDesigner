@@ -167,12 +167,13 @@ impl App {
     /// The status line (26, frame): the latest message on one line, after
     /// its glyph, cut with an ellipsis and whole on hover; at the right the
     /// way back to a hidden log, the message log icon with the errors not
-    /// seen yet, and the size grip.
+    /// seen yet, and the size grip (none where the window is maximized, nor
+    /// in the browser, whose page cannot resize its window).
     pub(crate) fn status_bar(&mut self, ui: &mut Ui) {
         let p = &self.palette.clone();
         let mut show_log = false;
         let margin = egui::Margin { left: size::LABEL_GAP as i8, right: size::LABEL_GAP as i8, top: 0, bottom: 0 };
-        let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+        let grip = !cfg!(target_arch = "wasm32") && !ui.input(|i| i.viewport().maximized.unwrap_or(false));
         // The rule over the line is its own top pixel (painted last), so
         // the message log icon is as tall as every control.
         let panel = egui::Panel::bottom("status")
@@ -184,7 +185,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Room for the size grip in the window's corner.
-                if !maximized {
+                if grip {
                     ui.add_space(size::GRIP - size::LABEL_GAP + size::CONTROL_GAP);
                 }
                 icon = Some(self.message_log_icon(ui, p));
@@ -196,8 +197,8 @@ impl App {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.status_text(ui, p));
             });
-            // The size grip in the window's corner (none when maximized).
-            if !maximized {
+            // The size grip in the window's corner.
+            if grip {
                 let corner = ui.max_rect().right_bottom() + egui::vec2(margin.right as f32, margin.bottom as f32);
                 widgets::size_grip(ui, p, corner);
             }

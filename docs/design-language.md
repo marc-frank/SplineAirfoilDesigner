@@ -869,7 +869,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 - **At its right**: the message log icon (three lines, named
   "Messages"), with the count of errors not yet seen in alert Base Bold
   beside it; the size grip in the corner when the window is not
-  maximized; the chevron that shows a hidden log.
+  maximized (none in the browser); the chevron that shows a hidden log.
 - **The drop overlay** (`App::drop_overlay`): while files are dragged
   over the window, a 2-point ink inset frame round the body (pencil while
   a fit runs or when a drop would open nothing) and one Base ink line
