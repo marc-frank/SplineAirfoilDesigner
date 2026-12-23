@@ -1,21 +1,29 @@
 #!/bin/sh
 # SplineAirfoilDesigner AppImage entry point (installed by package.sh).
 #
-# On Wayland the compositor finds a window's icon through its app_id (SplineAirfoilDesigner) and an
-# installed .desktop file of that name. An AppImage installs nothing, so best-effort desktop
-# integration: install the .desktop entry (Exec pointing at this AppImage) and the icons into
-# $XDG_DATA_HOME, with the project file type (.splineairfoil, .asfproj) so that projects open in
-# it, then launch. Only an entry this script wrote (marked X-SplineAirfoilDesigner-Generated)
-# is ever replaced, so a user-edited entry survives. Every failure here leaves the launch
-# untouched. Opt out with SPLINE_AIRFOIL_DESIGNER_NO_DESKTOP_INTEGRATION=1 (or the variable of the
-# versions named Airfoil Spline Fitter, SPLINE_FITTER_NO_DESKTOP_INTEGRATION, when the new one is
-# not set). Nothing is installed when a launcher that manages AppImages (Gear Lever,
+# On Wayland the compositor finds a window's icon through its app_id and an installed .desktop
+# file of that name. An AppImage installs nothing, so best-effort desktop integration: install a
+# .desktop entry (Exec pointing at this AppImage) and the icons into $XDG_DATA_HOME, with the
+# project file type (.splineairfoil, .asfproj) so that projects open in it, then launch.
+#
+# The entry has a name of its own, SplineAirfoilDesigner-AppImage, which the window takes as its
+# app_id (SPLINE_AIRFOIL_DESIGNER_WINDOW_ID, main.rs). Under the name of the installed package's
+# entry it would hide that one, also after the AppImage is deleted: an entry of the user's stands
+# in for the system's of the same name. TryExec hides it once the AppImage is gone.
+#
+# Only an entry this script wrote (marked X-SplineAirfoilDesigner-Generated) is ever replaced or
+# removed, so a user-edited entry survives; where the user keeps one named SplineAirfoilDesigner,
+# no other is added. Every failure here leaves the launch untouched. Opt out with
+# SPLINE_AIRFOIL_DESIGNER_NO_DESKTOP_INTEGRATION=1 (or the variable of the versions named Airfoil
+# Spline Fitter, SPLINE_FITTER_NO_DESKTOP_INTEGRATION, when the new one is not set). Nothing is
+# installed when a launcher that manages AppImages (Gear Lever,
 # AppImageLauncher) set DESKTOPINTEGRATION.
 
 set -u
 
 APPDIR="$(dirname "$(readlink -f "$0")")"
 DESK_ID=SplineAirfoilDesigner
+ENTRY_ID=SplineAirfoilDesigner-AppImage
 DESK_MARKER="X-SplineAirfoilDesigner-Generated=true"
 # The entry the AppImages of the versions named Airfoil Spline Fitter (0.2.1 and before) wrote.
 EARLIER_DESK_ID=AirfoilSplineFitter
@@ -51,6 +59,10 @@ integrate() {
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" >/dev/null 2>&1
   fi
 
+  # So does the entry AppImages up to 0.3.1 wrote under the name of the installed one.
+  plain="$apps/$DESK_ID.desktop"
+  if grep -q "^$DESK_MARKER\$" "$plain" 2>/dev/null; then rm -f "$plain" 2>/dev/null; fi
+
   src_icons="$APPDIR/usr/share/icons/hicolor"
   if [ -d "$src_icons" ]; then
     (cd "$src_icons" && find . -type f) | while IFS= read -r rel; do
@@ -60,7 +72,7 @@ integrate() {
     command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f "$icons" 2>/dev/null
   fi
 
-  # The project file type: the desktop entry below opens it.
+  # The project file type: the desktop entry opens it.
   src_mime="$APPDIR/usr/share/mime/packages/$DESK_ID.xml"
   mime="$data/mime"
   if [ -f "$src_mime" ] && ! cmp -s "$src_mime" "$mime/packages/$DESK_ID.xml"; then
@@ -69,12 +81,14 @@ integrate() {
     fi
   fi
 
+  [ -e "$plain" ] && return 0
   mkdir -p "$apps" 2>/dev/null || return 0
-  target="$apps/$DESK_ID.desktop"
+  target="$apps/$ENTRY_ID.desktop"
   if [ ! -f "$target" ] || grep -q "^$DESK_MARKER\$" "$target" 2>/dev/null; then
     tmp="$apps/.$DESK_ID.tmp.$$"
     esc="$(printf '%s' "$appimage" | sed 's/[\\&|]/\\&/g')"
-    if { sed -e "s|^Exec=.*|Exec=\"$esc\" %F|" -e '/^TryExec=/d' "$src_desktop" 2>/dev/null; printf '%s\n' "$DESK_MARKER"; } >"$tmp"; then
+    if { sed -e "s|^Exec=.*|Exec=\"$esc\" %F|" -e "s|^TryExec=.*|TryExec=$esc|" \
+      -e "s|^StartupWMClass=.*|StartupWMClass=$ENTRY_ID|" "$src_desktop" 2>/dev/null; printf '%s\n' "$DESK_MARKER"; } >"$tmp"; then
       if cmp -s "$tmp" "$target"; then
         rm -f "$tmp"
       elif mv -f "$tmp" "$target" 2>/dev/null; then
@@ -86,6 +100,7 @@ integrate() {
       rm -f "$tmp"
     fi
   fi
+  if [ -f "$target" ]; then export SPLINE_AIRFOIL_DESIGNER_WINDOW_ID="$ENTRY_ID"; fi
 }
 
 integrate

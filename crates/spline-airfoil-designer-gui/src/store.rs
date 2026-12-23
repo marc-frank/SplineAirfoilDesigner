@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 /// The app's id: the folder of its settings and of eframe's own state
 /// (crate::migrate), and the window's (Wayland's app_id, the name of the
-/// Linux .desktop file).
+/// Linux .desktop file; an AppImage's window has the id of its own entry).
 #[cfg(not(target_arch = "wasm32"))]
 pub const APP_ID: &str = "SplineAirfoilDesigner";
 
