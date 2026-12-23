@@ -52,9 +52,10 @@ fn a_refused_cad_export_gives_its_reason_in_german() {
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
 
-/// Save splines of the selected runs, Copy and Delete say what is missing:
-/// a run in the project, a selection, or a run of what is selected; in
-/// Mixing a stored mix. Review finding 602.
+/// Save splines of the selected runs and Copy say what is missing: a run
+/// in the project, a selection, or a run of what is selected; in Mixing a
+/// stored mix. Review finding 602. Delete, which takes airfoils too, asks
+/// for either. Review finding 585.
 #[test]
 fn what_acts_on_selected_runs_says_what_is_missing() {
     let why = |h: &mut Harness<'static, App>, c: Command| c.why_not(h.state_mut());
@@ -62,10 +63,12 @@ fn what_acts_on_selected_runs_says_what_is_missing() {
     let no_runs = Some("No runs yet: fit an airfoil first".to_string());
     let mut h = harness();
     h.run_steps(2);
-    assert_eq!(of_selected.map(|c| why(&mut h, c)), [no_runs.clone(), no_runs.clone(), no_runs.clone()], "an empty project");
+    let no_airfoil = Some(crate::app::no_project().to_string());
+    assert_eq!(of_selected.map(|c| why(&mut h, c)), [no_runs.clone(), no_runs.clone(), no_airfoil], "an empty project");
+    let either = Some("Select runs or airfoils in the log first".to_string());
     let (mut h, ids) = naca_airfoils(&["2412", "0012"]);
     select(&mut h, []);
-    assert_eq!(of_selected.map(|c| why(&mut h, c)), [no_runs.clone(), no_runs.clone(), no_runs.clone()], "no airfoil fitted");
+    assert_eq!(of_selected.map(|c| why(&mut h, c)), [no_runs.clone(), no_runs.clone(), either.clone()], "no airfoil fitted");
     // Selected, an airfoil's row can be copied and the airfoil removed.
     select(&mut h, [Row::Airfoil(ids[0])]);
     assert_eq!(of_selected.map(|c| why(&mut h, c)), [no_runs, None, None]);
@@ -75,7 +78,7 @@ fn what_acts_on_selected_runs_says_what_is_missing() {
     let other = ids.iter().copied().find(|k| *k != fitted).unwrap();
     select(&mut h, []);
     let first = Some("Select runs in the log first".to_string());
-    assert_eq!(of_selected.map(|c| why(&mut h, c)), [first.clone(), first.clone(), first]);
+    assert_eq!(of_selected.map(|c| why(&mut h, c)), [first.clone(), first, either]);
     select(&mut h, [Row::Airfoil(other)]);
     assert_eq!(why(&mut h, Command::SaveSplines).as_deref(), Some("The selected airfoils have no run yet"));
     // The command says it on the status line and opens no picker.

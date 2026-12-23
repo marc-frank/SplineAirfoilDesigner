@@ -1151,7 +1151,7 @@ action, measured and drawn by `Menu::show`.
   Undo and Redo naming their step ("Undo control points 25 to 30", of a
   setting that is on or off its name alone, "Undo Bézier"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
-  runs"), Copy selected runs (Ctrl+C), Delete selected runs (Delete),
+  runs"), Copy selected runs (Ctrl+C), Delete selected... (Delete),
   Paste airfoil, Remove airfoil from project, and last Preferences...
   (Ctrl+,); Fit: Fit spline
   (Ctrl+Enter), Fit all {n} airfoils and Fit the {k} selected airfoils
@@ -1207,8 +1207,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   chevron that hides the log ("Hide the run log
   (Ctrl+Shift+E)", kept from before: the design's section 13 does not
   take it away). Tooltips say what the icon does with its key, the detail
-  after it ("Delete selected runs (Delete). Edit > Restore undoes
-  this."). The filter
+  after it ("Delete selected (Delete). Edit > Restore undoes this."). The filter
   keeps `FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts and
   goes, and only then do the first tokens fold into one "3 more" token
