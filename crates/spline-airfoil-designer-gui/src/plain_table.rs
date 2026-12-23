@@ -26,8 +26,9 @@ pub struct Column<'a> {
 /// The digits are tabular, so the longest of `texts` is measured alone.
 pub fn numbers_width<'a>(ui: &Ui, head: &str, texts: impl Iterator<Item = &'a str>) -> f32 {
     let longest = texts.max_by_key(|t| t.chars().count()).unwrap_or_default();
-    let text = crate::fonts::layout_width(ui, longest, &egui::FontId::proportional(typeface::BASE));
-    text.max(crate::fonts::layout_width(ui, head, &crate::fonts::bold_id(typeface::BASE))) + size::INSET
+    let font = egui::FontId::proportional(typeface::BASE);
+    let text = crate::fonts::layout_width(ui, longest, &font);
+    text.max(crate::fonts::layout_width(ui, head, &font)) + size::INSET
 }
 
 /// The band of a table's head, on the frame.
@@ -110,7 +111,8 @@ impl PlainTable<'_> {
         let bar = if rows as f32 * ROW > view { ui.spacing().scroll.allocated_width() } else { 0.0 };
         let rest = (width - bar - boxes - columns.iter().filter_map(|c| c.width).sum::<f32>()).max(0.0);
         let room = (rest - 2.0 * size::CELL_PADDING).max(0.0);
-        let paint = |ui: &Ui, rect: Rect, cells: &[(String, egui::Color32)], font: egui::FontId| {
+        let font = egui::FontId::proportional(typeface::BASE);
+        let paint = |ui: &Ui, rect: Rect, cells: &[(String, egui::Color32)]| {
             let mut x = rect.left() + boxes;
             for (column, (text, color)) in columns.iter().zip(cells) {
                 match column.width {
@@ -144,7 +146,7 @@ impl PlainTable<'_> {
             }
         }
         let heads: Vec<_> = columns.iter().map(|c| (c.head.to_string(), p.ink)).collect();
-        paint(ui, head, &heads, crate::fonts::bold_id(typeface::BASE));
+        paint(ui, head, &heads);
 
         let scope = ui.scope_id();
         let row_id = move |i: usize| scope.with((id, "row", i));
@@ -182,7 +184,7 @@ impl PlainTable<'_> {
                     focused = Some(rect);
                 }
                 let Row { cells, name, tip } = row(ui, i, room);
-                paint(ui, rect, &cells, egui::FontId::proportional(typeface::BASE));
+                paint(ui, rect, &cells);
                 if let Some(checks) = checks.as_mut().filter(|_| hidden != Some(i)) {
                     let one = widgets::on_top(ui, box_rect(rect), (id, "check", i), |ui| widgets::checkbox(ui, p, &mut checks.checked[i], ""));
                     one.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, checks.checked[i], &name));
