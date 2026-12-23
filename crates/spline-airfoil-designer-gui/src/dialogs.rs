@@ -599,6 +599,30 @@ enum Answer {
 /// The licence of the B612 typeface, which travels with it: shown in the
 /// About window, so every copy of the app carries it, a lone executable too.
 pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL-B612.txt");
+
+/// [`FONT_LICENCE`] as the About window wraps it: the lines of a paragraph,
+/// which the file breaks at a width of its own, are joined. A rule and a
+/// heading (a first line without a small letter) stay lines of their own.
+pub fn font_licence() -> &'static str {
+    static SHOWN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut shown = String::new();
+        // Whether the line before is blank or a rule, and whether the next
+        // starts a line.
+        let (mut above, mut starts) = (true, true);
+        for line in FONT_LICENCE.lines() {
+            let rule = !line.contains(char::is_alphabetic);
+            if !shown.is_empty() {
+                shown.push(if starts || rule { '\n' } else { ' ' });
+            }
+            shown.push_str(line);
+            starts = rule || above && !line.contains(char::is_lowercase);
+            above = rule;
+        }
+        shown
+    });
+    &SHOWN
+}
+
 /// The app's one line, in the About window.
 fn about_line() -> &'static str {
     i18n::s("dialogs-about-line")
@@ -2328,7 +2352,7 @@ fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
     });
     if *licence {
         scrolled(ui, document_frame(p), 2.0 * size::INSET + size::CONTROL_HEIGHT, size::DIALOG_TEXT, false, |ui| {
-            ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
+            ui.add(egui::Label::new(RichText::new(font_licence()).color(p.ink)).wrap().selectable(true));
         });
     }
 }

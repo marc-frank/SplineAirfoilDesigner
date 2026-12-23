@@ -505,7 +505,7 @@ fn targets_in(h: &Harness<'static, App>, keep: impl Fn(egui::LayerId) -> bool) -
 /// What of `text` is left outside the markers and is not data, or none.
 fn leak(text: &str, names: &BTreeSet<String>) -> Option<String> {
     // The font's licence is a legal text, shown as it is.
-    if crate::dialogs::FONT_LICENCE.contains(text.trim()) || EGUI_OWN.contains(&text.trim()) {
+    if crate::dialogs::font_licence().contains(text.trim()) || EGUI_OWN.contains(&text.trim()) {
         return None;
     }
     let mut rest = i18n::outside_markers(text);
