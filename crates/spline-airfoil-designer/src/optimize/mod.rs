@@ -8,7 +8,7 @@
 mod direct_lsq;
 mod varpro;
 
-use bspline_varpro::chain::shared_junctions;
+use bspline_varpro::chain::{chain_data, shared_junctions, squared_distances};
 use bspline_varpro::corners::smoothest_through;
 use bspline_varpro::minimum_control_points;
 
@@ -532,22 +532,17 @@ impl Chain {
         chain.iter().zip(&self.own).filter(|(_, own)| **own).map(|(v, _)| *v).collect()
     }
 
-    /// The RMS distance of the airfoil's own points to their curve points:
-    /// `fitted` (the fit's own figure, exactly) when no points were added,
-    /// else from the squared distance of every point of the chain.
-    pub fn rms(&self, fitted: f64, squared: impl FnOnce() -> Vec<f64>) -> f64 {
-        if self.own.iter().all(|own| *own) {
-            return fitted;
-        }
-        let mine = self.own(&squared());
-        (mine.iter().sum::<f64>() / mine.len() as f64).sqrt()
-    }
-
-    /// Where the chain has points that are not the airfoil's (added to a
-    /// short section, or an inserted junction's): its data, a junction
-    /// point once, and which of them are the airfoil's.
-    pub fn added(&self) -> Option<(Vec<Vec2>, Vec<bool>)> {
-        (!self.own.iter().all(|own| *own)).then(|| (bspline_varpro::chain::chain_data(&self.sections), self.own.clone()))
+    /// The RMS distance of the airfoil's own points to their curve points,
+    /// in chords, of a fit or of a step of one: `fitted`, its RMS over the
+    /// chain in the units of the points, when no points were added, else
+    /// measured at the `parameters` of the chain's points on its `curves`.
+    pub fn rms(&self, fitted: f64, parameters: &[f64], curves: impl FnOnce() -> Vec<crate::BSpline>) -> f64 {
+        self.frame.per_chord(if self.own.iter().all(|own| *own) {
+            fitted
+        } else {
+            let mine = self.own(&squared_distances(&chain_data(&self.sections), parameters, &curves()));
+            (mine.iter().sum::<f64>() / mine.len() as f64).sqrt()
+        })
     }
 }
 
@@ -784,7 +779,7 @@ pub(crate) mod tests {
             let chain = Chain::new(&config, &options, &airfoil).unwrap();
             // Six control points need seven points: four more than the face has.
             assert_eq!((chain.sections[1].len(), chain.own.iter().filter(|own| !**own).count()), (7, 4));
-            assert_eq!(chain.own(&bspline_varpro::chain::chain_data(&chain.sections)), airfoil.outline.coordinates);
+            assert_eq!(chain.own(&chain_data(&chain.sections)), airfoil.outline.coordinates);
             let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
             assert_eq!(counts(&r), [10, 6, 10], "{optimizer} {smoothing_weight}");
             let control = &r.section_control_points[1];
@@ -893,13 +888,7 @@ pub(crate) mod tests {
         // The lowest: one degree less is not within the tolerance.
         let below = up.earlier.iter().chain(&down.earlier).find(|f| f.degree + 1 == up.degree).expect("the degree below was tried");
         let deviation = |r: &RawResult| {
-            let curves: Vec<crate::BSpline> = r
-                .section_control_points
-                .iter()
-                .zip(&r.section_knots)
-                .map(|(c, k)| crate::BSpline { degree: r.degree, knots: k.clone(), control_points: c.clone() })
-                .collect();
-            bspline_varpro::diagnostics::distance_to_curves(&airfoil.outline.coordinates, &curves).into_iter().fold(0.0, f64::max)
+            bspline_varpro::diagnostics::distance_to_curves(&airfoil.outline.coordinates, &r.fit_result(0.0).curves()).into_iter().fold(0.0, f64::max)
         };
         assert!(deviation(below) > 1e-4 && deviation(&up) <= 1e-4, "{} {}", deviation(below), deviation(&up));
         // Without a tolerance it is the fit its degree and count name.

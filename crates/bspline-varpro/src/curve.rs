@@ -29,6 +29,12 @@ impl BSpline {
         Ok(BSpline { degree, knots, control_points })
     }
 
+    /// The curves of a chain, one per section, of the knots and control
+    /// points of a fit (taken as they are, not checked).
+    pub fn chain(degree: usize, knots: &[Vec<f64>], control_points: &[Vec<Vec2>]) -> Vec<BSpline> {
+        knots.iter().zip(control_points).map(|(k, p)| BSpline { degree, knots: k.clone(), control_points: p.clone() }).collect()
+    }
+
     /// A curve on open uniform knots.
     pub fn uniform(degree: usize, control_points: Vec<Vec2>) -> Result<Self> {
         let knots = crate::open_uniform_knots(degree, control_points.len())?;
