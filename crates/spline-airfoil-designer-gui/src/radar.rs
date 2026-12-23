@@ -16,8 +16,8 @@
 //! the corners, each cut to the polygon.
 //!
 //! The chart has no most spokes: where the labels at the spokes' ends
-//! would meet, the lightest are left out (the one under the pointer or
-//! lit from the list is always shown).
+//! would meet, the lightest are left out (the one under the pointer, lit
+//! from the list or with the keys is always shown).
 //!
 //! The weight math is pure functions here (set a weight, equal shares, the
 //! weights for a centroid, adding and removing a spoke, the lock rule),
@@ -1086,16 +1086,21 @@ impl RadarChart<'_> {
         // The labels at the spokes' ends: the name, cut to its room, over
         // the weight. One that would meet a label already placed is left
         // out: the spoke under the pointer, or lit from the list, is
-        // placed first, then the heaviest first (equal ones in the
-        // spokes' order).
+        // placed first, then that of the handle with the keys, then the
+        // heaviest first (equal ones in the spokes' order).
         let first = match under {
             Some(Target::Vertex(i)) => Some(i),
             _ => self.highlight.filter(|&i| i < n),
         };
         let mut labels: Vec<Option<Label>> = (0..n).map(|_| None).collect();
-        let mut order: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
-        order.sort_by(|&a, &b| weights[b].total_cmp(&weights[a]));
-        for i in first.into_iter().chain(order) {
+        let keyed = match focused {
+            Some(Target::Vertex(i)) => Some(i),
+            _ => None,
+        };
+        let mut order: Vec<usize> = (0..n).collect();
+        let rank = |i| (Some(i) != first, Some(i) != keyed);
+        order.sort_by(|&a, &b| rank(a).cmp(&rank(b)).then(weights[b].total_cmp(&weights[a])));
+        for i in order {
             let label = Label::new(&painter, &disc, rect, p, &self.names[i], weights[i], i);
             let clear = label.rect.expand(size::CONTROL_GAP / 2.0);
             if labels.iter().flatten().all(|l| !l.rect.intersects(clear)) {
@@ -1126,7 +1131,9 @@ impl RadarChart<'_> {
                 chart.on_hover_text_at_pointer(tip);
             }
         }
-        let lit = out.hovered.or(self.highlight).filter(|&i| i < n);
+        // The spoke pointed at or lit from the list, and that of the handle
+        // with the keys: the handles may lie on one another in the middle.
+        let lit = [out.hovered.or(self.highlight).filter(|&i| i < n), keyed];
 
         // Back to front: the polygon's tone, its mesh, the rings and the
         // spokes, the polygon's outline, the rings' values, the handles,
@@ -1168,7 +1175,7 @@ impl RadarChart<'_> {
         for i in 0..n {
             painter.line_segment([disc.center, disc.vertex(i, 1.0)], thin(p.rule));
         }
-        if let Some(i) = lit {
+        for i in lit.into_iter().flatten() {
             painter.line_segment([disc.center, disc.vertex(i, 1.0)], thin(p.edge));
         }
         let ink = egui::Stroke::new(Line::Medium.width(), p.ink);
@@ -1194,7 +1201,7 @@ impl RadarChart<'_> {
         }
         for (i, &w) in weights.iter().enumerate() {
             let at = disc.vertex(i, w);
-            let active = under == Some(Target::Vertex(i)) || lit == Some(i);
+            let active = under == Some(Target::Vertex(i)) || lit.contains(&Some(i));
             if moves(i) {
                 let fill = if active { p.ink_hover } else { p.ink };
                 painter.circle(at, size::RADAR_HANDLE / 2.0, fill, thin(p.sheet));
@@ -2029,6 +2036,7 @@ mod tests {
         locked: Vec<bool>,
         dark: bool,
         focus_centre: bool,
+        highlight: Option<usize>,
         /// Laid out as tall as [`RadarChart::height_for`] the width says.
         fitted: bool,
         /// Where the chart was laid out and what it drew, the last frame.
@@ -2058,7 +2066,7 @@ mod tests {
     fn mix(weights: Vec<f64>, locked: Vec<bool>, dark: bool) -> Mix {
         let names: Vec<String> = NAMES[..weights.len()].iter().map(|s| s.to_string()).collect();
         let handle_names = names.iter().map(|n| format!("Weight of {n}")).collect();
-        Mix { names, handle_names, weights, locked, dark, focus_centre: false, fitted: false, laid: (egui::Rect::NOTHING, egui::Rect::NOTHING), changed: false, started: false, dragging: false, stopped: false }
+        Mix { names, handle_names, weights, locked, dark, focus_centre: false, highlight: None, fitted: false, laid: (egui::Rect::NOTHING, egui::Rect::NOTHING), changed: false, started: false, dragging: false, stopped: false }
     }
 
     fn harness(state: Mix, size: [f32; 2]) -> Harness<'static, Mix> {
@@ -2090,7 +2098,7 @@ mod tests {
                     if mix.fitted {
                         size.y = RadarChart::height_for(ui, size.x, mix.weights.len());
                     }
-                    let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: None, texts };
+                    let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: mix.highlight, texts };
                     let r = chart.show(ui, &p, size);
                     mix.laid = (r.rect, r.drawn);
                     mix.changed |= r.changed;
@@ -2136,6 +2144,50 @@ mod tests {
         h.state_mut().weights = vec![0.4, 0.4, 0.2];
         h.run_steps(5);
         assert_eq!(crate::perf::count("mesh"), 2, "and for one spoke fewer");
+    }
+
+    /// The spoke of the handle with the keys is drawn as a lit one, its
+    /// label placed before the others', also where the handles lie on one
+    /// another in the middle; beside it the spoke lit from the list stays
+    /// lit, its label placed first. Review finding 408.
+    #[test]
+    fn the_spoke_of_the_handle_with_the_keys_is_lit() {
+        let edge = Palette::new(false, 0).edge;
+        // The spokes lit, by where their lines end, and the names drawn.
+        let lit = |h: &Harness<'static, Mix>| -> Vec<egui::Pos2> {
+            let spoke = |(s, _): &(&egui::Shape, egui::Rect)| match s {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == edge => Some(points[1]),
+                _ => None,
+            };
+            crate::test_support::leaves(&h.output().shapes).iter().filter_map(spoke).collect()
+        };
+        let named = |h: &Harness<'static, Mix>, name: &str| crate::test_support::leaves(&h.output().shapes).iter().any(|(s, _)| matches!(s, egui::Shape::Text(t) if t.galley.text() == name));
+        let mut h = harness(mix(vec![0.5, 0.5, 0.0, 0.0], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        assert!(lit(&h).is_empty());
+        let mut ends = Vec::new();
+        for i in 0..4 {
+            h.get_by_label(&format!("Weight of {}", NAMES[i])).focus();
+            h.run_steps(2);
+            let [end] = lit(&h)[..] else { panic!("spoke {i}: {:?}", lit(&h)) };
+            assert!(!ends.contains(&end), "spoke {i}: {end:?} after {ends:?}");
+            ends.push(end);
+        }
+        h.state_mut().highlight = Some(1);
+        h.run_steps(2);
+        let both = lit(&h);
+        assert!(both.len() == 2 && both.contains(&ends[1]) && both.contains(&ends[3]), "{both:?} of {ends:?}");
+        // Too many spokes for every label: the lightest one's is there with
+        // the keys.
+        let n = NAMES.len();
+        let mut weights = vec![1.0 / (n - 1) as f64; n];
+        weights[1] = 0.0;
+        let mut h = harness(mix(weights, vec![false; n], false), [300.0, 180.0]);
+        h.run_steps(2);
+        assert!(!named(&h, NAMES[1]), "left out");
+        h.get_by_label(&format!("Weight of {}", NAMES[1])).focus();
+        h.run_steps(2);
+        assert!(named(&h, NAMES[1]), "with the keys");
     }
 
     fn forget(h: &mut Harness<'static, Mix>) {
