@@ -128,6 +128,7 @@ pub const GROUPS: [Group; 13] = [
             ("keys-trace-step", "Right, Left"),
             ("keys-trace-ends", "Home, End"),
             ("keys-trace-presets", "0 to 3"),
+            ("keys-trace-show", "Enter"),
             ("keys-trace-unpin", "Esc"),
         ],
     },

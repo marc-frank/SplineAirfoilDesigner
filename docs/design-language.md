@@ -458,7 +458,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   about the pointer with the zooming glide, a drag pans, a double-click
   returns to the whole outline; the profile stays. The context menu's
   "Show this place on the profile" zooms the profile to a tenth of the
-  chord there (from the Trace tab, the sheet turns to the profile). F6 a
+  chord there (from the Trace tab, the sheet turns to the profile), as
+  Enter does for the pinned point while the trace has the keys. F6 a
   second time gives the trace the keys (in the Trace tab the first time),
   unmarked, as the profile: Left and Right step the pinned point, Home and End the first
   and last, 0 to 3 the whole outline and the three stretches. Zoomed in,
