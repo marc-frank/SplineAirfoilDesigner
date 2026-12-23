@@ -631,7 +631,7 @@ impl App {
         self.store.bool(&format!("report/open/{name}"), default)
     }
 
-    fn set_group_open(&mut self, name: &str, open: bool) {
+    pub(crate) fn set_group_open(&mut self, name: &str, open: bool) {
         self.store.set_bool(&format!("report/open/{name}"), open);
     }
 
@@ -1549,20 +1549,25 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         self.draw_loss(&mut child, &p);
         ui.add_space(size::CONTROL_GAP);
-        let control = (width - size::REPORT_LABEL).max(0.0);
+        // Their labels have no more room than they need, so the choices'
+        // words fit their cells in the narrowest column.
+        let font = egui::FontId::proportional(typeface::BASE);
+        let labels = [s("plots-loss-x-axis"), s("plots-loss-log-scale")];
+        let label_width = labels.iter().map(|l| crate::fonts::layout_width(ui, l, &font)).fold(0.0, f32::max).ceil();
+        let control = (width - label_width - size::LABEL_GAP).max(0.0);
         let row = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui)| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
                 ui.set_min_height(size::CONTROL_HEIGHT);
-                let (r, _) =
-                    ui.allocate_exact_size(egui::vec2(size::REPORT_LABEL - ui.spacing().item_spacing.x, size::CONTROL_HEIGHT), Sense::hover());
-                ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(typeface::BASE), p.pencil);
+                let (r, _) = ui.allocate_exact_size(egui::vec2(label_width, size::CONTROL_HEIGHT), Sense::hover());
+                ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, font.clone(), p.pencil);
                 add(ui);
             });
         };
         let (mut x, mut log) = (self.loss().x_axis, self.loss().log_mode);
         let mut changed = false;
         let loss_x = loss_x();
-        row(ui, s("plots-loss-x-axis"), &mut |ui| {
+        row(ui, labels[0], &mut |ui| {
             let items = [(0, loss_x[0], s("report-loss-x-iter-tip")), (1, loss_x[1], s("report-loss-x-time-tip"))];
             changed |= widgets::segmented(ui, &p, &mut x, &items, control);
         });
@@ -1572,7 +1577,7 @@ impl App {
         ui.add_space(size::CONTROL_GAP);
         let mut changed = false;
         let loss_log = loss_log();
-        row(ui, s("plots-loss-log-scale"), &mut |ui| {
+        row(ui, labels[1], &mut |ui| {
             let items = [
                 (0, loss_log[0], s("report-log-none-tip")),
                 (1, loss_log[1], s("report-log-x-tip")),
