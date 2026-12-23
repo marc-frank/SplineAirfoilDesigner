@@ -18090,6 +18090,37 @@ fn a_display_choice_is_written_once() {
     assert_eq!(h.state().store.writes - before, 1, "the log's view, once");
 }
 
+/// The choices of the export for CAD and of the dialog for a NACA airfoil
+/// are kept with one write of the settings file, not one each.
+#[test]
+fn a_dialogs_choices_are_written_once() {
+    use crate::dialogs::{CadChoice, Dialog};
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    fit_new_naca(&mut h, "2412", 41);
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let cad = CadChoice { format: 0, units: "mm", scale: 1.0, merge: false, close_te: false };
+    h.state_mut().export_cad(cad);
+    // The folder is known by now: another export writes its choices alone.
+    let before = h.state().store.writes;
+    h.state_mut().export_cad(CadChoice { format: 1, units: "m", scale: 2.0, merge: true, close_te: true });
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+    assert_eq!(h.state().store.writes - before, 1, "the export");
+    assert_eq!((h.state().store.string("cad_units", ""), h.state().store.float("cad_scale", 0.0)), ("m".to_string(), 2.0));
+
+    h.state_mut().on_new_naca();
+    let Some(Dialog::Naca(naca)) = &mut h.state_mut().dialog else { panic!("the NACA dialog") };
+    (naca.code, naca.per_side, naca.closed) = ("0012".into(), 51, false);
+    h.run_steps(3);
+    let before = h.state().store.writes;
+    h.get_by_label("Create NACA 0012").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().store.writes - before, 1, "the NACA airfoil");
+    assert_eq!((h.state().store.string("naca_code", ""), h.state().store.int("naca_points", 0)), ("0012".to_string(), 51));
+}
+
 /// The audits' fixes on the library project, opened from a copy in a
 /// temporary folder, light and dark: the main window showing a run, the
 /// Rows with every airfoil closed, the Chart, the report column with every group

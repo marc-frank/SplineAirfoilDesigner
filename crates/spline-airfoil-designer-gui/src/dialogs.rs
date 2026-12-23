@@ -1902,9 +1902,11 @@ impl App {
         });
         match answer {
             Answer::Accept if valid => {
-                self.store.set_string("naca_code", &naca.code);
-                self.store.set_int("naca_points", naca.per_side as i64);
-                self.store.set_bool("naca_closed_te", naca.closed);
+                self.store.set_many(|store| {
+                    store.set_string("naca_code", &naca.code);
+                    store.set_int("naca_points", naca.per_side as i64);
+                    store.set_bool("naca_closed_te", naca.closed);
+                });
                 let (code, n, c) = (naca.code.clone(), naca.per_side, naca.closed);
                 self.new_naca_airfoil(&code, n, c);
                 false
