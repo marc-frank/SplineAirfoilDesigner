@@ -1436,27 +1436,21 @@ impl App {
             _ => None,
         };
         // Each point's tooltip, said when it is hovered, the y value as the
-        // cell's text for text, a number as a readout shows it.
-        let texts = y_ticks.is_some();
+        // log's cell writes it.
         let named = in_sentence(crate::log::column_label(yc));
         // Each point's run as the project holds it.
         let runs: Vec<Option<&Run>> = xy.iter().map(|(number, _)| projects.run(*number)).collect();
         let cancelled: BTreeSet<usize> = runs.iter().enumerate().filter(|(_, r)| r.is_some_and(|r| r.result.cancelled)).map(|(i, _)| i).collect();
-        let said: Vec<(u32, bool, crate::grid::Cells, f64)> =
-            order.iter().enumerate().map(|(i, &k)| (rows[k].0, cancelled.contains(&i), rows[k].1.clone(), ys[k])).collect();
+        let said: Vec<(u32, bool, crate::grid::Cells)> =
+            order.iter().enumerate().map(|(i, &k)| (rows[k].0, cancelled.contains(&i), rows[k].1.clone())).collect();
         c.labels = crate::plots::Labels::new(said.len(), move |i| {
-            let (number, cancelled, cells, y) = &said[i];
-            let value = match (texts, y.fract() == 0.0) {
-                (true, _) => cells[yc].1.clone(),
-                (false, true) => format!("{y}"),
-                (false, false) => spline_airfoil_designer::formatting::format_error(*y),
-            };
+            let (number, cancelled, cells) = &said[i];
             let counts: &[usize] = match &cells[crate::runs::CONTROL_POINTS_COLUMN].0 {
                 Cell::Counts(counts) => counts,
                 _ => &[],
             };
             let id = if *cancelled { "runlog-chart-point-cancelled" } else { "runlog-chart-point" };
-            point_words(id, *number, counts, &named, value)
+            point_words(id, *number, counts, &named, cells[yc].1.clone())
         });
         c.ticks = ticks;
         c.y_ticks = y_ticks;
