@@ -5,6 +5,7 @@
 use crate::curve::curvature_and_slope;
 use crate::curve::BSpline;
 use crate::diagnostics::{control_point_rounding, Sample};
+use crate::Vec2;
 
 /// A measure along a curve.
 #[derive(Clone, Copy, PartialEq)]
@@ -134,6 +135,31 @@ pub(crate) fn extrema(curve: &BSpline, measure: Measure) -> Vec<Sample> {
     }
     found.dedup();
     found
+}
+
+/// The first power of `h` whose coefficient in `N₁`
+/// ([`crate::curve::curvature_and_derivatives`]) is not within its rounding,
+/// `h` beside a place where a curve has the derivatives `d` (`C` to
+/// `C⁽ᵖ⁾`), each known to its `e`, those from `C'` to before the `m`-th
+/// zero; `None` where every one is within it. In powers of `h` a product's
+/// coefficients are the products' sums, as those of a [`Poly`] are.
+pub(crate) fn curvature_rate_order(d: &[Vec2], e: &[f64], m: usize) -> Option<usize> {
+    // C⁽ʳ⁾ beside the place, all of one length, so that no sum raises one.
+    let series = |r: usize| {
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        let mut error = Vec::new();
+        let mut factorial = 1.0;
+        for i in 0..d.len() - 1 {
+            factorial *= i.max(1) as f64;
+            let (v, known) = if (m..d.len()).contains(&(r + i)) { (d[r + i], e[r + i]) } else { (Vec2::zeros(), 0.0) };
+            x.push(v.x / factorial);
+            y.push(v.y / factorial);
+            error.push(known / factorial);
+        }
+        [Poly { scaled: x, error: error.clone() }, Poly { scaled: y, error }]
+    };
+    let rate = Measure::Curvature.rate(&[series(1), series(2), series(3)]);
+    rate.signs().iter().position(|&s| s != 0.0)
 }
 
 /// Where in `[a, b]`, a piece of a knot span, the derivative of `measure`

@@ -2,7 +2,7 @@
 //! junction continuity.
 
 use crate::basis::{basis_derivatives, distinct, find_span, linspace, runs};
-use crate::critical::{extrema, Measure};
+use crate::critical::{curvature_rate_order, extrema, Measure};
 use crate::curve::{cross, curvature, curvature_and_slope};
 use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
@@ -753,11 +753,14 @@ fn slope_size(curve: &BSpline, sample: Sample, unit: f64) -> f64 {
 /// it has no direction there. The curvature has a limit there all the same,
 /// from the first derivative that is not zero, `C⁽ᵐ⁾`, and the first after
 /// it in another direction, `C⁽ⁿ⁾`: `h` beside the stop the arc from it is
-/// as `hᵐ`, `κ` as `hⁿ⁻²ᵐ` and `dκ/ds` as `hⁿ⁻³ᵐ`.
+/// as `hᵐ` and `κ` as `hⁿ⁻²ᵐ`. `dκ/ds` is as `hʲ⁻ᵐ`, where `j` is `n - 2m`,
+/// or, where that is 0 and the limit of `κ` neither zero nor infinite, the
+/// first power by which `κ` departs from it.
 struct Stop {
     m: usize,
-    /// `None` where the curve is straight there.
-    n: Option<usize>,
+    /// The power `j - m` of `h` that `dκ/ds` is as; `None` where the
+    /// curvature is the same all along the span, as far as rounding tells.
+    slope_power: Option<isize>,
     /// The limit of `κ` from the sample's side (from the right inside a
     /// span): infinite at a cusp (`m` = 2, `n` = 3).
     curvature: f64,
@@ -785,18 +788,25 @@ impl Stop {
             }
             _ => 0.0,
         };
+        // N₁, over |C'|⁶ the slope, is as h to the power of its first
+        // coefficient that is not zero.
+        let slope_power = n.and_then(|n| match n == 2 * m {
+            true => curvature_rate_order(&d, &e, m).map(|order| order as isize - 6 * (m as isize - 1)),
+            false => Some(n as isize - 3 * m as isize),
+        });
         let flips = before && n.is_some_and(|n| (m + n) % 2 == 0);
-        Some(Stop { m, n, curvature: if flips { -limit } else { limit } })
+        Some(Stop { m, slope_power, curvature: if flips { -limit } else { limit } })
     }
 
     /// Whether `dκ/ds` grows without bound towards the stop.
     fn unbounded_slope(&self) -> bool {
-        self.n.is_some_and(|n| n < 3 * self.m && n != 2 * self.m)
+        self.slope_power.is_some_and(|q| q < 0)
     }
 
-    /// Whether `∫(dκ/ds)² ds`, there the integral of `h²ⁿ⁻⁵ᵐ⁻¹`, does.
+    /// Whether `∫(dκ/ds)² ds` does: with `dκ/ds` as `h` to the power `q`,
+    /// the integral of `h` to the power `2q + m - 1`.
     fn unbounded_roughness(&self) -> bool {
-        self.n.is_some_and(|n| 2 * n <= 5 * self.m && n != 2 * self.m)
+        self.slope_power.is_some_and(|q| 2 * q + self.m as isize <= 0)
     }
 }
 
@@ -807,8 +817,8 @@ const ROUGHNESS_ACCURACY: f64 = 1e-10;
 
 /// `∫(dκ/ds)² ds` over a curve, `(dκ/ds)² |C'|` integrated over its
 /// parameter, to about [`ROUGHNESS_ACCURACY`] of itself, or to the rounding
-/// of the integrand where that is more. Infinite for a curve with a cusp
-/// ([`Stop`]), as the integral is.
+/// of the integrand where that is more. Infinite where the integral is, as
+/// for a curve with a cusp ([`Stop::unbounded_roughness`]).
 ///
 /// Where the curve slows down, as at a nose its fit pulls tight, `κ` and
 /// `dκ/ds` rise in a peak far narrower than a knot span, which a fixed
@@ -2114,6 +2124,45 @@ mod tests {
             }
             let line = fairness(&[from_series(&series(3, 0.0), at, false)]);
             assert_eq!((line.max_curvature, line.max_curvature_slope, line.curvature_extrema), (0.0, 0.0, 0), "{at}");
+        }
+    }
+
+    /// Where a curve stops with a curvature that is neither zero nor
+    /// infinite, how the curvature departs from it decides the slope and the
+    /// roughness: beside a stop of `(dᵐ, d²ᵐ + dʲ⁺²ᵐ)` the curvature departs
+    /// as `dʲ`, so its slope has no bound for `j < m` and the roughness none
+    /// for `2j <= m`. The parabola itself, at whatever speed it is run, has
+    /// both bounded. The stops with `m = 3` are at an end of the curve, where
+    /// three control points coincide: inside a span the place where the
+    /// speed is least is known too roughly to tell `m = 3` from 2.
+    #[test]
+    fn a_curvature_that_departs_too_fast_from_its_limit_at_a_stop_has_no_bounded_slope() {
+        let v = Vec2::new;
+        let stops = |m: usize, last: usize| {
+            let mut a = vec![Vec2::zeros(); last + 1];
+            (a[m].x, a[2 * m].y) = (1.0, 1.0);
+            a[last].y = 1.0;
+            a
+        };
+        // x = d² + d³ and y = x².
+        let parabola = vec![v(0.0, 0.0), v(0.0, 0.0), v(1.0, 0.0), v(1.0, 0.0), v(0.0, 1.0), v(0.0, 2.0), v(0.0, 1.0)];
+        let (anywhere, at_an_end) = ([0.0, 0.3, 0.5, 0.7731, 1.0], [0.0]);
+        for (series, places, slope, roughness) in [
+            (stops(2, 5), &anywhere[..], false, false),
+            (stops(2, 6), &anywhere, true, true),
+            (stops(3, 7), &at_an_end, false, false),
+            (stops(3, 8), &at_an_end, false, true),
+            (stops(3, 9), &at_an_end, true, true),
+            (parabola, &anywhere, true, true),
+        ] {
+            for &at in places {
+                let curve = from_series(&series, at, false);
+                for c in [curve.clone(), curve.reversed()] {
+                    let f = fairness(&[c]);
+                    let bounded = (f.max_curvature.is_finite(), f.max_curvature_slope.is_finite(), f.roughness.is_finite());
+                    assert_eq!(bounded, (true, slope, roughness), "{series:?} at {at}: {f:?}");
+                }
+            }
         }
     }
 
