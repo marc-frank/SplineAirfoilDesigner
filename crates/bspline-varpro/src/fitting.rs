@@ -623,7 +623,7 @@ mod tests {
         for knot_placement in [KnotPlacement::Uniform, KnotPlacement::Free] {
             let options = FitOptions { knot_placement, ..Default::default() };
             let error = fit(&sections, &[9, 9], 5, &options, &mut crate::Silent).unwrap_err();
-            assert_eq!(error.to_string(), "Section 1 has no length: its points all coincide.");
+            assert_eq!(error.to_string(), "Section 2 has no length: its points all coincide.");
         }
     }
 

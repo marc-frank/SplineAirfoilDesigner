@@ -32,6 +32,7 @@ pub enum Error {
     DerivativeOrder { order: usize, degree: usize },
     #[error("Need one junction per pair of consecutive sections.")]
     JunctionPerPair,
+    /// Counted from 1, as every section and junction an error names.
     #[error("Junction {junction}: continuity order exceeds the degree.")]
     JunctionOrder { junction: usize },
     #[error("Section {section} needs at least {count} control points for its end conditions.")]
