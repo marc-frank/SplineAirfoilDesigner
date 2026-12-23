@@ -805,10 +805,12 @@ mod tests {
         let junction = Junction::new(3, true).unwrap();
         let problem = VarProProblem::new(&sections, knots, 5, vec![junction], true, true, CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let mut u = problem.initial_parameters();
-        // move off the centripetal start so the speed rows are active somewhere
+        // Off the centripetal start, u[30] so far that a speed row is active.
         u[5] += 0.02;
+        u[30] -= 0.03;
         let theta = vec![0.2, 0.1, -0.05];
         let (r0, _, _) = problem.residual(&u, &theta);
+        assert!(r0.rows(r0.len() - problem.num_speed_rows(), problem.num_speed_rows()).amax() > 0.0);
         let ju = problem.jacobian(&u, &theta);
         for j in [3, 5, 20, 30] {
             let mut v = u.clone();
