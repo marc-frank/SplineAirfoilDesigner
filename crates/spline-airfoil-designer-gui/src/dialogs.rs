@@ -2055,9 +2055,10 @@ impl App {
         let raise = std::mem::take(&mut prefs.raise);
         let title = PREFERENCES;
         let answer = open_dialog(ctx, &p, Spec::modeless(title, i18n::s("dialogs-prefs-title"), size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
-            let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
+            // `why_not`: there is nothing to reset.
+            let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, why_not: Option<&str>| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
-                let r = widgets::on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
+                let r = widgets::on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, why_not.is_none(), name, why_not.unwrap_or(tip)));
                 widgets::answers_enter(ui, &r);
                 r.clicked()
             };
@@ -2087,7 +2088,8 @@ impl App {
                 t => i18n::tf("dialogs-prefs-warm-by", &[("amount", t.to_string().into())]),
             };
             note(ui, &p, &readout);
-            if reset(ui, appearance, crate::i18n::s("prefs-neutral"), crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
+            let neutral = (prefs.slider == 0).then(|| i18n::s("prefs-neutral-why"));
+            if reset(ui, appearance, crate::i18n::s("prefs-neutral"), crate::i18n::s("prefs-neutral-tip"), neutral) {
                 prefs.slider = 0;
                 prefs.pending = Some((0, Instant::now() - Duration::from_millis(100)));
             }
@@ -2112,8 +2114,8 @@ impl App {
                 widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, ms);
             });
             let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
-            let changed = (scroll, zoom) != defaults;
-            if reset(ui, motion, crate::i18n::s("prefs-default"), crate::i18n::s("prefs-motion-default-tip"), changed) {
+            let unchanged = ((scroll, zoom) == defaults).then(|| i18n::s("prefs-motion-default-why"));
+            if reset(ui, motion, crate::i18n::s("prefs-default"), crate::i18n::s("prefs-motion-default-tip"), unchanged) {
                 (scroll, zoom) = defaults;
             }
             group_gap(ui);
