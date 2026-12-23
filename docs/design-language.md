@@ -1454,8 +1454,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   1-point pencil (ink in the shown row, the
   row whose number is bold: a closed search standing for its shown fit
   too, not an airfoil's row that only carries the bar);
-  simplified once and kept by airfoil. "Each outline as large as its box
-  holds, 1.5 times as tall as true" on hover. Also over the name in the Columns view (a 40 row),
+  simplified once and kept by airfoil. Its tooltip says how it is scaled
+  (`log-profiles-tip`). Also over the name in the Columns view (a 40 row),
   where the outline itself, not its box, is centred over the name,
   in the Airfoil column's popup and in the chart's tooltip (drawn when
   first hovered). Preferences >
@@ -2010,6 +2010,10 @@ The design's section 7.7. Every dialog is built from one kit:
 ---
 
 ## 7. Copy rules
+
+The wording of every text is that of the message catalogs
+(`crates/*/locales/en/*.ftl`); a text quoted in this document says which one
+is meant.
 
 - **Sentence case** everywhere ("Fit spline", "Optimization runs"); only
   the product name, SplineAirfoilDesigner, keeps its capitals and is one
