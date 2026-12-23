@@ -11315,8 +11315,9 @@ fn a_wide_report_column_narrows_before_it_folds() {
 }
 
 /// The folded title row keeps its tabs whole and clear of the Export icon,
-/// whatever the airfoil is called: the run drops first, then the verdict
-/// keeps its lamp and first word, then the name is cut short (section 7.2).
+/// whatever the airfoil is called: the run makes room for a verdict with a
+/// lamp, then that says its shortest form, then the name is cut short
+/// (section 7.2).
 #[test]
 fn the_folded_title_row_drops_by_priority() {
     use egui_kittest::kittest::Queryable;
@@ -11348,7 +11349,7 @@ fn the_folded_title_row_drops_by_priority() {
             assert!(r.title.contains_rect(t), "{tab} {t:?} in the title row {:?} at {w}", r.title);
             assert!(t.right() <= export.left(), "{tab} {t:?} clear of Export {export:?} at {w}");
         }
-        // The verdict keeps at least its lamp and first word; the run made room.
+        // The verdict says at least its shortest form; the run made room.
         assert!(h.query_by_label("Missed").is_some() || h.query_by_label_contains("Missed 1e-09").is_some(), "at {w}");
         assert!(h.query_by_label_contains("of search 1").is_none(), "the run dropped first at {w}");
         shot(&mut h, &format!("f_title_drops_{w}"));

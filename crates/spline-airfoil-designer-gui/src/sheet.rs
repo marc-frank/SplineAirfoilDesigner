@@ -27,8 +27,9 @@ use crate::i18n;
 pub const INVITATION: &str = "Start with an airfoil";
 
 /// The title row of a sheet, of either view: the frame's fill, the icons
-/// of the right `end` first, so that the texts at the left take what they
-/// leave. Returns where those go and how wide they may be.
+/// and the tabs of the right `end` first, from the right, so that they
+/// stand where they are whatever the texts at the left say and those take
+/// what they leave. Returns where the texts go and how wide they may be.
 pub(crate) fn title_frame(ui: &mut Ui, p: &Palette, rect: Rect, end: impl FnOnce(&mut Ui)) -> (Ui, f32) {
     ui.painter().rect_filled(rect, 0.0, p.frame);
     let inner = rect.shrink2(egui::vec2(size::INSET, 2.0));
@@ -45,13 +46,17 @@ pub(crate) fn title_frame(ui: &mut Ui, p: &Palette, rect: Rect, end: impl FnOnce
     (row.new_child(egui::UiBuilder::new().max_rect(left).layout(Layout::left_to_right(Align::Center))), room)
 }
 
-/// The name in a sheet's title row, in Title Bold, cut short past `room`;
-/// `tip` on hover, under the whole name where it is cut.
+/// The name in a sheet's title row, in Title Bold, cut short past `room`,
+/// on the line the row's Base texts stand on; `tip` on hover, under the
+/// whole name where it is cut.
 pub(crate) fn title_name(ui: &mut Ui, p: &Palette, name: String, room: f32, tip: &str) {
-    ui.scope(|ui| {
-        ui.set_max_width(room);
-        widgets::cut_label(ui, RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink), tip);
-    });
+    let font = crate::fonts::bold_id(typeface::TITLE);
+    // Each text is centred in the row, a larger one's line lower.
+    let up = crate::fonts::line_below_centre(ui, &font) - crate::fonts::line_below_centre(ui, &egui::FontId::proportional(typeface::BASE));
+    let mut at = ui.available_rect_before_wrap().translate(egui::vec2(0.0, -up));
+    at.set_width(room);
+    let label = widgets::cut_label(&mut ui.new_child(egui::UiBuilder::new().max_rect(at)), RichText::new(name).font(font).color(p.ink), tip);
+    ui.allocate_space(egui::vec2(label.rect.width(), size::CONTROL_HEIGHT));
 }
 
 /// The tabs of a sheet's title row: Trace where the trace does not fit
@@ -64,11 +69,6 @@ pub(crate) fn sheet_tabs(trace_tab: bool, folded: bool) -> Vec<usize> {
 
 fn sheet_tab_names(tabs: &[usize]) -> Vec<&'static str> {
     tabs.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect()
-}
-
-/// The room the `tabs` take after the texts, with the gap before them.
-pub(crate) fn sheet_tabs_width(ui: &Ui, tabs: &[usize]) -> f32 {
-    if tabs.is_empty() { 0.0 } else { widgets::caption_tabs_width(ui, &sheet_tab_names(tabs)) + size::LABEL_GAP }
 }
 
 /// The profile, the legend strip under it and, where it has `channels`, the
@@ -699,8 +699,8 @@ impl App {
     }
 
     /// The title row: the airfoil and the run at the left, then (folded)
-    /// the short verdict and the tabs; at the right the Export icon, and
-    /// the icon that shows a hidden report column where it fits.
+    /// the short verdict; at the right the tabs, the Export icon, and the
+    /// icon that shows a hidden report column where it fits.
     fn title_row(&mut self, ui: &mut Ui, rect: Rect, folded: bool, column_fits: bool, trace_tab: bool) {
         let p = self.palette.clone();
         let (mut left, room) = title_frame(ui, &p, rect, |ui| {
@@ -711,25 +711,33 @@ impl App {
             {
                 self.set_report_column(true);
             }
-            if folded && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
-                self.copy_icon(ui);
-            }
             self.export_menu(ui, i18n::s("sheet-export-tip"));
+            // The copy icon is the Report and the Points tab's; its place
+            // stays empty on the others, so the tabs stay where they are.
+            if folded {
+                if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
+                    self.copy_icon(ui);
+                } else {
+                    ui.allocate_space(egui::Vec2::splat(size::CONTROL_HEIGHT));
+                }
+            }
+            self.title_tabs(ui, &sheet_tabs(trace_tab, folded));
             // While a fit runs the selected runs stay beside the live curve,
             // and Esc is Cancel's.
-            if self.comparing.any() && !self.fitting() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
-                self.stop_comparing();
+            if self.comparing.any() && !self.fitting() {
+                ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+                let stop = i18n::s("window-stop-comparing");
+                let tip = format!("{stop}\n{}", self.comparing.title_tooltip());
+                if widgets::named_icon_button(ui, &p, Glyph::Cross, true, widgets::spoken(stop), &tip).clicked() {
+                    self.stop_comparing();
+                }
             }
         });
         let gap = size::LABEL_GAP;
         let name = self.stored_outline().map_or_else(|| i18n::t("window-no-airfoil"), |o| o.display_name().to_string());
-        let title_font = crate::fonts::bold_id(typeface::TITLE);
         let base = egui::FontId::proportional(typeface::BASE);
         let run = self.run_words();
-        // Folded, the tabs keep their room and the verdict joins the run.
-        // Where the row is still too narrow the run drops first, then the
-        // verdict keeps only its lamp and first word, and only then is the
-        // name cut short (section 7.2).
+        // Folded, the verdict joins the run.
         let verdict = if folded {
             // An older project's run gets its worst point measured here too.
             self.ensure_report_panel();
@@ -737,47 +745,40 @@ impl App {
         } else {
             None
         };
-        let tabs = sheet_tabs(trace_tab, folded);
-        let texts = (room - sheet_tabs_width(&left, &tabs)).max(0.0);
-        let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
-        let name_width = crate::fonts::layout_width(&left, &name, &title_font);
+        let width = |text: &str| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, &base).ceil() + gap };
+        let name_width = crate::fonts::layout_width(&left, &name, &crate::fonts::bold_id(typeface::TITLE)).ceil();
         // Compared runs follow the run: "compared with run 9410 and run
-        // 9411", where too narrow ", 2 compared" (before the run drops).
+        // 9411", where too narrow ", 2 compared".
         let compared = self.comparing.title_words().filter(|_| !run.is_empty());
         let runs: Vec<String> = match &compared {
             Some((long, short)) => vec![format!("{run}{long}"), format!("{run}{short}")],
-            None => vec![run.clone()],
+            None => vec![run],
         };
         let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| size::LAMP + size::CONTROL_GAP);
-        let short = verdict.as_ref().map(|v| v.short.clone()).unwrap_or_default();
-        // Its first word that is no number, without a colon after it: a
-        // language that puts the tolerance first ("1e-09 verfehlt") keeps
-        // its verb, not a number that says nothing alone.
-        let first = short
-            .split_whitespace()
-            .map(|w| w.trim_end_matches([':', ',']))
-            .find(|w| w.chars().any(char::is_alphabetic) && w.replace(',', ".").parse::<f64>().is_err())
-            .unwrap_or_default()
-            .to_string();
-        let fitting_run = runs.iter().find(|r| name_width + width(r, &base) + lamp + width(&short, &base) <= texts).cloned();
-        let (run, show_run, short) = if let Some(r) = fitting_run {
-            (r, true, short)
-        } else if name_width + lamp + width(&short, &base) <= texts {
-            (run, false, short)
-        } else {
-            (run, false, first)
-        };
-        let run_width = width(&run, &base);
-        let verdict_width = verdict.as_ref().map_or(0.0, |_| lamp + width(&short, &base));
-        let name_room = (texts - verdict_width - if show_run { run_width } else { 0.0 }).max(0.0);
-        title_name(&mut left, &p, name, name_room, "");
-        if show_run && !run.is_empty() {
-            let label = left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
-            if compared.is_some() {
-                label.on_hover_text(self.comparing.title_tooltip());
-            }
+        // Where the row is too narrow a verdict that needs nothing of the
+        // user goes before the run's words are cut short; for one with a
+        // lamp the run makes room, then it says its shortest form; only
+        // then is the name cut short.
+        let verdict = verdict.and_then(|v| {
+            let before = if v.lamp.is_some() { 0.0 } else { runs.last().map_or(0.0, |r| width(r)) };
+            let whole = name_width + before + lamp + width(&v.short) <= room;
+            Some((if whole { v.short.clone() } else { v.shortest.clone()? }, v))
+        });
+        let verdict_width = verdict.as_ref().map_or(0.0, |(words, _)| lamp + width(words));
+        // The run's words have what the name and the verdict leave, cut
+        // short; none where that is less than a few letters.
+        let run_room = room - verdict_width - name_width - gap;
+        let run = runs.iter().find(|r| width(r) - gap <= run_room).or(runs.last()).filter(|r| !r.is_empty() && (width(r) - gap <= run_room || run_room >= size::LEAST_WORDS));
+        let run_width = run.map_or(0.0, |r| (width(r) - gap).min(run_room) + gap);
+        title_name(&mut left, &p, name, (room - verdict_width - run_width).max(0.0), "");
+        if let Some(run) = run {
+            let tip = if compared.is_some() { self.comparing.title_tooltip() } else { String::new() };
+            left.scope(|ui| {
+                ui.set_max_width(run_width - gap);
+                widgets::cut_label(ui, RichText::new(run).color(p.pencil), &tip);
+            });
         }
-        if let Some(v) = verdict {
+        if let Some((words, v)) = verdict {
             let shown = left.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 if let Some(lamp) = v.lamp {
@@ -785,20 +786,25 @@ impl App {
                     let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
                     lamp.paint(ui.painter(), r.center(), size::LAMP, color);
                 }
-                ui.add(egui::Label::new(RichText::new(&short).color(p.ink)).truncate());
+                ui.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate());
             });
             shown.response.on_hover_text(&v.full);
         }
-        self.show_sheet_tabs(&mut left, &tabs);
     }
 
-    /// The title row's `tabs` ([`sheet_tabs`]); a click chooses one.
-    pub(crate) fn show_sheet_tabs(&mut self, ui: &mut Ui, tabs: &[usize]) {
+    /// The title row's `tabs` ([`sheet_tabs`]) at the left of what `ui`, its
+    /// right end, holds; a click chooses one.
+    pub(crate) fn title_tabs(&mut self, ui: &mut Ui, tabs: &[usize]) {
         if tabs.is_empty() {
             return;
         }
+        let names = sheet_tab_names(tabs);
+        // As far from the icons as from the words.
+        ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(widgets::caption_tabs_width(ui, &names), size::CONTROL_HEIGHT), Sense::hover());
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)));
         let mut tab = tabs.iter().position(|t| *t == self.sheet_tab).unwrap_or(0);
-        if widgets::caption_tabs(ui, &self.palette.clone(), &mut tab, &sheet_tab_names(tabs)) {
+        if widgets::caption_tabs(&mut row, &self.palette.clone(), &mut tab, &names) {
             self.set_sheet_tab(tabs[tab]);
         }
     }

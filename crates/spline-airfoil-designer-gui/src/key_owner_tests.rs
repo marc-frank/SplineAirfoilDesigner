@@ -53,7 +53,7 @@ pub(crate) fn three_fits() -> Harness<'static, App> {
 }
 
 /// Starts a fit that runs a while: 60 control points, followed in detail.
-fn long_fit(h: &mut Harness<'static, App>) {
+pub(crate) fn long_fit(h: &mut Harness<'static, App>) {
     h.state_mut().settings.control_points.value.set(60);
     h.state_mut().live_mode = crate::job::LiveMode::Detailed;
     h.run_steps(2);
@@ -67,7 +67,7 @@ fn cancelled(h: &Harness<'static, App>) -> bool {
 }
 
 /// Compares runs 1, 2 and 3: all three selected.
-fn compare_three(h: &mut Harness<'static, App>) {
+pub(crate) fn compare_three(h: &mut Harness<'static, App>) {
     h.state_mut().projects.selected = [Row::Run(1), Row::Run(2), Row::Run(3)].into_iter().collect();
     h.state_mut().refresh_comparison();
     h.run_steps(3);

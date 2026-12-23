@@ -249,6 +249,8 @@ plots-verdict-within-full =
        *[rms] Innerhalb der RMS-Toleranz { $tolerance }: RMS-Abweichung { $deviation }.
     }
 plots-verdict-missed = { $tolerance } verfehlt: { $deviation }
+# Das Wort der Titelzeile, wo { plots-verdict-missed } nicht passt.
+plots-verdict-missed-shortest = Verfehlt
 plots-verdict-missed-full =
     { $metric ->
         [max-at] Toleranz { $tolerance } verfehlt: maximale Abweichung { $deviation } { $place }.

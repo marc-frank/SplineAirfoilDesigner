@@ -48,6 +48,14 @@ pub fn layout_width(ui: &egui::Ui, text: &str, font: &FontId) -> f32 {
     ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x
 }
 
+/// How far under the middle of a text's box in `font` the line it stands
+/// on is.
+pub fn line_below_centre(ui: &egui::Ui, font: &FontId) -> f32 {
+    let galley = ui.painter().layout_no_wrap("0".into(), font.clone(), ui.visuals().text_color());
+    let row = &galley.rows[0];
+    row.pos.y + row.glyphs[0].pos.y - galley.size().y / 2.0
+}
+
 /// `text` with every digit written as 0: as wide laid out as `text`, the
 /// digits being tabular ([`tests::digits_are_tabular`]) and not kerned
 /// ([`tests::digits_are_not_kerned`]). Columns of numbers are measured once

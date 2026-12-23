@@ -239,8 +239,9 @@ so the run shown before is compared now). A stored mix compared has no
 deviation, in the tooltip or in the trace's Deviation channel. The title row reads "run 9412,
 compared with run 9410 and run 9411" (past three "compared with 3 of 7
 selected runs", narrow ", 2 compared"; its tooltip names those drawn and
-the selected runs of other airfoils), with a Stop comparing x icon before
-Export ("Stop comparing (Esc)"), which selects the shown run alone; while
+the selected runs of other airfoils), with a Stop comparing x icon at
+the end of its words, before its tabs and Export ("Stop comparing (Esc)"
+and, under it, what is compared), which selects the shown run alone; while
 a fit runs, when the selected runs stay beside the live curve and Esc
 cancels the fit, there is no icon. Esc:
 a popup closes, else the fit is cancelled, else a pinned probe is let
@@ -804,10 +805,15 @@ In the body:
   row has Report and Points, the copy icon and the hide chevron. Where it
   does not fit, Report and Points are tabs of the title row (Profile |
   Trace | Report | Points, Trace where the trace does not fit under the
-  profile), and the short verdict stands beside the run. The tabs
-  and the icons keep their room; where the row is still too narrow the
-  run drops first, then the verdict keeps its lamp and first word, and
-  only then is the name cut short. View > Fit report (Ctrl+R) shows the
+  profile), and the short verdict stands beside the run. The tabs stand
+  at the right before the icons (the copy icon of Report and Points keeps
+  its place on the others), so no word of the row moves them. The words
+  have what is left, all on one line of type: where it is too narrow a
+  verdict without a lamp goes first, for one with a lamp the run makes
+  room, then the verdict says its shortest form (`Verdict::shortest`:
+  "Missed", "Not converged"), and only then is the name cut short. The
+  run's words are cut short in the room they have, whole on hover, and
+  left out where that is under 32 (`size::LEAST_WORDS`). View > Fit report (Ctrl+R) shows the
   column, or picks the Report tab where it is folded, and brings a sheet
   folded to its title row back, as a click on a tab does, also on the one
   that is on; without a fit the report says how to make one.
@@ -1608,7 +1614,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   height, folding and Ctrl+Shift+E the log's. No report column.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
-  fit whole, and at the right Export (the title row's whole-sheet action,
+  fit whole, and at the right the tabs Profile and Trace, where the trace
+  does not fit, and Export (the title row's whole-sheet action,
   as Fitting's). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
   width with the marks the legend strip shows, its junctions with their
@@ -1819,7 +1826,7 @@ that takes the `Palette`; none sets colours of its own.
 | Icon button | One look (`widgets::icon_button`, which the ones here and the icon toggle call): 26 square, the glyph in ink, raised under the pointer, `selected` pressed and while the popover or menu it opens is open; not available, the glyph in `disabled` and no fill. Always with a tooltip, and named for a screen reader. `flat_icon_button` is named by its tooltip; `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and says in its tooltip why it is not available; `popover_icon_button` is the message log's, with room for its count, and Mixing's Add airfoil |
 | Round button | `widgets::round_icon_button`: a 26 circle that floats over a list (the log's, back to a batch's newest run or to the new runs), on the frame in a 1-point rule border, the glyph in ink; raised under the pointer, `selected` pressed; with the keys its border in the edge grey, as a field's. Always with a tooltip, and named by it |
 | Tool of a block | `widgets::copy_button`: an icon button at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
-| Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
+| Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab, hanging below the line of the row's other texts |
 | Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it; a fact with a caution (Runs back) is such a value and says the caution on hover of its label and value. A block head (a junction's: "Junction at the nose, fitted G3", of a stored mix "Junction at the nose, C3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover; of its four values the jump that contradicts its continuity (in curvature, or in curvature slope) is such a value, the others in ink. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer. Right of the left column, left of the report column, between the sheet and the log and above the trace, each drawn after what it borders so its grab wins |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
