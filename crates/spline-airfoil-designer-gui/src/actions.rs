@@ -1229,7 +1229,6 @@ impl App {
         if !self.confirm_discard(i18n::s("actions-new-project-cancelled"), |app| app.on_new_project()) {
             return;
         }
-        self.clear_airfoil();
         self.reset_project();
         self.set_status(i18n::s("actions-new-project"));
     }
@@ -2045,11 +2044,16 @@ impl App {
         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
     }
 
+    /// An empty project in place of the open one, of which nothing is
+    /// left: its airfoil and curve in the plots, its mix, the plan of a
+    /// sweep that was cancelled, the measuring of its runs, its open rows.
     pub fn reset_project(&mut self) {
+        self.clear_airfoil();
         self.projects = crate::explorer::Projects::new();
         self.projects.touch();
         self.forget_mix();
         self.measuring = None;
+        self.kept_sweep = None;
         self.explorer.forget_points();
         self.explorer.forget_open_rows();
         self.refresh_comparison();
@@ -2164,10 +2168,7 @@ impl App {
         // mix has no settings to go on with.
         let last = project.runs.iter().rfind(|r| !r.is_mix()).map(|r| (**r).clone());
         let first_airfoil = project.airfoils.first().map(|a| a.key);
-        self.clear_airfoil();
-        self.projects = crate::explorer::Projects::new();
-        self.forget_mix();
-        self.explorer.forget_open_rows();
+        self.reset_project();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.seen = seen;
