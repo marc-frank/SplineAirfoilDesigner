@@ -2691,18 +2691,19 @@ pub fn cut_path(ui: &Ui, path: &str, font: &FontId, room: f32) -> String {
 /// A filter's token: a 26-tall chip, raised, its text in ink and a 16 ×
 /// at its right (Logbook section 8.2). The chip and its × are two parts:
 /// the chip's response, and whether the × was clicked (the caller removes
-/// the filter). Without `removable` it has no ×.
+/// the filter). Without `removable` it has no × and does nothing: it has
+/// its tooltip alone, as a label.
 pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &str) -> (Response, bool) {
     let font = FontId::proportional(typeface::BASE);
     let cross = if removable { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
     let width = (token_width(ui, text, removable)).ceil();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), if removable { Sense::click() } else { Sense::hover() });
     let x_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - cross - size::CONTROL_GAP / 2.0, rect.top()), rect.max);
     let remove = if removable { Some(ui.interact(x_rect, response.id.with("remove"), Sense::click())) } else { None };
     let on_cross = remove.as_ref().is_some_and(|r| r.hovered());
     let fill = if response.is_pointer_button_down_on() || remove.as_ref().is_some_and(|r| r.is_pointer_button_down_on()) {
         p.rule
-    } else if response.hovered() || on_cross {
+    } else if removable && (response.hovered() || on_cross) {
         p.selected
     } else {
         p.raised
@@ -2729,7 +2730,7 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
         removed |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace) | i.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
     }
     // The token is named by its text, for a screen reader.
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    response.widget_info(|| egui::WidgetInfo::labeled(if removable { egui::Role::Button } else { egui::Role::Label }, true, text));
     (response.tip(tooltip), removed)
 }
 
