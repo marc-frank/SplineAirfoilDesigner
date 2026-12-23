@@ -454,6 +454,67 @@ pub(crate) fn in_sentence(name: &str) -> String {
     }
 }
 
+/// A setting as the runs chart compares it: a number by its value, else
+/// the text of its cell.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Setting<'a> {
+    Number(u64),
+    Text(std::borrow::Cow<'a, str>),
+}
+
+/// What makes runs a series along a setting: their airfoil (none along the
+/// airfoil itself) and each other setting, none where it does not apply.
+type SeriesKey<'a> = (Option<AirfoilKey>, Vec<Option<Setting<'a>>>);
+
+/// The [`SeriesKey`] of `run`, whose cells are `cells`, along the column
+/// `xc`. Along the type (G or C) the continuity is compared by its order,
+/// as its text ("G3") says the type too.
+fn series_key<'a>(run: &Run, cells: &'a [(Cell, String)], xc: usize) -> SeriesKey<'a> {
+    let airfoil = crate::runs::AIRFOIL_COLUMN;
+    let orders_only = COLUMNS[xc].name == "Type";
+    let setting = |c: usize| {
+        let (cell, text) = &cells[c];
+        match cell.number() {
+            _ if cell.is_none() => None,
+            Some(value) => Some(Setting::Number(value.to_bits())),
+            None if orders_only && COLUMNS[c].name == "Continuity" => Some(Setting::Text(text.replace(['G', 'C'], "").into())),
+            None => Some(Setting::Text(text.as_str().into())),
+        }
+    };
+    let settings = crate::runs::setting_columns().into_iter().filter(|&c| c != xc && c != airfoil).map(setting).collect();
+    (Some(run.airfoil).filter(|_| xc != airfoil), settings)
+}
+
+/// The points whose keys are alike, each set in the order of the points. A
+/// setting that does not apply to a run (the continuity of one section) is
+/// alike with every value of it: such a run is of each series that has the
+/// setting, and of one of its own only where there is none.
+fn alike(points: Vec<(usize, SeriesKey)>) -> Vec<Vec<usize>> {
+    let mut groups: std::collections::HashMap<SeriesKey, Vec<usize>> = std::collections::HashMap::new();
+    for (i, key) in points {
+        groups.entry(key).or_default().push(i);
+    }
+    // Which settings apply: a few patterns, one for each kind of run.
+    let applies = |key: &SeriesKey| -> Vec<bool> { key.1.iter().map(Option::is_some).collect() };
+    let patterns: std::collections::HashSet<Vec<bool>> = groups.keys().map(applies).collect();
+    let (mut series, mut within) = (Vec::new(), std::collections::HashSet::new());
+    for (key, own) in &groups {
+        let of = applies(key);
+        let mut members = own.clone();
+        // The runs alike with these that have fewer settings.
+        for fewer in patterns.iter().filter(|p| **p != of && p.iter().zip(&of).all(|(p, of)| *of || !p)) {
+            let part: SeriesKey = (key.0, key.1.iter().zip(fewer).map(|(setting, applies)| setting.clone().filter(|_| *applies)).collect());
+            if let Some((part, points)) = groups.get_key_value(&part) {
+                members.extend(points);
+                within.insert(part);
+            }
+        }
+        members.sort_unstable();
+        series.push((key, members));
+    }
+    series.into_iter().filter(|(key, _)| !within.contains(key)).map(|(_, members)| members).collect()
+}
+
 /// What a run's point in the runs chart says when it is hovered: "Run 12:
 /// 2 × 30 control points, max deviation 8.71e-06", the control points as
 /// the readout writes them ("13, 12" where the sections differ). `id`: the
@@ -1466,38 +1527,19 @@ impl App {
         if x_axis == XAxis::Sorted {
             c.series = vec![(0..xy.len()).filter(|i| !cancelled.contains(i)).collect()];
         }
-        let settings = crate::runs::setting_columns();
-        let along_setting = x_column.filter(|c| settings.contains(c));
-        if let Some(xc) = along_setting {
+        if let Some(xc) = x_column.filter(|c| crate::runs::setting_columns().contains(c)) {
             let _series = crate::perf::span("refresh.series");
-            // A search's fits by its number; the other runs by their
-            // settings' texts, first by one of them (the airfoil's name,
-            // unless along x), so that only runs alike in it are compared
-            // in all.
-            let first = if xc != crate::runs::AIRFOIL_COLUMN && settings.contains(&crate::runs::AIRFOIL_COLUMN) {
-                crate::runs::AIRFOIL_COLUMN
-            } else {
-                settings.iter().copied().find(|&c| c != xc).unwrap_or(xc)
-            };
             let mut searches: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
-            let mut alike: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+            let mut own: Vec<(usize, SeriesKey)> = Vec::new();
             for (i, &k) in order.iter().enumerate().filter(|(i, _)| !cancelled.contains(i)) {
-                match runs[i].map(|r| r.search) {
-                    Some(Some(search)) => searches.entry(search).or_default().push(i),
-                    Some(None) => alike.entry(rows[k].1[first].1.as_str()).or_default().push(i),
+                match runs[i].map(|r| (r, r.search)) {
+                    Some((_, Some(search))) => searches.entry(search).or_default().push(i),
+                    Some((run, None)) => own.push((i, series_key(run, &rows[k].1, xc))),
                     None => {}
                 }
             }
-            let mut series: Vec<Vec<usize>> = searches.into_values().filter(|g| g.len() >= 2).collect();
-            for points in alike.into_values().filter(|g| g.len() >= 2) {
-                let mut groups: std::collections::HashMap<Vec<&str>, Vec<usize>> = std::collections::HashMap::new();
-                for i in points {
-                    let key = settings.iter().filter(|&&c| c != xc).map(|&c| rows[order[i]].1[c].1.as_str()).collect();
-                    groups.entry(key).or_default().push(i);
-                }
-                series.extend(groups.into_values().filter(|g| g.len() >= 2));
-            }
-            series.sort_unstable_by_key(|g| g[0]);
+            let mut series: Vec<Vec<usize>> = searches.into_values().chain(alike(own)).filter(|g| g.len() >= 2).collect();
+            series.sort_unstable();
             c.series = series;
         }
         c.cancelled = cancelled;

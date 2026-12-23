@@ -47,10 +47,11 @@ pub fn caption(group: &str) -> &'static str {
 
 /// The columns that say how a run was made (its airfoil and settings): runs
 /// that differ only in the one plotted along x are a series, as a sweep's.
+/// Per junction is not one: it says what the settings gave the curve.
 pub fn setting_columns() -> Vec<usize> {
     let group = |name: &str| GROUPS.iter().find(|(n, _)| *n == name).map_or(&[][..], |(_, columns)| columns);
     let names = group("Curve").iter().chain(group("Method")).chain(&["Airfoil"]);
-    names.filter_map(|n| column_named(n)).collect()
+    names.filter(|n| **n != "Per junction").filter_map(|n| column_named(n)).collect()
 }
 
 /// Why a row of the log needs attention: its lamp in the gutter.
