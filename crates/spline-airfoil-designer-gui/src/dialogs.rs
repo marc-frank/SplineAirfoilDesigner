@@ -1970,7 +1970,7 @@ impl App {
                 group_gap(ui);
                 ui.horizontal_top(|ui| {
                     let (lamp, _) = ui.allocate_exact_size(egui::vec2(size::GLYPH, typeface::READING_LINE), egui::Sense::hover());
-                    Glyph::Cross.paint(ui.painter(), lamp.center(), size::LAMP, p.alert);
+                    Glyph::Cross.paint_lamp(ui.painter(), p, lamp.center());
                     ui.add(egui::Label::new(RichText::new(failed.text()).size(typeface::READING).color(p.ink)).wrap().selectable(true));
                 });
             }

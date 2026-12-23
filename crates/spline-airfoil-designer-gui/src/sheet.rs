@@ -785,8 +785,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 if let Some(lamp) = v.lamp {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(size::LAMP, size::CONTROL_HEIGHT), Sense::hover());
-                    let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
-                    lamp.paint(ui.painter(), r.center(), size::LAMP, color);
+                    lamp.paint_lamp(ui.painter(), &p, r.center());
                 }
                 ui.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate());
             });

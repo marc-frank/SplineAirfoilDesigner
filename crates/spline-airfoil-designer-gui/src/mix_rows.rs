@@ -304,7 +304,7 @@ impl App {
     fn row_name(ui: &mut Ui, p: &Palette, room: Rect, name: &str, active: bool, id: egui::Id) -> egui::Response {
         let mut x = room.left();
         if !active {
-            Glyph::LampMissed.paint(ui.painter(), egui::pos2(x + size::LAMP / 2.0, room.center().y), size::LAMP, p.alert);
+            Glyph::LampMissed.paint_lamp(ui.painter(), p, egui::pos2(x + size::LAMP / 2.0, room.center().y));
             x += size::LAMP + size::CONTROL_GAP;
         }
         let color = if active { p.ink } else { p.disabled };
