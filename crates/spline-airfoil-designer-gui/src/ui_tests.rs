@@ -11418,6 +11418,53 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     assert_eq!(h.state().regions.log.unwrap().height(), log);
 }
 
+/// The report column's left edge is dragged: the column follows the
+/// pointer, the profile gives or takes the room, and the width is kept for
+/// the next session. It stays within 240 and 480 and leaves the profile
+/// 640; a double-click puts the default back.
+#[test]
+fn the_report_columns_edge_is_dragged() {
+    use crate::theme::size;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let report = |h: &Harness<'static, App>| h.state().regions.report.expect("the report column");
+    let edge = |h: &Harness<'static, App>| egui::pos2(report(h).left() + 0.5, report(h).center().y);
+    let kept = |h: &Harness<'static, App>| h.state().store.float("panels/report_width", 0.0) as f32;
+    let drag_to = |h: &mut Harness<'static, App>, x: f32| {
+        let from = edge(h);
+        drag(h, from, egui::pos2(x, from.y));
+        h.run_steps(2);
+    };
+    assert_eq!(report(&h).width(), size::REPORT_WIDE);
+    let (right, profile) = (report(&h).right(), h.state().regions.profile.width());
+    for wider in [60.0, -20.0] {
+        let x = right - size::REPORT_WIDE - wider;
+        drag_to(&mut h, x);
+        assert_eq!((report(&h).left(), report(&h).right()), (x, right), "the edge is under the pointer");
+        assert_eq!(h.state().regions.profile.width(), profile - wider, "the profile gives the room");
+        assert_eq!(kept(&h), size::REPORT_WIDE + wider);
+    }
+    // Past both ends.
+    for (x, width) in [(5000.0, size::REPORT_MIN), (0.0, size::REPORT_MAX)] {
+        drag_to(&mut h, x);
+        assert_eq!((report(&h).width(), kept(&h)), (width, width));
+    }
+    // What a new window takes its width from (`App::new`).
+    assert_eq!(h.state().store.size("panels/report_width"), Some(size::REPORT_MAX));
+    let at = edge(&h);
+    double_click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    assert_eq!((report(&h).width(), kept(&h)), (size::REPORT_WIDE, -1.0), "the default again");
+    // In a smaller window the profile keeps its 640.
+    h.set_size(egui::vec2(1366.0, 768.0));
+    h.run_steps(3);
+    drag_to(&mut h, 0.0);
+    let room = h.state().regions.sheet.width() - size::PROFILE_MIN_WIDTH;
+    assert!(room < size::REPORT_MAX);
+    assert_eq!((report(&h).width(), kept(&h), h.state().regions.profile.width()), (room, room, size::PROFILE_MIN_WIDTH));
+}
+
 /// A report column dragged wide narrows in a smaller window before it
 /// folds: it folds only where the default width does not fit either.
 #[test]
