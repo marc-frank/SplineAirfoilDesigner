@@ -1536,13 +1536,15 @@ impl Trace {
         drawn: &mut Drawn,
     ) {
         let fitting = facts.state == State::Fitting;
+        // A step of a running fit, or the one a cancelled fit stopped at.
+        let step = fitting || facts.state == State::Cancelled;
         let tolerance = facts.corridor.tolerance().filter(|t| t.is_finite() && *t > 0.0);
         let largest = m.deviation.iter().fold(0.0f64, |a, d| a.max(d.abs()));
         // While a fit runs the corridor stays where it is and the stems
-        // come and go inside it; else the scale takes the larger of the
-        // largest deviation and the corridor.
+        // come and go inside it, also once it is cancelled; else the scale
+        // takes the larger of the largest deviation and the corridor.
         let range = match tolerance {
-            Some(t) if fitting => 1.6 * t,
+            Some(t) if step => 1.6 * t,
             Some(t) => (1.15 * largest).max(1.6 * t),
             None => 1.15 * largest,
         };
@@ -1570,10 +1572,11 @@ impl Trace {
             }
         }
         // The stems in view, in station order, with their x. Alert marks a
-        // miss once the run has ended: a step of a running fit needs
-        // nothing of the user, so its stems beyond the corridor stay
-        // pencil, clipped at the edge, with no wash.
-        let beyond = |d: f64| !fitting && matches!(facts.corridor, Corridor::Max(t) if d.abs() > t);
+        // miss of a run that has ended: a step of a running fit needs
+        // nothing of the user, nor does the one a fit was cancelled at, so
+        // its stems beyond the corridor stay pencil, clipped at the edge,
+        // with no wash.
+        let beyond = |d: f64| !step && matches!(facts.corridor, Corridor::Max(t) if d.abs() > t);
         let (lo, hi) = (area.left() - 1.0, area.right() + 1.0);
         let measured = if m.deviation.len() == m.station.len() { m.order.as_slice() } else { &[] };
         let stems: Vec<(usize, f32, f64)> = measured

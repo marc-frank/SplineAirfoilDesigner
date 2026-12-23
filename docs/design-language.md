@@ -137,11 +137,11 @@ where egui's half would leave 1.5:1).
 | Control points | 5-point hollow squares in pencil |
 | Knots | ticks across the curve, 7 long, medium (1.5), in pencil |
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom; fixed, a tooth is 0.05 chord for each unit of the quantity, the compressed law's r fixed at 1, so one value draws one length in every run. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
-| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip, but while a fit runs all in pencil, as the trace's stems (section 6: a step needs nothing of the user), until it has ended. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. Every deviation uses the same scale, including misses, without a separate length cap in either mode |
+| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip, but while a fit runs all in pencil, as the trace's stems (section 6: a step needs nothing of the user), and so of the step a cancelled fit stopped at. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. Every deviation uses the same scale, including misses, without a separate length cap in either mode |
 | Tolerance | thin phantom line in pencil, the reference length out from the data; shown only with Deviation |
 | Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher (C2 and C3 too, which hold all that G2 and G3 do) measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution of their size (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE` times the larger κ, or dκ/ds, of the two sides there, `junction_sizes`, and times 1 where that is smaller; the chord from the trailing edge to the point farthest from it, whatever cut is on screen), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 4.20e-01 here.", the jump in the readout's `.2e`, as the measures under it (of a stored mix, which was not fitted: "Joined with C3, but ...") |
 | Curvature extrema, inflections | 5-point dots (as wide as they show) in a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
-| Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader, beside it or over or under it as far as the frame has room, at its right, its left or its middle: the nearest place with the least of the curve and the data under it, clear of the chips, the compared runs' labels and a floating notice, `Drawn::clearest`); else it shows with the deviation, the callout on hover |
+| Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss (not of the step a cancelled fit stopped at, which no tolerance judges) shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader, beside it or over or under it as far as the frame has room, at its right, its left or its middle: the nearest place with the least of the curve and the data under it, clear of the chips, the compared runs' labels and a floating notice, `Drawn::clearest`); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
 | Hover | within 12 points of the curve a 9-point ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals, the deviation in chords) on one line, never wrapped; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
 | The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's first corner (top right first) with nothing of the curve, the data, the other labels or a floating notice under it. With no corner free there is no key, and the tooltips of the Curvature comb and Deviation toggles end with their lines of it |
@@ -321,7 +321,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
   dot and an alert-tint wash over its stations once the run has ended
-  (while a fit runs a step needs nothing of the user: its stems stay
+  (while a fit runs a step needs nothing of the user, nor does the one a
+  cancelled fit stopped at: its stems stay
   pencil, clipped at the channel's edge, with no wash, as the design's
   running mockup draws them); where stems come closer
   than 3, a band per pixel column from the lowest to the highest
@@ -335,14 +336,16 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   the curve, down for one inside."), and names any legend entry the title
   line has no room for.
   The scale is linear: the larger of 1.15 times the largest deviation and
-  1.6 times the tolerance; while a fit runs, 1.6 times its tolerance, so
+  1.6 times the tolerance; while a fit runs, and of a cancelled one, 1.6
+  times its tolerance, so
   the corridor stays where it is and the stems come and go inside it.
   While a fit runs the largest deviation of the step drawn stands after
   the title ("Largest deviation 3.10e-05", Micro pencil): without a
   tolerance the scale follows the deviations, and the stems alone would
   not show them fall.
   After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
-  ink, alert beyond the tolerance, on a sheet halo with a rule border and
+  ink, alert beyond the tolerance (not of a cancelled fit), on a sheet
+  halo with a rule border and
   a 1-point leader in the edge grey, apart from the pencil stems) in the
   title line, after the title drawn: over its
   stem, or slid as near it as the line allows with the leader slanting
