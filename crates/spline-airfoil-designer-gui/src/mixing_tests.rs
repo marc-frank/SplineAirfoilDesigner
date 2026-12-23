@@ -6024,12 +6024,12 @@ fn a_restored_mix_takes_a_free_name() {
     h.run_steps(3);
     let new = format!("{old} (2)");
     assert_eq!((name_of(&h, first), name_of(&h, second)), (new.clone(), old.clone()));
-    assert_eq!(h.state().status, format!("Restored {old} and its 1 run. Renamed to {new}, as another airfoil has the old name"));
+    assert_eq!(h.state().status, format!("Restored {old} and its run. Renamed to {new}, as another airfoil has the old name"));
     // Its name free, it comes back under it.
     h.state_mut().delete_rows(&[Row::Airfoil(key)].into(), true);
     h.state_mut().restore_deleted_runs();
     assert_eq!(name_of(&h, first), new);
-    assert_eq!(h.state().status, format!("Restored {new} and its 1 run"));
+    assert_eq!(h.state().status, format!("Restored {new} and its run"));
 }
 
 /// A tolerance search run again keeps the numbers of its fits, so that a mix

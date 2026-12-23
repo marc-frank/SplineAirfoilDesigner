@@ -351,6 +351,73 @@ fn the_reset_icons_of_preferences_say_why_they_are_dimmed() {
     assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming"]);
 }
 
+/// Restoring says what comes back in the words the removal said it in.
+/// Review finding 560.
+#[test]
+fn restoring_says_what_the_removal_said() {
+    let (mut h, ids) = three_airfoils();
+    let remove_and_restore = |h: &mut Harness<'static, App>, rows: &[Row]| {
+        select(h, rows.iter().copied());
+        h.state_mut().remove_selected_airfoils();
+        h.run_steps(2);
+        let removed = h.state().status.clone();
+        let item = Command::RestoreDeleted.text(h.state()).to_string();
+        h.state_mut().restore_deleted_runs();
+        h.run_steps(2);
+        (removed, item, h.state().status.clone())
+    };
+    let after = " from the project. Edit > Restore deleted runs brings them back.";
+    for (rows, words, item, back) in [
+        (vec![Row::Airfoil(ids[2])], "naca4415", "Restore &deleted naca4415", "naca4415"),
+        (vec![Row::Airfoil(ids[1])], "naca0012 and its run", "Restore 1 &deleted run", "naca0012 and its run"),
+        (vec![Row::Airfoil(ids[0]), Row::Airfoil(ids[1])], "2 airfoils and their 3 runs", "Restore 3 &deleted runs", "2 airfoils and their 3 runs"),
+        (vec![Row::Airfoil(ids[1]), Row::Run(1)], "naca0012 and its run, and 1 other run,", "Restore 2 &deleted runs", "naca0012 and its run, and 1 other run"),
+    ] {
+        h.state_mut().toggle_airfoil(ids[0], true);
+        h.run_steps(2);
+        let said = remove_and_restore(&mut h, &rows);
+        assert_eq!(said, (format!("Removed {words}{after}"), item.to_string(), format!("Restored {back}")));
+    }
+    // Two airfoils without runs: the menu names both too.
+    h.state_mut().new_naca_airfoil("4412", 41, true);
+    h.run_steps(2);
+    let new = h.state().projects.current.unwrap();
+    let said = remove_and_restore(&mut h, &[Row::Airfoil(ids[2]), Row::Airfoil(new)]);
+    assert_eq!(said, (format!("Removed 2 airfoils{after}"), "Restore 2 &deleted airfoils".to_string(), "Restored 2 airfoils".to_string()));
+    h.state_mut().set_language(Language::German);
+    let said = remove_and_restore(&mut h, &[Row::Airfoil(ids[0]), Row::Airfoil(ids[1])]);
+    assert_eq!(said.2, "2 Profile und ihre 3 Läufe wiederhergestellt");
+}
+
+/// A search deleted with a run is said when both come back, and its row
+/// can be saved as the run it shows. Review findings 560, 602.
+#[test]
+fn restoring_names_the_searches_that_come_back() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance) = (true, false, 2e-5);
+    }
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let search = Row::Search(h.state().projects.searches()[0].number);
+    let runs = h.state().projects.runs().len();
+    select(&mut h, [search]);
+    assert_eq!(Command::SaveSplines.why_not(h.state_mut()), None, "the fit the search ended on");
+    select(&mut h, [Row::Run(1), search]);
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    let what = format!("{runs} runs and 1 tolerance search");
+    assert_eq!(h.state().status, format!("Deleted {what}. Edit > Restore deleted runs brings them back."));
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(2);
+    assert_eq!(h.state().status, format!("Restored {what}"));
+    assert_eq!((h.state().projects.runs().len(), h.state().projects.searches().len()), (runs, 1));
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

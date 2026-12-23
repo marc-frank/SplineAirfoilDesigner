@@ -31,17 +31,16 @@ runlog-search-name = Search { $search }
 
 ## Deleting and restoring runs
 
-# What Edit > Restore brings back.
-runlog-restored-words-airfoil = deleted { $name }
-runlog-restored-words-runs = { $runs } deleted { $runs ->
-        [one] run
-       *[other] runs
-    }
-# The same as Edit > Restore's item, with its access key.
+# Edit > Restore's item, with its access key: what it brings back.
 runlog-restore-airfoil-menu = Restore &deleted { $name }
+runlog-restore-airfoils-menu = Restore { $airfoils } &deleted airfoils
 runlog-restore-runs-menu = Restore { $runs } &deleted { $runs ->
         [one] run
        *[other] runs
+    }
+runlog-restore-searches-menu = Restore { $searches } &deleted tolerance { $searches ->
+        [one] search
+       *[other] searches
     }
 # What removing airfoils takes along, inside a sentence ($what is the
 # airfoil's name or runlog-removal-airfoils).
@@ -111,7 +110,20 @@ runlog-either-both = { $runs } other { $runs ->
        *[other] searches
     } go either way.
 runlog-removed = Removed { $what } from the project. Edit > Restore deleted runs brings them back.
-runlog-deleted-runs = Deleted { $runs } runs. Edit > Restore deleted runs brings them back.
+# What a deletion took ($what: runlog-taken-runs and
+# runlog-removal-other-searches), and what restoring brought back (that, or an
+# airfoil and what it took along).
+runlog-deleted = Deleted { $what }. Edit > Restore deleted runs brings them back.
+runlog-restored = Restored { $what }
+# After the line above ($status), where the names of stored mixes were taken: the names they have now.
+runlog-restored-renamed = { $status }. Renamed to { $names }, as { $count ->
+        [one] another airfoil has the old name
+       *[other] other airfoils have the old names
+    }
+runlog-taken-runs = { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    }
 # One run, or one search with its runs, by its number and its airfoil's name.
 runlog-deleted-run = Deleted run { $number } of { $name }. Edit > Restore deleted runs brings them back.
 runlog-deleted-search = Deleted { $runs ->
@@ -119,26 +131,6 @@ runlog-deleted-search = Deleted { $runs ->
         [one] search { $number } and its run { $run }
        *[other] search { $number } and its { $runs } runs
     } of { $name }. Edit > Restore deleted runs brings them back.
-runlog-deleted-runs-searches = Deleted { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    } and { $searches } tolerance { $searches ->
-        [one] search
-       *[other] searches
-    }. Edit > Restore deleted runs brings them back.
-runlog-restored-airfoil = Restored { $name } and its { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    }
-# After the line above ($status), where the names of stored mixes were taken: the names they have now.
-runlog-restored-renamed = { $status }. Renamed to { $names }, as { $count ->
-        [one] another airfoil has the old name
-       *[other] other airfoils have the old names
-    }
-runlog-restored-runs = Restored { $runs } { $runs ->
-        [one] run
-       *[other] runs
-    }
 
 ## Loading and showing runs
 
