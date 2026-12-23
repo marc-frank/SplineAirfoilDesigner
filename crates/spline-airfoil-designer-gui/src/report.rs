@@ -4,7 +4,7 @@
 //! tabs fold into the sheet's title row (crate::sheet).
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Jump, Report};
+use spline_airfoil_designer::analysis::{deviation_text, tolerance_text, fit_report_for, precision_floor_in_chords, Jump, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{fixed, format_duration, grouped, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
@@ -887,10 +887,10 @@ impl App {
                 }
             };
             let mut args = vec![
-                ("tolerance", short(t).into()),
+                ("tolerance", tolerance_text(t, reached).into()),
                 ("counts", counts.as_str().into()),
                 ("off", off.into()),
-                ("deviation", number(reached, ".2e").into()),
+                ("deviation", deviation_text(reached, Some(t)).into()),
                 ("place", place.unwrap_or_default().into()),
             ];
             let mut text = match search {
@@ -1062,13 +1062,17 @@ impl App {
         if let Some((tolerance, metric)) = self.tolerance_of(report, run) {
             let back = run.as_ref().and_then(|r| self.missed_by_run_back(report, r));
             let met = back.is_none() && report.meets(tolerance, metric);
-            let (case, value, place) = match (back, metric) {
-                (Some((_, distance, spot)), _) => ("back", number(distance, ".2e"), Some(spot.near())),
-                (None, ToleranceMetric::MaxDeviation) => (if at.is_some() { "max-at" } else { "max" }, md, at),
-                (None, ToleranceMetric::RmsDeviation) => ("rms", number(report.rms_deviation, ".2e"), None),
+            let (case, reached, place) = match (back, metric) {
+                (Some((_, distance, spot)), _) => ("back", distance, Some(spot.near())),
+                (None, ToleranceMetric::MaxDeviation) => (if at.is_some() { "max-at" } else { "max" }, report.max_deviation, at),
+                (None, ToleranceMetric::RmsDeviation) => ("rms", report.rms_deviation, None),
             };
-            let args =
-                [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", place.unwrap_or_default().into())];
+            let args = [
+                ("metric", case.into()),
+                ("tolerance", tolerance_text(tolerance, reached).into()),
+                ("deviation", deviation_text(reached, Some(tolerance)).into()),
+                ("place", place.unwrap_or_default().into()),
+            ];
             let (mut brief, mut full) = if met {
                 (tf("plots-verdict-within", &args), tf("plots-verdict-within-full", &args))
             } else {

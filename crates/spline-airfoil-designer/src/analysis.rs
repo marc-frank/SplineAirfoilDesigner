@@ -16,7 +16,7 @@ use bspline_varpro::curve::right_normal;
 use bspline_varpro::diagnostics::{curvature_inflections, junctions, project, resolved_junctions, CurvatureProfile, JunctionMeasure};
 use bspline_varpro::{interior_knots, BSpline};
 
-use crate::formatting::number;
+use crate::formatting::{format_spec, number};
 use crate::geometry::ChordFrame;
 use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
@@ -548,7 +548,7 @@ impl Report {
             ToleranceMetric::MaxDeviation => self.max_deviation,
             ToleranceMetric::RmsDeviation => self.rms_deviation,
         };
-        value <= tolerance * (1.0 + 1e-9)
+        keeps_within(value, tolerance)
     }
 
     /// The junctions as they are shown, of `curves`, the fit's the report
@@ -585,6 +585,45 @@ impl Report {
             })
             .collect()
     }
+}
+
+/// Whether a deviation is within a tolerance of the same unit: equal to
+/// rounding is.
+pub fn keeps_within(deviation: f64, tolerance: f64) -> bool {
+    deviation <= tolerance * (1.0 + 1e-9)
+}
+
+/// A deviation in words beside the `tolerance` it is judged by, where it has
+/// one: three figures, and of one that misses it as many as show that it is
+/// above, also above what [`tolerance_text`] says ("1.004e-06" beside 1e-06,
+/// not "1.00e-06").
+pub fn deviation_text(deviation: f64, tolerance: Option<f64>) -> String {
+    let missed = tolerance.filter(|&t| misses(deviation, t));
+    let above = |t: f64| (2..17).find(|n| said(deviation, &format!(".{n}e")) > t.max(said(t, &tolerance_format(t, deviation))));
+    let decimals = missed.map_or(2, |t| above(t).unwrap_or(17));
+    number(deviation, &format!(".{decimals}e"))
+}
+
+/// The tolerance beside a `deviation` judged by it: three figures, and more
+/// where the deviation misses it and they would round it up to the deviation
+/// or past it ("3.048e-05", missed by 3.0485e-05).
+pub fn tolerance_text(tolerance: f64, deviation: f64) -> String {
+    number(tolerance, &tolerance_format(tolerance, deviation))
+}
+
+fn tolerance_format(tolerance: f64, deviation: f64) -> String {
+    let below = |n: &usize| said(tolerance, &format!(".{n}g")) < deviation;
+    let figures = if misses(deviation, tolerance) { (3..17).find(below).unwrap_or(17) } else { 3 };
+    format!(".{figures}g")
+}
+
+fn misses(deviation: f64, tolerance: f64) -> bool {
+    deviation.is_finite() && !keeps_within(deviation, tolerance)
+}
+
+/// The number a text in `format` says.
+fn said(v: f64, format: &str) -> f64 {
+    format_spec(v, format).parse().unwrap_or(f64::NAN)
 }
 
 /// What a junction measures as its readouts write it: the gap, the tangent
@@ -883,6 +922,24 @@ mod tests {
         assert_eq!((feet.curve.first(), feet.curve.last()), (Some(&0), Some(&(curves.len() - 1))));
         assert!((rounding_of_decimals(6) - 0.5 * 2f64.sqrt() * 1e-6).abs() < 1e-20);
         assert_eq!(rounding_of_decimals(i32::MIN), f64::INFINITY);
+    }
+
+    /// A deviation beside its tolerance reads above it wherever it misses
+    /// it, and with three figures everywhere else (review finding 622).
+    #[test]
+    fn a_narrow_miss_reads_above_its_tolerance() {
+        for (deviation, said) in [(1.004e-6, "1.004e-06"), (1.0004e-6, "1.0004e-06"), (1.006e-6, "1.01e-06"), (8.244e-6, "8.24e-06"), (9.996e-7, "1.00e-06"), (1e-6, "1.00e-06"), (1e-6 * (1.0 + 1e-12), "1.00e-06")] {
+            assert_eq!(deviation_text(deviation, Some(1e-6)), said);
+        }
+        // Rounded down below the tolerance is no miss either.
+        assert_eq!(deviation_text(1.2349e-5, Some(1.234e-5)), "1.235e-05");
+        // A tolerance of more figures, as Auto takes it from noise: neither
+        // is rounded to the other.
+        for (deviation, tolerance, both) in [(3.0485e-5, 3.0478e-5, ["3.05e-05", "3.048e-05"]), (3.0531e-5, 3.0517e-5, ["3.053e-05", "3.05e-05"]), (3.0470e-5, 3.0478e-5, ["3.05e-05", "3.05e-05"])] {
+            assert_eq!([deviation_text(deviation, Some(tolerance)), tolerance_text(tolerance, deviation)], both);
+        }
+        assert_eq!(deviation_text(1.004e-6, None), "1.00e-06");
+        assert_eq!(deviation_text(f64::INFINITY, Some(1e-6)), number(f64::INFINITY, ".2e"));
     }
 
     #[test]

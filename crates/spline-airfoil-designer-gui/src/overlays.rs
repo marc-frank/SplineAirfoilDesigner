@@ -1,7 +1,7 @@
 //! Geometry of the plot overlays: curvature comb, deviation whiskers and
 //! the tolerance band.
 
-use spline_airfoil_designer::analysis::FootPoints;
+use spline_airfoil_designer::analysis::{keeps_within, FootPoints};
 use spline_airfoil_designer::geometry::ChordFrame;
 use spline_airfoil_designer::bspline_varpro::airfoil::{cumulative, interp, ArcTable};
 use spline_airfoil_designer::bspline_varpro::basis::linspace;
@@ -409,7 +409,7 @@ pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f
     let outward: Vec<f64> = feet.distance.iter().map(|d| d * out_sign).collect();
     let side = |v: f64| if v > 0.0 { OUTSIDE } else { INSIDE };
     let normal = |i: usize| feet.normal[i] * out_sign;
-    let beyond = |i: usize| limit.is_some_and(|l| outward[i].abs() > l);
+    let beyond = |i: usize| limit.is_some_and(|l| !keeps_within(outward[i].abs(), l));
     let reach = |i: usize| scale * outward[i].abs();
     let tips: Vec<Vec2> = (0..coords.len()).map(|i| feet.foot[i] + normal(i) * reach(i)).collect();
     let mut out = Deviation::default();
@@ -740,6 +740,9 @@ mod tests {
         let far = |k: usize| (0..coords.len()).filter(|i| i % 3 == k).count();
         assert_eq!((d.beyond[OUTSIDE].len(), d.beyond[INSIDE].len()), (far(0), far(1)));
         assert!(deviation(&coords, &feet, 50.0, None).unwrap().beyond.iter().all(Vec::is_empty));
+        // One equal to the tolerance to rounding is none.
+        let d = deviation(&coords, &feet, 50.0, Some(1e-3 * (1.0 - 1e-12))).unwrap();
+        assert_eq!((d.beyond[OUTSIDE].len(), d.beyond[INSIDE].len()), (0, far(1)));
     }
 
     #[test]

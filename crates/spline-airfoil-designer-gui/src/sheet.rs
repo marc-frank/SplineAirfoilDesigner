@@ -6,6 +6,7 @@
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 
+use spline_airfoil_designer::analysis::{deviation_text, keeps_within};
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::models::ToleranceMetric;
 
@@ -1072,8 +1073,8 @@ impl App {
         if let Some(i) = report.worst_point.filter(|&i| i < points && !self.shows_mix()) {
             // The profile's one tolerance (see `profile_tolerance`), which
             // judges no step a cancelled fit stopped at.
-            let beyond = !step && tolerance.is_some_and(|t| report.max_deviation > t);
-            let md = number(report.max_deviation, ".2e");
+            let beyond = !step && tolerance.is_some_and(|t| !keeps_within(report.max_deviation, t));
+            let md = deviation_text(report.max_deviation, tolerance);
             let callout = match tolerance {
                 Some(t) => {
                     let times = times_words(report.max_deviation / t);
