@@ -3334,7 +3334,7 @@ impl ComparisonPlot {
 
 /// Where a plot is pointed at. When a finger lifts, the pointer is already
 /// gone, but the click still carries the position where it lifted.
-fn pointed_at(response: &Response) -> Option<Pos2> {
+pub(crate) fn pointed_at(response: &Response) -> Option<Pos2> {
     response.hover_pos().or_else(|| response.interact_pointer_pos().filter(|_| response.clicked()))
 }
 

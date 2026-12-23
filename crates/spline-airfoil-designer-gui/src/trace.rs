@@ -23,7 +23,7 @@ use crate::overlays::{
     Stations,
 };
 use crate::menu::{self, Menu};
-use crate::plots::{distance_to_segment, MainPlot};
+use crate::plots::{distance_to_segment, pointed_at, MainPlot};
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
 // The trace's words, in English as the tests name them; the window shows
@@ -1266,7 +1266,7 @@ impl Trace {
         let at_station = |i: usize| (i, measured.station.get(i).copied());
         // A compared run's line under the pointer says whose it is, and a
         // click there shows that run (a mix's source is no run to show).
-        drawn.compared_hover = response.hover_pos().and_then(|at| self.compared_at(at)).filter(|k| *k < plot.compared.len());
+        drawn.compared_hover = pointed_at(&response).and_then(|at| self.compared_at(at)).filter(|k| *k < plot.compared.len());
         if let Some(k) = drawn.compared_hover {
             response.clone().on_hover_text_at_pointer(&plot.compared[k].tooltip);
             if !plot.compared_as_sources {
