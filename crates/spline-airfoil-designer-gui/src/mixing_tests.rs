@@ -5695,3 +5695,23 @@ fn undo_in_the_name_field_steps_through_the_text_alone() {
     undo_key(&mut h, true);
     assert_eq!(h.state().mix.name, "Tip");
 }
+
+/// Keys that act on the mix in the very frame the project changed in find
+/// it up to date with the project (review finding 150).
+#[test]
+fn a_key_as_the_project_changes_finds_the_mix_up_to_date() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    h.state_mut().status.clear();
+    h.state_mut().projects.changed();
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    assert!(!h.state().status.starts_with("No fits to mix yet"), "{}", h.state().status);
+    h.state_mut().dialog = None;
+    h.run_steps(3);
+    // A name typed, taken before the frame brings the mix up to date.
+    h.state_mut().mix.name = "Root".into();
+    h.state_mut().projects.changed();
+    h.state_mut().set_mode(Mode::Fitting);
+    assert_eq!(name_of(&h, number), "Root");
+    assert_eq!(h.state().mix_undo_text(), "&Undo name");
+}

@@ -1898,8 +1898,11 @@ impl eframe::App for App {
         // now, before a key or an item of the menus acts on the selection:
         // a row the log no longer lists has left it (`keep_listed`). The
         // sheet would make them anew later in this frame anyway.
-        if self.mode == crate::mixing::Mode::Fitting {
-            drop(self.table());
+        // In Mixing the mix is brought up to date with the project, on
+        // which its commands decide.
+        match self.mode {
+            crate::mixing::Mode::Fitting => drop(self.table()),
+            crate::mixing::Mode::Mixing => self.refresh_mix(),
         }
         // A dialog is modal: the window behind it takes no shortcut and no
         // dropped file. (Where the dialog is a window of its own the main
