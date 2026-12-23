@@ -48,9 +48,6 @@ const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// (one right edge for both, Logbook section 7.4): left of the funnel's
 /// box, which never covers the head.
 const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
-/// The least width the filter keeps: room for a comparison and a word. What
-/// stands beside it gives way to it, and its tokens fold into one.
-pub const FILTER_MIN: f32 = 240.0;
 
 /// What a row is known by.
 pub(crate) trait RowKey: Copy + Ord + Hash + std::fmt::Debug + 'static {}

@@ -41,12 +41,6 @@ const OPEN_TIP: &str = "window-open-tip";
 /// The trailing slot of the settings grid: a gap and one icon button.
 const SLOT: f32 = size::CONTROL_GAP + size::CONTROL_HEIGHT;
 
-/// Below a section's last row, before the rule under it.
-const SECTION_END: f32 = 10.0;
-
-/// Below the Airfoil block's text, before the rule under it.
-const BLOCK_END: f32 = 12.0;
-
 /// How long a section takes to open or close.
 const SECTION_MOTION: f32 = 0.12;
 
@@ -769,7 +763,7 @@ impl App {
                 shown.on_hover_text(&tip);
             }
         }
-        ui.add_space(BLOCK_END);
+        ui.add_space(size::INSET);
     }
 
     /// A section of the settings that opens and closes: its head, and its
@@ -806,7 +800,7 @@ impl App {
         }
         let fitting = self.fitting();
         widgets::lock_form(&mut body, fitting, |ui| rows(self, form, ui));
-        let full = body.min_rect().height() + SECTION_END;
+        let full = body.min_rect().height() + size::SECTION_END;
         ui.ctx().data_mut(|d| d.insert_temp(full_id, full));
         ui.allocate_exact_size(Vec2::new(width, full * shown), Sense::hover());
     }

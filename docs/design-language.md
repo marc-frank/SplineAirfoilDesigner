@@ -14,7 +14,9 @@ Everything below is implemented in
 [`fonts.rs`](../crates/spline-airfoil-designer-gui/src/fonts.rs) (the typeface).
 `theme.rs` is the **only** place colours, sizes and radii are defined.
 [`tests/design_language.rs`](../crates/spline-airfoil-designer-gui/tests/design_language.rs)
-fails if another GUI module sets its own (section 8).
+fails if another GUI module sets its own (section 8). Only the insides of
+a framed chart (`show_plot`'s margins round its plot area) stay with the
+function that draws it.
 
 ---
 
@@ -524,7 +526,7 @@ choice, checkbox row, menu item and icon button (26 x 26). `BAR_HEIGHT`
 a 22 table row. Glyphs sit on a 16 grid. The radar chart's handles,
 which are no buttons: a weight's dot 10 (a locked one 6), the centre's
 ring 12, each taking the pointer and the keys in a 20 square
-(`RADAR_HANDLE`, `RADAR_CENTRE`, `RADAR_HIT`).
+(`RADAR_HANDLE`, `RADAR_LOCKED`, `RADAR_CENTRE`, `RADAR_HIT`).
 
 **The settings grid.** The sidebar's rows share two columns measured in
 B612 (`SettingsGrid`, checked by `the_settings_grid_follows_b612`):
@@ -1968,7 +1970,8 @@ The design's section 7.7. Every dialog is built from one kit:
    checks the sources, all of each file but its module of tests
    (`the_checks_read_all_the_code`): colours only from `theme.rs`, sky and
    earth only on plots and the junction chain, no monospace face, the copy rules, control heights
-   and radii from tokens, dashes only through `theme::Line` and only on
+   and radii from tokens, no constant in points outside `theme.rs`
+   (`sizes_come_from_the_theme`, with the exceptions it names), dashes only through `theme::Line` and only on
    plots, icon buttons with tooltips and names, and the sidebar's rows
    measured by the grid. The window tests check what only the running
    window shows: every control 26 tall and every button and checkbox
