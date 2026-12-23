@@ -1406,7 +1406,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   airfoil stays, with its points, when its last run goes, and goes only
   where the user asks to remove it. Delete on airfoils' rows asks one
   question for all of them, saying what each answer keeps ("Delete runs
-  or airfoil": "Delete the 2 runs of naca0012 and keep the airfoil, or
+  or remove airfoil": "Delete the 2 runs of naca0012 and keep the airfoil, or
   remove naca0012 from the project with its runs? 1 other run goes
   either way."; under a filter that hides runs of it the runs that pass
   are deleted, "Delete the 2 runs of naca0012 that pass the filters and

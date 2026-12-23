@@ -190,8 +190,8 @@ actions-delete-searches-title = { $count ->
        *[other] Delete tolerance searches
     }
 actions-delete-runs-or-airfoils-title = { $count ->
-        [one] Delete runs or airfoil
-       *[other] Delete runs or airfoils
+        [one] Delete runs or remove airfoil
+       *[other] Delete runs or remove airfoils
     }
 actions-delete-runs-question = Delete { $runs } runs from the project?
 actions-delete-run-question = Delete run { $number } of { $name }?
