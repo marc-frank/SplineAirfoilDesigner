@@ -178,7 +178,7 @@ plots-chord-off =
        *[all] On the fitted curve, the nose is { $nose } from (0, 0), the chord is { $angle } degrees off level and { $length }. Align to curve transforms this run only.
     }
 # The message log, after Align to curve.
-plots-run-aligned = Run { $run } aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
+plots-run-aligned = Run { $run } aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
 
 # What stopped a tolerance search, from its stored (English) message.
 plots-search-stopped-after-fits = The search stopped after { $count ->

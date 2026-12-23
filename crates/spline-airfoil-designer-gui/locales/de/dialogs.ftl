@@ -22,12 +22,12 @@ dialogs-airfoils-not-loaded = Abgebrochen: Die Profile wurden nicht geladen
 
 dialogs-align = Normieren und an Daten ausrichten
 dialogs-align-tip =
-    Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
+    Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
     Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.
 # Das Kästchen des Fensters für mehrere Dateien, für alle zusammen.
 dialogs-align-all = Alle Profile normieren und an Daten ausrichten
 dialogs-align-all-tip =
-    Jedes Profil der Liste mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
+    Jedes Profil der Liste mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
     Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.
 dialogs-points = Punkte
 
@@ -140,7 +140,7 @@ dialogs-project-leaves = „Abbrechen“ lässt das Projekt unverändert.
 dialogs-save-leaves = „Abbrechen“ lässt { $name } unverändert.
 dialogs-splines-leave-none = Bei „Abbrechen“ wird keine der Dateien gespeichert.
 dialogs-splines-leave-written = Bei „Abbrechen“ bleiben die bereits geschriebenen Dateien erhalten.
-dialogs-percent = { $percent } %
+dialogs-percent = { $percent } %
 dialogs-open-cancelled = Öffnen abgebrochen
 dialogs-save-cancelled = Speichern abgebrochen
 
@@ -173,18 +173,18 @@ dialogs-naca-title = Neues NACA-Profil
 dialogs-naca-create = NACA { $code } erstellen
 dialogs-naca-create-airfoil = NACA-Profil erstellen
 dialogs-naca-digits = Ziffern
-dialogs-naca-digits-tip = Vier Ziffern: maximale Wölbung (% der Profiltiefe), Wölbungsrücklage (Zehntel der Profiltiefe) und Dicke (% der Profiltiefe). Beispiel: 2412 hat 2 % Wölbung bei 40 % der Profiltiefe und 12 % Dicke; 0012 ist symmetrisch.
+dialogs-naca-digits-tip = Vier Ziffern: maximale Wölbung (% der Profiltiefe), Wölbungsrücklage (Zehntel der Profiltiefe) und Dicke (% der Profiltiefe). Beispiel: 2412 hat 2 % Wölbung bei 40 % der Profiltiefe und 12 % Dicke; 0012 ist symmetrisch.
 dialogs-trailing-edge = Hinterkante
 dialogs-naca-closed = Geschlossen
 dialogs-naca-open = Offen
 dialogs-naca-why = Vier Ziffern eingeben, etwa 2412 oder 0012
 dialogs-naca-type-digits = Vier Ziffern eingeben: die Wölbung, ihre Rücklage und die Dicke.
 dialogs-naca-flat = NACA { $code }: keine Dicke und keine Wölbung, eine gerade Linie entlang der Sehne.
-dialogs-naca-camber-line = NACA { $code }: keine Dicke, nur die Skelettlinie mit { $camber } % Wölbung bei { $position } % der Profiltiefe.
-dialogs-naca-symmetric = NACA { $code }: symmetrisch, { $thickness } % Dicke.
-dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % Dicke. Ohne Wölbung hat die Ziffer der Wölbungsrücklage keine Wirkung.
-dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % Dicke. Eine Wölbung von { $camber } % erfordert als zweite Ziffer eine 1 bis 9.
-dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position } % der Profiltiefe, { $thickness } % Dicke.
+dialogs-naca-camber-line = NACA { $code }: keine Dicke, nur die Skelettlinie mit { $camber } % Wölbung bei { $position } % der Profiltiefe.
+dialogs-naca-symmetric = NACA { $code }: symmetrisch, { $thickness } % Dicke.
+dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % Dicke. Ohne Wölbung hat die Ziffer der Wölbungsrücklage keine Wirkung.
+dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % Dicke. Eine Wölbung von { $camber } % erfordert als zweite Ziffer eine 1 bis 9.
+dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position } % der Profiltiefe, { $thickness } % Dicke.
 
 ## CAD exportieren
 

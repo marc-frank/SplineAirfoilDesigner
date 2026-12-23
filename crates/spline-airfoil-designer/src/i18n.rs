@@ -527,7 +527,17 @@ pub fn copy_rule_problems(locale: Locale, source: &str) -> Vec<String> {
         if value.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)) {
             problem("emoji");
         }
+        // A coordinate pair ("(0, 0)") and a German number and its percent
+        // sign stay on one line; the library's errors read in English as the
+        // library writes them.
+        let library = locale == Locale::En && line.starts_with("core-lib-");
+        if !library && value.split('(').skip(1).any(|p| matches!(p.as_bytes(), [a, b',', b' ', b, b')', ..] if a.is_ascii_digit() && b.is_ascii_digit())) {
+            problem("ordinary space in a coordinate pair");
+        }
         if locale == Locale::De {
+            if value.contains(" %") {
+                problem("ordinary space before a percent sign");
+            }
             let words: Vec<String> = value.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
             if words.iter().any(|w| ["du", "dich", "dir", "dein", "deine", "deinen", "deinem", "deiner", "deines"].contains(&w.as_str())) {
                 problem("German addresses the reader as Sie, never du");
@@ -602,6 +612,15 @@ mod tests {
                 assert!(problems.is_empty(), "locales/{}/{}: {problems:#?}", locale.tag(), file.name);
             }
         }
+    }
+
+    /// The rule on spaces that would let a line break inside a value.
+    /// Review finding 649.
+    #[test]
+    fn a_pair_and_a_percentage_stay_on_one_line() {
+        let of = |locale, value: &str| copy_rule_problems(locale, &format!("a-b = {value}")).len();
+        assert_eq!((of(Locale::En, "from (0, 0) to"), of(Locale::En, "from (0,\u{a0}0) to")), (1, 0));
+        assert_eq!((of(Locale::De, "um 5 % kleiner"), of(Locale::De, "um 5\u{a0}% kleiner")), (1, 0));
     }
 
     /// Every `core-` id the core's code names exists.

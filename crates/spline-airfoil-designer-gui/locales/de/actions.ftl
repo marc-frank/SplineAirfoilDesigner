@@ -126,9 +126,9 @@ actions-align-selected = Ausgewählt: { $rows }
 actions-align-nothing-selected = Ausgewählt
 actions-align-select-first = Zuerst Profile oder Läufe im Laufprotokoll auswählen
 actions-align-original-tip = Wie eingelesen: die Punkte dort, wo die Datei sie hat
-actions-align-data-tip = Nach der Sehne der Profilpunkte: Vorderkante bei (0, 0), Hinterkante bei (1, 0)
+actions-align-data-tip = Nach der Sehne der Profilpunkte: Vorderkante bei (0, 0), Hinterkante bei (1, 0)
 actions-align-curve-tip =
-    Nach der Sehne der Kurve jedes Laufs: Nase bei (0, 0), Hinterkante bei (1, 0).
+    Nach der Sehne der Kurve jedes Laufs: Nase bei (0, 0), Hinterkante bei (1, 0).
     Ein noch nicht angepasstes Profil wird bis dahin an seinen Daten ausgerichtet
 actions-align-note = Die Punkte bleiben wie eingelesen, „Original“ stellt sie genau wieder her. Neue Läufe werden wie ihr Profil ausgerichtet.
 actions-align-menu-original = &Original

@@ -126,9 +126,9 @@ actions-align-selected = Selected: { $rows }
 actions-align-nothing-selected = Selected
 actions-align-select-first = Select airfoils or runs in the log first
 actions-align-original-tip = As read: the points where the file has them
-actions-align-data-tip = By the chord of the airfoil's points: leading edge at (0, 0), trailing edge at (1, 0)
+actions-align-data-tip = By the chord of the airfoil's points: leading edge at (0, 0), trailing edge at (1, 0)
 actions-align-curve-tip =
-    By the chord of each run's own curve: its nose at (0, 0), its trailing edge at (1, 0).
+    By the chord of each run's own curve: its nose at (0, 0), its trailing edge at (1, 0).
     An airfoil that is not fitted yet is aligned to its data until it is
 actions-align-note = The points stay as read, so Original brings them back exactly. New runs are aligned as their airfoil is.
 actions-align-menu-original = &Original

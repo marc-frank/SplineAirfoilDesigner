@@ -142,15 +142,15 @@ mixing-status-copied =
        *[other] { $count } Mischungen
     } kopiert
 # Der Filter der Liste wie der des Laufprotokolls (runlog-filter-hint, log-filter-field-tip) und seine Marken.
-mixing-filter-hint = Mischungen filtern: Wörter oder ein Vergleich wie >12 (maximale Dicke in %)
+mixing-filter-hint = Mischungen filtern: Wörter oder ein Vergleich wie >12 (maximale Dicke in %)
 mixing-filter-tip =
     Mischungen über alle Spalten filtern, zusätzlich zu den aktiven Spaltenfiltern.
     Jedes Wort muss passen. Text passt auch auf Wortteile (etwa einen Teil des Namens eines gemischten Profils).
-    Vergleiche filtern die maximale Dicke in % (>12, <=9,5); =spitz findet nur Zellen mit genau diesem Inhalt.
+    Vergleiche filtern die maximale Dicke in % (>12, <=9,5); =spitz findet nur Zellen mit genau diesem Inhalt.
     Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus auf das Filterfeld).
 mixing-invert-tip = Filter umkehren: die Mischungen anzeigen, auf die er nicht passt
 mixing-token-not-tip = Zeigt die Mischungen, auf die die Filter nicht passen
-mixing-token-comparison-tip = Ein Vergleich ohne Spalte prüft die maximale Dicke in %: zum Bearbeiten klicken
+mixing-token-comparison-tip = Ein Vergleich ohne Spalte prüft die maximale Dicke in %: zum Bearbeiten klicken
 mixing-no-match = Keine Mischung passt zu diesen Filtern.
 mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Nummer, Mischung, Maximale Dicke, ...)
 # Eine Zelle ohne Wert (ein Profil ohne Wölbung hat keine Wölbungsrücklage) und ihr Tooltip.
@@ -181,8 +181,8 @@ mixing-radius-sharp = spitz
 # Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Leiste der Tabelle), die Markierung einer solchen Zeile und was sie bedeutet, beim Überfahren.
 mixing-off-chord = { $count } nicht normiert und ausgerichtet
 mixing-off-chord-row = { $name } ausrichten
-mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Wählen Sie hier, woran dieses ausgerichtet wird.
-mixing-off-chord-tip = Ihre Punkte verlaufen nicht von (0, 0) bis (1, 0), und sie sind nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Richten Sie die Profile mit diesem Zeichen zuerst aus, mit dem Zeichen in ihrer Zeile.
+mixing-off-chord-row-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Wählen Sie hier, woran dieses ausgerichtet wird.
+mixing-off-chord-tip = Ihre Punkte verlaufen nicht von (0, 0) bis (1, 0), und sie sind nicht ausgerichtet. Die Mischung nimmt jedes Profil so, wie es liegt: Richten Sie die Profile mit diesem Zeichen zuerst aus, mit dem Zeichen in ihrer Zeile.
 mixing-add-airfoil = Profil hinzufügen
 mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte

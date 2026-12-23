@@ -3040,8 +3040,8 @@ mod language_tests {
     #[test]
     fn the_dialog_texts_read_in_german() {
         let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % Dicke.");
-        assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % Dicke.");
+        assert_eq!(decode("2412"), "NACA 2412: 2\u{a0}% Wölbung bei 40\u{a0}% der Profiltiefe, 12\u{a0}% Dicke.");
+        assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12\u{a0}% Dicke.");
         assert_eq!(points_note(1), "1 Punkt insgesamt, zur Vorder- und Hinterkante hin dichter");
         let (before, after) = around_name("dialogs-reading-files", &[("count", i18n::count(3)), ("files", NAME_SLOT.into())]);
         assert_eq!((before.as_str(), after.as_str()), ("", " werden gelesen"));
