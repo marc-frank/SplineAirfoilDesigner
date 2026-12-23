@@ -88,7 +88,8 @@ pub trait Observer {
         false
     }
 
-    /// After every refit of a tolerance search, with its maximum deviation.
+    /// After each round of a tolerance search that keeps a fit, with that fit
+    /// and its maximum deviation.
     fn refit(&mut self, _result: &FitResult, _max_deviation: f64) -> bool {
         false
     }

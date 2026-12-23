@@ -329,8 +329,8 @@ fn step_down(
 /// `tolerance` of it.
 ///
 /// The observer's `step` sees every residual evaluation of every refit, its
-/// `refit` every finished refit with its maximum deviation; either stops the
-/// search. The result carries `max_deviation`; `success` is false when the
+/// `refit` the fit each round keeps, with its maximum deviation; either stops
+/// the search. The result carries `max_deviation`; `success` is false when the
 /// tolerance could not be met, or the search was stopped. A search that ends
 /// before it has met the tolerance, for whatever reason, returns the closest
 /// of its fits; one stopped later, the fit it had kept.
