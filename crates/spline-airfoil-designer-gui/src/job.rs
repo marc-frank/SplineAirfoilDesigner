@@ -432,14 +432,23 @@ mod browser {
         _listeners: [Closure<dyn FnMut(web_sys::MessageEvent)>; 2],
     }
 
+    /// The worker's script (web/fit-worker_loader.js), beside the page.
+    const LOADER: &str = "./fit-worker_loader.js";
+
+    /// Why a fit has no worker.
+    fn did_not_start(error: String) -> String {
+        crate::i18n::tf("actions-worker-did-not-start", &[("error", error.into())])
+    }
+
     #[derive(Default)]
     struct Channel {
-        /// It said `ready`: it listens.
+        /// It said that it listens ([`wire::READY`]).
         ready: bool,
         /// A fit to give it once it listens.
         request: Option<String>,
         inbox: Vec<String>,
-        /// It ended with an error: not to be used again.
+        /// It did not start, ended with an error or is of another release:
+        /// not to be used (again).
         failed: bool,
     }
 
@@ -457,33 +466,63 @@ mod browser {
         }
     }
 
+    /// Hands `text` to the fit: at the next frame, or at once while the
+    /// page is hidden, which draws none.
+    fn arrived(channel: &RefCell<Channel>, text: String) {
+        channel.borrow_mut().inbox.push(text);
+        crate::web::repaint();
+        crate::web::follow_job_while_hidden();
+    }
+
+    /// The worker is not to be used again, and the fit it has, or that
+    /// waits for it, ends with `why`.
+    fn fail(channel: &RefCell<Channel>, why: String) {
+        channel.borrow_mut().failed = true;
+        let error: Result<wire::Finished> = Err(spline_airfoil_designer::Error::new(why));
+        arrived(channel, wire::done(&error));
+    }
+
+    /// A worker that is not kept is ended.
+    impl Drop for Line {
+        fn drop(&mut self) {
+            self.worker.terminate();
+        }
+    }
+
     impl Line {
         fn open() -> std::result::Result<Line, JsValue> {
-            let worker = web_sys::Worker::new("./fit-worker_loader.js")?;
+            let worker = web_sys::Worker::new(LOADER)?;
             let channel: Rc<RefCell<Channel>> = Rc::default();
             let (sender, c) = (worker.clone(), channel.clone());
             let onmessage = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
                 let text = event.data().as_string().unwrap_or_default();
-                let mut c = c.borrow_mut();
-                if text == "ready" {
-                    c.ready = true;
-                    if let Some(request) = c.request.take() {
-                        let _ = sender.post_message(&JsValue::from_str(&request));
+                match text.strip_prefix(wire::READY) {
+                    Some(version) if version.trim_start() == spline_airfoil_designer::VERSION => {
+                        let mut c = c.borrow_mut();
+                        c.ready = true;
+                        if let Some(request) = c.request.take() {
+                            let _ = sender.post_message(&JsValue::from_str(&request));
+                        }
                     }
-                } else {
-                    c.inbox.push(text);
-                    drop(c);
-                    crate::web::repaint();
-                    crate::web::follow_job_while_hidden();
+                    // The server has another release than the page is of: its
+                    // worker may read the page's messages otherwise.
+                    Some(_) => fail(&c, crate::i18n::t("actions-worker-of-another-version")),
+                    None => arrived(&c, text),
                 }
             });
             let c = channel.clone();
-            let onerror = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |_| {
-                let error: Result<wire::Finished> = Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-fit-stopped")));
-                let mut c = c.borrow_mut();
-                c.failed = true;
-                c.inbox.push(wire::done(&error));
-                crate::web::repaint();
+            // An error in the worker, or that its files could not be
+            // fetched or run (web/fit-worker_loader.js).
+            let onerror = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+                let ready = c.borrow().ready;
+                let why = if ready {
+                    crate::i18n::t("actions-fit-stopped")
+                } else {
+                    // No message where the loader itself did not arrive.
+                    let said = Some(crate::web::text_field(&event, "message")).filter(|m| !m.is_empty());
+                    did_not_start(said.unwrap_or_else(|| LOADER.into()))
+                };
+                fail(&c, why);
             });
             worker.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
             worker.set_onerror(Some(onerror.as_ref().unchecked_ref()));
@@ -529,7 +568,7 @@ mod browser {
                     Some(line)
                 }
                 Err(e) => {
-                    state.done = Some(Err(spline_airfoil_designer::Error::new(crate::i18n::tf("actions-worker-did-not-start", &[("error", format!("{e:?}").into())]))));
+                    state.done = Some(Err(spline_airfoil_designer::Error::new(did_not_start(format!("{e:?}")))));
                     None
                 }
             };
@@ -540,22 +579,17 @@ mod browser {
         fn release(&self) {
             if let Some(line) = self.line.borrow_mut().take() {
                 if line.channel.borrow().failed {
-                    line.worker.terminate();
+                    drop(line);
                     warm();
                 } else {
-                    IDLE.with(|idle| {
-                        if let Some(other) = idle.borrow_mut().replace(line) {
-                            other.worker.terminate();
-                        }
-                    });
+                    IDLE.with(|idle| *idle.borrow_mut() = Some(line));
                 }
             }
         }
 
         /// Ends the worker mid-fit and starts the next one.
         fn end(&self) {
-            if let Some(line) = self.line.borrow_mut().take() {
-                line.worker.terminate();
+            if self.line.borrow_mut().take().is_some() {
                 warm();
             }
         }

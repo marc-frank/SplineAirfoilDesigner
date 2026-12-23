@@ -4,7 +4,9 @@
 // Network first: online, every file is fetched fresh (revalidated), so a new
 // release shows at the next load. Each release keeps its files in a cache of
 // its own, at install, whole or not at all: offline the app is of one
-// release, and an install that is broken off leaves the release before.
+// release, and an install that is broken off leaves the release before. A
+// page left open over a release starts its next fitting worker from the new
+// one; the worker names its version, and the page gives it no fit (src/job.rs).
 const CACHES = "SplineAirfoilDesigner";
 const CACHE = CACHES + self.location.search;
 const FILES = [

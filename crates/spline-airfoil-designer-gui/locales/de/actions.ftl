@@ -296,6 +296,7 @@ actions-saving = { $name } wird gespeichert
 actions-fit-stopped = die Anpassung wurde unerwartet beendet
 actions-cancelled-before-first-step = vor dem ersten Schritt abgebrochen
 actions-worker-did-not-start = der Hintergrundprozess für die Anpassung ist nicht gestartet: { $error }
+actions-worker-of-another-version = seit dem Öffnen dieser Seite wurde eine andere Version der Anwendung veröffentlicht. Zum Anpassen das Projekt speichern und die Seite neu laden.
 actions-could-not-start = Die Anwendung konnte nicht gestartet werden: { $error }
 actions-crashed-title = Die Anwendung wurde beendet
 actions-crashed = Ein Fehler hat die Anwendung beendet; nicht gespeicherte Änderungen sind verloren. Was geschehen ist, steht in { $path }.

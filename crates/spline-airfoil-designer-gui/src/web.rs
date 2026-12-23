@@ -117,7 +117,7 @@ fn field(value: &JsValue, key: &str) -> JsValue {
     js_sys::Reflect::get(value, &key.into()).unwrap_or(JsValue::UNDEFINED)
 }
 
-fn text_field(value: &JsValue, key: &str) -> String {
+pub fn text_field(value: &JsValue, key: &str) -> String {
     field(value, key).as_string().unwrap_or_default()
 }
 
@@ -158,15 +158,16 @@ pub fn keep_runner(runner: eframe::WebRunner) {
 /// frames: a sweep, or the fits of several airfoils, stood still after the
 /// fit that ran, until
 /// the page was looked at again. While the page is hidden, what the
-/// fitting worker sent is taken in here, right after its message: the fit
-/// that ended is kept and the next one started. Nothing is drawn.
+/// fitting worker sent, or that it failed, is taken in here, right after
+/// its message or its error: the fit that ended is kept and the next one
+/// started. Nothing is drawn.
 pub fn follow_job_while_hidden() {
     let hidden = web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden());
     if !hidden {
         return;
     }
-    // After the worker's message has been dealt with, not within it: the
-    // worker that sent it may be ended by what follows.
+    // After the worker's event has been dealt with, not within it: the
+    // worker it came from may be ended by what follows.
     wasm_bindgen_futures::spawn_local(async {
         let Some(ctx) = CONTEXT.with(|c| c.borrow().clone()) else { return };
         RUNNER.with(|r| {

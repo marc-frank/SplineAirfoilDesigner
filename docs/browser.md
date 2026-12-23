@@ -17,11 +17,13 @@ In the browser:
   the best step) and starts the next. The worker sends a step's curves at
   most every 30 ms, and the best step is the one of the lowest error among
   those that came with their curves; the desktop keeps the best of all its
-  steps. Fits use one thread there, so free-knot fits are slower than on the
-  desktop, and the Detailed live mode draws as often as it can instead of
-  after every step. The worker also measures each fit's report (and the
-  reports of a search's earlier fits) and sends them with the fit, so the
-  page does not measure them. What an opened project's runs lack is
+  steps. The next worker that a page left open over a release starts is of
+  the new version: the page gives it no fit, and says to save the project
+  and reload the page. Fits use one thread there, so free-knot fits are
+  slower than on the desktop, and the Detailed live mode draws as often as
+  it can instead of after every step. The worker also measures each fit's
+  report (and the reports of a search's earlier fits) and sends them with
+  the fit, so the page does not measure them. What an opened project's runs lack is
   measured by the page itself, a few milliseconds of each frame, as it has
   no threads of its own.
 - The main wheel zooms the profile and trace. The thumb wheel pans

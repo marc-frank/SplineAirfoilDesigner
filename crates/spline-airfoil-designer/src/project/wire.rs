@@ -270,6 +270,12 @@ pub fn numbers(u: &Update) -> String {
     update(&Update { control_points: &[], knots: &[], ..*u })
 }
 
+/// What the worker says once it listens, before a space and the version it
+/// was built of ([`crate::VERSION`]; the releases up to 0.3.1 say it alone):
+/// a page gives a fit only to a worker of its own version, as another one
+/// may read the messages otherwise.
+pub const READY: &str = "ready";
+
 /// What the worker reports.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
