@@ -6910,7 +6910,7 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
     let chip = h.state().main_plot.drawn.chips[0].clone();
     assert!(chip.3, "an alert border");
     assert!(chip.2.starts_with(&said) && chip.2.contains("
-Junction at the nose, fitted G2: gap "), "{}", chip.2);
+Junction at the nose, fitted G2: gap\u{a0}"), "{}", chip.2);
     assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.2).collect::<Vec<_>>(), [true]);
     let column = h.state().regions.report.unwrap();
     let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.x_range().contains(n.rect().center().x)).expect("the junction's block");
@@ -11864,7 +11864,7 @@ fn the_profile_draws_every_layer() {
         let plot = &h.state().main_plot;
         let drawn = &plot.drawn;
         assert_eq!(drawn.chips.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["G3"], "the junction at the nose");
-        assert!(drawn.chips[0].2.starts_with("Junction at the nose, fitted G3: gap "), "{}", drawn.chips[0].2);
+        assert!(drawn.chips[0].2.starts_with("Junction at the nose, fitted G3: gap\u{a0}"), "{}", drawn.chips[0].2);
         let profile = h.state().regions.profile;
         assert!(profile.contains_rect(drawn.chips[0].0));
         assert_eq!(drawn.key[0], "Comb compressed, automatic scale");

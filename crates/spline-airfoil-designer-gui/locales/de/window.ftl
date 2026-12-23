@@ -290,10 +290,11 @@ window-junction-fitted =
         [yes] Übergang { $at }, { $label }-stetig
        *[no] Übergang { $at }, { $label }-stetig angepasst
     }
+# Die Leerzeichen in einer Größe und vor ihrer Zahl sind geschützt.
 window-junction-fitted-measured =
     { $mix ->
-        [yes] Übergang { $at }, { $label }-stetig: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
-       *[no] Übergang { $at }, { $label }-stetig angepasst: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+        [yes] Übergang { $at }, { $label }-stetig: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+       *[no] Übergang { $at }, { $label }-stetig angepasst: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
     }
 window-callout = Maximale Abweichung { $deviation }
 window-callout-times = Maximale Abweichung { $deviation }, das { $times }-Fache der Toleranz

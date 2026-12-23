@@ -323,10 +323,11 @@ window-junction-fitted =
         [yes] Junction { $at }, { $label }
        *[no] Junction { $at }, fitted { $label }
     }
+# The spaces in a quantity and before its number are no-break spaces.
 window-junction-fitted-measured =
     { $mix ->
-        [yes] Junction { $at }, { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
-       *[no] Junction { $at }, fitted { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+        [yes] Junction { $at }, { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+       *[no] Junction { $at }, fitted { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
     }
 # The worst point's callout.
 window-callout = Max deviation { $deviation }

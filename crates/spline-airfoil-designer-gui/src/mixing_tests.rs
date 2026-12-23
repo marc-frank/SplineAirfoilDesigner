@@ -4185,7 +4185,7 @@ fn a_stored_mix_is_not_said_to_be_fitted() {
         h.run_steps(3);
         let block = if mix { "Junction at the nose, C3" } else { "Junction at the nose, fitted C3" };
         assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
-        assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap ")), "{}", h.state().main_plot.drawn.chips[0].2);
+        assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap\u{a0}")), "{}", h.state().main_plot.drawn.chips[0].2);
         let name = h.state().airfoil().unwrap().display_name().to_string();
         let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
         dialogs(&mut h, &format!("Save {of} as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
@@ -4740,7 +4740,7 @@ fn the_trace_shows_the_mix() {
     assert!(!h.state().mix.plot.drawn.layers.contains(&"data"), "its outline is not drawn as data");
     // The junction's chip says where it is.
     let tip = h.state().mix_junctions()[0].tip.clone();
-    assert!(tip.starts_with("Junction at the nose, C3: gap 0, angle 0°"), "{tip}");
+    assert!(tip.starts_with("Junction at the nose, C3: gap\u{a0}0, angle\u{a0}0°"), "{tip}");
     assert_eq!(drawn.junctions.len(), 1);
     shot(&mut h, "mixing_trace");
     // A row under the pointer: its line in ink, with its name.

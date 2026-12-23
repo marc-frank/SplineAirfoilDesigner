@@ -3450,13 +3450,15 @@ mod tests {
 
     /// A junction's chip says the same of the same junction on a fit and on
     /// a mix, except that the mix was not fitted; Corners on the chip, the
-    /// jump that contradicts the continuity above the rest.
+    /// jump that contradicts the continuity above the rest. No line of the
+    /// tooltip breaks within a quantity or before its number (review finding
+    /// 655).
     #[test]
     fn a_junctions_chip_says_the_same_of_a_fit_and_of_a_mix() {
         let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
         let texts = spline_airfoil_designer::analysis::junction_texts(0.0, 0.0, 0.125, 2.0);
         let chip = |mix: bool| JunctionChip::new("at the nose", "C3", false, Some(&texts), mix, None);
-        let measures = format!("gap 0, angle 0°, Δκ {}, Δ dκ/ds {}", texts[2], texts[3]);
+        let measures = format!("gap\u{a0}0, angle\u{a0}0°, Δκ\u{a0}{}, Δ\u{a0}dκ/ds\u{a0}{}", texts[2], texts[3]);
         assert_eq!(chip(true), JunctionChip { text: "C3".into(), tip: format!("Junction at the nose, C3: {measures}"), caution: false });
         assert_eq!(chip(false), JunctionChip { tip: format!("Junction at the nose, fitted C3: {measures}"), ..chip(true) });
         let corner = JunctionChip::new("1", "G0", true, None, false, Some("It jumps."));
