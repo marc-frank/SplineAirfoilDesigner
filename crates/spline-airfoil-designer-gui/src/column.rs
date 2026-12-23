@@ -81,7 +81,8 @@ impl App {
             });
             let r = head.response.rect;
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-            let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
+            let [top, bottom] = size::COLUMN_AREA_PAD.map(|v| v as i8);
+            let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top, bottom };
             let area = egui::Panel::bottom("column_area").frame(frame.inner_margin(margin)).show(ui, |ui| {
                 let given = area(self, ui);
                 (ui.min_rect().height(), given)

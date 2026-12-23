@@ -31,9 +31,6 @@ use spline_airfoil_designer::formatting::number;
 use crate::theme::{size, typeface, Line, Palette};
 use crate::widgets;
 
-/// The least room of a label's name over or under the disc.
-const LABEL_LEAST: f32 = 72.0;
-
 /// Weights (and sums of them) at or below this are none.
 const TINY: f64 = 1e-12;
 
@@ -1156,7 +1153,7 @@ impl RadarChart<'_> {
                 let fill = if active { p.ink_hover } else { p.ink };
                 painter.circle(at, size::RADAR_HANDLE / 2.0, fill, thin(p.sheet));
             } else {
-                painter.circle(at, 0.6 * size::RADAR_HANDLE / 2.0, p.pencil, thin(p.sheet));
+                painter.circle(at, size::RADAR_LOCKED / 2.0, p.pencil, thin(p.sheet));
             }
             if focused == Some(Target::Vertex(i)) {
                 focus(at);
@@ -1309,7 +1306,7 @@ impl Label {
         } else if n > 2 {
             // Where many spokes leave less than a name can be read in, a
             // name's least room: the labels it meets are left out.
-            (2.0 * (disc.radius + size::LABEL_GAP) * (std::f32::consts::TAU / n as f32).sin().abs() - size::LABEL_GAP).max(LABEL_LEAST).min(room.width())
+            (2.0 * (disc.radius + size::LABEL_GAP) * (std::f32::consts::TAU / n as f32).sin().abs() - size::LABEL_GAP).max(size::RADAR_LABEL_MIN).min(room.width())
         } else {
             room.width()
         };

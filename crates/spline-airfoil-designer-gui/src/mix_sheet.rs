@@ -18,10 +18,6 @@ use crate::sheet::Regions;
 use crate::theme::{size, typeface, Palette};
 use crate::widgets::{self, Tip};
 
-/// The Add airfoil list: as wide as this, and this many rows in view.
-const LIST_WIDTH: f32 = 380.0;
-const LIST_ROWS: usize = 12;
-
 /// The measures of a mix and of a fit: the max thickness, where it is, the
 /// max camber, where it is, the leading-edge radius.
 pub(crate) const HEADS: [&str; 5] = ["mixing-head-thickness", "mixing-head-thickness-at", "mixing-head-camber", "mixing-head-camber-at", "mixing-head-radius"];
@@ -352,7 +348,7 @@ impl App {
         self.mix.add_anchor = Some(anchor);
         let frame = widgets::popover_frame(ui.style(), size::CONTROL_GAP);
         popup.id(popup_id).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-            let width = LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
+            let width = size::ADD_LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
             let search_id = popup_id.with("search");
@@ -370,7 +366,7 @@ impl App {
                     ui.data_mut(|d| d.remove::<String>(search_id));
                 }
             }
-            let height = size::CONTROL_HEIGHT * LIST_ROWS.min(found.len()) as f32;
+            let height = size::CONTROL_HEIGHT * size::ADD_LIST_ROWS.min(found.len()) as f32;
             egui::ScrollArea::vertical().id_salt("mix_add_rows").max_height(height).auto_shrink([false, true]).show_rows(ui, size::CONTROL_HEIGHT, found.len(), |ui, range| {
                 for k in range {
                     let Some(airfoil) = self.projects.airfoils().get(found[k]).cloned() else { continue };
@@ -459,7 +455,7 @@ impl App {
             let menu = stored.iter().fold(Menu::new(), |menu, (run, name)| {
                 menu.item(i18n::tf("mixing-stored-item", &[("name", name.replace('&', "&&").into()), ("run", (*run).into())]), "", *run)
             });
-            let list = egui::ScrollArea::vertical().id_salt("mix_stored").max_height(size::CONTROL_HEIGHT * LIST_ROWS as f32);
+            let list = egui::ScrollArea::vertical().id_salt("mix_stored").max_height(size::CONTROL_HEIGHT * size::ADD_LIST_ROWS as f32);
             list.show(ui, |ui| menu.show(ui, &p)).inner
         });
         if let Some(run) = chosen.and_then(|menu| menu.inner) {

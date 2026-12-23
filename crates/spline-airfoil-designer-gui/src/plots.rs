@@ -3117,9 +3117,6 @@ pub enum ChartPick {
     Boxed(Vec<usize>, bool),
 }
 
-/// How near the pointer a point must be to be hovered or clicked.
-const PICK_RADIUS: f32 = 8.0;
-
 impl ComparisonPlot {
     /// The points with a sweep's plan (or none): the view takes in both.
     /// `hold`: a running job adds the points one after another, so a view
@@ -3267,14 +3264,14 @@ impl ComparisonPlot {
         let near = pointed_at(&response).and_then(|at| {
             screen
                 .iter()
-                .filter(|(i, s)| *i < self.labels.len() && s.distance(at) <= PICK_RADIUS)
+                .filter(|(i, s)| *i < self.labels.len() && s.distance(at) <= size::HOVER_RUN)
                 .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
                 .map(|&(i, _)| i)
         });
         let Some(near) = near else {
             // With no run there, the plan's mark under it says what it is.
             let at = response.hover_pos()?;
-            let marks = marks.iter().map(|(q, text)| (q.distance(at), text)).filter(|(d, _)| *d <= PICK_RADIUS);
+            let marks = marks.iter().map(|(q, text)| (q.distance(at), text)).filter(|(d, _)| *d <= size::HOVER_RUN);
             let (_, text) = marks.min_by(|a, b| a.0.total_cmp(&b.0))?;
             response.on_hover_text_at_pointer(*text);
             return None;

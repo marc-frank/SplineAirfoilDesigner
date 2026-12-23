@@ -21,13 +21,6 @@ use crate::widgets::{self, Field, NumberFormat};
 /// The weight field's width.
 const WEIGHT_WIDTH: f32 = size::FIELD_MIN_WIDTH;
 
-/// The side of the mark after the name of an airfoil that lies off unit
-/// chord.
-const MARK: f32 = 14.0;
-
-/// The lines a notice takes in the column at most; the rest on hover.
-const NOTICE_LINES: usize = 6;
-
 /// What a row shows of its airfoil, found once a frame for all rows: every
 /// weight is of the others too.
 #[derive(Debug, Clone, Copy, Default)]
@@ -168,8 +161,8 @@ impl App {
             return;
         }
         let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
-        let mark = Rect::from_center_size(egui::pos2(left + MARK / 2.0, row.center().y), Vec2::splat(MARK));
-        Glyph::Align.paint(ui.painter(), mark.center(), MARK, p.alert);
+        let mark = Rect::from_center_size(egui::pos2(left + size::OFF_CHORD_MARK / 2.0, row.center().y), Vec2::splat(size::OFF_CHORD_MARK));
+        Glyph::Align.paint(ui.painter(), mark.center(), size::OFF_CHORD_MARK, p.alert);
         let words = i18n::tf("mixing-off-chord", &[("count", off.into())]);
         let room = Rect::from_x_y_ranges(mark.right() + size::CONTROL_GAP..=right, row.y_range());
         let label = place(ui, room, "mix_off_chord_line", |ui| ui.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate().selectable(false)));
@@ -223,7 +216,7 @@ impl App {
                     ui.add_space(left - ui.max_rect().left());
                     ui.vertical(|ui| {
                         ui.set_width(right - left);
-                        crate::report::notice_block(ui, &p, &notice, Some(NOTICE_LINES))
+                        crate::report::notice_block(ui, &p, &notice, Some(size::NOTICE_LINES))
                     })
                     .inner
                 })
@@ -371,7 +364,7 @@ impl App {
             room.max.x = at.weight.left() - size::CONTROL_GAP;
         }
         if marked {
-            room.max.x -= size::CONTROL_GAP + MARK;
+            room.max.x -= size::CONTROL_GAP + size::OFF_CHORD_MARK;
         }
         let name = Self::row_name(ui, &p, room, &c.name, active, ui.make_persistent_id(("mix_name", key)));
         let name_rect = name.rect;
@@ -380,8 +373,8 @@ impl App {
             name.on_hover_text(tip);
         }
         if marked {
-            let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_GAP + MARK / 2.0, name_rect.center().y), Vec2::splat(MARK));
-            Glyph::Align.paint(ui.painter(), mark.center(), MARK, p.alert);
+            let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_GAP + size::OFF_CHORD_MARK / 2.0, name_rect.center().y), Vec2::splat(size::OFF_CHORD_MARK));
+            Glyph::Align.paint(ui.painter(), mark.center(), size::OFF_CHORD_MARK, p.alert);
             let response = ui.interact(mark, ui.make_persistent_id(("mix_off_chord", key)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("mixing-off-chord-row")));
             response.on_hover_text(i18n::s("mixing-off-chord-tip"));

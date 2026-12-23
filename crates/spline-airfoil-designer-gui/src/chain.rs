@@ -164,7 +164,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Joint], editable
             let galley = ui.painter().layout_no_wrap(short, micro.clone(), quiet);
             // Only where it has the room of its chip and the lines beside it.
             if galley.size().x <= chips[section] + stretch {
-                let at = egui::pos2(chip.center().x - galley.size().x / 2.0, chip.bottom() + PLACE_GAP);
+                let at = egui::pos2(chip.center().x - galley.size().x / 2.0, chip.bottom() + size::CHAIN_PLACE_GAP);
                 ui.painter().galley(at, galley, quiet);
             }
         }
@@ -199,11 +199,8 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Joint], editable
 
 /// The chain's height: its chips and the places under them.
 pub fn chain_height() -> f32 {
-    size::CONTROL_HEIGHT + PLACE_GAP + typeface::MICRO_LINE
+    size::CONTROL_HEIGHT + size::CHAIN_PLACE_GAP + typeface::MICRO_LINE
 }
-
-/// Between a chip and the place under it.
-const PLACE_GAP: f32 = 2.0;
 
 /// The popover a chip opens below itself, level 1; it stays open while a
 /// continuity is chosen in it, and a click outside or Esc closes it. Not

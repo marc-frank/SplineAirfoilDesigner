@@ -792,12 +792,11 @@ fn field_body(
     hint: &str,
     clearable: bool,
 ) -> (Response, bool) {
-    const CLEAR: f32 = 20.0;
     let state = state(ui);
     let enabled = state == State::Live;
     let (outer, frame_response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     let show_clear = clearable && enabled && !text.is_empty();
-    let edit_rect = if clearable { egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - CLEAR, outer.bottom())) } else { outer };
+    let edit_rect = if clearable { egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - size::FIELD_CLEAR, outer.bottom())) } else { outer };
     let background = ui.painter().add(egui::Shape::Noop);
     let padding = size::CELL_PADDING;
     let edit = TextEdit::singleline(text)
@@ -814,7 +813,7 @@ fn field_body(
     let mut hovered = response.hovered() || frame_response.hovered();
     let mut cleared = false;
     if show_clear {
-        let button = egui::Rect::from_min_max(egui::pos2(outer.right() - CLEAR, outer.top()), outer.max);
+        let button = egui::Rect::from_min_max(egui::pos2(outer.right() - size::FIELD_CLEAR, outer.top()), outer.max);
         let clear =
             ui.interact(button, ui.make_persistent_id((id_salt, "clear")), Sense::click()).on_hover_cursor(egui::CursorIcon::Default);
         let color = if clear.hovered() { p.ink } else { p.pencil };
@@ -2632,15 +2631,14 @@ pub fn searchable_combo(
     groups: &[(&str, Vec<usize>)],
     tooltip: &str,
 ) -> bool {
-    const HEIGHT: f32 = 360.0;
     let before = *selected;
     let width = combo_width(ui, items);
     // The search field, the groups' captions and the items.
     let rows = 1 + groups.len() + groups.iter().map(|(_, m)| m.len()).sum::<usize>();
-    let estimate = combo_estimate(rows, 0.0, HEIGHT) + size::CONTROL_GAP;
+    let estimate = combo_estimate(rows, 0.0, size::SEARCH_LIST) + size::CONTROL_GAP;
     let dropdown = Dropdown { name, value: items.get(before).copied().unwrap_or(""), width, tooltip, estimate };
     let id = ui.make_persistent_id((id_salt, "search"));
-    let combo = egui::ComboBox::from_id_salt(id_salt).height(HEIGHT).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let combo = egui::ComboBox::from_id_salt(id_salt).height(size::SEARCH_LIST).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     dropdown.show(ui, p, combo, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let opened = just_opened(ui, id.with("rows"));
@@ -2653,7 +2651,7 @@ pub fn searchable_combo(
         if found.is_empty() {
             list_none(ui, p, crate::i18n::s("window-no-column"));
         }
-        let room = HEIGHT - size::CONTROL_HEIGHT - size::CONTROL_GAP;
+        let room = size::SEARCH_LIST - size::CONTROL_HEIGHT - size::CONTROL_GAP;
         egui::ScrollArea::vertical().id_salt("rows").max_height(room).auto_shrink([false, true]).show(ui, |ui| {
             for (caption, members) in found {
                 let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());

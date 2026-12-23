@@ -2263,8 +2263,6 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
 /// on its chord. Clicking a row zooms the preview to it; clicking it again
 /// shows the whole airfoil.
 fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, alone: bool) {
-    const PREVIEW_MIN: f32 = 104.0;
-    const PREVIEW_MAX: f32 = 280.0;
     report.place();
     // The note under the preview (two lines), the box and the note on the
     // chord (with several files the box last, before it the line on all the
@@ -2274,7 +2272,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE + apart;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
     if report.has_mistakes() {
-        mistakes_table(ui, p, report, after, PREVIEW_MIN);
+        mistakes_table(ui, p, report, after, size::PREVIEW_MIN);
         // A correction checked or not moves what loads.
         report.place();
     } else {
@@ -2315,7 +2313,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         profile: false,
         key: &[],
     };
-    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(PREVIEW_MIN, PREVIEW_MAX);
+    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(size::PREVIEW_MIN, size::PREVIEW_MAX);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {

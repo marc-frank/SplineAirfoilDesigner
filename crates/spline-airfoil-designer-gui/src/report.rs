@@ -84,9 +84,6 @@ fn group_label(name: &'static str) -> &'static str {
     }
 }
 
-/// The label column of a group's facts.
-const LABEL_WIDTH: f32 = 112.0;
-
 /// The verdict of the shown run: a lamp when it needs attention, its short
 /// form for the sheet's title row, and the sentence the report heads with.
 #[derive(Debug, Clone, PartialEq)]
@@ -1525,12 +1522,12 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         self.draw_loss(&mut child, &p);
         ui.add_space(size::CONTROL_GAP);
-        let control = (width - LABEL_WIDTH).max(0.0);
+        let control = (width - size::REPORT_LABEL).max(0.0);
         let row = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui)| {
             ui.horizontal(|ui| {
                 ui.set_min_height(size::CONTROL_HEIGHT);
                 let (r, _) =
-                    ui.allocate_exact_size(egui::vec2(LABEL_WIDTH - ui.spacing().item_spacing.x, size::CONTROL_HEIGHT), Sense::hover());
+                    ui.allocate_exact_size(egui::vec2(size::REPORT_LABEL - ui.spacing().item_spacing.x, size::CONTROL_HEIGHT), Sense::hover());
                 ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(typeface::BASE), p.pencil);
                 add(ui);
             });
@@ -1601,9 +1598,9 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = size::CELL_PADDING;
             if let Some(lamp) = v.lamp {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, typeface::READING_LINE), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(size::LAMP, typeface::READING_LINE), Sense::hover());
                 let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
-                lamp.paint(ui.painter(), egui::pos2(rect.center().x, rect.top() + typeface::READING_LINE / 2.0), 10.0, color);
+                lamp.paint(ui.painter(), egui::pos2(rect.center().x, rect.top() + typeface::READING_LINE / 2.0), size::LAMP, color);
             }
             ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
         });
@@ -1776,11 +1773,11 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
         f.label.clone(),
         egui::FontId::proportional(typeface::BASE),
         p.pencil,
-        LABEL_WIDTH - size::LABEL_GAP - size::CONTROL_GAP,
+        size::REPORT_LABEL - size::LABEL_GAP - size::CONTROL_GAP,
     );
     let top = ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let (r, response) = ui.allocate_exact_size(egui::vec2(LABEL_WIDTH, line.max(label.size().y + 2.0 * pad)), Sense::hover());
+        let (r, response) = ui.allocate_exact_size(egui::vec2(size::REPORT_LABEL, line.max(label.size().y + 2.0 * pad)), Sense::hover());
         // Its first line level with the value's.
         ui.painter().galley(r.min + egui::vec2(0.0, pad), label, p.pencil);
         if let Some(caution) = &f.caution {
@@ -1789,7 +1786,7 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
             response.on_hover_text(f.tip);
         }
         ui.vertical(|ui| {
-            ui.set_width((width - LABEL_WIDTH).max(0.0));
+            ui.set_width((width - size::REPORT_LABEL).max(0.0));
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space((line - typeface::BASE_LINE) / 2.0);
             let color = if f.alert { p.alert } else { p.ink };
@@ -1802,10 +1799,10 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
             }
         });
     });
-    // A value that needs attention is marked at its left, a 3-point bar.
+    // A value that needs attention is marked at its left by a notice's bar.
     if f.alert {
         let r = top.response.rect;
-        let bar = Rect::from_min_size(egui::pos2(r.left() + LABEL_WIDTH - 8.0, r.top() + 4.0), egui::vec2(3.0, r.height() - 8.0));
+        let bar = Rect::from_min_size(egui::pos2(r.left() + size::REPORT_LABEL - size::LABEL_GAP, r.top() + size::CONTROL_GAP), egui::vec2(size::NOTICE_BAR, r.height() - 2.0 * size::CONTROL_GAP));
         ui.painter().rect_filled(bar, 0.0, p.alert);
     }
 }

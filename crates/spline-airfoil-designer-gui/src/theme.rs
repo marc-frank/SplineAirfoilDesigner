@@ -404,6 +404,15 @@ pub mod size {
     /// The state line and the plan line: at most this many lines.
     pub const STATE_LINES: usize = 2;
     pub const PLAN_LINES: usize = 3;
+    /// A notice in the mix column: at most this many lines, the rest on
+    /// hover.
+    pub const NOTICE_LINES: usize = 6;
+    /// Below a settings section's last row, before the rule under it.
+    pub const SECTION_END: f32 = 10.0;
+    /// The left column's pinned area: this over its content and under it.
+    pub const COLUMN_AREA_PAD: [f32; 2] = [9.0, 8.0];
+    /// Between a chip of the junction chain and the place under it.
+    pub const CHAIN_PLACE_GAP: f32 = 2.0;
     /// The border of a junction chip that overrides Continuity.
     pub const OVERRIDE_BORDER: f32 = 1.5;
     /// A section of the junction chain is drawn at least this long; where
@@ -413,6 +422,10 @@ pub mod size {
     /// The least width of a field (the label column of a form is measured:
     /// [`super::SettingsGrid`]).
     pub const FIELD_MIN_WIDTH: f32 = 70.0;
+    /// The box of a field's clear cross, at its right end.
+    pub const FIELD_CLEAR: f32 = 20.0;
+    /// A drop-down list with a search field: at most so tall.
+    pub const SEARCH_LIST: f32 = 360.0;
     /// The least window (section 5 of the design): every region still
     /// works in it. (The browser's page has no window of its own.)
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -430,6 +443,8 @@ pub mod size {
     pub const REPORT_WIDE_WINDOW: f32 = 1440.0;
     pub const REPORT_MIN: f32 = 240.0;
     pub const REPORT_MAX: f32 = 480.0;
+    /// The label column of the report's facts.
+    pub const REPORT_LABEL: f32 = 112.0;
     /// The report column shows only while it leaves the profile this wide.
     pub const PROFILE_MIN_WIDTH: f32 = 640.0;
     /// The sheet's least height while it is not folded to its title row:
@@ -476,6 +491,10 @@ pub mod size {
     pub const RUN_COLUMN_GAP: f32 = 12.0;
     /// The column popup.
     pub const COLUMN_POPUP_WIDTH: f32 = 300.0;
+    /// The least width the table's filter keeps: room for a comparison and
+    /// a word. What stands beside it gives way to it, and its tokens fold
+    /// into one.
+    pub const FILTER_MIN: f32 = 240.0;
     /// The message log's popover over the status line's right end.
     pub const MESSAGE_LOG: [f32; 2] = [520.0, 320.0];
     /// A notice's alert bar, at its left.
@@ -543,6 +562,9 @@ pub mod size {
     /// tall, and at least so tall where the window is short.
     pub const DIALOG_TEXT: f32 = 320.0;
     pub const DIALOG_TEXT_MIN: f32 = 96.0;
+    /// The preview of the load window: at least and at most so tall.
+    pub const PREVIEW_MIN: f32 = 104.0;
+    pub const PREVIEW_MAX: f32 = 280.0;
     /// The list of keyboard shortcuts in its window: at most so tall.
     pub const SHORTCUTS_LIST: f32 = 560.0;
     /// A dialog keeps this much of the main window's height free.
@@ -633,6 +655,8 @@ pub mod size {
     /// within `HOVER_POINT`.
     pub const HOVER_CURVE: f32 = 12.0;
     pub const HOVER_POINT: f32 = 6.0;
+    /// Hover in the runs chart: a run, or a mark of the plan, within this.
+    pub const HOVER_RUN: f32 = 8.0;
     /// A legend swatch.
     pub const SWATCH: [f32; 2] = [16.0, 12.0];
     /// A framed chart's key (the report's shape chart): a sample of each
@@ -664,12 +688,20 @@ pub mod size {
     pub const WASH_REACH: f32 = 6.0;
     /// The empty window's buttons.
     pub const INVITATION_WIDTH: f32 = 400.0;
-    /// The radar chart of a mix's weights: a weight's handle (an ink dot;
-    /// a locked one 0.6 of it), the centre handle (a ring), and the square
-    /// either takes the pointer in and shows the keys by.
+    /// The Add airfoil list: this wide, this many rows in view.
+    pub const ADD_LIST_WIDTH: f32 = 380.0;
+    pub const ADD_LIST_ROWS: usize = 12;
+    /// The mark after the name of an airfoil that lies off unit chord.
+    pub const OFF_CHORD_MARK: f32 = 14.0;
+    /// The radar chart of a mix's weights: a weight's handle (an ink dot),
+    /// a locked weight's dot, the centre handle (a ring), the square either
+    /// handle takes the pointer in and shows the keys by, and the least
+    /// room of a label's name over or under the disc.
     pub const RADAR_HANDLE: f32 = 10.0;
+    pub const RADAR_LOCKED: f32 = 6.0;
     pub const RADAR_CENTRE: f32 = 12.0;
     pub const RADAR_HIT: f32 = 20.0;
+    pub const RADAR_LABEL_MIN: f32 = 72.0;
 }
 
 /// The type scale: B612 in five sizes (points), from the classic scale.

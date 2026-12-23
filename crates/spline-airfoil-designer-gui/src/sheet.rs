@@ -203,9 +203,6 @@ pub const TAB_TRACE: usize = 3;
 /// The tabs of `SHEET_TABS`, by what `sheet_tab` holds for them.
 const TAB_IDS: [usize; 4] = [TAB_PROFILE, TAB_TRACE, TAB_REPORT, TAB_POINTS];
 
-/// The verdict's lamp glyph in the title row.
-const LAMP: f32 = 10.0;
-
 /// The log's height by default for a body this tall: about 48 % of it, in
 /// whole rows.
 pub fn default_log_height(body: f32) -> f32 {
@@ -750,7 +747,7 @@ impl App {
             Some((long, short)) => vec![format!("{run}{long}"), format!("{run}{short}")],
             None => vec![run.clone()],
         };
-        let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| LAMP + size::CONTROL_GAP);
+        let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| size::LAMP + size::CONTROL_GAP);
         let short = verdict.as_ref().map(|v| v.short.clone()).unwrap_or_default();
         // Its first word that is no number, without a colon after it: a
         // language that puts the tolerance first ("1e-09 verfehlt") keeps
@@ -783,9 +780,9 @@ impl App {
             let shown = left.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 if let Some(lamp) = v.lamp {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(LAMP, size::CONTROL_HEIGHT), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(size::LAMP, size::CONTROL_HEIGHT), Sense::hover());
                     let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
-                    lamp.paint(ui.painter(), r.center(), LAMP, color);
+                    lamp.paint(ui.painter(), r.center(), size::LAMP, color);
                 }
                 ui.add(egui::Label::new(RichText::new(&short).color(p.ink)).truncate());
             });

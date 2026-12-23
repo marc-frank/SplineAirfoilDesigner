@@ -6,7 +6,7 @@
 //! measured in B612 (`the_settings_grid_follows_b612` in src/theme.rs).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Where a file's module of tests begins: a `#[cfg(test)]` at the start
 /// of a line before `mod`. Other `#[cfg(test)]` items (a field, a helper,
@@ -35,16 +35,18 @@ fn code_of(name: &str, text: &str) -> String {
     text[..k + 1].to_string()
 }
 
-/// Every GUI source file with its name, tests left out.
+/// Every GUI source file with its name in `src` ("plots.rs", "grid/bar.rs"),
+/// tests left out.
 fn sources() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files: Vec<(String, String)> = fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
+    let listed = |d: &Path| fs::read_dir(d).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>();
+    let (folders, mut paths): (Vec<PathBuf>, Vec<PathBuf>) = listed(&dir).into_iter().partition(|p| p.is_dir());
+    paths.extend(folders.iter().flat_map(|d| listed(d)));
+    let mut files: Vec<(String, String)> = paths
+        .into_iter()
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .map(|p| {
-            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let name = p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
             let code = code_of(&name, &fs::read_to_string(&p).unwrap().replace("\r\n", "\n"));
             (name, code)
         })
@@ -353,4 +355,52 @@ fn icon_buttons_are_named() {
             }
         }
     }
+}
+
+/// Sizes come from the theme: a constant in points written as a number
+/// stands in no other module. What is no size of the layout is named here:
+/// the insides of a framed chart, shares, times, the wheel's units and how
+/// far a simplified outline may stray.
+#[test]
+fn sizes_come_from_the_theme() {
+    let exceptions = [
+        ("plots.rs", "FRAME_INSET"),
+        ("plots.rs", "PLOT_MARGIN"),
+        ("plots.rs", "LABEL_EXTENT"),
+        ("plots.rs", "TICK_OFFSET"),
+        ("plots.rs", "LABEL_GAP"),
+        ("plots.rs", "HALO"),
+        ("plots.rs", "BOX_FILL"),
+        ("axes.rs", "FILL_LIMITS"),
+        ("actions.rs", "AT_ONCE"),
+        ("sidebar.rs", "SECTION_MOTION"),
+        ("profiles.rs", "TOLERANCE"),
+        ("widgets.rs", "BROWSER_NOTCH_PIXELS"),
+        ("widgets.rs", "BROWSER_NOTCH_LINES"),
+        ("widgets.rs", "LINE_SCROLL"),
+    ];
+    let mut excepted = Vec::new();
+    for (name, code) in sources() {
+        if name == "theme.rs" || name.ends_with("_tests.rs") || name == "language_sweep.rs" {
+            continue;
+        }
+        for line in code.lines() {
+            let Some((_, rest)) = line.split_once("const ").filter(|(before, _)| before.trim().is_empty() || before.trim().starts_with("pub")) else { continue };
+            let Some((constant, rest)) = rest.split_once(": ") else { continue };
+            let Some((kind, value)) = rest.split_once(" = ") else { continue };
+            let points = kind.contains("f32") || kind.ends_with("Vec2");
+            // One made from the theme's own is not a number of its own.
+            if !points || value.contains("size::") || value.contains("typeface::") {
+                continue;
+            }
+            match exceptions.iter().find(|e| **e == (name.as_str(), constant)) {
+                Some(e) => excepted.push(*e),
+                None => panic!("{name}: {} belongs in theme::size", line.trim()),
+            }
+        }
+    }
+    excepted.sort();
+    let mut listed = exceptions.to_vec();
+    listed.sort();
+    assert_eq!(excepted, listed, "every exception is there");
 }
