@@ -1300,6 +1300,16 @@ impl App {
         painter.galley(rect.min + pad, galley, p.ink);
     }
 
+    /// The menus of the bar, each its title's message and what makes it.
+    pub(crate) const MENUS: [(&'static str, fn(&mut Self) -> Menu<Act>); 6] = [
+        ("menu-file", Self::file_menu),
+        ("menu-edit", Self::edit_menu),
+        ("menu-view", Self::view_menu),
+        ("menu-fit", Self::fit_menu),
+        ("menu-runs", Self::runs_menu),
+        ("menu-help", Self::help_menu),
+    ];
+
     fn menu_bar(&mut self, ui: &mut Ui) {
         // Bar items with 10 px beside and 4 px above their text, 4 px apart.
         let bar = egui::style::StyleModifier::new(|style| {
@@ -1312,15 +1322,7 @@ impl App {
         let mut chosen = None;
         egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(menu::style())).ui(ui, |ui| {
             ui.add_space(size::CONTROL_GAP);
-            let menus: [(&str, fn(&mut Self) -> Menu<Act>); 6] = [
-                ("menu-file", Self::file_menu),
-                ("menu-edit", Self::edit_menu),
-                ("menu-view", Self::view_menu),
-                ("menu-fit", Self::fit_menu),
-                ("menu-runs", Self::runs_menu),
-                ("menu-help", Self::help_menu),
-            ];
-            for (title, menu) in menus {
+            for (title, menu) in Self::MENUS {
                 let (button, act) = menu::bar_menu(ui, &p, s(title), || menu(self));
                 titles.push((s(title), button));
                 chosen = act.or(chosen.take());

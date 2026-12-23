@@ -482,6 +482,34 @@ fn a_button_is_named_as_the_menu_item_it_repeats() {
     assert_eq!(crate::i18n::unmarked("menu-open"), "Öffnen...");
 }
 
+/// Every item of the menu bar's menus has an access key that egui knows,
+/// one of its own within its menu, and so has every menu in the bar, in
+/// both languages, Fitting and Mixing. Review finding 570.
+#[test]
+fn every_item_of_the_menus_has_an_access_key_of_its_own() {
+    let (mut h, _) = three_airfoils();
+    let keys_of = |menu: &str, texts: &[&str]| {
+        let mut taken = std::collections::HashMap::new();
+        for text in texts {
+            let key = crate::menu::access_key_code(text).unwrap_or_else(|| panic!("{menu}: {text} has no key"));
+            if let Some(other) = taken.insert(key, text.to_string()) {
+                panic!("{menu}: {text} and {other} share {key:?}");
+            }
+        }
+    };
+    for language in [Language::English, Language::German] {
+        for mode in [crate::mixing::Mode::Fitting, crate::mixing::Mode::Mixing] {
+            h.state_mut().set_language(language);
+            h.state_mut().set_mode(mode);
+            h.run_steps(2);
+            keys_of("the bar", &App::MENUS.map(|(title, _)| crate::i18n::s(title)));
+            for (title, menu) in App::MENUS {
+                keys_of(crate::i18n::s(title), &menu(h.state_mut()).texts());
+            }
+        }
+    }
+}
+
 /// Adds an airfoil `name` with 3 points before its nose and 20 behind it
 /// (the nose in both), which can be cut into 5 sections, and into 7, but not
 /// into 6.

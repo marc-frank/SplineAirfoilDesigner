@@ -102,6 +102,12 @@ impl<A> Menu<A> {
         self
     }
 
+    /// The texts of its items and submenus, the access keys marked.
+    #[cfg(test)]
+    pub(crate) fn texts(&self) -> Vec<&str> {
+        self.entries.iter().filter(|e| matches!(e.does, Does::Action(_) | Does::Submenu(_))).map(|e| &*e.text).collect()
+    }
+
     /// The same menu, its items doing `to` of what they did.
     pub(crate) fn map<B>(self, to: &impl Fn(A) -> B) -> Menu<B> {
         let entries = self.entries.into_iter().map(|e| Entry {
