@@ -704,6 +704,12 @@ pub fn modeless_has_keys(ctx: &egui::Context, title: &str) -> bool {
     ctx.embed_viewports() && shown_lately(ctx, title) && ctx.data(|d| d.get_temp::<bool>(had_keys_id(title))).unwrap_or(false)
 }
 
+/// Whether one of the two windows that leave the main window live has the
+/// keys inside it ([`modeless_has_keys`]).
+pub fn own_window_has_keys(ctx: &egui::Context) -> bool {
+    modeless_has_keys(ctx, PREFERENCES) || modeless_has_keys(ctx, SHORTCUTS)
+}
+
 /// Where the height a dialog's body may take is kept for its content.
 fn room_id() -> egui::Id {
     egui::Id::unique("dialog_room")
@@ -725,14 +731,25 @@ fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnc
     // Not shown in the pass before: it opens now, and finds its place and
     // its first control anew. Asked for again while open, it gives its
     // first control the keys again.
-    if !shown_lately(ctx, &title) {
+    let opens = !shown_lately(ctx, &title);
+    if opens {
         forget_opening(ctx, &title);
+        // The main window takes no input behind a modal dialog: a menu
+        // open there would keep reading its items' letters.
+        if spec.host == Host::Modal {
+            egui::Popup::close_all(ctx);
+        }
     } else if spec.raise {
         ctx.data_mut(|d| d.remove::<u8>(opened_id(&title)));
     }
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(shown_id(&title), pass));
     let answer = if ctx.embed_viewports() {
+        // The keys pressed before it was there, as the Enter that chose the
+        // menu item that opens it, are the main window's, not an answer.
+        if opens {
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. })));
+        }
         // The title as the first line, and the gap under it.
         let title = typeface::TITLE_LINE + size::LABEL_GAP;
         let room = ctx.content_rect().height() - size::DIALOG_CLEARANCE - 2.0 * inset - title;
