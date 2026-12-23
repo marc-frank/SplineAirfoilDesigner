@@ -287,7 +287,7 @@ impl App {
             widgets::muted(ui, p, i18n::s("actions-align-note"));
         });
         if let Some((scope, to)) = chosen {
-            self.align(scope, to);
+            self.align_requested = Some((scope, to));
         }
     }
 
@@ -330,6 +330,6 @@ impl App {
     /// checked.
     fn align_items(&self, menu: Menu<Act>, scope: Scope, items: [&'static str; 3]) -> Menu<Act> {
         let (now, why_not) = (self.alignment_of(scope), self.align_why_not(scope));
-        CHOICES.into_iter().zip(items).fold(menu, |menu, (to, item)| menu.act(i18n::s(item), "", move |app, _| app.align(scope, to)).check(now == Some(to)).why_not(why_not))
+        CHOICES.into_iter().zip(items).fold(menu, |menu, (to, item)| menu.act(i18n::s(item), "", move |app, _| app.align_requested = Some((scope, to))).check(now == Some(to)).why_not(why_not))
     }
 }

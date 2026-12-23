@@ -261,6 +261,9 @@ pub struct App {
     /// Ctrl+1 or Ctrl+2 was pressed: the mode switches once a field being
     /// typed in has taken its text.
     mode_requested: Option<crate::mixing::Mode>,
+    /// An alignment was chosen: the next frame does it, this one showing
+    /// the busy pointer, as a large project holds the window for seconds.
+    pub(crate) align_requested: Option<(crate::align::Scope, Option<spline_airfoil_designer::project::AlignTo>)>,
     /// The rules' adjustments of the latest edit of the settings: the row's
     /// key and its note ("Raised to 5 for G3"), until the next edit.
     pub adjusted: Vec<(&'static str, String)>,
@@ -444,6 +447,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             paste_keys: PasteKeys::default(),
             mode_requested: None,
+            align_requested: None,
             adjusted: Vec::new(),
             discard_confirmed: false,
             file_slice: crate::actions::FILE_SLICE,
@@ -1756,6 +1760,9 @@ impl eframe::App for App {
         }
         self.apply_theme(ui);
         self.run_after_dialog(&ctx);
+        if let Some((scope, to)) = self.align_requested.take() {
+            self.align(scope, to);
+        }
         // The log's rows as the project, the filters and the folders are
         // now, before a key or an item of the menus acts on the selection:
         // a row the log no longer lists has left it (`keep_listed`). The
@@ -1871,6 +1878,10 @@ impl eframe::App for App {
         }
         if let Some(mode) = self.mode_requested.take() {
             self.set_mode(mode);
+            ctx.request_repaint();
+        }
+        if self.align_requested.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::Wait);
             ctx.request_repaint();
         }
         if let Some(command) = self.command_requested.take() {
