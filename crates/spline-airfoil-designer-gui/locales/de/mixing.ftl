@@ -188,7 +188,9 @@ mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte
 mixing-equal-tip = Den nicht gesperrten Profilen gleiche Anteile dessen geben, was die gesperrten übrig lassen
 mixing-equal-done = Die nicht gesperrten Gewichte sind bereits gleich
-mixing-needs-two = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
+# Mit einem gemischten Profil und ohne eines.
+mixing-needs-another = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
+mixing-needs-two = Eine Mischung braucht zwei Profile
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
 mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen, eine abgebrochene nur, wenn alle abgebrochen sind

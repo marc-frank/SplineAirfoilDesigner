@@ -246,7 +246,11 @@ impl App {
         }
         let active = self.mix_weights();
         if active.len() < 2 {
-            crate::plots::centred_hint(ui.painter(), rect, i18n::s("mixing-needs-two"), p.pencil, 0.0);
+            // With none, nothing is said here: the notice of those left out
+            // says why, or the invitation asks for airfoils.
+            if active.len() == 1 {
+                crate::plots::centred_hint(ui.painter(), rect, self.needs_two(), p.pencil, 0.0);
+            }
             return;
         }
         let names: Vec<String> = active.iter().map(|m| self.mix.chosen[m.0].name.clone()).collect();

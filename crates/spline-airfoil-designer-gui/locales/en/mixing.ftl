@@ -184,7 +184,9 @@ mixing-add-airfoil-tip = Choose an airfoil of the project to mix
 mixing-equal = Equal weights
 mixing-equal-tip = Give the unlocked airfoils equal shares of what the locked leave
 mixing-equal-done = The unlocked weights are equal already
-mixing-needs-two = A mix needs two airfoils: add another
+# With one airfoil mixed, and with none.
+mixing-needs-another = A mix needs two airfoils: add another
+mixing-needs-two = A mix needs two airfoils
 # A row's fit dropdown, named for a screen reader, and its items.
 mixing-fit-name = Fit of { $name }
 mixing-fit-tip = The fit of this airfoil that is mixed: its newest of the group unless you choose another, a cancelled one only where all are cancelled

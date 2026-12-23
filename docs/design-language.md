@@ -1648,7 +1648,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   the project as soon as there is one and every change of what it mixes
   with it (a new name or a lock written into it as stored, another spline
   group only looked at), so the view has no primary button. Of a draft the
-  line says in pencil what it lacks. Only where the project, undo or
+  line says in pencil what it lacks, of fits that do not mix why, and of
+  an empty mix nothing: the sheet's invitation is the one request. Only where the project, undo or
   another spline group looked at made the mix another than its run a
   secondary button comes first, Update mix or Add to project, over Show
   in project, and the line says "This mix differs from run 7 as the

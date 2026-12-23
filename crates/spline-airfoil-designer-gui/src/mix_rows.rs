@@ -15,7 +15,7 @@ use crate::i18n;
 use crate::menu::{self, Menu};
 use crate::mixing::Smooth;
 use crate::report::{Notice, NoticeAction};
-use crate::sidebar::{place, wrapped};
+use crate::sidebar::place;
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, Field};
 
@@ -93,11 +93,8 @@ impl App {
         });
         self.mix.add_button = Some(add);
         let (left, right) = (head.label.left(), head.slot.right());
+        // (The state line says that none is chosen.)
         if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
-            let galley = wrapped(ui, i18n::s("mixing-state-empty"), right - left, 1, p.pencil);
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
-            ui.painter().galley(egui::pos2(left, rect.top()), galley, p.pencil);
-            ui.add_space(size::INSET);
             return;
         }
         let facts = self.row_facts();
@@ -412,7 +409,7 @@ impl App {
         } else if locked {
             i18n::t("mixing-weight-locked")
         } else if !many {
-            i18n::t("mixing-needs-two")
+            self.needs_two().to_string()
         } else {
             i18n::t("mixing-weight-tip")
         };
