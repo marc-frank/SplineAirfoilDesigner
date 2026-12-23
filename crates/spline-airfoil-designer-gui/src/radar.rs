@@ -1130,7 +1130,13 @@ impl RadarChart<'_> {
         }
         // The rings and the spokes are the chart's scale; the mesh stands
         // for no value, fainter and under them.
-        for part in mesh(weights, warped) {
+        // It is kept while the weights stay: every line of it is cut with
+        // every edge of the polygon.
+        let mesh_id = self.id.with("mesh");
+        let kept: Option<std::sync::Arc<(Vec<f64>, Vec<Vec<[f64; 2]>>)>> = ui.data(|d| d.get_temp(mesh_id));
+        let kept = kept.filter(|kept| kept.0 == *weights).unwrap_or_else(|| std::sync::Arc::new((weights.to_vec(), mesh(weights, warped))));
+        ui.data_mut(|d| d.insert_temp(mesh_id, kept.clone()));
+        for part in &kept.1 {
             Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.grid));
         }
         if n >= 2 {
@@ -1212,6 +1218,7 @@ pub const MESH_RINGS: [f64; 3] = [0.25, 0.5, 0.75];
 /// straight in the weights' plane, cut to the polygon and drawn warped
 /// (with the exponent `p`) as the polygon's edges are. A polyline a part.
 pub fn mesh(weights: &[f64], p: f64) -> Vec<Vec<[f64; 2]>> {
+    let _s = crate::perf::span("mesh");
     let n = weights.len();
     if n < 3 {
         return vec![];
@@ -2058,6 +2065,23 @@ mod tests {
         }
         h.drop_at(from + by);
         h.run_steps(2);
+    }
+
+    /// The mesh is worked out again only for other weights: a frame in
+    /// which none changed draws the one it has (review finding 437).
+    #[test]
+    fn the_mesh_is_kept_while_the_weights_stay() {
+        let mut h = harness(mix(vec![0.4, 0.3, 0.2, 0.1], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        crate::perf::take();
+        h.run_steps(5);
+        assert_eq!(crate::perf::count("mesh"), 0, "with the weights as they were");
+        h.state_mut().weights = vec![0.1, 0.2, 0.3, 0.4];
+        h.run_steps(5);
+        assert_eq!(crate::perf::count("mesh"), 1, "once for the new weights");
+        h.state_mut().weights = vec![0.4, 0.4, 0.2];
+        h.run_steps(5);
+        assert_eq!(crate::perf::count("mesh"), 2, "and for one spoke fewer");
     }
 
     fn forget(h: &mut Harness<'static, Mix>) {

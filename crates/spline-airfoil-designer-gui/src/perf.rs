@@ -44,6 +44,12 @@ impl Drop for Span {
     }
 }
 
+/// How many spans of `name` ended since the last take.
+#[cfg(test)]
+pub fn count(name: &str) -> usize {
+    SPANS.with(|s| s.borrow().iter().filter(|(n, _)| *n == name).count())
+}
+
 /// The spans since the last take, summed by name, in the order they first
 /// ended.
 #[cfg(test)]
