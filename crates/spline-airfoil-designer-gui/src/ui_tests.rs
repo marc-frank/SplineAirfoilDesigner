@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -7830,7 +7830,6 @@ fn a_closed_airfoil_is_ticked_for_the_runs_inside() {
 /// offered on an airfoil not fitted.
 #[test]
 fn airfoil_rows_are_said_as_airfoils() {
-    use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     h.state_mut().projects.selected = [Row::Airfoil(ids[0]), Row::Airfoil(ids[1])].into_iter().collect();
     let table = h.state_mut().table();
@@ -7851,7 +7850,7 @@ fn airfoil_rows_are_said_as_airfoils() {
     let cell = run_cell(&h, "not fitted").expect("4415's row");
     let pos = cell.center();
     right_click_at(&mut h, pos);
-    let load = h.query_all_by_label("Load settings").find(|n| n.rect().center().y > 0.0).expect("the menu's Load settings");
+    let load = menu_item(&h, "Load settings").expect("the menu's Load settings");
     assert!(egui_kittest::kittest::NodeT::accesskit_node(&load).is_disabled());
 }
 
@@ -10067,7 +10066,7 @@ fn the_settings_column_stays_readable_while_a_fit_runs() {
 /// 340).
 #[test]
 fn a_submenu_entry_not_available_looks_as_an_item_not_available() {
-    use egui_kittest::kittest::{NodeT, Queryable};
+    use egui_kittest::kittest::NodeT;
     let mut h = sharp_window();
     h.run_steps(2);
     for mode in [crate::theme::ThemeMode::Dark, crate::theme::ThemeMode::Light] {
@@ -10076,10 +10075,8 @@ fn a_submenu_entry_not_available_looks_as_an_item_not_available() {
         key(&mut h, egui::Key::E, egui::Modifiers::ALT);
         h.run_steps(2);
         let p = h.state().palette.clone();
-        // The entries of the open menu, left-aligned with Preferences.
-        let menu = h.get_by_label("Preferences...").rect();
         let entry = |label: &str| {
-            let node = h.query_all_by_label(label).find(|n| n.rect().left() == menu.left()).unwrap_or_else(|| panic!("{label} in the Edit menu"));
+            let node = menu_item(&h, label).unwrap_or_else(|| panic!("{label} in the Edit menu"));
             assert!(node.accesskit_node().is_disabled(), "{label} is not available in an empty window");
             node.rect()
         };
@@ -14688,8 +14685,8 @@ fn the_menus_name_their_steps_and_say_why_not() {
     key(&mut h, egui::Key::I, egui::Modifiers::ALT);
     h.run_steps(2);
     shot(&mut h, "m_fit_menu_fitting");
-    assert!(h.get_by_label("Fit spline").accesskit_node().is_disabled());
-    assert!(h.query_all_by_label("Cancel").all(|n| !n.accesskit_node().is_disabled()));
+    assert!(menu_item(&h, "Fit spline").unwrap().accesskit_node().is_disabled());
+    assert!(!menu_item(&h, "Cancel").unwrap().accesskit_node().is_disabled());
     key(&mut h, egui::Key::C, egui::Modifiers::NONE);
     finish(&mut h);
     assert!(h.state().status.starts_with("Cancelled "), "{}", h.state().status);
@@ -14700,7 +14697,7 @@ fn the_menus_name_their_steps_and_say_why_not() {
         assert!(h.state().shown_run().is_some());
         key(h, egui::Key::I, egui::Modifiers::ALT);
         h.run_steps(2);
-        let available = h.query_all_by_label("Load settings").any(|n| !n.accesskit_node().is_disabled());
+        let available = !menu_item(h, "Load settings").expect("the Fit menu's").accesskit_node().is_disabled();
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
         available
@@ -15489,7 +15486,7 @@ fn the_menu_brings_keyboard_shortcuts_to_the_front() {
     let mut choose = || {
         h.get_by_label("Help").click();
         h.run_steps(2);
-        let item = h.query_all_by_label("Keyboard shortcuts").find(|n| n.accesskit_node().role() == egui::accesskit::Role::Button).expect("the item");
+        let item = menu_item(&h, "Keyboard shortcuts").expect("the item");
         assert_eq!(item.accesskit_node().toggled(), None, "no check mark");
         item.click();
         h.run_steps(5);
@@ -17168,11 +17165,11 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
     right_click_at(&mut h, pos);
     assert_eq!(h.state().shown_run(), Some(1), "a right-click shows no other run");
     for item in ["Load settings", "Copy", "Delete..."] {
-        assert!(!rects_of(&h, item).is_empty(), "the menu has {item}");
+        assert!(menu_item(&h, item).is_some(), "the menu has {item}");
     }
     shot(&mut h, "p9_row_menu_1500");
-    let compare = rects_of(&h, "Compare with run 2").into_iter().next().expect("the menu offers to compare");
-    click_at(&mut h, compare.center().x, compare.center().y);
+    let compare = menu_item(&h, "Compare with run 2").expect("the menu offers to compare").rect().center();
+    click_at(&mut h, compare.x, compare.y);
     h.run_steps(3);
     assert_eq!(h.state().shown_run(), Some(1), "the shown run stays");
     assert!(h.state().projects.selected.contains(&Row::Run(2)) && h.state().projects.selected.contains(&Row::Run(1)));
@@ -17181,7 +17178,7 @@ fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
     let cell = run_cell(&h, "4").expect("run 4's row");
     let pos = cell.center();
     right_click_at(&mut h, pos);
-    assert!(rects_of(&h, "Compare with run 4").is_empty());
+    assert!(menu_item(&h, "Load settings").is_some() && menu_item(&h, "Compare with run 4").is_none());
 }
 
 /// Phase 9 review: a click on the worst point's target zooms there, as Z
@@ -21150,7 +21147,7 @@ fn a_column_heads_menu_is_a_menu_as_the_others() {
     shot(&mut h, "head_menu_columns");
     assert!(!crate::key_owner_tests::available(&h, "Run"), "the Run column always shows");
     let choose = |h: &mut Harness<'static, App>, label: &str| {
-        h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).last().expect("the column's item").click();
+        menu_item(h, label).expect("the column's item").click();
         h.run_steps(3);
     };
     choose(&mut h, "Roughness");
@@ -23500,7 +23497,7 @@ fn shown_columns_stays_open_to_choose_several() {
     key(&mut h, egui::Key::S, egui::Modifiers::NONE);
     h.run_steps(4);
     for name in ["Roughness", "Date"] {
-        h.query_all_by_role_and_label(egui::accesskit::Role::Button, name).last().expect("the column's item").click();
+        menu_item(&h, name).expect("the column's item").click();
         h.run_steps(3);
         assert!(h.state().explorer.grid.hidden.contains(&named(name)), "{name} hidden");
         assert!(h.query_by_label("Reset column order").is_some(), "the list is open after {name}");
@@ -23600,7 +23597,6 @@ fn clear_all_filters_clears_an_inverted_filter_of_nothing() {
 /// in both modes: no item changes what is not seen. Review finding 94.
 #[test]
 fn what_runs_does_to_the_table_shows_it() {
-    use egui_kittest::kittest::Queryable;
     let mut h = small_project(1500.0, 1100.0);
     let mut choose = |mode: crate::mixing::Mode, items: &[&str]| {
         h.state_mut().set_mode(mode);
@@ -23611,7 +23607,7 @@ fn what_runs_does_to_the_table_shows_it() {
         key(&mut h, egui::Key::R, egui::Modifiers::ALT);
         h.run_steps(3);
         for item in items {
-            h.query_all_by_role_and_label(egui::accesskit::Role::Button, item).last().unwrap_or_else(|| panic!("no {item}")).click();
+            menu_item(&h, item).unwrap_or_else(|| panic!("no {item}")).click();
             h.run_steps(5);
         }
         assert!(h.state().explorer_visible, "{mode:?}: {items:?}");
