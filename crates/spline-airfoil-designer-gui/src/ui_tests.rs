@@ -17158,6 +17158,68 @@ fn a_cancelled_sweep_keeps_its_plan() {
     assert!(plan.planned.iter().all(|q| !q.1) && plan.best.is_none());
 }
 
+/// The plan of a cancelled sweep belongs to its project: in another one,
+/// new or opened, the same settings plan a sweep of which nothing is made
+/// (review finding 294).
+#[test]
+fn a_cancelled_sweep_s_plan_ends_with_its_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("next.asfproj");
+    let sweep = |h: &mut Harness<'static, App>| {
+        h.state_mut().set_log_view(2);
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+        h.run_steps(4);
+    };
+    // Another project: the airfoil alone, one of degree 3 fitted.
+    let next = |h: &mut Harness<'static, App>| {
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(false);
+        h.state_mut().on_fit();
+        finish(h);
+    };
+    {
+        let mut h = harness();
+        next(&mut h);
+        h.state_mut().projects.path = Some(path.clone());
+        h.state_mut().on_save_project();
+        assert!(!h.state().projects.modified, "{}", h.state().status);
+    }
+    for opened in [false, true] {
+        let mut h = harness();
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        sweep(&mut h);
+        h.state_mut().on_fit();
+        let deadline = std::time::Instant::now() + Duration::from_secs(300);
+        while h.state().comparison.plan.as_ref().map_or(0, |plan| plan.planned.iter().filter(|q| q.1).count()) < 2 {
+            assert!(h.state().fitting() && std::time::Instant::now() < deadline, "the sweep ended before two degrees were done");
+            h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.state_mut().cancel_now();
+        finish(&mut h);
+        h.run_steps(2);
+        assert!(h.state().comparison.plan.as_ref().unwrap().best.is_some(), "the cancelled sweep's plan stays");
+        h.state_mut().projects.modified = false;
+        if opened {
+            assert!(h.state_mut().open_project(&path), "{}", h.state().status);
+        } else {
+            h.state_mut().on_new_project();
+            next(&mut h);
+        }
+        h.run_steps(2);
+        assert_eq!(h.state().projects.runs().len(), 1);
+        sweep(&mut h);
+        let plan = h.state().comparison.plan.clone().expect("a sweep planned");
+        assert!(plan.planned.len() == 7 && plan.planned.iter().all(|q| !q.1) && plan.best.is_none(), "opened {opened}: {plan:?}");
+    }
+}
+
 /// Phase 9 review: the Fit area takes the height of its plan line on the
 /// frame the line grows, so its button is never under the status line.
 #[test]
