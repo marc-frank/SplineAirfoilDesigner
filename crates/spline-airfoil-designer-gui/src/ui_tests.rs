@@ -14811,7 +14811,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
     let chord = Chord::of_curves(&fitted.curves()).unwrap();
     let offer = h.state().align_offer().expect("the offer");
     assert_eq!(Some(offer.clone()), crate::report::chord_off(&chord, fitted.report.as_ref().unwrap().max_deviation));
-    assert!(offer.starts_with("On the fitted curve, the nose is ") && offer.ends_with(". Align to curve moves this run only."), "{offer}");
+    assert!(offer.starts_with("On the fitted curve, the nose is ") && offer.ends_with(". Align to curve transforms this run only."), "{offer}");
     assert!(h.query_by_label(&offer).is_some());
     assert_eq!(h.state().notices(), []);
     assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));

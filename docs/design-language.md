@@ -974,9 +974,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (`ChordFrame::at_unit_chord`, as the axes say x/c): one sentence naming
   the fitted curve first, only the clauses that are off, then the scope,
   "On the fitted curve, the nose is 0.00432 from (0, 0), the chord is
-  0.246 degrees off level and 0.000469 too long. Align to curve moves this
+  0.246 degrees off level and 0.000469 too long. Align to curve transforms this
   run only."; [Align to curve], whose
-  tooltip says what it does ("Move this run, its curve and its
+  tooltip says what it does ("Transform this run, its curve and its
   data together, so the fitted curve's nose lies at (0, 0) and its
   trailing edge at (1, 0). Other runs and the airfoil's points stay as
   they are."), shows that run alone on its curve's chord (its nose,
@@ -989,7 +989,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
   The report of an aligned run says in the same place "Aligned to its
   curve. The airfoil's
-  points are unchanged; this run shows them moved with it." (or "Aligned
+  points are unchanged; this run shows them transformed with it." (or "Aligned
   to its data: ..."), with
   [Revert] (secondary, its tooltip "Revert this run to its original
   coordinates") under it.
