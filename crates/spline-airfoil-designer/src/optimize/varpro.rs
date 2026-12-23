@@ -298,7 +298,7 @@ fn search_counts(
         // fewer).
         let near = |f: &Fitted| {
             let counts: Vec<usize> = f.fit.raw.section_control_points.iter().map(Vec::len).collect();
-            let back = (f.fit.run_back > f.fit.deviation).then(|| crate::formatting::number(f.fit.run_back, ".2e"));
+            let back = (f.fit.run_back > f.fit.deviation).then(|| crate::formatting::format_spec(f.fit.run_back, ".2e"));
             let x = if back.is_some() { f.back_at } else { f.worst };
             Some(ClosestFit { counts: crate::formatting::section_counts(&counts), x: format!("{x:.3}"), back })
         };
