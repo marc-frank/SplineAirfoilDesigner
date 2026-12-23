@@ -343,7 +343,7 @@ impl App {
         self.store.follow_rule("panels/log_height", &mut self.log_height, &response, |at| (body.bottom() - at.y).clamp(least, most));
         if response.double_clicked() {
             self.sheet_folded = false;
-        } else if let Some(at) = response.interact_pointer_pos().filter(|_| response.dragged()) {
+        } else if let Some(at) = response.interact_pointer_pos().filter(|_| response.dragged_by(egui::PointerButton::Primary)) {
             self.sheet_folded = at.y - body.top() < size::SHEET_MIN_HEIGHT;
         }
         if response.double_clicked() || response.drag_stopped() {

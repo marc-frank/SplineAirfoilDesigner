@@ -11074,6 +11074,61 @@ fn every_control_shows_the_keys_as_a_field_does() {
     assert_eq!(seen.len(), 32, "every control and part is a Tab stop");
 }
 
+/// Only the primary button drags: with the right or the middle one the rule
+/// between the sheet and the log, a scroll bar's thumb and the temperature
+/// slider stay where they are (review finding 824).
+#[test]
+fn only_the_primary_button_drags() {
+    use egui::PointerButton::{Middle, Primary, Secondary};
+    fn drag_with<S>(h: &mut Harness<'static, S>, button: egui::PointerButton, from: egui::Pos2, by: egui::Vec2) {
+        let event = |pos, pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+        h.input_mut().events.push(egui::Event::PointerMoved(from));
+        h.run_steps(1);
+        h.input_mut().events.push(event(from, true));
+        h.run_steps(1);
+        for k in 1..=4 {
+            h.input_mut().events.push(egui::Event::PointerMoved(from + by * (k as f32 / 4.0)));
+            h.run_steps(1);
+        }
+        h.input_mut().events.push(event(from + by, false));
+        h.run_steps(3);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    // The rule between the sheet and the log.
+    let rule = |h: &Harness<'static, App>| h.state().regions.rule.unwrap().center();
+    let from = rule(&h);
+    for button in [Secondary, Middle] {
+        drag_with(&mut h, button, from, egui::vec2(0.0, -80.0));
+        assert_eq!(rule(&h), from, "{button:?}");
+    }
+    drag_with(&mut h, Primary, from, egui::vec2(0.0, -80.0));
+    assert!((rule(&h).y - from.y + 80.0).abs() <= 1.0);
+    // A scroll thumb and the slider, alone.
+    let p = crate::theme::Palette::new(false, 0);
+    let track = egui::Rect::from_min_size(egui::pos2(300.0, 20.0), egui::vec2(12.0, 200.0));
+    let mut h = Harness::builder().with_size([400.0, 300.0]).with_context_setup(|ctx| {
+        crate::fonts::install(ctx);
+        crate::theme::install(ctx, 0);
+    }).build_ui_state(
+        move |ui, state: &mut (f32, i32, egui::Rect)| {
+            if let Some(to) = crate::widgets::scroll_bar(ui, &p, egui::Id::unique("bar"), track, state.0, 1000.0, 200.0, false) {
+                state.0 = to;
+            }
+            state.2 = crate::widgets::temperature_slider(ui, &p, &mut state.1, 200.0).rect;
+        },
+        (0.0, 0, egui::Rect::NOTHING),
+    );
+    h.run_steps(2);
+    let (thumb, slider) = (track.center_top() + egui::vec2(0.0, 10.0), h.state().2.center());
+    for button in [Secondary, Middle, Primary] {
+        drag_with(&mut h, button, thumb, egui::vec2(0.0, 60.0));
+        drag_with(&mut h, button, slider, egui::vec2(50.0, 0.0));
+        assert_eq!((h.state().0 > 0.0, h.state().1 > 0), (button == Primary, button == Primary), "{button:?}");
+    }
+}
+
 /// The rule between the sheet and the log is dragged: the log follows the
 /// pointer and keeps its height for the next session; a double-click puts
 /// the default back. Hidden, the log gives the sheet the whole body and the
