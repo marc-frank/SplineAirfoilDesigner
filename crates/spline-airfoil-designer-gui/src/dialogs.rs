@@ -2598,25 +2598,43 @@ struct SplitToggle<'a> {
     live: bool,
 }
 
-/// Whether the settings drop-down of a toggle (`id`) is open.
-pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
+/// The settings popover of the legend strip that is open, one at most. It
+/// is not kept as egui's one open popup: a dropdown inside it opens a list,
+/// which would take that place and close it.
+fn open_settings(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::unique("legend_popover"))).flatten()
 }
 
-/// The legend strip's toggles with a settings popover: Curve, Curvature
-/// comb, Deviation and Curvature points.
-const LEGEND_POPOVERS: [&str; 4] = ["curve_settings", "comb_settings", "deviation_settings", "extrema_settings"];
+fn set_open_settings(ctx: &egui::Context, popover: Option<egui::Id>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("legend_popover"), popover));
+}
+
+/// Whether the settings popover `id` of the legend strip is open.
+#[cfg(test)]
+pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
+    open_settings(ctx) == Some(egui::Id::unique(id))
+}
+
+/// Opens the settings popover `id` of the legend strip, or closes the one
+/// open.
+#[cfg(test)]
+pub fn set_settings_open(ctx: &egui::Context, id: Option<&str>) {
+    set_open_settings(ctx, id.map(egui::Id::unique));
+}
 
 /// Whether a settings popover of the legend strip is open where it was
-/// drawn in the last frame. Its open state is kept as its own, not as
-/// egui's one open popup, so `App::popover_open` does not see it; Esc
-/// closes it and is not the window's then. One kept open while the strip
-/// is not drawn (another tab of the sheet) holds no key.
+/// drawn in the last frame: one kept open while the strip is not drawn
+/// (another tab of the sheet) holds no key.
 pub fn legend_popover_open(ctx: &egui::Context) -> bool {
-    LEGEND_POPOVERS.iter().any(|id| {
-        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id));
-        settings_open(ctx, id) && ctx.memory(|m| m.areas().visible_last_frame(&layer))
-    })
+    open_settings(ctx).is_some_and(|id| ctx.memory(|m| m.areas().visible_last_frame(&egui::LayerId::new(egui::Order::Foreground, id))))
+}
+
+/// Whether the pointer is on the list of a dropdown opened inside the
+/// popover `popup_id`: a click there chooses from the list and is none
+/// outside the popover.
+fn on_list_of(ctx: &egui::Context, popup_id: egui::Id) -> bool {
+    let layer = ctx.pointer_interact_pos().and_then(|at| ctx.layer_id_at(at));
+    egui::Popup::is_any_open(ctx) && layer.is_some_and(|l| l.order == egui::Order::Foreground && l.id != popup_id)
 }
 
 /// Where a popover of the legend strip opens: the strip stands under the
@@ -2656,12 +2674,10 @@ fn split_toggle(
             toggled = true;
         }
         let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::CONTROL_RADIUS, se: size::CONTROL_RADIUS };
-        // The popover stays open while the rest of the window is used; its
-        // arrow or Escape closes it. Whether it is open is kept here, not
-        // as egui's one open popup: a combo box inside it opens a list,
-        // which would take that place and close it.
+        // A click elsewhere closes the popover, as its arrow and Esc do.
         let popup_id = egui::Id::unique(id);
-        let mut open = settings_open(ui.ctx(), id);
+        let was_open = open_settings(ui.ctx()) == Some(popup_id);
+        let mut open = was_open;
         let arrow = widgets::legend_arrow(ui, p, *on && live, open, arrow_tip, right, |arrow| popover_above(popup_id, open, arrow));
         if arrow.clicked() {
             open = !open;
@@ -2670,7 +2686,7 @@ fn split_toggle(
             .id(popup_id)
             .align(POPOVER_ALIGN)
             .frame(widgets::popover_frame(ui.style(), size::INSET))
-            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks);
+            .close_behavior(if on_list_of(ui.ctx(), popup_id) { egui::PopupCloseBehavior::IgnoreClicks } else { egui::PopupCloseBehavior::CloseOnClickOutside });
         // Until the popover was first laid out, where it opens is not
         // known, nor which way the arrow points: it is laid out once,
         // unseen and untouchable, and the arrow points its way from the
@@ -2683,7 +2699,9 @@ fn split_toggle(
             popup.open(true).sizing_pass(true)
         };
         popup.show(|ui| changed = content(ui));
-        ui.ctx().data_mut(|d| d.insert_temp(popup_id, open));
+        if open != was_open {
+            set_open_settings(ui.ctx(), open.then_some(popup_id));
+        }
     });
     (toggled, changed)
 }

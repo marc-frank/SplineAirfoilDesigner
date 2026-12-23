@@ -864,13 +864,10 @@ impl App {
         self.explorer.grid.popup_open() || self.mix_view.grid.popup_open()
     }
 
-    /// Whether a menu or a popover is open (as last drawn), other than a
-    /// settings popover of the legend strip: Esc is its, to close it, and
-    /// the window's letters and the tables' keys wait. A settings popover
-    /// of the legend strip stays open while the window is used, and of the
-    /// window's keys only Esc is its ([`crate::dialogs::legend_popover_open`]).
+    /// Whether a menu or a popover is open (as last drawn): Esc is its, to
+    /// close it, and the window's letters and the tables' keys wait.
     pub(crate) fn popover_open(&self, ctx: &egui::Context) -> bool {
-        self.messages.open || self.column_popup_open() || egui::Popup::is_any_open(ctx)
+        self.messages.open || self.column_popup_open() || egui::Popup::is_any_open(ctx) || crate::dialogs::legend_popover_open(ctx)
     }
 
     /// The keys of the table of the mode, the log or the list of the
@@ -914,30 +911,27 @@ impl App {
     /// Whether Esc is the window's, to cancel the running fit, let go of
     /// the pinned point or stop comparing: not while a text field had the
     /// keys (Esc is the field's: it drops what was typed, the filter its
-    /// text), a menu or popover is open (Esc closes it; the legend strip's
-    /// settings popovers too, which [`Self::popover_open`] leaves out so
-    /// that the window's other keys work beside them), or Preferences or
+    /// text), a menu or popover is open (Esc closes it), or Preferences or
     /// Keyboard shortcuts has the keys (`window_keys`).
     fn esc_is_windows(&self, ctx: &egui::Context, window_keys: bool) -> bool {
-        !self.text_had_keys && !window_keys && !self.popover_open(ctx) && !crate::dialogs::legend_popover_open(ctx)
+        !self.text_had_keys && !window_keys && !self.popover_open(ctx)
     }
 
     /// Whether the window's own key `key` (Z, F8, the letters of the log
     /// and of the list of the mixes, the digits of the recent files) was
     /// pressed with `modifiers`; the press is used up. Not with Alt, as Alt
-    /// and a letter opens a menu of the bar (`pressed_without_alt`), and not while a menu or popover
-    /// holds the keys ([`Self::popover_open`]; a settings popover of the
-    /// legend strip does not), as a menu's letters choose its items.
+    /// and a letter opens a menu of the bar (`pressed_without_alt`), and not
+    /// while a menu or popover holds the keys ([`Self::popover_open`]), as a
+    /// menu's letters choose its items.
     pub(crate) fn window_key(&self, ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
         !self.popover_open(ctx) && ctx.input_mut(|i| pressed_without_alt(i, modifiers, key))
     }
 
     /// Whether the keys of a table, the log's or the list of the mixes',
     /// are free for it: no field is typed in, no dialog is open, and no
-    /// menu or popover holds the keys ([`Self::popover_open`]; a settings
-    /// popover of the legend strip does not). A row's menu holds them:
-    /// Delete and Ctrl+C would act on the selection and Enter on the shown
-    /// run, not on the row the menu is for.
+    /// menu or popover holds the keys ([`Self::popover_open`]). A row's menu
+    /// holds them: Delete and Ctrl+C would act on the selection and Enter on
+    /// the shown run, not on the row the menu is for.
     pub(crate) fn table_keys_free(&self, ctx: &egui::Context) -> bool {
         !self.typing(ctx) && !self.modal_open() && !self.popover_open(ctx)
     }

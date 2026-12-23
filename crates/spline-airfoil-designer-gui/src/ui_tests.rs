@@ -565,6 +565,24 @@ fn the_comb_settings_choose_the_quantity() {
         assert!(open(&h), "the settings stay open for the next choice");
     }
     shot(&mut h, "p_comb_quantity");
+    // With the list open, a click outside both closes both.
+    h.get_by_role_and_label(Role::ComboBox, "Quantity").click();
+    h.run_steps(3);
+    assert!(egui::Popup::is_any_open(&h.ctx) && open(&h), "the list over the settings");
+    let title = h.state().regions.title.center();
+    click_at(&mut h, title.x, title.y);
+    h.run_steps(2);
+    assert!(!egui::Popup::is_any_open(&h.ctx) && !open(&h), "both closed");
+    // The arrow of another toggle opens its settings in place of these.
+    h.get_by_label("Curvature comb settings").click();
+    h.run_steps(3);
+    for (label, id) in [("Curve settings", "curve_settings"), ("Deviation settings", "deviation_settings")] {
+        assert!(!crate::dialogs::settings_open(&h.ctx, id));
+        let at = rects_of(&h, label).into_iter().find(|r| h.state().regions.legend.contains(r.center())).unwrap().center();
+        click_at(&mut h, at.x, at.y);
+        h.run_steps(2);
+        assert!(crate::dialogs::settings_open(&h.ctx, id) && !open(&h), "{label} in place of the ones open");
+    }
 }
 
 /// The runs chart (the log's Chart view) reads "Y axis, X axis" left to
@@ -2825,13 +2843,16 @@ fn settings_and_panels_behave_as_in_python() {
     assert_eq!(h.state().sidebar_rect.width(), default);
     assert_eq!(h.state().store.size("panels/sidebar_width"), None, "nothing is kept of the default");
 
-    // The comb settings stay open while the plot is used.
+    // A click in the plot closes the comb settings, as Esc does.
     egui_kittest::kittest::Queryable::get_by_label(&h, "Curvature comb settings").click();
     h.run_steps(3);
     let open = |h: &Harness<'static, App>| crate::dialogs::settings_open(&h.ctx, "comb_settings");
     assert!(open(&h));
     click_at(&mut h, 650.0, 300.0);
-    assert!(open(&h), "a click in the plot leaves the comb settings open");
+    assert!(!open(&h), "a click in the plot closes the comb settings");
+    egui_kittest::kittest::Queryable::get_by_label(&h, "Curvature comb settings").click();
+    h.run_steps(3);
+    assert!(open(&h));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(!open(&h));
 }
