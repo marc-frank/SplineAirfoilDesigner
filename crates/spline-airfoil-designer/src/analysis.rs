@@ -426,7 +426,7 @@ impl Report {
     /// where the deviation is finite (a fit whose points are not all near
     /// it has no worst point to find), or how far the curve runs back on
     /// itself. What [`Self::complete`] measures
-    /// without its shape, quickly (a few milliseconds a run).
+    /// without its shape (a few milliseconds a run).
     pub fn lacks_curvature(&self) -> bool {
         let worst = self.worst_point.is_none() && self.max_deviation.is_finite();
         let fairness = match &self.fairness {
@@ -436,8 +436,7 @@ impl Report {
         worst || self.run_back.is_none() || fairness
     }
 
-    /// Whether the shape is missing: the slow part of [`Self::complete`]
-    /// (some 15 milliseconds a run).
+    /// Whether the shape is missing (some 0.5 milliseconds a run).
     pub fn lacks_shape(&self) -> bool {
         !self.shape_measured
     }

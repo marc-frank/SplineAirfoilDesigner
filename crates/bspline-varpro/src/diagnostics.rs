@@ -11,7 +11,7 @@ use crate::Vec2;
 use std::collections::BinaryHeap;
 
 /// Samples on every knot span of the domain (`per_span` each) and the end.
-fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
+pub(crate) fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
     grid_between(&breakpoints(curve), per_span)
 }
 
