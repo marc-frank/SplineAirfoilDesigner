@@ -299,7 +299,12 @@ impl Default for ProjectFile {
 impl ProjectFile {
     /// The run or fit of a number.
     pub fn run(&self, number: u32) -> Option<&Run> {
-        self.runs.binary_search_by_key(&number, |r| r.number).ok().map(|i| &*self.runs[i])
+        self.run_arc(number).map(|r| &**r)
+    }
+
+    /// The run or fit of a number, as the project holds it.
+    pub fn run_arc(&self, number: u32) -> Option<&Arc<Run>> {
+        self.runs.binary_search_by_key(&number, |r| r.number).ok().map(|i| &self.runs[i])
     }
 
     /// The search of a number.
@@ -308,7 +313,12 @@ impl ProjectFile {
     }
 
     pub fn airfoil(&self, key: AirfoilKey) -> Option<&ProjectAirfoil> {
-        self.airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &*self.airfoils[i])
+        self.airfoil_arc(key).map(|a| &**a)
+    }
+
+    /// The airfoil of a key, as the project holds it.
+    pub fn airfoil_arc(&self, key: AirfoilKey) -> Option<&Arc<ProjectAirfoil>> {
+        self.airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &self.airfoils[i])
     }
 
     /// Adds an outline and returns its key; one the project holds already

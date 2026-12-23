@@ -2002,7 +2002,7 @@ impl Look<Row> for LogLook<'_> {
     }
 
     fn profile(&mut self, i: usize) -> Option<crate::profiles::Outline> {
-        crate::profiles::airfoil_of(self.file?, self.table.airfoils[i]).map(|a| self.outlines.of(a))
+        self.file?.airfoil_arc(self.table.airfoils[i]).map(|a| self.outlines.of(a))
     }
 }
 
@@ -2208,7 +2208,7 @@ impl App {
         }
         let file = self.projects.file.as_ref().filter(|_| self.explorer.profiles);
         let outlines = &mut self.explorer.outlines;
-        if self.explorer.grid.show_popup(ctx, &self.palette, |airfoil| crate::profiles::airfoil_of(file?, airfoil).map(|a| outlines.of(a)))
+        if self.explorer.grid.show_popup(ctx, &self.palette, |airfoil| file?.airfoil_arc(airfoil).map(|a| outlines.of(a)))
             && self.explorer.grid.closed_by_press.is_none()
         {
             self.filters_changed();

@@ -261,14 +261,12 @@ impl Projects {
 
     /// An airfoil of the project, as the project holds it.
     pub fn airfoil_arc(&self, key: AirfoilKey) -> Option<&Arc<ProjectAirfoil>> {
-        let airfoils = self.airfoils();
-        airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &airfoils[i])
+        self.file.as_ref()?.airfoil_arc(key)
     }
 
     /// A run of the project, as the project holds it.
     pub fn run_arc(&self, number: u32) -> Option<&Arc<Run>> {
-        let runs = self.runs();
-        runs.binary_search_by_key(&number, |r| r.number).ok().map(|i| &runs[i])
+        self.file.as_ref()?.run_arc(number)
     }
 
     /// The latest run of an airfoil.
