@@ -1910,9 +1910,10 @@ impl App {
     // Projects
 
     /// Whether something would be lost with the project: changes of it not
-    /// saved, or a name typed for a stored mix that is not taken yet.
+    /// saved, or a name typed for a stored mix that is not taken yet, or a
+    /// handle of its chart held.
     pub fn has_unsaved(&self) -> bool {
-        self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && self.name_pending()))
+        self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && (self.name_pending() || self.mix.dragging)))
     }
 
     /// Whether leaving the app now would lose work, for the ways out that
@@ -2402,7 +2403,7 @@ impl App {
         if self.projects.file.is_none() {
             return;
         }
-        self.take_name();
+        self.settle_mix();
         // The file is opened first: one that cannot be written says so
         // before anything is written, and the browser asks where to save
         // while the click that asked still lets it.

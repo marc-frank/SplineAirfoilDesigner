@@ -702,7 +702,7 @@ impl App {
         if self.mode == mode {
             return;
         }
-        self.take_name();
+        self.settle_mix();
         self.explorer.grid.close_popup();
         self.mix.grid.close_popup();
         // The log's rows follow the filter of a drop-down this click left.
@@ -1356,7 +1356,7 @@ impl App {
         if let Some(why) = self.no_mix_why() {
             return self.fail(why);
         }
-        self.take_name();
+        self.settle_mix();
         self.mix_quietly();
         let kind = self.store_mix(Changed::Mix);
         self.mix_step_taken();
@@ -1435,7 +1435,7 @@ impl App {
         if !self.projects.run(number).is_some_and(Run::is_mix) {
             return self.set_status(i18n::tf("mixing-not-a-mix", &[("run", number.into())]));
         }
-        self.take_name();
+        self.settle_mix();
         let history = &self.mix.history.0;
         let opened = history.undo_step(history.current()).is_some_and(|(to, from)| opens(from, to));
         self.mix_step(|app| app.load_mix(number));
@@ -1498,7 +1498,7 @@ impl App {
     /// the step of a name being typed, which is taken first: the copy is
     /// named from the name the first has then.
     pub fn duplicate_mix(&mut self, number: u32) {
-        self.take_name();
+        self.settle_mix();
         let Some(file) = self.projects.file.as_ref() else { return };
         let Some(run) = file.run(number).filter(|r| r.is_mix()) else { return };
         let Some(outline) = file.airfoil(run.airfoil).map(|a| a.outline.clone()) else { return };
@@ -1711,7 +1711,7 @@ impl App {
     /// and outline the project would store, named by the mix. Why not, where
     /// there is no mix to write or the entry is another.
     pub(crate) fn mix_export(&mut self) -> Result<(Run, AirfoilData), String> {
-        self.take_name();
+        self.settle_mix();
         if let Some(why) = self.mix_why_not() {
             return Err(why);
         }
@@ -1772,7 +1772,13 @@ impl App {
     /// changed before it is not part of the step. For what opens, begins or
     /// deletes a mix; a change of the mix itself is [`Self::mix_change`].
     pub(crate) fn mix_step<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
-        self.take_name();
+        self.settle_mix();
+        self.one_step(change)
+    }
+
+    /// The step of [`Self::mix_step`] and [`Self::mix_change`], once each has
+    /// settled or taken what was pending.
+    fn one_step<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
         self.mix_quietly();
         let r = change(self);
         self.mix_step_taken();
@@ -1780,9 +1786,12 @@ impl App {
     }
 
     /// Makes `change` of the mix one step of its history, stored in the
-    /// project with it as what it `changed` says ([`Self::store_mix`]).
+    /// project with it as what it `changed` says ([`Self::store_mix`]). A
+    /// drag of the chart goes on: a number typed and not entered is taken
+    /// as the press on a handle takes the keys from its field.
     pub(crate) fn mix_change<R>(&mut self, changed: Changed, change: impl FnOnce(&mut Self) -> R) -> R {
-        self.mix_step(|app| {
+        self.take_name();
+        self.one_step(|app| {
             let r = change(app);
             app.store_changed(changed);
             r
@@ -1825,8 +1834,7 @@ impl App {
 
     /// Ends a drag of the chart that runs as its end would (a step of its
     /// own where it changed the weights, stored in the project) and has the
-    /// chart let go of its handle: before undo or redo moves through the
-    /// history, so that Undo takes back such a drag, not the step before it.
+    /// chart let go of its handle.
     pub(crate) fn end_drag(&mut self) {
         if !std::mem::take(&mut self.mix.dragging) {
             return;
@@ -1836,10 +1844,13 @@ impl App {
         self.mix_step_taken();
     }
 
-    /// Settles what is pending in the mix before undo or redo moves
-    /// through its history: a drag of the chart held ends as its end would
-    /// ([`Self::end_drag`]) and a name typed is taken ([`Self::take_name`]),
-    /// each a step where it changed the mix.
+    /// Settles what is pending in the mix: a drag of the chart held ends as
+    /// its end would ([`Self::end_drag`]) and a name typed is taken
+    /// ([`Self::take_name`]), each a step where it changed the mix. Before
+    /// undo or redo moves through the history, so that Undo takes back such
+    /// a drag, not the step before it; before another mix is opened, begun,
+    /// stored or exported and the project is saved; and before the column
+    /// goes with the chart, which alone notices that the button is let go.
     pub(crate) fn settle_mix(&mut self) {
         self.end_drag();
         self.take_name();
