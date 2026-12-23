@@ -553,16 +553,26 @@ fn paint_autoscale(ui: &Ui, p: &Palette, frame: Rect, response: &Response) {
 
 /// The zoom readout for a view `factor` times narrower than its
 /// autoscaled span: "Zoomed 20 times", "Zoomed 1.4 times", "Zoomed out 3
-/// times"; none at the autoscaled size (a pan only).
+/// times"; "Zoomed" where the times would read 1, and none at the
+/// autoscaled size (a pan only).
 pub fn zoom_words(factor: f64) -> Option<String> {
     if !factor.is_finite() || factor <= 0.0 {
         return None;
     }
     let (id, r) = if factor >= 1.0 { ("plots-zoomed-in", factor) } else { ("plots-zoomed-out", 1.0 / factor) };
-    // A very small turn can change the scale by less than a tenth of a
-    // percent. Show that change even around 1x and above 10x.
-    let times = if r < 10_000.0 { number(r, ".5g") } else { format!("{r:.0}") };
-    (times != "1").then(|| crate::i18n::tf(id, &[("times", times.into())]))
+    // The smallest turn of a wheel changes the scale by less than a tenth
+    // of a percent, a pan by its rounding alone.
+    if number(r, ".5g") == "1" {
+        return None;
+    }
+    let times = times_text(r);
+    Some(if times == "1" { crate::i18n::t("plots-zoomed") } else { crate::i18n::tf(id, &[("times", times.into())]) })
+}
+
+/// How many times one size is another, for a readout: two figures, and
+/// whole numbers from 10 on.
+pub(crate) fn times_text(ratio: f64) -> String {
+    if ratio >= 10.0 { format!("{ratio:.0}") } else { number(ratio, ".2g") }
 }
 
 /// The profile's frame in `outer`: its gutters off (section 7.2), the
@@ -3611,6 +3621,12 @@ mod tests {
         assert_eq!(zoom_words(20.0).as_deref(), Some("Zoomed 20 times"));
         assert_eq!(zoom_words(1.0 / 3.0).as_deref(), Some("Zoomed out 3 times"));
         assert_eq!(zoom_words(1.0), None);
+        // A rough orientation: two figures, whole numbers from 10 on, and no
+        // "1 times" (review finding 667).
+        for (factor, words) in [(4.5833, "Zoomed 4.6 times"), (1.0 / 1.437, "Zoomed out 1.4 times"), (45.833, "Zoomed 46 times"), (1.0 / 12_345.6, "Zoomed out 12346 times"), (1.0008, "Zoomed"), (1.0 / 1.04, "Zoomed")] {
+            assert_eq!(zoom_words(factor).as_deref(), Some(words), "{factor}");
+        }
+        assert_eq!(zoom_words(1.0 + 1e-9), None, "a pan's rounding");
         let args = [("law", "compressed".into()), ("scale", "automatic".into()), ("height", "1".into())];
         assert_eq!(crate::i18n::tf("plots-key-comb", &args), "Comb compressed, automatic scale");
         let args = [("law", "linear".into()), ("scale", "fixed".into()), ("height", "0.05".into())];
@@ -3619,6 +3635,7 @@ mod tests {
         let _german = ThreadLocale::new(Locale::De);
         assert_eq!(zoom_words(20.0).as_deref(), Some("20-fach vergrößert"));
         assert_eq!(zoom_words(1.0 / 3.0).as_deref(), Some("3-fach verkleinert"));
+        assert_eq!(zoom_words(1.0008).as_deref(), Some("Gezoomt"));
         let args = [("law", "linear".into()), ("scale", "fixed".into()), ("height", "0.05".into())];
         assert_eq!(crate::i18n::tf("plots-key-comb", &args), "Krümmungskamm linear, fester Maßstab 0.05");
         let args = [("point", "31".into()), ("x", "0.5".into()), ("y", "0.1".into()), ("deviation", "1.20e-05".into()), ("side", "inside".into())];

@@ -21,6 +21,8 @@ plots-quantity-jerk = Ruck (d³κ/ds³)
 ## Profildiagramm (plots.rs)
 
 # Die Zoomanzeige neben dem Symbol zum Zurücksetzen; $times ist eine formatierte Zahl.
+# Eine Vergrößerung oder Verkleinerung, bei der $times 1 wäre, heißt nur so.
+plots-zoomed = Gezoomt
 plots-zoomed-in = { $times }-fach vergrößert
 plots-zoomed-out = { $times }-fach verkleinert
 

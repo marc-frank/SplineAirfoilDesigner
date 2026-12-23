@@ -20,6 +20,8 @@ plots-quantity-jerk = Jerk (d³κ/ds³)
 ## Profile plot (plots.rs)
 
 # The zoom readout beside the autoscale icon; $times is a formatted number.
+# A zoom in or out so small that $times would be 1 says only that it is one.
+plots-zoomed = Zoomed
 plots-zoomed-in = Zoomed { $times } times
 plots-zoomed-out = Zoomed out { $times } times
 

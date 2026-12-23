@@ -204,7 +204,8 @@ a miss, else pencil ("Worst point is off-screen. Click or press Z to
 zoom to it."), and a click on it, or Z, goes there. Where Z has no
 worst point the status line says why (no airfoil, a fit running, a fit
 that failed, no run shown, no fit yet). While the profile is zoomed away from its
-autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro
+autoscale, "Zoomed 20 times" ("Zoomed out 3 times"; two figures, whole
+numbers from 10 on, and "Zoomed" alone where that is 1) stands in Micro
 pencil on a sheet halo 6 points right of the autoscale icon. Every halo
 of a label, here and in the trace, is its text and 2 points each side
 (`size::HALO`, `widgets::halo_label`). Both are
