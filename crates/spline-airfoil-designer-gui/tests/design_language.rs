@@ -52,6 +52,12 @@ fn sources() -> Vec<(String, String)> {
     files
 }
 
+/// Whether the source `name` holds tests alone: what it writes, no window
+/// shows.
+fn of_tests(name: &str) -> bool {
+    name.ends_with("_tests.rs") || name == "language_sweep.rs"
+}
+
 /// The checks read the whole of each file but its tests: a `#[cfg(test)]`
 /// inside the code (a field, a helper) does not end what they read.
 #[test]
@@ -178,30 +184,20 @@ fn no_monospace_family() {
     assert!(whole("theme.rs").contains("fn the_settings_grid_follows_b612()"), "the grid test is in theme.rs");
 }
 
-/// Labels: sentence case, spelled out, no trailing colons, no emoji and no
-/// bullets. Captions are not set in capitals: only a character is ever
-/// made upper case (an access key, the first letter of a sentence).
+/// A text written in the sources obeys the rules the catalogs' texts obey
+/// (`i18n::text_problems`): sentence case, spelled out, no trailing colons,
+/// no emoji and no bullets. Captions are not set in capitals: only a
+/// character is ever made upper case (an access key, the first letter of a
+/// sentence).
 #[test]
 fn labels_follow_the_copy_rules() {
-    let abbreviations = [" pts", "Ctrl pts", " num ", " cfg", " opt "];
-    for (name, code) in sources() {
+    for (name, code) in sources().into_iter().filter(|(name, _)| !of_tests(name)) {
         for lit in literals(&code) {
             if lit.contains('{') || lit.len() < 2 || lit.starts_with('/') || lit.contains("://") {
                 continue;
             }
-            let label = lit.trim_end_matches("\\n");
-            let looks_like_text = label.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && label.contains(char::is_whitespace);
-            if looks_like_text {
-                assert!(!label.ends_with(':'), "{name}: label with a trailing colon: {lit:?}");
-                for a in abbreviations {
-                    assert!(!label.contains(a), "{name}: abbreviation in {lit:?}");
-                }
-                // Sentence case: a label of several words is not all capitals.
-                let letters: Vec<char> = label.chars().filter(|c| c.is_alphabetic()).collect();
-                assert!(letters.len() < 4 || letters.iter().any(|c| c.is_lowercase()), "{name}: a label in capitals: {lit:?}");
-            }
-            assert!(!lit.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)), "{name}: emoji in {lit:?}");
-            assert!(!lit.contains('·') && !lit.contains('•'), "{name}: bullet or middle dot in {lit:?}");
+            let problems = spline_airfoil_designer::i18n::text_problems(lit.trim_end_matches("\\n"));
+            assert!(problems.is_empty(), "{name}: {problems:?} in {lit:?}");
         }
         for (k, _) in code.match_indices(".to_uppercase()") {
             let before = &code[code[..k].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..k];
@@ -388,7 +384,7 @@ fn sizes_come_from_the_theme() {
     ];
     let mut excepted = Vec::new();
     for (name, code) in sources() {
-        if name == "theme.rs" || name.ends_with("_tests.rs") || name == "language_sweep.rs" {
+        if name == "theme.rs" || of_tests(&name) {
             continue;
         }
         for line in code.lines() {
