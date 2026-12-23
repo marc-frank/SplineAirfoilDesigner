@@ -388,6 +388,23 @@ mod tests {
         }
     }
 
+    /// The German reasons that are whole sentences begin with a capital,
+    /// as they follow a colon. Review finding 634.
+    #[test]
+    fn a_german_reason_after_a_colon_begins_with_a_capital() {
+        const REASONS: [&str; 14] = [
+            "actions-fit-stopped", "actions-worker-", "actions-web-cannot", "actions-web-file-", "actions-web-download-", "actions-web-no-", "fitting-update-",
+            "core-check-", "core-curve-", "core-cut-", "core-json-", "core-wire-run-back", "core-wire-shape", "core-wire-inserted-junction",
+        ];
+        let lower: Vec<&str> = all_files()
+            .iter()
+            .flat_map(|f| f.de.lines())
+            .filter(|l| REASONS.iter().any(|r| l.starts_with(r)))
+            .filter(|l| l.split_once(" = ").is_some_and(|(_, text)| text.starts_with(char::is_lowercase)))
+            .collect();
+        assert_eq!(lower, Vec::<&str>::new());
+    }
+
     /// The messages with a count that German words for one alone, English
     /// too, but for those whose English words have one form. Review finding
     /// 596.

@@ -307,10 +307,10 @@ actions-saving = { $name } wird gespeichert
 
 ## Laufende Anpassungen (job.rs) und der Start der Seite (main.rs)
 
-actions-fit-stopped = die Anpassung wurde unerwartet beendet
+actions-fit-stopped = Die Berechnung wurde unerwartet beendet
 actions-cancelled-before-first-step = vor dem ersten Schritt abgebrochen
-actions-worker-did-not-start = der Hintergrundprozess für die Anpassung ist nicht gestartet: { $error }
-actions-worker-of-another-version = seit dem Öffnen dieser Seite wurde eine andere Version der Anwendung veröffentlicht. Zum Anpassen das Projekt speichern und die Seite neu laden.
+actions-worker-did-not-start = Der Hintergrundprozess für die Anpassung ist nicht gestartet: { $error }
+actions-worker-of-another-version = Seit dem Öffnen dieser Seite wurde eine andere Version der Anwendung veröffentlicht. Zum Anpassen das Projekt speichern und die Seite neu laden.
 actions-could-not-start = Die Anwendung konnte nicht gestartet werden: { $error }
 actions-crashed-title = Die Anwendung wurde beendet
 actions-crashed = Ein Fehler hat die Anwendung beendet; nicht gespeicherte Änderungen sind verloren. Was geschehen ist, steht in { $path }.
@@ -399,19 +399,19 @@ actions-plots-others = { $count ->
 
 ## Der Browser (web.rs, web/fs.js)
 
-actions-web-cannot = der Browser kann { $name } nicht ausführen
+actions-web-cannot = Der Browser kann { $name } nicht ausführen
 actions-web-open-failed = Die Datei konnte nicht geöffnet werden: { $reason }
 actions-web-open-folder-failed = Der Ordner konnte nicht geöffnet werden: { $reason }
 actions-web-choose-folder-failed = Der Ordner konnte nicht ausgewählt werden: { $reason }
 actions-web-file-not-found = Datei nicht gefunden: { $name }
-actions-web-cannot-save = der Browser kann keine Dateien speichern
-actions-web-file-not-taken = der Browser hat die Datei nicht angenommen
-actions-web-download-refused = der Browser hat das Herunterladen verweigert
-actions-web-no-window = kein Browserfenster
-actions-web-no-storage = der Browser speichert für diese Seite keine Daten
-actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
-actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
-actions-web-no-read-file = der Browser hat das Lesen von { $name } nicht erlaubt
+actions-web-cannot-save = Der Browser kann keine Dateien speichern
+actions-web-file-not-taken = Der Browser hat die Datei nicht angenommen
+actions-web-download-refused = Der Browser hat das Herunterladen verweigert
+actions-web-no-window = Es gibt kein Browserfenster
+actions-web-no-storage = Der Browser speichert für diese Seite keine Daten
+actions-web-no-write-folder = Der Browser hat das Schreiben in den Ordner nicht erlaubt
+actions-web-no-write-file = Der Browser hat das Schreiben von { $name } nicht erlaubt
+actions-web-no-read-file = Der Browser hat das Lesen von { $name } nicht erlaubt
 actions-web-clipboard-unread = Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Zum Einfügen Strg+V drücken.
-actions-web-no-clipboard = der Browser gibt einer Seite die Zwischenablage nur über https
+actions-web-no-clipboard = Der Browser gibt einer Seite die Zwischenablage nur über https
 actions-web-left-empty = { $name } bleibt leer: Der Browser leert eine Datei, sobald sie als Speicherziel gewählt wird.
