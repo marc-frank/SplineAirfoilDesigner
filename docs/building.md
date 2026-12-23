@@ -89,7 +89,7 @@ tests have passed, attaches them to a draft GitHub release:
 | Platform | Files, each `SplineAirfoilDesigner-<version>-<system>-<arch>` |
 | --- | --- |
 | Windows x64, x86, arm64 | `.msi` installer and `.exe` that runs as it is |
-| macOS (universal) | `.dmg` (ad-hoc signed: first launch with right-click > Open) |
+| macOS (universal) | `.dmg` (ad-hoc signed: allowed once under System Settings > Privacy & Security > Open Anyway after a first try, on macOS 14 and earlier with right-click > Open) |
 | Linux x86_64, aarch64 | AppImage and `.deb` |
 
 Twelve files with the checksums; the browser version is not one of them (it

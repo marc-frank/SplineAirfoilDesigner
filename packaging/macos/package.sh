@@ -12,8 +12,9 @@
 # a later `--arch universal --skip-build` run joins the binaries it finds under
 # $CARGO_TARGET_DIR/<target>/release/ and packages them.
 #
-# The app is ad-hoc signed (Apple silicon refuses unsigned code), not notarized: the first launch
-# needs right-click > Open (or System Settings > Privacy & Security > Open anyway).
+# The app is ad-hoc signed (Apple silicon refuses unsigned code), not notarized: after a first
+# try it is allowed under System Settings > Privacy & Security > Open Anyway (on macOS 14 and
+# earlier, right-click > Open does it too).
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
@@ -27,7 +28,7 @@ while [ $# -gt 0 ]; do
     --arch) ARCH="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --build-only) BUILD_ONLY="$2"; shift 2 ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
