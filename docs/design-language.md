@@ -1140,7 +1140,7 @@ action, measured and drawn by `Menu::show`.
   German "Befehl") in every text where the others name Ctrl
   (`i18n::files`).
 - **Access keys**: one key per item of a menu, a letter (a key the
-  keyboard has: German's Öffnen... takes f, not Ö). Edit's
+  keyboard has: German's Öffnen... takes f, not Ö, and Über b). Edit's
   Preferences... takes E (Paste airfoil keeps P).
 - **Contents**: File: opening, then starting anew, the project, and
   what is written out of it: Open... (Ctrl+O; any file the app opens,
