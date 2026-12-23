@@ -1151,7 +1151,8 @@ action, measured and drawn by `Menu::show`.
   default settings", or while a fit runs), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
-  (F8, Shift+F8; disabled with "No run needs attention"), Adjust mix and
+  (F8, Shift+F8; disabled with "No run needs attention", or "The filters
+  hide 2 runs that need attention"), Adjust mix and
   Mix selected airfoils (in Mixing New mix and Duplicate mix, the one mix
   selected in the list, in their place), Rows, Columns
   and Chart (R, P, C; P pivots between Rows and Columns), Only
@@ -1251,7 +1252,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   place (such a fit's search opens to show it); the status line says, as
   a problem with its lamp, what it needs and where it stands ("Run 23
   missed its tolerance: 1 of 2 that need attention"), or "No other runs need
-  attention" ("No run needs attention" with none at all). A row revealed
+  attention" ("No run needs attention" with none at all); where the filters
+  hide some that do, in place of both "The filters hide 2 runs that need
+  attention". A row revealed
   within a page of the view scrolls just into it with a row's margin;
   farther (F8, a chart click) it comes a third of the way down.
 - **Heads** (34, frame): Base ink, on one line each where the table has the

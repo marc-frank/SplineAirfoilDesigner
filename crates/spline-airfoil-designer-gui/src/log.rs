@@ -55,12 +55,6 @@ pub const NO_ATTENTION: &str = "No run needs attention";
 #[allow(dead_code)]
 pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
 
-/// [`NO_ATTENTION`] in the user's language (also the reason a menu item
-/// gives for being off).
-pub(crate) fn no_attention() -> &'static str {
-    i18n::s("runlog-no-attention")
-}
-
 /// A column's name as the window shows it, in the user's language: in
 /// heads, tokens, the clipboard's heads, the Shown columns menu and the
 /// chart's axes. `COLUMNS[c].name` is its key (kept settings, Parquet,
@@ -177,6 +171,8 @@ pub(crate) struct Table {
     /// opens to, as (place, 0 for the row or k for the k-th inside it,
     /// row, lamp).
     pub(crate) walk: Vec<(usize, usize, Row, Attention)>,
+    /// The runs and searches with an alert lamp the filters hide.
+    hidden_attention: usize,
     /// Where each row inside a closed row would stand: the closed row's
     /// place and its own place below it, from 1.
     closed_fits: HashMap<Row, (usize, usize)>,
@@ -184,6 +180,18 @@ pub(crate) struct Table {
     /// number: runs past it in the next table are new.
     project: Option<String>,
     max_run: u32,
+}
+
+impl Table {
+    /// Why F8 finds no row to go to: none needs attention (`others`: none
+    /// but the current), or the filters hide those that do.
+    fn no_attention(&self, others: bool) -> String {
+        match self.hidden_attention {
+            0 if others => i18n::t("runlog-no-other-attention"),
+            0 => i18n::t("runlog-no-attention"),
+            hidden => i18n::tf("runlog-attention-hidden", &[("count", i18n::count(hidden))]),
+        }
+    }
 }
 
 impl std::ops::Deref for Table {
@@ -259,6 +267,7 @@ pub(crate) struct Built {
     /// row lists them open: by the closed row's place, each with its lamp.
     closed: Vec<(usize, ClosedFits)>,
     passed: usize,
+    hidden_attention: usize,
     total: usize,
     grouped: bool,
     airfoils_total: usize,
@@ -728,6 +737,8 @@ impl App {
         let mut own: Vec<Entry> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
+        // The rows with an alert lamp the filters hide.
+        let mut hidden_attention = 0;
         // The runs their airfoils' rows sum up (`App::summed_up`).
         let mut summed_up: HashSet<u32> = HashSet::new();
         // Every text of each filtered column, for its token.
@@ -747,10 +758,13 @@ impl App {
             note(&cells);
             let shows = matcher.shows(&made.filtered(Row::Run(r.number), &cells));
             passed += usize::from(shows);
+            let lamp = run_attention(r);
             if shows {
                 summed_up.insert(r.number);
+            } else {
+                hidden_attention += usize::from(lamp.is_some_and(|l| l.alert()));
             }
-            let entry = (Row::Run(r.number), cells, r.airfoil, run_attention(r));
+            let entry = (Row::Run(r.number), cells, r.airfoil, lamp);
             match r.search {
                 None if shows => own.push(entry),
                 None => {}
@@ -765,8 +779,11 @@ impl App {
             if shows {
                 summed_up.extend(self.projects.search_result(s).map(|r| r.number));
             }
+            let lamp = search_attention(s);
             if any || shows {
-                own.push((Row::Search(s.number), cells, s.airfoil, search_attention(s)));
+                own.push((Row::Search(s.number), cells, s.airfoil, lamp));
+            } else {
+                hidden_attention += usize::from(lamp.is_some_and(|l| l.alert()));
             }
         }
         self.explorer.grid.sort_rows(&mut own, |e| &e.1);
@@ -779,6 +796,7 @@ impl App {
             lamps: Vec::new(),
             closed: Vec::new(),
             passed,
+            hidden_attention,
             total: self.projects.runs().len(),
             grouped,
             airfoils_total: self.projects.airfoils().len(),
@@ -1019,6 +1037,7 @@ impl App {
             passed: built.passed,
             total: built.total,
             walk,
+            hidden_attention: built.hidden_attention,
             closed_fits,
             project,
             max_run,
@@ -1052,12 +1071,12 @@ impl App {
     /// F8 and Shift+F8: the next (or previous) run with an alert lamp
     /// after the current row, wrapping, selected, shown and brought into
     /// view; a fit inside a closed search counts where it would stand, and
-    /// its search opens to show it. With none, the status line says so;
-    /// else it says what the run needs, with its lamp.
+    /// its search opens to show it. With none, the status line says so, or
+    /// that the filters hide them; else it says what the run needs, with its lamp.
     pub(crate) fn next_attention(&mut self, forward: bool) {
         let table = self.table();
         if table.walk.is_empty() {
-            self.set_status(no_attention());
+            self.set_status(table.no_attention(false));
             return;
         }
         let at = |row: Row| table.places.get(&row).map(|&i| (i, 0)).or_else(|| table.closed_fits.get(&row).copied());
@@ -1071,7 +1090,7 @@ impl App {
             (false, None) => others.last(),
         };
         let Some(&&(place, sub, row, lamp)) = next else {
-            self.set_status(i18n::s("runlog-no-other-attention"));
+            self.set_status(table.no_attention(true));
             return;
         };
         // Inside a closed row: the rows it stands in open.
@@ -1097,10 +1116,11 @@ impl App {
         }
     }
 
-    /// Whether any run of the log has an alert lamp, a fit inside a closed
-    /// search too.
-    pub(crate) fn has_attention(&mut self) -> bool {
-        !self.table().walk.is_empty()
+    /// Why F8 has no run to go to, where it has none: no row of the log has
+    /// an alert lamp, nor a fit inside a closed one.
+    pub(crate) fn attention_why_not(&mut self) -> Option<String> {
+        let table = self.table();
+        table.walk.is_empty().then(|| table.no_attention(false))
     }
 
     /// The row of the shown run: its own, or the nearest row listed that

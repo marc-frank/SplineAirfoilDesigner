@@ -640,3 +640,48 @@ fn several_fits_that_missed_the_tolerance_end_as_a_problem() {
     assert!(status.starts_with("Fitted 2 runs in ") && status.contains(", 2 missed the tolerance. Lowest RMS deviation "), "{status}");
     assert_eq!(h.state().status_kind, Kind::Problem(Glyph::LampMissed));
 }
+
+/// F8 with every run that needs attention hidden by the filters says so, and
+/// so do the items of the Runs menu; also where the one listed is the
+/// current. Review finding 561.
+#[test]
+fn f8_says_when_the_filters_hide_what_needs_attention() {
+    use egui_kittest::kittest::NodeT;
+    let f8 = |h: &mut Harness<'static, App>| {
+        key(h, egui::Key::F8, egui::Modifiers::NONE);
+        h.run_steps(2);
+        h.state().status.clone()
+    };
+    let mut h = small_project(1500.0, 950.0);
+    let number = |h: &Harness<'static, App>, kind| h.state().projects.runs().iter().find(|r| crate::runs::run_attention(r) == Some(kind)).unwrap().number;
+    let missed = number(&h, crate::runs::Attention::Missed);
+    // Only runs that need nothing.
+    let hide = (missed..missed + 3).map(|n| n.to_string()).collect();
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::RUN_COLUMN, hide);
+    h.state_mut().filters_changed();
+    h.run_steps(2);
+    let hidden = "The filters hide 2 runs that need attention";
+    assert_eq!(f8(&mut h), hidden);
+    h.get_by_label("Runs").click();
+    h.run_steps(3);
+    for item in ["Next run that needs attention", "Previous run that needs attention"] {
+        let at = h.get_by_label_contains(item).rect().center();
+        assert!(h.get_by_label_contains(item).accesskit_node().is_disabled(), "{item}");
+        assert_eq!(tooltips_at(&mut h, at), [hidden], "{item}");
+    }
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.state_mut().set_language(Language::German);
+    h.state_mut().next_attention(true);
+    assert_eq!(h.state().status, "Die Filter blenden 2 auffällige Läufe aus");
+    h.state_mut().set_language(Language::English);
+    // The missed one listed and current: the other is hidden.
+    h.state_mut().explorer.grid.filters.excluded.get_mut(&crate::runs::RUN_COLUMN).unwrap().remove(&missed.to_string());
+    h.state_mut().filters_changed();
+    h.run_steps(2);
+    assert!(f8(&mut h).starts_with(&format!("Run {missed} missed its tolerance: 1 of 1 ")), "{}", h.state().status);
+    assert_eq!(f8(&mut h), "The filters hide 1 run that needs attention");
+    // Without the filters it is listed.
+    h.state_mut().clear_filters();
+    h.run_steps(2);
+    assert!(f8(&mut h).ends_with(" of 2 that need attention"), "{}", h.state().status);
+}

@@ -289,6 +289,11 @@ runlog-new-runs-right-some-in = { $count ->
 
 runlog-no-attention = Keine auffälligen Läufe
 runlog-no-other-attention = Keine weiteren auffälligen Läufe
+# Statt beider, wo die Filter welche ausblenden.
+runlog-attention-hidden = Die Filter blenden { $count ->
+        [one] { $count } auffälligen Lauf
+       *[other] { $count } auffällige Läufe
+    } aus
 runlog-search-missed = Suche { $search } hat ihre Toleranz nicht erreicht
 runlog-search-attention = Suche { $search } ist auffällig
 runlog-run-missed = Lauf { $run } hat seine Toleranz verfehlt

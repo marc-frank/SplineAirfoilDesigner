@@ -280,6 +280,11 @@ runlog-new-runs-right-some-in = { $count ->
 
 runlog-no-attention = No run needs attention
 runlog-no-other-attention = No other runs need attention
+# In place of both where the filters hide some that do.
+runlog-attention-hidden = The filters hide { $count ->
+        [one] { $count } run that needs attention
+       *[other] { $count } runs that need attention
+    }
 runlog-search-missed = Search { $search } did not reach its tolerance
 runlog-search-attention = Search { $search } needs attention
 runlog-run-missed = Run { $run } missed its tolerance
