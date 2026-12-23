@@ -374,10 +374,7 @@ runlog-count-kind-failed = { $count ->
         [one] { $count } ist fehlgeschlagen
        *[other] { $count } sind fehlgeschlagen
     }
-runlog-count-tip-selected = { $count ->
-        [one] { $count } Zeile ist ausgewählt.
-       *[other] { $count } Zeilen sind ausgewählt.
-    }
+runlog-count-tip-selected = { $count } Zeilen sind ausgewählt.
 runlog-delete = Löschen
 runlog-log-view = Ansicht des Laufprotokolls
 runlog-filter-hint = Läufe filtern: Wörter oder ein Vergleich wie >1e-5 (RMS-Abweichung)

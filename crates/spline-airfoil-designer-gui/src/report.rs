@@ -1383,7 +1383,7 @@ impl App {
                 let args = [
                     ("count", n.into()),
                     ("fitted", how.into()),
-                    ("continuity", junctions_text(&fitted, ", ").into()),
+                    ("continuity", crate::sidebar::continuity_words(&fitted).into()),
                     ("jumped", cautioned.len().into()),
                 ];
                 let summary = tf(id, &args);

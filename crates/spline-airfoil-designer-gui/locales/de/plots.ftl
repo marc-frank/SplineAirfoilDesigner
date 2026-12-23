@@ -189,11 +189,7 @@ plots-search-stopped-after-fits =
        *[other] Die Suche endete nach { $count } Anpassungen.
     }
 plots-search-stopped-after = Die Suche endete nach { $fits }.
-plots-search-reason-section-limit =
-    { $count ->
-        [one] Mehr als { $count } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu.
-       *[other] Mehr als { $count } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
-    }
+plots-search-reason-section-limit = Mehr als { $count } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
 plots-search-reason-limit = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $limit }).
 
 # Hinweise zum angezeigten Lauf und ihre Aktionen.

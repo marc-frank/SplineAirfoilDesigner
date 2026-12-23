@@ -333,8 +333,19 @@ plots-fact-curvature-extrema = Curvature extrema
 plots-fact-inflections = Inflections
 plots-fact-max-curvature = Max curvature
 plots-fact-roughness = Roughness ∫(dκ/ds)² ds
-plots-fairness-summary = { $extrema } extrema, { $inflections } inflections
-plots-fairness-summary-uncounted = { $extrema } extrema, not counted inflections
+plots-fairness-summary =
+    { $extrema ->
+        [one] { $extrema } extremum
+       *[other] { $extrema } extrema
+    }, { $inflections ->
+        [one] { $inflections } inflection
+       *[other] { $inflections } inflections
+    }
+plots-fairness-summary-uncounted =
+    { $extrema ->
+        [one] { $extrema } extremum
+       *[other] { $extrema } extrema
+    }, inflections not counted
 
 # A junction's block; $place is "at the nose", "at x 0.300, upper side"
 # (plots-place-at) or its number.
@@ -422,12 +433,18 @@ plots-shape-summary = { $thickness }% thick at { $x }%, { $camber }% camber
 plots-fact-fits = Fits
 plots-fact-converged = Converged
 plots-solver-lead =
-    { $evaluations } evaluations, { $converged ->
+    { $evaluations ->
+        [one] { $evaluations } evaluation
+       *[other] { $evaluations } evaluations
+    }, { $converged ->
         [yes] converged
        *[no] not converged
     }
 plots-solver-lead-optimizer =
-    { $optimizer }, { $evaluations } evaluations, { $converged ->
+    { $optimizer }, { $evaluations ->
+        [one] { $evaluations } evaluation
+       *[other] { $evaluations } evaluations
+    }, { $converged ->
         [yes] converged
        *[no] not converged
     }

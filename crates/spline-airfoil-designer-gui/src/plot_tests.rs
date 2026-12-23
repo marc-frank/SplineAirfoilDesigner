@@ -1202,3 +1202,17 @@ fn a_search_claims_no_more_than_it_tried() {
     finish(&mut h);
     assert_eq!(h.state_mut().report_what().unwrap(), "Tolerance search 2 ended on this fit, which keeps every point within 0.05.");
 }
+
+/// The Junctions head says a continuity all junctions have once. Review
+/// finding 596.
+#[test]
+fn the_junctions_head_says_a_shared_continuity_once() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().settings.sections.value.set(4);
+    fit(&mut h, 8);
+    let heads = painted_text_shapes(&h).map(|t| t.galley.text().to_string()).filter(|t| t.contains("junctions, fitted ")).collect::<Vec<_>>();
+    assert!(!heads.is_empty() && heads.iter().all(|t| t.starts_with("3 junctions, fitted C3") && !t.contains("C3, C3")), "{heads:?}");
+}
