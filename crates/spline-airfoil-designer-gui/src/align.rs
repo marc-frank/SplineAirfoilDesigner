@@ -192,7 +192,7 @@ impl App {
         if !done.changed() {
             return Some(done);
         }
-        self.projects.changed();
+        self.projects.runs_changed();
         match (self.shown().cloned(), self.projects.current) {
             (Some(run), _) => {
                 if done.changed_runs.binary_search(&run.number).is_ok() {
@@ -204,8 +204,7 @@ impl App {
             }
             _ => {}
         }
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
         Some(done)
     }
 
@@ -216,7 +215,7 @@ impl App {
         let Some(file) = self.projects.file.as_mut() else { return };
         let original: BTreeSet<AirfoilKey> = keys.iter().copied().filter(|&k| file.airfoil(k).is_some_and(|a| a.align.is_none())).collect();
         if file.align(&original, &BTreeSet::new(), Some(AlignTo::Data)).changed() {
-            self.projects.changed();
+            self.projects.runs_changed();
         }
     }
 

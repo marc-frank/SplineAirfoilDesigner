@@ -863,11 +863,9 @@ impl App {
         if self.projects.of_current(airfoil) {
             self.toggle_airfoil(airfoil, true);
         }
-        self.projects.changed();
-        self.retain_selection();
+        self.projects.runs_changed();
         if replot {
-            self.explorer.forget_points();
-            self.refresh_comparison();
+            self.runs_redrawn();
         }
         Ok(ended_on.map(Kept::Stored))
     }
@@ -884,16 +882,14 @@ impl App {
             Err(_) if stopped => {
                 self.set_status(i18n::tf("fitting-cancelled-before-step", &[("name", job.name.as_str().into())]));
                 self.show_before();
-                self.explorer.forget_points();
-                self.refresh_comparison();
+                self.runs_redrawn();
             }
             Err(e) => {
                 eprintln!("The fit failed: {e}");
                 self.fail(i18n::tf("fitting-fit-failed", &[("reason", clause(&e.to_string()).into())]));
                 self.show(Show::Failed(e.to_string(), log.history().collect()));
                 // The runs plot may show the search's refits.
-                self.explorer.forget_points();
-                self.refresh_comparison();
+                self.runs_redrawn();
             }
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
@@ -908,8 +904,7 @@ impl App {
                 };
                 if !matches!(added, Ok(Some(Kept::Stored(_)))) {
                     // Not added, so not replotted: the runs plot may show the search's refits.
-                    self.explorer.forget_points();
-                    self.refresh_comparison();
+                    self.runs_redrawn();
                 }
                 match added.as_ref().ok().copied().flatten() {
                     Some(kept) => self.show_kept(Some(kept.run())),
@@ -1635,8 +1630,7 @@ impl App {
                 // comes (its range following unless the user moved it); else
                 // the runs are plotted once, at the end.
                 if self.explorer.chart {
-                    self.explorer.forget_points();
-                    self.refresh_comparison();
+                    self.runs_redrawn();
                 }
             }
         }
@@ -1680,8 +1674,7 @@ impl App {
             }
         }
         // The runs it added show in the runs plot.
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
         match self.airfoil() {
             // Its best new run, else the run a cancel left of it, else what
             // was shown before.

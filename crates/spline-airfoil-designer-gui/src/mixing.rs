@@ -1447,9 +1447,8 @@ impl App {
     /// kept to what the project holds, and the last of the airfoil on
     /// screen shown again (its outline may be new).
     fn mix_runs_put(&mut self, places: &[(AirfoilKey, u32)]) {
-        self.projects.changed();
+        self.projects.runs_changed();
         places.iter().for_each(|&(_, number)| self.explorer.follow.added(number));
-        self.retain_selection();
         let shown = places.iter().rev().find(|&&(key, _)| self.projects.of_current(key));
         if let Some(run) = shown.and_then(|&(_, number)| self.projects.run(number)).cloned() {
             if !self.fitting() {
@@ -1459,8 +1458,7 @@ impl App {
                 self.show_later(Some(&run));
             }
         }
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
     }
 
     /// The run Runs > Adjust mix opens, an item of Fitting: the selected

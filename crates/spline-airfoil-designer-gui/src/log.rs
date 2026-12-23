@@ -982,8 +982,7 @@ impl App {
         let key = TableKey::of(self);
         // Another language: the runs plot's axes and tooltips are said anew.
         if self.explorer.table.as_ref().is_some_and(|t| t.key.locale != key.locale) {
-            self.explorer.forget_points();
-            self.refresh_comparison();
+            self.runs_redrawn();
         }
         let _s = crate::perf::span("table.rebuild");
         let build_span = crate::perf::span("table.build_rows");

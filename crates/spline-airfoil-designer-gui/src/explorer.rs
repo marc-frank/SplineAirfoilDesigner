@@ -210,6 +210,22 @@ impl Projects {
         self.touch();
     }
 
+    /// [`Self::changed`] of runs or searches added, replaced, deleted,
+    /// restored or aligned: keeps the selection to the rows the project
+    /// still has, too. What plots them is made again apart
+    /// ([`App::runs_redrawn`]).
+    pub fn runs_changed(&mut self) {
+        self.changed();
+        let file = &self.file;
+        self.selected.retain(|row| {
+            file.as_ref().is_some_and(|f| match *row {
+                Row::Run(n) => f.run(n).is_some(),
+                Row::Search(n) => f.search(n).is_some(),
+                Row::Airfoil(key) => f.airfoil(key).is_some(),
+            })
+        });
+    }
+
     pub fn airfoils(&self) -> &[Arc<ProjectAirfoil>] {
         self.file.as_ref().map_or(&[], |f| &f.airfoils)
     }
@@ -1186,29 +1202,11 @@ impl App {
         if self.projects.of_current(airfoil) {
             self.toggle_airfoil(airfoil, true);
         }
-        self.projects.changed();
-        self.retain_selection();
+        self.projects.runs_changed();
         if replot {
-            self.explorer.forget_points();
-            self.refresh_comparison();
+            self.runs_redrawn();
         }
         Ok(Some(Kept::Stored(number)))
-    }
-
-    /// Keeps the selection to the runs and searches the project has.
-    pub(crate) fn retain_selection(&mut self) {
-        if self.projects.selected.is_empty() {
-            return;
-        }
-        let file = &self.projects.file;
-        let holds = |row: &Row| {
-            file.as_ref().is_some_and(|f| match *row {
-                Row::Run(n) => f.run(n).is_some(),
-                Row::Search(n) => f.search(n).is_some(),
-                Row::Airfoil(key) => f.airfoil(key).is_some(),
-            })
-        };
-        self.projects.selected.retain(holds);
     }
 
     /// Sets the sidebar to a run's settings, as they were set (one undo
@@ -1418,8 +1416,7 @@ impl App {
             airfoils.get(at).or(airfoils.last()).map(|x| x.key)
         });
         let gone = self.shown_run().is_some_and(|r| self.projects.run(r).is_none());
-        self.projects.changed();
-        self.retain_selection();
+        self.projects.runs_changed();
         match (next, self.projects.current) {
             // (A running fit keeps the screen.)
             _ if self.fitting() => self.show_later(None),
@@ -1432,8 +1429,7 @@ impl App {
             }
             (None, _) => {}
         }
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
     }
 
     /// Gives the stored mixes among the airfoils `keys`, just restored, a
@@ -1493,7 +1489,7 @@ impl App {
             }
         }
         let named = self.name_restored_mixes(&airfoils);
-        self.projects.changed();
+        self.projects.runs_changed();
         // The folders that hold what came back open, so that the log lists
         // it; a row the filters hide leaves the selection (19.17.3).
         let rows: Vec<Row> = self.projects.selected.iter().copied().collect();
@@ -1501,8 +1497,7 @@ impl App {
             self.open_to(row);
         }
         self.drop_unlisted();
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.runs_redrawn();
         match airfoils.first() {
             // A removed airfoil is back on screen.
             Some(&key) => self.switch_airfoil(key),
@@ -1533,6 +1528,14 @@ impl App {
                 self.mark_selection();
             }
         }
+    }
+
+    /// Plots the runs anew: after a change of them
+    /// ([`Projects::runs_changed`]; a batch of fits does it once for
+    /// several), or of how the plot says them.
+    pub(crate) fn runs_redrawn(&mut self) {
+        self.explorer.forget_points();
+        self.refresh_comparison();
     }
 
     /// Redraws the comparison plot from the visible runs.
