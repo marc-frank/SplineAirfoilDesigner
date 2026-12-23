@@ -61,7 +61,7 @@ menu-reset-column-order = Spalten&reihenfolge zurücksetzen
 
 menu-fit-report = &Anpassungsbericht
 menu-sidebar = &Seitenleiste
-menu-explorer = Projekt-&Explorer
+menu-log = &Laufprotokoll
 menu-trace = &Verlauf
 menu-report-column = &Berichtsspalte
 menu-trace-deviation = &Abweichung
@@ -242,10 +242,11 @@ report-log-x-tip = Logarithmische waagerechte Achse, lineare senkrechte Achse
 report-log-y-tip = Lineare waagerechte Achse, logarithmische senkrechte Achse
 report-log-both-tip = Logarithmische Skala auf beiden Achsen
 
-## Projekt-Explorer / Laufprotokoll
+## Laufprotokoll
 
 log-clear-filters-tip = Filtertext leeren, Filterbegriffe und Spaltenfilter entfernen
-log-hide = Projekt-Explorer ausblenden (Strg+Umschalt+E)
+log-hide = Laufprotokoll ausblenden (Strg+Umschalt+E)
+log-show = Laufprotokoll einblenden (Strg+Umschalt+E)
 log-copy-runs-tip = Ausgewählte Läufe mit Spaltenköpfen als tabulatorgetrennten Text kopieren (Strg+C)
 log-delete-runs-tip = Ausgewählte Läufe löschen (Entf). Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 log-view-rows-tip = Tabelle mit einer Zeile je Lauf (R; mit P zur Spaltenansicht transponieren)
@@ -309,7 +310,7 @@ keys-undo = Einstellungsänderung rückgängig machen
 keys-redo = Einstellungsänderung wiederholen
 keys-fit-report = Anpassungsbericht öffnen
 keys-toggle-sidebar = Seitenleiste ein- oder ausblenden
-keys-toggle-explorer = Projekt-Explorer ein- oder ausblenden
+keys-toggle-log = Laufprotokoll ein- oder ausblenden, in der Mischung die Mischungen
 keys-mode-fitting = Ansicht „Anpassung“ zeigen
 keys-mode-mixing = Ansicht „Mischung“ zeigen
 keys-focus-plots = Tastaturfokus auf das Profil, danach auf den Verlauf setzen

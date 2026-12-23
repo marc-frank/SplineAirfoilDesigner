@@ -116,7 +116,7 @@ fn a_menu_item_says_whether_it_is_checked() {
         key(&mut h, egui::Key::V, egui::Modifiers::ALT);
         h.run_steps(3);
         let state = |label: &str| h.get_by_role_and_label(Role::Button, label).accesskit_node().toggled();
-        assert_eq!(state("Project explorer"), Some(if shown { Toggled::True } else { Toggled::False }));
+        assert_eq!(state("Run log"), Some(if shown { Toggled::True } else { Toggled::False }));
         assert_eq!((state("Fitting"), state("Mixing")), (Some(Toggled::True), Some(Toggled::False)));
         key(&mut h, egui::Key::Escape, NONE);
         h.run_steps(2);

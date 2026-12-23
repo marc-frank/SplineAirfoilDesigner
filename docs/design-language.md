@@ -1132,7 +1132,7 @@ action, measured and drawn by `Menu::show`.
   and Chart (R, P, C; P pivots between Rows and Columns), Only
   differences (the Columns view's), Shown columns (the column heads' menu
   has it too); what acts on the table shows it where it is hidden; View: Fit report, Sidebar,
-  Project explorer, Trace, Report column; Help: Keyboard
+  Run log (in Mixing Mixes), Trace, Report column; Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
   desktop), About
 
@@ -1166,7 +1166,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   what each part counts; [Rows | Columns | Chart], kept, each segment its
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
   Load settings, Delete and Copy; and, 8 apart at the right end, the
-  chevron that hides the log ("Hide the project explorer
+  chevron that hides the log ("Hide the run log
   (Ctrl+Shift+E)", kept from before: the design's section 13 does not
   take it away). Tooltips say what the icon does with its key, the detail
   on a second line ("Delete the selected runs (Delete)", then "Edit >
@@ -1174,7 +1174,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   keeps `FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts and
   goes, and only then do the first tokens fold into one "3 more" token
-  (listing them on hover). View > Project explorer, Ctrl+Shift+E and the
+  (listing them on hover). View > Run log, Ctrl+Shift+E and the
   status line's chevron hide and show it too.
 - **Tokens** (`widgets::token`): 26 tall on `raised`, their text and an ×
   (named "Remove ..."). Not first, then each column filter in the
@@ -1751,7 +1751,7 @@ and a touchpad is treated as a wheel. Pinching zooms directly
 about the fingers. On Windows, vertical scrolling and zooming follow the
 system's lines per notch and horizontal scrolling follows its characters
 per notch, permanently whether the window has focus or not. Both keep
-fractional steps, as in Chrome. The Project Explorer scrolls over pinned
+fractional steps, as in Chrome. The run log scrolls over pinned
 names and headers as well as over cells. A horizontal wheel pans the
 profile, standalone charts and the zoomed trace. Charts inside a scrolling
 page leave horizontal movement to the page.

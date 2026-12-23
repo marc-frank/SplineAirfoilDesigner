@@ -2555,7 +2555,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
         tip: i18n::s("dialogs-show-in-preview-tip"),
     });
     // Ctrl+C copies the row shown in the preview, tab separated as the
-    // rows of the explorer's tables.
+    // rows of the run log's tables.
     if let Some(row) = report.selected.and_then(|i| rows.get(i)) {
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             ui.ctx().copy_text(tab_row(row));

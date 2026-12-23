@@ -38,7 +38,7 @@ pub const GROUPS: [Group; 13] = [
             ("keys-redo", "Ctrl+Y or Ctrl+Shift+Z"),
             ("keys-fit-report", "Ctrl+R"),
             ("keys-toggle-sidebar", "Ctrl+B"),
-            ("keys-toggle-explorer", "Ctrl+Shift+E"),
+            ("keys-toggle-log", "Ctrl+Shift+E"),
             ("keys-mode-fitting", "Ctrl+1"),
             ("keys-mode-mixing", "Ctrl+2"),
             ("keys-focus-plots", "F6"),
@@ -334,10 +334,10 @@ mod tests {
     fn the_filter_matches_actions_and_keys() {
         let found = matching("ctrl+shift+e");
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].1, vec![(i18n::s("keys-toggle-explorer"), "Ctrl+Shift+E")]);
+        assert_eq!(found[0].1, vec![(i18n::s("keys-toggle-log"), "Ctrl+Shift+E")]);
         assert!(matching("cancel").iter().any(|(g, _)| *g == "Fitting"));
         // Every word, wherever it stands, as in the searched lists.
-        assert_eq!(matching("explorer ctrl+shift+e"), matching("ctrl+shift+e"));
+        assert_eq!(matching("log ctrl+shift+e"), matching("ctrl+shift+e"));
         assert!(matching("no such key").is_empty());
         assert_eq!(matching("").len(), GROUPS.len());
     }

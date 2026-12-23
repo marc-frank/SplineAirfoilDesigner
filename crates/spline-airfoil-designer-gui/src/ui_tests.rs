@@ -215,7 +215,7 @@ fn reference_session() {
     }
     shot(&mut h, "5_sweep");
 
-    // A run selected in the explorer: the state line compares with it.
+    // A run selected in the run log: the state line compares with it.
     let first = h.state().projects.runs()[0].number;
     h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
@@ -1329,7 +1329,7 @@ fn the_logs_top_row_keeps_its_parts_apart_when_narrow() {
         let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
         assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
         let views: &[&str] = if segmented { &["Rows", "Columns", "Chart"] } else { &["Log view"] };
-        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy", "Hide the project explorer"]
+        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy", "Hide the run log"]
             .iter()
             .chain(views)
             .map(|name| in_top(&h, name).unwrap_or_else(|| panic!("{width}: {name}")))
@@ -2091,7 +2091,7 @@ fn stepping_through_the_runs_does_not_move_the_table_sideways() {
     assert!(along > 0.0, "the runs further on came into view");
 }
 
-/// Values are copied out of the explorer's tables: a click selects a cell
+/// Values are copied out of the run log's tables: a click selects a cell
 /// of a table of points and a Shift-click a block of them, Ctrl+A all, and
 /// Ctrl+C puts what is selected on the clipboard, tab separated. In the run
 /// table Ctrl+C copies the selected runs under the heads of their columns.
@@ -3617,7 +3617,7 @@ fn the_thumb_wheel_scrolls_across_pinned_names_headers_and_cells() {
         h.state_mut().explorer.grid.columns_view = columns;
         h.run_steps(3);
         let table = h.state().explorer.grid.table_rect;
-        // The explorer tracks the runs first, whether they are rows or columns.
+        // The run log tracks the runs first, whether they are rows or columns.
         let offsets = |app: &App| {
             let e = &app.explorer;
             if columns { (e.grid.scrolled, e.grid.scrolled_across) } else { (e.grid.scrolled_across, e.grid.scrolled) }
@@ -4977,7 +4977,7 @@ fn the_wheel_steps_a_number_field() {
     assert_eq!(h.state().settings.tolerance, 1e-4, "the fractions complete one step");
 }
 
-/// The sidebar hides to a rail and comes back, as the explorer does.
+/// The sidebar hides to a rail and comes back, as the run log does.
 #[test]
 fn the_sidebar_hides_to_a_rail() {
     let mut h = harness();
@@ -11291,10 +11291,10 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     double_click_at(&mut h, x, y);
     h.run_steps(3);
     // Hidden and shown again.
-    h.get_by_label("Hide the project explorer").click();
+    h.get_by_label("Hide the run log").click();
     h.run_steps(2);
     assert!(h.state().regions.log.is_none() && h.state().regions.sheet.height() == h.state().regions.body.height());
-    h.get_by_label("Show the project explorer").click();
+    h.get_by_label("Show the run log").click();
     h.run_steps(2);
     assert_eq!(h.state().regions.log.unwrap().height(), log);
 }
@@ -15571,11 +15571,11 @@ fn f1_lists_the_keys() {
     h.run_steps(3);
     assert!(h.state().shortcuts.is_some());
     let report_row = format!("{}: Ctrl+R", crate::i18n::s("keys-fit-report"));
-    let explorer_row = format!("{}: Ctrl+Shift+E", crate::i18n::s("keys-toggle-explorer"));
+    let log_row = format!("{}: Ctrl+Shift+E", crate::i18n::s("keys-toggle-log"));
     assert!(h.query_by_label(&report_row).is_some());
-    h.input_mut().events.push(egui::Event::Text("explorer".into()));
+    h.input_mut().events.push(egui::Event::Text("run log".into()));
     h.run_steps(3);
-    assert!(h.query_by_label(&explorer_row).is_some());
+    assert!(h.query_by_label(&log_row).is_some());
     assert!(h.query_by_label(&report_row).is_none(), "the filter leaves it out");
     // The window behind takes its keys.
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);

@@ -9,7 +9,6 @@
 # Was eine kopierte Meldung ist, in einer eigenen Zelle.
 fitting-msg-problem = Problem
 fitting-msg-error = Fehler
-fitting-msg-show-explorer = Projekt-Explorer einblenden (Strg+Umschalt+E)
 # Das Symbol des Meldungsprotokolls, für Bildschirmleser.
 fitting-msg-messages = Meldungen
 fitting-msg-errors-only = Nur Fehler

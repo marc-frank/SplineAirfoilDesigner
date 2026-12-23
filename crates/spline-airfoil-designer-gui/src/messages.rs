@@ -191,7 +191,7 @@ impl App {
                 icon = Some(self.message_log_icon(ui, p));
                 // The log hidden (in Mixing the list of the mixes),
                 // the way back is here.
-                let show = if self.mode == crate::mixing::Mode::Mixing { "mixing-show-table" } else { "fitting-msg-show-explorer" };
+                let show = if self.mode == crate::mixing::Mode::Mixing { "mixing-show-table" } else { "log-show" };
                 if !self.explorer_visible && widgets::flat_icon_button(ui, p, Glyph::ChevronUp, crate::i18n::s(show)).clicked() {
                     show_log = true;
                 }

@@ -1,6 +1,6 @@
 //! Settings kept between sessions: recent files, dialog choices, theme,
 //! motion, the panels, the plot display choices, the sidebar's fit settings
-//! (sweeps start off) and the explorer's column order.
+//! (sweeps start off) and the run log's column order.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

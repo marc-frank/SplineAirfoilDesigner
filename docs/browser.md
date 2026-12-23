@@ -27,7 +27,7 @@ In the browser:
   measured by the page itself, a few milliseconds of each frame, as it has
   no threads of its own.
 - The main wheel zooms the profile and trace. The thumb wheel pans
-  sideways or scrolls across the Project Explorer. Both keep fractional
+  sideways or scrolls across the run log. Both keep fractional
   movement. The app counts 100 browser pixels or three lines as one
   default step. On Windows, Chrome scales the distance using the system's
   vertical and horizontal wheel settings. The browser does not say whether
