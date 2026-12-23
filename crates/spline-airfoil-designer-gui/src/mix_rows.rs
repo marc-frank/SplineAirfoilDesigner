@@ -11,7 +11,7 @@ use crate::align::Scope;
 use crate::app::{Act, App};
 use crate::i18n;
 use crate::menu::{self, Menu};
-use crate::mix::{group_words, Mix, Shape};
+use crate::mix::{group_words, Shape};
 use crate::mixing::Smooth;
 use crate::report::{Notice, NoticeAction};
 use crate::sidebar::place;
@@ -218,10 +218,8 @@ impl App {
                     .inner
                 })
                 .inner;
-            match action {
-                Some(NoticeAction::RemoveUnfitted) => self.change_mix(Mix::remove_unfitted),
-                Some(NoticeAction::MixSmoothFits) => self.mix_smooth_fits(),
-                _ => {}
+            if let Some(action) = action {
+                self.notice_action(action);
             }
         }
     }
