@@ -1233,7 +1233,7 @@ impl App {
             }
             _ => match tolerance {
                 Some((tol, metric)) => Some(tf(
-                    "plots-what-tolerance-fit",
+                    if report.meets(tol, metric) { "plots-what-tolerance-fit" } else { "plots-what-tolerance-fit-missed" },
                     &[("counts", counts.as_str().into()), ("metric", within(metric).into()), ("tolerance", short(tol).into())],
                 )),
                 None => Some(tf("plots-what-fixed-count-fit", &[("counts", counts.as_str().into())])),
