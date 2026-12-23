@@ -129,15 +129,14 @@ impl RawResult {
     /// The report of this fit and of each of its earlier fits, in that
     /// order, measured on the sections of `airfoil` it was fitted to, with
     /// the tolerance of `options` (a search's fits against the search's),
-    /// as every fit is measured when it is made.
+    /// as every fit is measured when it is made: a search's many on several
+    /// threads ([`crate::batch::on_threads`]), as one takes some tens of
+    /// milliseconds and nothing is left to cancel meanwhile.
     pub fn reports(&self, options: &crate::models::OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<crate::analysis::Report>> {
-        std::iter::once(self)
-            .chain(&self.earlier)
-            .map(|r| {
-                let fit = r.fit_result(0.0)?;
-                Ok(crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric))
-            })
-            .collect()
+        let fits = std::iter::once(self).chain(&self.earlier).map(|r| r.fit_result(0.0)).collect::<Result<Vec<_>>>()?;
+        Ok(crate::batch::on_threads(&fits, 1, |fit| {
+            crate::analysis::fit_report_for(&airfoil.sections, fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric)
+        }))
     }
 }
 
