@@ -7,18 +7,22 @@ use std::cell::Cell;
 
 use bspline_varpro::airfoil::{thickness_and_camber, Naca4};
 use bspline_varpro::diagnostics::project;
+use bspline_varpro::mixing::mix;
 use bspline_varpro::{clamped_knots, fit, BSpline, ChainOptions, FitOptions, Silent, Vec2};
 
-/// The system's allocator, counting the allocations of each thread.
+/// The system's allocator, counting the allocations of each thread and
+/// their bytes.
 struct Counting;
 
 thread_local! {
     static COUNT: Cell<usize> = const { Cell::new(0) };
+    static BYTES: Cell<usize> = const { Cell::new(0) };
 }
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let _ = COUNT.try_with(|c| c.set(c.get() + 1));
+        let _ = BYTES.try_with(|b| b.set(b.get() + layout.size()));
         System.alloc(layout)
     }
 
@@ -98,4 +102,24 @@ fn a_point_of_a_free_knot_fit_copies_no_knots() {
     };
     let (few, many) = (taken(41), taken(141));
     assert!(many - few < 200 * 11, "{} for 200 points more", many - few);
+}
+
+/// Mixing twice the airfoils takes twice the memory. (The knots of all of
+/// them were grouped again for each, which took four times.)
+#[test]
+fn a_mix_groups_its_knots_once() {
+    let bytes = |count: usize| {
+        let chains: Vec<Vec<BSpline>> = (0..count)
+            .map(|i| {
+                let points = (0..25).map(|j| Vec2::new(j as f64, (i * j) as f64)).collect();
+                vec![BSpline::uniform(5, points).unwrap()]
+            })
+            .collect();
+        let weights = vec![1.0 / count as f64; count];
+        let before = BYTES.get();
+        std::hint::black_box(mix(&chains, &weights).unwrap());
+        BYTES.get() - before
+    };
+    let (some, twice) = (bytes(50), bytes(100));
+    assert!(twice < 5 * some / 2, "{twice} bytes for 100, {some} for 50");
 }
