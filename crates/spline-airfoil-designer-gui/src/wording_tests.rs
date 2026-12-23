@@ -801,3 +801,25 @@ fn a_status_of_one_sentence_has_no_full_stop() {
     let status = &h.state().status;
     assert!(status.starts_with("Cancelled the sweep before a fit finished. Left out "), "{status}");
 }
+
+/// The font's license is shown with the lines of a paragraph joined, its
+/// headings and rules on lines of their own, and no word of it lost.
+/// Review finding 646.
+#[test]
+fn the_font_license_is_joined_within_its_paragraphs() {
+    let file = crate::dialogs::FONT_LICENCE;
+    let shown = crate::dialogs::font_licence();
+    assert!(file.split_whitespace().eq(shown.split_whitespace()), "every word in its order");
+    for line in [
+        "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+        "PREAMBLE",
+        "DISCLAIMER",
+        "\"Reserved Font Name\" refers to any names specified as such after the copyright statement(s).",
+    ] {
+        assert!(shown.lines().any(|l| l == line), "{line}: {shown}");
+    }
+    assert!(shown.lines().any(|l| l.starts_with("The goals of the Open Font License (OFL) are") && l.ends_with("in partnership with others.")), "{shown}");
+    // The paragraph in capitals after its heading, the file's last.
+    let last: Vec<&str> = shown.lines().skip_while(|l| *l != "DISCLAIMER").filter(|l| !l.is_empty()).collect();
+    assert_eq!(last.len(), 2, "{last:?}");
+}
