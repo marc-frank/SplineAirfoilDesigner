@@ -1213,9 +1213,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   take it away). Tooltips say what the icon does with its key, the detail
   after it ("Delete selected (Delete). Edit > Restore undoes this."). The filter
   keeps `FILTER_MIN` (240): as the row narrows the name goes first,
-  then the view becomes a dropdown, then the count drops its parts and
-  goes, and only then do the first tokens fold into one "3 more" token
-  (listing them on hover). View > Run log, Ctrl+Shift+E and the
+  then the view becomes a dropdown, then the count drops its parts, then
+  it goes, and the view has its segments back where they fit, else stays a
+  dropdown; only then do the first tokens fold into one "3 more" token
+  (listing them on hover: a label, not a button). View > Run log, Ctrl+Shift+E and the
   status line's chevron hide and show it too.
 - **Tokens** (`widgets::token`): 26 tall on `raised`, their text and an ×
   (named "Remove ..."). Not first, then each column filter in the

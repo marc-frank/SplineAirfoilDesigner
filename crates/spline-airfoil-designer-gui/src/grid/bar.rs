@@ -55,8 +55,9 @@ pub(crate) struct BarAsked {
 
 /// Draws the bar of the table `grid` gives of `app`, its icons drawn by
 /// `icons` from the right. As it narrows, the name gives way first, then
-/// the view's segments become a dropdown, then the count shortens and goes,
-/// and the tokens fold into one, so the filter keeps [`size::FILTER_MIN`].
+/// the view's segments become a dropdown, then the count shortens and goes
+/// (the segments back where they fit without it), and the tokens fold into
+/// one, so the filter keeps [`size::FILTER_MIN`].
 pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, ui: &mut Ui, p: &Palette, bar: Bar, icons: impl FnOnce(&mut A, &mut Ui)) -> BarAsked {
     let base = FontId::proportional(typeface::BASE);
     let name_font = crate::fonts::bold_id(typeface::BASE);
@@ -85,7 +86,7 @@ pub(crate) fn bar<A, R: RowKey>(app: &mut A, grid: fn(&mut A) -> &mut Grid<R>, u
     };
     let all_tokens: f32 = tokens.iter().map(|t| widgets::token_width(ui, t.text(), true) + size::CONTROL_GAP).sum();
     // The name, the view as segments, and how much of the count.
-    let ways = [(true, true, 2), (false, true, 2), (false, false, 2), (false, false, 1), (false, false, 0)];
+    let ways = [(true, true, 2), (false, true, 2), (false, false, 2), (false, false, 1), (false, true, 0), (false, false, 0)];
     let room = |(name, whole, count): (bool, bool, usize)| field_room(name, if whole { segments } else { dropdown }, [0.0, count_short, count_full][count]) - size::FILTER_MIN;
     let way = ways.into_iter().find(|&w| room(w) >= all_tokens).unwrap_or((false, false, 0));
     let (show_name, whole, count) = way;

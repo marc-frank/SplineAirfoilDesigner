@@ -7138,3 +7138,36 @@ fn a_refused_delete_or_update_of_a_mix_is_no_error() {
     h.state_mut().cancel_now();
     finish(&mut h);
 }
+
+/// The view choice is a dropdown only where that makes room for the count:
+/// in a window too narrow for the count even so, the segments stand as they
+/// do without a count. Review finding 355.
+#[test]
+fn the_view_choice_is_a_dropdown_only_where_the_count_shows() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    let mut dropdowns = 0;
+    for width in (880..1300).step_by(20) {
+        h.set_size(egui::vec2(width as f32, 420.0));
+        for airfoils in [0, 2] {
+            while h.state().mix.chosen.len() < airfoils {
+                let next = keys[h.state().mix.chosen.len()];
+                h.state_mut().choose_airfoil(next);
+            }
+            if airfoils == 0 {
+                h.state_mut().new_mix();
+            }
+            h.run_steps(4);
+            let log = h.state().regions.log.unwrap();
+            let top = egui::Rect::from_min_size(log.min, egui::vec2(log.width(), size::BAR_HEIGHT));
+            let segments = rects_of(&h, "Columns").iter().any(|r| top.contains(r.center()));
+            let counted = texts_in(&h, top).iter().any(|t| t.0.chars().next().is_some_and(|c| c.is_ascii_digit()));
+            if !segments {
+                dropdowns += 1;
+                assert!(counted, "{width}: a dropdown and no count, {:?}", texts_in(&h, top));
+            }
+        }
+    }
+    shot(&mut h, "mixes_bar");
+    assert!(dropdowns > 0, "a width where only a dropdown leaves the count its room");
+}
