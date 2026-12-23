@@ -7,7 +7,8 @@
 //! way to the command does ([`App::refused`]). Undo and Redo first settle
 //! what is pending in the mix, as reaching their item would, then decide,
 //! but for a number typed and not taken, which Undo takes back alone
-//! ([`App::undo_or_redo`]).
+//! ([`App::undo_or_redo`]). The saves and the exports wait while a weight
+//! field of the mix keeps a text it cannot read ([`Command::writes`]).
 
 use std::borrow::Cow;
 
@@ -193,13 +194,25 @@ impl Command {
         }
     }
 
+    /// Whether it writes files: the saves and the exports.
+    fn writes(self) -> bool {
+        match self {
+            Command::SaveProject | Command::SaveProjectAs | Command::SaveAirfoil | Command::SaveSpline | Command::SaveSplines | Command::ExportCad => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            Command::ExportRuns => true,
+            _ => false,
+        }
+    }
+
     /// Does what its item does, where it is available; else changes
-    /// nothing and says why on the status line ([`App::refused`]). Undo
+    /// nothing and says why on the status line ([`App::refused`]). What
+    /// writes files does nothing while a weight field keeps a text it
+    /// cannot read, which says why ([`App::holds_unreadable_weight`]). Undo
     /// and Redo go by [`App::undo_or_redo`], which settles what is pending
     /// in the mix first.
     pub(crate) fn run(self, app: &mut App, ctx: &egui::Context) {
         let step = matches!(self, Command::Undo | Command::Redo);
-        if !step && app.refused(self) {
+        if (!step && app.refused(self)) || (self.writes() && app.holds_unreadable_weight(ctx)) {
             return;
         }
         let mixing = app.mode == Mode::Mixing;

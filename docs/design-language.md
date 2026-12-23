@@ -1074,8 +1074,10 @@ action, measured and drawn by `Menu::show`.
   holds such a text, the fits do nothing (a field of the window's
   panels): Fit spline clicked, Fit all and Fit the selected airfoils
   chosen from the Fit menu or Fit spline's chevron, and a notice's Fit
-  again, which loads no settings then; nor does a dialog's default
-  button clicked (a field of the dialog).
+  again, which loads no settings then; nor do, for a weight field of
+  the mix column, Add to project, Update mix, Show in project and the
+  File menu's saves and exports; nor does a dialog's default button
+  clicked (a field of the dialog).
   Each command of the File and Edit menus (their submenus aside) and the
   Fit menu's Fit spline is one entry (`app::Command`), its item's text,
   key, reason and action written once: the menu draws the item from it,
