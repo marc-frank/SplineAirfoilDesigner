@@ -10,7 +10,7 @@ dialogs-close = Close
 
 ## The load window (one airfoil file)
 
-dialogs-read-title-mistakes = Mistakes in the airfoil file
+dialogs-read-title-mistakes = Mistakes in the airfoil
 dialogs-read-title-paste = Paste airfoil
 dialogs-read-title-open = Open airfoil
 dialogs-load-corrected = Load corrected

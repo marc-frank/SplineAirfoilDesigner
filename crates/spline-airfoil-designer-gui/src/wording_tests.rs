@@ -293,6 +293,20 @@ fn save_fitted_airfoil_names_its_run() {
     }
 }
 
+/// The load window of a pasted airfoil speaks of no file. Review finding
+/// 659.
+#[test]
+fn a_pasted_airfoil_with_mistakes_is_no_file() {
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().paste_text("t\n1 0\n0.75 0.03\n0.5 0.05\n0.25 0.055\n0.1 0.04\n0 0\n0 0\n0.1 -0.04\n0.25 -0.055\n0.5 -0.05\n0.75 -0.03\n1 0\n");
+    for (language, title) in [(Language::English, "Mistakes in the airfoil"), (Language::German, "Fehler im Profil")] {
+        h.state_mut().set_language(language);
+        h.run_steps(4);
+        assert!(h.query_by_label(title).is_some(), "{title}");
+    }
+}
+
 /// What does the same as a menu's item is named by the item's own text,
 /// its access key's mark left out, in both languages. Review finding 603.
 #[test]

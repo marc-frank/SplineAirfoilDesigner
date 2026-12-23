@@ -11,7 +11,7 @@ dialogs-close = Schließen
 
 ## Der Ladedialog (eine Profildatei)
 
-dialogs-read-title-mistakes = Fehler in der Profildatei
+dialogs-read-title-mistakes = Fehler im Profil
 dialogs-read-title-paste = Profil einfügen
 dialogs-read-title-open = Profil öffnen
 dialogs-load-corrected = Korrigiert laden
