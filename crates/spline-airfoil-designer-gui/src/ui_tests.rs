@@ -5912,6 +5912,63 @@ fn the_load_windows_tables_take_the_same_keys() {
     assert_eq!(bars(&h), before);
 }
 
+/// In a page too low for a dialog (the browser's) its body scrolls and its
+/// buttons stand under it, in the page; in a page with room nothing
+/// scrolls (review finding 341).
+#[test]
+fn a_low_page_scrolls_a_dialog_s_body_over_its_buttons() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(880.0, 420.0);
+    h.state_mut().paste_text(&naca_with_mistakes(3));
+    h.run_steps(6);
+    let page = h.ctx.content_rect().shrink(crate::theme::size::INSET);
+    let buttons = |h: &Harness<'static, App>| ["Load corrected", "Load as read", "Cancel"].map(|b| h.get_by_label(b).rect());
+    let shown = buttons(&h);
+    assert!(shown.iter().all(|r| page.contains_rect(*r)), "{shown:?} in {page:?}");
+    shot(&mut h, "low_mistakes");
+    let chord = |h: &Harness<'static, App>| h.get_by_label_contains("The chord is ").rect();
+    assert!(chord(&h).bottom() > shown[0].top(), "under the fold: {:?}", chord(&h));
+    // Beside the table and the preview, which scroll and zoom themselves.
+    let title = h.get_by_label_contains(" has 3 mistakes ").rect();
+    h.hover_at(title.center());
+    for _ in 0..8 {
+        h.input_mut().events.push(crate::test_support::wheel_event(egui::vec2(0.0, -3.0)));
+        h.run_steps(20);
+    }
+    assert!(chord(&h).bottom() <= shown[0].top(), "scrolled to: {:?}", chord(&h));
+    assert_eq!(buttons(&h), shown, "the buttons stay");
+    shot(&mut h, "low_mistakes_scrolled");
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+
+    for (width, height) in [(880.0, 420.0), (880.0, 260.0), (1500.0, 950.0)] {
+        let mut h = harness_of(width, height);
+        h.run_steps(2);
+        let page = h.ctx.content_rect();
+        let bars = |h: &Harness<'static, App>| h.query_all_by_role(egui::accesskit::Role::ScrollBar).count();
+        let before = bars(&h);
+        let naca = Dialog::naca(&h.state().store);
+        let cad = Dialog::cad(&h.state().store, 1.0);
+        for (dialog, last, scrolls) in [(Some(naca), "Cancel", false), (Some(cad), "Cancel", false), (Some(Dialog::About { licence: true }), "Close", true), (None, "Close", false)] {
+            match dialog {
+                Some(dialog) => h.state_mut().dialog = Some(dialog),
+                None => h.state_mut().open_preferences(),
+            }
+            h.run_steps(6);
+            let button = h.get_by_label(last).rect();
+            assert!(page.contains_rect(button), "{last} at {button:?} in {page:?}");
+            if height > 900.0 {
+                assert_eq!(bars(&h), before + usize::from(scrolls), "{last}: only a long text scrolls");
+            }
+            h.get_by_label(last).click();
+            h.run_steps(3);
+            assert!(h.state().dialog.is_none() && h.state().preferences.is_none());
+        }
+    }
+}
+
 /// A note in a dialog is as tall as its lines and stands 2 under its
 /// control, nearer to it than to the next one (review finding 342).
 #[test]
