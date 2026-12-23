@@ -1244,9 +1244,9 @@ pub struct ProfileFacts {
     /// The shown run is aligned to its curve: its chord line is the curve's,
     /// not the data's.
     pub on_curve_chord: bool,
-    /// A fit is running: its steps need nothing of the user, so no whisker
-    /// is a miss.
-    pub fitting: bool,
+    /// The curve is a step, of a running fit or the one a cancelled fit
+    /// stopped at: no result, so no whisker is a miss.
+    pub step: bool,
 }
 
 /// The data point farthest from the curve.
@@ -2094,7 +2094,7 @@ impl MainPlot {
             Some(self.deviation_scale)
         };
         if let (true, Some(feet), Some(factor)) = (self.deviation_shown(), &self.feet, deviation_scale) {
-            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length().filter(|_| !facts.fitting)) {
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length().filter(|_| !facts.step)) {
                 paint_deviation(c, p, &d);
                 #[cfg(test)]
                 { drawn.deviation = Some(d); }

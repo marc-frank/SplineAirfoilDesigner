@@ -891,3 +891,45 @@ fn compared_runs_stay_in_the_trace_with_the_curve_off() {
     h.run_steps(4);
     assert_eq!(drawn(&h), (4, true, 2));
 }
+
+/// The last step of a fit the user cancelled is judged by nothing, as a
+/// step of a running fit: with its tolerance missed, its stems are pencil
+/// inside the corridor's scale, its whiskers and its worst point are not
+/// in alert, and no line of the report is. Review finding 372.
+#[test]
+fn a_cancelled_step_is_not_judged_by_the_tolerance() {
+    let mut h = harness_of(1500.0, 1500.0);
+    fitted(&mut h, "2412", 8);
+    h.state_mut().main_plot.deviation_on = true;
+    let look = |h: &mut Harness<'static, App>, cancelled: bool| {
+        let app = h.state_mut();
+        let mut fit = app.fit().unwrap().clone();
+        fit.cancelled = cancelled;
+        fit.report.as_mut().unwrap().tolerance = Some(1e-5);
+        *app.fit_mut().unwrap() = fit.clone();
+        let run = std::sync::Arc::make_mut(app.projects.file.as_mut().unwrap().runs.last_mut().unwrap());
+        run.optimization_config.tolerance = Some(1e-5);
+        run.result = fit;
+        app.projects.touch();
+        app.show_current_fit();
+        app.refresh_comparison();
+        h.run_steps(4);
+    };
+    // The whiskers drawn as misses.
+    let whiskers = |app: &App| app.main_plot.drawn.deviation.as_ref().expect("whiskers").beyond.iter().map(Vec::len).sum::<usize>();
+    look(&mut h, false);
+    let app = h.state();
+    let edge = app.trace.drawn.corridor[0];
+    assert!(app.trace.drawn.beyond > 0 && whiskers(app) > 0 && app.main_plot.drawn.callout.is_some(), "a finished run that missed");
+    look(&mut h, true);
+    shot(&mut h, "cancelled_not_judged");
+    let app = h.state();
+    let drawn = &app.trace.drawn;
+    assert_eq!((drawn.beyond, whiskers(app)), (0, 0));
+    assert!(drawn.corridor[0] < edge - 1.0, "the corridor's scale, not the deviations': {:?}", drawn.corridor);
+    assert!(drawn.worst.is_some() && app.main_plot.drawn.worst.is_some(), "its worst point is named");
+    assert!(app.main_plot.drawn.callout.is_none(), "the callout waits for the pointer");
+    let alert = app.palette.alert;
+    let red: Vec<String> = crate::ui_tests::painted_text_colors(&h).into_iter().filter(|t| t.1 == alert).map(|t| t.0).collect();
+    assert!(red.is_empty(), "{red:?}");
+}

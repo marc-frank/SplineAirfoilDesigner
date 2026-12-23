@@ -985,7 +985,8 @@ impl App {
     /// junctions' chips, whose chord its chord line is, the worst point and
     /// the points selected in the Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
-        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), fitting: self.fitting(), ..Default::default() };
+        let step = self.fitting() || self.fit().is_some_and(|f| f.cancelled);
+        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), step, ..Default::default() };
         let zoomed = self.zoomed_to_worst();
         facts.on_curve_chord = !self.fitting() && self.shown().is_some_and(|run| run.aligned_to() == Some(spline_airfoil_designer::project::AlignTo::Curve));
         let points = self.main_plot.data().len();
@@ -1038,8 +1039,9 @@ impl App {
         // The worst point: always on a miss, else with the deviation; none
         // of a mix.
         if let Some(i) = report.worst_point.filter(|&i| i < points && !self.shows_mix()) {
-            // The profile's one tolerance (see `profile_tolerance`).
-            let beyond = tolerance.is_some_and(|t| report.max_deviation > t);
+            // The profile's one tolerance (see `profile_tolerance`), which
+            // judges no step a cancelled fit stopped at.
+            let beyond = !step && tolerance.is_some_and(|t| report.max_deviation > t);
             let md = number(report.max_deviation, ".2e");
             let callout = match tolerance {
                 Some(t) => {

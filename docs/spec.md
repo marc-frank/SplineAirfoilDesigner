@@ -1878,11 +1878,11 @@ Drawn with Deviation on, at least 2 data points and a curve.
 
 1. Foot points (12.5): every shown curve, live or finished, is searched once and cached until the curves change.
 2. The reference is the tolerance (without one, `max|signed distance|`); the tolerance, in chords, is drawn in the units of the points: times the airfoil's chord (12.3 [Rust]). Auto draws the reference at 14 screen points at any zoom; Fixed multiplies each distance in data units by the chosen scale. Every whisker uses that same scale, misses too.
-3. With `outward = +1` for counterclockwise data and `-1` otherwise, a whisker's tip is `foot + scale·|distance|·outward·normal`. It is a dot outside the curve (`outward·distance > 0`) and a ring inside; a miss is drawn in alert and thicker [Rust: once the fit has ended; the steps of a running fit are drawn in pencil].
+3. With `outward = +1` for counterclockwise data and `-1` otherwise, a whisker's tip is `foot + scale·|distance|·outward·normal`. It is a dot outside the curve (`outward·distance > 0`) and a ring inside; a miss is drawn in alert and thicker [Rust: once the fit has ended; the steps of a running fit, and the one a cancelled fit stopped at, are drawn in pencil].
 4. The envelope runs through the tips in data order and splits where the side changes, both pieces ending at the interpolated foot at zero distance.
 5. The tolerance line, only with a maximum-deviation tolerance, runs through the data points offset by `scale·tolerance` along the data polygon's outward normal.
 
-The tolerance comes from the settings before and during a fit and from the shown run thereafter. The trace has its own tolerance corridor. A missed worst point keeps its target and callout even with Deviation off.
+The tolerance comes from the settings before and during a fit and from the shown run thereafter. The trace has its own tolerance corridor. A missed worst point keeps its target and callout even with Deviation off. [Rust: the step a cancelled fit stopped at is judged by no tolerance: no stem or worst point of it is a miss.]
 
 Of a stored mix (13.7), whose points are points of its curve, the profile draws no deviation, tolerance line or worst point and a point's readout says none, whatever the toggle keeps for the fits; the legend strip leaves Deviation out, and the trace gives the Deviation channel's room to Curvature, so nothing around it moves (with only Deviation on in View > Trace the channel says `A mix was not fitted to points, so it has no deviation.`). Z says `A mix was not fitted to points, so it has no worst point`.
 
