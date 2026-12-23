@@ -1874,8 +1874,8 @@ impl Trace {
                 let at = name_centre(anchor, l, room, w);
                 let text = Rect::from_center_size(Pos2::new(at, names_y), EVec2::new(w, typeface::BASE_LINE));
                 let ink = zoomed && (*a..=*b).contains(&centre);
-                painter.text(text.center(), Align2::CENTER_CENTER, side_names[k], base.clone(), if ink { p.ink } else { p.pencil });
                 let r = ui.interact(hit, egui::Id::unique(("trace_side", k)), Sense::click());
+                painter.text(text.center(), Align2::CENTER_CENTER, side_names[k], base.clone(), if ink || r.hovered() { p.ink } else { p.pencil });
                 if r.has_focus() {
                     keys_line(&painter, p, text, hit);
                 }
@@ -1889,8 +1889,8 @@ impl Trace {
             }
         }
         if let Some(wr) = whole {
-            painter.text(Pos2::new(wr.right(), names_y), Align2::RIGHT_CENTER, whole_outline(), base, p.pencil);
             let r = ui.interact(wr, egui::Id::unique("trace_whole"), Sense::click());
+            painter.text(Pos2::new(wr.right(), names_y), Align2::RIGHT_CENTER, whole_outline(), base, if r.hovered() { p.ink } else { p.pencil });
             if r.has_focus() {
                 let text = Rect::from_center_size(Pos2::new(wr.center().x, names_y), EVec2::new(wr.width(), typeface::BASE_LINE));
                 keys_line(&painter, p, text, wr);

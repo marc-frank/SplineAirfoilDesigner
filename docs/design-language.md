@@ -416,7 +416,8 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   word (centred on the stretch's screen middle they read about 0.4 on the
   compressed axis and moved with the zoom and the crossings). The
   stretch in view is its click area: a click zooms to it, the one in view
-  in ink; "Whole outline" at the right end while zoomed. An outline that is
+  in ink, as is the one under the pointer; "Whole outline" at the right
+  end while zoomed, in ink under the pointer. An outline that is
   not two-sided keeps its ticks and drops the names.
 - **The probe** (`trace::Probe`, app state): one place along the outline
   that the profile, the trace and the Points table show together. It

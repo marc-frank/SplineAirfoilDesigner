@@ -965,3 +965,29 @@ fn one_rule_parts_the_trace_tab_from_the_title_row() {
         assert_eq!(rules.len(), 1, "{rules:?} about {}", title.bottom());
     }
 }
+
+/// A side's name on the trace's axis and "Whole outline" are in ink under
+/// the pointer, as the app's other tabs. Review finding 391.
+#[test]
+fn the_traces_side_names_answer_the_pointer() {
+    let mut h = harness_of(1500.0, 950.0);
+    fitted(&mut h, "2412", 8);
+    h.run_steps(3);
+    let p = h.state().palette.clone();
+    let colour = |h: &Harness<'static, App>, name: &str| crate::ui_tests::painted_text_colors(h).into_iter().find(|t| t.0 == name).unwrap_or_else(|| panic!("{name}")).1;
+    let names = h.state().trace.drawn.names.clone();
+    assert!(!names.is_empty());
+    for (at, name, _) in &names {
+        hover_at(&mut h, egui::pos2(5.0, 5.0));
+        assert_eq!(colour(&h, name), p.pencil, "{name}");
+        hover_at(&mut h, at.center());
+        assert_eq!(colour(&h, name), p.ink, "{name} under the pointer");
+    }
+    crate::ui_tests::click_at(&mut h, names[0].0.center().x, names[0].0.center().y);
+    h.run_steps(4);
+    let whole = h.state().trace.drawn.whole.expect("Whole outline while zoomed");
+    hover_at(&mut h, egui::pos2(5.0, 5.0));
+    assert_eq!(colour(&h, "Whole outline"), p.pencil);
+    hover_at(&mut h, whole.center());
+    assert_eq!(colour(&h, "Whole outline"), p.ink, "under the pointer");
+}
