@@ -2196,21 +2196,46 @@ impl App {
         })
     }
 
-    /// Locks or unlocks the weight of chosen airfoil `i`; refused, nothing
-    /// changed, where fewer than two weights would stay unlocked
-    /// ([`radar::set_locked`]).
+    /// The mix's own group: that of an entry's run, of a draft the group
+    /// mixed.
+    fn own_group(&self) -> Option<MixGroup> {
+        let run = self.mix.entry.and_then(|e| self.projects.run_arc(e.run));
+        run.map(|r| MixGroup::of(&r.result)).or_else(|| self.mix_group())
+    }
+
+    /// The locks of the airfoils mixed that the lock rule counts, in their
+    /// order: in the mix's own group those it shows; while another is
+    /// looked at those set, also where that group releases them all, as too
+    /// few would stay unlocked ([`weights_of`]).
+    pub(crate) fn locks_counted(&self) -> Vec<bool> {
+        let own = self.own_group() == self.mix_group();
+        self.mix_weights().into_iter().map(|(i, _, _, shown)| if own { shown } else { self.mix.chosen[i].locked }).collect()
+    }
+
+    /// Locks or unlocks the weight of chosen airfoil `i`. The weights the
+    /// mix has in its own group stay, whichever group is looked at: they are
+    /// set as that group settles them, so the lock holds there what it
+    /// shows, also where an airfoil left out has a share of the weights set.
+    /// Refused, nothing changed, where fewer than two weights would stay
+    /// unlocked ([`radar::set_locked`]).
     pub fn set_mix_locked(&mut self, i: usize, on: bool) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
+        let mut locks = self.locks_counted();
+        if !radar::set_locked(&mut locks, k, on) {
+            return false;
+        }
+        let (index, group) = (self.mix_index(), self.own_group());
+        let fitted = |c: &Chosen| index.zip(group).is_some_and(|(index, g)| index.fits_of(c.airfoil, g).next().is_some());
+        let own: Vec<usize> = (0..self.mix.chosen.len()).filter(|&k| fitted(&self.mix.chosen[k])).collect();
         self.mix_change(Changed::Lock(self.mix.chosen[i].airfoil, on), |app| {
-            let (w, mut l) = weights_of(&app.mix.chosen, &active);
-            let changed = radar::set_locked(&mut l, k, on);
-            if changed {
-                write_back(&mut app.mix.chosen, &active, &w, &l);
-                app.mix.changed = true;
-            }
-            changed
-        })
+            let chosen = &mut app.mix.chosen;
+            let (weights, _) = weights_of(chosen, &own);
+            own.into_iter().zip(weights).for_each(|(k, w)| chosen[k].weight = w);
+            active.into_iter().zip(locks).for_each(|(k, l)| chosen[k].locked = l);
+            app.mix.changed = true;
+        });
+        true
     }
 
     /// Mixes fit `run` of each chosen airfoil `i` of `fits`. The notice of a

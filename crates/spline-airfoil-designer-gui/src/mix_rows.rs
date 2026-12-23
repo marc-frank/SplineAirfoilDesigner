@@ -272,7 +272,7 @@ impl App {
     fn row_facts(&mut self) -> Vec<RowFacts> {
         let mut facts: Vec<RowFacts> = self.mix.chosen.iter().map(|c| RowFacts { weight: c.weight, locked: c.locked, ..Default::default() }).collect();
         let mixed = self.mix_weights();
-        let locked: Vec<bool> = mixed.iter().map(|m| m.3).collect();
+        let locked = self.locks_counted();
         for (k, &(i, fit, weight, lock)) in mixed.iter().enumerate() {
             facts[i] = RowFacts { fit: Some(fit), weight, locked: lock, may_lock: lock || crate::radar::may_lock(&locked, k), place: k, ..Default::default() };
         }

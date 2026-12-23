@@ -1164,6 +1164,164 @@ fn the_mix_area_s_buttons_act_after_the_weight_typed() {
     assert_eq!(app.fit().map(|f| &f.section_control_points), Some(&run.result.section_control_points), "the curve drawn is the run's as stored");
 }
 
+/// A lock taken or let go while another spline group is looked at leaves
+/// the weights as set: back in the mix's own group they are those of the
+/// run, which has the lock too, so Update mix is not offered (review
+/// finding 823). While looking, the lock is the sheet's too, and the
+/// weights shown add up to 1.
+#[test]
+fn a_lock_in_another_group_leaves_the_weights() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    let (number, key) = stored(&mut h);
+    let first = h.state().mix_group().unwrap();
+    // naca6409 added; it, 0012 and 4415 fitted with 3 sections.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().new_naca_airfoil("6409", 41, true);
+    h.run_steps(2);
+    let added = h.state().projects.airfoils().iter().map(|a| a.key).find(|k| !keys.contains(k) && *k != key).unwrap();
+    h.state_mut().settings.sections.value.set(3);
+    for k in [keys[1], keys[2], added] {
+        h.state_mut().switch_airfoil(k);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    assert!(h.state_mut().choose_airfoil(added));
+    let set = chosen_weights(&h);
+    let run = h.state().projects.run(number).unwrap().clone();
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    for on in [true, false] {
+        h.state_mut().set_mix_group(other);
+        h.run_steps(2);
+        let lock = rect_of(&h, "Lock the weight of naca0012").center();
+        click_at(&mut h, lock.x, lock.y);
+        h.run_steps(2);
+        assert_eq!(chosen_weights(&h), set, "the weights set stay");
+        assert!((mixed_sum(h.state()) - 1.0).abs() < 1e-12);
+        assert_eq!(h.state().mix_weights()[0].3, on, "naca0012 on the sheet");
+        h.state_mut().set_mix_group(first);
+        h.run_steps(2);
+        let mut sources = run.mix.clone().unwrap();
+        sources[1].locked = on;
+        assert_eq!(h.state().mix_sources(), sources, "the mix as it was, but for the lock");
+        assert_eq!(h.state().projects.run(number).unwrap().mix, Some(sources), "the run has the lock");
+        assert_eq!(stored(&mut h), (number, key));
+        assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_none());
+    }
+}
+
+/// The weights set need not add up to 1 in the mix's own group: Mix selected
+/// airfoils gives an airfoil without a fit of it a share, and an airfoil
+/// mixed can go from the project. A lock taken or let go, in that group or
+/// while another is looked at, leaves the weights the own group shows, so
+/// the mix stays its run (review finding 823). Locks that the own group
+/// releases hold back no lock there.
+#[test]
+fn a_lock_keeps_the_weights_of_the_own_group_with_an_airfoil_left_out() {
+    let (mut h, _) = three_airfoils();
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().new_naca_airfoil("6409", 41, true);
+    h.run_steps(2);
+    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
+    h.state_mut().mix_selected_airfoils();
+    let (number, key) = stored(&mut h);
+    let first = h.state().mix_group().unwrap();
+    let place = |h: &Harness<'static, App>, k: usize| h.state().mix.chosen.iter().position(|c| c.airfoil == keys[k]).unwrap();
+    let shown = |h: &Harness<'static, App>| h.state().mix_weights().iter().map(|m| m.2).collect::<Vec<_>>();
+    let thirds = shown(&h);
+    assert!(thirds.len() == 3 && thirds.iter().all(|w| (w - 1.0 / 3.0).abs() < 1e-12), "{thirds:?}");
+    // All but naca2412 fitted with 3 sections.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.sections.value.set(3);
+    for &k in &keys[1..4] {
+        h.state_mut().switch_airfoil(k);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    let start = weights(h.state());
+    for group in [other, first] {
+        for on in [true, false] {
+            h.state_mut().set_mix_group(group);
+            h.run_steps(2);
+            let i = place(&h, 1);
+            assert!(h.state_mut().set_mix_locked(i, on));
+            h.state_mut().set_mix_group(first);
+            assert_eq!(shown(&h), thirds, "{group:?}, {on}");
+            assert_eq!(stored(&mut h), (number, key));
+            assert_eq!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap().iter().filter(|s| s.locked).count(), usize::from(on));
+        }
+        // From the weights as they were set again.
+        while weights(h.state()) != start {
+            h.state_mut().mix_undo();
+        }
+    }
+    // naca2412 locked, then naca4415 where the own group is not looked at:
+    // the run keeps its one lock, and back there the sheet shows none.
+    let (i, j) = (place(&h, 0), place(&h, 2));
+    h.state_mut().set_mix_group(first);
+    assert!(h.state_mut().set_mix_locked(i, true));
+    h.state_mut().set_mix_group(other);
+    assert!(h.state_mut().set_mix_locked(j, true));
+    h.state_mut().set_mix_group(first);
+    h.run_steps(2);
+    assert!(h.state().mix_weights().iter().all(|m| !m.3));
+    let lock = rect_of(&h, "Lock the weight of naca2412").center();
+    click_at(&mut h, lock.x, lock.y);
+    assert_eq!(shown(&h), thirds);
+    assert_eq!(stored(&mut h), (number, key), "naca2412 locked again, as in the run");
+}
+
+/// The locks the user set count for the lock rule also where another group
+/// looked at leaves too few unlocked, so that all are released on the
+/// sheet: of three mixed there with two locked no other can be locked, and
+/// the locks set stay.
+#[test]
+fn locks_released_in_another_group_still_count() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().new_naca_airfoil("6409", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().settings.sections.value.set(3);
+    for &k in &keys {
+        h.state_mut().switch_airfoil(k);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let added = h.state().projects.airfoils().iter().find(|a| a.outline.display_name() == "naca6409").unwrap().key;
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let first = h.state().mix_group().unwrap();
+    assert!(h.state_mut().choose_airfoil(added));
+    assert!(h.state_mut().set_mix_locked(0, true) && h.state_mut().set_mix_locked(1, true));
+    let set = weights(h.state());
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    h.state_mut().set_mix_group(other);
+    h.run_steps(2);
+    let mixed = h.state().mix_weights();
+    assert!(mixed.len() == 3 && mixed.iter().all(|m| !m.3), "all released: {mixed:?}");
+    for name in ["naca2412", "naca0012", "naca4415"] {
+        let label = format!("Lock the weight of {name}");
+        let lock = h.get_by_label(&label);
+        assert!(lock.accesskit_node().is_disabled(), "{name}");
+    }
+    assert!((0..3).all(|i| !h.state_mut().set_mix_locked(i, true)));
+    assert_eq!(weights(h.state()), set, "as set");
+    h.state_mut().set_mix_group(first);
+    h.run_steps(2);
+    assert_eq!(h.state().mix_weights().iter().map(|m| (m.2, m.3)).collect::<Vec<_>>(), set);
+}
+
 /// The Logbook's rules hold in the Mixing view: every button and field 26
 /// tall, the mix column's controls equally wide, ending on the control
 /// column's edge, and the airfoils' rows in columns, ending on the slot's
