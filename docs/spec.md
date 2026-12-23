@@ -2323,7 +2323,7 @@ At the column's foot, above its bottom edge, a line says where the mix is. Where
 | Airfoil unparseable / empty | status `Failed to load: {e}` or `No coordinates found in the file`; error chime; nothing changes |
 | Clipboard without an airfoil | status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`; error chime |
 | [Rust] Clipboard that cannot be read or written | status `Could not read the clipboard: {why}`, `Could not copy: {why}` (of what a copy icon, a menu or Ctrl+C copies as a whole, a row, a run or a table: `App::copied`, which says `Copied ...` only where the clipboard took it; a text selected with the mouse is copied by the toolkit, which says neither); in the browser, reading not allowed, `The browser did not allow reading the clipboard. Press Ctrl+V to paste.`; error chime |
-| Invalid sidebar combination | prevented by 19.7; a remaining `ValueError` from `SplineConfig`/`OptimizationConfig` is shown as the status text and no fit starts |
+| Invalid sidebar combination | prevented by 19.7; a remaining `ValueError` from `SplineConfig`/`OptimizationConfig` is shown as the status text and no fit starts [Rust: and on the plan line above Fit spline in the same words, before it is pressed] |
 | Fit raises | traceback printed; status `Fitting error: {e}`; error chime; the previous fit is redrawn |
 | Solver did not converge | the fit is kept; status gains ` | Solver did not converge: {message}` |
 | Fit report fails during a fit | `Fit report failed: {e}` printed; the fit is kept without a report |

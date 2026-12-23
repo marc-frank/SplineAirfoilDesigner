@@ -23725,3 +23725,29 @@ fn the_state_line_and_a_fit_again_agree_on_the_same_run() {
         assert_eq!(h.state().projects.runs().len(), runs, "change {k}: {}", h.state().status);
     }
 }
+
+/// Where Fit spline refuses the settings, the plan line says why, as the
+/// status line then does, and promises no fits: a sweep of the control
+/// points, and of the sections down from 2 to 1, leaves degree 2 with C3.
+/// Review finding 868.
+#[test]
+fn the_plan_line_says_why_the_settings_are_refused() {
+    let (mut h, _) = naca_airfoils(&["2412"]);
+    sweep_counts(&mut h, 10, 11);
+    let sections = |s: &mut crate::settings::Settings| {
+        s.sections.value.set(2);
+        s.sections.toggle(true);
+        s.sections.end.set(1);
+    };
+    let changes: [fn(&mut crate::settings::Settings); 2] = [sections, |s| s.degree.value.set(2)];
+    for change in changes {
+        change(&mut h.state_mut().settings);
+        h.run_steps(3);
+    }
+    assert!(h.state().settings.spline_config().is_err(), "refused");
+    let plan = h.state().plan_line();
+    assert_eq!(plan, "C3 needs degree 3 or more. Raise the degree, or choose C2 or lower.");
+    h.state_mut().on_fit();
+    assert_eq!(h.state().status, plan);
+    assert!(!h.state().fitting() && h.state().projects.runs().is_empty());
+}

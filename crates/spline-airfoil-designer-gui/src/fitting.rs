@@ -429,7 +429,7 @@ fn settings_words_in(english: &str, local: &str) -> String {
 /// Why the settings of the column cannot be fitted ([`settings_words`]),
 /// `local` the error the settings gave in the active language: the
 /// library's words are read as it says them in English.
-fn settings_error_words(settings: &crate::settings::Settings, local: &str) -> String {
+pub(crate) fn settings_error_words(settings: &crate::settings::Settings, local: &str) -> String {
     let english = i18n::english(|| settings.spline_config().err().or_else(|| settings.optimization_config().err()));
     settings_words_in(english.as_ref().map_or(local, |e| e.0.as_str()), local)
 }

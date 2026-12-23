@@ -738,7 +738,8 @@ the window, at 342 and at 420 with every kind of row showing, and
   and the others as values, "23 fits: control points 8 to 30, degree 5,
   2 sections, G3.", and how many the sweep's rule leaves out; of more than
   10,000 combinations, that it has too many, and Fit spline is not
-  available), or while
+  available; of settings no fit can have, as C3 with degree 2, why, in the
+  words Fit spline refuses them in), or while
   running what the job does ("Tolerance search: fit 4; the last fitted
   2 × 23 control points with a max deviation of 1.20e-05.", "Fitting the
   5th of 23: degree 5, 12 control points. Lowest RMS deviation so far
