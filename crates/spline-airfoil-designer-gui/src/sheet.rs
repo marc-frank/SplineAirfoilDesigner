@@ -976,7 +976,7 @@ impl App {
     /// junctions' chips, whose chord its chord line is, the worst point and
     /// the points selected in the Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
-        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), ..Default::default() };
+        let mut facts = ProfileFacts { decimals: self.plotted_decimals().unwrap_or(4), fitting: self.fitting(), ..Default::default() };
         let zoomed = self.zoomed_to_worst();
         facts.on_curve_chord = !self.fitting() && self.shown().is_some_and(|run| run.aligned_to() == Some(spline_airfoil_designer::project::AlignTo::Curve));
         let points = self.main_plot.data().len();

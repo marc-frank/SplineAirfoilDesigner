@@ -707,3 +707,34 @@ fn a_low_chart_keeps_its_x_axis_in_its_box() {
     };
     axis_in_view(&h, &drawn, "the preview");
 }
+
+/// While a fit runs the profile draws every whisker in pencil, as the trace
+/// draws its stems, the tolerance line where it is; the run ended, its
+/// misses are in alert (review finding 361).
+#[test]
+fn the_profile_marks_no_miss_while_a_fit_runs() {
+    let mut h = harness();
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let app = h.state_mut();
+        app.main_plot.deviation_on = true;
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-5;
+    }
+    h.run_steps(2);
+    let beyond = |h: &Harness<'static, App>| h.state().main_plot.drawn.deviation.as_ref().map(|d| d.beyond.iter().map(Vec::len).sum::<usize>());
+    h.state_mut().on_fit();
+    assert!(crate::ui_tests::until_a_live_step(&mut h), "a step of the search");
+    assert!(h.state().main_plot.misses() > 0, "an early step misses");
+    assert_eq!(beyond(&h), Some(0), "none in alert");
+    assert!(!h.state().main_plot.tolerance_line.is_empty(), "the tolerance line stays");
+    shot(&mut h, "live_whiskers");
+    finish(&mut h);
+    h.run_steps(2);
+    // The run judged by a tolerance it misses.
+    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-9);
+    h.run_steps(3);
+    assert!(beyond(&h).unwrap() > 0, "misses of the ended run");
+}
