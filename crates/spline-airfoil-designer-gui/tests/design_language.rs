@@ -1,7 +1,8 @@
 //! The rules of the Logbook design language (docs/design-language.md) that
 //! the sources can be checked for. What only the running window shows is
 //! checked by the GUI tests: every control 26 tall and every button named
-//! (`every_control_is_control_height` in src/ui_tests.rs), the digits
+//! (`every_control_is_control_height`, and in the dialogs
+//! `every_dialog_in_its_states`, in src/ui_tests.rs), the digits
 //! tabular (`digits_are_tabular` in src/fonts.rs) and the settings grid
 //! measured in B612 (`the_settings_grid_follows_b612` in src/theme.rs).
 
@@ -115,33 +116,22 @@ fn body<'a>(code: &'a str, name: &str) -> &'a str {
     &rest[..end]
 }
 
-/// Colours come from the palette: no other module makes a colour.
+/// Colours come from the palette: no other module names, makes or changes
+/// one. `TRANSPARENT` is no colour, and `PLACEHOLDER` the one a text laid
+/// out for its size, or painted in a colour given later, has.
 #[test]
 fn colours_come_from_the_theme() {
-    let made = [
-        "Color32::from_rgb",
-        "Color32::from_rgba",
-        "Color32::from_gray",
-        "Color32::from_black_alpha",
-        "Color32::from_white_alpha",
-        "Color32::from_hex",
-        "Color32::WHITE",
-        "Color32::BLACK",
-        "Color32::RED",
-        "Color32::GRAY",
-        "Color32::DARK_GRAY",
-        "Color32::LIGHT_GRAY",
-        "Color32::ORANGE",
-        "Color32::YELLOW",
-        "Color32::BLUE",
-        "Color32::GREEN",
-    ];
     for (name, code) in sources() {
         if name == "theme.rs" {
             continue;
         }
-        for c in made {
-            assert!(!code.contains(c), "{name} makes its own colour with {c}");
+        for (k, _) in code.match_indices("Color32::") {
+            let made = &code[k + "Color32::".len()..];
+            let made = &made[..made.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(made.len())];
+            assert!(["TRANSPARENT", "PLACEHOLDER"].contains(&made), "{name} makes its own colour with Color32::{made}");
+        }
+        for changed in ["linear_multiply(", "gamma_multiply(", "gamma_multiply_u8("] {
+            assert!(!code.contains(changed), "{name} changes a colour with {changed}...)");
         }
         for lit in literals(&code) {
             let hex = lit.starts_with('#') && matches!(lit.len(), 4 | 7 | 9) && lit[1..].chars().all(|c| c.is_ascii_hexdigit());
@@ -202,22 +192,6 @@ fn labels_follow_the_copy_rules() {
         for (k, _) in code.match_indices(".to_uppercase()") {
             let before = &code[code[..k].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..k];
             assert!(before == "c" || before == "first", "{name}: text set in capitals ({before}.to_uppercase())");
-        }
-    }
-}
-
-/// One control height: heights of controls come from the token, never a
-/// number.
-#[test]
-fn every_control_height_is_the_token() {
-    for (name, code) in sources() {
-        for bad in ["min_size(egui::vec2(0.0, 2", "interact_size.y = 2", "interact_size = egui::vec2("] {
-            assert!(!code.contains(bad), "{name} sets a control height by number");
-        }
-        for (k, _) in code.match_indices("add_sized([") {
-            let size = &code[k + "add_sized([".len()..];
-            let height = size[..size.find(']').unwrap()].rsplit(',').next().unwrap().trim();
-            assert!(!height.starts_with(|c: char| c.is_ascii_digit()), "{name} sizes a control {height} tall");
         }
     }
 }
@@ -373,7 +347,6 @@ fn sizes_come_from_the_theme() {
         ("plots.rs", "LABEL_EXTENT"),
         ("plots.rs", "TICK_OFFSET"),
         ("plots.rs", "LABEL_GAP"),
-        ("plots.rs", "BOX_FILL"),
         ("axes.rs", "FILL_LIMITS"),
         ("actions.rs", "AT_ONCE"),
         ("sidebar.rs", "SECTION_MOTION"),

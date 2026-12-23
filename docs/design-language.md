@@ -103,6 +103,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
 | `scroll_thumb` | ink at 30 %, see-through | at 24 % | Every scroll bar's thumb: the same step on any surface, about 1.9:1 in both modes, and over the overview ruler's ticks |
 | `dense_dot` | ink at 60 % | the same | The runs chart's small dots past 500 runs |
+| `box_fill` | ink at 6 %, see-through | the same | The box that selects runs in their chart |
 | `popup_shadow`, `dialog_shadow` | | | The two elevations ("Radii and elevation") |
 
 Mixed tokens are mixed in sRGB over the sheet. `Palette::section(i)` and
@@ -1538,7 +1539,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   distribution). Empty: "Each run is a point here. Fit the airfoil to plot
   the first."; without a project, the no-project sentence of the other
   views. Shift-drag draws a box (a 1-point pencil dashed border, 4 on 3,
-  over ink at 6 %) in place of panning; on release it selects the runs
+  over `box_fill`) in place of panning; on release it selects the runs
   inside it (a closed search's fits by its row), Ctrl+Shift adding to the
   selection, and the status line says "Selected 14 runs" ("Selected 2 runs
   and 1 search"); a box with no run inside leaves the selection as it was
@@ -2100,13 +2101,14 @@ sources.
 5. Run `cargo test -p spline-airfoil-designer-gui`. `tests/design_language.rs`
    checks the sources, all of each file but its module of tests
    (`the_checks_read_all_the_code`): colours only from `theme.rs`, sky and
-   earth only on plots and the junction chain, no monospace face, the copy rules, control heights
-   and radii from tokens, no constant in points outside `theme.rs`
+   earth only on plots and the junction chain, no monospace face, the copy rules, radii
+   from tokens, no constant in points outside `theme.rs`
    (`sizes_come_from_the_theme`, with the exceptions it names), dashes only through `theme::Line` and only on
    plots, icon buttons with tooltips and names, and the sidebar's rows
    measured by the grid. The window tests check what only the running
    window shows: every control 26 tall and every button and checkbox
-   named (`every_control_is_control_height`), every settings control on
+   named (`every_control_is_control_height`, and in the dialogs
+   `every_dialog_in_its_states`), every settings control on
    one right edge (`every_settings_control_ends_on_one_right_edge`), Fit
    spline the last control, a choice that is not available drawn at full
    strength, what is not available or locked in the disabled grey drawn
