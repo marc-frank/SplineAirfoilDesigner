@@ -12014,10 +12014,8 @@ fn a_miss_shows_its_worst_point() {
         // Switched off as a click on their toggles does, the knots and the
         // extrema left as measured.
         (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
-        let report = app.fit_mut().unwrap().report.as_mut().unwrap();
-    crate::test_support::judge_by(&mut h, Some(1e-6));
-        report.tolerance = Some(1e-6);
     }
+    crate::test_support::judge_by(&mut h, Some(1e-6));
     h.run_steps(3);
     let drawn = &h.state().main_plot.drawn;
     let (rect, text) = drawn.callout.clone().expect("the callout of a miss");
@@ -21563,6 +21561,34 @@ fn f6_gives_no_keys_to_a_plot_that_is_not_drawn() {
         h.run_steps(2);
         key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
         assert!(h.ctx.memory(|m| m.has_focus(list)), "{mode:?}: the keys stay with the list");
+    }
+}
+
+/// New mix shows the invitation in place of the plots: F6 leaves the keys
+/// with the list of the mixes, and the point pinned on the mix before is
+/// let go, also while the sheet is folded. Review finding 895.
+#[test]
+fn the_invitation_of_an_empty_mix_keeps_nothing_of_the_mix_before() {
+    let mut h = crate::mixing_tests::three_mixed();
+    let list = crate::mix_list::MIXES.focus();
+    for folded in [false, true] {
+        if folded {
+            h.state_mut().mix_undo();
+        }
+        h.run_steps(3);
+        h.state_mut().mix_view.probe.choose(Some((20, None)));
+        h.run_steps(3);
+        assert!(h.state().mix_view.plot.drawn.id.is_some() && h.state().mix_view.probe.pinned() == Some(20), "folded {folded}");
+        h.state_mut().sheet_folded = folded;
+        h.state_mut().new_mix();
+        h.run_steps(3);
+        let view = &h.state().mix_view;
+        assert_eq!((view.plot.drawn.id, view.trace.drawn.id, view.plot.has_data(), view.probe.pinned()), (None, None, false, None), "folded {folded}");
+        h.ctx.memory_mut(|m| m.request_focus(list));
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::F6, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+        assert!(h.ctx.memory(|m| m.has_focus(list)), "folded {folded}: the keys stay with the list");
     }
 }
 

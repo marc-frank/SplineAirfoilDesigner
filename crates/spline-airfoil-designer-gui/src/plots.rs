@@ -1907,8 +1907,9 @@ impl MainPlot {
         bounds
     }
 
-    /// Not on screen, the sheet folded over it: nothing of it is drawn, and
-    /// its view stays known, for Z to put back.
+    /// Not on screen, the sheet folded over it or a mix's invitation in its
+    /// place: nothing of it is drawn, and its view stays known, for Z to put
+    /// back.
     pub fn not_drawn(&mut self) {
         self.drawn = Drawn { transform: self.drawn.transform, ..Drawn::default() };
     }
