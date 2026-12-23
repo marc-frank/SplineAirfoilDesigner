@@ -952,6 +952,34 @@ mod tests {
         assert_eq!(StoreStep::delete(&mut project, 1).unwrap_err().0, "run 1 is not a mix");
     }
 
+    /// A mix is not updated to one made of itself by way of another mix (or
+    /// several); a name or a lock is still written into one a project holds
+    /// so already (review finding 165).
+    #[test]
+    fn mixes_are_not_made_of_each_other() {
+        let (mut project, store) = two_fitted();
+        let (outline, run) = store([0.6, 0.4], "A");
+        let (_, a) = project.add_mix(outline.clone(), run.clone()).unwrap();
+        let of = |number| vec![MixSource { run: Some(number), name: "source".into(), weight: 1.0, locked: false }];
+        let mut last = a;
+        for (k, name) in ["B", "C"].into_iter().enumerate() {
+            let (outline, run) = store([0.5 - 0.1 * k as f64, 0.5 + 0.1 * k as f64], name);
+            last = project.add_mix(outline, Run { mix: Some(of(last)), ..run }).unwrap().1;
+        }
+        let (other, _) = store([0.2, 0.8], "A");
+        for source in [a, a + 1, last] {
+            assert_eq!(project.mix_update_refusal(a, &other, &of(source)).as_deref(), Some("a mix cannot be one of its own sources"), "{source}");
+        }
+        assert_eq!(project.mix_update_refusal(last, &other, &of(a)), None);
+        // A project that holds such mixes already: neither changed nor
+        // kept from a name and a lock.
+        let at = project.runs.iter().position(|r| r.number == a).unwrap();
+        Arc::make_mut(&mut project.runs[at]).mix = Some(of(last));
+        let locked = vec![MixSource { locked: true, ..of(last).remove(0) }];
+        assert_eq!(project.mix_update_refusal(a, &Outline { name: "Root".into(), ..outline }, &locked), None);
+        assert!(project.mix_update_refusal(a, &other, &locked).is_some());
+    }
+
     /// A project of two airfoils with a fit each (runs 1 and 2), and what
     /// stores a mix of them by two weights, under a name.
     fn two_fitted() -> (ProjectFile, impl Fn([f64; 2], &str) -> (Outline, Run)) {

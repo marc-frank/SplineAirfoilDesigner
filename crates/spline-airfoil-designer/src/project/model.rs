@@ -14,7 +14,7 @@
 //! snapshot of a project is a copy of pointers; an edit replaces an item or
 //! changes it through [`Arc::make_mut`].
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{now_iso, platform};
@@ -500,9 +500,12 @@ impl ProjectFile {
     /// where `outline` has other points than its airfoil's and the airfoil
     /// has runs or searches besides it (they were fitted to the points the
     /// update replaces, which would no longer be theirs; a new name or a
-    /// lock, which keep the points, keeps them), or where `sources` name
-    /// the run itself (a mix is made of fits that are there before it).
-    /// The reason, in the active language, is worded to follow a colon.
+    /// lock, which keep the points, keeps them), or where one of `sources`
+    /// is the run itself or made of it ([`Self::is_made_of`]: a mix is made
+    /// of fits that are there before it). Of mixes that an older version
+    /// made of each other, a new name or a lock is still taken, which
+    /// changes neither the points nor what is mixed. The reason, in the
+    /// active language, is worded to follow a colon.
     pub fn mix_update_refusal(&self, number: u32, outline: &Outline, sources: &[MixSource]) -> Option<String> {
         let Some(run) = self.run(number) else {
             return Some(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())]));
@@ -514,13 +517,30 @@ impl ProjectFile {
             return Some(crate::i18n::clause(&crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])));
         };
         let others = self.runs_of(run.airfoil).any(|r| r.number != number) || self.searches.iter().any(|s| s.airfoil == run.airfoil);
-        if others && airfoil.outline.coordinates != outline.coordinates {
+        let other_points = airfoil.outline.coordinates != outline.coordinates;
+        if others && other_points {
             return Some(crate::i18n::tf("core-mix-update-other-runs", &[("airfoil", airfoil.outline.display_name().into())]));
         }
-        if sources.iter().any(|s| s.run == Some(number)) {
+        let changed = other_points || !same_mix(run.mix.as_deref(), Some(sources));
+        if changed && sources.iter().filter_map(|s| s.run).any(|n| self.is_made_of(n, number)) {
             return Some(crate::i18n::t("core-mix-update-own-source"));
         }
         None
+    }
+
+    /// Whether run `number` is `mix` or a mix made of it, by its own sources
+    /// or by theirs, as far as the project holds them.
+    pub fn is_made_of(&self, number: u32, mix: u32) -> bool {
+        let (mut ahead, mut seen) = (vec![number], HashSet::new());
+        while let Some(n) = ahead.pop() {
+            if n == mix {
+                return true;
+            }
+            if seen.insert(n) {
+                ahead.extend(self.run(n).and_then(|r| r.mix.as_deref()).unwrap_or_default().iter().filter_map(|s| s.run));
+            }
+        }
+        false
     }
 
     /// Updates mix run `number` in place (Update mix): its airfoil's

@@ -6380,3 +6380,64 @@ fn the_foot_of_a_mix_that_differs_is_true_of_every_cause() {
     assert!(h.query_by_label(&differs).is_some());
     assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
 }
+
+/// A mix made of the one on the sheet, also by another mix, cannot be added
+/// to it: the list says why (review finding 165).
+#[test]
+fn a_mix_made_of_the_mix_is_not_added_to_it() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let first = another(&mut h, &keys[..2]);
+    let of = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().airfoil;
+    let (first_key, mut made) = (of(&h, first), vec![]);
+    for from in [first_key, keys[0]] {
+        let last = made.last().copied().unwrap_or(from);
+        let next = another(&mut h, &[last, keys[2]]);
+        made.push(of(&h, next));
+    }
+    h.state_mut().adjust_mix(first);
+    h.run_steps(3);
+    let before = h.state().projects.run(first).cloned();
+    for &key in &made {
+        assert_eq!(h.state().mix_add_refusal(key).as_deref(), Some("Made of this mix"));
+        assert!(!h.state_mut().choose_airfoil(key));
+    }
+    assert_eq!(h.state().mix.chosen.len(), 2);
+    assert_eq!(h.state().projects.run(first), before.as_ref());
+    // The other way they are sources.
+    h.state_mut().new_mix();
+    assert_eq!(h.state().mix_add_refusal(made[0]), None);
+}
+
+/// The smooth fits a notice offers are none made of the mix on the sheet,
+/// also where another mix, opened just before it, is offered them (review
+/// finding 165).
+#[test]
+fn a_smooth_fit_made_of_the_mix_is_not_offered() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let airfoil_of = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().airfoil;
+    let first = another(&mut h, &keys[..2]);
+    let first_key = airfoil_of(&h, first);
+    let made = another(&mut h, &[first_key, keys[2]]);
+    let made_key = airfoil_of(&h, made);
+    // A newer fit of its airfoil, joined with G0.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(made_key);
+    h.state_mut().settings.continuity.geometric = true;
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let rough = h.state().shown_run().unwrap();
+    h.state_mut().set_mode(Mode::Mixing);
+    let other = another(&mut h, &[keys[0], made_key]);
+    h.state_mut().adjust_mix(first);
+    assert!(h.state_mut().choose_airfoil(made_key));
+    assert_eq!(stored(&mut h).0, first);
+    assert_eq!(h.state().mix_fit(2), Some(rough));
+    for (number, offered) in [(other, true), (first, false)] {
+        h.state_mut().adjust_mix(number);
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("not joined with C3").is_some(), "run {number}");
+        assert_eq!(h.query_by_label("Mix their smooth fits").is_some(), offered, "run {number}");
+    }
+}

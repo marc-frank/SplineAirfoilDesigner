@@ -275,6 +275,7 @@ mixing-popup-no-fit =
     }
 mixing-popup-chosen = Bereits in der Mischung
 mixing-popup-itself = Das ist die Mischung selbst
+mixing-popup-made-of-it = Aus dieser Mischung gemischt
 mixing-popup-none = Kein Profil passt
 
 ## Eine Mischung speichern, bearbeiten und löschen
