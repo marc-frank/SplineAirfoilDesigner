@@ -377,3 +377,9 @@ window-key-col-keep = Enter in the condition
 window-key-col-add = Shift+Enter in the condition
 window-key-presets = 0 to 3
 window-key-recent = 1 to 5
+
+# The step chevrons of a number field, for a screen reader.
+window-step-up = One step up
+window-step-down = One step down
+# The cross at the right of a text field, for a screen reader.
+window-clear-field = Clear the text

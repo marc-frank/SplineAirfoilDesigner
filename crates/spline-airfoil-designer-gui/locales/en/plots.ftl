@@ -48,6 +48,8 @@ plots-point-readout-deviation =
 
 ## Convergence chart and shape chart (plots.rs)
 
+# What a chart is called for a screen reader, by its axes: "RMS error over Iterations".
+plots-chart-name = { $y } over { $x }
 plots-loss-iterations = Iterations
 plots-loss-time = Time (s)
 plots-loss-rms-error = RMS error

@@ -49,6 +49,8 @@ plots-point-readout-deviation =
 
 ## Konvergenzdiagramm und Formdiagramm (plots.rs)
 
+# Wie ein Diagramm für Bildschirmleser heißt, nach seinen Achsen: „RMS-Fehler über Iterationen“.
+plots-chart-name = { $y } über { $x }
 plots-loss-iterations = Iterationen
 plots-loss-time = Zeit (s)
 plots-loss-rms-error = RMS-Fehler

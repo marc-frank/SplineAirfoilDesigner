@@ -343,3 +343,9 @@ window-key-col-keep = Eingabe im Bedingungsfeld
 window-key-col-add = Umschalt+Eingabe im Bedingungsfeld
 window-key-presets = 0 bis 3
 window-key-recent = 1 bis 5
+
+# Die Schrittpfeile eines Zahlenfelds, für Bildschirmleser.
+window-step-up = Einen Schritt höher
+window-step-down = Einen Schritt tiefer
+# Das Kreuz rechts in einem Textfeld, für Bildschirmleser.
+window-clear-field = Text leeren

@@ -9792,7 +9792,8 @@ fn fit_spline_is_a_split_button_with_the_fits_of_several_airfoils() {
 
 /// Logbook's one control height: every button, field, dropdown and icon
 /// button in the window is 26 tall, in both modes with every settings
-/// section open; the menu bar's titles fill its bar. A checkbox (its box
+/// section open; the menu bar's titles fill its bar, and the two step
+/// chevrons of a number field share its height. A checkbox (its box
 /// and text) stands in a 26-tall row. Every button and checkbox has a name
 /// a screen reader can say, icon buttons too, and every kind of control
 /// checked is found.
@@ -9818,7 +9819,16 @@ fn every_control_is_control_height() {
             for node in nodes {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
                 assert!(!name.trim().is_empty() || role == Role::TextInput, "a {role:?} at {rect:?} has no name");
-                let height = if rect.top() < size::MENU_BAR_HEIGHT { size::MENU_BAR_HEIGHT - 1.0 } else { size::CONTROL_HEIGHT };
+                // The heads and the row chevrons of the log are its table's.
+                if role == Role::Button && (name.contains(" column") || name.contains("the runs of")) {
+                    continue;
+                }
+                let height = match () {
+                    _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
+                    // The two share a field's height.
+                    _ if ["One step up", "One step down"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
+                    _ => size::CONTROL_HEIGHT,
+                };
                 if role == Role::CheckBox {
                     assert!(rect.height() >= size::CHECK_BOX && rect.height() <= size::CONTROL_HEIGHT, "{name:?} at {rect:?}");
                 } else {

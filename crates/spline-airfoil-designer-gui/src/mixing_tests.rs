@@ -1119,8 +1119,14 @@ fn the_mixing_view_keeps_the_rules() {
                 if role == Role::ComboBox && crate::overlays::QUANTITIES.contains(&name.as_str()) {
                     continue;
                 }
+                // The heads of the list's columns are the table's.
+                if role == Role::Button && name.contains(" column") {
+                    continue;
+                }
                 let height = match () {
                     _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
+                    // The two share a field's height.
+                    _ if ["One step up", "One step down"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
                     _ => size::CONTROL_HEIGHT,
                 };
                 assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");
@@ -4513,7 +4519,9 @@ fn a_stored_mix_shown_has_no_deviation() {
     let check = |h: &mut Harness<'static, App>, mix: bool| {
         assert_eq!(h.state().verdict().is_none(), mix);
         assert_eq!(h.state_mut().report_facts("Deviation").is_none(), mix);
-        assert_eq!(h.query_all_by_label_contains("Max deviation ").count() == 0, mix, "the report's sentence");
+        // (The log's head of the column is a button.)
+        let sentence = h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().is_some_and(|v| v.contains("Max deviation ")));
+        assert_eq!(!sentence, mix, "the report's sentence");
         let text = copied_report(h);
         assert_eq!(!text.contains("deviation") && !text.contains("ounding"), mix, "{text}");
         assert!(text.contains("Degree\t"), "{text}");
