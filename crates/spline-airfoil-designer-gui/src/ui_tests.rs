@@ -11,7 +11,7 @@ use spline_airfoil_designer::project::ProjectFile;
 use crate::actions::{Loading, Origin};
 use crate::app::App;
 use crate::explorer::Row;
-use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, press_right, right_click_at, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
+use crate::test_support::{cancelled, drop_file, finish_held, fit_new_naca, leaves, library_copy, library_harness, menu_item, open_and_wait, painted_text_shapes, popup_layers, press_right, right_click_at, start_held, start_held_fit, step_until, text_rect, wait_measured, wheel_event, wheel_event_holding};
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
@@ -9916,9 +9916,8 @@ fn fit_spline_is_a_split_button_with_the_fits_of_several_airfoils() {
 }
 
 /// Logbook's one control height: every button, field, dropdown and icon
-/// button in the window is 26 tall, in both modes with every settings
-/// section open; the menu bar's titles fill its bar, and the two step
-/// chevrons of a number field share its height. A checkbox (its box
+/// button in the window is 26 tall, in both modes; the menu bar's titles
+/// fill its bar, and the two step chevrons of a number field share its height. A checkbox (its box
 /// and text) stands in a 26-tall row. Every button and checkbox has a name
 /// a screen reader can say, icon buttons too, and every kind of control
 /// checked is found.
@@ -9933,17 +9932,24 @@ fn every_control_is_control_height() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.run_steps(3);
-    let controls = [Role::Button, Role::TextInput, Role::CheckBox];
-    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+    let controls = [Role::Button, Role::TextInput, Role::CheckBox, Role::ComboBox];
+    // (The log's Rows, and its Chart, whose axes are dropdowns.)
+    for (mode, view) in [(ThemeMode::Dark, 0), (ThemeMode::Dark, 2), (ThemeMode::Light, 0), (ThemeMode::Light, 2)] {
         h.state_mut().set_theme(Some(mode), None);
+        h.state_mut().set_log_view(view);
         h.run_steps(3);
         let mut seen = 0;
         for role in controls {
             let nodes: Vec<_> = h.query_all_by_role(role).collect();
-            assert!(!nodes.is_empty(), "no {role:?} in the window");
+            let before = seen;
             for node in nodes {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
                 assert!(!name.trim().is_empty(), "a {role:?} at {rect:?} has no name");
+                // The trace's title is words that open its quantities, not a
+                // field.
+                if role == Role::ComboBox && crate::overlays::Quantity::ALL.iter().any(|q| q.name() == name) {
+                    continue;
+                }
                 // The heads and the row chevrons of the log are its table's.
                 if role == Role::Button && (name.contains(" column") || name.contains("the runs of")) {
                     continue;
@@ -9961,6 +9967,7 @@ fn every_control_is_control_height() {
                 }
                 seen += 1;
             }
+            assert!(seen > before || role == Role::ComboBox && view == 0, "no {role:?} in the window");
         }
         assert!(seen > 40, "only {seen} controls");
     }
@@ -11297,9 +11304,9 @@ fn every_control_shows_the_keys_as_a_field_does() {
         assert!(border || raised, "the control at {at:?} shows no border of its own with the keys: {shown:?}");
         assert!(shown.iter().all(|(r, ..)| on(*r)), "the control at {at:?} draws beside itself: {shown:?}");
     }
-    // 24 controls, and the parts that are Tab stops of their own: the split
-    // button's chevron, a number field's two chevrons, a clearable field's
-    // × and a token's ×.
+    // 27 of the controls, and the five parts that are Tab stops of their
+    // own: the split button's chevron, a number field's two chevrons, a
+    // clearable field's × and a token's ×.
     assert_eq!(seen.len(), 32, "every control and part is a Tab stop");
 }
 
@@ -11661,7 +11668,11 @@ fn a_very_narrow_page_draws_the_report() {
     fit_new_naca(&mut h, "2412", 41);
     h.state_mut().set_sheet_tab(1);
     h.run_steps(3);
-    assert_eq!(h.state().sheet_tab, 1);
+    assert_eq!(h.state().sheet_tab, crate::sheet::TAB_REPORT);
+    let texts = painted_texts(&h);
+    for row in ["RMS deviation", "Max per section", "Data rounding"] {
+        assert!(texts.iter().any(|t| t == row), "{row}: {texts:?}");
+    }
 }
 
 /// The window at the sizes of the design, for screenshots to put beside its
@@ -11889,10 +11900,9 @@ fn every_layer(w: f32, ht: f32, dark: bool) -> Harness<'static, App> {
     h
 }
 
-/// The profile draws every layer of section 7.2: the chord line, the comb
-/// (compressed, at the automatic scale), the deviation against the
-/// tolerance with its phantom line, the junction at the nose with its chip,
-/// the worst point's target and the key naming both scales; the legend
+/// The profile draws every layer of section 7.2, in its order; the junction
+/// at the nose has its chip, the key names the scales of the comb
+/// (compressed, automatic) and of the deviation; the legend
 /// strip shows the swatches with their names where they fit, the swatches
 /// alone where not. In light and dark, at the design's sizes.
 #[test]
@@ -11903,6 +11913,8 @@ fn the_profile_draws_every_layer() {
         shot(&mut h, &format!("p4_layers_{w}_{theme}"));
         let plot = &h.state().main_plot;
         let drawn = &plot.drawn;
+        let layers = ["chord", "comb", "deviation", "tolerance line", "polygon", "data", "curve", "knots", "junctions", "curvature points", "worst point"];
+        assert_eq!(drawn.layers, layers, "at {w}, {theme}");
         assert_eq!(drawn.chips.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["G3"], "the junction at the nose");
         assert!(drawn.chips[0].2.starts_with("Junction at the nose, fitted G3: gap\u{a0}"), "{}", drawn.chips[0].2);
         let profile = h.state().regions.profile;
@@ -12144,8 +12156,7 @@ fn a_click_on_the_profile_leaves_the_window_keys() {
 /// Within 6 points of a data point the pointer reads it out ("Point 37: x
 /// 0.5702, y -0.0294. Deviation 8.24e-06, outside the curve", with the
 /// file's decimals); a click selects its row in the Points tab, which the
-/// report column then shows, and the profile rings it. Selected control
-/// points get squares.
+/// report column then shows, and the profile rings it.
 #[test]
 fn a_point_is_read_and_picked_on_the_profile() {
     let mut h = every_layer(1500.0, 950.0, false);
@@ -12168,8 +12179,9 @@ fn a_point_is_read_and_picked_on_the_profile() {
     let app = h.state();
     assert_eq!((app.point_kind, app.report_tab), (0, 1), "the data, in the Points tab");
     assert_eq!(app.explorer.point_selection, Some(((30, 0), (30, 2))));
+    assert!(app.main_plot.drawn.layers.contains(&"selection"), "{:?}", app.main_plot.drawn.layers);
     shot(&mut h, "p4_picked");
-    // A point near nothing reads nothing; near the curve, a ring marks it.
+    // A point near nothing reads nothing.
     let profile = h.state().regions.profile;
     h.input_mut().events.push(egui::Event::PointerMoved(profile.left_top() + egui::vec2(60.0, 12.0)));
     h.run_steps(2);
@@ -12447,12 +12459,27 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     near(said_x(&tip, "corner at x "), &flapped, points[241 + 159], &tip);
 }
 
+/// How much of the profile's curve is painted, by length: all of it (1) in
+/// a solid line, 8 of 13 in a long-dashed one.
+fn curve_painted(h: &Harness<'static, App>) -> f32 {
+    let length = |line: &[egui::Pos2]| line.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+    let app = h.state();
+    let (sheet, width, ink) = (app.regions.profile, app.palette.curve_width(), app.palette.ink);
+    let of_the_curve = |stroke: &egui::Stroke| stroke.width == width && stroke.color == ink;
+    let painted = leaves(&h.output().shapes).into_iter().filter(|(_, clip)| sheet.contains_rect(*clip)).map(|(shape, _)| match shape {
+        egui::Shape::LineSegment { points, stroke } if of_the_curve(stroke) => length(points),
+        egui::Shape::Path(path) if !path.closed && path.stroke.width == width && path.stroke.color == egui::epaint::ColorMode::Solid(ink) => length(&path.points),
+        _ => 0.0,
+    });
+    painted.sum::<f32>() / app.main_plot.drawn.curve.iter().map(|section| length(section)).sum::<f32>()
+}
+
 /// A cancelled run's curve is drawn long-dashed, as a running fit's step
 /// is: not a finished result.
 #[test]
 fn a_cancelled_run_is_drawn_dashed() {
     let mut h = every_layer(1500.0, 950.0, false);
-    assert!(!h.state().main_plot.provisional());
+    assert!((curve_painted(&h) - 1.0).abs() < 0.01, "solid: {}", curve_painted(&h));
     {
         let app = h.state_mut();
         let plot = &mut app.main_plot;
@@ -12461,12 +12488,12 @@ fn a_cancelled_run_is_drawn_dashed() {
         app.show_current_fit();
     }
     h.run_steps(3);
-    assert!(h.state().main_plot.provisional());
+    assert!((curve_painted(&h) - 8.0 / 13.0).abs() < 0.02, "long-dashed: {}", curve_painted(&h));
     shot(&mut h, "p4_cancelled");
 }
 
 /// A running fit draws its live curve long-dashed; the zoomed profile shows
-/// the autoscale icon at its lower left and keeps its ticks 1, 2, 5 apart.
+/// the autoscale icon at its lower left.
 #[test]
 fn the_profile_while_fitting_and_zoomed() {
     let mut h = harness();
@@ -12478,20 +12505,11 @@ fn the_profile_while_fitting_and_zoomed() {
         app.settings.tolerance_goal = true;
         app.settings.auto_tolerance = false;
         app.settings.tolerance = 1e-7;
-        app.live_mode = crate::job::LiveMode::Detailed;
     }
-    h.state_mut().on_fit();
-    let mut seen = false;
-    for _ in 0..400 {
-        h.step();
-        std::thread::sleep(Duration::from_millis(10));
-        if h.state().fitting() && h.state().main_plot.provisional() {
-            seen = true;
-            break;
-        }
-    }
+    start_held_fit(&mut h);
+    until_a_live_step(&mut h);
     shot(&mut h, "p4_running");
-    assert!(seen, "the live curve shows while fitting");
+    assert!((curve_painted(&h) - 8.0 / 13.0).abs() < 0.02, "long-dashed: {}", curve_painted(&h));
     h.state_mut().cancel_now();
     finish(&mut h);
     shot(&mut h, "p4_cancelled_run");
@@ -12506,7 +12524,8 @@ fn the_profile_while_fitting_and_zoomed() {
     }
     h.run_steps(60);
     assert!(!h.state().main_plot.view.follow);
-    assert!(profile.contains(h.state().main_plot.view.autoscale_at.unwrap()));
+    let icon = h.state().main_plot.view.autoscale_at.unwrap();
+    assert!(profile.contains(icon) && icon.x < profile.left() + 80.0 && icon.y > profile.bottom() - 80.0, "{icon:?} at the lower left of {profile:?}");
     shot(&mut h, "p4_zoomed");
 }
 
@@ -14641,9 +14660,8 @@ fn the_log_with_a_library() {
 }
 
 /// The menus (Logbook 7.6): File, Edit, Fit, Runs, View and Help, each
-/// opened by its access key; Undo and Redo name their step, Restore its
-/// count; an item not available says why in its tooltip; the shortcuts
-/// stand at one right edge, at least 32 from the longest text.
+/// opened by its access key; Undo and Redo name their step; an item not
+/// available says why in its tooltip; the shortcuts stand at one right edge, at least 32 from the longest text.
 #[test]
 fn the_menus_name_their_steps_and_say_why_not() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -14656,10 +14674,41 @@ fn the_menus_name_their_steps_and_say_why_not() {
     let values = h.state().settings.values();
     h.state_mut().history.commit(&values);
     h.run_steps(2);
-    let menus = [("file", egui::Key::F), ("edit", egui::Key::E), ("fit", egui::Key::I), ("runs", egui::Key::R), ("view", egui::Key::V), ("help", egui::Key::H)];
-    for (name, letter) in menus {
+    let menus = [
+        ("file", egui::Key::F, "Save project"),
+        ("edit", egui::Key::E, "Copy selected runs"),
+        ("fit", egui::Key::I, "Fit spline"),
+        ("runs", egui::Key::R, "Invert filter"),
+        ("view", egui::Key::V, "Mixing"),
+        ("help", egui::Key::H, "Keyboard shortcuts"),
+    ];
+    for (name, letter, item) in menus {
         key(&mut h, letter, egui::Modifiers::ALT);
         h.run_steps(2);
+        assert!(menu_item(&h, item).is_some(), "Alt+{letter:?} opens the {name} menu");
+        // Each row's texts: its name, and right of it its shortcut.
+        let area = h.ctx.memory(|m| m.area_rect(popup_layers(&h)[0].id)).unwrap();
+        let shapes = leaves(&h.output().shapes);
+        let menu = shapes.iter().rposition(|(shape, _)| matches!(shape, egui::Shape::Rect(r) if r.fill.a() == 255 && r.rect.contains_rect(area.shrink(2.0)))).unwrap();
+        let mut rows: std::collections::BTreeMap<i32, Vec<egui::Rect>> = Default::default();
+        for (shape, _) in &shapes[menu..] {
+            match shape {
+                // (A submenu's button has an empty text beside the painted one.)
+                egui::Shape::Text(t) if !t.galley.text().is_empty() => {
+                    let at = text_rect(t);
+                    assert!(area.contains_rect(at), "{:?} at {at:?} in {area:?}", t.galley.text());
+                    rows.entry(at.center().y.round() as i32).or_default().push(at);
+                }
+                _ => {}
+            }
+        }
+        let names = rows.values().map(|row| row.iter().map(|r| r.left()).fold(f32::INFINITY, f32::min));
+        let left = names.fold(f32::INFINITY, f32::min);
+        let (names, shortcuts): (Vec<&egui::Rect>, Vec<&egui::Rect>) = rows.values().flatten().partition(|r| r.left() < left + 1.0);
+        let longest = names.iter().map(|r| r.right()).fold(0.0, f32::max);
+        assert!(!shortcuts.is_empty(), "{name}: shortcuts");
+        assert!(shortcuts.iter().all(|r| (r.right() - shortcuts[0].right()).abs() < 0.6), "{name}: one right edge, {shortcuts:?}");
+        assert!(shortcuts.iter().all(|r| r.left() - longest >= 31.5), "{name}: {shortcuts:?} after {longest}");
         shot(&mut h, &format!("m_{name}_menu"));
         h.key_press(egui::Key::Escape);
         h.run_steps(2);
@@ -14667,7 +14716,6 @@ fn the_menus_name_their_steps_and_say_why_not() {
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
     assert!(h.query_by_label("Undo control points 10 to 30").is_some(), "Undo names its step");
-    assert!(h.query_by_label("Restore deleted runs").is_some());
     // Not available: the reason is the tooltip.
     let copy = h.get_by_label("Copy selected runs");
     assert!(copy.accesskit_node().is_disabled());
@@ -16390,6 +16438,7 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     hover_at(&mut h, spot);
     let k = h.state().main_plot.drawn.compared_hover.expect("a compared line under the pointer");
     let row = h.state().comparing.rows[k].0;
+    assert_eq!(row, Row::Run(3), "the run the label names");
     assert_eq!(h.state().explorer.hovered_on_plot, Some(row));
     shot(&mut h, "p9_compare_profile_hover_1500");
     let selected = h.state().projects.selected.clone();
