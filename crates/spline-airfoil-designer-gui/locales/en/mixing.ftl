@@ -240,7 +240,7 @@ mixing-rough =
 mixing-newer-fits = Mix their smooth fits
 mixing-newer-fits-tip = Mix the newest fits of these airfoils that a mix keeps smooth, in place of the ones mixed now
 mixing-remove-them = Remove them
-mixing-remove-them-tip = Take the airfoils without a fit of this group out of the mix
+mixing-remove-them-tip = Take the airfoils left out off the list
 mixing-unfitted-row =
     No fit with degree { $degree } and { $sections ->
         [one] { $sections } section

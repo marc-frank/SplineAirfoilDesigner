@@ -172,13 +172,15 @@ impl App {
     }
 
     /// The notices under the rows: the fits a stored mix named that are
-    /// gone; the airfoils without a fit of the group and the sources gone
-    /// from the project, with Remove them; the fits whose continuity the
-    /// mix does not keep ([`Self::rough_fits`]).
+    /// gone, where another is mixed in their place; the airfoils without a
+    /// fit of the group and the sources gone from the project, with Remove
+    /// them; the fits whose continuity the mix does not keep
+    /// ([`Self::rough_fits`]).
     fn mix_notices(&mut self, ui: &mut Ui, left: f32, right: f32) {
         let p = self.palette.clone();
         let mut notices = Vec::new();
-        let gone: Vec<String> = self.mix.chosen.iter().filter(|c| c.gone.is_some()).map(|c| c.name.clone()).collect();
+        let gone: Vec<String> =
+            self.mix.chosen.iter().enumerate().filter(|(i, c)| c.gone.is_some() && self.mix_fit(*i).is_some()).map(|(_, c)| c.name.clone()).collect();
         if let (false, Some(a)) = (gone.is_empty(), self.mix.entry) {
             let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
             notices.push(Notice { text, actions: vec![] });
