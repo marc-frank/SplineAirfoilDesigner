@@ -1,7 +1,6 @@
 //! Who a key belongs to, in the real window: a text field that has the
-//! keys first, then an open menu or popover (a settings popover of the
-//! legend strip, which stays open while the window is used, only Esc),
-//! then the window and its tables. Each test presses a key that more
+//! keys first, then an open menu or popover, then the window and its
+//! tables. Each test presses a key that more
 //! than one part of the window could take.
 
 use eframe::egui;
@@ -158,13 +157,12 @@ fn esc_closes_a_legend_popover_and_leaves_the_fit_running() {
     assert!(h.state().status.starts_with("Cancelled "), "the next Esc cancels the fit: {}", h.state().status);
 }
 
-/// A settings popover of the legend strip stays open while the window is
-/// used, so the window's other keys work beside it: Z zooms to the worst
-/// point, and Delete asks before the selected run is deleted, also where
-/// the log does not have the keys; only Esc is the popover's. Review
-/// findings 72, 73, 85.
+/// A settings popover of the legend strip holds the keys as every popover
+/// does: Z and Delete wait while it is open. A click elsewhere closes it,
+/// and they are the window's again, Delete also where the log does not
+/// have the keys. Review findings 72, 73, 85.
 #[test]
-fn a_legend_popover_leaves_the_window_s_other_keys() {
+fn a_legend_popover_holds_the_keys_until_a_click_elsewhere() {
     let mut h = three_fits();
     h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
     h.run_steps(2);
@@ -172,16 +170,22 @@ fn a_legend_popover_leaves_the_window_s_other_keys() {
     click_at(&mut h, arrow.center().x, arrow.center().y);
     assert!(crate::dialogs::legend_popover_open(&h.ctx), "the comb's settings are open");
     key(&mut h, egui::Key::Z, NONE);
+    key(&mut h, egui::Key::Delete, NONE);
+    h.run_steps(2);
+    assert!(h.state().worst_zoom.is_none() && h.state().dialog.is_none(), "the keys are the popover's");
+    let title = h.state().regions.title;
+    click_at(&mut h, title.center().x, title.center().y);
+    assert!(!crate::dialogs::legend_popover_open(&h.ctx), "a click elsewhere closed the popover");
+    key(&mut h, egui::Key::Z, NONE);
     h.run_steps(2);
     assert!(h.state().worst_zoom.is_some(), "Z zoomed to the worst point");
-    assert!(!h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the log does not have the keys: the click on the arrow left them there");
+    assert!(!h.ctx.memory(|m| m.has_focus(crate::log::table_focus())), "the log does not have the keys: a click on the sheet does not give them to it");
     key(&mut h, egui::Key::Delete, NONE);
     h.run_steps(2);
     match &h.state().dialog {
         Some(Dialog::Confirm(c)) => assert!(c.message.starts_with("Delete run 2 of naca2412?"), "{}", c.message),
         _ => panic!("Delete asks"),
     }
-    assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the popover stays open");
 }
 
 /// Esc in the log's filter clears what was typed there, and the

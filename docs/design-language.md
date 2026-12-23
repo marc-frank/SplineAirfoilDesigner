@@ -824,7 +824,9 @@ In the body:
   strip stands under the profile, so a popover opens upward, over the
   profile, its left edge on its arrow's (its right edge where the window
   ends first; downward only where the window leaves no room above, as at
-  the smallest window with the log dragged tall). The arrow's chevron
+  the smallest window with the log dragged tall). A click elsewhere, the
+  arrow again or Esc closes it, as every popover; a click in the list of
+  its Quantity chooses and leaves it open. The arrow's chevron
   is a drop-down's: closed, it points the way its popover opens; open,
   back toward the arrow. The side is where egui
   places it this frame for the size it had when last shown (a popover
@@ -950,8 +952,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   dialog that opens or a click
   elsewhere closes it, and while a job runs
   Esc is first a text field's that has the keys (it drops what was
-  typed), then an open menu's or popover's (the legend strip's settings
-  popovers too), which it closes; only the next Esc cancels. Copy
+  typed), then an open menu's or popover's, which it closes; only the next Esc cancels. Copy
   gives a line per message, its time, kind and text tab separated.
 - **What it says**: an action and its result use the same words, the
   verb then its object, no colon after the verb: "Created naca2412: 161
@@ -1078,10 +1079,8 @@ action, measured and drawn by `Menu::show`.
   keys: a field being typed in takes what was typed first, the arrows
   and Enter work the menu, not the table behind it, and closed it gives
   them up to what holds them by default (the log; in Mixing the list of
-  the mixes). While a menu or a popover other than the legend strip's
-  settings is open (those stay open while the window is used), the
-  window's own letters (Z, the log's R, P and C) and F8 are not the
-  window's, nor with Alt. The version and a newer release stand at its
+  the mixes). While a menu or a popover is open, the window's own letters
+  (Z, the log's R, P and C) and F8 are not the window's, nor with Alt. The version and a newer release stand at its
   right end.
 - **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
   the level-1 shadow), 4 above and below its items. Items are 26 tall:

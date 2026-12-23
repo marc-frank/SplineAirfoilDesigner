@@ -986,10 +986,10 @@ fn the_fits(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path,
     // legend's popovers, the Export menu.
     h.state_mut().set_sheet_tab(crate::sheet::TAB_PROFILE);
     for id in ["curve_settings", "comb_settings", "deviation_settings", "extrema_settings"] {
-        h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique(id), true));
+        crate::dialogs::set_settings_open(&h.ctx, Some(id));
         s.screen(h, &format!("the legend popover {id}"), true);
         s.combos(h);
-        h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique(id), false));
+        crate::dialogs::set_settings_open(&h.ctx, None);
         s.steps(h, 2);
     }
     {
