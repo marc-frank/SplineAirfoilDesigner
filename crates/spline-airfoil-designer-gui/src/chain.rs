@@ -278,5 +278,6 @@ mod tests {
         assert_eq!(junction(Place::Nose, Some(Junction::G0)).tip(1), "Übergang an der Nase: G0, auf einer Ecke der Daten („Ecken“).\nOhne „Ecken“: G2, wie „Stetigkeit“");
         assert_eq!(Place::Nose.short(), "Nase");
         assert_eq!(Place::Lower("0.250".into()).short(), "x 0.250");
+        assert_eq!([1, 2].map(|rest| i18n::tf("window-chain-more", &[("count", i18n::count(rest))])), ["+1 weiterer", "+2 weitere"]);
     }
 }

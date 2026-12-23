@@ -386,7 +386,10 @@ runlog-invert = Umkehren
 runlog-invert-tip = Filter umkehren: die Läufe anzeigen, auf die er nicht passt
 # Die Filterbegriffe.
 runlog-token-not = Nicht
-runlog-token-more = { $count } weitere
+runlog-token-more = { $count ->
+        [one] { $count } weiterer
+       *[other] { $count } weitere
+    }
 runlog-token-not-tip = Zeigt die Läufe, auf die die Filter nicht passen
 runlog-token-column-tip = Filter dieser Spalte: zum Öffnen klicken
 runlog-token-comparison-tip = Ein Vergleich ohne Spalte prüft die RMS-Abweichung: zum Bearbeiten klicken
