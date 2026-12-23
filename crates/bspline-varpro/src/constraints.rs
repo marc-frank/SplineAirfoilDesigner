@@ -263,14 +263,14 @@ impl ChainConstraints {
         }
         for (j, junction) in junctions.iter().enumerate() {
             if junction.order > degree {
-                return Err(Error::JunctionOrder { junction: j });
+                return Err(Error::JunctionOrder { junction: j + 1 });
             }
         }
         let counts: Vec<usize> = knots.iter().map(|k| num_control_points(k, degree)).collect();
         let orders: Vec<usize> = junctions.iter().map(|j| j.order).collect();
         for (s, (&n, need)) in counts.iter().zip(minimum_control_points(&orders, degree)).enumerate() {
             if n < need {
-                return Err(Error::SectionEndConditions { section: s, count: need });
+                return Err(Error::SectionEndConditions { section: s + 1, count: need });
             }
         }
         let mut offsets = vec![0];
@@ -287,7 +287,7 @@ impl ChainConstraints {
         // by zero. There is nothing of it to fit.
         let measures: Vec<f64> = sections.iter().map(|s| parameter_measure(s, parameterization)).collect();
         if let Some(s) = measures.iter().position(|&m| m == 0.0) {
-            return Err(Error::SectionNoLength { section: s });
+            return Err(Error::SectionNoLength { section: s + 1 });
         }
         let slots = junctions
             .iter()
@@ -647,8 +647,22 @@ mod tests {
                 .map(|s| s.iter().map(|p| p * scale).collect())
                 .collect();
             let error = ChainConstraints::new(&sections, &knots, 5, junctions.clone(), true, true, CENTRIPETAL);
-            assert_eq!(error.unwrap_err().to_string(), "Section 1 has no length: its points all coincide.");
+            assert_eq!(error.unwrap_err().to_string(), "Section 2 has no length: its points all coincide.");
         }
+    }
+
+    /// The errors count sections and junctions from 1, as the tolerance
+    /// search's and the mixing's do. Review finding 567.
+    #[test]
+    fn errors_count_sections_and_junctions_from_one() {
+        let sections = vec![line(0.0, 10, 0.1), line(0.9, 10, 0.1), line(1.8, 10, 0.1)];
+        let error = |counts: [usize; 3], orders: [usize; 2]| {
+            let knots: Vec<_> = counts.iter().map(|&n| open_uniform_knots(2, n).unwrap()).collect();
+            let junctions = orders.map(|order| Junction::new(order, false).unwrap()).to_vec();
+            ChainConstraints::new(&sections, &knots, 2, junctions, true, true, CENTRIPETAL).unwrap_err().to_string()
+        };
+        assert!(error([9, 3, 9], [2, 2]).starts_with("Section 2 needs at least "), "{}", error([9, 3, 9], [2, 2]));
+        assert_eq!(error([9, 9, 9], [2, 3]), "Junction 2: continuity order exceeds the degree.");
     }
 
     /// A pinned junction holds the point its sections share; sections that
