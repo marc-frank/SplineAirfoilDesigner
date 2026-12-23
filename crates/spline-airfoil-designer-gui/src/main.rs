@@ -80,6 +80,8 @@ mod test_support;
 mod title_tests;
 mod trace;
 #[cfg(test)]
+mod tabs_tests;
+#[cfg(test)]
 mod ui_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod update;

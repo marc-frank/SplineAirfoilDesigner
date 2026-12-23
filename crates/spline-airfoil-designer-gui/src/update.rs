@@ -585,13 +585,14 @@ impl App {
     /// disk image or a package opens, a program is shown in its folder.
     /// Before an installer runs, unsaved changes are asked about: the app
     /// that Cancel keeps open is not to be replaced.
-    pub fn finish_update(&mut self, release: Release, path: PathBuf) {
+    /// `given_up`: the changes the user agreed to lose.
+    pub(crate) fn finish_update(&mut self, release: Release, path: PathBuf, given_up: Vec<crate::app::Left>) {
         let Some(kind) = release.file.as_ref().map(|f| f.kind) else { return };
         let shown = path.display().to_string();
         let shown = || ("path", i18n::FluentValue::from(shown.clone()));
         if kind == Kind::Msi {
             let again = (release.clone(), path.clone());
-            if !self.confirm_discard(&i18n::tf("fitting-update-not-installed", &[shown()]), move |app| app.finish_update(again.0, again.1)) {
+            if !self.confirm_leaving(&i18n::tf("fitting-update-not-installed", &[shown()]), given_up, move |app, given_up| app.finish_update(again.0, again.1, given_up)) {
                 return;
             }
         }

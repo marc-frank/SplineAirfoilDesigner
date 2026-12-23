@@ -14,7 +14,7 @@ pub struct Group {
 
 /// Keys the browser keeps for itself (it opens a window or a tab with
 /// them, goes to a tab, or closes the page): not the page's.
-const BROWSERS_OWN: [&str; 5] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+1", "Ctrl+2", "Alt+F4"];
+const BROWSERS_OWN: [&str; 8] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+W", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+1", "Ctrl+2", "Alt+F4"];
 
 /// The key that ends the app: Alt+F4 closes the window on Windows and
 /// Linux; on macOS Cmd+Q is the application menu's Quit, which asks as the
@@ -33,6 +33,9 @@ pub const GROUPS: [Group; 15] = [
             ("keys-save-project", "Ctrl+S"),
             ("keys-save-project-as", "Ctrl+Shift+S"),
             ("keys-new-project", "Ctrl+Shift+N"),
+            ("keys-close-project", "Ctrl+W"),
+            ("keys-next-project", "Ctrl+Tab"),
+            ("keys-previous-project", "Ctrl+Shift+Tab"),
             ("keys-export-cad", "Ctrl+E"),
             ("keys-undo", "Ctrl+Z"),
             ("keys-redo", "Ctrl+Y or Ctrl+Shift+Z"),

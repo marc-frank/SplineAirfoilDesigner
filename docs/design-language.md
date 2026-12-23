@@ -1072,11 +1072,17 @@ action, measured and drawn by `Menu::show`.
 
 - **The window's bar** (30, frame; `app/title_bar.rs`), from the left: the
   menus; Save, Undo and Redo, flat icons that do what their items do and
-  are not available with the items' reason; the project's name in Base
-  Bold ("*" while unsaved). From the right: the version; a newer release,
+  are not available with the items' reason; the open projects as tabs.
+  From the right: the version; a newer release,
   the one button of the bar with a border, as it is the one thing there
-  that is news. A rule stands between the groups. As the window narrows
-  the project's name is cut, then goes. **On Windows it is the title bar
+  that is news. A rule stands between the groups. **A project's tab**
+  (26 tall) is a caption tab: its name ("*" while unsaved) in pencil, the
+  one shown in ink over the ink underline, and a cross (12) at its right
+  that closes it, on the tab shown and under the pointer; New project's
+  plus follows the last. The tabs share the room the bar has, less 48 to
+  hold the window by, the longest names cut first. Under 96 each
+  (`PROJECT_TAB_MIN`) as many stand there as have room, the one shown
+  among them, and a chevron lists them all. An empty window has none. **On Windows it is the title bar
   too**: the app's icon (16) before the menus, and in the right corner
   Minimize, Maximize or Restore, and Close, 46 wide and as high as the
   bar, their glyphs in ink, raised under the pointer, `selected` pressed,
@@ -1157,7 +1163,7 @@ action, measured and drawn by `Menu::show`.
   spline's place. The browser's menus and its empty window name the
   shortcuts the page receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
-  (Ctrl+N, Ctrl+Shift+N, Ctrl+1, Ctrl+2, Alt+F4). The Mac app names the Command key ("Cmd",
+  (Ctrl+N, Ctrl+Shift+N, Ctrl+W, Ctrl+Tab, Ctrl+1, Ctrl+2, Alt+F4). The Mac app names the Command key ("Cmd",
   German "Befehl") in every text where the others name Ctrl
   (`i18n::files`).
 - **Access keys**: one key per item of a menu, a letter (a key the
@@ -1167,7 +1173,7 @@ action, measured and drawn by `Menu::show`.
   what is written out of it: Open... (Ctrl+O; any file the app opens,
   an airfoil or a project, as the side bar's Open), Open folder of
   airfoils..., Open recent; New NACA airfoil... (Ctrl+N), New project
-  (Ctrl+Shift+N); Save project (Ctrl+S), Save project as...
+  (Ctrl+Shift+N), Close project (Ctrl+W); Save project (Ctrl+S), Save project as...
   (Ctrl+Shift+S); Export CAD (STEP, IGES, DXF)... (Ctrl+E),
   Save spline (.spline.dat)..., Save fitted airfoil (.dat)... (in this order in the sheet's Export menu too), Save splines of
   the selected runs... (not available with "No runs yet: fit an airfoil

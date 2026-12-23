@@ -396,8 +396,10 @@ pub mod size {
     /// A button of the window in its title bar, as wide as Windows' own.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub const WINDOW_BUTTON: f32 = 46.0;
-    /// The least room the bar gives the project's name: with less it goes.
-    pub const PROJECT_NAME_MIN: f32 = 72.0;
+    /// The narrowest tab of an open project in the bar.
+    pub const PROJECT_TAB_MIN: f32 = 96.0;
+    /// What the bar keeps free of the tabs, to hold the window by.
+    pub const BAR_HOLD: f32 = 48.0;
     pub const STATUS_HEIGHT: f32 = 26.0;
     /// A row of a table.
     pub const ROW_HEIGHT: f32 = 22.0;

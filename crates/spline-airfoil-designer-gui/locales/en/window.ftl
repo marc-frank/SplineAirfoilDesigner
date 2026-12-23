@@ -11,6 +11,7 @@ window-busy-to = { window-busy } { $purpose ->
         [open] to open a file
         [airfoil] to show another airfoil
         [run] to show another run
+        [tab] to switch projects
        *[defaults] to restore the default settings
     }
 window-at-defaults = These fields hold the default settings
@@ -63,6 +64,9 @@ window-minimize = Minimize
 window-maximize = Maximize
 window-restore = Restore
 window-close = Close
+# The tabs of the open projects: the cross of one, the list of all.
+window-close-project = Close { $name }
+window-open-projects = Open projects
 window-update-button = Update to { $version }
 window-update-tip = { $app } { $version } is available: see what changed and download it.
 

@@ -43,7 +43,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
   compare in one table, which File > Export runs as Parquet writes as a data
-  frame for pandas or polars (desktop and Python).
+  frame for pandas or polars (desktop and Python). Several projects can be
+  open at once, each a tab in the bar at the top (Ctrl+Tab switches).
 - **Sweeps** of degree, control points, sections and smoothing, and **Fit
   all airfoils** (or the selected ones) of a project, a sweep each where
   one is on; the airfoils of a folder open together and join the project.

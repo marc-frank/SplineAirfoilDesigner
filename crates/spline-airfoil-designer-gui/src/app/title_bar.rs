@@ -1,14 +1,15 @@
 //! The bar at the top of the window: the menus, the commands used most as
-//! icons, the project, and the version. On Windows it is the window's title
+//! icons, the open projects as tabs, and the version. On Windows it is the window's title
 //! bar too, with the app's icon and the window's buttons
 //! (`windows_frame.rs`); macOS, Linux and the browser keep their own above
 //! it.
 
 use eframe::egui::{self, Align, Layout, Modifiers, RichText, Ui};
 
-use super::{App, Command};
+use super::tabs::TabAct;
+use super::{Act, App, Command};
 use crate::i18n::s;
-use crate::menu;
+use crate::menu::{self, Menu};
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 use crate::widgets;
 
@@ -21,12 +22,30 @@ fn divider(ui: &mut Ui, p: &Palette) {
     ui.painter().vline(rect.center().x.floor() + 0.5, rect.y_range(), egui::Stroke::new(Line::Thin.width(), p.rule));
 }
 
+/// What a tab holds beside its name: room at its left, and its cross with
+/// a gap on either side.
+const TAB_SIDES: f32 = size::LABEL_GAP + size::GLYPH + 2.0 * size::CONTROL_GAP;
+
+/// The widest a tab may be for tabs of the widths `whole` to share `room`:
+/// the wide ones are cut to one width, the others stay whole.
+fn widest(whole: &[f32], mut room: f32) -> f32 {
+    let mut widths = whole.to_vec();
+    widths.sort_by(f32::total_cmp);
+    for (k, width) in widths.iter().enumerate() {
+        let share = room / (widths.len() - k) as f32;
+        if *width > share {
+            return share;
+        }
+        room -= width;
+    }
+    f32::INFINITY
+}
+
 impl App {
     /// The bar, from the left: the app's icon (where the bar is the
-    /// window's title bar), the menus, Save, Undo and Redo, the project's
-    /// name ("*" while unsaved); from the right the window's buttons, the
-    /// version of this copy and, left of it, a newer release that is known.
-    /// As the window narrows the project's name is cut, then goes.
+    /// window's title bar), the menus, Save, Undo and Redo, the open
+    /// projects; from the right the window's buttons, the version of this
+    /// copy and, left of it, a newer release that is known.
     pub(super) fn title_bar(&mut self, ui: &mut Ui) {
         // Titles with 10 px beside and 4 px above their text, 4 px apart.
         let style = egui::style::StyleModifier::new(|style| {
@@ -52,20 +71,7 @@ impl App {
             }
             divider(ui, &p);
             for (command, glyph) in ICONS {
-                let why = command.why_not(self);
-                let name = menu::access_key(&command.text(self)).0;
-                let key = crate::keys::shown(command.key(self.mode));
-                let tip = match &why {
-                    Some(why) => why.clone(),
-                    None if key.is_empty() => name.clone(),
-                    None => format!("{name} ({})", crate::i18n::shortcut(key)),
-                };
-                let icon = widgets::named_icon_button(ui, &p, glyph, why.is_none(), &name, &tip);
-                controls.push(icon.rect);
-                if icon.clicked() {
-                    // Once a field being typed in has taken its text, as its key.
-                    self.command_requested = Some(command);
-                }
+                self.command_icon(ui, &p, command, glyph, &mut controls);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 #[cfg(windows)]
@@ -73,7 +79,7 @@ impl App {
                 ui.add_space(size::CONTROL_GAP);
                 self.version(ui, &p, &mut controls);
                 ui.add_space(size::CONTROL_GAP);
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.project_name(ui, &p));
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.project_tabs(ui, &p, &mut controls));
             });
         });
         // Under test each window would say its own.
@@ -148,15 +154,110 @@ impl App {
         }
     }
 
-    /// The project's name in what the bar has left.
-    fn project_name(&self, ui: &mut Ui, p: &Palette) {
-        if self.projects.file.is_none() || ui.available_width() < size::PROJECT_NAME_MIN {
+    /// `command` as an icon, named as its item and not available with the
+    /// item's reason.
+    fn command_icon(&mut self, ui: &mut Ui, p: &Palette, command: Command, glyph: Glyph, controls: &mut Vec<egui::Rect>) {
+        let why = command.why_not(self);
+        let name = menu::access_key(&command.text(self)).0;
+        let key = crate::keys::shown(command.key(self.mode));
+        let tip = match &why {
+            Some(why) => why.clone(),
+            None if key.is_empty() => name.clone(),
+            None => format!("{name} ({})", crate::i18n::shortcut(key)),
+        };
+        let icon = widgets::named_icon_button(ui, p, glyph, why.is_none(), &name, &tip);
+        controls.push(icon.rect);
+        if icon.clicked() {
+            // Once a field being typed in has taken its text, as its key.
+            self.command_requested = Some(command);
+        }
+    }
+
+    /// The open projects in what the bar has left, a tab each, and New
+    /// project after them. The tabs share the room, their names cut; where
+    /// each would be narrower than [`size::PROJECT_TAB_MIN`], as many as have
+    /// room stand there, the one shown among them, and a chevron lists them
+    /// all. Without a project there is none.
+    fn project_tabs(&mut self, ui: &mut Ui, p: &Palette, controls: &mut Vec<egui::Rect>) {
+        if self.projects.file.is_none() && !self.several_projects() {
             return;
         }
+        let font = egui::FontId::proportional(typeface::BASE);
+        let gap = size::CONTROL_GAP;
+        let names: Vec<(u64, String, String)> = self.open_projects().map(|q| (q.id, q.title(), q.label())).collect();
+        let whole: Vec<f32> = names.iter().map(|(_, name, _)| crate::fonts::layout_width(ui, name, &font) + TAB_SIDES + gap).collect();
+        // Beside them: the rule, New project, and a place to hold the
+        // window by.
+        let room = ui.available_width() - 2.0 * gap - (size::CONTROL_HEIGHT + gap) - size::BAR_HOLD;
+        let shown = names.iter().position(|(id, ..)| *id == self.projects.id).unwrap_or(0);
+        let mut tabs = 0..names.len();
+        let mut width = widest(&whole, room);
+        if width < size::PROJECT_TAB_MIN {
+            let room = room - (size::CONTROL_HEIGHT + gap);
+            if room < 0.0 || names.len() == 1 {
+                return;
+            }
+            let fit = (room / size::PROJECT_TAB_MIN) as usize;
+            let start = (shown + 1).saturating_sub(fit).min(names.len() - fit);
+            tabs = start..start + fit;
+            width = widest(&whole[tabs.clone()], room);
+        }
         divider(ui, p);
-        ui.add_space(size::CONTROL_GAP);
-        let name = RichText::new(self.projects.title()).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink);
-        widgets::cut_label(ui, name, "");
+        let all = tabs.len() == names.len();
+        for k in tabs {
+            let (id, name, label) = &names[k];
+            self.project_tab(ui, p, *id, name, label, whole[k].min(width) - gap, controls);
+        }
+        if !all {
+            let tip = s("window-open-projects");
+            let act = widgets::menu_icon_button(ui, p, tip, tip, names.len(), |button| {
+                controls.push(button.rect);
+                menu::popup(egui::Popup::menu(button), p, || {
+                    names.iter().fold(Menu::<Act>::new(), |menu, (id, name, _)| {
+                        let act = TabAct::Show(*id);
+                        menu.act(name.replace('&', "&&"), "", move |app, _| app.tab_requested = Some(act)).check(*id == self.projects.id)
+                    })
+                })
+            });
+            if let Some(act) = act {
+                act(self, ui.ctx());
+            }
+        }
+        self.command_icon(ui, p, Command::NewProject, Glyph::Plus, controls);
+    }
+
+    /// A project's tab, `width` wide: its name, and a cross that closes it,
+    /// there on the tab shown and under the pointer. A click shows the
+    /// project, one of the middle button closes it.
+    #[allow(clippy::too_many_arguments)]
+    fn project_tab(&mut self, ui: &mut Ui, p: &Palette, id: u64, name: &str, label: &str, width: f32, controls: &mut Vec<egui::Rect>) {
+        let font = egui::FontId::proportional(typeface::BASE);
+        let chosen = id == self.projects.id;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), egui::Sense::hover());
+        controls.push(rect);
+        let tab = ui.interact(rect, egui::Id::unique(("project_tab", id)), egui::Sense::click()).on_hover_text(label);
+        let cross = egui::Rect::from_center_size(egui::pos2(rect.right() - size::CONTROL_GAP - size::GLYPH / 2.0, rect.center().y), egui::Vec2::splat(size::GLYPH));
+        // No Tab stop: Ctrl+W closes the project shown.
+        let close = ui.interact(cross, egui::Id::unique(("project_tab_close", id)), egui::Sense::CLICK);
+        let hovered = tab.hovered() || close.hovered();
+        let galley = ui.painter().layout_no_wrap(widgets::elided(ui, name, &font, width - TAB_SIDES), font, egui::Color32::PLACEHOLDER);
+        let centre = egui::pos2(rect.left() + size::LABEL_GAP + galley.size().x / 2.0, rect.center().y);
+        widgets::tab_word(ui, p, centre, galley, chosen, hovered);
+        if chosen || hovered {
+            Glyph::Cross.paint(ui.painter(), cross.center(), size::GLYPH * 0.75, if close.hovered() { p.ink } else { p.pencil });
+        }
+        if tab.has_focus() {
+            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius(), p.frame));
+        }
+        tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, name));
+        let closes = crate::i18n::tf("window-close-project", &[("name", name.into())]);
+        close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, closes.as_str()));
+        if close.clicked() || tab.middle_clicked() {
+            self.tab_requested = Some(TabAct::Close(id));
+        } else if tab.clicked() {
+            self.tab_requested = Some(TabAct::Show(id));
+        }
+        close.on_hover_text(closes);
     }
 }
 
@@ -242,5 +343,19 @@ impl App {
             buttons: Self::button_places(bar).map(|(button, rect)| (Some(button), pixels(rect))),
             controls: controls.iter().copied().map(pixels).collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tabs share the room: those that need less than their share stay
+    /// whole, the others are cut to one width.
+    #[test]
+    fn the_tabs_share_the_room() {
+        assert_eq!(widest(&[100.0, 80.0], 200.0), f32::INFINITY);
+        assert_eq!(widest(&[300.0, 80.0, 400.0], 480.0), 200.0);
+        assert_eq!(widest(&[300.0, 300.0], 100.0), 50.0);
     }
 }

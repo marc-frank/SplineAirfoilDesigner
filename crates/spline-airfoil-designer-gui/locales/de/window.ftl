@@ -12,6 +12,7 @@ window-busy-to = { window-busy }, um { $purpose ->
         [open] eine Datei zu öffnen
         [airfoil] ein anderes Profil anzuzeigen
         [run] einen anderen Lauf anzuzeigen
+        [tab] das Projekt zu wechseln
        *[defaults] die Standardeinstellungen wiederherzustellen
     }
 window-at-defaults = Diese Felder enthalten bereits die Standardeinstellungen
@@ -64,6 +65,9 @@ window-minimize = Minimieren
 window-maximize = Maximieren
 window-restore = Wiederherstellen
 window-close = Schließen
+# Die Registerkarten der geöffneten Projekte: das Kreuz einer, die Liste aller.
+window-close-project = { $name } schließen
+window-open-projects = Geöffnete Projekte
 window-update-button = Auf { $version } aktualisieren
 window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen und die neue Version herunterladen.
 

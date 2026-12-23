@@ -1133,17 +1133,20 @@ fn commanded(h: &Harness<'static, App>, command: &egui::ViewportCommand) -> bool
 }
 
 /// A weight typed and not entered is a change of the project for whatever
-/// replaces or closes it: Ctrl+Shift+N, a project dropped on the window
-/// and the window's close each take it and ask about unsaved changes, and
-/// Save writes the file with it (review finding 804).
+/// closes it or shows another: Ctrl+W and the window's close take it and
+/// ask about unsaved changes, and Save writes the file with it (review
+/// finding 804); Ctrl+Shift+N and a project dropped on the window take it
+/// and leave its project unsaved in its tab.
 #[test]
-fn a_weight_typed_is_asked_about_before_the_project_goes() {
-    let ways: [(&str, fn(&mut Harness<'static, App>, &std::path::Path)); 3] = [
-        ("Ctrl+Shift+N", |h, _| key(h, egui::Key::N, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)),
-        ("a project dropped", |h, other| drop_file(h, other)),
-        ("the window's close", |h, _| assert!(told_to_close(h), "the window stays for the question")),
+fn a_weight_typed_is_a_change_before_the_project_goes() {
+    type Way = fn(&mut Harness<'static, App>, &std::path::Path);
+    let ways: [(&str, bool, Way); 4] = [
+        ("Ctrl+W", true, |h, _| key(h, egui::Key::W, egui::Modifiers::COMMAND)),
+        ("the window's close", true, |h, _| assert!(told_to_close(h), "the window stays for the question")),
+        ("Ctrl+Shift+N", false, |h, _| key(h, egui::Key::N, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)),
+        ("a project dropped", false, |h, other| drop_file(h, other)),
     ];
-    for (way, act) in ways {
+    for (way, asks, act) in ways {
         let dir = tempfile::tempdir().unwrap();
         let (mut h, path) = three_mixed_saved(dir.path());
         let (number, _) = stored(&mut h);
@@ -1151,10 +1154,19 @@ fn a_weight_typed_is_asked_about_before_the_project_goes() {
         std::fs::copy(&path, &other).unwrap();
         type_weight(&mut h, "naca2412", "0.5");
         assert!(!h.state().has_unsaved(), "still being typed");
+        let project = h.state().projects.id;
         act(&mut h, &other);
         h.run_steps(3);
-        assert!(question(&h).is_some_and(|(q, _)| q.starts_with("Save the changes to library.asfproj?")), "{way}: {}", h.state().status);
-        answer(&mut h, "Save library.asfproj");
+        if asks {
+            assert!(question(&h).is_some_and(|(q, _)| q.starts_with("Save the changes to library.asfproj?")), "{way}: {}", h.state().status);
+            answer(&mut h, "Save library.asfproj");
+        } else {
+            assert!(question(&h).is_none() && h.state().projects.id != project && h.state().unsaved_aside(), "{way}: {}", h.state().status);
+            assert!(h.state_mut().show_project(project));
+            assert!((chosen_weights(&h)[0] - 0.5).abs() < 1e-12, "{way}: {:?}", chosen_weights(&h));
+            h.state_mut().on_save_project();
+            h.run_steps(2);
+        }
         let sources = in_file(&path).run(number).unwrap().sources().unwrap().to_vec();
         let weight = sources.iter().find(|s| s.name == "naca2412").map(|s| s.weight);
         assert!(weight.is_some_and(|w| (w - 0.5).abs() < 1e-9), "{way}: {weight:?}");
@@ -4356,10 +4368,10 @@ fn a_mix_is_saved_with_the_project() {
     h.input_mut().events.push(egui::Event::Text("Wing root".into()));
     h.run_steps(2);
     assert!(!h.state().projects.modified && h.state().has_unsaved());
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     answer(&mut h, "Save library.asfproj");
-    assert_eq!(h.state().status, "New project");
+    assert_eq!(h.state().status, "Closed library.asfproj");
     assert!(h.state().projects.file.is_none() && h.state().mix.is_empty());
     let saved = in_file(&path);
     let run = saved.run(number).unwrap();
@@ -4376,10 +4388,13 @@ fn dont_save_lets_the_mix_go() {
     let (mut h, path) = three_mixed_saved(dir.path());
     let before = std::fs::read(&path).unwrap();
     assert!(h.state_mut().set_mix_weight(0, 0.6));
-    assert!(!h.state_mut().open_project(&path));
+    h.state_mut().on_close_project();
     h.run_steps(3);
     assert!(question(&h).is_some());
     answer(&mut h, "Don't save");
+    assert!(h.state().projects.file.is_none() && h.state().mix.is_empty());
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
     assert!(h.state().dialog.is_none() && h.state().projects.file.is_some());
     assert!(h.state().mix.is_empty() && !h.state().mix.can_undo());
     assert!(!h.state().has_unsaved());
@@ -4414,7 +4429,7 @@ fn a_mix_changed_while_the_browser_saves_is_not_saved() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, path) = three_mixed_saved(dir.path());
     for (number, changed) in [(1, true), (2, false)] {
-        crate::ui_tests::browser_save(&mut h, number, Some(Box::new(|app| app.on_new_project())));
+        crate::ui_tests::browser_save(&mut h, number, Some(Box::new(|app| app.on_close_project())));
         if changed {
             assert!(h.state_mut().set_mix_weight(0, 0.6));
         }
@@ -4573,12 +4588,14 @@ fn undo_waits_for_the_fit_of_its_airfoil_and_ends_with_the_project() {
     assert_eq!((h.state().projects.run(number), h.state().mix.undo_text()), (Some(&held), undo));
     assert_eq!(h.state().status, crate::app::busy());
     finish(&mut h);
-    // Saved and opened again: the same numbers, no step of this history.
+    // Saved, closed and opened again: the same numbers, no step of this
+    // history.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mixed.splineairfoil");
     h.state_mut().projects.path = Some(path.clone());
     h.state_mut().on_save_project();
     h.run_steps(2);
+    h.state_mut().on_close_project();
     assert!(h.state_mut().open_project(&path));
     h.run_steps(3);
     let opened = holds(h.state());

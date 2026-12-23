@@ -1690,7 +1690,7 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     // A fit ended while the browser wrote: its run is not in the file, the
     // project stays unsaved, and what waited (New project) asks again.
     let mut h = made();
-    browser_save(&mut h, 2, Some(Box::new(|app| app.on_new_project())));
+    browser_save(&mut h, 2, Some(Box::new(|app| app.on_close_project())));
     h.state_mut().settings.control_points.value.set(12);
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -1716,7 +1716,7 @@ fn a_late_answer_counts_for_its_own_save_and_project() {
     // unsaved and does not go on with what waited for the save.
     let old = h.state().projects.id;
     browser_save(&mut h, 1, Some(Box::new(|app| app.set_status("Went on"))));
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     answer(&mut h, "Don't save");
     let new = h.state().projects.id;
@@ -1809,7 +1809,7 @@ fn a_save_that_left_a_file_empty_leaves_the_project_unsaved() {
     // A file left empty by a save of a project no longer open does not
     // make the open one unsaved.
     browser_save(&mut h, 9, None);
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     answer(&mut h, "Don't wait");
     assert!(h.state().dialog.is_none() && h.state().projects.file.is_none());
@@ -2462,7 +2462,7 @@ fn a_project_of_another_extension_opens_from_the_recent_files() {
     assert!(h.state_mut().open_project(&project));
     let recent = h.state().store.recent_files()[0].clone();
     assert!(recent.ends_with("library.asfproj.bak"), "{recent}");
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     assert!(h.state().projects.file.is_none());
     h.state_mut().open_path(std::path::Path::new(&recent));
     h.run_steps(2);
@@ -2613,16 +2613,16 @@ fn a_name_typed_without_its_extension_gets_it() {
         assert_eq!(std::fs::read_to_string(&step).unwrap() == "old", answer == "Cancel", "{}", h.state().status);
     }
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old", "the file is replaced whole (review finding 198)");
-    // New project, answered Save, waits for the project's name and for the
+    // Close project, answered Save, waits for the project's name and for the
     // question about the file there, then goes on.
     std::fs::write(dir.path().join("wing.splineairfoil"), "old").unwrap();
     typed("wing");
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     answer(&mut h, "Save the project");
     assert!(h.state().projects.file.is_some());
     answer(&mut h, "Replace file");
-    assert!(h.state().projects.file.is_none() && h.state().status == "New project", "{}", h.state().status);
+    assert!(h.state().projects.file.is_none() && h.state().status == "Closed wing.splineairfoil", "{}", h.state().status);
     assert_eq!(read_project(&dir.path().join("wing.splineairfoil")).runs.len(), 1);
     SAVE_INTO.with(|f| *f.borrow_mut() = None);
 }
@@ -5167,7 +5167,7 @@ fn questions_are_dialogs_of_the_app() {
     fit_new_naca(&mut h, "2412", 41);
     assert!(h.state().projects.modified);
     // A new project would lose the unsaved run: asked first.
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
     assert!(h.query_by_label("Save the changes to the project? Changes that are not saved are lost.").is_some());
@@ -5178,12 +5178,12 @@ fn questions_are_dialogs_of_the_app() {
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Cancelled: the project stays open");
     assert_eq!(h.state().airfoil().unwrap().outline.name, "NACA 2412");
-    // Don't save goes on to the new project.
-    h.state_mut().on_new_project();
+    // Don't save closes it.
+    h.state_mut().on_close_project();
     h.run_steps(3);
     answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "New project");
+    assert_eq!(h.state().status, "Closed the project");
     assert!(h.state().airfoil().is_none() && h.state().fit().is_none());
     assert!(h.state().projects.file.is_none(), "the old project is gone");
     h.state_mut().new_naca_airfoil("0012", 41, true);
@@ -8323,8 +8323,8 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     assert_eq!(cancelled.state().status, "Open cancelled");
     assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 runs");
 
-    // Unsaved runs are asked about when the project is read, and the
-    // project read then opens: it is not read a second time.
+    // Beside a project with unsaved runs it opens in a tab of its own once
+    // it is read, and asks nothing.
     h.state_mut().file_slice = std::time::Duration::ZERO;
     assert!(h.state().projects.modified);
     assert!(h.state_mut().open_project(&path));
@@ -8334,13 +8334,11 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
         }
         h.step();
     }
-    assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))));
-    assert_eq!(h.state().projects.label(), "Unsaved project*\n2 airfoils, 1 run");
-    h.run_steps(3);
-    answer(&mut h, "Don't save");
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, LOADED);
     assert_eq!(h.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
+    let labels: Vec<String> = h.state().open_projects().map(|p| p.label()).collect();
+    assert_eq!(labels, ["Unsaved project*\n2 airfoils, 1 run", "long.asfproj\n2 airfoils, 1 run"]);
 
     // A file that is no project says so when it is read, also in the dialog.
     let broken = dir.path().join("broken.asfproj");
@@ -8489,7 +8487,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     // Save, asked for unsaved runs: the action that asked goes on when the
     // project is saved.
     let (mut asked, path) = made("asked.asfproj", true);
-    asked.state_mut().on_new_project();
+    asked.state_mut().on_close_project();
     asked.run_steps(3);
     answer(&mut asked, "Save asked.asfproj");
     assert!(share(&asked).is_some(), "it is being saved");
@@ -8497,7 +8495,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     to_the_end(&mut asked);
     asked.run_steps(2);
     assert!(asked.state().dialog.is_none());
-    assert_eq!(asked.state().status, "New project");
+    assert_eq!(asked.state().status, "Closed asked.asfproj");
     assert!(asked.state().projects.file.is_none());
     assert_eq!((in_file(&path).airfoils.len(), in_file(&path).runs.len()), (5, 1));
 
@@ -8727,7 +8725,7 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
     // about unsaved changes before a new project, which follows once the
     // file is replaced.
     fitted(&mut a, 8);
-    a.state_mut().on_new_project();
+    a.state_mut().on_close_project();
     a.run_steps(3);
     answer(&mut a, "Save a.splineairfoil");
     assert!(asked(&a));
@@ -8901,18 +8899,12 @@ fn a_file_changed_while_a_save_is_under_way_is_asked_about() {
 }
 
 /// The project that is open, opened again (Open recent) with changes not
-/// saved: Save writes them to its file, which then holds the project as it
-/// is, not what was read before the question. So the project stays open
-/// as it is, saved, and its next save writes at once and keeps every
-/// airfoil and run; also where the file is opened by another spelling of
-/// its path. Don't save goes back to the file as it was read. A project
-/// without a file that Save as writes over the file being opened stays
-/// open too, as that file holds it now (review finding 172).
+/// saved: it stays open as it is, its changes with it, also where the file
+/// is opened by another spelling of its path; nothing is asked and nothing
+/// written. Its next save writes at once and keeps every airfoil and run
+/// (review finding 172).
 #[test]
 fn opening_the_open_project_again_keeps_the_work() {
-    use crate::dialogs::Dialog;
-    use egui_kittest::kittest::Queryable;
-    const KEPT: &str = "Saved a.splineairfoil; it is the project that is open";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.splineairfoil");
     let names = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
@@ -8920,79 +8912,31 @@ fn opening_the_open_project_again_keeps_the_work() {
         let project = read_project(&path);
         (project.airfoils.iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>(), project.runs.len())
     };
-    let added = |h: &mut Harness<'static, App>, code: &str| {
-        h.state_mut().new_naca_airfoil(code, 41, true);
-        h.run_steps(2);
-    };
     let mut h = harness();
-    added(&mut h, "2412");
+    h.state_mut().new_naca_airfoil("2412", 41, true);
     h.state_mut().projects.path = Some(path.clone());
     h.state_mut().on_save_project();
     h.run_steps(3);
     assert!(!h.state().projects.modified);
-    // A second airfoil, fitted, not saved; then its file from Open recent.
-    added(&mut h, "0012");
-    h.state_mut().on_fit();
-    finish(&mut h);
+    // A second airfoil, fitted, not saved.
+    fit_new_naca(&mut h, "0012", 41);
     h.run_steps(2);
-    h.state_mut().open_path(&path);
-    h.run_steps(3);
-    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(_))));
-    assert!(h.query_by_label("Save the changes to a.splineairfoil? Changes that are not saved are lost.").is_some());
-    // Save, the default.
-    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    h.run_steps(3);
-    assert!(h.state().dialog.is_none());
-    assert_eq!(in_file(), (vec!["NACA 2412".to_string(), "NACA 0012".into()], 1));
-    assert_eq!(names(&h), ["NACA 2412", "NACA 0012"], "the project as it is, as its file holds it");
-    assert_eq!(h.state().projects.runs().len(), 1);
-    assert!(!h.state().projects.modified);
-    assert_eq!(h.state().status, KEPT);
-    // This window wrote the file last: its next save asks nothing.
-    added(&mut h, "4415");
+    let project = h.state().projects.id;
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    for spelled in [path.clone(), dir.path().join("sub").join("..").join("a.splineairfoil")] {
+        h.state_mut().open_path(&spelled);
+        h.run_steps(3);
+        assert!(h.state().dialog.is_none());
+        assert_eq!(h.state().status, "a.splineairfoil is already open");
+        assert_eq!((h.state().projects.id, h.state().open_projects().count()), (project, 1));
+        assert_eq!((names(&h), h.state().projects.runs().len()), (vec!["NACA 2412".to_string(), "NACA 0012".into()], 1));
+        assert!(h.state().projects.modified);
+        assert_eq!(in_file(), (vec!["NACA 2412".to_string()], 0));
+    }
     h.state_mut().on_save_project();
     h.run_steps(3);
     assert!(h.state().dialog.is_none() && !h.state().projects.modified, "{}", h.state().status);
-    assert_eq!(in_file(), (vec!["NACA 2412".to_string(), "NACA 0012".into(), "NACA 4415".into()], 1));
-    // The same file by another spelling of its path (`sub/..`): the same.
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    added(&mut h, "6409");
-    h.state_mut().open_path(&dir.path().join("sub").join("..").join("a.splineairfoil"));
-    h.run_steps(3);
-    answer(&mut h, "Save a.splineairfoil");
-    assert!(h.state().dialog.is_none());
-    let four = vec!["NACA 2412".to_string(), "NACA 0012".into(), "NACA 4415".into(), "NACA 6409".into()];
-    assert_eq!(in_file(), (four.clone(), 1));
-    assert_eq!(names(&h), four);
-    assert_eq!(h.state().projects.path.as_deref(), Some(path.as_path()));
-    assert_eq!(h.state().status, KEPT);
-    // Don't save goes back to the file.
-    added(&mut h, "0009");
-    h.state_mut().open_path(&path);
-    h.run_steps(3);
-    answer(&mut h, "Don't save");
-    assert!(h.state().dialog.is_none());
-    assert_eq!(names(&h), four);
-    assert!(!h.state().projects.modified);
-    assert_eq!(h.state().status, "Opened a.splineairfoil with 4 airfoils and 1 run");
-    // A project without a file, saved over the file being opened: Save
-    // goes on once Save as has written it, here as the browser answers a
-    // save (the desktop's file picker cannot be driven in a test). What
-    // waits for that save is what Don't save does at once.
-    let mut unnamed = harness();
-    added(&mut unnamed, "4412");
-    unnamed.state_mut().open_path(&path);
-    unnamed.run_steps(3);
-    let Some(Dialog::Confirm(question)) = unnamed.state_mut().dialog.take() else { panic!("asked first") };
-    save_project(unnamed.state().projects.file.as_ref().unwrap(), &path);
-    browser_save(&mut unnamed, 1, Some(Box::new(move |app| (question.answer)(app, crate::dialogs::Choice::Other))));
-    unnamed.state_mut().save_answered(1, crate::actions::SaveAnswer::Written(path.clone()));
-    unnamed.run_steps(3);
-    assert_eq!(in_file(), (vec!["NACA 4412".to_string()], 0));
-    assert_eq!(names(&unnamed), ["NACA 4412"]);
-    assert_eq!(unnamed.state().projects.path.as_deref(), Some(path.as_path()));
-    assert!(!unnamed.state().projects.modified);
-    assert_eq!(unnamed.state().status, KEPT);
+    assert_eq!(in_file(), (vec!["NACA 2412".to_string(), "NACA 0012".into()], 1));
 }
 
 /// Leaving the app would lose work while changes are not saved, a fit runs
@@ -9089,7 +9033,7 @@ fn saving_over_an_older_file_asks_first() {
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
     assert!(h.state().projects.modified);
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     assert!(h.query_by_label("Save the changes to python.asfproj? Changes that are not saved are lost.").is_some());
     answer(&mut h, "Save python.asfproj");
@@ -9097,7 +9041,7 @@ fn saving_over_an_older_file_asks_first() {
     assert!(h.state().projects.file.is_some(), "nothing went on yet");
     answer(&mut h, "Convert python.asfproj");
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "New project");
+    assert_eq!(h.state().status, "Closed python.asfproj");
     assert!(h.state().projects.file.is_none());
     assert_eq!(read_project(&path).airfoils.len(), 2, "the airfoil added is in the file");
 
@@ -9533,7 +9477,7 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     assert!(!h.state().main_plot.view.follow && h.state().fit().is_some());
     // A new project: its first airfoil is fitted again.
     h.state_mut().discard_confirmed = true;
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(2);
     h.state_mut().new_naca_airfoil("4412", 41, true);
     assert!(h.state().main_plot.view.fits_next() && h.state().main_plot.view.follow);
@@ -9880,11 +9824,11 @@ fn adding_an_airfoil_marks_the_project_modified() {
     h.run_steps(2);
     assert_eq!(h.state().projects.label(), "airfoils.asfproj*\n2 airfoils, 0 runs");
     // Asked about before the project is closed.
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
     answer(&mut h, "Save airfoils.asfproj");
-    assert_eq!(h.state().status, "New project");
+    assert_eq!(h.state().status, "Closed airfoils.asfproj");
     assert_eq!(read_project(&path).airfoils.len(), 2);
     // Removed from a saved project: a change too.
     let mut again = harness();
@@ -16286,9 +16230,10 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
             "Open project",
             Box::new(|h| {
                 let saved = h.state().projects.path.clone().unwrap();
+                let another = saved.with_file_name("another.splineairfoil");
+                std::fs::copy(&saved, &another).unwrap();
                 h.state_mut().file_slice = Duration::ZERO;
-                h.state_mut().discard_confirmed = true;
-                assert!(h.state_mut().open_project(&saved));
+                assert!(h.state_mut().open_project(&another));
             }),
         ),
         ("update", "Update", Box::new(move |h| h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release: release.clone(), download: None, failed: None })))),
@@ -17651,7 +17596,7 @@ fn a_cancelled_sweep_s_plan_ends_with_its_project() {
         if opened {
             assert!(h.state_mut().open_project(&path), "{}", h.state().status);
         } else {
-            h.state_mut().on_new_project();
+            h.state_mut().on_close_project();
             next(&mut h);
         }
         h.run_steps(2);
@@ -18379,12 +18324,12 @@ fn a_question_s_answer_waits_until_its_window_is_gone() {
         h.run_steps(3);
         assert!(saved.exists() && !h.state().modal_open(), "{button}: {}", h.state().status);
     };
-    // New project over one that has no file.
+    // A project that has no file closed.
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
-    h.state_mut().on_new_project();
+    h.state_mut().on_close_project();
     waits(&mut h, "Save the project", "naca2412.splineairfoil");
-    assert_eq!(h.state().status, "New project");
+    assert_eq!(h.state().status, "Closed naca2412.splineairfoil");
     // An older file saved over: Save as...
     let old = dir.path().join("python.asfproj");
     std::fs::write(&old, PYTHON).unwrap();
@@ -19311,21 +19256,19 @@ fn a_change_made_while_a_close_saves_is_asked_about() {
     assert!(read_project(&path).airfoils.is_empty());
 }
 
-/// A project opened from the question about unsaved changes, where Save
-/// wrote the file being opened and a change was made since: asked again,
-/// Don't save opens the file as the save left it, not as it was read
-/// before (review finding 204).
+/// A project closed from the question about unsaved changes, where a change
+/// was made while Save wrote its file: asked again, Don't save leaves the
+/// file as the save wrote it (review finding 204).
 #[test]
-fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
+fn a_change_made_while_a_closing_project_is_saved_is_asked_about() {
     use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.splineairfoil");
-    let names = |h: &Harness<'static, App>| h.state().projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>();
     let (mut h, _) = naca_airfoils(&["2412"]);
     h.state_mut().projects.path = Some(path.clone());
     h.state_mut().on_save_project();
     h.state_mut().new_naca_airfoil("0012", 41, true);
-    h.state_mut().open_path(&path);
+    h.state_mut().on_close_project();
     h.run_steps(2);
     let Some(Dialog::Confirm(question)) = h.state_mut().dialog.take() else { panic!("asked first") };
     h.state_mut().file_slice = Duration::ZERO;
@@ -19335,10 +19278,11 @@ fn a_change_made_while_the_file_being_opened_is_saved_over_opens_it_as_saved() {
     h.state_mut().file_slice = Duration::from_secs(60);
     saving.finish(h.state_mut());
     h.run_steps(3);
-    assert_eq!(names(&h), ["NACA 2412", "NACA 0012", "NACA 4415"], "nothing is lost without an answer");
+    assert_eq!(h.state().projects.airfoils().len(), 3, "nothing is lost without an answer");
     answer(&mut h, "Don't save");
-    assert_eq!(names(&h), ["NACA 2412", "NACA 0012"]);
-    assert!(h.state().dialog.is_none() && !h.state().projects.modified);
+    assert!(h.state().dialog.is_none() && h.state().projects.file.is_none());
+    let kept: Vec<String> = read_project(&path).airfoils.iter().map(|a| a.outline.name.clone()).collect();
+    assert_eq!(kept, ["NACA 2412", "NACA 0012"]);
 }
 
 /// A close answered Don't save goes ahead without a second question when
@@ -24573,7 +24517,7 @@ fn an_action_that_closes_the_project_asks_while_it_is_being_saved() {
         h.state_mut().save_answered(1, SaveAnswer::Written("fsa/1/wing.asfproj".into()));
         assert!(!h.state().has_unsaved());
         browser_save(&mut h, number, None);
-        h.state_mut().on_new_project();
+        h.state_mut().on_close_project();
         h.run_steps(3);
         assert!(matches!(&h.state().dialog, Some(crate::dialogs::Dialog::Confirm(c)) if c.title == "Save not finished"));
         h
@@ -24683,8 +24627,9 @@ fn a_filter_typed_half_way_costs_no_selection() {
     assert!(!h.state().explorer.grid.filters.is_set());
     assert_eq!(h.state().projects.selected, std::collections::BTreeSet::from([Row::Run(5)]), "left before");
     // Another project opened as the filter is typed: its airfoil has the key
-    // of the one selected in the project before, and is not selected.
-    let airfoil = Row::Airfoil(h.state().projects.airfoils().first().unwrap().key);
+    // of the one selected in the project before, and is not selected. That
+    // one's filter stays with it.
+    let airfoil = Row::Airfoil(h.state().projects.airfoils().last().unwrap().key);
     h.state_mut().projects.selected = std::collections::BTreeSet::from([airfoil]);
     let dir = tempfile::tempdir().unwrap();
     let other = dir.path().join("other.splineairfoil");
@@ -24694,15 +24639,20 @@ fn a_filter_typed_half_way_costs_no_selection() {
     h.input_mut().events.push(egui::Event::Text("zzz".into()));
     h.run_steps(2);
     assert!(h.state().projects.selected.is_empty());
-    h.state_mut().projects.modified = false;
+    let first = h.state().projects.id;
     assert!(h.state_mut().open_project(&other));
     h.run_steps(3);
-    assert!(h.state().dialog.is_none() && h.state().explorer.grid.filters.text == "zzz");
+    assert!(h.state().dialog.is_none() && !h.state().explorer.grid.filters.is_set());
+    assert!(h.state_mut().table().places.contains_key(&airfoil));
+    let opened = h.state().projects.selected.clone();
+    assert!(!opened.contains(&airfoil), "another project");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(!h.state().explorer.grid.filters.is_set());
-    assert!(h.state_mut().table().places.contains_key(&airfoil));
-    assert_eq!(h.state().projects.selected, std::collections::BTreeSet::new(), "another project");
+    assert_eq!(h.state().projects.selected, opened);
+    assert!(h.state_mut().show_project(first));
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.grid.filters.text, "zzz");
+    assert!(h.state().projects.selected.is_empty());
 }
 
 /// The runs picked in the Chart are selected and listed in the Rows and the

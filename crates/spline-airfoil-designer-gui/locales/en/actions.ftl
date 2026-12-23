@@ -102,10 +102,6 @@ actions-opened-project =
        *[last] . The message log lists the last { $kept } of the { $changes } changes its import made.
     }
 
-# Opened again after its changes were saved to the file: the file holds the
-# project as it is, which stays open.
-actions-saved-open = Saved { $name }; it is the project that is open
-
 ## Airfoils of the project
 
 actions-run-aligned = Run { $run } aligned to its fitted curve
@@ -154,7 +150,10 @@ actions-align-none = { $count ->
     }
 
 actions-new-project = New project
-actions-new-project-cancelled = Cancelled: the project stays open
+actions-closed-project = Closed { $name }
+actions-closed-unnamed = Closed the project
+actions-already-open = { $name } is already open
+actions-close-project-cancelled = Cancelled: the project stays open
 actions-pasted-source = The pasted airfoil
 # Why nothing was copied or pasted: a reason that follows a colon.
 actions-clipboard-in-use = Another program is using the clipboard

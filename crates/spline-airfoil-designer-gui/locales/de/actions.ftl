@@ -101,10 +101,6 @@ actions-opened-project =
        *[last] geöffnet. Das Meldungsprotokoll führt die letzten { $kept } der { $changes } beim Import vorgenommenen Änderungen auf.
     }
 
-# Erneut geöffnet, nachdem seine Änderungen in die Datei gespeichert wurden:
-# Sie enthält das Projekt, wie es ist, und es bleibt geöffnet.
-actions-saved-open = { $name } gespeichert; es ist das geöffnete Projekt
-
 ## Profile des Projekts
 
 actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet
@@ -154,7 +150,10 @@ actions-align-none = { $count ->
     }
 
 actions-new-project = Neues Projekt
-actions-new-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
+actions-closed-project = { $name } geschlossen
+actions-closed-unnamed = Projekt geschlossen
+actions-already-open = { $name } ist bereits geöffnet
+actions-close-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
 actions-pasted-source = Das eingefügte Profil
 # Warum nichts kopiert oder eingefügt wurde: ein Grund nach einem Doppelpunkt.
 actions-clipboard-in-use = Ein anderes Programm verwendet die Zwischenablage
