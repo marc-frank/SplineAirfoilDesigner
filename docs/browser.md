@@ -30,7 +30,9 @@ In the browser:
   sideways or scrolls across the Project Explorer. Both keep fractional
   movement. The app counts 100 browser pixels or three lines as one
   default step. On Windows, Chrome scales the distance using the system's
-  vertical and horizontal wheel settings.
+  vertical and horizontal wheel settings. The browser does not say whether
+  a touchpad or a wheel scrolls, so a touchpad is treated as a wheel, glide
+  included.
 - Pinch with two fingers to zoom the profile, trace or a chart. The plot
   keeps the point between your fingers in place.
 - In Chrome and Edge, files are opened and saved through the File System

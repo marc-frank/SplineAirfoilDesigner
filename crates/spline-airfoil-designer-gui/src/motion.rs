@@ -5,8 +5,13 @@
 //! ramp-up (`τ_rise = 0.10 T`) feeding a smooth momentum coast tail
 //! (`τ_decay = 0.40 T`) with zero overshoot and exact distance conservation.
 //!
-//! Trackpad and OS-momentum events (`Point` / `Trackpad` / `Momentum`) pass
-//! through untouched so native touch gestures remain 1:1.
+//! Trackpad and OS-momentum events pass through untouched, so native touch
+//! gestures remain 1:1, where the system tells them from a wheel: macOS and
+//! Wayland report them in points (`Point`), macOS also with their source
+//! (`Trackpad`, `Momentum`). In the browser (whose pixels are made lines by
+//! `widgets::wheel_as_desktop`), on Windows and on X11 the events do not
+//! say which device they are of: a touchpad there is treated as a wheel and
+//! glides like one.
 
 use std::collections::HashMap;
 
