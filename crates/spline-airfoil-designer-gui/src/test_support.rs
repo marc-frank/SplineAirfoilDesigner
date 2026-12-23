@@ -4,6 +4,7 @@
 //! themselves are made in [`crate::ui_tests`].
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -12,6 +13,28 @@ use egui_kittest::Harness;
 
 use crate::app::App;
 use crate::ui_tests::{finish, harness};
+
+/// Judges the run on the sheet by `tolerance`, as if it had been fitted to
+/// it: the tolerance of its report, on the sheet and in the project, and of
+/// its settings, or of its search's, which then met it or did not.
+pub(crate) fn judge_by(h: &mut Harness<'static, App>, tolerance: Option<f64>) {
+    let app = h.state_mut();
+    app.fit_mut().unwrap().report.as_mut().unwrap().tolerance = tolerance;
+    let number = app.shown_run().unwrap();
+    let file = app.projects.file.as_mut().unwrap();
+    let run = Arc::make_mut(file.runs.iter_mut().find(|r| r.number == number).unwrap());
+    let report = run.result.report.as_mut().unwrap();
+    report.tolerance = tolerance;
+    if let Some(search) = run.search {
+        let search = Arc::make_mut(file.searches.iter_mut().find(|s| s.number == search).unwrap());
+        let options = &mut search.optimization_config;
+        options.tolerance = tolerance;
+        search.outcome.met = tolerance.is_none_or(|t| report.meets(t, options.tolerance_metric));
+    } else {
+        run.options_mut().unwrap().tolerance = tolerance;
+    }
+    app.projects.touch();
+}
 
 /// A turn of a mouse's wheel by `notches`, with no key held.
 pub(crate) fn wheel_event(notches: egui::Vec2) -> egui::Event {

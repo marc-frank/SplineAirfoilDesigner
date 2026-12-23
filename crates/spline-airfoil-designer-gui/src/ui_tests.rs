@@ -12015,6 +12015,7 @@ fn a_miss_shows_its_worst_point() {
         // extrema left as measured.
         (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
         let report = app.fit_mut().unwrap().report.as_mut().unwrap();
+    crate::test_support::judge_by(&mut h, Some(1e-6));
         report.tolerance = Some(1e-6);
     }
     h.run_steps(3);
@@ -12040,7 +12041,7 @@ fn the_plots_labels_have_one_halo_and_their_chips_one_look() {
     h.run_steps(3);
     let order = h.state_mut().table().order.clone();
     h.state_mut().click_run(Row::Run(2), &order, egui::Modifiers::COMMAND);
-    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-9);
+    crate::test_support::judge_by(&mut h, Some(1e-9));
     h.state_mut().main_plot.comb_on = true;
     h.state_mut().main_plot.refresh_comb();
     h.state_mut().probe.choose(Some((20, None)));
@@ -12163,7 +12164,7 @@ fn the_profile_judges_the_shown_run_by_its_own_tolerance() {
     h.run_steps(3);
     check(&h, "2e-05", false, "the next fit's goal");
     // The run's own tolerance below its deviation: a miss everywhere.
-    h.state_mut().fit_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-5);
+    crate::test_support::judge_by(&mut h, Some(1e-5));
     h.run_steps(3);
     check(&h, "1e-05", true, "the run's own tolerance");
 }
