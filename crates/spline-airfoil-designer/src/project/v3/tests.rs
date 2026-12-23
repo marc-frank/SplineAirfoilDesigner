@@ -981,6 +981,47 @@ impl Dice {
         Some(report)
     }
 
+    /// What a run or fit is aligned to, with a chord between two points of
+    /// any size; or none.
+    fn transform(&mut self) -> Option<Transform> {
+        if !self.one_in(4) {
+            return None;
+        }
+        let to = match self.one_in(2) {
+            true => {
+                self.note("transform to the data");
+                AlignTo::Data
+            }
+            false => {
+                self.note("transform to the curve");
+                AlignTo::Curve
+            }
+        };
+        loop {
+            let mut point = || Vec2::new(self.finite(), self.finite());
+            let chord = Chord { leading: point(), trailing: point() };
+            // (Not two points that are one, or too far apart to measure.)
+            if check_transform(&chord).is_ok() {
+                return Some(Transform { to, chord });
+            }
+        }
+    }
+
+    /// What an airfoil is aligned to, or none.
+    fn align(&mut self) -> Option<AlignTo> {
+        match self.next() % 4 {
+            0 => {
+                self.note("airfoil aligned to the data");
+                Some(AlignTo::Data)
+            }
+            1 => {
+                self.note("airfoil aligned to the curve");
+                Some(AlignTo::Curve)
+            }
+            _ => None,
+        }
+    }
+
     /// A run of its own; now and then one of the tolerance fits of before
     /// 1.2.
     fn plain_run(&mut self, number: u32, airfoil: &ProjectAirfoil) -> Run {
@@ -1004,7 +1045,7 @@ impl Dice {
             cut,
             result,
             loss_history: self.history(),
-            transform: None,
+            transform: self.transform(),
             mix,
         }
     }
@@ -1099,7 +1140,7 @@ impl Dice {
                 cut: search.cut.clone(),
                 result,
                 loss_history: self.history(),
-                transform: None,
+                transform: self.transform(),
                 mix: None,
             });
         }
@@ -1129,7 +1170,7 @@ impl Dice {
             next_key: 1,
         };
         for _ in 0..self.int(1, 3) {
-            let airfoil = Arc::new(ProjectAirfoil::new(AirfoilKey(p.next_key), self.outline()));
+            let airfoil = Arc::new(ProjectAirfoil { align: self.align(), ..ProjectAirfoil::new(AirfoilKey(p.next_key), self.outline()) });
             p.next_key += 1;
             p.airfoils.push(airfoil.clone());
             for _ in 0..self.int(0, 3) {
@@ -1170,6 +1211,9 @@ impl Bits {
             }
             for source in r.mix.iter().flatten() {
                 b.f(source.weight);
+            }
+            if let Some(t) = &r.transform {
+                b.points(&[t.chord.leading, t.chord.trailing]);
             }
         }
         for s in &p.searches {
@@ -1283,6 +1327,8 @@ fn random_projects_read_back_bit_for_bit() {
             "-Infinity",
             "Infinity",
             "NaN",
+            "airfoil aligned to the curve",
+            "airfoil aligned to the data",
             "curvature measures of version 1",
             "ended on a deleted fit",
             "fit settings of its own",
@@ -1306,6 +1352,8 @@ fn random_projects_read_back_bit_for_bit() {
             "shape absent",
             "shape null",
             "tolerance run",
+            "transform to the curve",
+            "transform to the data",
             "worst point absent",
         ]
     );
