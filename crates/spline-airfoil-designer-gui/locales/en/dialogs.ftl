@@ -186,12 +186,12 @@ dialogs-naca-open = Open
 dialogs-naca-why = Type four digits, such as 2412 or 0012
 # The digits decoded: $camber in percent of the chord at $position percent
 # of it, $thickness in percent.
-dialogs-naca-type-digits = Type four digits: the camber, its position and the thickness.
+dialogs-naca-type-digits = The digits are the camber, its position and the thickness.
 dialogs-naca-flat = NACA { $code }: no thickness and no camber, a flat line along the chord.
 dialogs-naca-camber-line = NACA { $code }: no thickness, only the camber line of { $camber }% at { $position }% chord.
 dialogs-naca-symmetric = NACA { $code }: symmetric, { $thickness }% thick.
 dialogs-naca-symmetric-position = NACA { $code }: symmetric, { $thickness }% thick. The position digit has no effect without camber.
-dialogs-naca-symmetric-camber = NACA { $code }: symmetric, { $thickness }% thick. A { $camber }% camber needs a second digit of 1 to 9.
+dialogs-naca-symmetric-camber = NACA { $code }: symmetric, { $thickness }% thick. Camber of { $camber }% needs a second digit of 1 to 9.
 dialogs-naca-cambered = NACA { $code }: { $camber }% camber at { $position }% chord, { $thickness }% thick.
 
 ## Export CAD
