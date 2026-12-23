@@ -361,8 +361,8 @@ actions-selected-airfoils = { $count ->
 actions-selected = { $items } ausgewählt
 # Die Teilsätze der Auswahlzeile des Berichts nach dem, was ausgewählt ist;
 # $own: fit, run oder unselected (Lauf $run); $nearest: nearest, first oder none.
-actions-plots-show-none = die Diagramme zeigen keinen davon
-actions-plots-show-none-of-others = die Diagramme zeigen keinen davon, da sie zu anderen Profilen gehören
+actions-plots-show-none = die Diagramme zeigen nichts davon
+actions-plots-show-none-of-others = die Diagramme zeigen nichts davon, da sie zu anderen Profilen gehören
 # Das Profil auf dem Blatt, ausgewählt, ohne angezeigten Lauf.
 actions-plots-show-points =
     die Diagramme zeigen { $fitted ->

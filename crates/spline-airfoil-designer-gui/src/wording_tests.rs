@@ -125,6 +125,9 @@ fn the_selection_line_names_the_airfoil_shown_without_a_run() {
     // Of other airfoils alone: rows, then runs, then one with the airfoil.
     select(&mut h, [Row::Airfoil(ids[0]), Row::Airfoil(ids[1])]);
     assert_eq!(line(&mut h), "2 airfoils selected; the plots show none of them");
+    h.state_mut().set_language(Language::German);
+    assert_eq!(line(&mut h), "2 Profile ausgewählt; die Diagramme zeigen nichts davon");
+    h.state_mut().set_language(Language::English);
     for key in &ids[..2] {
         h.state_mut().toggle_airfoil(*key, true);
     }
