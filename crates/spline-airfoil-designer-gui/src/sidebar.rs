@@ -15,7 +15,7 @@ use std::sync::{Arc, Weak};
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use spline_airfoil_designer::analysis::ToleranceSource;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
-use spline_airfoil_designer::formatting::{decimal_point, number};
+use spline_airfoil_designer::formatting::{decimal_point, fixed, number};
 use spline_airfoil_designer::geometry::{corners, leading_edge, side_of_place, AirfoilData, ChordFrame, Corner, Outline, Place, Side, Split};
 use spline_airfoil_designer::models::{junctions_text, Junction, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::{fitted_counts, fitted_junctions};
@@ -269,7 +269,7 @@ fn corners_found(outline: &Outline, junctions: &[Place]) -> (String, String) {
             let place = if Place::Point(c.index) == le {
                 i18n::t("window-place-nose")
             } else {
-                i18n::tf("window-place-x", &[("x", number(frame.along(coords[c.index]), ".3f").into())])
+                i18n::tf("window-place-x", &[("x", fixed(frame.along(coords[c.index]), 3).into())])
             };
             if !places.contains(&place) {
                 places.push(place);
@@ -301,8 +301,8 @@ fn junction_places(coords: &[Point], junctions: &[Place]) -> Vec<chain::Place> {
         .iter()
         .map(|at| match side_of_place(coords, at) {
             Side::Nose => chain::Place::Nose,
-            Side::Upper => chain::Place::Upper(number(frame.along(at.point(coords)), ".3f")),
-            Side::Lower => chain::Place::Lower(number(frame.along(at.point(coords)), ".3f")),
+            Side::Upper => chain::Place::Upper(fixed(frame.along(at.point(coords)), 3)),
+            Side::Lower => chain::Place::Lower(fixed(frame.along(at.point(coords)), 3)),
         })
         .collect()
 }

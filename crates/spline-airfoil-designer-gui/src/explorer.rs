@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{self, Key, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::{number, tab_row};
+use spline_airfoil_designer::formatting::{fixed, number, tab_row};
 use spline_airfoil_designer::geometry::Cut;
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Origin, ProjectAirfoil, ProjectFile, Run, Search};
@@ -1804,13 +1804,6 @@ impl App {
         if let Some((_, table)) = self.explorer.point_table.as_ref().filter(|(k, _)| *k == key) {
             return table.clone();
         }
-        // With as many decimals; a value that is nothing at those decimals
-        // is written without the sign its rounding left it.
-        let fixed = |v: f64, decimals: usize| {
-            let text = number(v, &format!(".{decimals}f"));
-            let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
-            if nothing { text[1..].to_string() } else { text }
-        };
         // What the points are of: the airfoil's name, what they are, and
         // what they are aligned to.
         let named = |id: &str, args: &[(&str, i18n::FluentValue)]| {

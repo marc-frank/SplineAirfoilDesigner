@@ -3559,8 +3559,8 @@ fn the_list_says_what_each_mix_is_and_measures() {
     }
     assert_eq!(crate::mixing::radius_text(0.0, ".4f"), "sharp");
     // A camber of 0 has no place, in the Mix group and the report either.
-    assert_eq!(crate::mixing::share_at_chord(0.02, 0.4, ".3f"), "2.000% at 40.0% chord");
-    assert_eq!(crate::mixing::share_at_chord(0.0, 0.5, ".1f"), "0.0%");
+    assert_eq!(crate::mixing::share_at_chord(0.02, 0.4, 3), "2.000% at 40.0% chord");
+    assert_eq!(crate::mixing::share_at_chord(0.0, 0.5, 1), "0.0%");
     shot(&mut h, "mixing_list_of_three");
 }
 

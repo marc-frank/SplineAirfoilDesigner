@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::{fit_report_for, precision_floor_in_chords, Jump, Report};
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
-use spline_airfoil_designer::formatting::{format_duration, grouped, number, tab_row};
+use spline_airfoil_designer::formatting::{fixed, format_duration, grouped, number, tab_row};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, ChordFrame, Place, Side};
 use spline_airfoil_designer::models::{junctions_text, Junction, ToleranceMetric};
 use spline_airfoil_designer::optimize::SearchEnd;
@@ -404,7 +404,7 @@ impl Spot {
 /// was fitted on.
 fn spot_of(airfoil: &AirfoilData, at: &Place) -> Spot {
     let x = airfoil.outline.chord_frame().along(at.point(&airfoil.outline.coordinates));
-    Spot { x: number(x, ".3f"), side: airfoil.side_of(at) }
+    Spot { x: fixed(x, 3), side: airfoil.side_of(at) }
 }
 
 /// [`spot_of`] in words: "at x 0.570, lower side", or "at the nose".
@@ -425,7 +425,7 @@ pub(crate) fn place_of_junction(points: &[spline_airfoil_designer::Vec2], sectio
     use spline_airfoil_designer::geometry::{side_of, ChordFrame};
     let Some(at) = points.get(index) else { return (k + 1).to_string() };
     let side = if sections == 2 * (k + 1) { Side::Nose } else { side_of(points, index) };
-    Spot { x: number(ChordFrame::of(points).along(*at), ".3f"), side }.at()
+    Spot { x: fixed(ChordFrame::of(points).along(*at), 3), side }.at()
 }
 
 /// What a group shows beside its facts.
@@ -1443,16 +1443,16 @@ impl App {
         // The shape.
         if let Some(s) = &report.shape {
             let mut facts = vec![
-                fact(t("plots-fact-max-thickness"), share_at_chord(s.max_thickness, s.max_thickness_x, ".3f")),
-                fact(t("plots-fact-max-camber"), share_at_chord(s.max_camber, s.max_camber_x, ".3f")),
+                fact(t("plots-fact-max-thickness"), share_at_chord(s.max_thickness, s.max_thickness_x, 3)),
+                fact(t("plots-fact-max-camber"), share_at_chord(s.max_camber, s.max_camber_x, 3)),
             ];
             if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius) {
                 facts.push(fact(t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
             }
             let args = [
-                ("thickness", number(100.0 * s.max_thickness, ".1f").into()),
-                ("x", number(100.0 * s.max_thickness_x, ".1f").into()),
-                ("camber", number(100.0 * s.max_camber, ".1f").into()),
+                ("thickness", fixed(100.0 * s.max_thickness, 1).into()),
+                ("x", fixed(100.0 * s.max_thickness_x, 1).into()),
+                ("camber", fixed(100.0 * s.max_camber, 1).into()),
             ];
             let summary = tf("plots-shape-summary", &args);
             c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None, caution: None });

@@ -21,7 +21,7 @@ use spline_airfoil_designer::{BSpline, Vec2};
 use crate::axes;
 use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Quantity, Strokes, INSIDE, OUTSIDE};
 pub use crate::overlays::CombLaw;
-use spline_airfoil_designer::formatting::number;
+use spline_airfoil_designer::formatting::{fixed, number};
 use crate::theme::{nearest_on_segment, size, typeface, Glyph, Line, Palette};
 
 /// What + and - on the profile zoom by, in notches of the wheel: a press,
@@ -2562,13 +2562,7 @@ impl MainPlot {
             Mark::Data(i) => {
                 drawn.probe_hover = Some(i);
                 let q = self.data[i];
-                let decimals = facts.decimals;
-                let fixed = |v: f64| {
-                    let text = number(v, &format!(".{decimals}f"));
-                    let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
-                    if nothing { text[1..].to_string() } else { text }
-                };
-                let (point, x, y) = ((i + 1).to_string(), fixed(q.x), fixed(q.y));
+                let (point, x, y) = ((i + 1).to_string(), fixed(q.x, facts.decimals), fixed(q.y, facts.decimals));
                 let out_sign = orientation(&self.data);
                 let feet = if self.of_mix { None } else { self.ensure_feet() };
                 let text = match feet {

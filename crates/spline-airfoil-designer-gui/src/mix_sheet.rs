@@ -7,7 +7,7 @@
 //! stand in the mix column ([`crate::mixing`], [`crate::mix_rows`]).
 
 use eframe::egui::{self, Rect, RichText, Ui, Vec2};
-use spline_airfoil_designer::formatting::number as format_number;
+use spline_airfoil_designer::formatting::fixed;
 
 use crate::app::App;
 use crate::i18n;
@@ -24,7 +24,7 @@ pub(crate) const HEADS: [&str; 5] = ["mixing-head-thickness", "mixing-head-thick
 
 /// A share of the chord in percent: "12.0%".
 fn percent(v: f64) -> String {
-    i18n::tf("dialogs-percent", &[("percent", format_number(100.0 * v, ".1f").into())])
+    i18n::tf("dialogs-percent", &[("percent", fixed(100.0 * v, 1).into())])
 }
 
 /// A leading-edge radius in chords: "0.0158", or "sharp".

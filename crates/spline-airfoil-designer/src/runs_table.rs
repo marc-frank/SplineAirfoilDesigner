@@ -6,7 +6,7 @@
 
 use crate::analysis::{jump_text, largest, FairnessReport, JunctionReport, Report};
 use crate::bspline_varpro::KnotPlacement;
-use crate::formatting::{format_duration, number};
+use crate::formatting::{fixed, format_duration, number};
 use crate::geometry::Side;
 use crate::models::{OptimizationConfig, OptimizerType, Parameterization};
 use crate::project::{AlignTo, Run};
@@ -212,8 +212,8 @@ fn worst_place(r: &Run, of: Of) -> Cell {
     let Some(report) = r.result.report.as_ref() else { return Cell::Blank };
     if let Some((x, side)) = worst_point(r, of) {
         let text = match side {
-            Side::Upper => crate::i18n::tf("core-cell-worst-upper", &[("x", number(x, ".3f").into())]),
-            Side::Lower => crate::i18n::tf("core-cell-worst-lower", &[("x", number(x, ".3f").into())]),
+            Side::Upper => crate::i18n::tf("core-cell-worst-upper", &[("x", fixed(x, 3).into())]),
+            Side::Lower => crate::i18n::tf("core-cell-worst-lower", &[("x", fixed(x, 3).into())]),
             Side::Nose => crate::i18n::t("core-cell-worst-nose"),
         };
         return Cell::Keyed(x, text);
