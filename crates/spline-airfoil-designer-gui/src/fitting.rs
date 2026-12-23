@@ -982,29 +982,33 @@ impl App {
         self.next_sweep_step(Box::new(sweep));
     }
 
-    fn next_sweep_step(&mut self, sweep: Box<Sweep>) {
-        if sweep.cancelled || sweep.index >= sweep.combos.len() {
-            return self.finish_sweep(*sweep);
-        }
-        let combo = &sweep.combos[sweep.index];
-        let (config, opt) = combination_configs(&sweep.base, &sweep.opt, combo);
+    /// Starts the sweep's next fit, or ends the sweep where none is left or
+    /// it was cancelled. A step whose airfoil cannot be cut as its settings
+    /// cut it fails, said in the message log; the chart is drawn once for
+    /// all the steps passed over so.
+    fn next_sweep_step(&mut self, mut sweep: Box<Sweep>) {
         // Of the points the project holds, however they are shown.
         let outline = self.stored_outline().cloned().or_else(|| self.airfoil().map(|a| a.outline.clone()));
-        let airfoil: AirfoilData = match outline {
-            Some(outline) => match outline.cut(config.split()) {
-                Ok(a) => a,
-                Err(e) => {
-                    let mut sweep = sweep;
-                    let combo = sweep.combos[sweep.index].clone();
-                    sweep.index += 1;
-                    self.log_error(cut_error_words(&outline, config.split(), &combo, &e.0));
-                    sweep.failed.push(combo);
-                    self.draw_sweep_chart(sweep.chart());
-                    return self.next_sweep_step(sweep);
+        let failed = sweep.failed.len();
+        let mut next = None;
+        while let (false, Some(outline), Some(combo)) = (sweep.cancelled, &outline, sweep.combos.get(sweep.index)) {
+            let (config, opt) = combination_configs(&sweep.base, &sweep.opt, combo);
+            match outline.cut(config.split()) {
+                Ok(airfoil) => {
+                    next = Some((config, opt, airfoil));
+                    break;
                 }
-            },
-            None => return self.finish_sweep(*sweep),
-        };
+                Err(e) => {
+                    self.log_error(cut_error_words(outline, config.split(), combo, &e.0));
+                    sweep.failed.push(combo.clone());
+                    sweep.index += 1;
+                }
+            }
+        }
+        if sweep.failed.len() > failed {
+            self.draw_sweep_chart(sweep.chart());
+        }
+        let Some((config, opt, airfoil)) = next else { return self.finish_sweep(*sweep) };
         let live = Live::new(airfoil.outline.display_name(), self.live_mode);
         let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Sweep(job, sweep));

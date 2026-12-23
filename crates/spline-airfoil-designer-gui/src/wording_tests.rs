@@ -611,6 +611,44 @@ fn a_jobs_end_counts_the_lines_of_its_failures() {
     assert!(status.starts_with("Cancelled after ") && status.ends_with(": 0 of 2 airfoils fitted (1 failed). The message log lists them."), "{status}");
 }
 
+/// A sweep whose airfoil cannot be cut at a thousand steps in a row goes
+/// through them and fits the next that can: each says why in the message
+/// log, and the chart is drawn once for all of them. (Each step called
+/// itself for the next, and a few hundred in a row overflowed the stack.)
+/// Review finding 891.
+#[test]
+fn a_sweep_passes_a_thousand_steps_that_cannot_be_cut() {
+    let mut h = harness();
+    add_lopsided(&mut h, "lopsided");
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = false;
+        s.degree.value.set(2);
+        s.continuity.order = 1;
+        s.control_points.value.set(3);
+        // Fit spline starts only with an airfoil that the first box's count
+        // cuts; the sweep begins at the smaller of the two.
+        s.sections.value.set(7);
+        s.sections.toggle(true);
+        s.sections.end.set(6);
+        s.smoothing.value = 1e-11;
+        s.smoothing.toggle(true);
+        (s.smoothing.end, s.smoothing.step) = (1e-8, 1e-11);
+    }
+    h.run_steps(2);
+    assert!(h.state().plan_line().starts_with("2,000 fits: "), "{}", h.state().plan_line());
+    crate::perf::take();
+    h.state_mut().on_fit();
+    assert_eq!(crate::perf::count("draw_sweep_chart"), 2, "the plan, and the steps that failed");
+    let running = h.state().running.as_ref().expect("the first step of 7 sections runs");
+    assert_eq!((running.configs().0.num_sections, running.configs().1.smoothing_weight), (7, 1e-11));
+    let errors = errors(&h);
+    assert_eq!(errors.len(), crate::messages::KEPT);
+    assert!(errors[0].starts_with("6 sections, smoothing 1e-08: "), "{}", errors[0]);
+    running.cancel();
+    finish(&mut h);
+}
+
 /// Fit all with a sweep says at its end how many combinations it left out,
 /// as Fit spline does. Review finding 611.
 #[test]
