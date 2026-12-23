@@ -378,6 +378,39 @@ mod tests {
         }
     }
 
+    /// The messages with a count that German words for one alone, English
+    /// too, but for those whose English words have one form. Review finding
+    /// 596.
+    #[test]
+    fn english_words_a_count_of_one_where_german_does() {
+        const ONE_FORM: [&str; 4] = ["actions-loaded-some-unread", "fitting-sweep-failed", "runlog-count-kind-not-converged", "runlog-count-kind-failed"];
+        // The ids of the messages with a variant for one.
+        let with_one = |source: &'static str| {
+            let (mut id, mut ids) = ("", BTreeSet::new());
+            for line in source.lines() {
+                if line.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                    id = line.split([' ', '=']).next().unwrap();
+                }
+                if line.contains("[one]") {
+                    ids.insert(id);
+                }
+            }
+            ids
+        };
+        let missing: Vec<_> = all_files()
+            .iter()
+            .flat_map(|f| with_one(f.de).difference(&with_one(f.en)).copied().collect::<Vec<_>>())
+            .filter(|id| !ONE_FORM.contains(id))
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new());
+        let args = [("extrema", 1.into()), ("inflections", 1.into())];
+        assert_eq!(tf("plots-fairness-summary", &args), "1 extremum, 1 inflection");
+        assert_eq!(tf("plots-fairness-summary-uncounted", &[("extrema", 1.into())]), "1 extremum, inflections not counted");
+        assert_eq!(tf("runlog-points-about", &[("name", "a".into()), ("count", 1.into())]), "a: 1 point");
+        let args = [("what", "Run 4".into()), ("number", 1.into()), ("total", 1.into())];
+        assert_eq!(tf("runlog-attention-place", &args), "Run 4: 1 of 1 that needs attention");
+    }
+
     #[test]
     fn fluent_plurals_and_live_language_switching_work() {
         let catalog = catalog();

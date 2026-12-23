@@ -158,7 +158,10 @@ runlog-result-not-reached = tolerance not reached
 ## The report's Points tab
 
 runlog-point-head = Point
-runlog-points-about = { $name }: { $count } points
+runlog-points-about = { $name }: { $count ->
+        [one] { $count } point
+       *[other] { $count } points
+    }
 # What the points or control points are of ($about: the line above, or the
 # control points' own), where they are shown aligned. $to: data or curve.
 runlog-points-aligned = { $about }, aligned to its { $to ->
@@ -295,7 +298,10 @@ runlog-run-failed = Run { $run } failed
 runlog-run-attention = Run { $run } needs attention
 runlog-airfoil-attention = The airfoil's best run needs attention
 # $what: one of the texts above; $number its place among them.
-runlog-attention-place = { $what }: { $number } of { $total } that need attention
+runlog-attention-place = { $what }: { $number } of { $total ->
+        [one] { $total } that needs attention
+       *[other] { $total } that need attention
+    }
 
 ## The log's top row
 
@@ -338,9 +344,9 @@ runlog-count-tip-shown-airfoils = { $shown } of { $airfoils ->
        *[other] { $airfoils } airfoils
     } listed, by airfoil.
 runlog-count-tip-passed = { $passed ->
-        [one] { $passed } run
-       *[other] { $passed } runs
-    } pass the filters, of { $runs } in the project.
+        [one] { $passed } run passes
+       *[other] { $passed } runs pass
+    } the filters, of { $runs } in the project.
 runlog-count-tip-runs = { $runs ->
         [one] { $runs } run
        *[other] { $runs } runs

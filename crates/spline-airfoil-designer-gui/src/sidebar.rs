@@ -1487,7 +1487,7 @@ pub(crate) fn count_text(counts: &[usize]) -> String {
 
 /// The labels of a curve's junctions as one readout: "G3" where all have
 /// it, else each junction's from the start of the outline on, "G2, G0, G2".
-fn continuity_words(junctions: &[Junction]) -> String {
+pub(crate) fn continuity_words(junctions: &[Junction]) -> String {
     match junctions {
         [one, rest @ ..] if rest.iter().all(|j| j == one) => one.to_string(),
         _ => junctions_text(junctions, ", "),

@@ -262,37 +262,17 @@ core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-
 # Abweichung.
 core-search-stopped = Abgebrochen.
 core-search-within = Innerhalb der Toleranz { $tolerance }.
-core-search-not-reached-fits =
-    { $fits ->
-        [one] Toleranz nach { $fits } Anpassung nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-       *[other] Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-    }
-core-search-not-reached-limit =
-    { $limit ->
-        [one] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-       *[other] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
-    }
-core-search-not-reached-fits-back =
-    { $fits ->
-        [one] Toleranz nach { $fits } Anpassung nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
-       *[other] Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
-    }
-core-search-not-reached-limit-back =
-    { $limit ->
-        [one] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
-       *[other] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
-    }
+core-search-not-reached-fits = Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+core-search-not-reached-limit = Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+core-search-not-reached-fits-back = Toleranz nach { $fits } Anpassungen nicht erreicht; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
+core-search-not-reached-limit-back = Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die genaueste Anpassung mit { $counts } Kontrollpunkten läuft nahe x { $x } um { $back } auf sich selbst zurück.
 # Was eine Suche beendete, die ihre Toleranz nicht erreichte, als Satz.
 core-search-reason-fits =
     { $fits ->
         [one] Die Suche endete nach { $fits } Anpassung.
        *[other] Die Suche endete nach { $fits } Anpassungen.
     }
-core-search-reason-limit =
-    { $limit ->
-        [one] Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu.
-       *[other] Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
-    }
+core-search-reason-limit = Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
 # Wie die eigene Toleranzsuche der Anpassungsbibliothek endete (Projekte der
 # Python-Anwendung enthalten sie), gespeichert und zurückgelesen wie oben.
 # $sections nennt jeden zurückgehaltenen Abschnitt, wie
@@ -574,17 +554,9 @@ core-lib-invalid-continuity = Ungültige Stetigkeit { $spec }; etwa G2 oder C1 v
 core-lib-derivative-order = Die Ableitungsordnung { $order } übersteigt den Grad { $degree } des Splines.
 core-lib-junction-per-pair = Je zwei aufeinanderfolgende Abschnitte brauchen einen Übergang.
 core-lib-junction-order = Übergang { $junction }: Die Ordnung der Stetigkeit übersteigt den Grad.
-core-lib-section-end-conditions =
-    { $count ->
-        [one] Abschnitt { $section } braucht für seine Endbedingungen mindestens { $count } Kontrollpunkt.
-       *[other] Abschnitt { $section } braucht für seine Endbedingungen mindestens { $count } Kontrollpunkte.
-    }
+core-lib-section-end-conditions = Abschnitt { $section } braucht für seine Endbedingungen mindestens { $count } Kontrollpunkte.
 core-lib-section-no-length = Abschnitt { $section } hat keine Länge: Alle seine Punkte fallen zusammen.
-core-lib-section-limit =
-    { $count ->
-        [one] Abschnitt { $section } braucht für seine Endbedingungen { $count } Kontrollpunkt, mehr als die Obergrenze von { $limit }.
-       *[other] Abschnitt { $section } braucht für seine Endbedingungen { $count } Kontrollpunkte, mehr als die Obergrenze von { $limit }.
-    }
+core-lib-section-limit = Abschnitt { $section } braucht für seine Endbedingungen { $count } Kontrollpunkte, mehr als die Obergrenze von { $limit }.
 core-lib-units = Die Einheit muss „mm“, „m“ oder „inch“ sein.
 core-lib-export-format = Das Exportformat „{ $format }“ wird nicht unterstützt; .step, .iges oder .dxf verwenden.
 core-lib-export-non-finite = Nicht endliche Koordinaten oder Knoten können nicht exportiert werden.
