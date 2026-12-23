@@ -181,7 +181,7 @@ one a repeat of the key held) and add to a zoom still gliding, 0
 autoscales. Its keys are not typing: the
 window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the
 Points tab) still work, so picking a point leaves them in reach.
-Z (from the log, the profile or the trace) zooms the profile to the
+Z (from the log, the profile, the trace or the Points table) zooms the profile to the
 shown run's worst point, a twentieth of the autoscaled width wide, and
 the trace to the stretch of the outline round it inside that view
 (near a thin trailing edge the other side, in view too, is left out). It

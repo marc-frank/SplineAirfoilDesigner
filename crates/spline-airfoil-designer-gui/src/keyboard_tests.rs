@@ -60,6 +60,51 @@ fn shapes(h: &Harness<'static, App>) -> Vec<egui::Shape> {
     out
 }
 
+/// F1, F8, undo and paste act while a button has the keys, which uses none
+/// of them; in a text field they are the field's. Review finding 397.
+#[test]
+fn keys_a_button_does_not_use_are_the_window_s() {
+    let mut h = small_project(1500.0, 950.0);
+    let on_messages = |h: &mut Harness<'static, App>| {
+        h.get_by_role_and_label(Role::Button, "Messages").focus();
+        h.run_steps(2);
+        assert_eq!(spoken(h).unwrap().1, "Messages");
+    };
+    on_messages(&mut h);
+    let before = h.state().status.clone();
+    key(&mut h, egui::Key::F8, NONE);
+    h.run_steps(2);
+    let said = h.state().status.clone();
+    assert!(said != before && said.contains("need attention"), "F8: {said}");
+    // Undo, of a settings change.
+    h.state_mut().settings.control_points.value.set(17);
+    h.run_steps(3);
+    on_messages(&mut h);
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_ne!(h.state().settings.control_points.value.value, 17, "Ctrl+Z");
+    // Paste, of an empty clipboard.
+    on_messages(&mut h);
+    h.input_mut().events.push(egui::Event::Paste("nothing".into()));
+    h.run_steps(2);
+    assert!(h.state().status.starts_with("No airfoil coordinates on the clipboard"), "Ctrl+V: {}", h.state().status);
+    on_messages(&mut h);
+    key(&mut h, egui::Key::F1, NONE);
+    h.run_steps(3);
+    assert!(h.state().shortcuts.is_some(), "F1");
+    h.state_mut().shortcuts = None;
+    h.run_steps(3);
+    // In the log's filter F1 and F8 do nothing.
+    h.state_mut().explorer.grid.focus_filter = true;
+    h.run_steps(3);
+    assert!(h.ctx.text_edit_focused());
+    let before = h.state().status.clone();
+    key(&mut h, egui::Key::F8, NONE);
+    key(&mut h, egui::Key::F1, NONE);
+    h.run_steps(3);
+    assert!(h.state().shortcuts.is_none() && h.state().status == before);
+}
+
 /// A menu's item that can be checked says whether it is; one that cannot
 /// says nothing of it. Review finding 398.
 #[test]

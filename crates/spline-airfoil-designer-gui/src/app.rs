@@ -870,15 +870,17 @@ impl App {
     }
 
     /// Whether a widget has the keys for its own use, so the window's keys
-    /// (Delete, undo and redo, paste, the Points table's Ctrl+A and Ctrl+C,
-    /// the recent files' 1 to 5) leave them to it. The profile is not
+    /// that controls use too (Delete, letters and digits, the Points
+    /// table's Ctrl+A and Ctrl+C) leave them to it. F1, F8, paste, undo and
+    /// redo are a text field's alone (`shortcuts`). The profile is not
     /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
-    /// click that picks a point leaves the window's keys working. Nor is a
-    /// handle of the mix's chart, which a press or a drag gives the keys.
+    /// click that picks a point leaves the window's keys working. Nor is
+    /// the Points table, nor a handle of the mix's chart, which a press or
+    /// a drag gives the keys.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
         let own = |id: egui::Id| {
             let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id, self.mix.trace.drawn.id];
-            plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus() || self.is_chart_handle(id)
+            plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus() || id == crate::explorer::points_focus() || self.is_chart_handle(id)
         };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }
@@ -998,7 +1000,9 @@ impl App {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let ctrl_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
-        let typing = self.typing(ctx);
+        // `typing` for the keys a control may use, `field` for those that
+        // only a text field does: F1, F8, paste, undo and redo.
+        let (typing, field) = (self.typing(ctx), ctx.text_edit_focused());
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
         // The keys of File's and Edit's items, and Fit spline's, do what
         // the item does, or say why not as its tooltip does (`Command`).
@@ -1067,7 +1071,7 @@ impl App {
         // front; F1 in it closes it. Not while a field is being typed in
         // (the shortcuts' own filter aside).
         let in_shortcuts = crate::dialogs::modeless_has_keys(ctx, crate::dialogs::SHORTCUTS);
-        if (!typing || in_shortcuts) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+        if (!field || in_shortcuts) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
             if in_shortcuts {
                 self.shortcuts = None;
             } else {
@@ -1093,16 +1097,17 @@ impl App {
         }
         // F8 and Shift+F8: the next or previous run that needs attention;
         // Z: the profile and the trace to the shown run's worst point and
-        // back. From anywhere but a field being typed in (the log, the
-        // profile and the trace hold the keys for their own use only) or an
-        // open menu, and not with Alt (`window_key`).
-        if !typing && fitting_view {
+        // back. F8 from anywhere but a field being typed in or a window of
+        // its own, Z only where no control has the keys (the log, the
+        // profile, the trace and the Points table hold them for their own
+        // use only); neither from an open menu nor with Alt (`window_key`).
+        if !field && !window_keys && fitting_view {
             if self.window_key(ctx, Modifiers::SHIFT, Key::F8) {
                 self.next_attention(false);
             } else if self.window_key(ctx, Modifiers::NONE, Key::F8) {
                 self.next_attention(true);
             }
-            if self.window_key(ctx, Modifiers::NONE, Key::Z) {
+            if !typing && self.window_key(ctx, Modifiers::NONE, Key::Z) {
                 self.zoom_to_worst();
             }
         }
@@ -1143,7 +1148,7 @@ impl App {
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).
-        if fitting_view && (!typing || self.keys_in_left_column(ctx)) {
+        if fitting_view && !window_keys && (!field || self.keys_in_left_column(ctx)) {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
                 (if redo { Command::Redo } else { Command::Undo }).run(self, ctx);
@@ -1163,7 +1168,7 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let untold_paste = ctx.input(|i| self.paste_keys.untold(i));
-        if !typing {
+        if !field && !window_keys {
             let pasted = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Paste(text) => Some(text.clone()),
