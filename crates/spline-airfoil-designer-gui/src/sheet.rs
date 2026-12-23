@@ -689,7 +689,7 @@ impl App {
             State::Fitted | State::Cancelled if self.ensure_report_panel() => {
                 let run = self.reported_run().map(|(_, r)| r);
                 if let Some(report) = self.fit().and_then(|f| f.report.clone()) {
-                    if let Some((t, metric)) = self.tolerance_of(&report, run.as_ref()) {
+                    if let Some((t, metric)) = self.tolerance_of(&report, run) {
                         facts.corridor = corridor_of(Some(t), metric, Some(report.rms_deviation));
                     }
                     facts.rounding = report.precision_floor.or(facts.rounding);
@@ -976,7 +976,7 @@ impl App {
         if !self.fitting() && self.ensure_report_panel() {
             let run = self.reported_run().map(|(_, r)| r);
             let report = self.fit().and_then(|f| f.report.as_ref())?;
-            return self.tolerance_of(report, run.as_ref()).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t).filter(positive);
+            return self.tolerance_of(report, run).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t).filter(positive);
         }
         let s = &self.settings;
         let goal = s.tolerance_mode() && s.tolerance_metric == ToleranceMetric::MaxDeviation;
@@ -1032,10 +1032,10 @@ impl App {
         let Some(report) = fit.report.as_ref() else { return facts };
         // The junctions: their fitted continuity, a corner said so, and
         // a jump that contradicts it.
-        for j in self.junction_facts(fit, run.as_ref()) {
+        for j in self.junction_facts(fit, run) {
             let Some(label) = &j.fitted else { break };
             let measured = j.measured.as_ref().map(|[_, texts @ ..]| texts);
-            let mix = run.as_ref().is_some_and(spline_airfoil_designer::project::Run::is_mix);
+            let mix = run.is_some_and(spline_airfoil_designer::project::Run::is_mix);
             facts.junctions.push(crate::plots::JunctionChip::new(&j.at, &label.to_string(), j.corner, measured, mix, j.caution.as_deref()));
         }
         // The worst point: always on a miss, else with the deviation; none

@@ -704,7 +704,7 @@ impl App {
     /// row stands for ([`crate::explorer::Projects::search_result`]).
     /// Another run shown while that row stays selected, such as a fit made
     /// after a click on it, is reported as itself.
-    pub(crate) fn reported_run(&self) -> Option<(Option<u32>, Run)> {
+    pub(crate) fn reported_run(&self) -> Option<(Option<u32>, &Run)> {
         let run = self.shown()?;
         let mut selected = self.projects.selected.iter();
         let search = match (selected.next(), selected.next()) {
@@ -713,7 +713,7 @@ impl App {
             }
             _ => None,
         };
-        Some((search, run.clone()))
+        Some((search, run))
     }
 
     /// Whether a stored mix is on screen, not a running or failed fit:
@@ -841,7 +841,7 @@ impl App {
         let (Some(fit), Some(airfoil)) = (self.fit(), self.airfoil()) else { return notices };
         let Some(report) = fit.report.as_ref() else { return notices };
         let reported = self.reported_run();
-        let run = reported.as_ref().map(|(_, r)| r);
+        let run = reported.map(|(_, r)| r);
         let attention = self.attention();
         // The search this fit ended, whose words are of it.
         let search = run.and_then(|r| self.search_that_ended_on(r));
@@ -964,7 +964,7 @@ impl App {
         let (_, run) = self.reported_run()?;
         match run.search.and_then(|s| self.projects.search(s)) {
             Some(search) => self.projects.search_as_run(search, false),
-            None => Some(run),
+            None => Some(run.clone()),
         }
     }
 
@@ -1034,7 +1034,7 @@ impl App {
         let fit = self.fit()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
-        if run.as_ref().is_some_and(Run::is_mix) {
+        if run.is_some_and(Run::is_mix) {
             return None;
         }
         let attention = self.attention();
@@ -1063,7 +1063,7 @@ impl App {
                 full: tf("plots-verdict-cancelled-full", &[("count", crate::i18n::count(fit.num_evaluations))]),
             });
         }
-        if let Some((tolerance, metric)) = self.tolerance_of(report, run.as_ref()) {
+        if let Some((tolerance, metric)) = self.tolerance_of(report, run) {
             let back = run.as_ref().and_then(|r| self.missed_by_run_back(report, r));
             let met = back.is_none() && report.meets(tolerance, metric);
             let (case, value, place) = match (back, metric) {
@@ -1181,8 +1181,8 @@ impl App {
         // An airfoil's shape has its chart.
         let shape_drawn = report.shape.is_some();
         let reported = self.reported_run();
-        let (search_row, run) = match &reported {
-            Some((s, r)) => (*s, Some(r)),
+        let (search_row, run) = match reported {
+            Some((s, r)) => (s, Some(r)),
             None => (None, None),
         };
         let title = match (search_row, run) {
