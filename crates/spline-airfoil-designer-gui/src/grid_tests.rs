@@ -428,3 +428,36 @@ fn menu_at(h: &mut Harness<'static, App>, first: egui::Pos2, second: egui::Pos2,
     h.run_steps(2);
     assert!(!filled(h, first), "the menu is closed");
 }
+
+/// In the gutter the lamp stands clear of the shown run's bar, and its
+/// grid on whole pixels, so its sides are sharp. Review finding 390.
+#[test]
+fn the_lamp_stands_clear_of_the_shown_runs_bar() {
+    use crate::theme::size;
+    let mut h = three_fits();
+    {
+        let app = h.state_mut();
+        let run = app.projects.file.as_mut().unwrap().runs.last_mut().unwrap();
+        std::sync::Arc::make_mut(run).result.cancelled = true;
+        app.projects.touch();
+        app.explorer.forget_points();
+    }
+    h.run_steps(4);
+    crate::ui_tests::shot(&mut h, "lamp_and_bar");
+    let row = run_cell(&h, "3").expect("run 3");
+    let table = h.state().explorer.grid.table_rect;
+    let bar = fills(&h).into_iter().map(|f| f.0).find(|r| r.width() == size::SHOWN_BAR && r.contains(egui::pos2(r.center().x, row.center().y)) && table.contains(r.center())).expect("the shown run's bar");
+    // The hollow square of a cancelled run, whose corner is 1.5 in from its grid's.
+    let lamp = h
+        .output()
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            egui::Shape::Path(path) if path.points.len() == 5 && path.points.iter().all(|q| q.x < row.left() + 14.0 && (q.y - row.center().y).abs() < 6.0 && q.x > bar.left()) => Some(path.points[0]),
+            _ => None,
+        })
+        .expect("its lamp");
+    let origin = lamp - egui::vec2(1.5, 1.5);
+    assert_eq!(origin, egui::pos2(origin.x.round(), origin.y.round()), "on whole pixels");
+    assert!(origin.x >= bar.right() + 2.0, "{origin:?} after {bar:?}");
+}

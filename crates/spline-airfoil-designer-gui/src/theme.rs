@@ -8,6 +8,7 @@
 //! alternate sections), alert is "this needs you". This module is the only
 //! place colours, fonts and sizes are defined.
 
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Margin, Pos2, Rect, Shadow, Shape, Stroke, TextStyle, Vec2};
 
 /// Light or dark mode choice.
@@ -464,9 +465,9 @@ pub mod size {
     pub const LOG_FIXED: f32 = BAR_HEIGHT + HEAD_HEIGHT + SCROLL_BAR;
     /// Column heads of a table (up to two lines of Base).
     pub const HEAD_HEIGHT: f32 = 34.0;
-    /// The log's gutter before the Run column: the shown run's bar and the
-    /// lamps.
-    pub const GUTTER: f32 = 12.0;
+    /// The log's gutter before the Run column: the shown run's bar, 2 of
+    /// room and the lamps.
+    pub const GUTTER: f32 = SHOWN_BAR + 2.0 + LAMP;
     /// The shown run's bar at the gutter's left edge, and along the top of
     /// its column in the Columns view.
     pub const SHOWN_BAR: f32 = 2.0;
@@ -1241,10 +1242,12 @@ impl Glyph {
         }
     }
 
-    /// Paints the glyph centred at `center`, its grid `side` points wide.
+    /// Paints the glyph centred at `center`, its grid `side` points wide
+    /// and begun on the nearest whole pixel, so an upright line is as sharp
+    /// wherever the glyph stands.
     pub fn paint(self, painter: &egui::Painter, center: Pos2, side: f32, color: Color32) {
         let scale = side / self.grid();
-        let origin = center - Vec2::splat(side / 2.0);
+        let origin = (center - Vec2::splat(side / 2.0)).round_to_pixels(painter.pixels_per_point());
         let stroke = Stroke::new(Line::Medium.width() * scale.max(0.7), color);
         for line in self.strokes() {
             let points: Vec<Pos2> = line.iter().map(|&(x, y)| origin + Vec2::new(x, y) * scale).collect();

@@ -1255,7 +1255,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Alignment, ..., Date; Control points reads as the count where the sections have it
   alike, "12" beside Sections, else each section's, "13, 12", and sorts by
   the total of the sections); a saved order wins, a column it lacks
-  following the one before it in the first order. The gutter (12), Run and
+  following the one before it in the first order. The gutter (14), Run and
   Airfoil are pinned. A column is as wide as its widest cell or its head
   with the triangle and funnel's room; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
@@ -1300,7 +1300,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   While a row's menu is open that row has the hover fill, not the one
   under the pointer. The
   gutter has the shown run's 2-point ink bar at its left edge
-  (`SHOWN_BAR`) and a 10-point lamp (`runs::Attention`): a filled
+  (`SHOWN_BAR`) and, 2 after it, a 10-point lamp (`runs::Attention`): a filled
   triangle for a tolerance missed (a run's own, or a search's), a hollow
   one for not converged, a cross for failed, all in alert; a hollow
   pencil square for cancelled. A fit of a search is not judged by the
