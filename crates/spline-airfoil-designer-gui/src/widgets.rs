@@ -193,7 +193,8 @@ pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: 
 
 /// A form row whose label column is `label_width` wide: a dialog's, 112
 /// (Logbook section 7.7). The label is Base ink, dimmed when the row is
-/// off; the field takes the rest of the row.
+/// off; the field takes the rest of the row, and the label names it for a
+/// screen reader ([`named_by`]).
 pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
     // A row starts as tall as a control: the theme's interactive size.
     ui.horizontal(|ui| {
@@ -203,9 +204,25 @@ pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, 
         let (rect, _) = ui.allocate_exact_size(Vec2::new(label_width, size::CONTROL_HEIGHT), Sense::hover());
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
         ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
-        field(ui)
+        named_by(ui, label, field)
     })
     .inner
+}
+
+/// The tag of a [`Ui`] that holds the name of its row.
+const ROW_NAME: &str = "row_name";
+
+/// Runs `add` in a part of a row that `name`, the row's label, names for a
+/// screen reader: a field, a choice of several cells or a derived value in
+/// it takes the name, where it is given none of its own.
+pub fn named_by<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let info = egui::UiStackInfo::default().with_tag_value(ROW_NAME, name.to_string());
+    ui.scope_builder(egui::UiBuilder::new().ui_stack_info(info), add).inner
+}
+
+/// The name of the row `ui` is in ([`named_by`]), if any.
+pub fn row_name(ui: &Ui) -> Option<String> {
+    ui.stack().iter().find_map(|s| s.info.tags.get_downcast::<String>(ROW_NAME)).filter(|name| !name.is_empty()).cloned()
 }
 
 /// The primary action, the one per window, as a split button: the action
@@ -830,9 +847,10 @@ fn field_body(
         .min_size(edit_rect.size());
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
     ui.data_mut(|d| d.insert_temp(response.id.with(TEXT_FIELD), ()));
-    // Named by its hint for a screen reader; without one, by its tooltip.
-    if !hint.is_empty() {
-        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(hint));
+    // Named by its row for a screen reader, else by its hint; without one,
+    // by its tooltip.
+    if let Some(name) = row_name(ui).or_else(|| (!hint.is_empty()).then(|| hint.to_string())) {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
     }
     let response = whole_on_hover(ui, response, if text.is_empty() { hint } else { text.as_str() }, edit_rect.width() - 2.0 * padding);
     select_on_focus(ui, &response, text.chars().count());
@@ -1145,13 +1163,14 @@ pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut 
 /// group takes the focus. Whether it has the focus, and an arrow pressed
 /// then, for the caller to move the choice; the arrows then move nothing
 /// else. The caller then draws its outline in ink. For a screen reader the
-/// group is named by the labels of its `cells`, its value the `chosen` one.
+/// group is named by its row, or without one by the labels of its `cells`;
+/// its value is the `chosen` one.
 fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect, cells: &[&str], chosen: &str) -> (bool, Option<egui::Key>) {
     if !ui.is_enabled() {
         return (false, None);
     }
     let response = ui.interact(whole, id, Sense::FOCUSABLE);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioGroup, true, cells.join(", ")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioGroup, true, row_name(ui).unwrap_or_else(|| cells.join(", "))));
     ui.ctx().accesskit_node_builder(id, |node| node.set_value(chosen));
     if !response.has_focus() {
         return (false, None);
@@ -1247,7 +1266,7 @@ fn cell_edge(width: f32, i: usize, n: usize) -> f32 {
 }
 
 /// Width and tooltip of a field, and its name for a screen reader where
-/// no label beside it names it.
+/// its row's label ([`named_by`]) does not tell it apart.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Field<'a> {
     pub width: f32,
@@ -1260,8 +1279,9 @@ impl<'a> Field<'a> {
         Field { width, tooltip, name: "" }
     }
 
-    /// Named `name` for a screen reader: a field of a row, whose rows a
-    /// name tells apart ("Weight of naca2412").
+    /// Named `name` for a screen reader in place of its row's label: a
+    /// field of a list ("Weight of naca2412"), or the second of a row
+    /// ("Smoothing, end value").
     pub fn with_name(self, name: &'a str) -> Self {
         Field { name, ..self }
     }
@@ -1634,7 +1654,7 @@ fn number_body(
         text.chars().count()
     };
     select_on_focus(ui, &response, number);
-    if !name.is_empty() {
+    if let Some(name) = Some(name.to_string()).filter(|name| !name.is_empty()).or_else(|| row_name(ui)) {
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
     }
     let mut response = response;
@@ -2155,9 +2175,9 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
 /// A derived value across `width`: the value in pencil with no fill, so
 /// it reads as set by a rule, not typed; the edge grey all round under the
 /// pointer. Locked or not available, the value dims as a field's does. It
-/// is selected and copied as every label; for a screen reader it is the
-/// value of `name`, its row's.
-pub fn derived_value(ui: &mut Ui, p: &Palette, name: &str, text: &str, width: f32, tooltip: &str) -> Response {
+/// is selected and copied as every label; for a screen reader it is named
+/// by its row ([`named_by`]).
+pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     let state = state(ui);
     if state == State::Live && response.contains_pointer() {
@@ -2167,7 +2187,9 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, name: &str, text: &str, width: f3
     let room = rect.shrink2(Vec2::new(size::CELL_PADDING, 0.0));
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let value = row.add(egui::Label::new(RichText::new(text).color(color)).truncate());
-    ui.ctx().accesskit_node_builder(value.id, |node| node.set_label(name));
+    if let Some(name) = row_name(ui) {
+        ui.ctx().accesskit_node_builder(value.id, |node| node.set_label(name));
+    }
     // Not available, the caller's tooltip says why.
     value.tip(tooltip);
     response.tip(tooltip)

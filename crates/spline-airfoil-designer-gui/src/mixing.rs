@@ -2470,13 +2470,8 @@ impl App {
         let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), true, &tip);
         let hint = self.blended_mix_name();
         let mut name = self.mix.name.clone();
-        let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint));
-        let label = i18n::s("mixing-label-name");
-        // Named "Name" for a screen reader, not by its hint.
-        field.widget_info(|| {
-            let mut info = egui::WidgetInfo::text_edit(true, "", &name, &hint);
-            info.label = Some(label.to_string());
-            info
+        let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| {
+            widgets::named_by(ui, i18n::s("mixing-label-name"), |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint))
         });
         let typing = field.has_focus();
         // Undo in the field takes back what is typed from here on; the names

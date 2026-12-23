@@ -1500,7 +1500,7 @@ fn the_mixing_view_keeps_the_rules() {
                 let height = match () {
                     _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
                     // The two share a field's height.
-                    _ if ["One step up", "One step down"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
+                    _ if ["Increase", "Decrease"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
                     _ => size::CONTROL_HEIGHT,
                 };
                 assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");

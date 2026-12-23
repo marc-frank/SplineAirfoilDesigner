@@ -87,6 +87,7 @@ window-open-tip = Open an airfoil coordinate file or a project (Ctrl+O)
 window-needs-varpro = A tolerance search needs VarPro LM (Optimizer)
 # Between the two ends of a swept range.
 window-sweep-to = to
+window-sweep-end-name = { $name }, end value
 # A range of values: "8 to 30".
 window-range = { $from } to { $to }
 window-load-holds-run = The fields hold the settings of run { $run }
@@ -373,7 +374,7 @@ window-key-presets = 0 to 3
 window-key-recent = 1 to 5
 
 # The step chevrons of a number field, for a screen reader.
-window-step-up = One step up
-window-step-down = One step down
+window-step-up = Increase
+window-step-down = Decrease
 # The cross at the right of a text field, for a screen reader.
-window-clear-field = Clear the text
+window-clear-field = Clear

@@ -24,11 +24,17 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect, egui::Rec
 }
 
 /// The role and the name a screen reader is given of the control with the
-/// keys.
+/// keys: a label's is its text, a field's is not what it holds.
 fn spoken(h: &Harness<'static, App>) -> Option<(Role, String)> {
     let n = h.root().children_recursive().find(|n| n.accesskit_node().is_focused())?;
     let n = n.accesskit_node();
-    Some((n.role(), n.label().or(n.value()).unwrap_or_default().to_string()))
+    let text = if n.role() == Role::Label { n.value() } else { None };
+    Some((n.role(), n.label().or(text).unwrap_or_default().to_string()))
+}
+
+/// The value a screen reader is given of the one `role` named `name`.
+fn value_of(h: &Harness<'static, App>, role: Role, name: &str) -> String {
+    h.get_by_role_and_label(role, name).accesskit_node().value().unwrap_or_default()
 }
 
 /// Whether every place in `area` that `text` is painted at (one at least)
@@ -279,7 +285,7 @@ fn the_focus_border_of_a_selected_point_row_is_whole() {
 /// Every Tab stop of the views has a role and a name: the heads with their
 /// sort and filter, the chevrons, the tables, the plots, and in the
 /// settings column the choices and the fields' steps, and those of
-/// Preferences and Keyboard shortcuts. Review findings 402 and 405.
+/// Preferences and Keyboard shortcuts. Review findings 402, 405 and 412.
 #[test]
 fn every_tab_stop_has_a_name() {
     let mut h = small_project(1500.0, 950.0);
@@ -298,18 +304,28 @@ fn every_tab_stop_has_a_name() {
     let rows = walk(&mut h);
     whole(&rows, "Rows");
     holds(&rows, Role::Button, "Max deviation column, sorted descending, filtered");
-    holds(&rows, Role::RadioGroup, "Uniform, Free");
-    holds(&rows, Role::Button, "One step up");
+    holds(&rows, Role::RadioGroup, "Knots");
+    assert_eq!(value_of(&h, Role::RadioGroup, "Knots"), "Uniform");
+    holds(&rows, Role::RadioGroup, "Continuity");
+    holds(&rows, Role::RadioGroup, "Live preview");
+    holds(&rows, Role::RadioGroup, "Log scale");
+    holds(&rows, Role::TextInput, "Degree");
+    holds(&rows, Role::TextInput, "Smoothing");
+    holds(&rows, Role::Button, "Increase");
+    holds(&rows, Role::Button, "Decrease");
     holds(&rows, Role::Button, "RMS deviation column");
     holds(&rows, Role::Table, "Run log");
     holds(&rows, Role::Button, "Hide the runs of this airfoil (Left), with Ctrl of all airfoils");
     holds(&rows, Role::Button, "Reset view to fit all data (double-click plot)");
     holds(&rows, Role::Image, "Profile");
     holds(&rows, Role::Image, "Trace");
+    h.state_mut().explorer.grid.filters.text = "naca".into();
     h.state_mut().explorer.grid.columns_view = true;
     h.state_mut().set_report_tab(1);
     h.run_steps(3);
-    whole(&walk(&mut h), "Columns, and the Points tab");
+    let columns = walk(&mut h);
+    whole(&columns, "Columns, and the Points tab");
+    holds(&columns, Role::Button, "Clear");
     h.state_mut().explorer.grid.columns_view = false;
     h.state_mut().explorer.chart = true;
     h.run_steps(3);
@@ -340,6 +356,36 @@ fn every_tab_stop_has_a_name() {
     let shortcuts = walk(&mut h);
     whole(&shortcuts, "Keyboard shortcuts");
     holds(&shortcuts, Role::TextInput, "Search shortcuts or actions");
+}
+
+/// The fields and choices of the dialogs' forms and of the legend strip's
+/// popovers are named by their rows' labels, the two ends of a sweep told
+/// apart. Review findings 412 and 413.
+#[test]
+fn a_row_s_label_names_its_control() {
+    let mut h = small_project(1500.0, 950.0);
+    let stops = |h: &mut Harness<'static, App>, expected: &[(Role, &str)]| {
+        h.run_steps(4);
+        let stops = walk(h);
+        assert!(stops.iter().all(|(role, name)| !name.trim().is_empty() && !matches!(role, Role::Unknown | Role::GenericContainer)), "{stops:?}");
+        for (role, name) in expected {
+            assert_eq!(stops.iter().filter(|(r, n)| r == role && n == name).count(), 1, "{role:?} {name:?} in {stops:?}");
+        }
+    };
+    h.state_mut().on_new_naca();
+    stops(&mut h, &[(Role::TextInput, "Digits"), (Role::TextInput, "Points per side"), (Role::RadioGroup, "Trailing edge")]);
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    h.state_mut().on_export_cad();
+    stops(&mut h, &[(Role::RadioGroup, "Format"), (Role::RadioGroup, "Units"), (Role::TextInput, "Chord")]);
+    h.state_mut().dialog = None;
+    h.state_mut().open_preferences();
+    stops(&mut h, &[(Role::RadioGroup, "Mode"), (Role::RadioGroup, "Language"), (Role::TextInput, "Scrolling"), (Role::TextInput, "Zooming")]);
+    h.state_mut().preferences = None;
+    h.state_mut().settings.smoothing.toggle(true);
+    h.run_steps(2);
+    h.get_by_label("Curvature comb settings").click();
+    stops(&mut h, &[(Role::RadioGroup, "Law"), (Role::RadioGroup, "Scale"), (Role::TextInput, "Density"), (Role::TextInput, "Smoothing"), (Role::TextInput, "Smoothing, end value")]);
 }
 
 /// The sentences of views with nothing to show, painted in their middle,

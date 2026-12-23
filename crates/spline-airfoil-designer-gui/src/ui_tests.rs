@@ -6063,7 +6063,7 @@ fn the_shortcuts_filter_has_a_cross_that_empties_it() {
     let mut h = harness();
     h.state_mut().shortcuts_to_front();
     h.run_steps(4);
-    assert!(h.query_by_label("Clear the text").is_none(), "nothing to empty");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Clear").is_none(), "nothing to empty");
     for by_key in [false, true] {
         h.state_mut().shortcuts.as_mut().unwrap().filter = "zoom".into();
         h.run_steps(3);
@@ -6071,7 +6071,7 @@ fn the_shortcuts_filter_has_a_cross_that_empties_it() {
             key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
             key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         } else {
-            h.get_by_label("Clear the text").click();
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Clear").click();
         }
         h.run_steps(3);
         assert_eq!(h.state().shortcuts.as_ref().map(|s| s.filter.as_str()), Some(""), "by key: {by_key}");
@@ -9901,7 +9901,7 @@ fn every_control_is_control_height() {
             assert!(!nodes.is_empty(), "no {role:?} in the window");
             for node in nodes {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
-                assert!(!name.trim().is_empty() || role == Role::TextInput, "a {role:?} at {rect:?} has no name");
+                assert!(!name.trim().is_empty(), "a {role:?} at {rect:?} has no name");
                 // The heads and the row chevrons of the log are its table's.
                 if role == Role::Button && (name.contains(" column") || name.contains("the runs of")) {
                     continue;
@@ -9909,7 +9909,7 @@ fn every_control_is_control_height() {
                 let height = match () {
                     _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
                     // The two share a field's height.
-                    _ if ["One step up", "One step down"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
+                    _ if ["Increase", "Decrease"].contains(&name.as_str()) => size::CONTROL_HEIGHT / 2.0,
                     _ => size::CONTROL_HEIGHT,
                 };
                 if role == Role::CheckBox {
@@ -15013,7 +15013,7 @@ fn all_airfoils_or_the_selected_ones_align_at_once() {
     };
     // A cell of the popover: of All airfoils (0) or of the selection (1).
     let choose = |h: &mut Harness<'static, App>, row: usize, label: &str| {
-        if h.query_by_label("All 3 airfoils").is_none() {
+        if rects_of(h, "All 3 airfoils").is_empty() {
             h.get_by_label("Align airfoils").click();
             h.run_steps(4);
             shot(h, "align_popover_open");
@@ -15043,7 +15043,7 @@ fn all_airfoils_or_the_selected_ones_align_at_once() {
     shot(&mut h, "align_all_data");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(h.query_by_label("All 3 airfoils").is_none(), "Esc closes the popover");
+    assert!(rects_of(&h, "All 3 airfoils").is_empty(), "Esc closes the popover");
 
     // Two airfoils selected: those alone, with their runs.
     h.state_mut().projects.selected = [Row::Airfoil(ids[0]), Row::Airfoil(ids[2])].into_iter().collect();
@@ -23086,7 +23086,7 @@ fn plotting_a_column_from_its_head_shows_the_chart() {
         h.get_by_label(item).click();
         h.run_steps(3);
         assert!(h.state().explorer.chart, "{item} from view {view} shows the chart");
-        assert!(h.query_by_label("X axis").is_some(), "its axes are on screen");
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::ComboBox, "X axis").is_some(), "its axes are on screen");
         assert!(h.state().store.bool("explorer/chart", false), "kept as a choice of the view");
     }
     assert_eq!(h.state().explorer.y_column, column);

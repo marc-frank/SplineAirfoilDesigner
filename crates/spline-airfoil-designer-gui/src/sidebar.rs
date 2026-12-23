@@ -101,6 +101,8 @@ struct Form {
     /// the row.
     adjusted: Vec<(&'static str, String)>,
     rows: Vec<(String, GridRow)>,
+    /// The label of the latest row as it is shown.
+    label: &'static str,
 }
 
 impl Form {
@@ -119,7 +121,15 @@ impl Form {
             ui.interact(gap, ui.make_persistent_id(("tick", key)), Sense::hover()).tip(used);
         }
         self.rows.push((label.to_string(), row));
+        self.label = shown;
         row
+    }
+
+    /// Runs `add` in the control column of the latest row ([`place`]), whose
+    /// label names what stands there for a screen reader.
+    fn control<R>(&self, ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+        let (_, row) = self.rows.last().expect("a row");
+        place(ui, row.control, salt, |ui| widgets::named_by(ui, self.label, add))
     }
 
     /// The rules' note under the row of `key`, where its latest edit
@@ -181,6 +191,12 @@ fn pair_widths(width: f32) -> (f32, f32) {
     (first, width - size::SWEEP_TO - first)
 }
 
+/// The name of a sweep's last end for a screen reader: its row's, whose
+/// first end has it alone.
+fn end_name(ui: &Ui) -> String {
+    i18n::tf("window-sweep-end-name", &[("name", widgets::row_name(ui).unwrap_or_default().into())])
+}
+
 /// An integer setting across the control column: one field, or while
 /// swept "[start] to [end]".
 fn int_sweep(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f32, tooltip: &str) {
@@ -193,7 +209,7 @@ fn int_sweep(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f3
     widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(first, tooltip), IntOptions::default());
     sweep_to(ui, p);
     let e = &mut sweep.end;
-    widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")), IntOptions::default());
+    widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")).with_name(&end_name(ui)), IntOptions::default());
 }
 
 /// The smoothing weight across the control column: one field, or while
@@ -208,7 +224,7 @@ fn float_sweep(ui: &mut Ui, p: &Palette, sweep: &mut FloatSweep, width: f32, too
     let (first, last) = pair_widths(width);
     widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), step, Field::new(first, tooltip));
     sweep_to(ui, p);
-    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), step, Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")));
+    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), step, Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")).with_name(&end_name(ui)));
 }
 
 /// What a junction's continuity asks of the curve there.
@@ -590,7 +606,7 @@ impl App {
         let shown = self.left_column(ui, &line, Self::settings_tools, area, |app, ui| {
             let p = app.palette.clone();
             let ticks = if app.fitting() { Vec::new() } else { ticks };
-            let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: size::INSET, ticks, adjusted: app.adjusted.clone(), rows: Vec::new() };
+            let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: size::INSET, ticks, adjusted: app.adjusted.clone(), rows: Vec::new(), label: "" };
             app.airfoil_block(ui, &form);
             widgets::rule(ui, &p);
             app.settings_section(ui, &mut form, "Goal", goal_values(&app.settings), Self::goal_rows);
@@ -838,7 +854,7 @@ impl App {
         let (varpro, searching) = (s.varpro(), s.tolerance_mode());
         let why = if varpro { "" } else { i18n::s(NEEDS_VARPRO) };
         let row = form.row(ui, "Goal", "goal", varpro, why, size::CONTROL_HEIGHT);
-        place(ui, row.control, "goal", |ui| {
+        form.control(ui, "goal", |ui| {
             widgets::available_ui(ui, varpro, |ui| {
                 // With Direct LSQ the goal in effect: a fixed count.
                 let mut shown = s.tolerance_goal && varpro;
@@ -860,7 +876,7 @@ impl App {
         // that, else that a fixed count has none.
         let target_why = if !varpro { i18n::s(NEEDS_VARPRO) } else if searching { "" } else { crate::i18n::s("sidebar-tolerance-only") };
         let row = form.row(ui, "Target", "target", searching, target_why, size::CONTROL_HEIGHT);
-        place(ui, row.control, "target", |ui| {
+        form.control(ui, "target", |ui| {
             widgets::available_ui(ui, searching, |ui| {
                 choice(
                     ui,
@@ -885,13 +901,13 @@ impl App {
             ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
         });
         let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", searching && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
-        place(ui, row.control, "tolerance", |ui| {
+        form.control(ui, "tolerance", |ui| {
             widgets::available_ui(ui, searching, |ui| {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
                     let tip = widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-derived-tip"));
-                    widgets::derived_value(ui, &p, i18n::label(metric_label(s.tolerance_metric)), &text, row.control.width(), tip);
+                    widgets::derived_value(ui, &p, &text, row.control.width(), tip);
                 } else {
                     widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), widgets::why_or(target_why, tolerance_tip)));
                 }
@@ -899,9 +915,9 @@ impl App {
         });
         // Auto has a row of its own under the field it sets; its label
         // column stays empty.
-        let row = form.row(ui, "", "auto", searching, target_why, size::CONTROL_HEIGHT);
+        form.row(ui, "", "auto", searching, target_why, size::CONTROL_HEIGHT);
         let was = s.auto_tolerance;
-        place(ui, row.control, "auto", |ui| {
+        form.control(ui, "auto", |ui| {
             widgets::available_ui(ui, searching, |ui| {
                 widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).tip(widgets::why_or(target_why, crate::i18n::s("sidebar-tol-auto-tip")));
             });
@@ -980,7 +996,7 @@ impl App {
         let (searching, has_junctions) = (s.tolerance_mode(), s.has_junctions());
         let sweep_row = |form: &mut Form, ui: &mut Ui, label: &'static str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
             let row = form.row(ui, label, key, true, "", size::CONTROL_HEIGHT);
-            place(ui, row.control, key, |ui| int_sweep(ui, &p, key, sweep, row.control.width(), tooltip));
+            form.control(ui, key, |ui| int_sweep(ui, &p, key, sweep, row.control.width(), tooltip));
             place(ui, row.slot, (key, "sweep"), |ui| {
                 let mut active = sweep.active;
                 if widgets::sweep_toggle(ui, &p, &mut active, sweep.allowed, why_not) {
@@ -994,8 +1010,8 @@ impl App {
         let count_label = if searching { "Start count" } else { "Control points" };
         let count_why = crate::i18n::s("sidebar-count-locked");
         sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, crate::i18n::s("sidebar-count-tip"));
-        let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
-        place(ui, row.control, "bezier", |ui| {
+        form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
+        form.control(ui, "bezier", |ui| {
             widgets::checkbox(ui, &p, &mut s.bezier, crate::i18n::s("label-single-span")).tip(crate::i18n::s("sidebar-bezier-tip"));
         });
         sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", crate::i18n::s("sidebar-sections-tip"));
@@ -1014,7 +1030,7 @@ impl App {
             }
         };
         let chosen = (s.continuity.order, s.continuity_spec().geometric);
-        let picked = place(ui, row.control, "continuity", |ui| {
+        let picked = form.control(ui, "continuity", |ui| {
             widgets::available_ui(ui, has_junctions, |ui| {
                 widgets::continuity_matrix(ui, &p, ui.make_persistent_id("continuity_matrix"), chosen, [varpro, true], row.control.width(), &cell_tip)
             })
@@ -1047,7 +1063,7 @@ impl App {
             let settable = !junctions.is_empty();
             let tip = if settable { crate::i18n::s("sidebar-per-junction-tip") } else { none };
             let row = form.row(ui, "Per junction", "per_junction", settable, tip, chain::chain_height());
-            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, settable, continuity));
+            let edit = form.control(ui, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, settable, continuity));
             // Nothing in the column changes while a fit runs.
             if let Some((i, spec)) = edit.filter(|_| !fitting) {
                 s.set_junction(i, spec);
@@ -1055,9 +1071,9 @@ impl App {
         }
         // Corners: whether a junction on a corner of the data is joined
         // with G0, and where the open airfoil has such junctions.
-        let row = form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
+        form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
         let tip = crate::i18n::s("sidebar-corners-tip");
-        place(ui, row.control, "corners", |ui| {
+        form.control(ui, "corners", |ui| {
             widgets::checkbox(ui, &p, &mut s.corners, crate::i18n::s("label-join-g0")).tip(tip);
         });
         if let Some((found, found_tip)) = cut.as_ref().map(|c| &c.corners).filter(|c| !c.0.is_empty()) {
@@ -1070,7 +1086,7 @@ impl App {
         let p = form.p.clone();
         let s = &mut self.settings;
         let row = form.row(ui, "Optimizer", "optimizer", true, "", size::CONTROL_HEIGHT);
-        place(ui, row.control, "optimizer", |ui| {
+        form.control(ui, "optimizer", |ui| {
             choice(
                 ui,
                 &p,
@@ -1086,7 +1102,7 @@ impl App {
         let has_junctions = s.has_junctions();
         if s.varpro() {
             let row = form.row(ui, "Knots", "knots", true, "", size::CONTROL_HEIGHT);
-            place(ui, row.control, "knots", |ui| {
+            form.control(ui, "knots", |ui| {
                 choice(
                     ui,
                     &p,
@@ -1102,13 +1118,13 @@ impl App {
             let free = s.free_knots();
             let tip = if free { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
             let row = form.row(ui, "Knot spacing", "knot_gap", free, tip, size::CONTROL_HEIGHT);
-            place(ui, row.control, "knot_gap", |ui| {
+            form.control(ui, "knot_gap", |ui| {
                 widgets::available_ui(ui, free, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width(), tip));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
             let default = OptimizationConfig::default().smoothing_weight;
             let tip = crate::i18n::tf("sidebar-smoothing-tip", &[("default", number(default, ".6g").into())]);
-            place(ui, row.control, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), &tip));
+            form.control(ui, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), &tip));
             place(ui, row.slot, ("smoothing", "sweep"), |ui| {
                 let mut active = s.smoothing.active;
                 if widgets::sweep_toggle(ui, &p, &mut active, true, "") {
@@ -1120,13 +1136,13 @@ impl App {
                 let row = form.row(ui, "Step", "smoothing_step", true, "", size::CONTROL_HEIGHT);
                 let sm = &mut s.smoothing;
                 let min = sm.single_step / 1000.0;
-                place(ui, row.control, "smoothing_step", |ui| {
+                form.control(ui, "smoothing_step", |ui| {
                     widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), sm.single_step, Field::new(row.control.width(), crate::i18n::s("sidebar-sweep-step-tip")));
                 });
             }
         } else {
             let row = form.row(ui, "Parameterization", "parameterization", true, "", size::CONTROL_HEIGHT);
-            place(ui, row.control, "parameterization", |ui| {
+            form.control(ui, "parameterization", |ui| {
                 choice(ui, &p, &mut s.parameterization, &[
                     (Parameterization::Centripetal, "Centripetal", crate::i18n::s("sidebar-param-centripetal-tip")),
                     (Parameterization::ArcLength, "Arc length", crate::i18n::s("sidebar-param-arc-tip")),
@@ -1134,8 +1150,8 @@ impl App {
             });
         }
         let tip = if has_junctions { "" } else { crate::i18n::s("sidebar-one-section-no-junctions") };
-        let row = form.row(ui, "Junctions", "junctions", has_junctions, tip, size::CONTROL_HEIGHT);
-        place(ui, row.control, "junctions", |ui| {
+        form.row(ui, "Junctions", "junctions", has_junctions, tip, size::CONTROL_HEIGHT);
+        form.control(ui, "junctions", |ui| {
             widgets::available_ui(ui, has_junctions, |ui| {
                 widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).tip(widgets::why_or(tip, crate::i18n::s("sidebar-optimize-junctions-tip")));
             });
@@ -1180,7 +1196,7 @@ impl App {
     /// Fit the selected airfoils.
     fn fit_area(&mut self, ui: &mut Ui, rows: &mut Vec<(String, GridRow)>) {
         let p = self.palette.clone();
-        let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: 0.0, ticks: Vec::new(), adjusted: Vec::new(), rows: Vec::new() };
+        let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: 0.0, ticks: Vec::new(), adjusted: Vec::new(), rows: Vec::new(), label: "" };
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - SLOT;
         let plan = self.plan_line();
@@ -1189,7 +1205,7 @@ impl App {
         ui.add_space(size::CELL_PADDING);
         // About the fit in progress: live while it runs.
         let row = form.row(ui, "Live preview", "live_preview", true, "", size::CONTROL_HEIGHT);
-        place(ui, row.control, "live_preview", |ui| {
+        form.control(ui, "live_preview", |ui| {
             let mut mode = self.live_mode;
             let [minimal, moderate, detailed] = LiveMode::LABELS;
             let items = [
